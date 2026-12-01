@@ -2876,6 +2876,21 @@
       "title": "Einmal Vanilla spielen",
       "text": "Ein Charakter mit Gegenständen aus einer Kiln-Mod kann auf einem Server abstürzen, der Vanilla-Clients zulässt, und diese Gegenstände auf anderen Servern verlieren. Nimm einen anderen Charakter."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} Mod ist nicht gestartet",
+        "other": "{count} Mods sind nicht gestartet"
+      },
+      "update": "Braucht ein Update seines Autors für diesen Build des Spiels.",
+      "error": "Beim Starten fehlgeschlagen (siehe Protokolle).",
+      "declined": "Ist von sich aus nicht gestartet (siehe Protokolle).",
+      "more": {
+        "one": "und {count} weiterer (siehe Protokolle)",
+        "other": "und {count} weitere (siehe Protokolle)"
+      },
+      "logs": "Protokolle",
+      "label": "Mods, die beim letzten Start nicht gestartet sind"
+    },
     "problems": {
       "none": "keine Fehler",
       "didNotLoad": "{file} wurde nicht geladen",

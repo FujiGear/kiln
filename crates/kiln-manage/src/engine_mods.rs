@@ -5533,6 +5533,23 @@ pub fn status(game_dir: &Path) -> Vec<EngineStatus> {
         .collect()
 }
 
+/// Each engine plugin's state file as written (`<game>/kiln/state/<engine>.json`; in kiln mode the ShroudForge row is
+/// kiln-sfi's sfi.json), without [`status`]'s own-loader scan and ShroudForge effects: what the launcher's Play page
+/// reads every few seconds for the last start's failures ([`crate::start_failures::last_start`]). Unreadable files are
+/// left out.
+pub fn states(game_dir: &Path) -> Vec<(ModKind, serde_json::Value)> {
+    ModKind::ALL
+        .into_iter()
+        .filter_map(|k| {
+            if k == ModKind::ShroudForge && matches!(crate::sfi_routing::route_of(game_dir), crate::sfi_routing::Route::Interpreter(_)) {
+                return crate::sfi_state::engine_state(game_dir).0.map(|s| (k, s));
+            }
+            let f = game_dir.join("kiln").join("state").join(state_file(k)?);
+            read_json_checked(game_dir, &f).ok().flatten().map(|s| (k, s))
+        })
+        .collect()
+}
+
 // ---- EML's vanilla backup ----
 
 /// EML's backup of one game data file.

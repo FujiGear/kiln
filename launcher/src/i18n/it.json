@@ -2876,6 +2876,21 @@
       "title": "Gioca vanilla una volta",
       "text": "Un personaggio che porta oggetti di una mod di Kiln può andare in crash su un server che fa entrare client vanilla, e può perdere quegli oggetti su altri server. Usa un altro personaggio."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod non si è avviata",
+        "other": "{count} mod non si sono avviate"
+      },
+      "update": "Serve un aggiornamento del suo autore per questa build del gioco.",
+      "error": "Non è riuscita ad avviarsi (vedi Log).",
+      "declined": "Ha scelto di non avviarsi (vedi Log).",
+      "more": {
+        "one": "e {count} altra (vedi Log)",
+        "other": "e altre {count} (vedi Log)"
+      },
+      "logs": "Log",
+      "label": "Mod che non si sono avviate all'ultimo avvio"
+    },
     "problems": {
       "none": "nessun errore",
       "didNotLoad": "{file} non si è caricato",

@@ -2970,6 +2970,25 @@
       "title": "Zagraj raz bez Kiln",
       "text": "Postać niosąca przedmioty z moda Kiln może spowodować awarię na serwerze, który wpuszcza klientów bez modów, i może stracić te przedmioty na innych serwerach. Użyj innej postaci."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod się nie uruchomił",
+        "few": "{count} mody się nie uruchomiły",
+        "many": "{count} modów się nie uruchomiło",
+        "other": "{count} moda się nie uruchomiło"
+      },
+      "update": "Wymaga aktualizacji od autora dla tej wersji gry.",
+      "error": "Błąd podczas uruchamiania (zobacz Logi).",
+      "declined": "Sam zdecydował, że się nie uruchomi (zobacz Logi).",
+      "more": {
+        "one": "i {count} inny (zobacz Logi)",
+        "few": "i {count} inne (zobacz Logi)",
+        "many": "i {count} innych (zobacz Logi)",
+        "other": "i {count} innego (zobacz Logi)"
+      },
+      "logs": "Logi",
+      "label": "Mody, które nie uruchomiły się przy ostatnim starcie"
+    },
     "problems": {
       "none": "brak błędów",
       "didNotLoad": "{file} się nie wczytał",

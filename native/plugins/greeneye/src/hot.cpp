@@ -998,7 +998,13 @@ void Activate(Generation* g, std::string& outcome)
         else if (g_stagingFailed)
             why = "a hook could not be installed";
         else {
+            // a signature it asked find for and did not get: made for another build of the game. Said in the reason
+            // (greeneye.json), which the launcher's notice and the report read (kiln-manage start_failures.rs); the
+            // patterns themselves are in the StartNotes line of kiln.log.
             why = "did not start";
+            if (g->notes.missed)
+                why += ": " + std::to_string(g->notes.missed) + " of its " + std::to_string(g->notes.finds) +
+                       (g->notes.finds == 1 ? " signature was" : " signatures were") + " not found in the game's code";
             g->declined = true;
         }
         Decline(g, why, reload, outcome);

@@ -1,4 +1,6 @@
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
+import { ModStartNotice } from "../shell/ModStartNotice";
+import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
 // / Play: in front of the stage. The game's name, one live sentence (how many mods are on, over every kind, and only the
 // exceptions a player must know), "Just once" (vanilla, without mods), the list of every mod with a switch
 // (pages/mods/MainList.tsx), the boot stages while the game starts, four facts, and the game folder. The mouth
@@ -13,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState, type ComponentType } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
-import type { BootState, GameInstall, LastServer, ProxyKind } from "../api/commands";
+import type { BootState, GameInstall, LastServer, ProxyKind, StartFailure } from "../api/commands";
 import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
 import { qk, useGame, useGameSel, useGameStatus, useLaunchState, usePoll, usePreStart, useProfiles, useRuntimeChanges } from "../api/hooks";
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
@@ -227,7 +229,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           )}
         </div>
         <StoppedStartNotice ctl={ctl} />
-        <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null} />
+        <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
+          state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
         {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
         <h1 className="k-hero-name"><span className="k-title static">Enshrouded</span></h1>
         {ctl.timeline ? (
@@ -321,8 +324,10 @@ function StopWaiting({ ctl }: { ctl: PlayControl }) {
   return <button type="button" className="k-link" title={t("shell.play.stopWaitingTip")} onClick={ctl.stopWaiting}>{t("shell.play.stopWaiting")}</button>;
 }
 
-/** Refusal, Kiln did not start, the Steam launch option, Steam updating, safe idle: flat strips above the name. */
-function Banners({ game, ctl, pending, onOffer, boot }: { game: GameInstall; ctl: PlayControl; pending: LastServer | null; onOffer: () => void; boot: api.BootJson | null }) {
+/** Refusal, Kiln did not start, the Steam launch option, Steam updating, safe idle, mods that did not start: flat strips
+ *  above the name. */
+function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: GameInstall; ctl: PlayControl; pending: LastServer | null; onOffer: () => void; boot: api.BootJson | null;
+  state: BootState | undefined; nameOf: (f: StartFailure) => string | null | undefined }) {
   const t = useT();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -332,6 +337,10 @@ function Banners({ game, ctl, pending, onOffer, boot }: { game: GameInstall; ctl
   const s = status.data;
   const direct = s?.start === "direct";
   const setup = useStartSetup(game.id, direct);
+  // (0.2.0-dev.32.9) the mods that did not start at the last start, while it runs and after it ends (shell/startFailures.ts)
+  const dismissedStart = useDismissedStart(game.id);
+  const modStartKey = startKey(game.id, state);
+  const modsFailed = noticeFailures(state, { starting: ctl.starting, running: ctl.running, dismissed: dismissedStart, key: modStartKey });
   const out = [];
   // the game closed and Kiln wrote a crash report in that run (community/crash.ts): the report first, then support
   const crash = useCrashNotice(game.id);
@@ -459,6 +468,7 @@ function Banners({ game, ctl, pending, onOffer, boot }: { game: GameInstall; ctl
   }
   if (boot?.safeIdle) out.push(<Banner key="safe" tone="warn" title={t("play.banner.safeIdle")}>{boot.safeIdle}</Banner>);
   else if (boot?.profile.mode === "invalid") out.push(<Banner key="inv" tone="err" title={t("play.banner.noModsLoaded")} actions={<SendToSupport from="banner" target={{ game: game.id }} kind="mod" />}>{boot.profile.error ?? t("play.banner.profileInvalid")}</Banner>);
+  if (modsFailed.length && modStartKey) out.push(<ModStartNotice key="mod-start" gameId={game.id} startKey={modStartKey} failed={modsFailed} nameOf={nameOf} />);
   if (!out.length) return null;
   return <div className="k-stack k-hero-banner" style={{ gap: 6 }}>{out}</div>;
 }

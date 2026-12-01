@@ -708,6 +708,14 @@
     "render_off_errors": "{mod}: wyłączono obsługę renderowania (błędy)",
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
   },
+  "modstart": {
+    "toast": {
+      "one": "Kiln: {count} mod się nie uruchomił. Zobacz Mody w menu Kiln lub stronę Graj w launcherze.",
+      "few": "Kiln: {count} mody się nie uruchomiły. Zobacz Mody w menu Kiln lub stronę Graj w launcherze.",
+      "many": "Kiln: {count} modów się nie uruchomiło. Zobacz Mody w menu Kiln lub stronę Graj w launcherze.",
+      "other": "Kiln: {count} moda się nie uruchomiło. Zobacz Mody w menu Kiln lub stronę Graj w launcherze."
+    }
+  },
   "refusal": {
     "server": "Serwer odrzucił tę grę.",
     "named": "{server} odrzucił tę grę.",

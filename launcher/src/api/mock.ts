@@ -12,7 +12,7 @@ import type {
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
-import type { Preflight, StartWarning } from "./commands";
+import type { Preflight, StartWarning, StartFailure } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
@@ -753,6 +753,19 @@ function startSetup(g: GameInstall): StartSetup {
 }
 /** `?mock=windows-start`: the start dialog as Windows shows it (no Proton, Wine or prefix). */
 const WIN_MOCK = MODE === "windows-start";
+
+/** `?modsFailed`: the last start's mods that did not start (HadToRegister's start of 2026-12-01 on build 27063612), for the
+ *  Play page's notice (shell/ModStartNotice.tsx). Off by default: the example start has none. */
+const MODS_FAILED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modsFailed");
+const MODS_FAILED_EXAMPLE: StartFailure[] = [
+  { id: "hollow-halls-progression", name: "Hollow Halls Progression", source: "greeneye", sourceName: "Greeneye Loader",
+    reason: "did not start: 2 of its 12 signatures were not found in the game's code", cause: "update" },
+  { id: "find", name: "Find - Base Storage Search", source: "greeneye", sourceName: "Greeneye Loader",
+    reason: "did not start: 2 of its 22 signatures were not found in the game's code", cause: "update" },
+  { id: "unlock-map-markers", name: "The Worst Map Mod", source: "greeneye", sourceName: "Greeneye Loader", reason: "did not start", cause: "update" },
+  { id: "xhl-vein-mining", source: "kiln", sourceName: "Kiln",
+    reason: "mod xhl-vein-mining: OnLoad failed (InvalidOperationException: The XHL gameplay library failed to start (2). See kiln.log. (in OnLoad))", cause: "error" },
+];
 
 /** Games started in this session (a first run has no boot.json before its first start). */
 const launched = new Set<string>();
@@ -2079,7 +2092,8 @@ const handlers: Record<string, Handler> = {
       "[E 12:01:20.749] [kiln] kiln service tick 'kiln creature brains' threw (1x): System.InvalidOperationException: wrong thread",
       "[E 12:01:22.073] [kiln] kiln service tick 'kiln creature brains' threw (2x): System.InvalidOperationException: wrong thread",
     ] };
-    return { stoppedStart: stoppedStarts[S(a.gameId)] ?? null, boot, mods: boot ? (modsExample as unknown as ModsJson) : null, native: boot ? (nativeExample as unknown as NativeJson) : null, stale: !r && !!boot, log };
+    return { stoppedStart: stoppedStarts[S(a.gameId)] ?? null, boot, mods: boot ? (modsExample as unknown as ModsJson) : null, native: boot ? (nativeExample as unknown as NativeJson) : null, stale: !r && !!boot, log,
+      failed: boot && MODS_FAILED ? MODS_FAILED_EXAMPLE : [] };
   },
 
   // what kiln-eml does before the game's window exists: only on request (tests: `__kilnMock.setPreStart`), so that a plain
