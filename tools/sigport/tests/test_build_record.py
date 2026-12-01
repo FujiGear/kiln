@@ -40,7 +40,9 @@ def run(argv):
     return rc, out.getvalue()
 
 
-class Synthetic(unittest.TestCase):
+class Fixture(unittest.TestCase):
+    """A synthetic exe and sigdb (no tests of its own)."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.d = Path(self.tmp.name)
@@ -99,6 +101,7 @@ class Synthetic(unittest.TestCase):
             files.append(str(p))
         return run(["apply"] + files + ["--record", str(self.path)])
 
+class Synthetic(Fixture):
     def test_fresh_record_lists_every_declared_name(self):
         rec = self.new_record()
         self.assertEqual(rec["record"], 2)
@@ -276,6 +279,183 @@ class Synthetic(unittest.TestCase):
         rc, out = self.check()
         self.assertEqual(rc, 1)
         self.assertIn("record format 1", out)
+
+
+class Holds(Fixture):
+    """The record's "holds" (docs/kiln/sigport.md "Holds"): sigdb features and capability rows the core keeps off on this
+    exe although their names resolve. --hold / --unhold on a write or a refresh, kept by every refresh, validated by
+    check (on every record: the core applies the holds of whichever record matches the running exe)."""
+
+    def setUp(self):
+        super().setUp()
+        # the sources a capability name must appear in (a string literal, or `name` in a doc): a stand-in for the tree
+        self.src = self.d / "src"
+        (self.src / "services").mkdir(parents=True)
+        (self.src / "services" / "world.cpp").write_text('report("ai.target", ...); report("tools.actions.add", ...);\n')
+        (self.src / "tests").mkdir()
+        (self.src / "tests" / "only_in_a_test.cpp").write_text('rep("test.only.row", ...);\n')
+        self.common += ["--capability-root", str(self.src)]
+
+    def edit(self, change):
+        rec = json.loads(self.path.read_text())
+        change(rec)
+        self.path.write_text(json.dumps(rec, indent=2) + "\n")
+
+    def refresh(self, *extra):
+        return run(["server", str(self.exe), "--refresh"] + self.common + list(extra))
+
+    def check(self):
+        empty = self.d / "no-must-port.json"
+        empty.write_text(json.dumps({"format": 1, "names": []}))
+        return run(["check", "server", "--symbols", str(self.symbols), "--builds", str(self.builds),
+                    "--capability-root", str(self.src), "--must-port", str(empty)])
+
+    def test_hold_on_a_new_record(self):
+        rec = self.new_record("--hold", "feature:extra.target=the game changed this; Kiln has not re-checked it",
+                              "--hold", "capability:ai.target=enemy aggro moved", "--hold", "thing=a bare name: a feature")
+        self.assertEqual(rec["holds"], [{"capability": "ai.target", "reason": "enemy aggro moved"},
+                                        {"feature": "extra.target",
+                                         "reason": "the game changed this; Kiln has not re-checked it"},
+                                        {"feature": "thing", "reason": "a bare name: a feature"}], "sorted by name")
+        self.assertEqual(list(rec).index("holds"), list(rec).index("note") + 1, "holds sit right after the note")
+        self.assertTrue(rec["features"]["extra.target"], "a hold does not change what the offline resolve says")
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("3 holds (capability ai.target, feature extra.target, feature thing)", out)
+
+    def test_refresh_keeps_holds_and_adds_and_removes_them(self):
+        self.new_record("--verified", "--note", "ran things", "--hold", "feature:thing=why one")
+        rc, out = self.refresh()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("unchanged", out)
+        first = self.path.read_bytes()
+        self.assertEqual(json.loads(first)["holds"], [{"feature": "thing", "reason": "why one"}])
+        rc, out = self.refresh("--hold", "feature:extra.target=why two", "--hold", "feature:thing=why one, reworded",
+                               "--hold", "capability:tools.actions.add=why three")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("hold     feature extra.target: why two", out)
+        self.assertIn("hold     capability tools.actions.add: why three", out)
+        rec = json.loads(self.path.read_text())
+        self.assertEqual(rec["holds"], [{"feature": "extra.target", "reason": "why two"},
+                                        {"feature": "thing", "reason": "why one, reworded"},
+                                        {"capability": "tools.actions.add", "reason": "why three"}])
+        self.assertTrue(rec["verified"])
+        self.assertEqual(rec["note"], "ran things")
+        second = self.path.read_bytes()
+        rc, out = self.refresh()
+        self.assertEqual((rc, self.path.read_bytes()), (0, second), "a refresh with no change is byte for byte the same")
+        rc, out = self.refresh("--unhold", "thing", "--unhold", "capability:tools.actions.add")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("unhold   feature thing", out)
+        self.assertIn("unhold   capability tools.actions.add", out)
+        self.assertEqual(json.loads(self.path.read_text())["holds"], [{"feature": "extra.target", "reason": "why two"}])
+        rc, out = self.refresh("--unhold", "feature:extra.target")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("holds", json.loads(self.path.read_text()), "no hold left: no key (absent = none)")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_hold_survives_apply(self):
+        rec = self.new_record("--hold", "feature:thing=why")
+        rc, out = self.apply(self.lab_result(rec, ["core"]))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(self.path.read_text())["holds"], [{"feature": "thing", "reason": "why"}])
+
+    def test_hold_of_a_described_symbol(self):
+        doc = copy.deepcopy(EXTRA)
+        doc["symbols"]["extra/CallSite"]["sig"] = {"args": []}
+        self.write_extra(doc)
+        rec = self.new_record("--hold", "feature:sig/extra/CallSite=its arguments moved")
+        self.assertEqual(rec["holds"][0]["feature"], "sig/extra/CallSite")
+        self.assertEqual(self.check()[0], 0)
+
+    def refused(self, argv):
+        err = io.StringIO()
+        from contextlib import redirect_stderr
+        with redirect_stdout(io.StringIO()), redirect_stderr(err), self.assertRaises(SystemExit) as e:
+            br.main(argv)
+        self.assertNotEqual(e.exception.code, 0)
+        return err.getvalue()
+
+    def test_bad_hold_arguments_are_refused_and_nothing_is_written(self):
+        new = ["server", str(self.exe), "--steam-build", "100"] + self.common
+        self.assertIn("feature no.such.feature: no feature of this side", self.refused(new + ["--hold", "no.such.feature=why"]))
+        self.assertFalse((self.builds / "server").exists() and any((self.builds / "server").iterdir()))
+        self.assertIn("[feature:|capability:]NAME=REASON", self.refused(new + ["--hold", "thing"]))
+        self.assertIn("no reason", self.refused(new + ["--hold", "thing=  "]))
+        self.assertIn("--unhold", self.refused(new + ["--unhold", "thing"]))  # only with --refresh
+        self.assertIn("capability thing: a sigdb feature of this side; hold it as feature:thing",
+                      self.refused(new + ["--hold", "capability:thing=a row"]))
+        self.assertIn("capability ai.targte: no row of that name in Kiln's sources or docs",
+                      self.refused(new + ["--hold", "capability:ai.targte=typo"]))
+        self.assertIn("capability test.only.row: no row of that name", self.refused(new + ["--hold", "capability:test.only.row=r"]))
+        self.assertIn("capability bad name: not a capability name", self.refused(new + ["--hold", "capability:bad name=r"]))
+        self.assertIn("feature tools.actions.add: no feature of this side",
+                      self.refused(new + ["--hold", "feature:tools.actions.add=a row, not a feature"]))
+        self.assertIn("held twice", self.refused(new + ["--hold", "thing=a", "--hold", "feature:thing=b"]))
+        self.new_record("--hold", "thing=why")
+        before = self.path.read_bytes()
+        refresh = ["server", str(self.exe), "--refresh"] + self.common
+        self.assertIn("extra.target is not held", self.refused(refresh + ["--unhold", "extra.target"]))
+        self.assertIn("capability thing is not held", self.refused(refresh + ["--unhold", "capability:thing"]))
+        self.assertIn("both", self.refused(refresh + ["--hold", "thing=x", "--unhold", "thing"]))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_plain_write_refuses_to_drop_holds(self):
+        self.new_record("--hold", "thing=why")
+        self.assertIn("holds", self.refused(["server", str(self.exe)] + self.common))
+        self.assertEqual(json.loads(self.path.read_text())["holds"], [{"feature": "thing", "reason": "why"}])
+
+    def test_refresh_keeps_a_hold_sigdb_no_longer_declares_and_check_refuses_it(self):
+        self.new_record("--hold", "feature:extra.target=why")
+        doc = copy.deepcopy(EXTRA)
+        del doc["features"]["extra.target"]
+        self.write_extra(doc)
+        rc, out = self.refresh()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("warning: hold feature extra.target: no feature of this side", out)
+        self.assertEqual(json.loads(self.path.read_text())["holds"][0]["feature"], "extra.target")
+        rc, out = self.check()
+        self.assertEqual(rc, 1)
+        self.assertIn("hold feature extra.target: no feature of this side", out)
+
+    def test_check_refuses_malformed_holds(self):
+        self.new_record()
+        cases = [
+            ({"feature": "thing"}, "holds is not a list"),
+            ([{"feature": "nope", "reason": "r"}], "hold feature nope: no feature of this side"),
+            (["thing"], "holds[0] is not an object"),
+            ([{"feature": "thing"}], "hold feature thing: no reason"),
+            ([{"feature": "thing", "reason": " "}], "hold feature thing: no reason"),
+            ([{"reason": "r"}], "holds[0] names neither a feature nor a capability"),
+            ([{"feature": "thing", "capability": "ai.target", "reason": "r"}], "holds[0] names a feature and a capability"),
+            ([{"feature": 7, "reason": "r"}], "holds[0]: feature is not a string"),
+            ([{"feature": "thing", "reason": "r", "side": "client"}], "hold feature thing: unknown key side"),
+            ([{"feature": "thing", "reason": "a"}, {"feature": "thing", "reason": "b"}], "hold thing: held twice"),
+            ([{"feature": "thing", "reason": "a"}, {"capability": "thing", "reason": "b"}], "hold thing: held twice"),
+            ([{"feature": "tools.actions.add", "reason": "a service row"}], "hold feature tools.actions.add: no feature of this side"),
+            ([{"capability": "thing", "reason": "r"}], "hold capability thing: a sigdb feature of this side"),
+            ([{"capability": "nope.row", "reason": "r"}], "hold capability nope.row: no row of that name"),
+            ([{"capability": "bad name", "reason": "r"}], "hold capability bad name: not a capability name"),
+        ]
+        for holds, line in cases:
+            with self.subTest(line=line):
+                self.edit(lambda r: r.__setitem__("holds", holds))
+                rc, out = self.check()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(line, out)
+        self.edit(lambda r: r.__setitem__("holds", []))
+        self.assertEqual(self.check()[0], 0, "an empty list holds nothing and is fine")
+
+    def test_check_validates_holds_of_superseded_records_too(self):
+        """The core applies the holds of whichever record matches the running exe, also an older build's."""
+        self.new_record()
+        old = self.builds / "server" / ("0" * 64 + ".json")
+        old.write_text(json.dumps({"sha256": "0" * 64, "steam_build": 5, "verified": True, "note": "",
+                                   "holds": [{"feature": "gone.feature", "reason": "r"}],
+                                   "features": {}, "symbols": {}, "constants": {}}))
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hold feature gone.feature: no feature of this side", out)
 
 
 class Collect(unittest.TestCase):
