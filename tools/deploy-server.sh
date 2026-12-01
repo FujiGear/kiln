@@ -97,12 +97,12 @@ fi
 bin=$out/cmake/bin
 k=$server/kiln
 mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
-# Lab-only parts: kiln-labbot (bot players, native/services/labbot) and the labbot-test mod (their control channel,
-# mods/tests/labbot-test) go to a lab only: a server whose kiln.json policy is "any" once this deploy is done (the rule
+# Lab-only parts: kiln-labbot (bot players, native/services/labbot), labbot-test (their control channel) and tools-test
+# (the bot's terrain strokes, mods/tests/tools-test) go to a lab only: a server whose kiln.json policy is "any" (the rule
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
 # server with --policy verified-only) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
-lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test)
+lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test)
 effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
 import json, sys
 path, given = sys.argv[1:]
