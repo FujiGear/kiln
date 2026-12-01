@@ -298,7 +298,9 @@ fn the_server_part_goes_into_a_server_folder_and_builds_the_player_modpack() {
     req.overrides[1].side = PartSide::Server;
     let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
     let server = t.0.join("server");
-    put(&server, "enshrouded_server.json", br#"{ "name": "Isles", "queryPort": 15637, "gameSettings": { "playerHealthFactor": 1 } }"#);
+    // the user groups (with a capitalised right an older Kiln wrote) are not the pack's business: left byte for byte
+    let groups = r#""userGroups": [ { "name": "Admin", "password": "adm", "CanKickBan": true, "canEditBase": true, "reservedSlots": 2 } ]"#;
+    put(&server, "enshrouded_server.json", format!(r#"{{ "name": "Isles", "queryPort": 15637, "gameSettings": {{ "playerHealthFactor": 1 }}, {groups} }}"#).as_bytes());
     std::fs::create_dir_all(server.join("kiln/mods")).unwrap();
     let inst = kiln_manage::server::instance::steam_instance("pack-test", &server, None);
     let sreq = pack::ServerInstallRequest {
@@ -314,6 +316,7 @@ fn the_server_part_goes_into_a_server_folder_and_builds_the_player_modpack() {
     assert!(r.settings);
     let s = json_of(&server.join("enshrouded_server.json"));
     assert_eq!(s["gameSettings"]["playerHealthFactor"], serde_json::json!(1.5));
+    assert!(std::fs::read_to_string(server.join("enshrouded_server.json")).unwrap().contains(groups));
     // the player modpack (format 1) carries what the server runs, the layer included
     let mp = r.modpack.unwrap();
     let ids: Vec<&str> = mp.manifest.mods.iter().map(|m| m.id.as_str()).collect();

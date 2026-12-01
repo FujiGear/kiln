@@ -308,6 +308,10 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     if !dir.join(super::game::EXE).exists() {
         return Err(Error::not_found(format!("{} has no {} (install it first)", dir.display(), super::game::EXE)));
     }
+    // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
+    if let Some(line) = super::settings::repair_legacy_rights(&dir.join(super::game::CONFIG)) {
+        progress.report(None, &line);
+    }
     let mut prepared = prepare_local(dirs, dir)?;
     let notes = prepared.as_ref().map(|h| h.lines()).unwrap_or_default();
     for n in &notes {
@@ -1077,6 +1081,10 @@ mod unix_runner {
         }
         if !inst.exe().exists() {
             return Err(Error::not_found(format!("{} missing (kilnctl install {})", inst.exe().display(), inst.name)));
+        }
+        // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
+        if let Some(line) = super::super::settings::repair_legacy_rights(&inst.dir.join(super::super::game::CONFIG)) {
+            log(line);
         }
         // the cook lock is held until Wine was started
         let prepared = super::prepare_local(dirs, &inst.dir)?;

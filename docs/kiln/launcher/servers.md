@@ -215,8 +215,15 @@ local servers). It holds the shared admin session while the server runs.
 - **logs**: the shared LogsFor (kiln.log, the game log, proxy.log, mod logs). **ticks**: the tick stats.
 - **settings**: `enshrouded_server.json`: name, slots, port, chat, preset, every difficulty setting (the game's
   ranges, minutes stored as nanoseconds), user groups (passwords unique, permissions, reserved
-  slots), bans. Validated, unknown keys kept, written with tabs. Refused while the
-  server runs (the game rewrites the file).
+  slots), bans. Validated; only the values that change are written, every other byte stays (layout, `4.000000`, unknown
+  keys, a BOM, line ends). Refused while the server runs (the game rewrites the file). (0.2.0-dev.32.2) Rights go under
+  the game's own keys (`canKickBan`, `canAccessInventories`, `canEditWorld`, `canEditBase`, `canExtendBase`); Kiln up to
+  0.2.0-dev.32.1 wrote `CanKickBan`.., which the game never read (it then used its defaults: canEditWorld on, the rest
+  off). Such a key alone is shown under the game's key and moved there by the next save of the groups or local start;
+  beside the game's key the game's wins, the page asks the player to check each group's rights, and the next save of
+  the groups drops the old key. A save sends of each group only what changed on the page (the file keeps the rest, a
+  hand edit included); it is refused when a key it changes is written twice in the file, or when a group the page read
+  is gone from the file.
 - **configs**: while the server runs, the live configs (admin ops `config_list`, `config_set`, `config_reload`: Kiln
   checks each change and applies it at once, except entries marked Restart); while it is stopped, the shared
   ConfigEditor on `{server: id}` (offline JSONC edits).

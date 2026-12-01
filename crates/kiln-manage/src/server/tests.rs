@@ -115,6 +115,34 @@ fn start_stages_and_last_successful_duration() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// What the game reads at a start: user group rights an older Kiln wrote under capitalised keys only (0.2.0-dev.32.1 and
+/// before; the game never read them) are under the game's keys by then, and the start's log says so.
+#[test]
+fn a_start_moves_rights_an_older_kiln_wrote_before_the_game_reads_the_file() {
+    struct Lines(Vec<String>);
+    impl Progress for Lines {
+        fn report(&mut self, _: Option<f32>, m: &str) {
+            self.0.push(m.to_owned());
+        }
+        fn stage(&mut self, _: &str) {}
+    }
+    let root = scratch("start-rights");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let cfg = instance.dir.clone().unwrap().join(super::game::CONFIG);
+    let file = r#"{"name": "Fury", "userGroups": [{"name": "Admin", "password": "adm", "CanKickBan": true, "CanEditBase": true, "reservedSlots": 2}]}"#;
+    std::fs::write(&cfg, file).unwrap();
+    let mut lines = Lines(Vec::new());
+    let mut seen = String::new();
+    let r = run::start_via(None, &instance, &mut lines, &mut |_, _, _, _| {
+        seen = std::fs::read_to_string(&cfg).unwrap();
+        Err(crate::Error::invalid("fake runner"))
+    });
+    assert!(r.is_err());
+    assert_eq!(seen, file.replace("CanKickBan", "canKickBan").replace("CanEditBase", "canEditBase"));
+    assert!(lines.0.iter().any(|l| l.contains("(canKickBan, canEditBase)") && l.contains("1 of 1 groups") && !l.contains("adm")), "{:?}", lines.0);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_wine_start_has_the_wine_stage_and_kilns_line_ends_the_wait() {
     let root = scratch("start-wine");
