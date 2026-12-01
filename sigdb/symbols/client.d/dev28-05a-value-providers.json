@@ -16,6 +16,17 @@
       ],
       "comment": "The item detail's bar draw call (rcx = the temporary Bar descriptor at rbp + 0x50: +0 fraction, +4 current, +8 max, the label block at +0x38/+0x48 from rbp - 0x60/- 0x50; rdi = the thumbnail descriptor, its +0x18 the detail's record); both of the game's branches (durability, fuel) reach it. One strategy per build shape: client 26430625 (the label store right before the call, xmm1 a constant), then client 27054636 (FuelToCharges inlined into the fuel branch; xmm1 = the UI scale times a constant; the call is 0x59 bytes after the r8d = 0x303 store)"
     },
+    "@ui/DetailBar.fields": {
+      "comment": "The item detail's bar fills before ui/DetailBarDraw (rcx there = the Bar at rbp + 0x50): the thumbnail descriptor's record (mov rcx, [rdi + ui/detail.view], twice, with the view's fuel maximum), and the durability branch: fraction to Bar +0 (movss [rbp+0x50]), the view's durability pair to Bar +4 / +8 (rbp+0x54/+0x58), so ui/bar.fraction, ui/bar.current and ui/bar.max are pinned for the detail too. One pattern per site matches clients 26430625 and 27054636",
+      "find": [
+        {
+          "pattern": "84 C0 74 0C 48 8B 4F {ui/detail.view:d8} B0 01 0F B7 51 {ui/view.fuelMax:d8} EB 13 48 8B 4F {ui/detail.view:d8} 32 C0 0F B7 51 {ui/view.fuelMax:d8} 66 85 D2"
+        },
+        {
+          "pattern": "0F 2F ?? ?? ?? ?? ?? F3 0F 11 ?? 50 8B 41 {ui/view.durability:d8} 89 45 54 8B 41 {ui/view.durabilityMax:d8} 89 45 58"
+        }
+      ]
+    },
     "ui/SlotBarDraw": {
       "find": [
         {
@@ -337,7 +348,7 @@
       "min_votes": 1
     },
     "ui/detail.view": {
-      "value": 24
+      "min_votes": 1
     },
     "ui/bar.fraction": {
       "value": 0
@@ -394,7 +405,8 @@
         "ui/WaterChargeAmount",
         "ui/UiApp",
         "@ui/ViewFill.call",
-        "@ui/ViewFill.fields"
+        "@ui/ViewFill.fields",
+        "@ui/DetailBar.fields"
       ],
       "constants": [
         "ui/detail.view",

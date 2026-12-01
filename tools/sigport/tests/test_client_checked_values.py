@@ -39,6 +39,7 @@ FEATURES = (
     # 0.2.0-dev.32.7 (gc6-uivalues): the rest of the kiln.ui.values family, whose code gate (ui_values_service.cpp
     # layout_supported) qualified client 26430625 alone until then
     "ui.values.hud", "ui.chest.buttons", "ui.hud.lines", "ui.hud.banner", "map.view", "map.view.clip",
+    "ui.values.detail", "ui.values.held",
 )
 # Fixed in parallel work on the same files, not by this test's change set: npcspeech.bubble / npcspeech.voice (their
 # constants are npcspeech.json's, whose NpcBubble entry the 0.2.0-dev.32.6 hotfix re-ports), npcspeech.close (its talk
@@ -70,11 +71,13 @@ PINNED = {
     # 0x48: the appended view's address, index*9 scaled by 8 (lea rcx, [rax + rax*8]; lea r, [rax + rcx*8])
     "ui/view.stride": ("@ui/ViewFill.fields",),
     # the slot bar: lea rcx, [rbp + 0x20] (the Bar), movss [rbp + 0x20] (+0 fraction), the fuel pair widened to
-    # [rbp + 0x24] (+4 current) and [rbp + 0x28] (+8 max), the label block at [rbp + 0x58] (+0x38)
-    "ui/bar.fraction": ("ui/SlotBarDraw",),
-    "ui/bar.current": ("ui/SlotBarDraw",),
-    "ui/bar.max": ("ui/SlotBarDraw",),
-    "ui/bar.label": ("ui/SlotBarDraw",),
+    # [rbp + 0x24] (+4 current) and [rbp + 0x28] (+8 max), the label block at [rbp + 0x58] (+0x38); the detail bar:
+    # the Bar at rbp + 0x50 (ui/DetailBarDraw: lea rcx, [rbp + 0x50]; its label block at [rbp + 0x88]), the
+    # durability branch's movss [rbp + 0x50] and pair at [rbp + 0x54] / [rbp + 0x58] (@ui/DetailBar.fields)
+    "ui/bar.fraction": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.current": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.max": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.label": ("ui/SlotBarDraw", "ui/DetailBarDraw"),
     # 0x20: two 16-byte stores into the hidden result, the second at +ui/slot.hoverCandidate
     "ui/slot.resultBytes": ("ui/ItemSlotResult",),
     # 0: cmp [rbx], eax, the candidates' test of a model's owner against the play data's entity

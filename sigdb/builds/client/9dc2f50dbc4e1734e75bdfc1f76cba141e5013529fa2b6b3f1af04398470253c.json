@@ -8,7 +8,7 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1545,
+    "symbols": 1546,
     "constants": 1480,
     "features": 352
   },
@@ -4112,6 +4112,7 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/DetailBar.fields": "static",
         "@ui/Mana.fields": "static",
         "@ui/Models.fields": "static",
         "@ui/PlayerUiUpdate.local": "static",
