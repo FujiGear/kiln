@@ -22,6 +22,7 @@ Kiln.EntityView.Read<T>(string! component) -> T
 Kiln.EntityView.Row.get -> int
 Kiln.EntityView.Step.get -> ulong
 Kiln.EntityView.Write<T>(string! component) -> T
+Kiln.EntityView.WriteUnmarked<T>(string! component) -> T
 Kiln.EntityViewHandler
 Kiln.IGameProgram<TSelf>
 Kiln.IGameProgram<TSelf>.Bind(Kiln.EntityView entity) -> TSelf

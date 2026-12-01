@@ -252,6 +252,8 @@ Kiln.ContentSyncStatus.Applied.get -> int
 Kiln.ContentSyncStatus.Applied.init -> void
 Kiln.ContentSyncStatus.AppliedAt.get -> System.DateTime?
 Kiln.ContentSyncStatus.AppliedAt.init -> void
+Kiln.ContentSyncStatus.BalanceNotSynchronizedPeers.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.ContentSyncStatus.BalanceNotSynchronizedPeers.init -> void
 Kiln.ContentSyncStatus.Bytes.get -> int
 Kiln.ContentSyncStatus.Bytes.init -> void
 Kiln.ContentSyncStatus.CompressedBytes.get -> int
@@ -520,6 +522,7 @@ Kiln.GameDataRegistry.Section.get -> Kiln.GameDataSection
 Kiln.GameDataRegistry.this[int index].get -> Kiln.GameDataEntry!
 Kiln.GameDataSection
 Kiln.GameDataSection.Arsenals = 2 -> Kiln.GameDataSection
+Kiln.GameDataSection.Balance = 8 -> Kiln.GameDataSection
 Kiln.GameDataSection.Buffs = 4 -> Kiln.GameDataSection
 Kiln.GameDataSection.Items = 7 -> Kiln.GameDataSection
 Kiln.GameDataSection.Perks = 5 -> Kiln.GameDataSection
@@ -693,6 +696,25 @@ Kiln.ItemTexts.SecondaryAction.get -> string?
 Kiln.ItemTexts.SecondaryAction.init -> void
 Kiln.ItemTexts.TertiaryAction.get -> string?
 Kiln.ItemTexts.TertiaryAction.init -> void
+Kiln.LootRoll
+Kiln.LootRoll.BaseLevel.get -> float
+Kiln.LootRoll.BaseLevel.set -> void
+Kiln.LootRoll.Kind.get -> Kiln.LootRollKind
+Kiln.LootRoll.LevelOffset.get -> float
+Kiln.LootRoll.LevelOffset.set -> void
+Kiln.LootRoll.LootRoll() -> void
+Kiln.LootRoll.Opener.get -> Kiln.EntityId
+Kiln.LootRoll.RangeMax.get -> float
+Kiln.LootRoll.RangeMax.set -> void
+Kiln.LootRoll.RangeMin.get -> float
+Kiln.LootRoll.RangeMin.set -> void
+Kiln.LootRoll.SceneNode.get -> uint
+Kiln.LootRoll.SetExactLevel(float level) -> void
+Kiln.LootRoll.SetFloor(float level) -> void
+Kiln.LootRoll.Source.get -> Kiln.EntityId
+Kiln.LootRollHandler
+Kiln.LootRollKind
+Kiln.LootRollKind.Container = 1 -> Kiln.LootRollKind
 Kiln.NewContent
 Kiln.ReadOnlyField<T>
 Kiln.ReadOnlyField<T>.Deconstruct(out string! Section, out string! Path) -> void
@@ -1111,6 +1133,7 @@ static Kiln.Content.LoadTextsAsync(string? language, System.Threading.Cancellati
 static Kiln.Content.LoadVoxelMaterialsAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.VoxelMaterialCatalog!>!
 static Kiln.Content.Loot.get -> Kiln.ContentRegistry!
 static Kiln.Content.OnReady(System.Action<Kiln.ContentReadyEvent!>! handler) -> void
+static Kiln.Content.OnRoll(Kiln.LootRollHandler! handler) -> System.IDisposable!
 static Kiln.Content.PackReport() -> string!
 static Kiln.Content.Perks.get -> Kiln.GameDataRegistry!
 static Kiln.Content.Ready.get -> bool
@@ -1241,6 +1264,7 @@ static Kiln.TooltipValue.operator !=(Kiln.TooltipValue? left, Kiln.TooltipValue?
 static Kiln.TooltipValue.operator ==(Kiln.TooltipValue? left, Kiln.TooltipValue? right) -> bool
 static Kiln.VoxelMaterial.operator !=(Kiln.VoxelMaterial? left, Kiln.VoxelMaterial? right) -> bool
 static Kiln.VoxelMaterial.operator ==(Kiln.VoxelMaterial? left, Kiln.VoxelMaterial? right) -> bool
+virtual Kiln.LootRollHandler.Invoke(ref Kiln.LootRoll roll) -> void
 ~override Kiln.ContentSyncStatus.Equals(object obj) -> bool
 ~override Kiln.ContentSyncStatus.ToString() -> string
 ~override Kiln.ContentValue.Equals(object obj) -> bool

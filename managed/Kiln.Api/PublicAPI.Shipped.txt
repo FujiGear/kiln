@@ -1428,6 +1428,18 @@ Kiln.WorldPosition.Z.init -> void
 [KILNX031]static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
 [KILNX031]static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
 [KILNX031]virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
+[KILNX033]Kiln.ConfigEntry.Unit.get -> string?
+[KILNX033]Kiln.ConfigEntry.Unit.init -> void
+[KILNX033]Kiln.ItemIconAttribute
+[KILNX033]Kiln.ItemIconAttribute.Item.get -> string!
+[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
+[KILNX033]Kiln.ModInfo.Icon.get -> string?
+[KILNX033]Kiln.ModInfo.Icon.init -> void
+[KILNX033]Kiln.RangeAttribute.Unit.get -> string?
+[KILNX033]Kiln.RangeAttribute.Unit.set -> void
+[KILNX033]Kiln.SwatchAttribute
+[KILNX033]Kiln.SwatchAttribute.Color.get -> string!
+[KILNX033]Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void
 const Kiln.EcsPrograms.ClientWorldCapability = "world.programs.client" -> string!
 const Kiln.Events.MaxDepth = 32 -> int
 const Kiln.Events.MaxFaults = 5 -> int

@@ -41,6 +41,8 @@ Kiln.EffectiveRules.BuildCost.get -> double
 Kiln.EffectiveRules.BuildCost.init -> void
 Kiln.EffectiveRules.BuildInShroud.get -> bool
 Kiln.EffectiveRules.BuildInShroud.init -> void
+Kiln.EffectiveRules.BuildInWater.get -> bool
+Kiln.EffectiveRules.BuildInWater.init -> void
 Kiln.EffectiveRules.BuildOutsideBases.get -> bool
 Kiln.EffectiveRules.BuildOutsideBases.init -> void
 Kiln.EffectiveRules.BuildRefund.get -> double
@@ -69,12 +71,20 @@ Kiln.EffectiveRules.GlideSink.get -> double
 Kiln.EffectiveRules.GlideSink.init -> void
 Kiln.EffectiveRules.GlideSteer.get -> Kiln.GlideSteerRule?
 Kiln.EffectiveRules.GlideSteer.init -> void
+Kiln.EffectiveRules.IgnoreAreaOccupied.get -> bool
+Kiln.EffectiveRules.IgnoreAreaOccupied.init -> void
 Kiln.EffectiveRules.IgnoreBasePermissions.get -> bool
 Kiln.EffectiveRules.IgnoreBasePermissions.init -> void
 Kiln.EffectiveRules.IgnoreEnemiesNearby.get -> bool
 Kiln.EffectiveRules.IgnoreEnemiesNearby.init -> void
 Kiln.EffectiveRules.IgnoreNoBuildZones.get -> bool
 Kiln.EffectiveRules.IgnoreNoBuildZones.init -> void
+Kiln.EffectiveRules.IgnoreSurfaceAngle.get -> bool
+Kiln.EffectiveRules.IgnoreSurfaceAngle.init -> void
+Kiln.EffectiveRules.IgnoreTerrainMaterial.get -> bool
+Kiln.EffectiveRules.IgnoreTerrainMaterial.init -> void
+Kiln.EffectiveRules.IgnoreTooFarAway.get -> bool
+Kiln.EffectiveRules.IgnoreTooFarAway.init -> void
 Kiln.EffectiveRules.Invulnerable.get -> bool
 Kiln.EffectiveRules.Invulnerable.init -> void
 Kiln.EffectiveRules.IsDefault.get -> bool
@@ -96,6 +106,12 @@ Kiln.EffectiveRules.NoFallDamage.get -> bool
 Kiln.EffectiveRules.NoFallDamage.init -> void
 Kiln.EffectiveRules.Player.get -> Kiln.EntityId
 Kiln.EffectiveRules.Player.init -> void
+Kiln.EffectiveRules.PlayerCompassDistance.get -> float?
+Kiln.EffectiveRules.PlayerCompassDistance.init -> void
+Kiln.EffectiveRules.PlayerNameplateDistance.get -> float?
+Kiln.EffectiveRules.PlayerNameplateDistance.init -> void
+Kiln.EffectiveRules.PlayerNearDistance.get -> float?
+Kiln.EffectiveRules.PlayerNearDistance.init -> void
 Kiln.EffectiveRules.SameAs(Kiln.EffectiveRules! o) -> bool
 Kiln.EffectiveRules.SkillCost.get -> double
 Kiln.EffectiveRules.SkillCost.init -> void
@@ -169,6 +185,8 @@ Kiln.PlayerRules.BuildCost.get -> double?
 Kiln.PlayerRules.BuildCost.init -> void
 Kiln.PlayerRules.BuildInShroud.get -> bool?
 Kiln.PlayerRules.BuildInShroud.init -> void
+Kiln.PlayerRules.BuildInWater.get -> bool?
+Kiln.PlayerRules.BuildInWater.init -> void
 Kiln.PlayerRules.BuildOutsideBases.get -> bool?
 Kiln.PlayerRules.BuildOutsideBases.init -> void
 Kiln.PlayerRules.BuildRefund.get -> double?
@@ -192,12 +210,20 @@ Kiln.PlayerRules.GlideSink.get -> double?
 Kiln.PlayerRules.GlideSink.init -> void
 Kiln.PlayerRules.GlideSteer.get -> Kiln.GlideSteerRule?
 Kiln.PlayerRules.GlideSteer.init -> void
+Kiln.PlayerRules.IgnoreAreaOccupied.get -> bool?
+Kiln.PlayerRules.IgnoreAreaOccupied.init -> void
 Kiln.PlayerRules.IgnoreBasePermissions.get -> bool?
 Kiln.PlayerRules.IgnoreBasePermissions.init -> void
 Kiln.PlayerRules.IgnoreEnemiesNearby.get -> bool?
 Kiln.PlayerRules.IgnoreEnemiesNearby.init -> void
 Kiln.PlayerRules.IgnoreNoBuildZones.get -> bool?
 Kiln.PlayerRules.IgnoreNoBuildZones.init -> void
+Kiln.PlayerRules.IgnoreSurfaceAngle.get -> bool?
+Kiln.PlayerRules.IgnoreSurfaceAngle.init -> void
+Kiln.PlayerRules.IgnoreTerrainMaterial.get -> bool?
+Kiln.PlayerRules.IgnoreTerrainMaterial.init -> void
+Kiln.PlayerRules.IgnoreTooFarAway.get -> bool?
+Kiln.PlayerRules.IgnoreTooFarAway.init -> void
 Kiln.PlayerRules.Invulnerable.get -> bool?
 Kiln.PlayerRules.Invulnerable.init -> void
 Kiln.PlayerRules.KeepBuildsOutsideBases.get -> bool?
@@ -216,6 +242,12 @@ Kiln.PlayerRules.NoClip.get -> bool?
 Kiln.PlayerRules.NoClip.init -> void
 Kiln.PlayerRules.NoFallDamage.get -> bool?
 Kiln.PlayerRules.NoFallDamage.init -> void
+Kiln.PlayerRules.PlayerCompassDistance.get -> float?
+Kiln.PlayerRules.PlayerCompassDistance.init -> void
+Kiln.PlayerRules.PlayerNameplateDistance.get -> float?
+Kiln.PlayerRules.PlayerNameplateDistance.init -> void
+Kiln.PlayerRules.PlayerNearDistance.get -> float?
+Kiln.PlayerRules.PlayerNearDistance.init -> void
 Kiln.PlayerRules.PlayerRules() -> void
 Kiln.PlayerRules.Problems() -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.PlayerRules.SkillCost.get -> double?
@@ -226,6 +258,9 @@ Kiln.PlayerRules.UnlimitedGliding.init -> void
 Kiln.PlayerRules.Water.get -> Kiln.WaterRule?
 Kiln.PlayerRules.Water.init -> void
 Kiln.PlayerRules.With(Kiln.PlayerRules! other) -> Kiln.PlayerRules!
+Kiln.PlayerRules.WithPlayerCompassDistance(float? distance) -> Kiln.PlayerRules!
+Kiln.PlayerRules.WithPlayerNameplateDistance(float? distance) -> Kiln.PlayerRules!
+Kiln.PlayerRules.WithPlayerNearDistance(float? distance) -> Kiln.PlayerRules!
 Kiln.PlayerRulesChangedEvent
 Kiln.PlayerRulesChangedEvent.After.get -> Kiln.EffectiveRules!
 Kiln.PlayerRulesChangedEvent.Before.get -> Kiln.EffectiveRules!
@@ -259,6 +294,8 @@ Kiln.RulesClient.Vanilla = 4 -> Kiln.RulesClient
 Kiln.RulesPolicy
 Kiln.RulesPolicy.AllowBuildInShroud.get -> bool
 Kiln.RulesPolicy.AllowBuildInShroud.set -> void
+Kiln.RulesPolicy.AllowBuildInWater.get -> bool
+Kiln.RulesPolicy.AllowBuildInWater.set -> void
 Kiln.RulesPolicy.AllowBuildOutsideBases.get -> bool
 Kiln.RulesPolicy.AllowBuildOutsideBases.set -> void
 Kiln.RulesPolicy.AllowCharacterFlight.get -> bool
@@ -273,12 +310,20 @@ Kiln.RulesPolicy.AllowGlideBoost.get -> bool
 Kiln.RulesPolicy.AllowGlideBoost.set -> void
 Kiln.RulesPolicy.AllowGlideSteer.get -> bool
 Kiln.RulesPolicy.AllowGlideSteer.set -> void
+Kiln.RulesPolicy.AllowIgnoreAreaOccupied.get -> bool
+Kiln.RulesPolicy.AllowIgnoreAreaOccupied.set -> void
 Kiln.RulesPolicy.AllowIgnoreBasePermissions.get -> bool
 Kiln.RulesPolicy.AllowIgnoreBasePermissions.set -> void
 Kiln.RulesPolicy.AllowIgnoreEnemiesNearby.get -> bool
 Kiln.RulesPolicy.AllowIgnoreEnemiesNearby.set -> void
 Kiln.RulesPolicy.AllowIgnoreNoBuildZones.get -> bool
 Kiln.RulesPolicy.AllowIgnoreNoBuildZones.set -> void
+Kiln.RulesPolicy.AllowIgnoreSurfaceAngle.get -> bool
+Kiln.RulesPolicy.AllowIgnoreSurfaceAngle.set -> void
+Kiln.RulesPolicy.AllowIgnoreTerrainMaterial.get -> bool
+Kiln.RulesPolicy.AllowIgnoreTerrainMaterial.set -> void
+Kiln.RulesPolicy.AllowIgnoreTooFarAway.get -> bool
+Kiln.RulesPolicy.AllowIgnoreTooFarAway.set -> void
 Kiln.RulesPolicy.AllowInvulnerable.get -> bool
 Kiln.RulesPolicy.AllowInvulnerable.set -> void
 Kiln.RulesPolicy.AllowKeepConsumables.get -> bool

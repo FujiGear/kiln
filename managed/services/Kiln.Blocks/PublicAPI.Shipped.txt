@@ -3375,6 +3375,8 @@ Kiln.ResourcePatchBlock.CopyComponents.init -> void
 Kiln.ResourcePatchBlock.Equals(Kiln.ResourcePatchBlock? other) -> bool
 Kiln.ResourcePatchBlock.Part.get -> int
 Kiln.ResourcePatchBlock.Part.init -> void
+Kiln.ResourcePatchBlock.Personal.get -> bool
+Kiln.ResourcePatchBlock.Personal.init -> void
 Kiln.ResourcePatchBlock.Remove.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListRemove!>?
 Kiln.ResourcePatchBlock.Remove.init -> void
 Kiln.ResourcePatchBlock.RemoveComponents.get -> System.Collections.Generic.List<string!>?

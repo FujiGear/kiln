@@ -1,6 +1,104 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.2",
+      "date": "2026-11-30",
+      "title": "The in-game menu in the game's look",
+      "summary": "Kiln's in-game menu is rebuilt in the game's own look, with your mods, settings, keys, server and conflicts in one place and full controller support, and mods can use the game's own confirmation dialog and crafting screens, your own map pins and a live picture of your character. Mod API 0.2.35; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
+      "patch": true,
+      "features": [
+        {
+          "title": "In-game UI redesign",
+          "text": "Kiln's menu is one full-screen page in the game's look: Mods, Settings, Keys, Server, Conflicts and Tools, the world blurred behind it, as large as the game's menus at any resolution, controller navigation everywhere, settings that apply as you change them with Undo, a clear X in search, slider wheel steps and fixed Keys columns (thanks HadToRegister). Notices stack at the left with the game's sound.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Mod API 0.2.35 and windows in the game's look",
+          "text": "Mods made with this dev kit need this Kiln. Their windows get the game's frame and font, the widget set Kiln's menu uses, icons and generated settings forms. Mods made for older Kiln keep working and keep their window look.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Your character, questions and crafting screens in mod windows",
+          "text": "Mods can show a live picture of your character (kiln#167), ask in the game's own confirmation dialog and open an NPC's or a station's crafting screen. Thanks Jace (EMBER #14c, #14d).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Your own map pins and world label styles",
+          "text": "Mods can read, add and remove the map pins of your character, on your game only, and show world labels in the game's text styles. Thanks Jace (EMBER #15, #19).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Building for you no longer depends on your crosshair",
+          "text": "Mods that place or remove for you (More Flame Altars, for one) no longer fail when your crosshair points at the sky; the game still checks reach, base, space, materials and permissions.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Your own looks",
+          "text": "Client registries for the world settings menu's slider steps, the fog's look, the map's zoom, the start-up logos and the map's fast-travel action: a look mod changes only your game, and servers never check it.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Jump types, loot levels, view distances and layouts",
+          "text": "Mods can change the jump the game picks, the level of new loot in chests and bodies, how far you see other players, and include the staff or bow in equipment layouts. Saved items keep their level when a maximum is lowered. Thanks Jace (EMBER #13, #16, #18) and Enhok (kiln#168).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Personal resource patches",
+          "text": "A mod can mark one patch as yours only: dedicated servers skip it and joins no longer warn about it. Thanks Jace (EMBER #11).",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Balance changes reach players at once",
+          "text": "Balance changes while a world runs reach joined players within about a second; loaded characters follow a new level cap and experience, loaded gear new durability. Ability timings take any duration, and the named world-setting presets are a registry.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Creature targets in the Gate",
+          "text": "ai.target lets mods set or hold the creature a monster fights; villager holds report a spot they cannot reach.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Hook reports without false clashes",
+          "text": "kiln.log no longer reports Kiln's own hook as another mod's (XHL Planting Assistant), slow world steps name their slowest hooks, and memory reads stay safe after a DLL unloads.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "User group rights are saved under the game's own keys",
+          "text": "The launcher's Server settings page saved user group rights under keys the game ignored, so groups such as Admin lost their rights at the next start. Rights now save under the game's keys and old ones move at the next start or save. Thanks BeerdedFury for the report.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Support reports without Discord",
+          "text": "The launcher can send a support report without a Discord sign-in where the support service offers it, keeps your reports with the Kiln team's replies, and keeps its private files owner-only on Windows. Linux restarts cleanly after an update.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "New Kilnwarden Safe zones heal only when you ask",
+          "text": "In Kilnwarden from 0.2.3, a new Safe zone starts with healing off; zones you have keep their switches. Thanks AlphaNovaLight.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.1",
       "date": "2026-11-30",
       "title": "Report fixes and more mod tools",
@@ -4657,106 +4755,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.2",
-      "status": "next",
-      "title": "The in-game menu in the game's look",
-      "summary": "Kiln's in-game menu is rebuilt in the game's own look, with your mods, settings, keys, server and conflicts in one place and full controller support, and mods can use the game's own confirmation dialog and crafting screens, your own map pins and a live picture of your character. Mod API 0.2.35; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
-      "patch": true,
-      "features": [
-        {
-          "title": "In-game UI redesign",
-          "text": "Kiln's menu is one full-screen page in the game's look: Mods, Settings, Keys, Server, Conflicts and Tools, the world blurred behind it, as large as the game's menus at any resolution, controller navigation everywhere, settings that apply as you change them with Undo, a clear X in search, slider wheel steps and fixed Keys columns (thanks HadToRegister). Notices stack at the left with the game's sound.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Mod API 0.2.35 and windows in the game's look",
-          "text": "Mods made with this dev kit need this Kiln. Their windows get the game's frame and font, the widget set Kiln's menu uses, icons and generated settings forms. Mods made for older Kiln keep working and keep their window look.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Your character, questions and crafting screens in mod windows",
-          "text": "Mods can show a live picture of your character (kiln#167), ask in the game's own confirmation dialog and open an NPC's or a station's crafting screen. Thanks Jace (EMBER #14c, #14d).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Your own map pins and world label styles",
-          "text": "Mods can read, add and remove the map pins of your character, on your game only, and show world labels in the game's text styles. Thanks Jace (EMBER #15, #19).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Building for you no longer depends on your crosshair",
-          "text": "Mods that place or remove for you (More Flame Altars, for one) no longer fail when your crosshair points at the sky; the game still checks reach, base, space, materials and permissions.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Your own looks",
-          "text": "Client registries for the world settings menu's slider steps, the fog's look, the map's zoom, the start-up logos and the map's fast-travel action: a look mod changes only your game, and servers never check it.",
-          "area": "content",
-          "gamePending": true
-        },
-        {
-          "title": "Jump types, loot levels, view distances and layouts",
-          "text": "Mods can change the jump the game picks, the level of new loot in chests and bodies, how far you see other players, and include the staff or bow in equipment layouts. Saved items keep their level when a maximum is lowered. Thanks Jace (EMBER #13, #16, #18) and Enhok (kiln#168).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Personal resource patches",
-          "text": "A mod can mark one patch as yours only: dedicated servers skip it and joins no longer warn about it. Thanks Jace (EMBER #11).",
-          "area": "content",
-          "gamePending": true
-        },
-        {
-          "title": "Balance changes reach players at once",
-          "text": "Balance changes while a world runs reach joined players within about a second; loaded characters follow a new level cap and experience, loaded gear new durability. Ability timings take any duration, and the named world-setting presets are a registry.",
-          "area": "content",
-          "gamePending": true
-        },
-        {
-          "title": "Creature targets in the Gate",
-          "text": "ai.target lets mods set or hold the creature a monster fights; villager holds report a spot they cannot reach.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Hook reports without false clashes",
-          "text": "kiln.log no longer reports Kiln's own hook as another mod's (XHL Planting Assistant), slow world steps name their slowest hooks, and memory reads stay safe after a DLL unloads.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "User group rights are saved under the game's own keys",
-          "text": "The launcher's Server settings page saved user group rights under keys the game ignored, so groups such as Admin lost their rights at the next start. Rights now save under the game's keys and old ones move at the next start or save. Thanks BeerdedFury for the report.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Support reports without Discord",
-          "text": "The launcher can send a support report without a Discord sign-in where the support service offers it, keeps your reports with the Kiln team's replies, and keeps its private files owner-only on Windows. Linux restarts cleanly after an update.",
-          "area": "launcher",
-          "gamePending": true
-        },
-        {
-          "title": "New Kilnwarden Safe zones heal only when you ask",
-          "text": "In Kilnwarden from 0.2.3, a new Safe zone starts with healing off; zones you have keep their switches. Thanks AlphaNovaLight.",
-          "area": "servers",
-          "kind": "improved",
-          "gamePending": true
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [

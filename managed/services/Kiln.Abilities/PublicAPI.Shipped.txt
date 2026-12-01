@@ -207,6 +207,27 @@ Kiln.CombatPreviewContext.Talents.get -> int
 Kiln.CombatPreviewContext.Talents.init -> void
 Kiln.CombatPreviewContext.WornItems.get -> int
 Kiln.CombatPreviewContext.WornItems.init -> void
+Kiln.CritStats
+Kiln.CritStats.Chance.get -> float
+Kiln.CritStats.Chance.init -> void
+Kiln.CritStats.ChanceFor(bool melee, bool ranged, bool magic, bool soaked) -> float
+Kiln.CritStats.CritStats() -> void
+Kiln.CritStats.CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder, float VsSoakedAdder, float DamageMod, float DamageModVsSoaked) -> void
+Kiln.CritStats.DamageMod.get -> float
+Kiln.CritStats.DamageMod.init -> void
+Kiln.CritStats.DamageModVsSoaked.get -> float
+Kiln.CritStats.DamageModVsSoaked.init -> void
+Kiln.CritStats.Deconstruct(out float Chance, out float MeleeAdder, out float RangedAdder, out float MagicAdder, out float VsSoakedAdder, out float DamageMod, out float DamageModVsSoaked) -> void
+Kiln.CritStats.Equals(Kiln.CritStats other) -> bool
+Kiln.CritStats.FactorFor(bool soaked) -> float
+Kiln.CritStats.MagicAdder.get -> float
+Kiln.CritStats.MagicAdder.init -> void
+Kiln.CritStats.MeleeAdder.get -> float
+Kiln.CritStats.MeleeAdder.init -> void
+Kiln.CritStats.RangedAdder.get -> float
+Kiln.CritStats.RangedAdder.init -> void
+Kiln.CritStats.VsSoakedAdder.get -> float
+Kiln.CritStats.VsSoakedAdder.init -> void
 Kiln.DamageCall
 Kiln.DamageCall.AttackMod.get -> float
 Kiln.DamageCall.AttackMod.set -> void
@@ -1180,6 +1201,7 @@ override Kiln.CastResult.ToString() -> string!
 override Kiln.CombatPreviewContext.Equals(object? obj) -> bool
 override Kiln.CombatPreviewContext.GetHashCode() -> int
 override Kiln.CombatPreviewContext.ToString() -> string!
+override Kiln.CritStats.GetHashCode() -> int
 override Kiln.DamageSetup.GetHashCode() -> int
 override Kiln.EntityBuff.Equals(object? obj) -> bool
 override Kiln.EntityBuff.GetHashCode() -> int
@@ -1270,11 +1292,13 @@ static Kiln.Abilities.ApplyBuffById(Kiln.EntityId target, uint buffId, System.Ti
 static Kiln.Abilities.Attributes.Add(Kiln.EntityId entity, Kiln.AbilityResource resource, int delta) -> bool
 static Kiln.Abilities.Attributes.Get(Kiln.EntityId entity, Kiln.AbilityResource resource) -> int?
 static Kiln.Abilities.Attributes.Get(Kiln.EntityId entity, string! component, uint attribute) -> int?
+static Kiln.Abilities.Attributes.GetFloat(Kiln.EntityId entity, string! component, uint attribute) -> float?
 static Kiln.Abilities.Attributes.Max(Kiln.EntityId entity, Kiln.AbilityResource resource) -> int?
 static Kiln.Abilities.Available.get -> bool
 static Kiln.Abilities.BuffsOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityBuff!>!
 static Kiln.Abilities.Cast(Kiln.EntityId caster, string! abilityId, Kiln.CastOrigin origin = Kiln.CastOrigin.Server) -> Kiln.CastResult!
 static Kiln.Abilities.CooldownLeft(Kiln.EntityId caster, string! abilityId) -> System.TimeSpan
+static Kiln.Abilities.Crit(Kiln.EntityId entity) -> Kiln.CritStats?
 static Kiln.Abilities.GrantBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.BuffGrant!>!
 static Kiln.Abilities.GrantsOf(Kiln.EntityId target) -> System.Collections.Generic.IReadOnlyList<Kiln.BuffGrant!>!
 static Kiln.Abilities.HashOf(string! name) -> uint
@@ -1333,6 +1357,8 @@ static Kiln.CombatPreview.Context(Kiln.EntityId actor) -> Kiln.CombatPreviewCont
 static Kiln.CombatPreview.PreviewSpell(Kiln.EntityId actor, Kiln.ItemInstanceRef staff, Kiln.ItemId spell, int spellRank, Kiln.SpellTargetProfile! target, ulong expectedContextRevision) -> Kiln.SpellCombatPreview!
 static Kiln.CombatPreviewContext.operator !=(Kiln.CombatPreviewContext? left, Kiln.CombatPreviewContext? right) -> bool
 static Kiln.CombatPreviewContext.operator ==(Kiln.CombatPreviewContext? left, Kiln.CombatPreviewContext? right) -> bool
+static Kiln.CritStats.operator !=(Kiln.CritStats left, Kiln.CritStats right) -> bool
+static Kiln.CritStats.operator ==(Kiln.CritStats left, Kiln.CritStats right) -> bool
 static Kiln.DamageSetup.FireOnly(float f) -> Kiln.DamageSetup
 static Kiln.DamageSetup.IceOnly(float f) -> Kiln.DamageSetup
 static Kiln.DamageSetup.operator !=(Kiln.DamageSetup left, Kiln.DamageSetup right) -> bool
@@ -1437,6 +1463,8 @@ virtual Kiln.NativeHandler.Invoke(Kiln.NativeInvocation! call) -> byte
 virtual Kiln.NativeSyncHandler.Invoke(ref Kiln.NativeCall call) -> byte
 virtual Kiln.NativeWrapHandler.Invoke(ref Kiln.NativeCall call) -> void
 ~override Kiln.AbilityCost.Equals(object obj) -> bool
+~override Kiln.CritStats.Equals(object obj) -> bool
+~override Kiln.CritStats.ToString() -> string
 ~override Kiln.DamageSetup.Equals(object obj) -> bool
 ~override Kiln.DamageSetup.ToString() -> string
 ~override Kiln.GemCost.Equals(object obj) -> bool

@@ -999,6 +999,17 @@ Kiln.VillagerHoldMovedEvent.Return.set -> void
 Kiln.VillagerHoldMovedEvent.Spot.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.To.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerHoldUnreachableEvent
+Kiln.VillagerHoldUnreachableEvent.At.get -> Kiln.WorldPosition
+Kiln.VillagerHoldUnreachableEvent.Attempts.get -> int
+Kiln.VillagerHoldUnreachableEvent.Owner.get -> Kiln.ModInfo?
+Kiln.VillagerHoldUnreachableEvent.Reason.get -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableEvent.Spot.get -> Kiln.WorldPosition
+Kiln.VillagerHoldUnreachableEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.InsideGround = 1 -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.NoGround = 0 -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.NoPath = 2 -> Kiln.VillagerHoldUnreachableReason
 Kiln.VillagerRanges
 Kiln.VillagerRanges.<Clone>$() -> Kiln.VillagerRanges!
 Kiln.VillagerRanges.Bed.get -> double
@@ -1121,6 +1132,7 @@ override Kiln.VillagerFollowOptions.Equals(object? obj) -> bool
 override Kiln.VillagerFollowOptions.GetHashCode() -> int
 override Kiln.VillagerFollowOptions.ToString() -> string!
 override Kiln.VillagerHoldMovedEvent.ToString() -> string!
+override Kiln.VillagerHoldUnreachableEvent.ToString() -> string!
 override Kiln.VillagerRanges.Equals(object? obj) -> bool
 override Kiln.VillagerRanges.GetHashCode() -> int
 override Kiln.VillagerRanges.ToString() -> string!
