@@ -965,14 +965,19 @@ Qualified by `native/services/ui/tests/ui_entity_check_sigdb_test.py --server <e
 each build's own measured values (`ui_entity_check.cpp` `kBuilds`), never another build's.
 - **The query update** (S2 `0xa9130`, 0xbb6 bytes) is other code with the same job. Its frame moved: the iterator block
   is at `[rbp-0x20]` (was `-0x60`; the same 0x160 bytes, so every block field is 0x40 higher, BasicPlayerInfos
-  `[block+0xd8]` = `[rbp+0xb8]`), the iterated player's id at `[rbp+0xf98]` (was `0xf90`, which now holds a log handle),
-  the permission byte still at `[rbp+0xf88]`. Sigdb captures the block (`ui/entity_check.block`, the raw disp8 of
-  `lea rdx,[rbp+block]`, three captures: both iterator calls and the candidate call) and the player slot. New before the
-  hook: a per-player test (S2 `0x3c5d0` on the iterator with 0x32, and `[block+0x38]` zero; failing, S2 `0xa3a70` and
-  the next player); a player it skips never reaches the hook, so Kiln's check for him ends NOT_CONFIRMED after its
-  wait. New after the hook: a handle test with a GameLog call (S2 `0x579410`) whose branches rejoin before the
-  entity search, so it gates nothing; the two candidate calls (S2 `0xa9823`, `0xa9a23`, gated as on 26430253) pass
-  the block `[rbp-0x20]` and the byte `[rbp+0xf88]`. The hook: update `+0x1bd`
+  `[block+0xd8]` = `[rbp+0xb8]`), the iterated player's id at `[rbp+0xf98]` (was `0xf90`, which now receives the id of
+  the player's nearby-component query, below), the permission byte still at `[rbp+0xf88]`. Sigdb captures the block
+  (`ui/entity_check.block`, the raw disp8 of `lea rdx,[rbp+block]`, three captures: both iterator calls and the
+  candidate call) and the player slot. New before the hook: a per-player test (S2 `0x3c5d0` on `[block+0x10]` with
+  0x32); failing it, or with `[block+0x38]` set (a test 26430253 makes there too, also skipping the hook), the player
+  goes to S2 `0xa3a70` and the next player; a skipped player never reaches the hook, so Kiln's check for him ends
+  NOT_CONFIRMED after its wait. New after the hook: the player's nearby-component query over a box around the
+  player's position (`[rbp-0x80]`, position ± a constant), created when the id where `[block+0x70]` points is 0 (S2
+  `0x5ff820`, its id out through `[rbp+0xf90]` and stored there), else updated (S2 `0x5ffe50`; a failed update only
+  logs "[updateNearbyComponentQuery] Couldn't update query." through GameLog S2 `0x579410`); both branches rejoin
+  before the entity search, so it gates no rule (the box is geometry, which Kiln's call skips anyway); the two
+  candidate calls (S2 `0xa9823`, `0xa9a23`, gated as on 26430253) pass the block `[rbp-0x20]` and the byte
+  `[rbp+0xf88]`. The hook: update `+0x1bd`
   (S2 `0xa92ed`), right after PlayerPermissions, the same three `movups` (xmm13, 14, 15), 14 position-independent bytes,
   no branch into them, no jump table; sigdb `find[1]` of `ui/EntityCheckQueryHook` and `ui/EntityCheckCandidateCall`.
 - **The candidate test** (S2 `0xa46e0`, 0x9c3 bytes): instruction for instruction 26430253's up to the rules' join
