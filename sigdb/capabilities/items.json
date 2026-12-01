@@ -3379,28 +3379,58 @@
         "client"
       ],
       "producer": "kiln.markers",
-      "class": 2,
+      "class": 4,
       "inputs": {
         "constants": [
           "world.storage",
           "storage.kind"
+        ],
+        "capabilities": [
+          "markers.client_map"
         ]
       },
       "hooks": [
         {
           "symbol": "SimStep",
-          "mode": "observe",
-          "at": "native/services/markers/surfaces.cpp:445"
+          "mode": "steer",
+          "at": "native/services/markers/surfaces.cpp:452"
+        }
+      ],
+      "writes": [
+        {
+          "what": "after every client SimStep returns, the last Post's admitted map rows written again into the game's native map list (rewrite_kept), so frames between the 60 Hz Posts draw them",
+          "via": [
+            "SimStep"
+          ],
+          "constants": [
+            "markers/main.count",
+            "markers/main.capacity_offset",
+            "markers/list.capacity",
+            "markers/entry.size",
+            "markers/entry.position",
+            "markers/entry.z",
+            "markers/entry.type",
+            "markers/entry.visibility",
+            "storage.kind",
+            "world.storage"
+          ],
+          "literals": [
+            "native/services/markers/map_list.h:29-36 the row's field widths Kiln writes (x and y f64 at +position, z f64, type u32, visibility u8)"
+          ],
+          "at": "native/services/markers/surfaces.cpp:414-426"
         }
       ],
       "api": [
         "Markers"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:440-448"
+        "native/services/markers/surfaces.cpp:375-380",
+        "native/services/markers/surfaces.cpp:414-438",
+        "native/services/markers/surfaces.cpp:440-458",
+        "native/services/markers/surfaces.cpp:95-107"
       ],
-      "confidence": "guess",
-      "note": "a SimStep link marking the end of each client step for the map rows; the link body was not read"
+      "confidence": "checked",
+      "note": "The SimStep link calls the step through and then, for the client world on its own thread, rewrites Kiln's kept rows into the game's map list (the layout from markers.client_map's constants): the link exists to write, so it is a steer with a layout-dependent write, not an observer. Installed only when markers.client_map's guards hold and the client Post is Kiln's."
     },
     "players.client_action_hold": {
       "kind": "sigdb-feature",
