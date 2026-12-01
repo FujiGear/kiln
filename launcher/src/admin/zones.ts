@@ -5,7 +5,7 @@ import type { Json } from "../api/shared";
 import { t } from "../i18n";
 import type { ZoneExtra, ZoneShown } from "./api/protect-admin";
 import { steamIdError } from "./common";
-import { boxText, okSize, type BoxSize } from "./map/zonebox";
+import { SIDE_MAX, SIDE_MIN, boxText, okSize, type BoxSize } from "./map/zonebox";
 import type { MapBox } from "./map/altars";
 import type { GameplayStatus, Zone } from "./types";
 
@@ -94,6 +94,17 @@ export function zoneBoxOf(z: Pick<ZoneRow, "pos" | "shape" | "size" | "min" | "m
   return null;
 }
 
+/** A zone's shape as the form starts it when the zone is opened to change: a box (its own, or a base's: the box it keeps
+ *  when it leaves its base) with its sides brought into 1 to 4000 m each (a base's box may be outside that range;
+ *  Kiln.Admin keeps it on detaching only when it is not, so the form starts from the nearest valid sides and always
+ *  sends them). A box without `size` (a base's, listed by a Kiln.Admin older than 0.2.0-dev.32.3) is a sphere here, as
+ *  it always was: leaving its base there makes it a sphere, with the radius sent. */
+export function zoneShapeForm(z: Pick<ZoneRow, "shape" | "size">): Pick<ZoneForm, "shape" | "size"> {
+  const side = (v: number) => (Number.isFinite(v) ? Math.max(SIDE_MIN, Math.min(SIDE_MAX, v)) : SIDE_MIN);
+  const size = z.size ? { x: side(z.size.x), y: side(z.size.y), z: side(z.size.z) } : null;
+  return { shape: z.shape === "box" && size ? "box" : "sphere", size };
+}
+
 /** A zone's size in words: a box per side ("24 × 40 m, 30 m high"), a sphere its radius ("30 m"), a base zone that it
  *  follows its base. */
 export function zoneSizeText(z: Pick<ZoneRow, "radius" | "base" | "shape" | "size">): string {
@@ -175,7 +186,10 @@ export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string
     if (![pos.x, pos.y, pos.z].every(Number.isFinite)) return { error: t("admin.zones.needCentre") };
     if (![pos.x, pos.y, pos.z].every((v) => v >= -1e6 && v <= 1e6)) return { error: t("admin.zones.centreRange") };
     const boxes = extended && shapes.includes("box");
-    if (f.shape === "box") {
+    // a box this form cannot shape (the Kiln Launcher's, or a server without "box") is kept as it is only when its size
+    // is known (zones_list's `size`, 0.2.0-dev.32.3): a base's box listed by an older Kiln.Admin has none, and leaving
+    // its base there makes it a sphere, which needs the radius (Kiln 0.2.0-dev.31.35 refuses it without one)
+    if (f.shape === "box" && (boxes || !f.editing || okSize(f.size))) {
       if (boxes) {
         if (!okSize(f.size)) return { error: t("admin.zones.shape.sizeRange") };
         where = { x: pos.x, y: pos.y, z: pos.z, shape: "box", size: { x: f.size.x, y: f.size.y, z: f.size.z } };

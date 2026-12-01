@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MockWorld, type Fixture } from "../src/admin/mock/world";
-import { blankZone, zoneArgs, zoneBoxOf, zoneShapesOf, zoneSizeText, zoneSummary, type ZoneForm, type ZoneRow } from "../src/admin/zones";
+import { blankZone, zoneArgs, zoneBoxOf, zoneShapeForm, zoneShapesOf, zoneSizeText, zoneSummary, type ZoneForm, type ZoneRow } from "../src/admin/zones";
 import { boxArea, boxFromRadius, boxShort, boxText, dragGrip, gripAt, heightToSlider, okSize, planBox, planScale, sliderToHeight, snapSide, HEIGHT_PRESETS, SIDE_MAX } from "../src/admin/map/zonebox";
 
 const SHAPES = ["sphere", "box"];
@@ -48,6 +48,26 @@ test("a box on a server without box zones: a new one is refused here, a changed 
   // the Kiln Launcher's page (no box editor) saving a box: centre and the rest, its shape and size kept by Kiln.Admin
   const kept = zoneArgs(at({ shape: "box", size: { x: 24, y: 30, z: 40 }, editing: true }), false, [], SHAPES).args!;
   expect(Object.keys(kept).sort()).toEqual(["allowAdmins", "deny", "name", "owners", "x", "y", "z"]);
+});
+
+test("a box listed without sides (a base's on a Kiln.Admin older than 0.2.0-dev.32.3) opens as a sphere and saves with its radius", () => {
+  // zones_list on 0.2.0-dev.31.33 to 32.2: a base zone is shape "box" with min/max and no size
+  const oldBase = row({ base: "6f1c2a90-0000-4000-8000-000000000001", shape: "box", min: { x: 0, y: 0, z: 0 }, max: { x: 64, y: 40, z: 32 } });
+  expect(zoneShapeForm(oldBase)).toEqual({ shape: "sphere", size: null });
+  // a 0.2.0-dev.32.3 list: a box, its sides brought into 1 to 4000 m each (a base's box may be outside that range)
+  expect(zoneShapeForm(row({ base: "b", shape: "box", size: { x: 5000, y: 0.5, z: 30 } }))).toEqual({ shape: "box", size: { x: 4000, y: 1, z: 30 } });
+  expect(zoneShapeForm(row({ shape: "box", size: { x: 24, y: 30, z: 40 } }))).toEqual({ shape: "box", size: { x: 24, y: 30, z: 40 } });
+  expect(zoneShapeForm(row({ shape: "sphere", size: null }))).toEqual({ shape: "sphere", size: null });
+  // leaving its base there: a sphere with the radius the form shows (0.2.0-dev.31.35 refuses it without a radius; 32.1
+  // and 32.2 would keep the old reach and drop the one picked), on Kilnwarden and in the Kiln Launcher alike
+  for (const extended of [true, false]) {
+    const r = zoneArgs(at({ editing: true, base: null, shape: "box", size: null, radius: "55" }), extended, [], []).args!;
+    expect(r).toMatchObject({ x: 10, y: 20, z: 30, radius: 55 });
+    expect("shape" in r || "size" in r).toBe(false);
+  }
+  // a box WITH its sides on Kilnwarden before gameplay_status says "box" (not read yet): kept, still no radius
+  const kept = zoneArgs(at({ editing: true, shape: "box", size: { x: 24, y: 30, z: 40 } }), true, [], []).args!;
+  expect("radius" in kept || "shape" in kept || "size" in kept).toBe(false);
 });
 
 test("a base zone sends neither shape nor size (its shape is its base's box)", () => {

@@ -138,7 +138,8 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     // the zone shapes (0.2.0-dev.32.3): the Sphere / Box tiles and the box editor only where `extended`
     expect(zones).toContain("const shapes = zoneShapesOf(extended ? g : null);");
     expect(zones).toContain("{extended ? (\n        <Field label={t(\"admin.zones.shape.label\")}>");
-    expect(zones).toContain("{extended && f.shape === \"box\" && f.size ? (");
+    // (the box editor only where the server takes boxes too: elsewhere a box says it keeps its size, nothing to change)
+    expect(zones).toContain("{extended && boxes && f.shape === \"box\" && f.size ? (");
     // the map: the preset form, the kinds' colours and words, no radius to change on a base's zone
     const map = source("admin/map/MapView.tsx");
     expect(map).toContain("const zoneKinds = useProtectFeatures();");
