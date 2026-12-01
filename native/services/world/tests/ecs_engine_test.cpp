@@ -679,12 +679,19 @@ void exact(const Profile& p) {
 // The availability decision: the profile's fields against kiln.world's own resolution of the same fields.
 void availability() {
     g_case = "availability";
-    OwnResolution own;  // the values sigdb resolves on both exact builds (tools/sigport/sigdb_check.py)
+    OwnResolution own;  // the values sigdb resolves on the exact builds (tools/sigport/sigdb_check.py)
     own.storage = 0xE179C0; own.map = 0x148; own.map_cap = 0x10; own.map_values = 0x40; own.map_bits = 0x8;
     own.map_keys = 0x28; own.entity_id = 0x10; own.entity_layout = 0x18; own.entity_chunk = 0x20; own.entity_row = 0x30;
     own.layout_offsets = 0x84; own.layout_strides = 0xA84;
-    for (const auto& p : generated::kProfiles)
-        check(kw::ecs::engine::disagreement(p.layout, own).empty(), std::string(p.id) + ": agrees with kiln.world's own resolution");
+    for (const auto& p : generated::kProfiles) {
+        // world.storage per build: the world's program table grew by 0x1c00 in server 27054986
+        // (sigdb/builds/server/d6037fd6...json world.storage 0xe195c0)
+        OwnResolution mine = own;
+        if (std::string(p.id) == "enshrouded-server-27054986") mine.storage = 0xE195C0;
+        check(kw::ecs::engine::disagreement(p.layout, mine).empty(), std::string(p.id) + ": agrees with kiln.world's own resolution");
+        if (std::string(p.id) == "enshrouded-server-27054986")
+            check(!kw::ecs::engine::disagreement(p.layout, own).empty(), std::string(p.id) + ": the old builds' world.storage disagrees");
+    }
     const Layout& L = generated::kProfiles[0].layout;
     OwnResolution bad = own;
     bad.map_keys = 0x30;

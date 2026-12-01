@@ -49,13 +49,44 @@ address: the entity manager inside the world (`GetComponent`, `GetEntityTransfor
 occupancy bits, keys and id hash (the map lookup `GetComponentByType` calls), the record's layout, chunk and row and the
 layout's bits, offsets and strides (`GetComponentByType`), the record's id (the change tracker), its definition pointer
 and the definition's 16-byte fields (the engine's entity-to-template readers), and the world inside the GameServer.
-Both exact builds pass with 15 of the 29 fields shown by code. The rest are listed with what confirms them at run time
+Every exact build passes with 15 of the 29 fields shown by code. The rest are listed with what confirms them at run time
 (`RUNTIME_ONLY`): the generation (no function reads it alone), the registry owner offset (every view checks the entity
 manager's owner word against it), the Scene list fields (every view resolves them twice), the two bounds, and which of
-the definition's 16-byte fields is the template UUID. `tools/engine/test_validate.py` builds those functions from a
+the definition's 16-byte fields is the template UUID. Since server 27054986 it also reads the fields a game update
+moves with the world's program table: the named-service records and each system's binding lists and counts (the binding
+writer), the program table, its stride and count (the program runner and loop), `executionModeOffset` (the world
+constructor), `sourceEntityIdsOffset` (ShroudForge's source helper and the spawn owner) and the change tracker's context;
+and the named-service contract against the image's data (the reflected type's metadata, its registry slot, the mutable
+system's descriptor and function). `tools/engine/test_validate.py` builds those functions from a
 profile's values and expects each wrong field to fail the line that names it; with `KILN_ENGINE_BINARIES` set to a
-folder of read-only copies it checks the real ones too. kiln.world's task-thread reads build on this table: its
+folder of read-only copies (`<side>-<build>/<exe>`) it checks every exact build. kiln.world's task-thread reads build on this table: its
 `copy` and `ecs_view` only ([world.md](world.md#world-reads-from-task-threads)).
+
+### A new game build: porting a profile
+
+When ShroudForge has published the new build's profile, copy it (`sigdb/engine/README.md`). Until then Kiln ports the
+last one itself, statically, from read-only copies of both executables (nothing runs):
+
+```sh
+tools/engine/rebase/build.sh          # ShroudForge's static profile rebase, unchanged, built for Linux -> .out/engine-rebase/sfrebase
+.out/engine-rebase/sfrebase OLD.exe NEW.exe sigdb/engine/server/OLD.json enshrouded-server-NEW report.json NEW.kfc
+python3 -I tools/engine/port.py --profile sigdb/engine/server/OLD.json --old OLD.exe --new NEW.exe \
+    --rebase report.json --build NEW --out sigdb/engine/server/NEW.json --evidence evidence.json
+python3 -I tools/engine/validate.py sigdb/engine/server/NEW.json NEW.exe && python3 -I tools/engine/generate.py
+```
+
+ShroudForge's rebase (`modules/game-profile-discovery`) proves every address through reciprocal-unique original
+procedures and every layout whose consumer code did not change. It refuses a layout whose consumer changed, and a
+changed layout always changes its consumer. `port.py` completes exactly those fields, each by one rule that must hold
+(the consumers the rebase names, mapped by sigport's matcher and alignment and all agreeing; the named-service contract
+from the image's own data; the program table from the functions that use its whole group; reflected fields from the
+reflection), and exits 2 naming any field it cannot complete. The template UUID offset is derived from the paired
+entity-to-template loads at the baseline's validated offset; missing or unpaired readers refuse instead of silently
+copying the old offset. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
+its profiles, and the same file goes into the ShroudForge fork
+(`modules/game-runtime/profiles/enshrouded/<side>/`) for the bundled runtime. `tools/engine/test_port.py` reproduces
+every Kiln port from its source when `KILN_ENGINE_BINARIES`, `KILN_ENGINE_KFC_DIR` and `KILN_ENGINE_REBASE` are set.
+Server 27054986 was ported this way from 26430253 (2026-12-01): 26 build values changed, all checked by `validate.py`.
 
 ## Reading engine memory (kiln.internal.engine)
 
@@ -169,14 +200,14 @@ the engine's Scene word would freeze the server.
 ## Tests
 
 ```sh
-KILN_OUT=/path/to/build native/services/engine/tests/run.sh          # host: generator, C layout, gate lint, identity, views and the gate over a fake engine, DLL entry (ASan/UBSan and TSan)
+KILN_OUT=/path/to/build native/services/engine/tests/run.sh          # host: generator, validate.py, port.py, C layout, gate lint, identity, views and the gate over a fake engine, DLL entry (ASan/UBSan and TSan)
 KILN_OUT=/path/to/build native/core/tests/test-service-access.sh     # the core's kiln.internal.* rule (real api.cpp block, stamped and without build metadata)
 KILN_OUT=/path/to/build native/core/tests/test-build-stamp.sh        # the build metadata script (git, overrides, no git, nested export; also run from a nested export)
 native/build.sh && native/build.sh kiln-engine-test engine-host engine-core-lookup
 KILN_OUT=/path/to/build WINEPREFIX=/abs/prefix native/services/engine/tests/wine.sh   # the real DLL under headless Wine
 ```
 
-The host suite lays a fake engine out from both real profiles' offsets (`tests/fake_engine.h`) and reaches every
+The host suite lays a fake engine out from every real profile's offsets (`tests/fake_engine.h`) and reaches every
 refusal on the view paths: static ones by memory or layout edits, the "changed during read" ones by applying
 one engine edit at every read index of a view in turn, plus concurrent registrar and owner-flip threads under TSan. The
 gate test runs a simulated GameServer update (try-shared with 128 spins, then yield, as the engine) against two gate
