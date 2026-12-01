@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #include "formulas.h"
+#include "live_conv.h"
 #include "model_bytes.h"
 
 namespace kc {  // content.h's, declared here: content.h cannot share a unit with the registry's headers
@@ -170,6 +171,25 @@ bool id_of(const json& j, double* out) {
     return j.is_number_integer() || j.is_number_unsigned() ? (*out = j.get<double>(), true) : false;
 }
 
+// rel322: whether path asks for a member's own bytes (it ends with kRawBytes): *member the member's path.
+bool raw_path(const std::string& path, std::string* member) {
+    const size_t n = std::strlen(kRawBytes);
+    if (path.size() <= n || path.compare(path.size() - n, n, kRawBytes) != 0) return false;
+    return *member = path.substr(0, path.size() - n), true;
+}
+// The member's own bytes as a JSON array of byte values, from the copied resource bytes (data, len) the node at lies in (their root's
+// span: rbytes::span's offset is from their start). false + *why: no single member there, outside them, or wider than a live slot.
+bool raw_member(const void* data, size_t len, const rbytes::Node& at, const std::string& path, json* out, std::string* why) {
+    size_t off = 0, n = 0;
+    if (!rbytes::span(at, path, &off, &n, why)) return false;
+    if (n > liveconv::kMaxBytes) return *why = path + ": " + std::to_string(n) + " bytes, more than a raw read gives", false;
+    if (off > len || n > len - off) return *why = path + ": outside the resource's bytes", false;
+    const uint8_t* bytes = static_cast<const uint8_t*>(data);
+    *out = json::array();
+    for (size_t i = 0; i < n; ++i) out->push_back(bytes[off + i]);
+    return true;
+}
+
 // ---- the live bytes ----
 class LiveSource final : public Source {
    public:
@@ -196,6 +216,10 @@ class LiveSource final : public Source {
         if (p.element >= 0) {
             if (!els || static_cast<size_t>(p.element) >= els->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
             root = (*els)[static_cast<size_t>(p.element)];
+        }
+        if (std::string m; raw_path(path, &m)) {
+            const std::string* b = nullptr;
+            return load(p.key, p.type, &b, why) && raw_member(b->data(), b->size(), root, m, out, why);
         }
         // dev.32.2: "<list>[<Type>#*]" (every event of a kind): the list read typed (each variant {"$type": <qualified>, members...}),
         // then jwalk's selector over it, so an element's rows read its members as a tree's do
@@ -661,6 +685,16 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         return m;
     }
     if (c == "unlock") {
+        // rel322: the live binder's own rule (live_conv.h unlock_value) over the requirement's bytes, so the model and the binder read
+        // the same bytes the same way: cleared bytes hold enum names ("GreaterThan", "Extern") and are still no requirement. A source
+        // without the bytes (a decoded tree) reads the requirement's numbers and references instead
+        if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
+        if (json raw; get(row.paths[0] + kRawBytes, &raw, why) && raw.is_array() && !raw.empty() && raw.size() <= liveconv::kMaxBytes) {
+            uint8_t bytes[liveconv::kMaxBytes] = {};
+            for (size_t i = 0; i < raw.size(); ++i) bytes[i] = raw[i].is_number_unsigned() ? static_cast<uint8_t>(raw[i].get<uint64_t>()) : 0;
+            return why->clear(), liveconv::unlock_value(bytes, raw.size());
+        }
+        why->clear();
         if (!at(0, &a)) return std::nullopt;
         bool set = false;
         if (a.is_object())
@@ -1523,7 +1557,9 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
 
 bool bytes_member(const void* data, size_t len, const std::string& type, const std::string& path, json* out, std::string* why) {
     rbytes::Node root;
-    return rbytes::root(data, len, type, &root, why) && rbytes::member(root, path, out, why);
+    if (!rbytes::root(data, len, type, &root, why)) return false;
+    if (std::string m; raw_path(path, &m)) return raw_member(data, len, root, m, out, why);
+    return rbytes::member(root, path, out, why);
 }
 
 bool bytes_span(const void* data, size_t len, const std::string& type, const std::string& path, size_t* offset, size_t* size, std::string* why) {

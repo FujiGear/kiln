@@ -181,7 +181,9 @@ candidate uses: a mod loader's `.bak` pair is the game's own) into `<out>/client
 copies with the client exe's reflected layouts and Kiln's model over the copies for the entries. A **boot** row goes through the
 real boot writer (`boothook::write`). A **live** row goes through its conversion lifted out of its live binder into
 `native/services/content/registry/live_conv.h` (the very function the binder calls; `recipes.unlock`'s `unlock` today), at the
-member the binder writes, its offset and size from the reflected layout. Per row, on the first entry where the probe changes bytes:
+member the binder writes, its offset and size from the reflected layout. Kiln's model reads such a row with the same function over
+the member's own bytes (`unlock`: every byte zero is `always`, even where cleared enums read as names), so the model and the binder
+agree on every byte. Per row, on the first entry where the probe changes bytes:
 read, probe written, read back, the value read first written back the same way (the bytes must be the base's again), and the byte
 spans the probe changed, which must lie inside the field's own members (a list's: inside its element 0; an array entry's: inside its
 element); each sample says its `"backend"` (`boot`, `live`). The proof (`"kind": "registry-client-offline"`) records the client exe,
