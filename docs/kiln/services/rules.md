@@ -709,11 +709,10 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
   hooks. `NoClip.Set(player, true)` throws `KilnUnavailableException` without it; `Capabilities.Why("rules.noclip")`
   says why (a build without the signatures, character flight's hooks off, or the Creative Mode mod running: it flies the
   character itself, and Kiln's flight steps aside for it).
-- `NoClip.Set(player, on, notify: false)` suppresses only the routine activation and deactivation chat notices.
-  The two-argument overload delegates with `notify: true`, preserving existing callers and `/noclip` behaviour.
-  An inferred method-group assignment (`var toggle = NoClip.Set`) now needs an explicit delegate type, such as
-  `Func<EntityId, bool, NoClipResult> toggle = NoClip.Set`. Existing binaries and two-argument calls remain compatible.
-  Both overloads return the same `NoClipResult`, including its message, and follow the same permission, policy,
+- `NoClip.SetQuietly(player, on)` suppresses only the routine activation and deactivation chat notices.
+  `NoClip.Set(player, on)` and `/noclip` retain their routine notices. Both public methods share the same private
+  implementation; `Set` remains a single method, preserving inferred assignments such as `var toggle = NoClip.Set`.
+  Both methods return the same `NoClipResult`, including its message, and follow the same permission, policy,
   rule ownership and collision-restoration rules. Safety notices from `NoClip.Ended` (death, teleport or being
   returned to open space, including after rejoining) are still sent even after a silent toggle.
 - `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client` or `denied`) when the server's rules.json does not

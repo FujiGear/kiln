@@ -49,13 +49,12 @@ public static class NoClip
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoClipResult Set(EntityId player, bool on) => Set(player, on, notify: true);
+    public static NoClipResult Set(EntityId player, bool on) => SetCore(player, on, notify: true);
 
-    /// <summary>Turns Kiln's NoClip switch on or off, optionally telling the player about routine activation and
-    /// deactivation. The result message and safety notifications when NoClip ends are always preserved.</summary>
+    /// <summary>Turns Kiln's NoClip switch on or off without routine activation and deactivation chat notices.
+    /// The result message and safety notifications when NoClip ends are always preserved.</summary>
     /// <param name="player">The player whose switch is changed.</param>
     /// <param name="on">Whether to turn the switch on.</param>
-    /// <param name="notify">Whether to send routine activation and deactivation chat notices.</param>
     /// <returns>The same result as <see cref="Set(EntityId, bool)"/>, including refusal and restoration messages.</returns>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off (turning it off never throws this).</exception>
@@ -63,7 +62,9 @@ public static class NoClip
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoClipResult Set(EntityId player, bool on, bool notify)
+    public static NoClipResult SetQuietly(EntityId player, bool on) => SetCore(player, on, notify: false);
+
+    private static NoClipResult SetCore(EntityId player, bool on, bool notify)
     {
         Game.AssertTickThread();
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));

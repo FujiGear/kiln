@@ -7,11 +7,11 @@ namespace Kiln.Contract.Tests;
 public sealed class RulesContractTests : ContractTest
 {
     [Fact]
-    public void NoClip_keeps_both_call_shapes_and_their_api_attributes()
+    public void NoClip_keeps_inferred_method_groups_and_both_methods_api_attributes()
     {
-        Func<EntityId, bool, NoClipResult> legacy = NoClip.Set;
-        Func<EntityId, bool, bool, NoClipResult> configurable = NoClip.Set;
-        foreach (var method in new[] { legacy.Method, configurable.Method })
+        var legacy = NoClip.Set;
+        var quiet = NoClip.SetQuietly;
+        foreach (var method in new[] { legacy.Method, quiet.Method })
         {
             AssertHas<ServerOnlyAttribute>(method);
             AssertHas<TickThreadOnlyAttribute>(method);
