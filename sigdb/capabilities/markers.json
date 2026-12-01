@@ -535,6 +535,20 @@
       ],
       "confidence": "checked",
       "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses"
+    },
+    "net.create_game_drops": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.net",
+      "class": 1,
+      "evidence": [
+        "native/services/net/net.cpp:1949-1958",
+        "sigdb/symbols/client.d/net.json:283"
+      ],
+      "confidence": "checked",
+      "note": "a probe only: on a build where the game itself drops a create of an unknown template, kiln.net says so in its log; nothing is hooked or written"
     }
   }
 }

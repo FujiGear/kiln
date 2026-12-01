@@ -251,6 +251,31 @@
       "confidence": "checked",
       "note": "a move that names a player state also needs anim.player_states (caps.md:355); that is checked per move, not by this row. The client gate can hold the row (RequireFollowUps)."
     },
+    "blocks.npc_body": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "quests.boot_pack",
+          "quests.npc_body",
+          "quests.npc"
+        ]
+      },
+      "writes": [
+        {
+          "what": "custom roster NPC bodies published at boot (quests.npc_body)",
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:83-90"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:83-90"
+      ],
+      "confidence": "checked"
+    },
     "blocks.upgrade_station": {
       "kind": "managed-row",
       "sides": [

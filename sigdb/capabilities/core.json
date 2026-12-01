@@ -1666,6 +1666,21 @@
       "confidence": "guess",
       "note": "per-frame drawing for mods over the game's picture; v2 outlines an entity's model with the game's own highlight (a write to the entity's render state); not walked"
     },
+    "kiln.saves.internal": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "managed/services/Kiln.Network/GateNetNative.cs:217-220"
+      ],
+      "confidence": "checked",
+      "note": "the core's row of a kiln/services DLL it refused Kiln-internal tables: a load status"
+    },
     "kiln.stationmenus": {
       "kind": "service",
       "sides": [
@@ -2572,6 +2587,26 @@
       ],
       "confidence": "checked",
       "note": "component layouts are compiled-in offsets (not kiln.types names); BasicPlayerInfos through api()->singleton"
+    },
+    "ui.entity_screens.view_item": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.entityscreens",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.entity_screens.view"
+        ]
+      },
+      "evidence": [
+        "native/core/src/services/ui_native_entity_screens.cpp:113-123",
+        "native/core/src/services/ui_native_entity_screens.cpp:683-686",
+        "native/core/src/services/ui_native_entity_screens.cpp:373"
+      ],
+      "confidence": "checked",
+      "note": "ClientInteractionLock.itemUsed read for a lock's item rule; also needs the feature's measured-build qualification; without it a lock that needs an item refuses (stricter than the game). kViewLockState and the field offsets are compiled in (ui_native_entity_screens.cpp:120-122)"
     },
     "ui.gemforge.inspect": {
       "kind": "sigdb-feature",
@@ -3651,6 +3686,25 @@
       ],
       "confidence": "checked",
       "note": "only locates weather/SampleAt through its call site; no code asks this row. A mod's typed detour or call of SampleAt is gated by sig/weather/SampleAt and hooks.typed (those rows carry the steer)"
+    },
+    "world.position": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.snapshot",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "GetEntityTransform"
+        ]
+      },
+      "evidence": [
+        "native/core/src/services/ui_snapshot_service.cpp:147-150"
+      ],
+      "confidence": "checked",
+      "note": "the local position read through GetEntityTransform"
     },
     "world.stop_drain.client": {
       "kind": "core",

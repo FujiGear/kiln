@@ -69,6 +69,26 @@
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
     },
+    "content.game_texts": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.types",
+          "content.text"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Content/ContentGameTexts.cs:100-105"
+      ],
+      "confidence": "checked",
+      "note": "the game's texts read (wrong-side on a dedicated server)"
+    },
     "content.gear": {
       "kind": "managed-row",
       "sides": [
@@ -777,6 +797,25 @@
         "native/services/content/newcontent.cpp:4487"
       ],
       "confidence": "checked"
+    },
+    "content.voxel_materials": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.game_texts"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Content/ContentVoxelMaterials.cs:500-504"
+      ],
+      "confidence": "guess",
+      "note": "voxel material names read (the game's texts except English, which Kiln ships)"
     },
     "gamedata.balance_resident": {
       "kind": "sigdb-feature",

@@ -351,6 +351,52 @@
       ],
       "confidence": "guess",
       "note": "drives creatures through kiln.creatures and creature control; not walked"
+    },
+    "villagers.hold": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Creatures",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "writes": [
+        {
+          "what": "villagers held at a place through kiln.routines (routines.decisions)",
+          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:106-108"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Creatures/VillagerHolds.cs:106-108"
+      ],
+      "confidence": "checked"
+    },
+    "villagers.home": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Creatures",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "world.tracked_writes"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a villager's home set through kiln.creatures' declared tracked writes",
+          "at": "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47"
+      ],
+      "confidence": "checked"
     }
   }
 }

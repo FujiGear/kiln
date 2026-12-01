@@ -555,6 +555,25 @@
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
     },
+    "render.draw": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
+    },
     "ui.ammo.cursor": {
       "kind": "sigdb-feature",
       "sides": [
@@ -724,6 +743,25 @@
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
+    },
+    "ui.draw": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
     },
     "ui.error_popup": {
       "kind": "sigdb-feature",
@@ -908,6 +946,25 @@
       ],
       "confidence": "guess",
       "note": "Kiln's text styles (Kiln data)"
+    },
+    "ui.windows": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
     },
     "ui.world_outline": {
       "kind": "sigdb-feature",

@@ -44,6 +44,41 @@
       "confidence": "guess",
       "note": "NPC commands issued through the game's command functions"
     },
+    "emf.net_client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "emf",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "emf/ClientOutboxFlush",
+          "mode": "steer",
+          "at": "native/plugins/emf/src/api_net_client.cpp:205"
+        }
+      ],
+      "writes": [
+        {
+          "what": "EMF's client network messages sent through the game client's chat path (outbox flush link, ChatClientSend)",
+          "via": [
+            "emf/ClientOutboxFlush",
+            "emf/ChatClientSend",
+            "chat/ChatLogAdd"
+          ],
+          "constants": [
+            "emf/gc.chat"
+          ],
+          "at": "native/plugins/emf/src/api_net_client.cpp:185-205"
+        }
+      ],
+      "evidence": [
+        "native/plugins/emf/src/api_net_client.cpp:180-210",
+        "sigdb/symbols/client.d/emf-net.json:40"
+      ],
+      "confidence": "guess",
+      "note": "needs the feature's measured-build qualification (qualified/emf.net_client, sigdb data): an unlisted build keeps it off whatever its proof level; the links' bodies were not read"
+    },
     "events.component_net": {
       "kind": "sigdb-feature",
       "sides": [

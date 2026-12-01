@@ -915,6 +915,32 @@
       ],
       "confidence": "checked",
       "note": "highest class of its table: combat.villager_guard"
+    },
+    "villagers.combat.body": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "combat.villager_guard",
+          "mods.boot.resource_patches"
+        ]
+      },
+      "writes": [
+        {
+          "what": "villager combat bodies (collider and hit reactions patched from the player template) published this start",
+          "at": "native/services/content/villagercombat.hpp:38-41"
+        }
+      ],
+      "evidence": [
+        "native/services/combat/combat.cpp:1015-1018",
+        "native/services/content/villagercombat.hpp:38-41"
+      ],
+      "confidence": "guess",
+      "note": "reported by kiln.content's patches collector; kiln.combat reads the row"
     }
   }
 }
