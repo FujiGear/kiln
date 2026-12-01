@@ -666,7 +666,8 @@ public sealed class ConflictsModelTests
 
     // HadToRegister's report (32.3): the hosted ShroudForge journal hit its time limit, so its unnamed bucket sits on every field
     // of the entry as an archive row (the value from before Kiln), under one mod's old patch. The native registry and the
-    // launcher count no conflict: the page neither
+    // launcher count no conflict: the page neither. The lines are as compose.cpp writes them: a registry edit over an archive row
+    // or a stand-in gets a line of its own (D1), which is no second mod either
     private const string ArchiveReport = """
     {
       "format": 1,
@@ -684,10 +685,32 @@ public sealed class ConflictsModelTests
           "writers": [ { "kind": "archiveWriter", "who": "kiln-eml:unattributed", "named": "entry", "value": 100 },
                        { "kind": "registry", "mod": "stack-plus", "value": 300 } ] },
         { "registry": "items", "id": "game:sand", "field": "maxStack", "displayName": "Sand", "result": 250, "winner": "stack-plus",
-          "writers": [ { "kind": "registry", "mod": "replay.sf.Big_Sand", "standIn": true, "value": 150 },
-                       { "kind": "registry", "mod": "stack-plus", "value": 250 } ] }
+          "writers": [ { "kind": "registry", "mod": "replay.sf.big_sand-1a2b3c4d", "standIn": true, "value": 150 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 250 } ] },
+        { "registry": "items", "id": "game:clay", "field": "maxStack", "displayName": "Clay", "result": 80, "winner": "more-flame-altars/clay",
+          "writers": [ { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/clay", "value": 80 } ] },
+        { "registry": "items", "id": "game:glass", "field": "maxStack", "displayName": "Glass", "result": 40, "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "kiln-eml:unattributed", "named": "entry", "value": 20 },
+                       { "kind": "registry", "mod": "stack-plus", "exclusive": true, "value": 40 } ] }
       ],
-      "conflicts": [ { "field": "items[game:stone].maxStack", "kind": "exclusive", "text": "stack-plus over kiln-eml:unattributed" } ]
+      "conflicts": [
+        { "field": "items[game:wood_logs].maxStack", "kind": "overridden", "winner": "big-stacks", "loser": "shroudforge-hosted:unattributed",
+          "certainty": "named", "text": "items[game:wood_logs].maxStack: a startup write of no package Kiln can name (hosted ShroudForge) wrote this entry in the game's archive before Kiln; big-stacks's edit wins (D1): 100 -> 200" },
+        { "field": "items[game:wood_logs].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "text": "items[game:wood_logs].maxStack: stack-plus sets 500 over big-stacks's 200 (the later one wins)" },
+        { "field": "items[game:stone].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "kiln-eml:unattributed", "certainty": "named",
+          "text": "items[game:stone].maxStack: a startup write of no package Kiln can name (kiln-eml) wrote this entry in the game's archive before Kiln; stack-plus's edit wins (D1): 100 -> 300" },
+        { "field": "items[game:sand].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "replay.sf.big_sand-1a2b3c4d", "certainty": "certain",
+          "text": "items[game:sand].maxStack: stack-plus sets 250 over replay.sf.big_sand-1a2b3c4d's 150 (the later one wins)" },
+        { "field": "items[game:clay].maxStack", "kind": "yielded", "winner": null, "loser": "replay.sf.clay_tweaks", "certainty": "certain",
+          "text": "yielded: items[game:clay].maxStack was set by an earlier writer; replay.sf.clay_tweaks's edit is not applied there" },
+        { "field": "items[game:glass].maxStack", "kind": "exclusive", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "text": "Conflict (exclusive): stack-plus wrote items[game:glass].maxStack exclusively; the later edit is refused" }
+      ],
+      "replay": [
+        { "who": "shroudforge:Big_Sand", "mod": "replay.sf.big_sand-1a2b3c4d", "state": "replayed", "optIn": true, "fields": 1, "text": "replayed" },
+        { "who": "shroudforge:clay_tweaks", "mod": "replay.sf.clay_tweaks", "state": "replayed", "optIn": true, "fields": 1, "text": "replayed" }
+      ]
     }
     """;
 
@@ -698,7 +721,6 @@ public sealed class ConflictsModelTests
     {
         var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
         Assert.DoesNotContain(r, x => x.Raw == "balance[game:balance].altarsPerFlameLevel");
-        Assert.DoesNotContain(r, x => x.Raw == "items[game:sand].maxStack");  // a replayed package's stand-in value neither
         Assert.All(r, x => Assert.DoesNotContain("Unattributed", x.ModsLine, StringComparison.Ordinal));
         // HTR's row alone: no record, and the rail's number is 0
         var htr = ConflictsModel.Read("""
@@ -712,6 +734,21 @@ public sealed class ConflictsModelTests
         var page = new PageConflicts();
         page.SetForTests(htr);
         Assert.Equal(0, page.Badge);
+    }
+
+    [Fact]
+    public void ALineAgainstTheValueFromBeforeKilnListsNothing()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        // a registry edit over an archive row (the D1 line), over a replayed package's stand-in, and a stand-in that yielded to
+        // a mod's old patch: one mod each, never an overlap
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:stone].maxStack");
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:sand].maxStack");
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:clay].maxStack");
+        Assert.Equal(["items[game:wood_logs].maxStack", "items[game:glass].maxStack"], r.Select(x => x.Raw));
+        var page = new PageConflicts();
+        page.SetForTests(r);
+        Assert.Equal(2, page.Badge);
     }
 
     [Fact]
@@ -732,16 +769,43 @@ public sealed class ConflictsModelTests
         Assert.All(rec.Changes.Skip(1), c => Assert.False(c.BeforeKiln));
         Assert.Equal("Value from before Kiln", KilnText.T("conflictspage.before_kiln"));
         Assert.Contains(r, x => x.Title == "Wood Logs · Max stack");
+        // the raw view's sentence is the line between the two mods, not the one about the value from before Kiln
+        Assert.Contains("stack-plus sets 500 over big-stacks", rec.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ANativeConflictLineListsTheRecordEvenWithOneMod()
     {
-        var rec = Assert.Single(ConflictsModel.Read(ArchiveReport, MoreNames)!, x => x.Raw == "items[game:stone].maxStack");
+        // an exclusive edit refused the later one: only one mod's change applied, and the registry's line says two met
+        var rec = Assert.Single(ConflictsModel.Read(ArchiveReport, MoreNames)!, x => x.Raw == "items[game:glass].maxStack");
         Assert.Equal(["Stack Plus"], rec.Mods);
+        Assert.Equal(1, rec.ModChanges);
         Assert.Equal("An EML mod's start-up pass (Kiln could not tell which one)", rec.Changes[0].Who);
         Assert.True(rec.Changes[0].BeforeKiln);
-        Assert.NotEmpty(rec.Detail);
+        Assert.StartsWith("Conflict (exclusive)", rec.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStandInIsNamedByItsPackage()
+    {
+        // a stand-in in a listed record: the package it stands in for (replay[]'s who), never the replay id or its hash
+        var r = ConflictsModel.Read("""
+            { "format": 1, "fields": [ { "registry": "items", "id": "game:sand", "field": "maxStack", "displayName": "Sand", "result": 300,
+              "winner": "stack-plus",
+              "writers": [ { "kind": "registry", "mod": "replay.sf.big_sand-1a2b3c4d", "standIn": true, "value": 150 },
+                           { "kind": "registry", "mod": "big-stacks", "value": 250 }, { "kind": "registry", "mod": "stack-plus", "value": 300 } ] },
+              { "registry": "items", "id": "game:mud", "field": "maxStack", "displayName": "Mud", "result": 300, "winner": "stack-plus",
+              "writers": [ { "kind": "registry", "mod": "replay.eml.mud_pack", "standIn": true, "value": 150 },
+                           { "kind": "registry", "mod": "big-stacks", "value": 250 }, { "kind": "registry", "mod": "stack-plus", "value": 300 } ] } ],
+              "conflicts": [],
+              "replay": [ { "who": "shroudforge:Big_Sand", "mod": "replay.sf.big_sand-1a2b3c4d", "state": "replayed", "optIn": true, "fields": 1, "text": "" } ] }
+            """, MoreNames)!;
+        Assert.Equal(2, r.Count);
+        Assert.Equal("Big sand (ShroudForge)", r[0].Changes[0].Who);
+        Assert.Equal("replay.sf.big_sand-1a2b3c4d", r[0].Changes[0].WhoId);
+        Assert.True(r[0].Changes[0].BeforeKiln);
+        Assert.Equal("Mud pack (EML)", r[1].Changes[0].Who);  // no replay[] row: the id's own form
+        Assert.Equal("Stack Plus  ·  Big Stacks", r[0].ModsLine);
     }
 
     [Fact]
