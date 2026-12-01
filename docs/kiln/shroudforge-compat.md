@@ -55,6 +55,12 @@ The voxel-write patch (0.2.0-dev.31.18) pins fork branch `kiln-dev31-voxel-write
 fork branch `kiln-dev32.1` (`f557f670`, `05fd5317` and the review's `6df0a6ec`, on top of `6e01cd74`): a start that
 reuses the pass leaves the export files it wrote as a pass of that start would, read-only ones too, and a guard test
 for a package's `config.txt` (section 5.0, "A reused pass leaves its exports as a pass of that start would").
+0.2.0-dev.32.4 to 32.6 add Kiln's static ports of the game-update profiles (server 27054986, client 27054636 and
+27063612; fork branch `kiln-dev32.6-client-27063612`, `61a62f98`). 0.2.0-dev.32.8 bundles upstream ShroudForge 1.8.2
+(branch `1.8.2` at `a70349c9`, tag `v1.8.2-dev.46718503453`), merged into that branch as fork branch
+`kiln-dev32.8-sync` (`3e78236f`, merge `d2906eac`): `version.json` version `1.8.2`; runtime ABI 12 and the bootstrap
+exports unchanged; every Kiln patch kept. The adapter accepts 1.8.2 beside 1.7.8 to 1.8.1, bundled and installed
+(`src/contract.h`). Section 11a lists what 1.8.2 changes next to Kiln.
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -1402,6 +1408,40 @@ What upstream 1.8.1 adds that touches Kiln, checked when the bundled runtime mov
 - **Vanilla startup mode** (`vanillaClient`/`vanillaServer` in SF's Modloader settings): read only by SF's own
   `winmm.dll` bootstrap (`shroudforge_prepare_vanilla`); Kiln's adapter never calls it, so the switch has no effect
   when Kiln hosts SF.
+
+## 11a. ShroudForge 1.8.2 next to Kiln (dev.32.8)
+
+What upstream 1.8.2 changes that touches Kiln, checked when the bundled runtime moved to it. The merge's two conflicts and
+what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
+
+- **Game profiles.** Upstream's client 27054636 and 27063612 profiles are Kiln's ports byte for byte. Its server 27054986
+  profile differs from Kiln's port in two values: `ecsWriteLayout.executionModeOffset` (upstream 14776776, Kiln 14783944)
+  and `systemDependencyLayout.recordBuilderRva` (upstream 6942464, Kiln 6958816). Upstream's are server 26430253's values,
+  unchanged. Kiln's are re-derived from the code that reads them (`docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
+  in the fork, lines 39 and 65). The fork keeps Kiln's file, which is byte-identical to `sigdb/engine/server/27054986.json`.
+- **Prop spawn and destroy.** Upstream #146 queries the command queues' pages before the Scene gate, so a spawn or a
+  destroy no longer holds the game's frame for about 100 ms. Upstream #148 adds `runtime.world.entity.start_spawn` and
+  `start_destroy`: the change runs on a background thread and the call returns a job. Both are in the bundled runtime.
+  Kiln's interpreter (kiln mode, section 12) has neither of the two functions, and no `shroudforge.schematics`.
+- **Native runtime ABI.** Still 12. Upstream added two optional exports (`KfcRuntimeWorldEntitySpawnForSession`,
+  `KfcRuntimeWorldEntityDestroyHandleForSession`). The adapter uses neither.
+- **Sentry diagnostics.** 1.8.2 can send error reports to Sentry once the player agrees on the Modloader's diagnostics
+  page. The client starts only when a DSN was compiled in, and the fork's `kiln/build.sh` unsets `SHROUDFORGE_SENTRY_DSN`.
+  Kiln's bundled runtime therefore sends nothing, and the consent switch has no effect there. A player's installed
+  ShroudForge that Kiln drives ("Use my installed ShroudForge") is upstream's own build, so its consent setting works
+  as it does in ShroudForge.
+- **Bundled mods.** Upstream no longer ships mods with its releases. SF Unlimited Flight, Crafting Essentials, Unlock
+  Blueprints, Survival and World Editor are separate downloads now. Kiln's component never loaded its `mods/` copies
+  (ShroudForge reads `<game>/mods`), and from this release it has none. The support report's `sf-mod-bundled-newer` note
+  then has nothing to compare with.
+- **A mod can require a ShroudForge release** (dependency `{"id": "shroudforge", "version": ">=1.8.1"}`). ShroudForge
+  checks it against `<game>/shroudforge/version.json`. Kiln's bundled component keeps its `version.json` in
+  `kiln/plugins/shroudforge/`, so under it the check reads an installed ShroudForge's version, or none. With none it
+  refuses such a mod ("incompatible ShroudForge release (unknown)"). Before 1.8.2 the same mod was refused as missing
+  `shroudforge`. Not fixed yet.
+- **Modpacks** in the mods folder (`mods/<pack>/modpack.json`, with the pack's mods inside that folder): ShroudForge loads
+  their mods. Kiln's launcher lists `mods/<id>/` only, so it does not show them. Kiln never installs such packs; only
+  ShroudForge's own app does.
 
 ## 12. Kiln's interpreter (kiln mode): the release hold and its guided checks
 
