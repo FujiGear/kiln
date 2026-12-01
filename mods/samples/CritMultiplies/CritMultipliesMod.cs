@@ -28,7 +28,7 @@ public sealed class CritMultipliesMod : Mod
 
     public override void OnUnload() => _handler?.Dispose();
 
-    // Runs inside the game's step, on its Impact thread: quick arithmetic only.
+    // Runs inside the game's step, on the thread of its hit conclusion, once per hit that lands: quick arithmetic only.
     private static void Crit(ref DamageCalculation hit)
     {
         if (!hit.GameCrit || hit.IsHealing || !hit.IsPlayerAttacker) return;  // only a player's critical hits change
