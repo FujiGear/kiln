@@ -338,7 +338,7 @@ enum: None, Waiting, Ready, Parked, Locked
 - `Stacks { get; init; } -> int` — Stacks in the storage now.
 - `State { get; init; } -> PlayerStorageState` — Where it stands.
 
-## RangedLayout `0.2.35` — A staff/bow selection (slot 12) inside a layout, not a worn-gear slot.
+## RangedLayout `upcoming` — A staff/bow selection (slot 12) inside a layout, not a worn-gear slot.
 - `RangedLayout(ItemInstanceRef Selected, SlotId SelectedCell, ItemInstanceRef Incoming, SlotId Source, SlotId FinalCell, SlotId ReturnTo)`
 - `static Clear(ItemInstanceRef selected, SlotId selectedCell, SlotId returnTo = default(SlotId)) -> RangedLayout` — Clears the selection, optionally returning the old weapon to returnTo.
 - `FinalCell { get; init; } -> SlotId` — A linked backpack cell, never PlayerStorage; none clears the selection.

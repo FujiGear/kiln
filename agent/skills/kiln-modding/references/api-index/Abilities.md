@@ -7,14 +7,16 @@
 - `static BuffsOf(EntityId entity) -> IReadOnlyList<EntityBuff>` `0.2.2` — Every buff on an entity (a player, a creature, an NPC), from the game's buff slots.
 - `static Cast(EntityId caster, string abilityId, CastOrigin origin = CastOrigin.Server) -> CastResult` — Casts an ability for `caster` (a player or any actor with the attributes it costs): the same checks as a key press...
 - `static CooldownLeft(EntityId caster, string abilityId) -> TimeSpan` — The time left on `caster`'s cooldown for this ability; zero when there is none.
-- `static Crit(EntityId entity) -> CritStats?` `0.2.35` — The caster's seven resolved critical-hit attributes, or null if any read fails.
+- `static Crit(EntityId entity) -> CritStats?` `upcoming` — The caster's seven resolved critical-hit attributes, or null if any read fails.
 - `static readonly GenericImpactTemplate -> Guid` — The default template the game spawns for a SpawnImpact sequence event without its own template (an entity with only...
 - `static GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default(EntityId)) -> Task<BuffGrant>` `0.2.32` — Gives `target` the buff `buffId` for `duration` as a share of the calling mod's own (Living Legends #31): the task...
+- `static GrantBuffWith(EntityId target, uint buffId, TimeSpan duration, GrantOptions options) -> Task<BuffGrant>` `upcoming` — `Abilities.GrantBuff` with options (`GrantOptions`): its source, and `GrantOptions.EndAtRejoin`, so a buff type the...
 - `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
 - `static HashOf(string name) -> uint` — FNV-1a of a name (native hashes: "ApplyDamage" 0xb04d0e7a, "mymod.Chill").
 - `static HoldPrograms(params uint[] programIds) -> IDisposable` — Holds only instances of these programs for `ImpactStartingEvent` (the union over all callers; no filter = every new...
 - `static IdOf(Guid guid) -> uint` — FNV-1a of a GUID's bytes (program, sequence, skill ids).
 - `static Instance(uint impactId) -> ImpactInstance?` — A live instance by impact id (null when it does not exist).
+- `static IsBuffSaved(uint buffId) -> bool` `upcoming` — Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's `isSaved`...
 - `static OnDamage(DamageHandler handler, int priority = 0) -> IDisposable` — Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it (armour, crit...
 - `static PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) -> bool` — Starts an existing action sequence with explicit options (see the other overload).
 - `static PlaySequence(EntityId actor, Guid sequence, bool abortCurrent = true) -> bool` — Starts an existing action sequence (its animation state, VFX/SFX notifies, timed SpawnImpacts, costs and ability...
@@ -36,7 +38,7 @@
 - `static Add(EntityId entity, AbilityResource resource, int delta) -> bool` — Adds `delta` (negative to spend) through the game's attribute code.
 - `static Get(EntityId entity, AbilityResource resource) -> int?` — The current value, or null when the entity has no such attribute.
 - `static Get(EntityId entity, string component, uint attribute) -> int?` — Any attribute by component and attribute id (e.g. "Mana", 0x6aa2574e).
-- `static GetFloat(EntityId entity, string component, uint attribute) -> float?` `0.2.35` — Reads attributes the game stores as floats (crit chance, crit damage); `Attributes.Get` returns their bit pattern.
+- `static GetFloat(EntityId entity, string component, uint attribute) -> float?` `upcoming` — Reads attributes the game stores as floats (crit chance, crit damage); `Attributes.Get` returns their bit pattern.
 - `static Max(EntityId entity, AbilityResource resource) -> int?` — The maximum, or null when unknown.
 
 ## Abilities.Natives — The game's natives and Kiln's: list them, add managed natives, observe or wrap vanilla ones.
@@ -169,11 +171,15 @@ enum: Self, Forward, NearestEnemy
 ## BuffGrant `0.2.32` — One mod's share of a buff on an entity (`Abilities.GrantBuff`): ending it ends only this share.
 - `Active { get; } -> bool` — The grant still holds: not removed, its time not out, its mod, its target and its world still there.
 - `BuffId { get; } -> uint` — The game's buff id (`GameBuffs.Ids.X`, `EntityBuff.Id`).
+- `Ended { get; } -> Task<BuffGrantEnd>` `upcoming` — Completes once, when the grant ends, with why (Living Legends, PR #47 review): a mod awaits it instead of reading...
 - `Owner { get; } -> ModInfo?` — The mod whose grant it is (null: Kiln's own or a test's).
 - `Remaining { get; } -> TimeSpan` — This grant's own time left (`TimeSpan.Zero` once it has ended).
 - `Remove() -> Task<BuffRemoveResult>` — Ends this grant.
 - `Renew(TimeSpan duration) -> Task<EntityId>` — This grant gets `duration` from now, with no gap (as `Abilities.RenewBuff`): the buff's end becomes the latest end...
 - `Target { get; } -> EntityId` — The entity that has the buff.
+
+## BuffGrantEnd `upcoming` — Why a `BuffGrant` ended (`BuffGrant.Ended`).
+enum: Expired, Removed, TakenOff, OwnerUnloaded, TargetGone, WorldEnded
 
 ## BuffRemovedEvent `0.2.2` — A buff was taken off an entity through `Abilities.RemoveBuff`: the game's removeBuff said it removed it.
 - `Buff { get; } -> uint` — The buff's id (FNV-1a of its GUID).
@@ -209,7 +215,7 @@ enum: Key, Command, Server
 - `Talents { get; init; } -> int` — How many talents are unlocked.
 - `WornItems { get; init; } -> int` — How many equipment slots hold an item.
 
-## CritStats `0.2.35` — A caster's resolved critical-hit attributes, read by `Abilities.Crit`.
+## CritStats `upcoming` — A caster's resolved critical-hit attributes, read by `Abilities.Crit`.
 - `CritStats()`
 - `CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder, float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)`
 - `Chance { get; init; } -> float` — Generic critical chance, already clamped by the game to its maximum before the adders.
@@ -535,6 +541,10 @@ enum: Done, AlreadyHasSocket, KindNotAllowed, Equipped, NotFound, NotGear, Refus
 
 ## GemTriggerKind `0.2.5` — What sets off a gem's C# handler (`GemDefinition.OnTrigger`).
 enum: Hit, Crit, Kill, Backstab, HitTaken, Passive
+
+## GrantOptions `upcoming` — How `Abilities.GrantBuffWith` grants a buff: `Abilities.GrantBuff`'s source, and options of its own.
+- `EndAtRejoin { get; init; } -> bool` — The buff also goes at the player's next join (Living Legends, PR #47 review).
+- `Source { get; init; } -> EntityId` — The impact's root (credit, faction checks), as GrantBuff's `source`; none: the target.
 
 ## ImpactBuffEvent — applyBuff ran (args: 0 buff type, 1 target, 2 damage setup, 4 duration).
 - `Buff { get; } -> Guid` — The buff type's GUID (argument 0); empty when it is not connected.

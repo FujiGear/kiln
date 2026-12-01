@@ -1,1 +1,24 @@
 #nullable enable
+Kiln.BuffGrant.Ended.get -> System.Threading.Tasks.Task<Kiln.BuffGrantEnd>!
+Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Expired = 0 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.OwnerUnloaded = 3 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Removed = 1 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TakenOff = 2 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TargetGone = 4 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.WorldEnded = 5 -> Kiln.BuffGrantEnd
+Kiln.GrantOptions
+Kiln.GrantOptions.EndAtRejoin.get -> bool
+Kiln.GrantOptions.EndAtRejoin.init -> void
+Kiln.GrantOptions.GrantOptions() -> void
+Kiln.GrantOptions.Source.get -> Kiln.EntityId
+Kiln.GrantOptions.Source.init -> void
+static Kiln.Abilities.GrantBuffWith(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.GrantOptions! options) -> System.Threading.Tasks.Task<Kiln.BuffGrant!>!
+static Kiln.Abilities.IsBuffSaved(uint buffId) -> bool
+Kiln.GrantOptions.<Clone>$() -> Kiln.GrantOptions!
+Kiln.GrantOptions.Equals(Kiln.GrantOptions? other) -> bool
+override Kiln.GrantOptions.Equals(object? obj) -> bool
+override Kiln.GrantOptions.GetHashCode() -> int
+override Kiln.GrantOptions.ToString() -> string!
+static Kiln.GrantOptions.operator !=(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool
+static Kiln.GrantOptions.operator ==(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool

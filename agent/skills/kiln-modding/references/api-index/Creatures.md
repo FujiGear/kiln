@@ -641,7 +641,7 @@ enum: Home, Elsewhere
 - `To { get; } -> WorldPosition` — Where the teleport put him.
 - `Villager { get; } -> Villager` — The villager.
 
-## VillagerHoldUnreachableEvent `0.2.35` — A villager's walks to his `Villager.HoldAt` spot repeatedly ended where he stood, still off the spot.
+## VillagerHoldUnreachableEvent `upcoming` — A villager's walks to his `Villager.HoldAt` spot repeatedly ended where he stood, still off the spot.
 - `At { get; } -> WorldPosition` — Where he stands when Kiln posts the event.
 - `Attempts { get; } -> int` — The consecutive failed attempts that triggered this event (currently 3), not every GoTo a renewing mod sent.
 - `Owner { get; } -> ModInfo?` — The mod whose hold it is (null: none, Kiln's own).
@@ -649,7 +649,7 @@ enum: Home, Elsewhere
 - `Spot { get; } -> WorldPosition` — The requested hold spot, not the villager's current position.
 - `Villager { get; } -> Villager` — The villager whose hold is still active.
 
-## VillagerHoldUnreachableReason `0.2.35` — Why a held villager's spot appears unreachable, after repeated walks ended without progress.
+## VillagerHoldUnreachableReason `upcoming` — Why a held villager's spot appears unreachable, after repeated walks ended without progress.
 enum: NoGround, InsideGround, NoPath
 
 ## VillagerRanges `0.2.30` — A villager's ranges, in metres.
