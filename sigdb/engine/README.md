@@ -51,3 +51,9 @@ compare the two leaf by leaf and take ShroudForge's.
   GameSettings contract's four addresses and 13 other function, data and vtable addresses. Fork commit 03dd54ff
   (branch kiln-dev32.4 on kiln-dev32.1 6df0a6ec), evidence `docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
   there. Statically checked; the three attribute-program interpreters are code-identical, so the attribute model stays.
+  Lab 2026-12-01 (two runs each on 27054986 and 26430253, Kiln tree 6ab60210, the bundled ShroudForge runtime 6df0a6ec
+  with this profile, the gate's 11 self tests, a read-only ShroudForge probe mod): kiln.engine selects the profile;
+  loaded resources and their writes, voxel grid tasks, ECS reads and writes and the GameSettings named service are on;
+  ShroudForge's native runtime initializes with this profile (its discovery: "a normal profile already exactly matches",
+  no beta profile) and the probe reads ecs::GameSettings through runtime.services and 97 Health entities through
+  runtime.ecs; the self tests give what they give on 26430253.
