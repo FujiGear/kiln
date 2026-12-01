@@ -721,6 +721,10 @@ uint32_t probe_key_of(const char* spec) {
 
 bool probe_start(KilnOwner, const char* spec) {
     if (!env().client_side || !env().client_side()) return false;
+    if (!env().layout_supported || !env().layout_supported()) {
+        logf(KILN_LOG_WARN, "tooltip-probe: the private UI layout is not measured for this client image; the probe stays off");
+        return false;
+    }
     const uint32_t vk = probe_key_of(spec);
     if (!vk) {
         logf(KILN_LOG_WARN, "tooltip-probe: the key '%s' is not F1..F24 or a letter; the probe stays off", spec ? spec : "");

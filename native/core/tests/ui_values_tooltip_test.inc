@@ -195,6 +195,13 @@ void tooltip_probe_installs() {
     CHECK(probe_start(fake::owner("kiln.ui.values"), "F3") && !tooltip_lines_on() && !tooltip_values_on() &&
               !mid_at("ui.tooltip/DetailContentEnd") && fake::logged("no native tooltip lines: the capability is off or held") == 1,
           "probe: a held ui.tooltip.lines installs no native site and says why");
+    // Continue anyway permits the core to run, not private UI hooks on an unverified image. The diagnostic
+    // probe used to bypass both native installers' layout check by installing ItemDetail and H3/H5 directly.
+    prime_tooltip();
+    fake::layout_supported = false;
+    CHECK(!probe_start(fake::owner("kiln.ui.values"), "F3") && !tooltip_probe_on() &&
+              fake::raws.empty() && fake::mids.empty(),
+          "probe: an unverified-but-allowed build installs no private UI hooks");
 }
 
 void tooltip_probe_lines() {
