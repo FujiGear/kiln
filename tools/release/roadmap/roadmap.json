@@ -1,6 +1,76 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.3",
+      "date": "2026-12-01",
+      "title": "Mods' own menu sections, villagers who follow and box zones",
+      "summary": "Mods can add their own sections to Kiln's menu, its settings rows are more compact, villagers of mods such as Living Legends follow you out of bed, over bridges and into other bases, zones can be boxes, a whole modpack drops onto a server, mods can open a chest's, a station's or a Flame Altar's screen after the server's check, and the launcher shows which config.txt your EML, XHL and ShroudForge mods really use. Mod API 0.2.36; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Your mod's own section in Kiln's menu",
+          "text": "Mods can add up to two sections of their own to Kiln's menu, under a Mods caption, with their icon and a count; the settings rows are more compact. Thanks Jace (EMBER #14a) and HadToRegister.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod API 0.2.36",
+          "text": "Mods made with this dev kit need this Kiln: buff grants that end at a rejoin and report their end, places read at world start, villager follow and hold options. Mods made for older Kiln keep working. Thanks Marshall (Living Legends).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Chests, stations and Flame Altars opened by a mod",
+          "text": "Mods can open a storage chest's, a production station's or a Flame Altar's own screen for you, only after the server checks with the game's rules that you could open it yourself. Thanks Jace (EMBER #14d).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers who follow",
+          "text": "Kiln's framework for villager mods: a villager follows you out of bed, waits and catches up when you are out of reach, keeps his home in another base, and a topic that ends the talk closes it. Thanks Marshall (Living Legends #48 to #52).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Zones as boxes",
+          "text": "A zone can be a box with a size per side, up to 4000 m; Kilnwarden 0.2.4 brings the box editor and the Kiln Launcher draws boxes as boxes. Thanks AlphaNovaLight.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Which config.txt your mods really use",
+          "text": "The launcher shows the live settings file of EML, XHL and ShroudForge mods, what differs from the package's default, and puts the default back with Undo. Thanks HadToRegister.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "A modpack onto a server",
+          "text": "Drop a Kiln modpack on a server's Mods page: its server-side mods go on the server, and the dialog says why the others stay off. Thanks Genshi.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "Mod recipes clear their new mark",
+          "text": "Mod recipes clear their yellow new mark on hover like the game's own after one restart, and stacked chests keep their own mod data. Thanks Oryx593.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Crafting stock while a world runs",
+          "text": "storage.craftingStock takes live changes and reloaded data packs, with clients following the server's lists. Thanks Jace.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Support reports and game starts",
+          "text": "Support reports hold mods' own logs and warn about two auto loot mods at once; the launcher counts game starts with nothing but the channel, as written on frostdev.io/kiln/privacy.",
+          "area": "launcher"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.2",
       "date": "2026-11-30",
       "title": "The in-game menu in the game's look",

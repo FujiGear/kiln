@@ -118,9 +118,10 @@ int main() {
         // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
         // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b (37749683): skills 0.1.2 (skills.links of game
         // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields);
-        // reg-abilities: abilities 0.1.2 (event lists); abil-range: abilities 0.1.3 (timing.* and length up to the keen::Time range)
+        // reg-abilities: abilities 0.1.2 (event lists); abil-range: abilities 0.1.3 (timing.* and length up to the keen::Time range);
+        // cstock-live step 2: storage 0.1.1 (craftingStock applies now through the crafting stock overlay)
         CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.4" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
-                            : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
+                            : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" || n == "storage" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Chests (22), factories (28) and altars are not here: their server paths are untraced.",
+  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Since 0.2.0-dev.32.3 the chest (22), factory (28) and Flame Altar (12) screens have their own features below (ui.entity_screens.chest, .factory, .altar): what proves each opened, read by Kiln's look; they open only after the server's yes (server.d/ui-entity-check.json). Review es2 (0.2.0-dev.32.3): ui.entity_screens.view is the client's own view of the press rules, checked again at the open of every v2 kind (the entity offered now, the lock's requiredPermission in the local player's permission bits, a required item used on the lock): the game's PlayerPermissions, which the player-UI update itself calls for the local player; without it no v2 kind opens.",
   "symbols": {
     "ui/EntityScreenUpdate": {
       "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
@@ -175,6 +175,126 @@
           "pattern": "89 95 6C 11 00 00 8B 15 ?? ?? ?? ?? C6 85 68 11 00 00 01 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
         }
       ]
+    },
+    "ui/EntityChestWindow": {
+      "comment": "ChestWindow(mode) (C 0xb9d0f0): draws HUD 22 (mode 0), 41 (1) and 28 (2) from PlayStateUi. Independent anchor of ui.entity_screens.chest; not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 57 48 8D AC 24 B0 97 FF FF B8 50 69 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 15 ?? ?? ?? ?? 45 33 DB 0F B6 F1 49 8B 82 D0 00 00 00 4C 8B 08 4D 85 C9 75 0F"
+        }
+      ]
+    },
+    "ui/EntityChestModels": {
+      "comment": "ChestWindow +0x4e (C 0xb9d13e): play = UiApp->...->+0x38; the model whose first u32 is play.target in [play+models] (count [play+count], stride), then the one of play.entity (+entity); either missing (modes 0 and 2) -> ui/EntityChestRefusal. Kiln's look for a chest and a factory tests the same two models.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7600
+          },
+          "pattern": "4D 8B 79 38 4D 8B EF 41 8B 9F {ui/entity_chest.target:d32} 49 8B 8D {ui/entity_chest.count:d32} 49 8B C3 4C 89 7C 24 70 48 85 C9 74 1C 4D 8B AD {ui/entity_chest.models:d32} 41 39 5D 00 74 12 48 FF C0 49 81 C5 {ui/entity_chest.stride:d32} 48 3B C1 72 EB 4D 8B EB 4D 85 C9 75 0C 8B 04 25 18 00 00 00 4D 8B E3 EB 0E 4D 8B 61 38 4C 89 7C 24 70 41 8B 44 24 {ui/entity_chest.entity:d8} 4D 8B 84 24 {ui/entity_chest.count:d32} 49 8B CB 4D 85 C0 74 1D 4D 8B A4 24 {ui/entity_chest.models:d32} 41 39 04 24 74 12 48 FF C1 49 81 C4 {ui/entity_chest.stride:d32} 49 3B C8 72 EB 4D 8B E3 49 8B BF 70 2C 00 00 40 80 FE 01 75 09 48 8B C7 48 C1 E8 20 EB 06 4D 85 ED 0F 95 C0 84 C0 0F 84 {ui/EntityChestModelsExit:rel32} 4D 85 E4 0F 84 {ui/EntityChestModelsExit:rel32}"
+        }
+      ]
+    },
+    "ui/EntityChestRefusal": {
+      "comment": "ChestWindow +0x1dcf (C 0xb9eebf): toggleHudScreen(UiApp, 1), back to the InGame HUD: the game closes a chest or factory screen without both models.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7648
+          },
+          "pattern": "B2 01 49 8B CA E8 {ui/EntityChestToggle:rel32} EB E2"
+        }
+      ]
+    },
+    "ui/EntityChestCases": {
+      "comment": "PlayStateUi (C 0xc61163): the HUD switch's cases: 22 -> ChestWindow(0), 41 -> ChestWindow(1), 28 (cmp dl,0x1c) -> ChestWindow(2). ui_entity_screens_sigdb_test.py decodes the jump table for 22 and 28.",
+      "find": [
+        {
+          "pattern": "33 C9 E8 {ui/EntityChestCasesCallee:rel32} EB 36 B1 01 E8 {ui/EntityChestCasesCallee:rel32} EB 2D 80 FA 2A 75 07 E8 ?? ?? ?? ?? EB 21 80 FA 1C 75 1C B1 02 E8 {ui/EntityChestCasesCallee:rel32} EB 13"
+        }
+      ]
+    },
+    "ui/EntityFactoryRow": {
+      "comment": "ChestWindow +0x10b (C 0xb9d1fb): mode 2 needs the factory row [play+row]; without it ChestWindow returns (ui/EntityFactorySilent) with HUD 28 still up and nothing drawn. Kiln's look tests the row and, when it is missing, calls the screen setter with 1 (the game's own back).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7600
+          },
+          "pattern": "49 8B C3 4D 85 C9 74 04 49 8B 41 38 48 8B 80 {ui/entity_factory.row:d32} 48 89 45 80 40 80 FE 02 75 09 48 85 C0 0F 84 {ui/EntityFactoryRowExit:rel32}"
+        }
+      ]
+    },
+    "ui/EntityFactorySilent": {
+      "comment": "ChestWindow's epilogue (C 0xb9eead): a plain return, no toggleHudScreen: the missing-row exit of mode 2.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7648
+          },
+          "pattern": "48 81 C4 50 69 00 00 41 5F 41 5D 41 5C 5F 5E 5B 5D C3 B2 01 49 8B CA E8 ?? ?? ?? ?? EB E2"
+        }
+      ]
+    },
+    "ui/EntityFactoryBase": {
+      "comment": "player_ui +0x4fd2 (C 0x2bd402): the player's base: play+base_valid set only when the local player stands in a base (cleared every update at +0x4ecb), its GUID at +0x82c; then play+row = 0 and, only with base_valid, FactoryInfoFind(info, &guid, play.target) -> play+row. So a factory screen has its row only inside the station's base: Kiln refuses a factory request without base_valid before asking.",
+      "find": [
+        {
+          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 2C 08 00 00 75 07 C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD E0 D5 02 00 48 8D 95 38 05 00 00 48 8B 9D 58 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D 98 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E E0 B7 44 00 48 8B 8D 60 01 00 00 E8 ?? ?? ?? ?? 48 89 86 D8 B7 44 00 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 2C 08 00 00 38 9E {ui/entity_factory.base_valid:d32} 74 29 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D 60 01 00 00 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 07 48 89 86 {ui/entity_factory.row:d32}"
+        }
+      ]
+    },
+    "ui/EntityAltarUi": {
+      "comment": "The Flame Altar UI (C 0xbc3f70), called every UI frame from PlayStateUi; it gates itself on HUD 11..17. Independent anchor of ui.entity_screens.altar.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 41 56 48 8D AC 24 E8 F3 FF FF 48 81 EC 18 0D 00 00 48 8B 1D ?? ?? ?? ?? 33 F6 48 8B 83 D0 00 00 00 4C 8B 30 4D 85 F6 75 05 44 8B F6 EB 04 4D 8B 76 38"
+        }
+      ]
+    },
+    "ui/EntityAltarGate": {
+      "comment": "Altar UI +0x36 (C 0xbc3fa6): HUD 12, 13..17 or 11, then play+level and play+base (the target's NetworkLevel and ClientBaseIdComponent, hydrated by player_ui) must be set, else ui/EntityAltarRefusal. Kiln's look for an altar tests the same.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "41 0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 10 8D 41 F3 3C 04 76 09 80 F9 0B 0F 85 ?? ?? ?? ?? 41 38 B6 {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 41 38 B6 {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
+        }
+      ]
+    },
+    "ui/EntityAltarRefusal": {
+      "comment": "Altar UI +0x2ec3 (C 0xbc6e33): toggleHudScreen(UiApp, 1): the game closes an altar screen without the altar's data.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "B2 01 48 8B CB E8 {ui/EntityAltarToggle:rel32}"
+        }
+      ]
+    },
+    "ui/EntityViewPermissions": {
+      "comment": "PlayerPermissions (C 0x3b8410; whole body, a leaf): out = BasicPlayerInfos[id-1]+0x9d (stride 0xa0) when id is 1..1023 and the record's first dword is id, else 0. Called by kiln.ui.entityscreens at the open of a chest, factory or altar for the local player with the client world's BasicPlayerInfos (the client view, review-es2). Independent anchor of ui.entity_screens.view (ui.entity_check's ui/EntityCheckPermissions names the same body); not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "8D 42 FF 3D FE 03 00 00 77 1D 4C 8D 0C 80 49 C1 E1 05 43 39 14 01 75 0F 43 0F B6 84 01 9D 00 00 00 88 01 48 8B C1 C3 C6 01 00 48 8B C1 C3"
+        }
+      ]
+    },
+    "ui/EntityViewCall": {
+      "comment": "player_ui +0x2626 (C 0x2baa56): the player-UI update's own permission byte for its iterated (local) player: IterEntity, then PlayerPermissions(&[rbp+0x2d5f0], id, [rbp+0x158] = its BasicPlayerInfos sys_read slot), the byte it hands to its inventory model builds (C 0x2babb4); right before the target maintenance (+0x2651). Capture site of ui/EntityViewPermissionsCall: Kiln calls the function the game calls here, with the same kind of arguments.",
+      "find": [
+        {
+          "pattern": "48 8B 8D E0 D5 02 00 48 8D 95 54 06 00 00 48 8B 9D 58 01 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D F0 D5 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32} 0F B6 8E D8 1C 00 00 80 F9 01"
+        }
+      ]
     }
   },
   "constants": {
@@ -197,6 +317,46 @@
     "ui/entity_screens.workshop_id": {
       "min_votes": 1,
       "comment": "ClientCraftingInteraction.workshopId (0xc, reflection catalog). Capture: Hydrate."
+    },
+    "ui/entity_chest.target": {
+      "min_votes": 1,
+      "comment": "play.target (0x2c50) as ChestWindow reads it. Capture: ChestModels."
+    },
+    "ui/entity_chest.models": {
+      "min_votes": 2,
+      "comment": "play's inventory model list (0x3060). Captures: ChestModels (2)."
+    },
+    "ui/entity_chest.count": {
+      "min_votes": 2,
+      "comment": "its count (0x3068). Captures: ChestModels (2)."
+    },
+    "ui/entity_chest.stride": {
+      "min_votes": 2,
+      "comment": "one model's size (0x8f70); its first u32 is its entity. Captures: ChestModels (2)."
+    },
+    "ui/entity_chest.entity": {
+      "min_votes": 1,
+      "comment": "play.entity (0x18) as ChestWindow reads it. Capture: ChestModels."
+    },
+    "ui/entity_factory.row": {
+      "min_votes": 3,
+      "comment": "play's factory row pointer (0x2cc0). Captures: FactoryRow, FactoryBase (2)."
+    },
+    "ui/entity_factory.base_valid": {
+      "min_votes": 3,
+      "comment": "play's 'the player stands in a base' byte (0x83c). Captures: FactoryBase (3)."
+    },
+    "ui/entity_altar.hud": {
+      "min_votes": 1,
+      "comment": "play.hud (0x1cd8) as the altar UI reads it. Capture: AltarGate."
+    },
+    "ui/entity_altar.level": {
+      "min_votes": 1,
+      "comment": "play's altar level byte (0x2cac). Capture: AltarGate."
+    },
+    "ui/entity_altar.base": {
+      "min_votes": 1,
+      "comment": "play's altar base data byte (0x2c68). Capture: AltarGate."
     }
   },
   "features": {
@@ -238,6 +398,87 @@
         "steam_build": 26430625,
         "level": "static",
         "runtime_requirement": "kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
+      }
+    },
+    "ui.entity_screens.chest": {
+      "symbols": [
+        "ui/EntityChestWindow",
+        "ui/EntityChestModels",
+        "ui/EntityChestRefusal",
+        "ui/EntityChestCases",
+        "ui/EntityChestToggle",
+        "ui/EntityChestCasesCallee",
+        "ui/EntityChestModelsExit"
+      ],
+      "constants": [
+        "ui/entity_chest.target",
+        "ui/entity_chest.models",
+        "ui/entity_chest.count",
+        "ui/entity_chest.stride",
+        "ui/entity_chest.entity"
+      ],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens opens a storage chest (HUD 22) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+      }
+    },
+    "ui.entity_screens.factory": {
+      "symbols": [
+        "ui/EntityFactoryRow",
+        "ui/EntityFactorySilent",
+        "ui/EntityFactoryBase",
+        "ui/EntityFactoryFind",
+        "ui/EntityFactoryRowExit"
+      ],
+      "constants": [
+        "ui/entity_factory.row",
+        "ui/entity_factory.base_valid"
+      ],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens opens a factory (HUD 28, with ui.entity_screens.chest) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+      }
+    },
+    "ui.entity_screens.altar": {
+      "symbols": [
+        "ui/EntityAltarUi",
+        "ui/EntityAltarGate",
+        "ui/EntityAltarRefusal",
+        "ui/EntityAltarToggle",
+        "ui/EntityAltarGateExit"
+      ],
+      "constants": [
+        "ui/entity_altar.hud",
+        "ui/entity_altar.level",
+        "ui/entity_altar.base"
+      ],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+      }
+    },
+    "ui.entity_screens.view": {
+      "symbols": [
+        "ui/EntityViewPermissions",
+        "ui/EntityViewCall",
+        "ui/EntityViewPermissionsCall"
+      ],
+      "constants": [],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."
       }
     }
   }

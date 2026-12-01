@@ -131,6 +131,8 @@ public sealed partial class Villager
     {
         Villagers.Holds.End(Entity);
         Villagers.Follows.Stay(this, ModContext.CurrentMod);
+        // since 0.2.0-dev.32.3 (Living Legends #51): a passive hold keeps his home (it decides nothing)
+        if (Villagers.Follows.IsStaying(Entity)) Villagers.HoldForStay(this);
     }
 
     /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>
@@ -142,6 +144,11 @@ public sealed partial class Villager
     /// radius + 1 m from home), Kiln widens the leash for it alone, in a private template copy that is never saved. Ends
     /// with <see cref="StopFollowing"/>, <see cref="Stay"/>, <see cref="GoTo"/>, <see cref="Teleport"/>, the target's or
     /// the villager's despawn or the calling mod's unload; the game then takes a villager beyond its leash home.</summary>
+    /// <remarks>Since 0.2.0-dev.32.3 (Living Legends #50): a follower who makes no headway for 6 s while the target is
+    /// farther than <paramref name="distance"/> + 2 m has no path to it (a bridge, a ladder, a platform), and is
+    /// teleported next to it as beyond <paramref name="catchUp"/> (<see cref="VillagerFollowOptions.NoPathCatchUp"/>); he
+    /// stands where his walk ended meanwhile (the game's own roam no longer walks him toward home), also when he stands
+    /// near the target. A villager asleep in his bed gets up the game's way first (Living Legends #48).</remarks>
     public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
 
     /// <summary><see cref="Follow"/> with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he
@@ -154,7 +161,9 @@ public sealed partial class Villager
     public void FollowWith(EntityId target, VillagerFollowOptions options)
     {
         VillagerFollows.Check(options);
-        Villagers.StartFollow(this, target, options.Distance, options.CatchUp, options.StartDistance, options.ReAim);
+        Villagers.StartFollow(this, target, options.Distance, options.CatchUp, options.StartDistance, options.ReAim,
+            options.NoPathCatchUp <= TimeSpan.Zero ? 0 : (long)Math.Min(options.NoPathCatchUp.TotalMilliseconds, long.MaxValue / 2),
+            options.KeepHome);
     }
 
     /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
@@ -173,7 +182,10 @@ public static unsafe partial class Villagers
     private const long PollMs = 250, AllPollMs = 1000;
 
     /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
-    internal static VillagerFollows Follows = new(new GameVillagers()) { FollowEnded = EndFollowHold, Wake = WakeForFollow };
+    internal static VillagerFollows Follows = new(new GameVillagers())
+    {
+        FollowEnded = EndFollowHold, Wake = WakeForFollow, GettingUp = GettingUpForFollow, StayEnded = EndStayHold,
+    };
 
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];
@@ -245,11 +257,12 @@ public static unsafe partial class Villagers
 
     internal static bool IsFollowing(EntityId e) => Follows.IsFollowing(e);
 
-    internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true)
+    internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true,
+        long noPathMs = VillagerFollows.NoPathCatchUpMs, bool keepHome = true)
     {
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
-        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim);  // the mod's unload ends it (VillagerFollows)
-        HoldForFollow(v);     // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
+        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim, noPathMs);  // the mod's unload ends it (VillagerFollows)
+        HoldForFollow(v, keepHome);  // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
 
@@ -298,7 +311,8 @@ public static unsafe partial class Villagers
 /// Since mod API 0.2.33.</summary>
 public sealed record VillagerFollowOptions
 {
-    /// <summary>Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks.</summary>
+    /// <summary>Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks, a
+    /// catch-up after 6 s without a path.</summary>
     public static readonly VillagerFollowOptions Default = new();
 
     /// <summary>How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.</summary>
@@ -320,4 +334,22 @@ public sealed record VillagerFollowOptions
     /// the game's GoTo and a new path for him. False: the follow of before 0.2.0-dev.32 (a GoTo once a second while the
     /// target is farther than <see cref="StartDistance"/>).</summary>
     public bool ReAim { get; init; } = true;
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #50): when he has made no headway (less than
+    /// 1 m) for this long while the target is farther than <see cref="StartDistance"/>, the game has no path for him to it
+    /// (the target stands on a bridge, a ladder or a platform his walk cannot reach), and he is teleported next to it as
+    /// beyond <see cref="CatchUp"/>, whatever the distance. Meanwhile he stands where his walk ended. The time runs while
+    /// he could walk (not while a player talks to him) and the target is on the ground. Default 6 s
+    /// (<see cref="Villager.Follow"/>'s too); zero or less: never, he waits where he is.</summary>
+    public TimeSpan NoPathCatchUp { get; init; } = TimeSpan.FromMilliseconds(VillagerFollows.NoPathCatchUpMs);
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #51): keeps his home while he follows (default true,
+    /// <see cref="Villager.Follow"/>'s too). The game makes a villager who stands more than 150 m from his home inside a
+    /// player base live there (his position becomes his home, at every update, whether he walked in or a catch-up put him
+    /// there); only a villager Kiln took that far meets it, and his bed is lost once the Follow ends. With true,
+    /// kiln.routines puts the home back in the same update, and for a moment after the Follow so the game's way home can
+    /// still take him home. A home your mod sets (<see cref="Villager.SetHome"/>) is the one kept from then on. False: the
+    /// game may re-home him (a mod that moves villagers to a new base by walking them there). Without
+    /// <c>routines.keep_home</c> on this game build the home is not kept either way.</summary>
+    public bool KeepHome { get; init; } = true;
 }

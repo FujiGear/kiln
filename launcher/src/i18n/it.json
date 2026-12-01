@@ -1836,6 +1836,8 @@
       "moreFor": "Altro per {name}",
       "switchOff": "Spegni",
       "switchOn": "Accendi",
+      "iconTurnOff": "Spegni {name}",
+      "iconTurnOn": "Accendi {name}",
       "windowsDll": "DLL Windows",
       "replaceDllTitle": "Sostituisci DLL",
       "replacedDll": "DLL di {name} sostituita",

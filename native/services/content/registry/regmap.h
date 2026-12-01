@@ -47,6 +47,21 @@ inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time"
 // A Kiln-valued row (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items'
 // per-use debit through kiln.internal.toolwear); such a row has no paths. The conv names its one registry and back-end.
 inline bool is_kiln_valued(const std::string& conv) { return conv == "toolWear"; }
+// A boot row with a live overlay (0.2.0-dev.32.3, cstock-live step 2; "live": "baseStock", storage.craftingStock): the boot
+// back-end writes the value at the start as before (the template gains or loses its component, the game reads it there at the
+// start: the row's own read; the join compares it), and a value set after the start reaches the game through a Kiln service
+// instead (kiln-items' live crafting-stock overlay, kiln.internal.basestock), so the row may serve a now field and needs no
+// joinedClient restart (check_routing's one exception).
+inline constexpr const char* kLiveOverlays[] = {"baseStock"};
+// The rows that have their overlay without naming it: regmap/common is bound to its lab proof (regmapDigest, a record of
+// another common enables no row), so storage.craftingStock's row gains its "live" key with the next proof of regmap/common;
+// until then load_common gives it here. regmap_check.py's LIVE_OVERLAY_ROWS is the same table.
+struct LiveOverlayRow {
+    const char* registry;
+    const char* field;
+    const char* overlay;
+};
+inline constexpr LiveOverlayRow kLiveOverlayRows[] = {{"storage", "craftingStock", "baseStock"}};
 
 struct Row {
     std::string field;               // the Kiln field ("maxStack", "inputs[].count")
@@ -70,6 +85,8 @@ struct Row {
     // a hasComponent row (dev.32 R3c, storage.craftingStock): the components a template must hold to be given its component
     // ("needs": an inventory for the crafting stock); the boot back-end refuses the entry otherwise
     std::vector<std::string> needs;
+    // a boot row's live overlay ("live": "baseStock"; see kLiveOverlays): empty for every other row
+    std::string live;
     // a ref row whose one path is a whole number, not a reference (EMBER Q1a, items.placedMaterial / placedTerrain:
     // "numRange": [lo, hi]): a number in it names the entry whose 32-bit id is the number minus lo, 0 (the game's empty cell)
     // and any other none; read-only
@@ -77,6 +94,13 @@ struct Row {
     uint32_t num_lo = 0, num_hi = 0;
     RowState state = RowState::Mapped;
 };
+
+inline bool is_live_overlay(const Row& r) { return r.live == "baseStock"; }
+inline bool live_overlay_row(const std::string& registry, const std::string& field, const std::string& overlay) {
+    for (const LiveOverlayRow& o : kLiveOverlayRows)
+        if (registry == o.registry && field == o.field && overlay == o.overlay) return true;
+    return false;
+}
 
 struct EntrySource {
     std::string side = "both";  // process availability, separate from a field's personal/shared ownership

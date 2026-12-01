@@ -4,10 +4,14 @@
 // descriptor (re_custom_programs.md section 6.1; docs/re/world.md). Kiln's own programs (programs.cpp) and the game's
 // programs that kiln.world wraps (wraps.cpp, through layout.cpp's game_layout) use the same algorithm:
 //   [0] ctx | TPL (tpl, tpl_opt) | READ (read, read_opt) | WRITE (write, write_opt; 6 qwords each) |
-//   SINGLETON (singletons read, then write, descriptor order) | OTHER_TPL | OTHER_READ | OTHER_WRITE | EVENTS_IN |
-//   EVENTS_OUT (descriptor order)
-// Inside TPL, READ, WRITE, OTHER_* and EVENTS_IN the engine orders by type index (ties: list order). Header-only so the
-// host tests that compile programs.cpp alone keep compiling it alone.
+//   SINGLETON (singletons read, then write, descriptor order) | OTHER_TPL | OTHER_READ | OTHER_WRITE |
+//   OTHER_WRITE_UNSER | EVENTS_IN | EVENTS_OUT (descriptor order)
+// Inside TPL, READ, WRITE, OTHER_* and EVENTS_IN the engine orders by type index (ties: list order). OTHER_READ,
+// OTHER_WRITE and OTHER_WRITE_UNSER are one group of the engine's (the job's "other" count), appended in that order by
+// its iteration builder (server 0x628e70, client 0x98cfe0). all_read and all_write take no slot: the scheduler counts
+// them as reads and writes of the type (its conflict test), nothing more (docs/re/world.md, "other_write_unser,
+// all_read and all_write", since 0.2.0-dev.32.3, LL #52). Header-only so the host tests that compile programs.cpp alone
+// keep compiling it alone.
 #pragma once
 #include <algorithm>
 #include <initializer_list>
@@ -22,13 +26,18 @@ enum ListId {
     L_TPL, L_TPL_OPT, L_READ, L_READ_OPT, L_WRITE, L_WRITE_OPT, L_SREAD, L_SWRITE,
     L_OTPL, L_OREAD, L_OWRITE, L_WITH, L_WITHOUT, L_ANY, L_EIN, L_EOUT, L_COUNT
 };
+// Since 0.2.0-dev.32.3 (LL #52): the descriptor's three lists with no KILN_GAME_LIST_* id, after the public ones (ids
+// below L_COUNT are the public KILN_GAME_LIST_* ids; these are kiln.world's own and never reach the API).
+enum ExtraListId { L_OWRITE_UNSER = L_COUNT, L_ALL_WRITE, L_ALL_READ, L_LISTS };
 enum MapKind { M_DYN, M_TPL, M_SINGLETON, M_EVENT };
-inline constexpr MapKind kListMap[L_COUNT] = {M_TPL, M_TPL, M_DYN, M_DYN, M_DYN, M_DYN, M_SINGLETON, M_SINGLETON,
-                                              M_TPL, M_DYN, M_DYN, M_TPL, M_TPL, M_TPL, M_EVENT, M_EVENT};
-inline constexpr const char* kListName[L_COUNT] = {"tpl", "tpl_optional", "read", "read_optional", "write",
+inline constexpr MapKind kListMap[L_LISTS] = {M_TPL, M_TPL, M_DYN, M_DYN, M_DYN, M_DYN, M_SINGLETON, M_SINGLETON,
+                                              M_TPL, M_DYN, M_DYN, M_TPL, M_TPL, M_TPL, M_EVENT, M_EVENT,
+                                              M_DYN, M_DYN, M_DYN};
+inline constexpr const char* kListName[L_LISTS] = {"tpl", "tpl_optional", "read", "read_optional", "write",
                                                    "write_optional", "singletons_read", "singletons_write", "other_tpl",
                                                    "other_read", "other_write", "with", "without", "any_of",
-                                                   "events_in", "events_out"};
+                                                   "events_in", "events_out", "other_write_unser", "all_write",
+                                                   "all_read"};
 
 struct List {
     std::vector<std::string> names;
@@ -41,7 +50,7 @@ struct List {
 // layout computes (group counts and the iterator's size).
 struct ProgramLayout {
     std::string name;
-    List lists[L_COUNT];
+    List lists[L_LISTS];  // the public KILN_GAME_LIST_* lists, then other_write_unser, all_write, all_read
     uint64_t sread_opt = 0, swrite_opt = 0;
     uint32_t T = 0, R = 0, W = 0, S = 0, OT = 0, O = 0, EI = 0, EO = 0, iter_size = 0;
 };
@@ -85,7 +94,9 @@ void layout(ProgramLayout& p, Key key) {
     at += oread;
     const uint32_t owrite = assign(p, {L_OWRITE}, at, 1, true, key);
     at += owrite;
-    p.O = oread + owrite;
+    const uint32_t ounser = assign(p, {L_OWRITE_UNSER}, at, 1, true, key);  // after other_write, by type index
+    at += ounser;
+    p.O = oread + owrite + ounser;  // all_read, all_write: no slot
     p.EI = assign(p, {L_EIN}, at, 1, true, key);
     at += p.EI;
     p.EO = assign(p, {L_EOUT}, at, 1, false, key);
@@ -113,7 +124,7 @@ inline uintptr_t map_base(uintptr_t registry, MapKind k) {
 // program later). False with `why` for a name the world does not know.
 inline bool resolve_indices(ProgramLayout& p, uintptr_t world, std::string& why) {
     const uintptr_t registry = registry_of(world);
-    for (int id = 0; id < L_COUNT; ++id) {
+    for (int id = 0; id < L_LISTS; ++id) {
         List& l = p.lists[id];
         l.index.assign(l.names.size(), 0);
         if (l.names.empty()) continue;
@@ -185,11 +196,11 @@ inline bool same_counts(const ProgramLayout& p, const JobCounts& c) {
 }
 
 // layout.cpp: the layout of one of the game's programs from its descriptor (names read through SEH-guarded copies),
-// laid out by the world's type indices. False with `why` when a name is unknown or the descriptor uses a list the
-// algorithm does not model (other_write_unser, all_read, all_write: chapter 06a section 9.3).
+// laid out by the world's type indices. False with `why` when the descriptor is unreadable or a name is unknown. Since
+// 0.2.0-dev.32.3 every list of the descriptor is modelled (before, other_write_unser, all_read and all_write refused it).
 bool game_layout(const EngineDesc* desc, uintptr_t world, ProgramLayout& out, std::string& why);
-// The descriptor's name, lists (names only) and singleton masks; *no_view: it uses a list the layout does not model.
-bool read_desc(const EngineDesc* desc, ProgramLayout& out, bool* no_view, std::string& why);
+// The descriptor's name, lists (names only, also the three without a public id) and singleton masks.
+bool read_desc(const EngineDesc* desc, ProgramLayout& out, std::string& why);
 // The descriptor's contract text (chapter 06a 9.7; tools/typegen/catalog.py writes the same): for each of its 21 lists in
 // descriptor order "<list>=" + its names joined by "," + "\n", then the three masks, flags and interval. Its FNV-1a-32 is
 // the contract (game_program_contract). False with `why` when the descriptor cannot be read.

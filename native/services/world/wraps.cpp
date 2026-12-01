@@ -541,6 +541,19 @@ void reap_retired() {
 
 Prog& prog(int pool, const std::string* name) { return g_progs[{pool, name}]; }
 
+// Why a program's slots are off in this world (g_mu), in words; empty when its view is there and agrees with the engine (or
+// no slice has checked it yet). Since 0.2.0-dev.32.3 (LL #52): game_wrap_info's detail of an ACTIVE stage.
+std::string view_trouble(int pool, const std::string* name) {
+    const auto at = g_progs.find({pool, name});
+    const View* v = at == g_progs.end() ? nullptr : at->second.view.get();
+    if (!v) return std::string();
+    if (!v->ok) return v->why;
+    if (!g_counts_ok) return "the engine's job counts cannot be read on this build";
+    if (v->checked.load(std::memory_order_relaxed) == 2)
+        return "the engine's iterator counts differ from kiln.world's view of the program's descriptor";
+    return std::string();
+}
+
 // The slot's counters go to the program's totals of this world.
 void bank(int pool, int slot) {
     Slot& s = g_pools[pool].slots[slot];
@@ -1276,6 +1289,12 @@ KilnResult KILN_CALL game_wrap_info(KilnHandle h, KilnGameWrapInfo* out) {
                   st.detail[0] ? st.detail
                   : out->state == KILN_WRAP_PENDING && st.stop[0] ? st.stop
                   : out->reason ? reason_text(out->reason) : "");
+    // Since 0.2.0-dev.32.3 (LL #52): an ACTIVE stage that runs says why its program has no slot view (game_slice_slot and
+    // _mark refuse in it), so its owner can fail closed and name the cause; empty while the program has one.
+    if (out->state == KILN_WRAP_ACTIVE && out->disabled == KILN_WRAP_OK && !out->detail[0]) {
+        const std::string why = view_trouble(st.pool, st.program);
+        if (!why.empty()) std::snprintf(out->detail, sizeof out->detail, "no slot view: %s", why.c_str());
+    }
     return KILN_OK;
 }
 

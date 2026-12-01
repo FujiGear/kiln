@@ -281,6 +281,8 @@ A slider from `min` to `max` in steps of `step` (0: continuous), with its value 
 value changes. Left / right and the d-pad move one step, LT / RT held ten; the mouse wheel moves one step, but only once
 the pointer has rested on the slider (a page scrolled past it never changes it). Clicking the number (or A / Enter on
 it) types an exact value: Enter commits it (clamped to the range, on the step), Esc / B cancels. A drag is one gesture.
+In a `PlaceNextWidget` rectangle narrower than its own width the track gives way, so the value text keeps its gap (the
+track never narrower than two knobs).
 
 `format` is printf-style with exactly one floating-point conversion: `%f`, `%e`, `%g` or `%a` (or their capitals), with
 the flags `-`, `+`, space, `#` and `0`, at most two digits each of width and precision, and any words around it; a `%` in

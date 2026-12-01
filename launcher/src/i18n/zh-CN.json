@@ -1813,6 +1813,8 @@
       "moreFor": "{name} 的操作",
       "switchOff": "停用",
       "switchOn": "启用",
+      "iconTurnOff": "停用 {name}",
+      "iconTurnOn": "启用 {name}",
       "windowsDll": "Windows DLL",
       "replaceDllTitle": "替换 DLL",
       "replacedDll": "已替换 {name} 的 DLL",

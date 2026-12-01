@@ -22,19 +22,19 @@
 ## ExperienceSource — Where experience came from (the game's ExperienceSourceType; the client's "+XP" line may show it).
 enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 
-## JumpSelectingHandler `upcoming` — A synchronous game-job-thread handler, in both server and prediction worlds (both on a host).
+## JumpSelectingHandler `0.2.35` — A synchronous game-job-thread handler, in both server and prediction worlds (both on a host).
 - `Invoke(ref JumpSelection jump) -> void`
 
-## JumpSelection `upcoming` — A copied jump candidate, valid for the synchronous handler: only `JumpSelection.Chosen` is writable.
+## JumpSelection `0.2.35` — A copied jump candidate, valid for the synchronous handler: only `JumpSelection.Chosen` is writable.
 - `Chosen { get; set; } -> JumpType` — The previous handler's accepted choice; set to any raw game value 0..19.
 - `Entity { get; } -> EntityId` — The current player entity; None when the engine reports none.
 - `Original { get; } -> JumpType` — The game's original candidate (the same for every handler).
 - `World { get; } -> JumpWorld` — Authority or client prediction, not the process side.
 
-## JumpType `upcoming` — Raw game keen::actor::JumpType bytes, NOT `PlayerStateId` values.
+## JumpType `0.2.35` — Raw game keen::actor::JumpType bytes, NOT `PlayerStateId` values.
 enum: Invalid, Default, DoubleDefault, DoubleSprint, DoubleMountain, Sprint, DefaultSubmerged, StruggleSubmerged, Glider, HookSwingEnter, HookSwingDefaultExit, HookSwingSprintExit, LadderClimbing, FreeClimbing, Mountain, Slide, Attack, Airwolf, NpcMovement, JumpPad
 
-## JumpWorld `upcoming` — The world making a jump choice; a host runs both.
+## JumpWorld `0.2.35` — The world making a jump choice; a host runs both.
 enum: Server, Prediction
 
 ## KickResult `0.2.2` — The answer to `Players.Kick`: whether the player's connection was refused.
@@ -348,7 +348,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static JoinedOrPresent -> Action<Player>` `0.2.30` — Every player in game, once: first those already in game when you subscribe (a hot reload, a mod that starts late, a...
 - `static Kick(PlayerRef player, string reason) -> Task<KickResult>` `0.2.2` — Kicks a player who is in game: Kiln sends a Kiln client the reason (its overlay shows it), then the game's login...
 - `static Left -> Action<Player>` — A player left (disconnect, kick, shutdown).
-- `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `upcoming` — Changes a candidate jump type before the caller consumes it.
+- `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.
 

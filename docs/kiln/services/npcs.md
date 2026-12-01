@@ -884,6 +884,15 @@ work or socializing, sends a GoTo toward the target at once whatever the distanc
 of any state but Start, so **Follow wakes a sleeper**. While following, a villager that falls asleep (a build without
 `villagers.hold`) gets the GoTo again at each look. Ends as before; `Release` ends it too.
 
+**A sleeper in his bed gets up the game's way** (since 0.2.0-dev.32.3; Living Legends #48, Marshall). The GoTo took a
+villager out of his sleep where he lay, on the bed's sleep slot, and skipped the game's own way out of bed: he stood on
+the bed and never followed (from the ground he followed fine). Now his Follow's hold has kiln.routines finish his sleep
+the way the game does when he wakes in the morning: he plays the get-up, the game puts him back where he stood beside
+the bed before he lay down, and then he stands in the hold until the Follow walks him after the target. Kiln sends him
+nothing while he gets up (no GoTo and no catch-up: the game's step back to the bedside would undo a teleport), at most
+8 s; a kiln.routines that cannot do it (older than 0.2.0-dev.32.3) or a villager still in bed after 8 s gets the GoTo as
+before. A sleeper on the ground gets up the same way. `HoldAt` on a sleeper still sends its GoTo at once (unchanged).
+
 **Walking after the target** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45). A follower sets off once the
 target is farther than `distance` + 2 m. While he walks, Kiln looks every half second and aims his GoTo again at where
 the target is now, when it has gone 2 m on from his last aim, or when he has reached his aim (within 3 m, where the
@@ -902,6 +911,48 @@ changes. A `Stay` is unchanged (a look a second, the GoTo beyond 4 m).
 ```csharp
 v.FollowWith(player, new VillagerFollowOptions { Distance = 3, StartDistance = 3.5 });  // close behind, off at once
 ```
+
+**When the target is out of his reach** (since 0.2.0-dev.32.3; Living Legends #50, Marshall). On a bridge, a ladder, a
+spiral staircase or a platform the player jumped to, the game's walk to the target ends where the follower stands (it
+has no path there), and the game's own roam then took over: it walks a villager to a random point around his home, so he
+walked toward home and back while the gap stayed under the 40 m catch-up. Now a follower's hold keeps the game's roam
+off him (kiln.routines' `KILN_ROUTINES_HOLD_NO_ROAM`): he stands where his walk ended, and when he has made no headway
+(less than 1 m) for `NoPathCatchUp` (6 s, `Follow`'s too) while the target is farther than `StartDistance`, he is
+teleported next to it as at `CatchUp`, whatever the distance (the same teleport, his home and bed kept). Mods keep their
+`CatchUp`; `NoPathCatchUp = TimeSpan.Zero` turns the early catch-up off (he waits where he stands until the target comes
+back within reach or goes beyond `CatchUp`). The time runs only while he could walk: not while a player talks to him
+(the game keeps him facing the player then) and not while the target is in the air. **Standing near the target** he is
+idle too: the game's roam after a player's talk or a seat no longer walks him off toward home and back (the pacing
+Marshall saw while standing still).
+
+```csharp
+v.FollowWith(player, new VillagerFollowOptions { NoPathCatchUp = TimeSpan.FromSeconds(3) });  // over gaps sooner
+```
+
+**His home stays his in a player base** (since 0.2.0-dev.32.3; Living Legends #51, Marshall). The game makes a villager
+who stands more than 150 m from his home inside a player base live there: at every update with a player near, his
+position becomes his home. A villager of the game's own never gets that far (his 51 m leash takes him home first); one
+Kiln holds with a wider leash does, whether he walked in or a catch-up put him there, and his bed was lost once the Follow
+ended (the bed more than 50 m from the new home). A put-back did not hold (the game wrote the base again at the next
+update). Now `Follow`, `HoldAt` (a Wait) and `Stay` keep his home: kiln.routines puts it back in the same update, before
+the game's way home and its bed upkeep read it (`KILN_ROUTINES_HOLD_KEEP_HOME`; a Stay's hold is a passive one that
+decides nothing), and keeps doing so for a moment after the Follow or hold ends, until the game has taken him home or he
+has left the base. A home your mod sets while he is held (`SetHome`, or `Teleport`, the game's Reset) is the one kept from
+then on. `VillagerFollowOptions.KeepHome` and `VillagerHoldOptions.KeepHome` (`Villager.HoldAtWith`; both default true)
+let the game re-home him instead, for a mod that moves villagers to another base by walking them there. Needs
+`routines.keep_home` on the game build (both exes today); off, the home is not kept and Follow, HoldAt and Stay hold as
+before.
+
+```csharp
+v.FollowWith(player, new VillagerFollowOptions { KeepHome = false });            // let him move into the base you lead him to
+v.HoldAtWith(spot, TimeSpan.FromMinutes(5), new VillagerHoldOptions { KeepHome = false });
+```
+
+**Follow right after `Release()`** (since 0.2.0-dev.32.3; Living Legends, Marshall). "Come with me" from a Wait far from
+home is `Release()` then `Follow()`: the release takes the hold's wider leash off at once, and the Follow widened its own
+only at its first look, so a game step in between saw the game's 51 m leash, took the villager home, and the Follow then
+caught up at once (he appeared 1.5 m beside the player instead of walking over). A `Follow` and a `Stay` now widen the
+leash for where he stands when they start.
 
 ### A villager's ranges (since 0.2.0-dev.31.33)
 

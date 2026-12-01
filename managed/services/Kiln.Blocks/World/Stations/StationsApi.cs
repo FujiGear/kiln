@@ -84,9 +84,11 @@ public static class Bases
 
     /// <summary>The base's crafting-stock containers, in the game's order (the order its fill takes from them): the Magic
     /// storage chests and the player-planted refilling fruit trees and palms. With <paramref name="deposit"/>: only those
-    /// that take deposits, the containers <see cref="FindRoomFor"/> and <see cref="Stations.CollectToBase"/> use: the
-    /// entity's <c>DynamicInventoryCraftingStock</c> override when it is set, else its template's
-    /// <c>InventoryCraftingStock.canReceiveAreaDeposit</c> (what the game's area deposit reads).</summary>
+    /// that take deposits, the containers <see cref="FindRoomFor"/> and <see cref="Stations.CollectToBase"/> use, by the
+    /// game's own area deposit rule: the template's <c>InventoryCraftingStock.canReceiveAreaDeposit</c> must be true, and
+    /// the entity's <c>DynamicInventoryCraftingStock</c> override, when a player set it, can only switch deposits off. A
+    /// container whose template value is false or unknown takes none, whatever its override says (since
+    /// 0.2.0-dev.32.3; until then a set override decided either way and an unknown value counted as true).</summary>
     /// <remarks>Empty when no base has this id now: the game rebuilds its bases every frame, and an altar placed or removed
     /// changes a base's id (<see cref="BasesChangedEvent"/>). Before 0.2.0-dev.29.15 that threw <see cref="KeyNotFoundException"/>.</remarks>
     [ServerOnly, TickThreadOnly, RequiresCapability(Stations.ReadCapability)]
@@ -900,22 +902,23 @@ internal static unsafe partial class StationsCore
         return false;
     }
 
-    /// <summary>Whether a crafting-stock container takes deposits: its DynamicInventoryCraftingStock override when set,
-    /// else its template's InventoryCraftingStock.canReceiveAreaDeposit. Unknown: yes (a Magic chest's default).</summary>
+    /// <summary>Whether a crafting-stock container takes area deposits, by the game's own rule (its area deposit, server
+    /// 0x1b2f04..0x1b2f2c; docs/re/stations.md section 16): its template's InventoryCraftingStock.canReceiveAreaDeposit
+    /// must be true, and its DynamicInventoryCraftingStock override, when set, can only switch deposits off. Unknown (the
+    /// template has no such component, as a container only the live crafting-stock overlay lists, or its value cannot be
+    /// read): no. The same rule as kiln.stations' native takes_deposits (stations_logic.h).</summary>
     internal static bool TakesDeposits(EntityId c)
     {
         try
         {
-            if (World.ReadBytes(c, "DynamicInventoryCraftingStock") is { Length: >= 2 } d && d[0] != 0) return d[1] != 0;
-            if (Spawn.Inspect(c)?.Template is { } t && Content.Templates.Get(t) is { } entry)
-            {
-                var v = entry.Get("InventoryCraftingStock.canReceiveAreaDeposit");
-                if (v.Type is ContentValueType.Bool or ContentValueType.Int) return v.Bool;
-            }
+            if (Spawn.Inspect(c)?.Template is not { } t || Content.Templates.Get(t) is not { } entry) return false;
+            var v = entry.Get("InventoryCraftingStock.canReceiveAreaDeposit");
+            if (v.Type is not (ContentValueType.Bool or ContentValueType.Int) || !v.Bool) return false;
+            return !(World.ReadBytes(c, "DynamicInventoryCraftingStock") is { Length: >= 2 } d && d[0] != 0 && d[1] == 0);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or KeyNotFoundException
                                        or ArgumentException) { }
-        return true;
+        return false;
     }
 
     internal static IReadOnlyList<EntityId> List(BaseId id, bool water, string api)

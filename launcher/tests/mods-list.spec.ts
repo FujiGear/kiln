@@ -65,6 +65,36 @@ test("switching a mod off and on changes the loaded profile, and survives a relo
   await expect(sw()).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
 });
 
+test("the mod's icon is its switch: lit when on, struck through when off, a click or Space switches it, the name does not", async ({ page }) => {
+  await desktop(page);
+  const r = row(page, "Better Chests");
+  const sw = r.getByRole("switch", { name: "Better Chests" });
+  await expect(sw).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
+  // one column: the selection box, then the icon as the switch; no flame column
+  await expect(list(page).locator(".k-flame")).toHaveCount(0);
+  await expect(sw.locator("img.k-mod-icon")).toHaveCount(1);
+  await expect(sw).toHaveClass(/\bon\b/);
+  await expect(sw).toHaveAttribute("title", "Turn off Better Chests");
+  await sw.click();
+  await expect(sw).toHaveAttribute("aria-checked", "false");
+  await expect(sw).toHaveClass(/\boff\b/);
+  await expect(sw).toHaveAttribute("title", "Turn on Better Chests");
+  await page.mouse.move(0, 0);  // the pointer away: off and not hovered is dimmed
+  await expect(sw.locator("img.k-mod-icon")).toHaveCSS("opacity", "0.55");
+  await expect.poll(async () => (await profileMods(page)).shroudforge).toEqual([expect.objectContaining({ id: "better-chests", enabled: false })]);
+  // the keyboard: the icon is a tab stop, Space switches it back
+  await sw.focus();
+  await page.keyboard.press("Space");
+  await expect(sw).toHaveAttribute("aria-checked", "true");
+  // a click on the rest of the row (its name) leaves the mod as it is
+  await r.locator(".k-mod-name").click();
+  await expect(sw).toHaveAttribute("aria-checked", "true");
+  // a mod in the game folder shows its icon, with no switch
+  const hoarder = row(page, "Hoarder's Helper");
+  await expect(hoarder.locator("img.k-mod-icon")).toHaveCount(1);
+  await expect(hoarder.getByRole("switch")).toHaveCount(0);
+});
+
 test("a mod that is not in the profile switches on, and then is in it", async ({ page }) => {
   await desktop(page);
   expect((await profileMods(page)).enshwick).toEqual([]);

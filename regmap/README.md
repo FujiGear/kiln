@@ -75,7 +75,10 @@ read-only), `clientNeeds` (a client
 shows or predicts from its own copy), `state` (mapped, unproven, unmapped; the last two with a `reason`), `evidence`, and for a
 list row of the boot back-end `resize` (true: the boot back-end may give the list another length, placing the new list behind
 the copy's bytes as a resource patch's clear, append and replace do; an element that stays keeps its bytes, a new one starts as
-zeros with its mapped leaves; elements that hold data of their own are refused; without it a list is written in place only).
+zeros with its mapped leaves; elements that hold data of their own are refused; without it a list is written in place only),
+and for a boot hasComponent row `live` (0.2.0-dev.32.3: `"baseStock"`, the one Kiln overlay: the boot back-end writes the start's
+value as before, a value set after the start reaches the game through kiln-items' crafting stock overlay; `storage.craftingStock`
+has it from regmap.h's `kLiveOverlayRows` until the next proof of regmap/common names it in the row).
 
 | conv | paths | Kiln value |
 |---|---|---|
@@ -130,7 +133,8 @@ them by calling the game's function with Kiln's hook answering a probe (P69).
 
 **The routing rule.** The schema's `applies` is the contract. A row's `read` may not be later than its field's
 `applies` (now < worldLoad < restart); a `boot` back-end serves only restart fields and `live` only now and worldLoad
-ones; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
+ones, with one exception: a boot row with a live overlay (`live`, above) serves a now field (its own read stays the
+template's at the start, the overlay applies a later value now) and needs no joinedClient restart; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
 cautious `applies` (worldLoad or restart, never now). regmap_check.py fails on a row that breaks it; the native reader
 (`load_dir`) loads such a row as unproven (refused per entry, its reason the rule it breaks) and names it in its errors.
 

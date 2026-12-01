@@ -34,7 +34,13 @@ echo "kiln_ui_confirm.h: compiles as C11"
 printf '#include "services/kiln_ui_entity_screens.h"\n' |
   "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -fsyntax-only -I"$here/../abi" -x c -
 echo "kiln_ui_entity_screens.h: compiles as C11"
+printf '#include "services/kiln_ui_entity_check.h"\n' |
+  "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -fsyntax-only -I"$here/../abi" -x c -
+echo "kiln_ui_entity_check.h: compiles as C11"
 flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined
        -I"$here/stubs" -I"$here/../abi" -I"$here/../src/services")
 "$cxx" "${flags[@]}" -o "$out/ui_values_test" "$here/ui_values_test.cpp"
 timeout 300 "$out/ui_values_test"
+# kiln.ui.entitycheck (0.2.0-dev.32.3): the server's check before a chest, factory or altar screen opens
+"$cxx" "${flags[@]}" -o "$out/ui_entity_check_test" "$here/ui_entity_check_test.cpp"
+timeout 120 "$out/ui_entity_check_test"

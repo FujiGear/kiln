@@ -18,8 +18,11 @@
 
 namespace kroutines {
 
-// The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags).
-constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER;
+// The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags; GET_UP and NO_ROAM since 0.2.0-dev.32.3).
+constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM |
+                                KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE;
+// The flags that need the sigdb feature routines.keep_home (since 0.2.0-dev.32.3): without it hold_flags leaves them out.
+constexpr uint32_t kKeepHomeFlags = KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE;
 
 struct Completion {
     KilnOwner owner = 0;  // whose call it was: a revoked owner is never called back
@@ -67,10 +70,17 @@ public:
         return it == holds_.end() ? 0u : it->second.flags;
     }
     size_t holding() const { return holds_.size(); }
+    // since 0.2.0-dev.32.3: the flags hold takes on this build (kHoldFlags, without kKeepHomeFlags when routines.keep_home
+    // is off), and the keep-home tails left by released holds
+    void set_hold_flags(uint32_t flags) { hold_flags_.store(flags & kHoldFlags, std::memory_order_relaxed); }
+    uint32_t hold_flags_taken() const { return hold_flags_.load(std::memory_order_relaxed); }
+    bool tailing(uint32_t npc_id) const { return tails_.count(npc_id) != 0; }
+    size_t tails() const { return tails_.size(); }
 
     // ---- the step (tick thread) ----
-    // Pre: revoked owners go, the queue commits in order, and the hooks get this step's list of villagers.
-    void pre(uint64_t step, const Resolver& where);
+    // Pre: revoked owners go, the queue commits in order, and the hooks get this step's list of villagers. `saved`
+    // (since 0.2.0-dev.32.3): where a villager's ActiveNpcStateSaved is, for the binds that keep his home (none: no keeping).
+    void pre(uint64_t step, const Resolver& where, const Resolver* saved = nullptr);
     // Post: what the workers reported becomes task events, and a manual command a worker saw suspends the routine.
     // Then take_completions() and take_events().
     void post();
@@ -124,6 +134,7 @@ private:
     void release_revoked();
     // a held villager's routine is suspended as by a manual command (at the Pre that first sees the hold)
     void suspend_for_hold(uint32_t npc_id, Assignment& a);
+    void drop_tail(uint32_t npc_id);  // since 0.2.0-dev.32.3
 
     struct Hold {
         KilnOwner owner = 0;
@@ -131,6 +142,14 @@ private:
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();  // the hooks' bookkeeping; never an event
     };
     std::map<uint32_t, Hold> holds_;
+    // since 0.2.0-dev.32.3: a released KEEP_HOME hold's tail: the hooks keep his home (the game decides everything else)
+    // until an update with a player near leaves it alone, so the game's way home can still take him home
+    struct Tail {
+        KilnOwner owner = 0;
+        std::unique_ptr<Runtime> runtime;
+    };
+    std::map<uint32_t, Tail> tails_;
+    std::atomic<uint32_t> hold_flags_{kHoldFlags};  // queried on any thread; a context mismatch lowers it in Post
     // runtimes of released holds that a published list may still name (freed two Pres later)
     std::vector<std::unique_ptr<Runtime>> retired_holds_, retired_holds_older_;
 

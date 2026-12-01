@@ -22,13 +22,26 @@
 //                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
 //                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
 //                           counts as manual (Kiln's own re-sent GoTo is one of them).
+//   A hold that gets him up (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_GET_UP: Kiln.Creatures' Follow): at the SleepCheck
+//                           of the interrupt pass, a held villager in Sleep is finished with the game's FinishState, so
+//                           the game's FinishTask gets him off the bed (its sequence, the teleport beside the bed).
+//   A hold the game's roam never takes (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_NO_ROAM: Kiln.Creatures' Follow): a
+//                           SetState(Roam) outside a command becomes SetState(Idle), and a Roam whose target the walker
+//                           dropped becomes Idle at the interrupt pass's SleepCheck (before Roam would pick a point
+//                           around his home).
+//   Keeping the home (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_KEEP_HOME: Kiln.Creatures' Follow, HoldAt and Stay; also the
+//                           tail after such a hold and a PASSIVE hold): the home at the worker's start is put back at the
+//                           return from base adoption (before every interrupt/FSM path) when the game's base adoption moved it
+//                           in this update; a Reset taken in the update stays. Whoever decides for him.
 //   A hold that skips the worker (since 0.2.0-dev.31.33, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
 //                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
 //                           sees him. A stale or foreign copy still runs the game's worker.
 #include "engine.h"
 
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace kroutines {
 
@@ -40,6 +53,9 @@ struct Auth {
     const Bind* slot = nullptr;
     bool choosing = false;
     int8_t sleep_answer = -1;  // the game's SleepCheck answer in this decision: -1 not asked yet, 0 no, 1 yes
+    // since 0.2.0-dev.32.3 (keep_home): his home at the start of this worker call, to keep; a Reset taken in this call
+    bool keep = false, reset = false;
+    uint8_t home[12] = {};
 };
 thread_local Auth t_auth;
 // Inside the game's ProcessCommands on this thread: a SetState now is a command the worker took (Reset or GoTo).
@@ -174,6 +190,63 @@ uint8_t Engine::state_of(void* ctx) const noexcept {
     return dyn ? read<uint8_t>(dyn, layout.dyn_state) : 0;
 }
 
+// Since 0.2.0-dev.32.3 (Living Legends #51, KILN_ROUTINES_HOLD_KEEP_HOME): his home as this worker call starts, read
+// through the context's ActiveNpcStateSaved record, which must be the one this step's Pre saw; a zero home (the game's
+// "none", which its Start fills) is not kept. A mod's Villager.SetHome (kiln.world, between updates) and a Reset of an
+// earlier update are simply the home of this update.
+void Engine::snapshot_home(void* ctx, const Bind& slot) {
+    if (!layout.ctx_saved) return;  // routines.keep_home is off on this build
+    const uint8_t* rec = read<const uint8_t*>(ctx, layout.ctx_saved);
+    if (!rec || !slot.saved) return;
+    if (reinterpret_cast<uintptr_t>(rec) != slot.saved) {
+        stats.home_mismatches.fetch_add(1, std::memory_order_relaxed);  // not his record: nothing is written
+        return;
+    }
+    std::memcpy(t_auth.home, rec, sizeof t_auth.home);
+    static constexpr uint8_t kNone[sizeof t_auth.home] = {};
+    t_auth.keep = std::memcmp(t_auth.home, kNone, sizeof kNone) != 0;
+}
+
+// The game's base adoption (S 0x1f55f0, C 0x458e90: more than 150 m from home inside a player base, his position becomes
+// his home, every update while it holds) moved his home in this update: it goes back, through the record's write tracker
+// as the game's own write went (S 0x1ef500), before the state machine and npc_bed read it. A Reset taken in this update
+// stays. `pass`: return from adoption (a player is near, the adoption has run): a tail that sees his home left alone there
+// is done.
+void Engine::keep_home(void* ctx, bool pass) {
+    const Bind* slot = t_auth.slot;
+    if (!slot) return;
+    const bool done_if_same = pass && slot->tail && slot->keep;
+    if (!t_auth.keep) {
+        if (done_if_same) slot->keep->tail_done = true;  // nothing of his to keep
+        return;
+    }
+    if (t_auth.reset) return;
+    uint8_t* rec = read<uint8_t*>(ctx, layout.ctx_saved);
+    if (!rec) return;
+    if (std::memcmp(rec, t_auth.home, sizeof t_auth.home) == 0) {
+        if (done_if_same) slot->keep->tail_done = true;
+        return;
+    }
+    mark(ctx, layout.ctx_saved, layout.ctx_saved_tracker);
+    rec = read<uint8_t*>(ctx, layout.ctx_saved);  // the tracker may have moved the record
+    if (!rec) return;
+    std::memcpy(rec, t_auth.home, sizeof t_auth.home);
+    stats.homes_kept.fetch_add(1, std::memory_order_relaxed);
+}
+
+// Since 0.2.0-dev.32.3: NpcCommon.currentTargetPosition is (0, 0, 0), the game's "no point" (its walker writes zeros when it
+// gives a point up; Roam compares against zero with a small tolerance, S 0x47680). False without the offset.
+bool Engine::target_dropped(void* ctx) const noexcept {
+    if (!layout.common_target) return false;
+    const void* common = read<const void*>(ctx, layout.ctx_common);
+    if (!common) return false;
+    float t[3];
+    std::memcpy(t, static_cast<const char*>(common) + layout.common_target, sizeof t);
+    // The game's relative/absolute float comparison (S 0x47680 / C 0x11f2c0) reduces to <= FLT_EPSILON against zero.
+    constexpr float epsilon = std::numeric_limits<float>::epsilon();
+    return std::fabs(t[0]) <= epsilon && std::fabs(t[1]) <= epsilon && std::fabs(t[2]) <= epsilon;
+}
+
 void Engine::on_worker(void* ctx) {
     stats.workers.fetch_add(1, std::memory_order_relaxed);
     const Snapshot* snap = live_.load(std::memory_order_acquire);
@@ -195,7 +268,9 @@ void Engine::on_worker(void* ctx) {
     }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
     t_auth = Auth{ctx, slot, false};
+    if (slot->keep_home) snapshot_home(ctx, *slot);
     game.worker_next(ctx);
+    if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
     t_auth = Auth{};
 }
 
@@ -292,6 +367,8 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
 }
 
 void Engine::on_set_state(void* ctx, uint8_t state) {
+    // since 0.2.0-dev.32.3: a Reset the worker takes (SetState(Start) inside ProcessCommands) writes the command's home
+    if (t_in_command && state == native::Start && t_auth.slot && t_auth.ctx == ctx) t_auth.reset = true;
     const Auth a = t_auth;
     if (t_in_command && deciding(a, ctx) && a.slot->resumed && !a.slot->hold) stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
     if (t_in_command && deciding(a, ctx) && !a.slot->resumed && !a.slot->hold) {
@@ -302,6 +379,13 @@ void Engine::on_set_state(void* ctx, uint8_t state) {
         rt.manual = true;
         stats.manual.fetch_add(1, std::memory_order_relaxed);
         if (running(rt)) rt.push(TaskState::Suspended, Reason::ManualSuspended);
+    }
+    // Since 0.2.0-dev.32.3 (Living Legends #50): a Roam the game enters by itself (after WaitingCloseToPlayer, after a seat,
+    // after the way home) walks to a random point around his home when no target is set (Roam's enter, S 0x1ec460). A
+    // hold with KILN_ROUTINES_HOLD_NO_ROAM takes the game's Idle instead; a command's Roam (a GoTo) is the command's.
+    if (state == native::Roam && !t_in_command && !a.choosing && deciding(a, ctx) && a.slot->hold && a.slot->no_roam) {
+        stats.roams_stood.fetch_add(1, std::memory_order_relaxed);
+        state = native::Idle;
     }
     game.set_state_next(ctx, state);
     if (!a.slot || a.ctx != ctx) return;
@@ -359,6 +443,24 @@ bool Engine::on_sleep_check(void* ctx) {
     // its first decision. Not chosen yet, the game's own choice, or Sleep: the game decides. A task of the plan: it stays
     // awake until its next decision.
     if (a.slot->hold) {
+        // Since 0.2.0-dev.32.3 (Living Legends #48): a sleeper held with KILN_ROUTINES_HOLD_GET_UP gets up the game's own
+        // way. Sleep's update put him on the bed's sleep slot (S 0x1f7580) after keeping where he stood beside it
+        // (ActiveNpcStateSaved.teleportPositionAfterFinishing, S 0x1fe02d); a GoTo would take him out of Sleep there
+        // (Sleep's exit only rolls new hours, S 0x1fdcc8) and leave him standing on the bed. The game's FinishState
+        // takes Sleep to FinishTask (the transition table, both conditions), whose update ends the sequence, teleports
+        // him beside the bed and clears the field (S 0x1fc5ef), then goes on to DecideTask: the hold's Idle.
+        if (a.slot->get_up && state_of(ctx) == native::Sleep) {
+            stats.got_up.fetch_add(1, std::memory_order_relaxed);
+            game.finish_state(ctx, 0);
+        }
+        // Since 0.2.0-dev.32.3 (Living Legends #50): a GoTo whose point the walker cannot reach has its target cleared by
+        // the walker's step (S 0x1ee45c, 0x1ee49c) and stays in Roam, whose next update picks a random point around his
+        // home (S 0x1fd64d -> 0x1ec460): a follower walked home from a bridge. This is the pass before that update: a hold
+        // with KILN_ROUTINES_HOLD_NO_ROAM stands him in the game's Idle where his walk ended.
+        if (a.slot->no_roam && state_of(ctx) == native::Roam && target_dropped(ctx)) {
+            stats.roams_stood.fetch_add(1, std::memory_order_relaxed);
+            game.set_state(ctx, native::Idle);
+        }
         stats.held_awake.fetch_add(1, std::memory_order_relaxed);
         keep_awake(ctx);
         return false;
@@ -372,6 +474,14 @@ bool Engine::on_sleep_check(void* ctx) {
     stats.kept_awake.fetch_add(1, std::memory_order_relaxed);
     keep_awake(ctx);
     return false;
+}
+
+void Engine::on_adopt(void* ctx) {
+    game.adopt_next(ctx);
+    // The adoption's remaining calls do not read spawnPosition. Restore before returning to the worker: its interrupt
+    // pass may return before SleepCheck (water, a dialogue, the build cursor), but the FSM and its leash still run.
+    // This boundary occurs once per player-near update; nested SleepChecks must not finish a tail after we restored it.
+    if (t_auth.slot && t_auth.ctx == ctx && t_auth.slot->keep_home) keep_home(ctx, true);
 }
 
 void Engine::on_commands(void* ctx) {

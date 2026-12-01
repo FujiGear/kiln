@@ -1812,6 +1812,8 @@
       "moreFor": "{name} 더 보기",
       "switchOff": "끄기",
       "switchOn": "켜기",
+      "iconTurnOff": "{name} 끄기",
+      "iconTurnOn": "{name} 켜기",
       "windowsDll": "Windows DLL",
       "replaceDllTitle": "DLL 교체",
       "replacedDll": "{name}의 DLL을 교체했습니다",

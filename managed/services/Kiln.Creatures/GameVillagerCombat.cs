@@ -275,6 +275,10 @@ internal static unsafe class VillagerCombatCaps
         public bool Ok => Why.Length == 0;
     }
 
+    // Since 0.2.0-dev.32.3 (review-vcf): the periodic refresh and an order/Available read share this whole operation.
+    // Serializing only the log or registry writes lets an older status read publish after a newer one and revert the row.
+    private static readonly object ReportGate = new();
+
     // kiln.log's "villagers.combat:" lines, when a check's refusal or the row changes (any thread: Report is)
     private static readonly VillagerCombatLog Log = new(static (level, text) => Backend.Current.Log(0, level, text));
 
@@ -283,11 +287,14 @@ internal static unsafe class VillagerCombatCaps
     /// binding. Since 0.2.0-dev.32.3 kiln.log says why it is off whenever that changes (LL #52).</summary>
     public static string? Report()
     {
-        var checks = Checks(VillagerGuard.Why(), VillagerGuard.T != null, HoldsNative.Flags(), VillagerBrainsNative.Read(), Lifecycle.ServerSession);
-        var (state, reason, text) = Decide(checks);
-        ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
-        Log.Tell(checks, state, reason, text, Side());
-        return state == CapabilityState.Available ? null : text;
+        lock (ReportGate)
+        {
+            var checks = Checks(VillagerGuard.Why(), VillagerGuard.T != null, HoldsNative.Flags(), VillagerBrainsNative.Read(), Lifecycle.ServerSession);
+            var (state, reason, text) = Decide(checks);
+            ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
+            Log.Tell(checks, state, reason, text, Side());
+            return state == CapabilityState.Available ? null : text;
+        }
     }
 
     // The current world side, for kiln.log only: ServerSession counts past worlds (and the client's initial mod load).
@@ -327,6 +334,18 @@ internal static unsafe class VillagerCombatCaps
         return (CapabilityState.Available, CapabilityReason.None,
             "villagers with a combat body fight on a mod's order (the death guard, the brain gate and the worker skip are here)");
     }
+}
+
+/// <summary>Started by Kiln at its first service tick (ServiceTick.AutoStart; since 0.2.0-dev.32.3, Living Legends #52): the
+/// row <c>villagers.combat</c> is there from the start, also when no mod has used Kiln.Creatures yet (before, it came at
+/// Kiln.Creatures' first use, so a world whose mods only asked the row had none), and it follows the death guard, the brain
+/// gate and the worker skip every 25 steps (the brain gate's state changes after the start: kiln.world applies its stage in a
+/// later Pre). An order reports it at once as before.</summary>
+internal static class VillagerCombatStartup
+{
+    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () => VillagerCombatCaps.Report(), everySteps: 25);
+
+    static VillagerCombatStartup() => Rows.Ensure();
 }
 
 /// <summary>kiln.log's <c>villagers.combat:</c> lines (since 0.2.0-dev.32.3, LL #52): a check's refusal when it starts or

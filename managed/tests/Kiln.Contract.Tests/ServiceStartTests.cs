@@ -155,7 +155,8 @@ public sealed class ServiceStartTests
     internal static readonly Dictionary<string, string> LowersOnly = new(StringComparer.Ordinal)
     {
         ["Kiln.Build"] = "build.* lowered when kiln.build is missing",
-        ["Kiln.Creatures"] = "creatures.* lowered when kiln.creatures is missing",
+        ["Kiln.Creatures"] = "creatures.* lowered when kiln.creatures is missing, at its first use; the first tick starts " +
+                             "villagers.combat's row alone (VillagerCombatStartup, since 0.2.0-dev.32.3: Living Legends #52)",
         ["Kiln.Hooks"] = "kiln.hooks probed again after a registry reset",
         ["Kiln.Example"] = "the template: only the core's kiln.example row",
         ["Kiln.Blocks"] = "its rows exist from its first use (an item block's compile, the affix session), so a " +
@@ -276,6 +277,19 @@ public sealed class ServiceStartTests
     public void Content_keeps_its_session_row_in_step_on_the_service_tick()
     {
         Assert.Contains("kiln.content capabilities", Started.Value.TickHandlers());
+    }
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #52): villagers.combat is there from the first service tick, with no call
+    /// into Kiln.Creatures (a self-hosted world's capabilities.json had no row at all: Kiln.Creatures reported it at its first
+    /// use only), off with the reason, and kept in step on the service tick (the brain gate's state changes after the start).</summary>
+    [Fact]
+    public void Villager_combat_has_its_row_after_the_first_tick_with_no_call_and_follows_the_service_tick()
+    {
+        var (state, reason, text) = Started.Value.Row("villagers.combat");
+        Assert.Equal("Unavailable", state);
+        Assert.NotEqual("Unknown", reason);  // reported, not a missing row
+        Assert.NotEmpty(text);
+        Assert.Contains("villagers.combat capabilities", Started.Value.TickHandlers());
     }
 }
 

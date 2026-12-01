@@ -811,6 +811,7 @@ Kiln.Villager.Follow(Kiln.EntityId target, double distance = 4, double catchUp =
 Kiln.Villager.FollowWith(Kiln.EntityId target, Kiln.VillagerFollowOptions! options) -> void
 Kiln.Villager.GoTo(Kiln.WorldPosition target) -> void
 Kiln.Villager.HoldAt(Kiln.WorldPosition spot, System.TimeSpan hold) -> void
+Kiln.Villager.HoldAtWith(Kiln.WorldPosition spot, System.TimeSpan hold, Kiln.VillagerHoldOptions! options) -> void
 Kiln.Villager.Home.get -> Kiln.WorldPosition?
 Kiln.Villager.IsFollowing.get -> bool
 Kiln.Villager.IsHeld.get -> bool
@@ -982,6 +983,10 @@ Kiln.VillagerFollowOptions.CatchUp.init -> void
 Kiln.VillagerFollowOptions.Distance.get -> double
 Kiln.VillagerFollowOptions.Distance.init -> void
 Kiln.VillagerFollowOptions.Equals(Kiln.VillagerFollowOptions? other) -> bool
+Kiln.VillagerFollowOptions.KeepHome.get -> bool
+Kiln.VillagerFollowOptions.KeepHome.init -> void
+Kiln.VillagerFollowOptions.NoPathCatchUp.get -> System.TimeSpan
+Kiln.VillagerFollowOptions.NoPathCatchUp.init -> void
 Kiln.VillagerFollowOptions.ReAim.get -> bool
 Kiln.VillagerFollowOptions.ReAim.init -> void
 Kiln.VillagerFollowOptions.StartDistance.get -> double?
@@ -999,6 +1004,12 @@ Kiln.VillagerHoldMovedEvent.Return.set -> void
 Kiln.VillagerHoldMovedEvent.Spot.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.To.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerHoldOptions
+Kiln.VillagerHoldOptions.<Clone>$() -> Kiln.VillagerHoldOptions!
+Kiln.VillagerHoldOptions.Equals(Kiln.VillagerHoldOptions? other) -> bool
+Kiln.VillagerHoldOptions.KeepHome.get -> bool
+Kiln.VillagerHoldOptions.KeepHome.init -> void
+Kiln.VillagerHoldOptions.VillagerHoldOptions() -> void
 Kiln.VillagerHoldUnreachableEvent
 Kiln.VillagerHoldUnreachableEvent.At.get -> Kiln.WorldPosition
 Kiln.VillagerHoldUnreachableEvent.Attempts.get -> int
@@ -1132,6 +1143,9 @@ override Kiln.VillagerFollowOptions.Equals(object? obj) -> bool
 override Kiln.VillagerFollowOptions.GetHashCode() -> int
 override Kiln.VillagerFollowOptions.ToString() -> string!
 override Kiln.VillagerHoldMovedEvent.ToString() -> string!
+override Kiln.VillagerHoldOptions.Equals(object? obj) -> bool
+override Kiln.VillagerHoldOptions.GetHashCode() -> int
+override Kiln.VillagerHoldOptions.ToString() -> string!
 override Kiln.VillagerHoldUnreachableEvent.ToString() -> string!
 override Kiln.VillagerRanges.Equals(object? obj) -> bool
 override Kiln.VillagerRanges.GetHashCode() -> int
@@ -1258,6 +1272,8 @@ static Kiln.VillagerFightOrder.operator !=(Kiln.VillagerFightOrder? left, Kiln.V
 static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
 static Kiln.VillagerFollowOptions.operator !=(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
 static Kiln.VillagerFollowOptions.operator ==(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
+static Kiln.VillagerHoldOptions.operator !=(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
+static Kiln.VillagerHoldOptions.operator ==(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!
@@ -1272,6 +1288,7 @@ static Kiln.Villagers.Watch(Kiln.EntityId entity) -> void
 static readonly Kiln.GuardOptions.Default -> Kiln.GuardOptions!
 static readonly Kiln.GuardOptions.EventOnly -> Kiln.GuardOptions!
 static readonly Kiln.VillagerFollowOptions.Default -> Kiln.VillagerFollowOptions!
+static readonly Kiln.VillagerHoldOptions.Default -> Kiln.VillagerHoldOptions!
 virtual Kiln.VillagerFightOrder.EqualityContract.get -> System.Type!
 virtual Kiln.VillagerFightOrder.Equals(Kiln.VillagerFightOrder? other) -> bool
 virtual Kiln.VillagerFightOrder.PrintMembers(System.Text.StringBuilder! builder) -> bool

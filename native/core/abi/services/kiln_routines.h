@@ -91,6 +91,37 @@
  * the fight). A release ends both. hold_flags says which flags this kiln.routines takes. A villager seen in another
  * world's copy, or at another address than this step's Pre saw, runs the game's worker as before.
  *
+ * Getting up (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, Living Legends #48). With KILN_ROUTINES_HOLD_GET_UP a held
+ * villager in Sleep is taken out of it the game's own way: at the SleepCheck of the interrupt pass (a player near) the
+ * service calls the game's FinishState, so the game's FinishTask follows: its sequence, then the teleport back beside
+ * the bed (ActiveNpcStateSaved.teleportPositionAfterFinishing, kept by Sleep before it put him on the bed), then
+ * DecideTask, where the hold stands him. A command he takes meanwhile (a GoTo) cuts FinishTask short and leaves him
+ * where he is, on the bed: the caller waits while he is in Sleep or FinishTask.
+ *
+ * No roam (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, Living Legends #50). With KILN_ROUTINES_HOLD_NO_ROAM the game's
+ * own roam never takes a held villager: a Roam the game enters by itself (after WaitingCloseToPlayer, after a seat, after
+ * its way home: Roam then walks to a random point around his home) becomes the game's Idle, and so does a Roam whose
+ * point the walker gave up (a GoTo to a place it has no path to: the walker clears NpcCommon.currentTargetPosition and
+ * Roam would pick a point around his home at its next update), at the SleepCheck of the interrupt pass before that
+ * update. He stands where his walk ended. A command's Roam (a GoTo he can walk) is unchanged.
+ *
+ * Keeping the home (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, HoldAt and Stay, Living Legends #51). The game's base
+ * adoption (S 0x1f55f0, C 0x458e90; every update with a player near, before the interrupt pass and the state machine)
+ * writes a villager's position into his home (ActiveNpcStateSaved.spawnPosition) when he stands more than 150 m from it
+ * inside a player base; a vanilla villager never gets that far, one Kiln holds with a wider leash does. With
+ * KILN_ROUTINES_HOLD_KEEP_HOME the home he had when the worker's update began is put back on return from base
+ * adoption, before every interrupt/state-machine path, through the record's write tracker, so his state machine (its way home) and
+ * the bed upkeep never see the moved home. A Reset taken in that update (the summon tool, Villager.Teleport) stays; a home
+ * written between updates (Villager.SetHome through kiln.world) is the home of the next update and is kept from then on.
+ * A zero home (the game's "none") is not kept. KILN_ROUTINES_HOLD_PASSIVE (with KEEP_HOME only) makes a hold that decides
+ * nothing (the game, or his routine, decides; a routine is not suspended by it): Kiln.Creatures' Stay. Releasing a
+ * KEEP_HOME hold leaves a tail: the home is kept, the game decides, until an update with a player near leaves the home
+ * alone (the game's way home has taken him home, or he left the base); a new hold, the owner's revocation or the world's
+ * stop ends it. Both flags need the sigdb feature KILN_ROUTINES_KEEP_HOME_FEATURE (the worker context's
+ * base-adoption boundary and ActiveNpcStateSaved record/tracker, routines/ctx.saved and ctx.savedTracker, checked against the game's reflection
+ * and, at each update, against the record kiln.world names): without it hold_flags leaves them out and its row says why;
+ * an update whose context record is not that one turns them off for the session (row reason "faulted").
+ *
  * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
  * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
@@ -113,6 +144,11 @@ extern "C" {
 
 /* hold flags (since 0.2.0-dev.31.33; hold_flags says which this kiln.routines takes) */
 #define KILN_ROUTINES_HOLD_SKIP_WORKER 1u /* the game's villager worker does not run for him (see "A hold that skips") */
+#define KILN_ROUTINES_HOLD_GET_UP 2u      /* since 0.2.0-dev.32.3: asleep, he gets up the game's own way (see "Getting up") */
+#define KILN_ROUTINES_HOLD_NO_ROAM 4u     /* since 0.2.0-dev.32.3: the game's own roam never takes him (see "No roam") */
+#define KILN_ROUTINES_HOLD_KEEP_HOME 8u   /* since 0.2.0-dev.32.3: the game's base adoption never moves his home (see "Keeping the home") */
+#define KILN_ROUTINES_HOLD_PASSIVE 16u    /* since 0.2.0-dev.32.3: the hold decides nothing; with KEEP_HOME only (see "Keeping the home") */
+#define KILN_ROUTINES_KEEP_HOME_FEATURE "routines.keep_home" /* since 0.2.0-dev.32.3: the sigdb feature KEEP_HOME needs */
 
 /* KilnRoutineResult.reason_code */
 enum {
@@ -185,19 +221,23 @@ typedef struct KilnRoutinesApi {
     /* ---- since 0.2.0-dev.31.33: holds (see Holds above). A reader checks header.size before these. ---- */
 
     /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
-     * `owner`, the flags become `flags`). flags: 0, or KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33; an older
-     * kiln.routines refuses it). KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
+     * `owner`, the flags become `flags`). flags: 0, or any of KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33)
+     * KILN_ROUTINES_HOLD_GET_UP, KILN_ROUTINES_HOLD_NO_ROAM, KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE
+     * (since 0.2.0-dev.32.3; PASSIVE only with KEEP_HOME); an older kiln.routines, or one whose routines.keep_home is off,
+     * refuses a flag it does not take. Holding a villager whose released hold left a tail ends the tail. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
      * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
      * is off or held, or no server world runs. */
     KilnResult(KILN_CALL* hold)(KilnOwner owner, uint32_t npc_id, uint32_t flags);
     /* Ends the hold from the next Pre: the game decides for the villager again (or its routine, unless it is
-     * suspended). KILN_ERR_NOT_FOUND: not held. Any owner may release. */
+     * suspended); a KEEP_HOME hold leaves its tail (see "Keeping the home"). KILN_ERR_NOT_FOUND: not held. Any owner may
+     * release. */
     KilnResult(KILN_CALL* release)(KilnOwner owner, uint32_t npc_id);
 
     /* ---- since 0.2.0-dev.31.33. A reader checks header.size before this. ---- */
 
-    /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off. Any
-     * thread. */
+    /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER; KILN_ROUTINES_HOLD_GET_UP,
+     * KILN_ROUTINES_HOLD_NO_ROAM, and with routines.keep_home KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE,
+     * since 0.2.0-dev.32.3); 0 while routines.decisions is off. Any thread. */
     uint32_t(KILN_CALL* hold_flags)(void);
 } KilnRoutinesApi;
 

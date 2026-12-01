@@ -37,6 +37,7 @@
 #include "scale.h"
 #include "gems.h"
 #include "stations.h"
+#include "basestock.h"
 #include "dyes.h"
 #include "instances.h"
 #include "moves.h"
@@ -1161,6 +1162,7 @@ void drop_world(const char* why) {
     equip_world_closed();     // v5: waiting equips end as dropped
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
     stations_world_closed();  // kiln.stations: waiting station actions end as dropped, watches restart
+    basestock_server_closed();  // the crafting-stock overlay's entries named this world's templates and entities
     gear_world_closed();      // v8: waiting gear writes end as dropped
     kiln::gate_items_live::world_closed();  // the Gate's item binders (lane G8)
     rename_world_closed();    // v9: waiting renames end as dropped
@@ -1209,6 +1211,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     sets_pre(tick->step);  // v6: snapshot expiry and stamp resets, before equip_pre hands requests to the program
     equip_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v5
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
+    basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines
@@ -2349,6 +2352,7 @@ void resolve() {
     xfer_init();  // after every symbol above: a lab switch may install the hooks right now
     gems_resolve();  // gem wave G3: the forge actions (kiln.gemcraft), after the transaction symbols
     stations_resolve();  // kiln.stations: bases, stations, the game's fill (after the transaction symbols)
+    basestock_resolve();  // 0.2.0-dev.32.3: the live crafting-stock overlay (kiln.internal.basestock)
     client_stations_resolve();  // kiln.stations.client (0.2.0-dev.31.13): the client world's station cache
     dyes_resolve();      // registered sources in the tinting screen and Tint's own transaction
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
@@ -2367,6 +2371,7 @@ void KILN_CALL on_ready(void*) {
     gems_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // gem wave G3: kiln_items_gems
     stations_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // kiln.stations: kiln_items_stations
     client_stations_register();  // kiln.stations.client: its copy after each client-world step
+    basestock_register();        // the live crafting-stock overlay in a client world too (a hosting player's)
     dyes_register();
     gear_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);      // v8: kiln_items_gear
     kiln::gate_items_live::ready(g_api, g_owner, &kTable);  // itemState and inventoryState, kinds of the Gate (lane G8)
@@ -2448,6 +2453,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gems_publish(api, owner);       // kiln.gemcraft: published also where gems.craft is off (status says why)
     stations_publish(api, owner);   // kiln.stations: published also where its features are off (status says why)
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
+    basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);

@@ -724,9 +724,11 @@ base's crafting stock (the Magic chests) and which take area deposits are the co
 (since 0.2.0-dev.32, [storage.md](storage.md)):
 
 - `craftingStock` makes a container (any template with an inventory: a chest, a production station, a villager) part of its
-  base's linked storage, or takes the game's own out of it: the Magic chests too (a mod may; Kiln does not stop it). It is a
-  restart field: the game decides which placed things are stock when it loads the templates, so a change applies from the next
-  start, to every placed container of the template, also in a saved world. What a container holds stays in it either way and
+  base's linked storage, or takes the game's own out of it: the Magic chests too (a mod may; Kiln does not stop it). The game
+  decides which placed things are stock when it loads the templates: a change in the start's edits applies from that start, to
+  every placed container of the template, also in a saved world; since 0.2.0-dev.32.3 a change after the start applies at once
+  through Kiln's own list of each base's crafting stock (a container made crafting stock that way takes no area deposits until a
+  start makes it crafting stock). What a container holds stays in it either way and
   the world loads as before (a lab took the five Magic chests out of a saved base and put them back: every chest kept its
   items); only a player's own deposit switch on a container taken out is not kept (put back, it follows `areaDeposit` again).
   An entry without an inventory (a well) is refused.
@@ -734,8 +736,9 @@ base's crafting stock (the Magic chests) and which take area deposits are the co
   (`now`). A container newly made crafting stock starts with it **off** (as the game's refilling plants are); turn it on with
   `areaDeposit`. A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
   pack makes a container crafting stock and gives it area deposits in one section (two edits, as the example below and the
-  BaseStorage sample do). A player's own switch on one placed container still decides for that container (it works on a
-  container made crafting stock too).
+  BaseStorage sample do). A player's own switch on one placed container can still turn its deposits off, never on: with
+  `areaDeposit` false the container takes none, whatever its switch says (the game's own rule; before 0.2.0-dev.32.3 Kiln's
+  `Bases.Storage(deposit: true)` let a switch set on count).
 - `water` (read-only): the wells and water barrels a base's seedling beds and recipes draw water from.
 - A crafting stock container counts for the base whose build zone it stands in; the zone sizes are `balance.buildzoneSizesPerAltarLevel`.
 
@@ -825,7 +828,8 @@ read their own copy); `block`, `comfort` and `fuel.burnTime` are `unknown` until
 fields follow ContentSync. `recipes.station` is read-only/server-only; the remaining recipe fields sync except
 `unlock`. `loot`/`drops` never require a client copy. `skills.cost`, `amount` and `amountPerLevel` follow ContentSync; the other
 `skills` fields and every `stations` field are read-only. `storage.areaDeposit` follows ContentSync (a client's inventory
-screen shows the switch); `storage.craftingStock` is `restart` (each side's own start: `clients: "mod"`, `side: "both"`). Of
+screen shows the switch); `storage.craftingStock`'s start value is made at each side's own start (`clients: "mod"`, `side: "both"`), a later change
+reaches Kiln clients through kiln:craftstock (`now`; a vanilla client counts the game's own stock). Of
 `buffs`, only `magnitude` is `now` (a buff's tooltip row); `impacts` are `serverOnly`; `items.launch.*` follows ContentSync. The
 generated pages are the per-field reference.
 

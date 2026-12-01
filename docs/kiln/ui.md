@@ -2420,12 +2420,17 @@ close answering no, coexistence with the game's own confirmations and error popu
 ## The game's screens about an entity (since 0.2.0-dev.32.2)
 `await Ui.OpenEntityScreen(target, screen, cancellationToken)` opens one of the game's own screens about an entity for
 the local player: the screen the game opens itself when the player talks to that NPC or uses that station, drawn by the
-game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Two screens in this version:
+game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Five screens:
 
 | `EntityScreenKind` | The game's screen | The entity |
 |---|---|---|
 | `NpcCrafting` | an NPC's crafting screen (what he crafts at his workshop) | a crafting NPC: a survivor with a workshop |
 | `StationCrafting` | a crafting station's crafting screen | a crafting station: a workbench, a forge, ... |
+| `StorageChest` (since 0.2.0-dev.32.3) | a storage container's screen: its slots beside the player's | a chest the player could open |
+| `Factory` (since 0.2.0-dev.32.3) | a production station's screen: its recipe, inputs and outputs | a kiln, a smelter, a loom, ... in the player's base |
+| `FlameAltar` (since 0.2.0-dev.32.3) | the Flame Altar's screen | a Flame Altar |
+
+The last three open only after the server's yes: see [chests, factories and Flame Altars](#chests-factories-and-flame-altars-since-020-dev323).
 
 The result is an `EntityScreenOpenResult` (an `IKilnResult`): `Opened` (and `Ok`) when the game shows the screen about
 the entity; otherwise `Refusal` and `Reason` say why and nothing is shown.
@@ -2480,11 +2485,72 @@ catch (KilnUnavailableException e)
   the workshop, the shelter, the level, the materials).
 - **From a server mod.** A server cannot draw a client's UI. Send the intended player's client a message (a Kiln.Network
   channel your mod declares) and call `Ui.OpenEntityScreen` there, with the entity's id in that client's world.
-- **Not in this version:** a storage chest's, a factory's (a kiln, a smelter, a loom) and the Flame Altar's screens. The
-  game opens them the same way, but their server-side actions were not traced, so Kiln does not offer them yet.
 
-Not verified in a real game yet (static analysis of client 26430625 and host tests only):
+### Chests, factories and Flame Altars (since 0.2.0-dev.32.3)
+`StorageChest`, `Factory` and `FlameAltar` open only after the server says yes, never on the client alone.
+- **Why the server decides.** The server checks almost nothing per action on these screens: no item move to or from a
+  chest is checked (no distance, permission or owner test), a factory's recipe, start, stop, use-all and water are not
+  checked, and the altar's actions need only the base-building permission. The game's real gate is the interaction
+  itself: whether the player may select the entity, its lock, and which screen its interaction opens. A screen Kiln
+  opens skips that interaction, so the server runs the game's own interaction checks for this player and entity first,
+  and Kiln opens only on its yes. The checks are the game's, not Kiln's policy:
+  - **the game's target selection**, the test its interaction query runs for every entity near a player, called by the
+    server for this one: the entity offers an interaction now; not while the player flies the building spark; the
+    knowledge lock (a quest step the player must know); an NPC's dialogue condition; a verb or energy; the collider; the
+    permission rules (a lock needing CanAccessInventories, CanEditWorld or CanEditBase, and loot that is destroyed when
+    emptied, outside or inside a base). Its range, view and occlusion tests are skipped: Kiln adds no distance limit;
+  - **the lock**, as the game's press tests it: the user group's permission for it, and its buff, daytime, toggle and
+    water locks. A lock with a required item (a key, a lockpick) the player has not used on it yet is refused: the game
+    takes that item when the player opens the lock, and a screen Kiln opens takes nothing;
+  - **the screen**: the entity's own interaction (the sequence the press would play) must open exactly this kind's screen.
+    A loot container opens its read-only screen, a trader his, so asking for a chest's screen there is `NotOffered`.
+- **And this client's own view, at the open.** Kiln opens only when the server's yes and what this client sees itself
+  agree, in the update that opens the screen: the entity offers an interaction, its lock's permission is in the player's
+  user group's permissions, and a required item was used on the lock (the game's own replicated data, the same the HUD
+  reads). The client may lag the server by a moment, so a disagreement waits a few frames, then ends with the client's
+  reason (`NotOffered`, `NoPermission`, `Locked`). Stricter than either alone, never weaker.
+- **Refusals** (results, as above): `NotOffered` (no interaction now, or it opens another screen or none),
+  `NotAnAltar` (an altar asked for something else), `Locked`, `NoPermission`, `NotConfirmed` (the game's target selection
+  refused it, with the server's words, no answer came in about 10 seconds, or its yes came later than 2 seconds after
+  the question or went stale before the game could open the screen), `ServerMissing` (the server has no Kiln
+  0.2.0-dev.32.3 or newer: there is no one to ask, so nothing opens), and on the client `NoInventory` (the entity's or
+  the player's inventory is not in this client's world: the game closed the screen), `NotInStationBase` (below). The
+  numbers are kiln-core's `KILN_UI_ENTITY_SCREEN_WHY_*` (10 to 17; 9 is Kiln.Ui's `Busy`).
+- **A factory** shows only while the player stands inside a base: the game finds a station's production row by the base
+  the player stands in. Outside every base the request is `NotInStationBase` before the game is asked (after the
+  server's yes: the client reads where the player stands in the update that would open it). Inside another
+  base than the station's the game would leave its screen up empty, so Kiln puts the HUD back (the game's own back) and
+  answers `NotInStationBase`.
+- **How the question travels.** The channel `kiln:ui.entityscreens` v1 (not required) between Kiln.Ui on the client and on
+  the server; on a host (single player, co-op host) the host's own server world answers in process, the same check.
+  The server runs it in its next step that looks at the player's interactions (a few tens of milliseconds) and answers
+  on its tick; the client then opens it as for the other kinds, in the next update. The server takes one question per
+  player at a time (a second is refused: "try again"), and every player's together are bounded.
+- **The window that remains.** No check can be perfectly fresh; the game's own press has the same property (it opens the
+  screen from the client's view at the press, and the server checks almost nothing afterwards). Kiln bounds it like the
+  game: a yes opens only within 2 seconds of the question (`KILN_UI_ENTITY_SCREENS_YES_MS`; a later yes is dropped,
+  `NotConfirmed`), and at the open the client's own view must agree (above). What only the server sees (the knowledge
+  lock, an NPC's dialogue condition, the build-zone permission rules, the buff, daytime, toggle and water locks, the
+  screen its interaction opens) can still change unseen in those at most 2 seconds. Once open, the screen is the game's:
+  the game keeps it up while the entity exists and does not close it when the lock or the player's permission changes
+  (it re-reads the permission for the inventory it shows every update; static analysis, `docs/re/game-ui.md` "Entity
+  screens v2" section 5), exactly as for a screen the player opened himself, and the server checks its actions as
+  always (below).
+- **What the server still decides alone.** Opening grants nothing: every item move, recipe and altar action from the
+  screen is the server's, as for a screen the player opened himself, and `kiln.gameplay.protect` refuses the actions it
+  covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
+- **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
+  `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server build 26430253 and client
+  build 26430625 (hosting) only. Evidence: `docs/re/game-ui.md` "Entity screens v2".
+
+Not verified in a real game yet (static analysis of client 26430625 and server 26430253, and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
+- a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
+  host, near and far; the server's answer time;
+- the server's check refusing a knowledge-locked, a locked, a permission-locked and a loot entity, and a factory outside
+  its base going back to the HUD;
+- the client's own view agreeing with the server's yes (and waiting while it lags), and a yes dropped as too late;
+- item moves, factory recipes and altar actions from a screen opened this way;
 - the same far away (out of the game's interaction range) and at the edge of what the client has of the world;
 - the recipes shown after switching between survivors, and between an NPC and a station;
 - crafts from a screen opened this way accepted (and refused) by a joined server;

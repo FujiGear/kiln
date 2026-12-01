@@ -136,11 +136,14 @@ KilnResult KILN_CALL f_wrap(KilnOwner, uint32_t kind, int32_t index, int32_t st,
     *out = 7;
     return KILN_OK;
 }
+// kiln.world's word on enemy01's view (since 0.2.0-dev.32.3: an ACTIVE stage's detail says why the program has no slot view)
+std::string g_view_detail;
 KilnResult KILN_CALL f_wrap_info(KilnHandle h, KilnGameWrapInfo* out) {
     if (h != 7 || g.wrap_state < 0) return KILN_ERR_NOT_FOUND;
     out->state = static_cast<uint32_t>(g.wrap_state);
     out->disabled = KILN_WRAP_OK;
-    std::snprintf(out->detail, sizeof out->detail, "fake");
+    std::snprintf(out->detail, sizeof out->detail, "%s",
+                  g.wrap_state == KILN_WRAP_ACTIVE ? g_view_detail.c_str() : "fake");
     return KILN_OK;
 }
 
@@ -544,6 +547,48 @@ void test_a_stage_without_a_slot_fails_closed() {
     stop_world();
 }
 
+// Since 0.2.0-dev.32.3 (LL #52): kiln.world says why enemy01 has no slot view (its descriptor uses a list the layout does not
+// model, the engine's counts differ): the gate fails closed at once, before any villager slice misses, and its reason is
+// kiln.world's, whole within the status' 160 bytes (villagers.combat's reason text is "the villager brain gate is off: " + it)
+void test_no_slot_view_fails_closed_with_kiln_worlds_reason() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g_view_detail = "no slot view: it uses other_write_unser (DynamicEnemyMarker, Velocity), which kiln.world's layout does not model";
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    const KilnVillagerBrainsStatus s = status();
+    const std::string d = s.detail;
+    CHECK(s.state == KILN_VILLAGER_BRAINS_FAILED);
+    CHECK(d.find("enemy01") != std::string::npos && d.find("no slot view") != std::string::npos &&
+          d.find("other_write_unser (DynamicEnemyMarker, Velocity)") != std::string::npos);
+    CHECK(d.find("Pre writes only") != std::string::npos);  // not cut: the whole reason fits the status
+    CHECK(s.villager_slices == 0);                           // no villager slice was needed to tell
+    g.ents[10].enabled() = 1;
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // Pre writes again (every 25 steps it looks for new villagers)
+    // a stage whose view is fine says nothing: the gate is active
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g_view_detail.clear();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_ACTIVE);
+    // a miss found in a slice (the engine's counts differ from the view) names kiln.world's reason too
+    g_view_detail = "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor";
+    g_no_slot = true;
+    slice({10}, kVillagerArchetype);
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_FAILED &&
+          std::string(status().detail).find("iterator counts differ") != std::string::npos);
+    g_no_slot = false;
+    g_view_detail.clear();
+    stop_world();
+}
+
 void test_a_refused_stage_keeps_pre_writes() {
     fresh();
     g.directory = true;
@@ -646,6 +691,7 @@ int main() {
     test_unknown_archetype_gates_the_known();
     test_world_stop_forgets_and_the_stage_comes_back();
     test_a_stage_without_a_slot_fails_closed();
+    test_no_slot_view_fails_closed_with_kiln_worlds_reason();
     test_a_refused_stage_keeps_pre_writes();
     test_the_gate_says_why_once_per_change();
     test_a_start_without_bodies_says_so_once();

@@ -421,6 +421,57 @@ int main(int argc, char** argv) {
         client_look_map(argv[1], "intro", 4, {});
         client_look_map(argv[1], "mapMarkerLooks", 1, {});
     }
+    // ---- 0.2.0-dev.32.3 (cstock-live step 2): storage.craftingStock, a boot hasComponent row of a now field, has its live overlay
+    // (kiln-items' crafting stock overlay) and routes with check_routing's one exception: its own read is the template's at the
+    // start, a later value goes through the overlay, no joinedClient restart. The committed row gets it from regmap.h's table
+    // (regmap/common is bound to its proof); a row naming "live" itself takes it too; without the overlay the same row breaks the
+    // rule; "live" names that overlay only, on a boot hasComponent row only.
+    if (argc > 1) {
+        std::ifstream in(std::string(argv[1]) + "/common/storage.json");
+        std::stringstream text;
+        text << in.rdbuf();
+        std::vector<std::string> errs;
+        map::RegistryMap m;
+        CHECK(map::load_common(map::json::parse(text.str()), &m, &errs) && errs.empty());
+        CHECK(m.rows.count("craftingStock") && map::is_live_overlay(m.rows.at("craftingStock")) && !map::is_live_overlay(m.rows.at("water")));
+        auto craft_errors = [](const map::RegistryMap& rm) {
+            size_t n = 0;
+            for (const std::string& e : map::check_routing(rm))
+                if (e.find("storage.craftingStock") != std::string::npos) ++n, std::printf("  routing: %s\n", e.c_str());
+            return n;
+        };
+        CHECK(craft_errors(m) == 0);
+        map::json doc = map::json::parse(text.str());
+        doc["rows"]["craftingStock"]["live"] = "baseStock";
+        map::RegistryMap named;
+        errs.clear();
+        CHECK(map::load_common(doc, &named, &errs) && errs.empty() && map::is_live_overlay(named.rows.at("craftingStock")) && craft_errors(named) == 0);
+        map::RegistryMap plain = m;
+        plain.rows.at("craftingStock").live.clear();
+        std::vector<std::string> plain_errs = map::check_routing(plain);
+        CHECK(has(plain_errs, "storage.craftingStock: a boot back-end write acts only after a restart") &&
+              has(plain_errs, "storage.craftingStock: a shared client-needed boot value needs joinedClient restart"));
+        doc["rows"]["craftingStock"]["live"] = "toolWear";
+        map::RegistryMap wrong;
+        errs.clear();
+        map::load_common(doc, &wrong, &errs);
+        CHECK(has(errs, "storage.craftingStock: live names a Kiln overlay") && !wrong.rows.count("craftingStock"));
+        doc["rows"]["craftingStock"].erase("live");
+        doc["rows"]["water"]["live"] = "baseStock";
+        doc["rows"]["water"]["backend"] = "boot";  // the exception is storage.craftingStock's, not every hasComponent row's
+        map::RegistryMap water;
+        errs.clear();
+        map::load_common(doc, &water, &errs);
+        CHECK(has(errs, "storage.water: live names a Kiln overlay"));
+        // check_routing itself must not trust a forged tag on another now field, even without load_common's validation.
+        auto forged = m;
+        auto& deposit = forged.rows.at("areaDeposit");
+        deposit.live = "baseStock";
+        deposit.conv = "hasComponent";
+        deposit.backend = map::Backend::Boot;
+        deposit.read = map::Read::Restart;
+        CHECK(has(map::check_routing(forged), "storage.areaDeposit: a boot back-end write acts only after a restart"));
+    }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {
         map::RegMap rm;

@@ -392,8 +392,10 @@ enum {
     KILN_GAME_PROGRAM_GAME = 0x01u,      /* the game's own program (its descriptor is in the game's image); clear: a
                                             program Kiln or another mod registered */
     KILN_GAME_PROGRAM_NO_UPDATE = 0x02u, /* it has no update in this world (a client program in a server world) */
-    KILN_GAME_PROGRAM_NO_VIEW = 0x04u,   /* its descriptor uses other_write_unser, all_read or all_write: wraps and
-                                            game_slice_iterate work, game_slice_slot / _mark do not (chapter 06a 9.3) */
+    KILN_GAME_PROGRAM_NO_VIEW = 0x04u,   /* its descriptor cannot be read: wraps and game_slice_iterate work,
+                                            game_slice_slot / _mark do not. Until 0.2.0-dev.32.3 also a descriptor that
+                                            uses other_write_unser, all_read or all_write (chapter 06a 9.3); kiln.world's
+                                            layout models those lists since (docs/re/world.md) */
 };
 
 /* A program descriptor's access lists (game_program_list, game_slice_slot, game_slice_mark), in descriptor order. */
@@ -551,7 +553,9 @@ typedef struct KilnGameWrapInfo {
     uint16_t reserved;
     uint32_t running;       /* calls of the stage running now (with gone: the last ones finishing) */
     char detail[128];       /* in words, NUL-terminated: why it was refused, removed or disabled; while PENDING after a
-                               world stop (since dev.29): what the stop's drain found ("world stop: ...") */
+                               world stop (since dev.29): what the stop's drain found ("world stop: ..."); while ACTIVE and
+                               not disabled (since 0.2.0-dev.32.3): "" or, when the program has no slot view in this world
+                               (game_slice_slot / _mark refuse), "no slot view: <why>" */
 } KilnGameWrapInfo;
 
 /* ======================================================================================= the table ============= */

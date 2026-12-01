@@ -164,6 +164,29 @@ the start of the next step and the task completes on that step's Post. What the 
   game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home); his
   enemy brain moves him. His routine is suspended as by any hold. When the fight ends under a Follow's or a HoldAt's hold,
   that hold goes on without the flag. `hold_flags()` says whether this kiln.routines takes it.
+- **A hold that gets him up** (since 0.2.0-dev.32.3, Living Legends #48): a Follow's hold carries
+  `KILN_ROUTINES_HOLD_GET_UP` when `hold_flags()` lists it. A held villager in Sleep is then finished with the game's
+  FinishState at the SleepCheck of the interrupt pass, so the game's FinishTask gets him off the bed (its sequence, the
+  teleport back beside the bed) before the hold stands him. A command he takes meanwhile would cut FinishTask short, so
+  the Follow waits while he is in Sleep or FinishTask. The counters line has `got up`.
+- **A hold the game's roam never takes** (since 0.2.0-dev.32.3, Living Legends #50): a Follow's hold also carries
+  `KILN_ROUTINES_HOLD_NO_ROAM` when `hold_flags()` lists it. A Roam the game enters by itself (after a player's talk, a
+  seat, its way home: Roam then walks to a random point around his home) becomes the game's Idle, and so does a Roam
+  whose point the walker gave up (a GoTo to a place with no path: the walker clears `currentTargetPosition` and Roam
+  would pick a point around home at its next update), at the interrupt pass before that update. A GoTo he can walk is
+  unchanged. The counters line has `roams stood`. The layout check reads NpcCommon's `currentTargetPosition` through the
+  constant `routines/common.targetPosition`, checked against the game's reflection.
+- **A hold that keeps the home** (since 0.2.0-dev.32.3, Living Legends #51): Follow's, HoldAt's and Stay's holds carry
+  `KILN_ROUTINES_HOLD_KEEP_HOME` (unless the mod's `KeepHome` option says no) when `hold_flags()` lists it. The game's
+  base adoption (more than 150 m from home inside a player base: his position becomes his home, at every update with a
+  player near) is undone in the same update: the home the worker's update began with goes back on return from base adoption,
+  before the interrupt pass (including paths that skip SleepCheck) and the state machine, through the record's write tracker. A Reset in that update, and a home written between
+  updates (`Villager.SetHome`), are kept from then on. `KILN_ROUTINES_HOLD_PASSIVE` (with `KEEP_HOME` only) is a hold
+  that decides nothing and suspends no routine: a Stay's. Releasing such a hold leaves a tail that keeps the home while
+  the game decides, until an update with a player near leaves the home alone (its way home took him there). Both need
+  the sigdb feature `routines.keep_home` (`routines/ctx.saved` 0x1e0 and `ctx.savedTracker` 0x208 on both exes, checked
+  against the reflection and, each update, against the ActiveNpcStateSaved kiln.world names); without it they are not
+  in `hold_flags()`. The counters line has `homes kept` and `home mismatches`.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

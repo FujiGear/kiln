@@ -1,0 +1,293 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "0.2.0-dev.32.3 (EMBER #14d v2): kiln.ui.entitycheck, the server's check before a client opens a chest, a factory or a Flame Altar screen for its player (the coordinator's server-confirmed open). Static analysis of server 26430253 (f0d824be); the client 26430625 carries the same server-world code for hosted worlds (client.d/ui-entity-check.json extends this file). It calls the game's own target-selection test (ui/EntityCheckCandidate) from a mid hook in the game's query update for the requesting player, stops it before geometry with a second mid hook (ui/EntityCheckGeometry), copies the press's lock rules from ui/EntityCheckLock calling its helpers, and decodes the press's sequence (ui/EntityCheckSequence, ui/EntityCheckGuidToSeq) for the screen it opens. Evidence: docs/re/game-ui.md 'Entity screens v2'; qualification: native/services/ui/tests/ui_entity_check_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature; independent anchors; measured-build qualification below is mandatory in addition to signatures. A helper Kiln calls is pinned twice: by its whole body (ui/EntityCheck<Name>) and by the game's call of it (ui/EntityCheck<Name>Call, captured); the adapter requires both to resolve to the same address, so a changed body refuses even while the call site still matches.",
+  "symbols": {
+    "ui/EntityCheckQuery": {
+      "comment": "interaction_query_new's update void(iterator) (S 0xa77d0, C 0x2aa360; scope 0xb4b, the same on both exes): the server world's target selection, once per player per step. It fills the 0x160-byte iterator block at [rbp-0x60] (pinned: lea rdx,[rbp-0x60]) and tests nearby entities with ui/EntityCheckCandidate. Independent anchor of ui.entity_check; not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "40 55 41 56 48 8D AC 24 98 F0 FF FF B8 68 10 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B F1 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 41 B8 60 01 00 00 48 8D 55 A0 49 8B CE E8 ?? ?? ?? ?? 41 B8 60 01 00 00 48 8D 55 A0 49 8B CE E8 ?? ?? ?? ?? 84 C0"
+        }
+      ]
+    },
+    "ui/EntityCheckQueryHook": {
+      "comment": "Update +0x262 (S 0xa7a32, C 0x2aa5c2): right after the player's permission byte: IterEntity(iterator, &[rbp+player]) and PlayerPermissions(&[rbp+perm], id, BasicPlayerInfos). kiln.ui.entitycheck's mid hook (reads rbp only, changes no register): three movups, 14 position-independent bytes, no branch lands inside. For a pending check of this player it calls the game's candidate test with this update's block [rbp-0x60] and permission byte.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckQuery",
+            "size": 2891
+          },
+          "offset": 53,
+          "pattern": "48 8B 5D 78 48 8D 95 {ui/entity_check.player:d32} 49 8B CE E8 {ui/EntityCheckIterEntity:rel32} 4C 8B C3 48 8D 8D {ui/entity_check.perm:d32} 8B 10 E8 {ui/EntityCheckPermissionsCall:rel32} 48 8B 45 B8 48 8B 4D D0 F3 44 0F 10 1D ?? ?? ?? ?? 44 0F 10 28 44 0F 10 60 10 44 0F 10 70 20"
+        }
+      ]
+    },
+    "ui/EntityCheckCandidateCall": {
+      "comment": "Update +0x6c7 (S 0xa7e97, C 0x2aaa27): the game's own call of the candidate test: rcx out, rdx = the block [rbp-0x60], r8, r9d the entity, args 5/6 frame pointers, arg 7 the permission byte [rbp+perm], arg 8 a float. Guard: Kiln calls the same function with the same block and byte.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckQuery",
+            "size": 2891
+          },
+          "offset": 63,
+          "pattern": "0F B6 85 {ui/entity_check.perm:d32} 4C 8D 85 70 02 00 00 F3 44 0F 11 5C 24 38 48 8D 55 A0 88 44 24 30 48 8D 8D 98 01 00 00 48 8D 85 30 01 00 00 44 8B CB 48 89 44 24 28 48 8D 85 E8 01 00 00 48 89 44 24 20 E8 {ui/EntityCheckCandidateCallee:rel32}"
+        }
+      ]
+    },
+    "ui/EntityCheckCandidate": {
+      "comment": "The query's candidate test (S 0xa2d90, C 0x2a5550; scope 0x9a3; the same 572 instructions on both exes): (out, block, r8, entity, a5, a6, perm, float) -> out+0 0 accepted, 6 refused, 0x1e refused (building spark). Every rule (entity, transform, offer isOffered, spark, InteractionKnowledgeLock, NpcDialog knowledge, verb/EnergyProvider, collider and layer, the permission rules with sequence flags, build zone, DestroyOnLoot and lock bits) comes before +0x4a4; from there on only geometry (range, view, occlusion, reach), the only reader of r8, a5, a6 and the float. Called by kiln.ui.entitycheck under a structured-exception guard from ui/EntityCheckQueryHook.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 4C 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 B8 FE FF FF 48 81 EC 10 02 00 00 4C 8B 32 4C 8B E2 4C 8B F9 0F 29 70 B8 49 8B CE 4C 89 74 24 78 41 8B D1 41 8B F1 E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 4D 8B 84 24 20 01 00 00 48 8D 8D A0 00 00 00"
+        }
+      ]
+    },
+    "ui/EntityCheckGeometry": {
+      "comment": "Candidate +0x4ac (S 0xa323c, C 0x2a59fc): the first geometry instruction after the rules' join (+0x4a4); the last rule's refusals (DestroyOnLoot, lock bit 0x04) jump to ui/EntityCheckRefusal right before it. kiln.ui.entitycheck's mid hook, active only for Kiln's own call (a thread flag): it records that every rule passed and resumes at ui/EntityCheckRefusal, so no geometry runs for Kiln. 15 position-independent bytes (lea, mov, mov), no branch lands inside.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckCandidate",
+            "size": 2467
+          },
+          "offset": 51,
+          "pattern": "49 8B 94 24 00 01 00 00 48 8B CF 48 8B 18 E8 ?? ?? ?? ?? 48 85 DB 0F 85 {ui/EntityCheckGeometryExit:rel32} 48 85 C0 74 0A F6 40 14 04 0F 85 {ui/EntityCheckGeometryExit:rel32} F3 0F 10 05 ?? ?? ?? ?? 48 8D 4C 24 50 48 8B 85 70 01 00 00 44 8B CE"
+        }
+      ]
+    },
+    "ui/EntityCheckRefusal": {
+      "comment": "Candidate +0x94a (S 0xa36da, C 0x2a5e9a): the rules' refusal exit: out = {6, 0, 0, 0}, then the function's own epilogue. Where ui/EntityCheckGeometry resumes Kiln's call.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckCandidate",
+            "size": 2467
+          },
+          "pattern": "33 C0 49 89 47 08 41 89 47 10 41 89 47 04 41 C6 07 06 E9 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "ui/EntityCheckTracks": {
+      "comment": "Candidate +0x2f3 (S 0xa3083, C 0x2a5843): without CanAccessInventories (perm arg & 2) the offer's override sequence through ui/EntityCheckSequence and its tracks: count at sequence +seq_count, self-relative array at +seq_tracks, stride 0x48 (lea rcx,[rax+rax*8], [..+rcx*8]). Kiln's screen decode walks the same tracks.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckCandidate",
+            "size": 2467
+          },
+          "pattern": "44 0F B6 AD 80 01 00 00 41 F6 C5 02 0F 85 ?? ?? ?? ?? 49 8B 94 24 D0 00 00 00 8B 4B {ui/entity_check.offer_override:d8} E8 {ui/EntityCheckSequence:rel32} B3 01 48 85 C0 74 43 44 8B 50 {ui/entity_check.seq_count:d8} 33 C9 32 DB 44 8B C1 45 85 D2 74 33 4C 63 48 {ui/entity_check.seq_tracks:d8} 4C 8D 58 {ui/entity_check.seq_tracks:d8} 48 8B D1 45 85 C9 74 04 4B 8D 14 0B 41 8B C0 48 8D 0C C0 F6 44 CA 41 02"
+        }
+      ]
+    },
+    "ui/EntityCheckLock": {
+      "comment": "The press's lock check (S 0xb08a0, C 0x2c5350; scope 0x4cf; the same 297 instructions on both exes). Not called by Kiln (it writes the press's UI record and sequence state); its rules are copied, each from the bytes below, and its helpers are called with the same arguments.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 55 53 56 57 41 54 41 55 48 8D 6C 24 D8 48 81 EC 28 01 00 00 49 8B 38 4C 8B E1 49 8B 88 F0 02 00 00 49 8B F0 48 89 7C 24 58 48 85 C9 74 33 41 0F B6 80 EA 02 00 00"
+        }
+      ]
+    },
+    "ui/EntityCheckLockOffer": {
+      "comment": "Lock check +0x15d (S 0xb09fd, C 0x2c54ad): InteractionOfferRuntime present and isOffered, else nothing; the sequence = override, else default; no InteractionLock template, no DynamicInteractionLock or destroy (+0) set: no lock rule; requiredItem (+lock_item) with itemUsed (+dyn_used) 0: the bag count.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckLock",
+            "size": 1231
+          },
+          "pattern": "4D 85 FF 0F 84 ?? ?? ?? ?? 41 80 7F {ui/entity_check.offer_offered:d8} 00 0F 84 ?? ?? ?? ?? 41 8B 47 {ui/entity_check.offer_override:d8} 85 C0 75 04 41 8B 47 {ui/entity_check.offer_default:d8} 41 89 04 24 4D 85 F6 0F 84 ?? ?? ?? ?? 48 85 FF 0F 84 ?? ?? ?? ?? 80 3F 00 0F 85 ?? ?? ?? ?? 33 DB 45 32 FF 48 89 5C 24 40 48 89 5C 24 48 41 39 5E {ui/entity_check.lock_item:d8} 0F 84 ?? ?? ?? ?? 38 5F {ui/entity_check.dyn_used:d8} 0F 85 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "ui/EntityCheckLockRules": {
+      "comment": "Lock check +0x24c (S 0xb0aec, C 0x2c559c): buff lock (lock, the presser's BuffContainer [rsi+0x18]), permission (requiredPermission +lock_permission must be within PlayerPermissions(presser, BasicPlayerInfos [rsi+0x3c8])), daytime lock (lock, Daytime [rsi+0x408]), toggle lock (lock, ServerToggleState present, its byte 0 set and +toggle_extinguished 0). Kiln calls the same helpers with the same arguments.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckLock",
+            "size": 1231
+          },
+          "pattern": "48 8B 56 18 49 8B CE E8 {ui/EntityCheckBuffLockCall:rel32} 84 C0 74 29 49 8B 86 98 00 00 00 41 B7 01 49 0B 86 90 00 00 00 0F 84 ?? ?? ?? ?? 41 0F 10 86 90 00 00 00 0F 11 44 24 40 E9 ?? ?? ?? ?? 41 80 7E {ui/entity_check.lock_permission:d8} 00 74 3B 48 8B 4C 24 58 48 8D 54 24 78 48 8B 9E C8 03 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D 70 8B 10 E8 {ui/EntityCheckPermissionsCall:rel32} 41 0F B6 4E {ui/entity_check.lock_permission:d8} 0F B6 45 70 23 C1 3B C1 41 0F 95 C7 0F 85 ?? ?? ?? ?? 48 8B 96 08 04 00 00 49 8B CE E8 {ui/EntityCheckDaytimeLockCall:rel32} 84 C0 74 1A 49 8B 86 98 00 00 00 49 0B 86 90 00 00 00 74 6A 41 0F 10 86 D0 00 00 00 EB 5B 48 8B 45 80 48 85 C0 74 2E 80 38 00 74 0A 80 78 {ui/entity_check.toggle_extinguished:d8} 00 75 04 B2 01 EB 02 32 D2 49 8B CE E8 {ui/EntityCheckToggleLockCall:rel32}"
+        }
+      ]
+    },
+    "ui/EntityCheckLockWater": {
+      "comment": "Lock check +0x32b (S 0xb0bcb, C 0x2c567b): the water lock: enableWaterLock (+lock_water) and DynamicIsInWaterCheck missing or its byte 0 set: locked.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckLock",
+            "size": 1231
+          },
+          "pattern": "41 80 7E {ui/entity_check.lock_water:d8} 00 74 25 48 8B 45 88 48 85 C0 74 05 80 38 00 74 17 49 8B 46 34 49 0B 46 2C 74 0A 41 0F 10 46 2C 0F 11 44 24 40 41 B7 01"
+        }
+      ]
+    },
+    "ui/EntityCheckLockSuccess": {
+      "comment": "Lock check +0x393 (S 0xb0c33, C 0x2c56e3): unlocked, not destroyed, no item pending: the sequence = the lock's successfulAttempt (+lock_success) through ui/EntityCheckGuidToSeq when it is not zero.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityCheckLock",
+            "size": 1231
+          },
+          "pattern": "48 8B 45 90 80 38 00 75 26 41 83 7E {ui/entity_check.lock_item:d8} 00 74 06 80 78 {ui/entity_check.dyn_used:d8} 00 75 19 49 8D 8E {ui/entity_check.lock_success:d32} 48 8B 41 08 48 0B 01 74 09 E8 {ui/EntityCheckGuidToSeqCall:rel32} 41 89 04 24"
+        }
+      ]
+    },
+    "ui/EntityCheckBuffLock": {
+      "comment": "Buff lock (S 0xa3c70, C 0x2a6430; whole body, a leaf): bool(lock, BuffContainer*): 0 when enableBuffLock (+0x64) is 0; else the buff (+0x78) searched in the container's three lists, against the mode (+0x7c). Called by kiln.ui.entitycheck on the server tick.",
+      "find": [
+        {
+          "pattern": "80 79 64 00 4C 8B D9 74 75 44 8B 41 78 45 85 C0 74 6C 4C 8D 4A 30 4D 8D 91 C0 00 00 00 49 8B C1 4D 3B CA 74 0F 44 39 40 04 74 56 48 83 C0 0C 49 3B C2 75 F1 48 8D 82 F0 00 00 00 48 8D 88 C0 00 00 00 48 3B C1 74 0F 44 39 40 04 74 34 48 83 C0 0C 48 3B C1 75 F1 49 3B D1 74 14 0F 1F 44 00 00 44 39 42 04 74 1B 48 83 C2 0C 49 3B D1 75 F1 32 C0 41 0F B6 4B 7C 84 C9 75 0B 84 C0 75 10 32 C0 C3 B0 01 EB EC 80 F9 01 75 F4 84 C0 75 F0 B0 01 C3"
+        }
+      ]
+    },
+    "ui/EntityCheckToggleLock": {
+      "comment": "Toggle lock (S 0xa3d10, C 0x2a64d0; whole body, a leaf): bool(lock, bool on): 0 when enableToggleLock (+0x3c) is 0; else by the mode (+0x40).",
+      "find": [
+        {
+          "pattern": "80 79 3C 00 74 19 0F B6 41 40 84 C0 75 07 84 D2 74 0D B0 01 C3 3C 01 75 06 84 D2 0F 94 C0 C3 32 C0 C3"
+        }
+      ]
+    },
+    "ui/EntityCheckDaytimeLock": {
+      "comment": "Daytime lock (S 0xa3d40, C 0x2a6500; whole body): bool(lock, Daytime*): 0 when enableDaytimeLock (+0xa0) is 0; else one of three Daytime leaves (captured).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 80 B9 A0 00 00 00 00 48 8B FA 48 8B D9 74 6C 80 B9 A8 00 00 00 00 74 20 4C 8B 81 B8 00 00 00 48 8B 91 B0 00 00 00 48 8B CF 48 8B 5C 24 30 48 83 C4 20 5F E9 {ui/EntityCheckDaytimeRange:rel32} 80 B9 A9 00 00 00 00 75 19 48 8B CF E8 {ui/EntityCheckDaytimeDay:rel32} 84 C0 74 0D B0 01 48 8B 5C 24 30 48 83 C4 20 5F C3 80 BB A9 00 00 00 01 75 18 48 8B CF E8 {ui/EntityCheckDaytimeNight:rel32} 84 C0 0F 95 C0 48 8B 5C 24 30 48 83 C4 20 5F C3 48 8B 5C 24 30 32 C0 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "ui/EntityCheckPermissions": {
+      "comment": "PlayerPermissions (S 0x163040, C 0x3b8410; whole body, a leaf): out = BasicPlayerInfos[id-1]+0x9d (stride 0xa0) when id is 1..1023 and the record's first dword is id, else 0. Called by kiln.ui.entitycheck with the server world's BasicPlayerInfos.",
+      "find": [
+        {
+          "pattern": "8D 42 FF 3D FE 03 00 00 77 1D 4C 8D 0C 80 49 C1 E1 05 43 39 14 01 75 0F 43 0F B6 84 01 9D 00 00 00 88 01 48 8B C1 C3 C6 01 00 48 8B C1 C3"
+        }
+      ]
+    },
+    "ui/EntityCheckGuidToSeq": {
+      "comment": "GuidToSeq (S 0x40720, C 0x223400; whole body, a leaf): u32(const Guid*): 0 for the zero GUID, else FNV-1a 32 over its 16 bytes.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 8B 01 4C 8B D1 8B D0 44 8B D8 8B D8 C1 EA 08 41 C1 EB 10 C1 EB 18 85 C0 75 3A 66 39 41 04 75 34 66 39 41 06 75 2E 38 41 08 75 29 38 41 09 75 24 38 41 0A 75 1F 38 41 0B 75 1A 38 41 0C 75 15 38 41 0D 75 10 38 41 0E 75 0B 38 41 0F 75 06 48 8B 5C 24 08 C3 44 0F B7 49 06 44 0F B7 41 04 0F B6 C0 35 C5 9D 1C 81 69 C8 93 01 00 01 0F B6 C2 33 C8 41 0F B6 C3 69 D1 93 01 00 01 33 D0 69 C2 93 01 00 01 33 C3 48 8B 5C 24 08 69 C8 93 01 00 01 41 0F B6 C0 41 C1 E8 08 33 C8 69 C1 93 01 00 01 41 33 C0 69 C8 93 01 00 01 41 0F B6 C1 41 C1 E9 08 33 C8 69 C1 93 01 00 01 41 33 C1 69 C8 93 01 00 01 41 0F B6 42 08 33 C8 41 0F B6 42 09 69 D1 93 01 00 01 33 D0 41 0F B6 42 0A 69 CA 93 01 00 01 33 C8 41 0F B6 42 0B 69 D1 93 01 00 01 33 D0 41 0F B6 42 0C 69 CA 93 01 00 01 33 C8 41 0F B6 42 0D 69 D1 93 01 00 01 33 D0 41 0F B6 42 0E 69 CA 93 01 00 01 33 C8 41 0F B6 42 0F 69 D1 93 01 00 01 33 D0 69 C2 93 01 00 01 C3"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/entity_check.player": {
+      "min_votes": 1,
+      "comment": "The query update's frame slot of the iterated player's id ([rbp+0xf90], IterEntity's out). Capture: QueryHook."
+    },
+    "ui/entity_check.perm": {
+      "min_votes": 2,
+      "comment": "The query update's frame slot of the player's permission byte ([rbp+0xf88]). Captures: QueryHook, CandidateCall."
+    },
+    "ui/entity_check.offer_offered": {
+      "min_votes": 1,
+      "comment": "InteractionOfferRuntime.isOffered (0x2d, reflection). Capture: LockOffer."
+    },
+    "ui/entity_check.offer_override": {
+      "min_votes": 2,
+      "comment": "InteractionOfferRuntime.overrideSequence (0xc). Captures: Tracks, LockOffer."
+    },
+    "ui/entity_check.offer_default": {
+      "min_votes": 1,
+      "comment": "InteractionOfferRuntime.defaultSequence (8). Capture: LockOffer."
+    },
+    "ui/entity_check.lock_item": {
+      "min_votes": 2,
+      "comment": "InteractionLock.requiredItem (0x10). Captures: LockOffer, LockSuccess."
+    },
+    "ui/entity_check.dyn_used": {
+      "min_votes": 2,
+      "comment": "DynamicInteractionLock.itemUsed (1; destroy is byte 0, pinned). Captures: LockOffer, LockSuccess."
+    },
+    "ui/entity_check.lock_permission": {
+      "min_votes": 2,
+      "comment": "InteractionLock.requiredPermission (0x14, a byte). Captures: LockRules (2)."
+    },
+    "ui/entity_check.toggle_extinguished": {
+      "min_votes": 1,
+      "comment": "ServerToggleState.isExtinguished (0x10). Capture: LockRules."
+    },
+    "ui/entity_check.lock_water": {
+      "min_votes": 1,
+      "comment": "InteractionLock.enableWaterLock (0x19). Capture: LockWater."
+    },
+    "ui/entity_check.lock_success": {
+      "min_votes": 1,
+      "comment": "InteractionLock.successfulAttempt (0xe0, an ActorSequenceReference). Capture: LockSuccess."
+    },
+    "ui/entity_check.seq_tracks": {
+      "min_votes": 2,
+      "comment": "A sequence's self-relative track array (0x10). Captures: Tracks (2)."
+    },
+    "ui/entity_check.seq_count": {
+      "min_votes": 1,
+      "comment": "A sequence's track count (0x14). Capture: Tracks."
+    }
+  },
+  "features": {
+    "ui.entity_check": {
+      "symbols": [
+        "ui/EntityCheckQuery",
+        "ui/EntityCheckQueryHook",
+        "ui/EntityCheckCandidateCall",
+        "ui/EntityCheckCandidate",
+        "ui/EntityCheckGeometry",
+        "ui/EntityCheckRefusal",
+        "ui/EntityCheckTracks",
+        "ui/EntityCheckLock",
+        "ui/EntityCheckLockOffer",
+        "ui/EntityCheckLockRules",
+        "ui/EntityCheckLockWater",
+        "ui/EntityCheckLockSuccess",
+        "ui/EntityCheckBuffLock",
+        "ui/EntityCheckToggleLock",
+        "ui/EntityCheckDaytimeLock",
+        "ui/EntityCheckPermissions",
+        "ui/EntityCheckGuidToSeq",
+        "ui/EntityCheckIterEntity",
+        "ui/EntityCheckDaytimeRange",
+        "ui/EntityCheckDaytimeDay",
+        "ui/EntityCheckDaytimeNight",
+        "ui/EntityCheckBuffLockCall",
+        "ui/EntityCheckPermissionsCall",
+        "ui/EntityCheckDaytimeLockCall",
+        "ui/EntityCheckToggleLockCall",
+        "ui/EntityCheckGuidToSeqCall",
+        "ui/EntityCheckCandidateCallee",
+        "ui/EntityCheckGeometryExit",
+        "ui/EntityCheckSequence"
+      ],
+      "constants": [
+        "ui/entity_check.player",
+        "ui/entity_check.perm",
+        "ui/entity_check.offer_offered",
+        "ui/entity_check.offer_override",
+        "ui/entity_check.offer_default",
+        "ui/entity_check.lock_item",
+        "ui/entity_check.dyn_used",
+        "ui/entity_check.lock_permission",
+        "ui/entity_check.toggle_extinguished",
+        "ui/entity_check.lock_water",
+        "ui/entity_check.lock_success",
+        "ui/entity_check.seq_tracks",
+        "ui/entity_check.seq_count"
+      ],
+      "qualification": {
+        "side": "server",
+        "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+        "steam_build": 26430253,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entitycheck (ui_entity_check_service.cpp, kMeasured) requires this exact server SHA (or the measured client SHA for a hosted world, client.d/ui-entity-check.json) as well as every ui.entity_check anchor and the measured field values, even under permissive pattern policy; ui_entity_check_sigdb_test.py checks the two agree. No runtime behaviour is claimed by static analysis."
+      }
+    }
+  }
+}

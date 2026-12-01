@@ -320,6 +320,30 @@ internal static unsafe class CraftingCore
         if (!HasRespec) return StationsNative.Unavailable;
         fixed (StationsNative.Stack* p = rows) return Table->SetRespecStock(on ? 1u : 0u, p, (uint)rows.Length);
     }
+    // 0.2.0-dev.32.3 (cstock-live step 3): the crafting stock overlay's lists, after set_respec_stock
+    internal static bool HasBaseStockMembers(uint size) => size >= (uint)StationsNative.TableBaseStock;
+    internal static bool HasBaseStock => Table is var t && t != null && HasBaseStockMembers(t->Header.Size) && t->BaseStockLists != null &&
+                                         t->SetBaseStockLists != null;
+    /// <summary>The templates the server world's overlay makes crafting stock and takes out now (16-byte GUIDs each).</summary>
+    internal static (int Rc, byte[] Add, byte[] Remove) BaseStockLists()
+    {
+        if (!HasBaseStock) return (StationsNative.Unavailable, [], []);
+        var add = new byte[16 * StationsNative.MaxBaseStock];
+        var remove = new byte[16 * StationsNative.MaxBaseStock];
+        uint na = 0, nr = 0;
+        int rc;
+        fixed (byte* a = add) fixed (byte* r = remove)
+            rc = Table->BaseStockLists(a, StationsNative.MaxBaseStock, &na, r, StationsNative.MaxBaseStock, &nr);
+        if (rc != StationsNative.Ok || na > StationsNative.MaxBaseStock || nr > StationsNative.MaxBaseStock) return (rc == StationsNative.Ok ? StationsNative.Unavailable : rc, [], []);
+        return (rc, add[..(int)(16 * na)], remove[..(int)(16 * nr)]);
+    }
+    /// <summary>A joined Kiln client: the server's lists to its own overlay (both empty clears them).</summary>
+    internal static int SetBaseStockLists(byte[] add, byte[] remove)
+    {
+        if (!HasBaseStock) return StationsNative.Unavailable;
+        fixed (byte* a = add) fixed (byte* r = remove)
+            return Table->SetBaseStockLists(a, (uint)(add.Length / 16), r, (uint)(remove.Length / 16));
+    }
     internal static (int Rc, uint[] Items) LockAsks()
     {
         if (!HasLocks) return (StationsNative.Unavailable, []);

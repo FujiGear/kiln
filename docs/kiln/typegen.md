@@ -512,7 +512,8 @@ class (`Kiln.EcsPrograms` is Kiln.Api's world-programs API), with one `ref struc
 `--catalog auto` takes the committed catalog of the dump's exe and writes a file with an empty `Ecs.Programs` when
 there is none. A catalog its own check rejects, one of another exe than the dump, and two programs with one C# name stop
 the generator. Programs whose descriptor uses `other_write_unser`, `all_read` or `all_write` (15 on build 26430253) get
-no view: kiln.world's slot layout does not model those lists. The build runs it on every `Kiln.Game` (`KilnGamePrograms`,
+no view: the generator was written when kiln.world's slot layout did not model those lists. kiln.world models them since
+0.2.0-dev.32.3 (their untyped `EntityView` works); typed views of them are not generated yet. The build runs it on every `Kiln.Game` (`KilnGamePrograms`,
 default `auto`; the tests pass the made-up `Fixtures/gen/programs.json`). On the committed server dump: 802 views.
 
 ### 4.6 Still raw
