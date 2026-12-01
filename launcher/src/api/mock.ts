@@ -2244,17 +2244,34 @@ const handlers: Record<string, Handler> = {
     const r = rentedOf(a);
     rentedNeed(r);
     const paths = (a.paths as string[]) ?? [];
-    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], () => ({
-      items: paths.map((p) => {
+    // (0.2.0-dev.32.3) a .kilnpack: its server-side mods join the plan, the rest is listed per pack with the reason
+    const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
+    const item = (kind: ModKind, id: string, name: string, pack?: string): ServerAddItem => {
+      const emf = kind === "emf";
+      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+        to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+        side: "server", clients: null, ...(pack ? { pack } : {}) };
+    };
+    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], (): ServerAddPlan => {
+      const items = paths.filter((p) => !packFiles.includes(p)).map((p) => {
         const file = p.split(/[\\/]/).pop() ?? p;
         const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-        const emf = /emf/i.test(file);
-        return { entry: { kind: emf ? "emf" : "kiln", id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name: id, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
-          to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
-          side: "server", clients: null };
-      }),
-      skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false,
-    }), 150);
+        return item(/emf/i.test(file) ? "emf" : "kiln", id, id);
+      });
+      const packs: NonNullable<ServerAddPlan["packs"]> = [];
+      const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
+      for (const file of packFiles) {
+        const pack = "Ember Isle";
+        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack));
+        packSkipped.push(
+          { entry: { kind: "kiln", id: "isle-hud", version: "1.0.0", hash: kdh("isle-hud") }, name: "Isle HUD", pack, why: "client" },
+          { entry: { kind: "emf", id: "beastmaster", version: "1.0.0", hash: kdh("beastmaster") }, name: "Beastmaster", pack, why: "refused",
+            reason: "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" },
+        );
+        packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers: false, notApplied: ["settings", "layer"] });
+      }
+      return { items, packs, packSkipped, skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false };
+    }, 150);
   },
   rented_apply: (a) => {
     const r = rentedOf(a);

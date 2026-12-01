@@ -116,6 +116,30 @@ test("every change is a plan first: add a drop, switch off, remove and put back,
   await expect(page.getByText(/^Kiln 0\.2\.0/)).toBeVisible();
 });
 
+test("a Kiln modpack dropped on a rented server shows its server mods and lists what stays off, and why", async ({ page }) => {
+  const d = await link(page, "sftp");
+  await d.getByTestId("rented-link").click();
+  await d.getByTestId("rented-trust").click();
+  await d.getByTestId("rented-link").click();
+  await expect(page.getByTestId("rented-server")).toBeVisible();
+
+  const dt = await page.evaluateHandle(() => { const x = new DataTransfer(); x.items.add(new File(["x"], "ember-isle-1.2.0.kilnpack")); return x; });
+  await page.getByTestId("rented-dropzone").dispatchEvent("dragover", { dataTransfer: dt });
+  await page.getByTestId("rented-dropzone").dispatchEvent("drop", { dataTransfer: dt });
+  const drop = page.getByTestId("rented-drop");
+  await expect(drop.locator("li").filter({ hasText: "Ember Keeper" })).toContainText("kiln/mods/ember-keeper");
+  // the pack's section (0.2.0-dev.32.3): names, never ids (the id on hover), with the reason a mod can't go there
+  const pack = page.getByRole("region", { name: "Modpack Ember Isle 1.2.0" });
+  await expect(pack).toContainText("Skipped from Ember Isle (2)");
+  const client = pack.getByRole("list", { name: "Client-side mods: players install these with the pack" });
+  await expect(client.locator("li")).toHaveText(["Isle HUD"]);
+  await expect(client.locator("li").first()).toHaveAttribute("title", "isle-hud");
+  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("outside kiln/ and mods/");
+  await expect(page.getByTestId("rented-drop-next")).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(drop).toBeHidden();
+});
+
 test("a password that is not kept is asked for, and a changed key shows the one trusted before", async ({ page }) => {
   const d = await link(page, "sftp");
   await d.getByTestId("rented-link").click();
