@@ -713,7 +713,7 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
   `NoClip.Set(player, on)` and `/noclip` retain their routine notices. Both public methods share the same private
   implementation; `Set` remains a single method, preserving inferred assignments such as `var toggle = NoClip.Set`.
   Both methods return the same `NoClipResult`, including its message, and follow the same permission, policy,
-  rule ownership and collision-restoration rules. Safety notices from `NoClip.Ended` (death, teleport or being
+  rule ownership and collision-restoration rules. Safety notices accompanying `PlayerNoClipEndedEvent` (death, teleport or being
   returned to open space, including after rejoining) are still sent even after a silent toggle.
 - `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client` or `denied`) when the server's rules.json does not
   allow it, when the player's game has no Kiln or has not confirmed the hook, or when another rule set says
