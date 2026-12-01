@@ -3109,6 +3109,7 @@ int main() {
     tooltip_tests();
     item_detail_tests();
     native_tints_tests();
+    native_tints_build_tests();
     native_chest_tests();
     native_hudline_tests();
     native_confirm_tests();

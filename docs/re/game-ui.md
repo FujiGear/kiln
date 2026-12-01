@@ -736,7 +736,12 @@ The slot descriptor is 0x90 bytes; the first pointer names the 0x48-byte ItemVie
 ABGR in a uint32 followed by a float strength, not Kiln's canonical RRGGBBAA.
 `kiln.ui.tints` copies the descriptor, runs ordered colour rules on a copied ItemView, replaces only
 the copy's colour word, then calls the original appearance builder. The strength and all other bytes
-stay unchanged. The layout is accepted only for that measured executable, independently of pattern policy.
+stay unchanged. Client 27054636 (`9dc2f50d`) has a field more in the descriptor before the colour:
+SlotAppearance (`0xd32220`) reads the pair at `+0x50` and the descriptor through `+0x98` (its furthest read
+a u32 at `+0x94`; `+0x8c` on 26430625). Since 0.2.0-dev.32.7 both come from the build itself
+(`@ui/SlotAppearance.fields`: `ui/slot.tint`, `ui/slot.appearanceEnd`) and the copy covers every byte
+SlotAppearance reads; before, the 0x90-byte copy with the colour at `+0x48` would have tinted the wrong
+field and handed the game 8 bytes past the copy on 27054636 (the record held the feature).
 Host tests cover channel order, strength, borrowed-memory immutability, ordered rules and retirement.
 Actual native colours, rarity/focus layering and appearance at different UI scales remain unverified in-game.
 
