@@ -5,23 +5,26 @@
 // why it can't go there), what a running server does with it, and offers the player's own profile the mods players need
 // (and client-only mods instead of the server); Install runs server_mods_add, or, when a mod can't change while the
 // server runs, a flow: stop, install, start again. Remote servers have no folder here: the page says so and points to
-// Kilnwarden's web panel. Pure parts: ./serverAddMods.ts.
+// Kilnwarden's web panel. A modpack file in the drop (0.2.0-dev.32.3): its server-side mods join the plan; the dialog
+// lists, per pack, what stays off the server and why (client-side mods first), warns when the file was made for players
+// (server-only mods are not in it) and says what of the pack a drop does not apply. Pure parts: ./serverAddMods.ts.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import * as api from "../../api/commands";
-import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "../../api/commands";
+import type { PackExtra, PackSkip, ServerAddItem, ServerAddPlan, ServerAddResult } from "../../api/commands";
 import { qk, useActiveProfile, useGame, useProfiles } from "../../api/hooks";
 import { Banner, Button, Modal, Skeleton, Toggle, errorText, pickPaths, runTask, toast } from "../../ui";
 import { t as tr, useT } from "../../i18n";
 import { runFlow, type FlowSpec } from "./serverActions";
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
-import { entryKey, installEntries, liveNeed, needStop, offerDefault, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
+import { entryKey, installEntries, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers, type ProfileOffer } from "./serverAddMods";
+import { ModIcon } from "../../shell/modIcons";
 
 const modalOpen = () => typeof document !== "undefined" && !!document.querySelector('[role="dialog"][aria-modal="true"]');
 
 /** What "Add mods" asks for: mod archives and DLLs (folders: drop them). */
-export const PICK = { multiple: true, kind: "files" as const, filters: [{ name: "Mods", extensions: ["zip", "7z", "rar", "dll", "kilnpack"] }] };
+export const PICK = { multiple: true, kind: "files" as const, filters: [{ name: "Mods and modpacks", extensions: ["zip", "7z", "rar", "dll", "kilnpack"] }] };
 
 /**
  * The page's drop target. In the desktop app the window's drag-drop events carry real paths (the drop counts when it
@@ -161,6 +164,54 @@ export function PlanRow({ item }: { item: ServerAddItem }) {
   );
 }
 
+const SKIP_TITLE: Record<PackSkip, string> = {
+  client: "servers.addMods.packSkipClient", refused: "servers.addMods.packSkipRefused", absent: "servers.addMods.packSkipAbsent", off: "servers.addMods.packSkipOff",
+};
+const EXTRA_WORD: Record<PackExtra, string> = {
+  settings: "servers.addMods.packExtraSettings", overrides: "servers.addMods.packExtraOverrides", layer: "servers.addMods.packExtraLayer",
+};
+
+/** (dev.32.3) A dropped modpack: made for players (a warning), what a drop does not apply of it, and its mods that stay
+ *  off the server, grouped by why, each with its icon and name (the id on hover). */
+export function PackSection({ section }: { section: ReturnType<typeof packSections>[number] }) {
+  const t = useT();
+  const { pack, groups, count } = section;
+  const title = t("servers.addMods.packTitle", { pack: pack.name, version: pack.version });
+  const extras = (pack.notApplied ?? []).map((x) => t(EXTRA_WORD[x]));
+  return (
+    <section className="k-srv-pack k-stack" style={{ gap: 8 }} aria-label={title}>
+      <span className="k-label">{title}</span>
+      {pack.forPlayers && (
+        <Banner tone="warn" title={t("servers.addMods.packForPlayersTitle")}>
+          {pack.format === 1 ? t("servers.addMods.packFormat1") : t("servers.addMods.packForPlayers")}
+        </Banner>
+      )}
+      {extras.length > 0 && <span className="k-hint">{t("servers.addMods.packNotApplied", { what: extras.join(", ") })}</span>}
+      {count > 0 && (
+        <div className="k-stack" style={{ gap: 8 }}>
+          <span className="k-label">{t("servers.addMods.packSkippedTitle", { pack: pack.name, count })}</span>
+          {groups.map((g) => (
+            <div key={g.why} className="k-stack" style={{ gap: 4 }}>
+              <span className="k-hint">{t(SKIP_TITLE[g.why])}</span>
+              <ul className="k-srv-pack-mods" aria-label={t(SKIP_TITLE[g.why])} data-why={g.why}>
+                {g.mods.map((s) => (
+                  <li key={entryKey(s.entry)} className="k-srv-pack-mod" title={s.entry.id}>
+                    <ModIcon kind={s.entry.kind} entry={s.entry} />
+                    <span className="k-stack" style={{ gap: 0, minWidth: 0 }}>
+                      <b>{s.name}</b>
+                      {s.reason && <span className="k-hint k-tone-err">{s.reason}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The Add mods dialog for `paths` (a drop or the file dialog): the plan, then the install. */
 export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name: string; paths: string[]; onClose: () => void }) {
   const t = useT();
@@ -191,6 +242,7 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
   const need = liveNeed(plan ?? undefined);
   const stopFor = needStop(plan ?? undefined);
   const entries = installEntries(plan ?? undefined);
+  const packs = packSections(plan ?? undefined);
   const picks = offers.filter((o) => chosen.has(entryKey(o.entry)) && !!profileId && !!game);
   const refresh = () => qc.invalidateQueries({ queryKey: sk.mods(id) });
 
@@ -255,6 +307,7 @@ export function ServerAddDialog({ id, name, paths, onClose }: { id: string; name
               </ul>
             )}
             {plan.items.length > 0 && !entries.length && <span className="k-hint">{t("servers.addMods.nothing")}</span>}
+            {packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}
             {need === "stop" && <Banner tone="warn" title={t("servers.addMods.stopTitle")}>{t("servers.addMods.stopText", { names: stopFor.map((i) => i.name).join(", ") })}</Banner>}
             {need === "restart" && <Banner tone="info" title={t("servers.addMods.runningTitle")}>{t("servers.addMods.restartText")}</Banner>}
             {need === "hot" && <Banner tone="info" title={t("servers.addMods.runningTitle")}>{t("servers.addMods.hotText")}</Banner>}

@@ -2,7 +2,8 @@
 // window's own drop, which adds to the game's profile, leaves the page alone): the veil names the server, the Add mods
 // dialog shows each mod with where it goes in the server folder or why it can't go there, what the running server does
 // with them, and offers the player's profile the mods players need (and a client-only mod instead of the server);
-// Install puts them in. A remote server's page says it has no folder here. Browser mock (src/api/mock.ts
+// Install puts them in. A Kiln modpack dropped there (0.2.0-dev.32.3) brings its server-side mods and lists what stays
+// off the server, and why. A remote server's page says it has no folder here. Browser mock (src/api/mock.ts
 // server_mods_plan / server_mods_add; the lab server runs).
 //   bun x playwright test tests/server-dragdrop.spec.ts
 import { expect, test, type Page } from "@playwright/test";
@@ -29,7 +30,7 @@ const toastWith = (page: Page, text: string) => page.locator(".k-toast").filter(
 
 test("mods dropped on a server's Mods page go into that server after a plan of what goes where", async ({ page }, info) => {
   await open(page, "/servers/lab/mods");
-  await expect(page.getByText("Drop mod archives, folders or DLLs anywhere on this page to add them to Lab server.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Drop mod archives, folders, DLLs or a Kiln modpack anywhere on this page to add them to Lab server.", { exact: false })).toBeVisible();
 
   // while files are over the page, the veil says where they go (it goes 400 ms after the last dragover)
   const veil = page.locator(".k-dropveil");
@@ -39,7 +40,7 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
     await expect(veil, "the window's own veil (add to the game's profile) stays away").toHaveCount(1, { timeout: 300 });
   }).toPass({ timeout: 8000 });
 
-  await drop(page, ["big-stacks-0.3.1.zip", "isle-icons-1.2.0.zip", "native-lamp-1.0.0.zip", "more-hotbars-2.1.0.zip", "server-modpack.zip"]);
+  await drop(page, ["big-stacks-0.3.1.zip", "isle-icons-1.2.0.zip", "native-lamp-1.0.0.zip", "more-hotbars-2.1.0.zip", "server-modpack"]);
   const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
   await expect(dialog).toBeVisible();
   const plan = dialog.getByRole("list", { name: "What goes where" });
@@ -62,9 +63,9 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   // the player's profile: the mods players need start ticked, the client-only one waits for a yes
   await expect(dialog.getByRole("switch", { name: /Also add Isle Icons to Ember run/ })).toBeChecked();
   await expect(dialog.getByRole("switch", { name: /Add More Hotbars to Ember run instead/ })).not.toBeChecked();
-  // the modpack is left out, with the reason
+  // an unpacked modpack folder is left out, with what to drop instead
   await dialog.getByText(/Left out and notes \(1\)/).click();
-  await expect(dialog.getByText("build this server's modpack on its Modpack page", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("An unpacked modpack folder: drop the modpack's file itself", { exact: false })).toBeVisible();
 
   const shot = info.outputPath("server-dragdrop.png");
   await dialog.screenshot({ path: shot });
@@ -87,6 +88,43 @@ test("mods dropped on a server's Mods page go into that server after a plan of w
   await expect(dialog.getByText("Nothing to install on the server", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("a Kiln modpack dropped on a server puts its server-side mods there and lists what stays off, and why", async ({ page }, info) => {
+  await open(page, "/servers/lab/mods");
+  await drop(page, ["ember-isle-1.2.0.kilnpack"]);
+  const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
+  const plan = dialog.getByRole("list", { name: "What goes where" });
+  await expect(plan.locator("li")).toHaveCount(2, { timeout: 8000 });
+  await expect(plan.locator("li").filter({ hasText: "Ember Keeper" })).toContainText("→ kiln/mods/ember-keeper");
+  await expect(plan.locator("li").filter({ hasText: "Ember Warden" })).toContainText("New");
+  // the pack's own section: what is not applied, and what stays off the server, client-side mods first
+  const pack = dialog.getByRole("region", { name: "Modpack Ember Isle 1.2.0" });
+  await expect(pack).toContainText("Only the pack's mods go on the server. Not applied: its game settings, its own data changes (pack layer).");
+  await expect(pack).toContainText("Skipped from Ember Isle (3)");
+  const client = pack.getByRole("list", { name: "Client-side mods: players install these with the pack" });
+  await expect(client.locator("li")).toHaveText(["Isle HUD"]);
+  await expect(client.locator("li").first()).toHaveAttribute("title", "isle-hud");
+  await expect(client.locator("img.k-mod-icon")).toHaveCount(1);
+  await expect(pack.getByRole("list", { name: "Can't go on a server" })).toContainText("EMF mods are not placed on servers from here.");
+  await expect(pack.getByRole("list", { name: "Optional, off in the pack" })).toContainText("Night Sky");
+  await expect(pack).not.toContainText("made for players");
+  // players get the pack's mods with the pack: no offer for the player's own profile
+  await expect(dialog.getByRole("switch")).toHaveCount(0);
+  if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await dialog.screenshot({ path: `${SHOTS}/server-pack-drop.png` }); }
+  await dialog.screenshot({ path: info.outputPath("server-pack-drop.png") });
+
+  await dialog.getByRole("button", { name: "Install (2)" }).click();
+  await expect(toastWith(page, "Added to Lab server: Ember Keeper, Ember Warden")).toBeVisible({ timeout: 8000 });
+  await expect(dialog).toBeHidden();
+
+  // the pack file a player downloaded from Crucible: made for players, the server-only mod is not in it
+  await drop(page, ["ember-isle-1.2.0.client.kilnpack"]);
+  const again = dialog.getByRole("region", { name: "Modpack Ember Isle 1.2.0" });
+  await expect(again).toContainText("This pack file was made for players", { timeout: 8000 });
+  await expect(again).toContainText("Get the server pack from its author");
+  await expect(again.getByRole("list", { name: "Not in this pack file" })).toContainText("Ember Warden");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("a remote server's Mods page says it has no folder here, and a drop there changes nothing", async ({ page }) => {

@@ -1,7 +1,7 @@
 // Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31): the words and choices of the Add mods dialog
 // from the backend's plan (kiln_manage::server::add, `server_mods_plan`), and where a drop lands. Pure, for the unit
 // tests (unit/server-dragdrop.test.tsx); the page and the dialog are ServerModsDrop.tsx.
-import type { LibraryRef, ServerAddItem, ServerAddPlan, ServerInstance, ServerLiveApply } from "../../api/commands";
+import type { DroppedPack, LibraryRef, PackSkip, PackSkipped, ServerAddItem, ServerAddPlan, ServerInstance, ServerLiveApply } from "../../api/commands";
 
 /** A server with no folder on this computer (reached over SSH): the launcher can't place files there. */
 export function isRemote(srv: Pick<ServerInstance, "kind"> & { runner?: string } | undefined): boolean {
@@ -70,6 +70,20 @@ export function profileOffers(plan: Pick<ServerAddPlan, "items"> | undefined): P
 /** The offers ticked when the dialog opens: players need the mod to join, so "also" starts on; a client-only mod was
  *  dropped on the server, so "instead" waits for the player. */
 export const offerDefault = (o: ProfileOffer) => o.why === "also";
+
+/** (dev.32.3) The order the dialog lists a dropped pack's skipped mods in: client-side mods first (players install these
+ *  with the pack), then what can't go on a server, what the file lacks, what the pack has off. */
+export const PACK_SKIP_ORDER: PackSkip[] = ["client", "refused", "absent", "off"];
+
+/** (dev.32.3) One dropped modpack with its skipped mods, grouped by why (empty groups left out). */
+export function packSections(plan: Pick<ServerAddPlan, "packs" | "packSkipped"> | undefined): { pack: DroppedPack; groups: { why: PackSkip; mods: PackSkipped[] }[]; count: number }[] {
+  const skipped = plan?.packSkipped ?? [];
+  return (plan?.packs ?? []).map((pack) => {
+    const mine = skipped.filter((s) => s.pack === pack.name);
+    const groups = PACK_SKIP_ORDER.map((why) => ({ why, mods: mine.filter((s) => s.why === why) })).filter((g) => g.mods.length > 0);
+    return { pack, groups, count: mine.length };
+  });
+}
 
 /** `kdh1:…` key of an entry, for the dialog's choices. */
 export const entryKey = (r: LibraryRef) => `${r.kind}:${r.id}:${r.hash}`;

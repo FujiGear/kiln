@@ -2244,17 +2244,34 @@ const handlers: Record<string, Handler> = {
     const r = rentedOf(a);
     rentedNeed(r);
     const paths = (a.paths as string[]) ?? [];
-    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], () => ({
-      items: paths.map((p) => {
+    // (0.2.0-dev.32.3) a .kilnpack: its server-side mods join the plan, the rest is listed per pack with the reason
+    const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
+    const item = (kind: ModKind, id: string, name: string, pack?: string): ServerAddItem => {
+      const emf = kind === "emf";
+      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+        to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+        side: "server", clients: null, ...(pack ? { pack } : {}) };
+    };
+    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], (): ServerAddPlan => {
+      const items = paths.filter((p) => !packFiles.includes(p)).map((p) => {
         const file = p.split(/[\\/]/).pop() ?? p;
         const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-        const emf = /emf/i.test(file);
-        return { entry: { kind: emf ? "emf" : "kiln", id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name: id, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
-          to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
-          side: "server", clients: null };
-      }),
-      skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false,
-    }), 150);
+        return item(/emf/i.test(file) ? "emf" : "kiln", id, id);
+      });
+      const packs: NonNullable<ServerAddPlan["packs"]> = [];
+      const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
+      for (const file of packFiles) {
+        const pack = "Ember Isle";
+        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack));
+        packSkipped.push(
+          { entry: { kind: "kiln", id: "isle-hud", version: "1.0.0", hash: kdh("isle-hud") }, name: "Isle HUD", pack, why: "client" },
+          { entry: { kind: "emf", id: "beastmaster", version: "1.0.0", hash: kdh("beastmaster") }, name: "Beastmaster", pack, why: "refused",
+            reason: "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" },
+        );
+        packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers: false, notApplied: ["settings", "layer"] });
+      }
+      return { items, packs, packSkipped, skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false };
+    }, 150);
   },
   rented_apply: (a) => {
     const r = rentedOf(a);
@@ -2294,14 +2311,36 @@ const handlers: Record<string, Handler> = {
     if (!paths.length) reject("invalid_argument", "Nothing to add.");
     return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
       ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
-        const modpacks = paths.filter((p) => /modpack/i.test(p));
-        const report = importPaths(paths.filter((p) => !modpacks.includes(p)));
+        // (0.2.0-dev.32.3) a .kilnpack: its server-side mods go into the plan, the rest is listed with the reason; a
+        // modpack folder (unpacked) is left out, with what to drop instead
+        const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
+        const modpacks = paths.filter((p) => !packFiles.includes(p) && /modpack/i.test(p));
+        const report = importPaths(paths.filter((p) => !modpacks.includes(p) && !packFiles.includes(p)));
         const running = rec.status.state === "running";
         const seen = new Set<string>();
         const refs = [...report.imported, ...report.existing].filter((r) => !seen.has(`${r.kind}:${r.id}`) && !!seen.add(`${r.kind}:${r.id}`));
+        const items = refs.map((r) => serverAddItem(r, running));
+        const packs: NonNullable<ServerAddPlan["packs"]> = [];
+        const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
+        for (const file of packFiles) {
+          const forPlayers = /\.client\.kilnpack$/i.test(file);
+          const pack = "Ember Isle";
+          const at = (kind: ModKind, id: string): LibraryRef => ({ kind, id, version: "1.0.0", hash: kdh(kind + id + "1.0.0") });
+          const mine = importPaths(forPlayers ? ["ember-keeper-1.0.0.zip"] : ["ember-keeper-1.0.0.zip", "ember-warden-1.0.0.zip"]);
+          for (const r of [...mine.imported, ...mine.existing]) {
+            if (!items.some((i) => i.entry.kind === r.kind && i.entry.id === r.id)) items.push({ ...serverAddItem(r, running), profileEntry: null, pack });
+          }
+          packSkipped.push(
+            { entry: at("kiln", "isle-hud"), name: "Isle HUD", pack, why: "client" },
+            { entry: at("emf", "beastmaster"), name: "Beastmaster", pack, why: "refused", reason: "EMF mods are not placed on servers from here." },
+            { entry: at("kiln", "night-sky"), name: "Night Sky", pack, why: "off" },
+          );
+          if (forPlayers) packSkipped.push({ entry: at("kiln", "ember-warden"), name: "Ember Warden", pack, why: "absent" });
+          packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers, notApplied: ["settings", "layer"] });
+        }
         return {
-          items: refs.map((r) => serverAddItem(r, running)), running, notes: [],
-          skipped: [...modpacks.map((path) => ({ path, reason: "A modpack is for players' launchers: build this server's modpack on its Modpack page." })), ...report.skipped],
+          items, running, notes: [], packs, packSkipped,
+          skipped: [...modpacks.map((path) => ({ path, reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or .zip) to put its server-side mods on this server, or add its mods one by one." })), ...report.skipped],
         };
       }, 250);
   },

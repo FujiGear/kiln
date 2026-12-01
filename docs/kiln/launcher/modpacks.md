@@ -83,6 +83,24 @@ consent: true, activate: true})` (verify, import, the profile bound to its serve
 Dropping several modpack zips queues separate consent dialogs; each starts with an unticked box. Turning off
 "Add new mods to the active profile" does not bypass this consent flow, including Library's drop target.
 
+## A modpack dropped on a server's Mods page
+(0.2.0-dev.32.3, Genshi; owner: "modpack onto a server = server-side mods only".) Dropping a Crucible pack (`.kilnpack`)
+or a server's modpack (`.zip` with this format-1 `kiln-modpack.json`) on a server's Mods page, or picking one with Add
+mods, installs the pack's **server-side mods** on that server and nothing else:
+- a `.kilnpack` brings the mods its index does not mark unsupported on servers (`env.server`), optional ones as the
+  pack has them by default; a format-1 modpack brings the mods it carries. Each then goes through the Add mods plan
+  (where it goes, refusals: client-only manifests, EMF, XHL, other tools' packages), and the install only adds: the
+  server's other mods stay;
+- the dialog lists, per pack, what stays off the server and why: client-side mods (players install these with the
+  pack), mods a server can't take (with the reason), mods not in the file, optional mods the pack has off;
+- a pack file made for players warns that server-only mods are not in it: a pack downloaded from Crucible is put
+  together for game clients, and a format-1 modpack only ever holds what players need. Get the server pack from its
+  author, or make it in Pack Studio;
+- not applied: the pack's game settings, its config overrides and its pack layer, and the players' modpack is not
+  built (this page's Build). Pack Studio's publish to a server (`pack::install_server`, `kilnctl pack server`) still
+  does all of that, and makes the server's mods exactly the pack's.
+Details: [servers.md](servers.md) "mods", Add mods.
+
 ## Checks done
 `cargo test -p kiln-manage --all-features --lib modpack`: deterministic build (two builds, same bytes), verify, a
 tampered file (`hash_mismatch`) and an unlisted entry (`refused`), the required list against the manifest, extraction,

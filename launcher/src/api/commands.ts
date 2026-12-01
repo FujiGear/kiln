@@ -1345,12 +1345,42 @@ export interface ServerAddItem {
   live?: ServerLiveApply | null;
   /** The copy of the drop a game profile takes: client-only mods and mods players need (clients "mod"). */
   profileEntry?: LibraryRef | null;
+  /** (dev.32.3) The name of the dropped modpack this mod comes from. */
+  pack?: string | null;
+}
+/** (dev.32.3) Why a mod of a dropped modpack stays off the server: client = the pack says servers do not run it (players
+ *  install it with the pack); off = optional and off in the pack; absent = not in this pack file (made for players);
+ *  refused = the plan refused it (`reason`). */
+export type PackSkip = "client" | "off" | "absent" | "refused";
+export interface PackSkipped {
+  /** The mod as the pack pins it (in the Library only when refused). */
+  entry: LibraryRef;
+  name: string;
+  pack: string;
+  why: PackSkip;
+  reason?: string | null;
+}
+/** (dev.32.3) What a drop does not apply of a pack: only its mods go on the server. */
+export type PackExtra = "settings" | "overrides" | "layer";
+export interface DroppedPack {
+  name: string;
+  version: string;
+  file: string;
+  /** 2: a Crucible pack (.kilnpack); 1: a server's modpack for its players. */
+  format: number;
+  /** Made for players' launchers: server-only mods are not in it. */
+  forPlayers: boolean;
+  notApplied?: PackExtra[];
 }
 export interface ServerAddPlan {
   items: ServerAddItem[];
   skipped: { path: string; reason: string }[];
   notes: string[];
   running: boolean;
+  /** (dev.32.3) The modpacks of the drop; absent from an older backend. */
+  packs?: DroppedPack[];
+  /** (dev.32.3) The mods of those modpacks that stay off the server, with the reason. */
+  packSkipped?: PackSkipped[];
 }
 export interface ServerAddResult {
   items: ServerAddItem[];
