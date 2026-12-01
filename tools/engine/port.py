@@ -29,8 +29,8 @@ Two steps, the first ShroudForge's own:
      reflection, named the same, the type's size and hash unchanged;
    - format: the KFC4 resource map header (valueCountOffset): a file-format constant, kept when the KFC format and
      every other field of the header are unchanged;
-   - runtime: a field only the running game shows (entityDefinitionUuidOffset): kept; validate.py checks what the code
-     can show of it.
+   - template reader (entityDefinitionUuidOffset): the old entity-to-template readers that load at the baseline's
+     validated UUID offset, mapped as consumers; missing or unpaired readers refuse, never silently copy the offset.
 Every reflected type the profile names (contracts' qualifiedType, itemIdMap targetType) must keep its size and hash.
 
 The result is the old profile with the new identity (id, image) and the new values; everything else (provenance,
@@ -48,6 +48,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
 from exeinfo import DEFAULT_CACHE, Exe, norm_token  # noqa: E402
 from matcher import Matcher, align  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from validate import compile_pattern, find  # noqa: E402
 
 # The game-program table's fields, by group (the tuple rule): a function that uses every old value of the group's
 # `with` fields is a consumer of each field of the group.
@@ -61,7 +63,7 @@ TUPLES = [
 ]
 REFLECTION = {'/resourceLayout/itemIdMap/guidOffset': 'objectId', '/resourceLayout/itemIdMap/itemIdOffset': 'itemId'}
 FORMAT = {'/resourceLayout/map/valueCountOffset': '/resourceLayout/map/'}
-RUNTIME = {'/ecsReadLayout/entityDefinitionUuidOffset'}
+TEMPLATE_UUID = '/ecsReadLayout/entityDefinitionUuidOffset'
 CONTRACT_KEYS = ('metadataRva', 'registrySlotRva', 'mutableSystemDescriptorRva', 'mutableSystemFunctionRva')
 SAME_SHAPE = 0.85  # sigport's alignment quality of an instruction of the same shape (numbers and registers aside)
 
@@ -362,6 +364,28 @@ class Porter:
             raise PortError('%s: the old exe\'s %s.%s is not the profile\'s' % (path, qualified, field))
         self.put(path, self.img.field_offset(self.img.b, qualified, field), 'reflection', type=qualified, field=field)
 
+    def template_uuid(self, path):
+        # As in validate.py's template readers: map lookup -> record -> definition -> 16-byte load. The baseline's
+        # runtime evidence identifies which of the definition's fields is its UUID; follow those exact old loads.
+        prefix = ('48 8D 8F {map:d32} E8 {find:rel32} 48 3B 87 {count:d32} 73 ?? 48 8B 8F {table:d32} '
+                  '48 8D 04 C1 48 85 C0 74 ?? 48 8B 00 48 85 C0 74 ?? 48 8B 40 {definition:d8}')
+        end = compile_pattern(prefix)[1][-1][2] + 1
+        ecs, a = self.old['ecsReadLayout'], self.img.a
+        before, items = pointer_get(self.old, path), []
+        for at, fields in find(a.img, 0, prefix):
+            if (fields['count'], fields['table'], fields['definition']) != (
+                    ecs['entityManagerCount'], ecs['entityManagerTable'], ecs['entityDefinitionPointer']):
+                continue
+            fo = a.func_of(at)
+            if fo is not None:
+                for ins in a.function_insns(fo):
+                    if (ins['a'] == at + end and ins['m'] == 'movups' and ins['o'].startswith('xmm') and
+                            operands(ins) == {'disp': before}):
+                        items.append({'sourceProcedureRva': fo, 'sourceInstructionRva': ins['a']})
+        if not items:
+            raise PortError('%s: no original entity-to-template reader loads the validated UUID offset' % path)
+        self.consumers(path, before, items)
+
     def run(self, unresolved):
         # every reflected type the profile names keeps its size and hash
         mp = self.old.get('resourceLayout', {}).get('itemIdMap')
@@ -398,8 +422,8 @@ class Porter:
                 if others or self.report['target']['kfcFormat'] != self.old['kfcFormat']:
                     raise PortError('%s: the header is not otherwise unchanged in the same KFC format' % path)
                 self.put(path, before, 'format', kfcFormat=self.old['kfcFormat'])
-            elif path in RUNTIME:
-                self.put(path, before, 'runtime-only', note='validate.py checks the copy the code shows')
+            elif path == TEMPLATE_UUID:
+                self.template_uuid(path)
             else:
                 raise PortError('%s: unresolved by the rebase (%s) and no rule completes it' % (path, entry.get('reason')))
         for index in sorted(contracts):

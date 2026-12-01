@@ -132,6 +132,46 @@ class Rules(unittest.TestCase):
                 porter.procedure('/systemDependencyLayout/recordBuilderRva', {'sourceRva': 0x100, 'targetRva': 0x180})
 
 
+class TemplateUuid(unittest.TestCase):
+    PATH = '/ecsReadLayout/entityDefinitionUuidOffset'
+
+    def porter(self, target=0, reader=True):
+        profile = {'ecsReadLayout': {'entityDefinitionUuidOffset': 0, 'entityDefinitionPointer': 40,
+                                    'entityManagerCount': 344, 'entityManagerTable': 392}}
+        # The original entity-to-template reader: map lookup, bound, record slot, definition, UUID load.
+        prefix = (bytes.fromhex('48 8D 8F 48 01 00 00 E8 00 00 00 00 48 3B 87 58 01 00 00 73 00 '
+                                '48 8B 8F 88 01 00 00 48 8D 04 C1 48 85 C0 74 00 48 8B 00 '
+                                '48 85 C0 74 00 48 8B 40 28'))
+        at = len(prefix)
+        old = ins(at, 'movups', 'xmm0, xmmword ptr [rax]', bytes.fromhex('0f1000'))
+        new = None if target is None else ins(0x200, 'movups', 'xmm0, xmmword ptr [rax + %#x]' % target,
+                                             bytes.fromhex('0f1040') + bytes([target]), 3, 1)
+        images = FakeImages({(0x10, at): (old, new, 1.0, 0x20)})
+        class Binary:
+            img = prefix + old['b'] if reader else b'\xcc' * 128
+
+            def func_of(self, rva):
+                return 0x10
+
+            def function_insns(self, rva):
+                return [old]
+        images.a = Binary()
+        return p.Porter(profile, images, {'partialProfile': json.loads(json.dumps(profile))})
+
+    def test_missing_or_unpaired_template_reader_refuses(self):
+        for porter in (self.porter(reader=False), self.porter(target=None)):
+            with self.assertRaises(p.PortError) as caught:
+                porter.run([{'path': self.PATH, 'reason': 'original-layout-owner-consumer-not-established'}])
+            self.assertIn(self.PATH, str(caught.exception))
+
+    def test_template_reader_derives_instead_of_copying_the_old_offset(self):
+        for target in (0, 16):
+            porter = self.porter(target=target)
+            result = porter.run([{'path': self.PATH, 'reason': 'original-layout-owner-consumer-not-established'}])
+            self.assertEqual(result['ecsReadLayout']['entityDefinitionUuidOffset'], target)
+            self.assertEqual(porter.evidence[0]['rule'], 'consumers')
+
+
 def kfc_of(side, build, target):
     stem = Path(target).stem + '.kfc'
     for base in (os.environ.get('KILN_ENGINE_BINARIES'), os.environ.get('KILN_ENGINE_KFC_DIR')):

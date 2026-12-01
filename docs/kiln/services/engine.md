@@ -80,8 +80,10 @@ procedures and every layout whose consumer code did not change. It refuses a lay
 changed layout always changes its consumer. `port.py` completes exactly those fields, each by one rule that must hold
 (the consumers the rebase names, mapped by sigport's matcher and alignment and all agreeing; the named-service contract
 from the image's own data; the program table from the functions that use its whole group; reflected fields from the
-reflection), and exits 2 naming any field it cannot complete. Everything else stays the old profile's. The file is
-written byte for byte as ShroudForge writes its profiles, and the same file goes into the ShroudForge fork
+reflection), and exits 2 naming any field it cannot complete. The template UUID offset is derived from the paired
+entity-to-template loads at the baseline's validated offset; missing or unpaired readers refuse instead of silently
+copying the old offset. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
+its profiles, and the same file goes into the ShroudForge fork
 (`modules/game-runtime/profiles/enshrouded/<side>/`) for the bundled runtime. `tools/engine/test_port.py` reproduces
 every Kiln port from its source when `KILN_ENGINE_BINARIES`, `KILN_ENGINE_KFC_DIR` and `KILN_ENGINE_REBASE` are set.
 Server 27054986 was ported this way from 26430253 (2026-12-01): 26 build values changed, all checked by `validate.py`.
