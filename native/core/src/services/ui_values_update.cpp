@@ -26,6 +26,7 @@
 // called for a pair whose game maximum is 0, nor without a local player.
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 
@@ -35,8 +36,8 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr uint64_t kMaxModels = 64;   // inventory models of one update (the player's own, an open container, ...)
-constexpr int64_t kMaxPlayField = 0x10000;  // the held pair lies in the play data's first 64 KiB (0x2e48 so far)
-constexpr int64_t kMaxPideStack = 0xff;     // the pide's slot is an 8-bit displacement of rsp in the update's code
+// the pide's slot is an 8-bit displacement of rsp in the update's code (sigdb captures it from a d8 hole)
+constexpr int64_t kMaxPideStack = std::numeric_limits<uint8_t>::max();
 constexpr uint64_t kMaxViews = 4096;  // item views of one model
 constexpr size_t kViewChunk = 64;     // views copied per guarded read
 
@@ -360,12 +361,12 @@ bool install_base() {
 }
 
 // The held item's u32 pair (fuel, maximum) is the update's own store, captured per build by sigdb (ui/HeldFuelStore),
-// so its place is the build's. What is checked is its shape: the maximum right after the value, inside the play data
+// so its place is the build's. What is checked is its shape: the maximum right after the value, in the play data
 // kiln.ui.values reads. A pair that is not a pair is refused before anything is hooked: SEH cannot catch a wrong but
 // mapped address. (The HUD pairs below keep their own check, kiln.ui.values' measured layout.)
 bool pair_layout(const char* cur_name, const char* max_name, int64_t* cur, int64_t* max) {
-    return sig_constant(cur_name, cur) && sig_constant(max_name, max) && *cur > 0 && *cur < kMaxPlayField &&
-           *max == *cur + static_cast<int64_t>(sizeof(uint32_t));
+    return sig_constant(cur_name, cur) && sig_constant(max_name, max) && *cur > 0 && *max > *cur &&
+           *max - *cur == static_cast<int64_t>(sizeof(uint32_t));
 }
 
 bool install_update(uint32_t list) {
