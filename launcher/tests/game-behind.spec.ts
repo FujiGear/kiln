@@ -186,7 +186,7 @@ test("an update Steam only queued holds nothing: a neutral line, Update game and
   await open(page);
   await behind(page);
   await game(page, "setSteamUpdateQueued", true);
-  const queued = "Steam has an update queued for Enshrouded; Steam installs it when the game starts.";
+  const queued = "Steam has an update queued for Enshrouded; Steam installs it the next time it starts the game.";
   await expect(page.getByTestId("steam-update-queued")).toHaveText(queued);
   await expect(page.getByText(/Steam is updating/)).toHaveCount(0);
   await expect(button(page)).toBeEnabled();
