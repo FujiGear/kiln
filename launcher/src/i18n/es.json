@@ -2857,6 +2857,21 @@
       "title": "Jugar vanilla una vez",
       "text": "Un personaje que lleva objetos de un mod de Kiln puede provocar un cierre inesperado en un servidor que admite clientes vanilla, y puede perder esos objetos en otros servidores. Usa otro personaje."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod no se inició",
+        "other": "{count} mods no se iniciaron"
+      },
+      "update": "Necesita una actualización de su autor para esta build del juego.",
+      "error": "Falló al iniciarse (consulta los Registros).",
+      "declined": "Decidió no iniciarse (consulta los Registros).",
+      "more": {
+        "one": "y {count} más (consulta los Registros)",
+        "other": "y {count} más (consulta los Registros)"
+      },
+      "logs": "Registros",
+      "label": "Mods que no se iniciaron en el último inicio"
+    },
     "problems": {
       "none": "sin errores",
       "didNotLoad": "{file} no se cargó",

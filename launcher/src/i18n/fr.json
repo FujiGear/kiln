@@ -2857,6 +2857,21 @@
       "title": "Jouer une fois en vanilla",
       "text": "Un personnage qui porte des objets d'un mod Kiln peut planter sur un serveur qui accepte les clients vanilla, et peut perdre ces objets sur d'autres serveurs. Utilisez un autre personnage."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod n'a pas démarré",
+        "other": "{count} mods n'ont pas démarré"
+      },
+      "update": "A besoin d'une mise à jour de son auteur pour cette version du jeu.",
+      "error": "A échoué au démarrage (voir Journaux).",
+      "declined": "A choisi de ne pas démarrer (voir Journaux).",
+      "more": {
+        "one": "et {count} autre (voir Journaux)",
+        "other": "et {count} autres (voir Journaux)"
+      },
+      "logs": "Journaux",
+      "label": "Mods qui n'ont pas démarré au dernier lancement"
+    },
     "problems": {
       "none": "aucune erreur",
       "didNotLoad": "{file} ne s'est pas chargé",

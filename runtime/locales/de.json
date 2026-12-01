@@ -696,6 +696,12 @@
     "render_off_errors": "{mod}: ein Render-Handler wurde abgeschaltet (Fehler)",
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
   },
+  "modstart": {
+    "toast": {
+      "one": "Kiln: {count} Mod ist nicht gestartet. Siehe Mods im Kiln-Menü oder die Seite Spielen im Launcher.",
+      "other": "Kiln: {count} Mods sind nicht gestartet. Siehe Mods im Kiln-Menü oder die Seite Spielen im Launcher."
+    }
+  },
   "refusal": {
     "server": "Der Server hat dieses Spiel abgewiesen.",
     "named": "{server} hat dieses Spiel abgewiesen.",

@@ -2857,6 +2857,21 @@
       "title": "Jogar o original uma vez",
       "text": "Um personagem carregando itens de um mod do Kiln pode travar num servidor que aceita clientes sem mods, e pode perder esses itens em outros servidores. Use outro personagem."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod não iniciou",
+        "other": "{count} mods não iniciaram"
+      },
+      "update": "Precisa de uma atualização do autor para esta build do jogo.",
+      "error": "Falhou ao iniciar (veja os Logs).",
+      "declined": "Escolheu não iniciar (veja os Logs).",
+      "more": {
+        "one": "e mais {count} (veja os Logs)",
+        "other": "e mais {count} (veja os Logs)"
+      },
+      "logs": "Logs",
+      "label": "Mods que não iniciaram na última inicialização"
+    },
     "problems": {
       "none": "sem erros",
       "didNotLoad": "{file} não carregou",
