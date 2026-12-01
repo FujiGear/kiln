@@ -1251,8 +1251,8 @@ internal static partial class KilnShell
         var words = new ShellHintWords(KilnText.T("shell.hints.sections"), KilnText.T("shell.hints.move"), KilnText.T("shell.hints.choose"),
             KilnText.T("shell.hints.back"));
         var bar = Bar;
-        // the same lists every frame; Sections dims while the page holds the keys (a text field, a key capture: Q / E and LB / RB
-        // are its own then, ShellKeys.Steps)
+        // the same lists every frame; Sections dims while a question is up or the page holds the keys (a text field, a key
+        // capture: Q / E and LB / RB are its own then, ShellKeys.Steps)
         ShellHints.ComposeInto(bar, Devices.Device, PageHints, words, modal, held: Ctx.HoldsKeys);
         // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs (it ships in
         // kiln-ui.dll beside kiln.ui.theme, which the shell needs: Usable)

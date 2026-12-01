@@ -100,9 +100,10 @@ internal static class ShellHints
     }
 
     /// <summary>The bar, left to right: Sections (LB RB / Q E), Move (controller only), the page's or the modal's hints,
-    /// Choose, Back. A modal's hints replace the page's and Sections (a modal traps input). A page hint for Confirm or Back
-    /// replaces the shell's own (its words win, its place stays at the end). <paramref name="held"/>: the page holds the keys
-    /// (a text field, a key capture): Q / E and LB / RB are its own then (ShellKeys.Steps), so Sections shows dimmed.</summary>
+    /// Choose, Back. A modal's hints replace the page's and Move (a modal traps input). A page hint for Confirm or Back
+    /// replaces the shell's own (its words win, its place stays at the end). Sections shows dimmed while it does nothing:
+    /// a modal is up, or the page holds the keys (<paramref name="held"/>: a text field, a key capture, whose own Q / E and
+    /// LB / RB they are then; ShellKeys.Steps), as plates 03 and 11 keep it in the bar.</summary>
     public static IReadOnlyList<ShellHint> Compose(ShellDevice device, ShellHintList page, ShellHintWords words, bool modal = false,
         bool held = false)
     {
@@ -117,7 +118,7 @@ internal static class ShellHints
     {
         bar.Clear();
         ShellHint? confirm = null, back = null;
-        if (!modal) bar.Add(new ShellHint(ShellHintAction.Prev, words.Sections, Disabled: held, With: ShellHintAction.Next));
+        bar.Add(new ShellHint(ShellHintAction.Prev, words.Sections, Disabled: modal || held, With: ShellHintAction.Next));
         if (device == ShellDevice.Gamepad && !modal) bar.Add(new ShellHint(ShellHintAction.Move, words.Move));
         for (var i = 0; i < page.Count; i++)
         {
