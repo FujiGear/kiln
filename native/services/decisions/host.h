@@ -18,6 +18,8 @@ namespace kiln::decisions::seh {
 // shutdown's guard around a hook body (seh.cpp): false when it faulted or threw, with the exception code.
 bool counter(uintptr_t address, uint32_t* out);
 bool call(void (*body)(KilnRegisters& r), KilnRegisters& r, unsigned long* code);
+// GetTemplateComponent(world, hash, entity) under the guard: false when it faulted (*out: its answer, null for none).
+bool template_component(uintptr_t fn, uintptr_t world, uint32_t hash, uint32_t entity, const void** out);
 }  // namespace kiln::decisions::seh
 
 namespace kiln::decisions::host {
