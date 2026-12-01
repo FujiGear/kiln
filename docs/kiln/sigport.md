@@ -199,6 +199,23 @@ with neither or both keys, an unknown key, no reason, a name held twice, a featu
 capability that is no capability name, is a sigdb feature of the side (hold it as `feature:`), or is named nowhere in
 Kiln's code outside tests (`"<name>"`) or docs (`` `<name>` ``), which is how a misspelt row is caught.
 
+## Measured-build qualification
+Since 0.2.0-dev.32.6 a feature whose code Kiln qualifies build by build (matching signatures alone are not enough: a
+security check, a write whose rules were read off one exe) names those builds in its definition, with the values its
+constants were measured at on each:
+
+```json
+"qualification": {"side": "server", "level": "static", "builds": [
+  {"exe_sha256": "<hex>", "steam_build": 27054986, "constants": {"ui/entity_check.player": 3992, "...": 0}}]}
+```
+
+The core's `sigdb::qualified(feature)` is true only on one of those exes and only when each of that entry's constants
+resolved to exactly its value (decimal; another build's value refuses); a missing or malformed qualification qualifies
+nothing (never a load error). A service outside kiln-core asks `KilnApi.feature("qualified/<feature>")`: the feature on,
+not held and qualified (an older core knows no such name and answers off). A new game build is one more entry, measured
+and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is compiled in. The older one-build form
+(`"exe_sha256"` without values) still qualifies its exe.
+
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
 Functions from `.pdata` with chained unwind entries folded into their primary function, plus leaf functions found as

@@ -52,6 +52,18 @@ bool feature_problem(std::string_view feature, std::string* name, std::string* t
 // each name once. Replaces earlier holds (none: set_holds({})). Not for fragments: a mod's own features are not held.
 std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds);
 bool held(std::string_view feature, std::string* reason);
+// The measured-build qualification of a core feature (since 0.2.0-dev.32.6): the game builds its code was measured on,
+// as data in its definition, each with the values its constants were measured at there:
+//   "qualification": {"side": ..., "level": "static", "builds": [{"exe_sha256": <hex>, "steam_build": N,
+//                     "constants": {"<name>": value, ...}}, ...]}      (or one "exe_sha256", no values)
+// True when the running exe is one of those builds and each of that build's constants resolved to exactly its value;
+// else false with the reason (`why`: names the builds, or the constant). A feature without one is not qualified; a
+// malformed one qualifies no build (never a load error). Signatures alone never qualify a build: a new build is one
+// more entry, measured. Says nothing about resolving or holds: callers ask feature() too. After load_and_resolve.
+// feature("qualified/<feature>") answers both at once (on, not held, qualified): the name a service outside the core
+// asks through KilnApi.feature (an older core knows no such feature and answers false, the safe side). It is no
+// feature of its own: not listed by features() or failed_features(), never held by that name.
+bool qualified(std::string_view feature, std::string* why);
 void write_report(const std::filesystem::path& file);
 double resolve_ms();
 
