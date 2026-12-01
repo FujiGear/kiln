@@ -918,7 +918,7 @@ def cases(client, server):
 
         def test_3_documented_live_client_limits(self):
             page = (ROOT / "docs/kiln/ui.md").read_text().split("## The player's character in a window", 1)[1].split("## Radial wheel", 1)[0]
-            notes = (ROOT / "docs/kiln/release-notes/0.2.0-dev.32.next-char-preview.md").read_text()
+            notes = (ROOT / "docs/kiln/release-notes/0.2.0-dev.32.2.md").read_text()
             for text in (page, notes):
                 self.assertIn("half-rate", text)
                 self.assertIn("another thread", text)
