@@ -100,7 +100,10 @@ void test_refusals() {
     refused("Time no longer one sint64", [](B& b) { b.nodes["keen::Time"].fields[0].type = "keen::float"; b.nodes["keen::Time"].size = 8; },
             "is not a 64-bit time");
     refused("allowTargetSwitches 4 bytes", [](B& b) { b.field("keen::ecs::DynamicAggro", "allowTargetSwitches")->type = "keen::uint32"; },
-            "DynamicAggro.allowTargetSwitches is not one byte");
+            "DynamicAggro.allowTargetSwitches is not a one-byte bool");
+    refused("allowTargetSwitches a byte enum", [](B& b) {
+                b.field("keen::ecs::DynamicAggro", "allowTargetSwitches")->type = "keen::ecs::LockedTargetFlags";
+            }, "DynamicAggro.allowTargetSwitches is not a one-byte bool");
     refused("changeCounter a uint32", [](B& b) { b.field("keen::ecs::TargetInfo", "changeCounter")->type = "keen::uint32"; },
             "TargetInfo.changeCounter is not a uint16");
     refused("flags a uint16", [](B& b) { b.field("keen::ecs::TargetInfo", "flags")->type = "keen::uint16"; },

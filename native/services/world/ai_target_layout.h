@@ -117,7 +117,8 @@ inline bool read_layout(const KilnTypesApi* api, Layout* out, std::string* why) 
     if (!need(aggro, "DynamicAggro", "nextAllowedTargetChangeTime", &l.switch_timer, &t)) return false;
     if (!scalar(api, t, KILN_TYPE_S64, 8)) return no("DynamicAggro.nextAllowedTargetChangeTime is not a 64-bit time");
     if (!need(aggro, "DynamicAggro", "allowTargetSwitches", &l.allow_switches, &t)) return false;
-    if (t.info.type_size != 1) return no("DynamicAggro.allowTargetSwitches is not one byte");
+    if (t.info.type_size != 1 || t.info.kind != KILN_TYPE_BOOL)
+        return no("DynamicAggro.allowTargetSwitches is not a one-byte bool");
     // SelectedTargets: the first TargetInfo is the selection
     if (!need(sel, "SelectedTargets", "targets", &l.infos, &t)) return false;
     if (!array_of(api, t, &info, &l.info_count)) return no("SelectedTargets.targets is not a StaticArray of TargetInfo");
