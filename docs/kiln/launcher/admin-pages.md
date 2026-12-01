@@ -109,11 +109,16 @@ shapes"):
   drag moves an edge by as much as the pointer moved; a box only a few pixels wide on screen hides its corners and keeps
   its side handles 18 px from its centre. A change from the chips glides the box there. A box zone's menu has "Change
   the size…" (the same handles and chips; Save sends `name`, `x`, `y`, `z`, `shape: "box"` and `size` only) and never
-  "Change the radius…". The Zones page's "Shape it on the map" opens a saved box's size there.
+  "Change the radius…". The Zones page's "Shape it on the map" opens a saved box's size there. Both only for a box whose
+  sides zones_list gives (`size`), so `shape` and `size` never go to a Kiln.Admin that lists none.
 - **What is sent** (`zoneArgs` in `src/admin/zones.ts`): a box sends `shape: "box"` and `size {x, y, z}` and never a
   radius (Kiln.Admin refuses any radius on a box other than exactly the listed one); a box opened as a box and saved as a
   sphere sends `shape: "sphere"` with its radius; a new sphere sends what it always sent. A zone that leaves its base for
-  a box of its own starts from its base's box with each side brought into 1 to 4000 m, and always sends that size.
+  a box of its own starts from its base's box with each side brought into 1 to 4000 m, and always sends that size. A box
+  is kept without a radius only when its sides are known: a base's zone listed by a Kiln.Admin older than
+  0.2.0-dev.32.3 (shape box, no `size`) opens as a sphere, as it always did, and leaving its base sends the radius (Kiln
+  0.2.0-dev.31.35 needs it). The box editor shows only where the server lists "box"; elsewhere a saved box says it keeps
+  its shape and size. Switching a box to a sphere brings its radius into 1 to 2000 m.
 - **Shown everywhere**: every box zone (its own, or a base's) is drawn as its box on the map, in the Kiln Launcher too (a
   box of its own around `pos` by `size`, a base's from `min`/`max`). The Zones table's Size column has a shape icon and
   the sides ("120 × 20 × 30 m"). The Kiln Launcher's page shows a box's sides, keeps a box a box when it saves it (no
