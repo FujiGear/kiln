@@ -297,6 +297,12 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-srv-add-row > .k-badge { flex: none; min-width: 92px; justify-content: center; margin-top: 2px; }
 .k-srv-add-to { font-size: 14.5px; color: var(--k-ember-300); overflow-wrap: anywhere; }
 .k-srv-add-fold > summary { cursor: pointer; }
+/* (0.2.0-dev.32.3) a modpack in the drop: its mods that stay off the server, as icon chips (the id on hover) */
+.k-srv-pack-mods { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.k-srv-pack-mod { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: 12px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); animation: k-veil .22s ease-out backwards; }
+.k-srv-pack-mod .k-mod-icon { width: 24px; height: 24px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .k-srv-pack-mod { animation: none; } }
 
 /* ---------------------------------------------------------------- the sheet */
 .k-sheet { position: absolute; left: 24px; right: 24px; top: 76px; bottom: 0; z-index: 3; display: flex; overflow: hidden;

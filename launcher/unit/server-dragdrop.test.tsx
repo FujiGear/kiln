@@ -1,13 +1,16 @@
 // Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31): the page's drop zone (useServerDrop: file
 // drags only, the dropped names, nothing while a drop is held back), where a desktop drop lands (dropInside), the veil
 // with the server's name, each plan row's words, and the dialog's choices from the backend's plan (what goes in, what a
-// running server needs, what the player's profile is offered). The page itself: tests/server-dragdrop.spec.ts.
+// running server needs, what the player's profile is offered), and a dropped modpack's section (0.2.0-dev.32.3: what
+// stays off the server and why, made for players, what a drop does not apply). The page itself:
+// tests/server-dragdrop.spec.ts.
 //   bun test unit/server-dragdrop.test.tsx
 import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LibraryRef, ServerAddItem, ServerAddPlan } from "../src/api/commands";
-import { PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
-import { dropInside, entryKey, installEntries, isRemote, liveNeed, needStop, offerDefault, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { DroppedPack, LibraryRef, PackSkipped, ServerAddItem, ServerAddPlan } from "../src/api/commands";
+import { PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
+import { dropInside, entryKey, installEntries, isRemote, liveNeed, needStop, offerDefault, packSections, planGroups, profileOffers } from "../src/pages/servers/serverAddMods";
 
 const ref = (id: string, kind: LibraryRef["kind"] = "kiln", version = "1.0.0"): LibraryRef => ({ kind, id, version, hash: `kdh1:${id.padEnd(64, "0")}` });
 const item = (id: string, o: Partial<ServerAddItem> = {}): ServerAddItem => ({
@@ -151,4 +154,48 @@ test("a remote server is one with no folder here", () => {
   expect(isRemote({ kind: "local", runner: "remote" })).toBe(true);
   expect(isRemote({ kind: "local", runner: "kilnctl" })).toBe(false);
   expect(isRemote(undefined)).toBe(false);
+});
+
+// ---------------------------------------------------------------- a modpack in the drop (0.2.0-dev.32.3)
+
+const pk = (o: Partial<DroppedPack> = {}): DroppedPack => ({ name: "Ember Isle", version: "1.2.0", file: "ember-isle-1.2.0.kilnpack", format: 2, forPlayers: false, ...o });
+const sk = (id: string, why: PackSkipped["why"], o: Partial<PackSkipped> = {}): PackSkipped => ({ entry: ref(id), name: id.replace(/-/g, " "), pack: "Ember Isle", why, ...o });
+
+test("a dropped pack's skipped mods are grouped by why, client-side mods first, per pack", () => {
+  const p: Pick<ServerAddPlan, "packs" | "packSkipped"> = {
+    packs: [pk(), pk({ name: "Frost Run", file: "frost.kilnpack" })],
+    packSkipped: [sk("night-sky", "off"), sk("beastmaster", "refused", { reason: "EMF mods are not placed on servers from here." }), sk("isle-hud", "client"),
+      sk("frost-hud", "client", { pack: "Frost Run" }), sk("warden", "absent")],
+  };
+  const s = packSections(p);
+  expect(s.map((x) => [x.pack.name, x.count])).toEqual([["Ember Isle", 4], ["Frost Run", 1]]);
+  expect(s[0].groups.map((g) => [g.why, g.mods.map((m) => m.entry.id)])).toEqual([["client", ["isle-hud"]], ["refused", ["beastmaster"]], ["absent", ["warden"]], ["off", ["night-sky"]]]);
+  // an older backend sends neither field
+  expect(packSections({})).toEqual([]);
+  expect(packSections(undefined)).toEqual([]);
+});
+
+test("a pack's section names the mods (ids on hover only), the reasons, a pack made for players and what is not applied", () => {
+  const qc = new QueryClient();
+  const render = (pack: DroppedPack, skipped: PackSkipped[]) =>
+    renderToStaticMarkup(<QueryClientProvider client={qc}><PackSection section={packSections({ packs: [pack], packSkipped: skipped })[0]} /></QueryClientProvider>);
+  const html = render(pk({ notApplied: ["settings", "layer"] }), [
+    sk("isle-hud", "client", { name: "Isle HUD" }), sk("beastmaster", "refused", { name: "Beastmaster", reason: "EMF mods are not placed on servers from here." }),
+  ]);
+  expect(html).toContain("Modpack Ember Isle 1.2.0");
+  expect(html).toContain("Skipped from Ember Isle (2)");
+  expect(html).toContain("Client-side mods: players install these with the pack");
+  expect(html).toContain("<b>Isle HUD</b>");
+  expect(html).toContain('title="isle-hud"');
+  expect(html).not.toContain(">isle-hud<");
+  expect(html).toContain("Can&#x27;t go on a server");
+  expect(html).toContain("EMF mods are not placed on servers from here.");
+  expect(html).toContain("Not applied: its game settings, its own data changes (pack layer).");
+  expect(html).not.toContain("made for players");
+  // a pack file put together for players' launchers (Crucible's download), and a server's modpack for players
+  const client = render(pk({ forPlayers: true }), [sk("warden", "absent", { name: "Warden" })]);
+  expect(client).toContain("This pack file was made for players");
+  expect(client).toContain("Get the server pack from its author");
+  expect(client).toContain("Not in this pack file");
+  expect(render(pk({ forPlayers: true, format: 1 }), [])).toContain("the mods players need, not the mods only that server runs");
 });

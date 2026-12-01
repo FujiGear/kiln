@@ -3357,8 +3357,8 @@
     },
     "addMods": {
       "add": "Add mods",
-      "addHint": "Pick mod archives or DLLs for this server",
-      "dropHint": "Drop mod archives, folders or DLLs anywhere on this page to add them to {name}. You see where each one goes before anything changes.",
+      "addHint": "Pick mod archives, DLLs or a Kiln modpack for this server",
+      "dropHint": "Drop mod archives, folders, DLLs or a Kiln modpack anywhere on this page to add them to {name}. You see where each one goes before anything changes.",
       "veilWord": "Drop to add",
       "veilHint": "into {name}'s folder",
       "veilRemote": "This server is on another computer",
@@ -3407,7 +3407,20 @@
       "remoteNoKilnwarden": "Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel's Mods page; without it, copy them into its kiln/mods folder yourself.",
       "flowTitle": "Adding mods to {name}",
       "stepMods": "Install the mods",
-      "flowDone": "Mods added, server running."
+      "flowDone": "Mods added, server running.",
+      "packTitle": "Modpack {pack} {version}",
+      "packForPlayersTitle": "This pack file was made for players",
+      "packForPlayers": "Mods only a server runs are not in it. Get the server pack from its author, or make it in Pack Studio.",
+      "packFormat1": "A server's modpack for its players: it holds the mods players need, not the mods only that server runs.",
+      "packNotApplied": "Only the pack's mods go on the server. Not applied: {what}.",
+      "packExtraSettings": "its game settings",
+      "packExtraOverrides": "its config files",
+      "packExtraLayer": "its own data changes (pack layer)",
+      "packSkippedTitle": "Skipped from {pack} ({count})",
+      "packSkipClient": "Client-side mods: players install these with the pack",
+      "packSkipRefused": "Can't go on a server",
+      "packSkipAbsent": "Not in this pack file",
+      "packSkipOff": "Optional, off in the pack"
     },
     "rented": {
       "link": {
