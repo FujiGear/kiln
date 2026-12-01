@@ -27,7 +27,7 @@ void check(bool ok, const std::string& what) {
 std::vector<std::string> calls;
 bool g_image_ok = true, g_verified = true, g_policy_any = false, g_kiln = false;
 std::string g_safe_idle_seen;
-bool g_ask = false, g_yes = false, g_server = false;
+bool g_ask = false, g_yes = false, g_server = false, g_no_mods = false;
 bool g_verified_seen = false;  // the verified boot handed to the freeze
 int g_freezes = 0;
 
@@ -55,7 +55,7 @@ constexpr std::string_view kVersion = "0.2.0-dev";
 struct BootFacts {
     double started_ms = 0;
     std::string started;
-    bool image_ok = false, verified = false, hooks = false;
+    bool image_ok = false, verified = false, hooks = false, unverified_allowed = false;
     std::string safe_idle;
     std::vector<std::string> errors;
 };
@@ -80,6 +80,7 @@ const Config& config() {
 }
 struct BootInfo {
     uint64_t addon_log_size = 0;
+    uint32_t play_once = KILN_PLAY_ONCE_NONE;
 } g_boot_info;
 void snapshot_entry() {}
 void init_paths() {}
@@ -188,13 +189,14 @@ size_t at(const std::string& what) {
     return calls.size();
 }
 void run_case(const char* name, bool image_ok, bool verified, bool policy_any, bool kiln = false,
-              bool ask = false, bool yes = false, bool server = false) {
+              bool ask = false, bool yes = false, bool server = false, bool no_mods = false) {
     calls.clear();
     g_freezes = 0;
     g_safe_idle_seen.clear();
     g_verified_seen = !verified;
     g_image_ok = image_ok, g_verified = verified, g_policy_any = policy_any, g_kiln = kiln;
-    g_ask = ask, g_yes = yes, g_server = server;
+    g_ask = ask, g_yes = yes, g_server = server, g_no_mods = no_mods;
+    kiln::g_boot_info.play_once = g_no_mods ? KILN_PLAY_ONCE_NO_MODS : KILN_PLAY_ONCE_NONE;
     kiln::launch::reset_for_tests();
     kiln::boot();
     check(g_freezes == 1, std::string(name) + ": frozen exactly once");
@@ -204,13 +206,14 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
               at("staged") < at("discover") && at("staged") < at("freeze"),
           std::string(name) + ": staged mod updates after kiln.log opens, before kiln.json, the profile and native mods: " + seen);
     if (!image_ok) {
-        check(at("chain skipped") < at("freeze"), std::string(name) + ": no proxy chain runs");
+        check(at("chain allowed") < at("freeze") && at("freeze") < at("chain [late]: frozen none, verified 0"),
+              std::string(name) + ": unreadable images retain the chain fallback");
         check(g_safe_idle_seen == "the game image cannot be parsed", std::string(name) + ": with the safe-idle reason");
         check(!g_verified_seen, std::string(name) + ": the build was never asked");
         return;
     }
-    const bool prompts = !verified && ask && !server;
-    const bool runs = verified || policy_any || (ask && (server || yes));
+    const bool prompts = !verified && ask && !server && !no_mods;
+    const bool runs = verified || policy_any || (ask && (server || (yes && !no_mods)));
     check(g_verified_seen == verified, std::string(name) + ": the freeze gets the actual verification result");
     check((at("prompt") < calls.size()) == prompts, std::string(name) + ": prompt only for unverified ask clients");
     if (prompts)
@@ -236,7 +239,7 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
         check(at("chain skipped") < at("freeze") && at("discover") == calls.size() && at("early hooks") == calls.size() &&
                   at("early plugin: frozen none, verified 0") == calls.size(),
               std::string(name) + ": idle without chain, native mods or early hooks/plugins: " + seen);
-        check(g_safe_idle_seen.find(prompts ? "declined" : "policy is verified-only") != std::string::npos,
+        check(g_safe_idle_seen.find(no_mods ? "without mods" : prompts ? "declined" : "policy is verified-only") != std::string::npos,
               std::string(name) + ": idle reason reaches the freeze: " + g_safe_idle_seen);
     }
 }
@@ -254,6 +257,7 @@ int main() {
     run_case("unverified ask client: no", true, false, false, true, true);
     run_case("unverified ask server", true, false, false, true, true, false, true);
     run_case("unverified verified-only server", true, false, false, false, false, false, true);
+    run_case("unverified play-once no-mods", true, false, false, false, true, false, false, true);
     run_case("image cannot be parsed", false, true, false);
     std::printf("launch boot order: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -1554,6 +1554,7 @@ void attach() {
     } else {
         plog(L"entry gate not installed; Kiln is off");
         if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log), g_log = INVALID_HANDLE_VALUE;
+        prepare_chain(true, true);  // the standalone chain still works without the core
     }
 }
 

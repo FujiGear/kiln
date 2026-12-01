@@ -171,6 +171,7 @@ struct BootFacts {
     std::string started;  // RFC 3339 UTC
     bool image_ok = false;
     bool verified = false;
+    bool unverified_allowed = false;
     bool hooks = false;
     std::string safe_idle;
     bool clr_tried = false, clr_started = false;
@@ -301,6 +302,7 @@ void write_boot_json(const BootFacts& f) {
         {"side", side_name(image().side)},
         {"exe", {{"name", u8(paths().exe.filename())}, {"sha256", image().sha256}, {"verified", f.verified}}},
         {"policy", build_policy_name(config().policy)},
+        {"unverifiedAllowed", f.unverified_allowed},
         {"hooks", f.hooks},
         {"safeIdle", f.hooks ? json(nullptr) : json(f.safe_idle)},
         {"playOnce", {{"mode", play_once_name(g_boot_info.play_once)},
@@ -658,9 +660,9 @@ void boot() {
         KLOG_E("cannot parse the game image; staying idle");
         f.safe_idle = "the game image cannot be parsed";
         f.errors.push_back(f.safe_idle);
-        start_proxy_chain(false);
-        // kiln.launch: frozen in safe idle too (backend none, with this reason).
+        start_proxy_chain(true);  // preserve the proxy fallback when Kiln cannot read the image
         launch::freeze_at_boot(std::string_view(side_by_name()) == "server" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT, false, f.safe_idle);
+        native_mods::run_late();
         check_entry_patch(f);
         write_boot_json(f);
         caps::core_rows(false, false, f.safe_idle);
@@ -678,14 +680,24 @@ void boot() {
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
     const bool ask = config().policy == BuildPolicy::Ask;
-    const bool allow_mods = verified || config().policy == BuildPolicy::Any ||
-                            (ask && (side == KILN_SIDE_SERVER || ask_unverified_build(image().sha256)));
-    if (!verified && allow_mods) {
+    const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
+    bool allow_mods = verified || config().policy == BuildPolicy::Any;
+    if (!allow_mods && ask) {
+        if (side == KILN_SIDE_SERVER) allow_mods = true;
+        else if (!no_mods) {
+            progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
+            allow_mods = ask_unverified_build(image().sha256);
+        }
+    }
+    f.unverified_allowed = !verified && allow_mods;
+    if (f.unverified_allowed) {
         allow_unverified_session();
         warn_unverified_build(side, image().sha256);
     } else if (!allow_mods) {
-        f.safe_idle = "build " + image().sha256 + " is not verified (" + note + ") and " +
-                      (ask ? "the player declined to continue with mods" : "policy is verified-only");
+        const char* why = !ask ? "policy is verified-only"
+                               : no_mods ? "this start is without mods"
+                                         : "the player declined to continue with mods";
+        f.safe_idle = "build " + image().sha256 + " is not verified (" + note + ") and " + why;
         KLOG_W("safe idle: %s; the game runs without mods", f.safe_idle.c_str());
     }
 

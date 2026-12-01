@@ -1085,9 +1085,9 @@ void run_early() {
     const auto rules = compat::native_wait_rules(&facts);
     if (rules.empty()) { run_phase(KILN_NATIVE_PHASE_EARLY); return; }
     std::error_code ec;
-    bool host = config().plugins && (g_verified || config().policy_any()) &&
+    bool host = config().plugins && (g_verified || config().unverified_allowed) &&
                 fs::is_regular_file(paths().plugins / L"kiln-shroudtopia.dll", ec);
-    if (!host && config().plugins && (g_verified || config().policy_any())) {
+    if (!host && config().plugins && (g_verified || config().unverified_allowed)) {
         for (const auto& e : profile::state().mods[KILN_PROFILE_KIND_PLUGIN])
             if (e.enabled && lower(to_wide(e.path)).ends_with(L"\\kiln-shroudtopia.dll")) host = true;
     }

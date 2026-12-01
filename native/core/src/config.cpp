@@ -2,7 +2,6 @@
 #include "config.h"
 
 #include <fstream>
-#include <iterator>
 
 #include "log.h"
 #include "nlohmann/json.hpp"
@@ -19,18 +18,17 @@ int parse_level(const std::string& s) {
     if (s == "trace") return KILN_LOG_TRACE;
     return KILN_LOG_INFO;
 }
-// Older bundles supplied this exact file. Neither the bundle nor the old settings editor recorded who
-// chose the value, so an unchanged template uses the new default. Preserve other files and side overrides.
-constexpr std::string_view kLegacyDefault =
-    "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
-
-void read_policy(const nlohmann::json& sec, const char* where) {
+// Old bundles wrote top-level "verified-only" even when nobody chose it. The explicit marker and
+// per-side overrides distinguish a deliberate opt-out from an inherited default in edited files.
+void read_policy(const nlohmann::json& sec, const char* where, bool explicit_policy) {
     const auto it = sec.find("policy");
     if (it == sec.end()) return;
     const std::string p = it->is_string() ? it->get<std::string>() : "";
     if (p == "ask") g_config.policy = BuildPolicy::Ask;
-    else if (p == "verified-only") g_config.policy = BuildPolicy::VerifiedOnly;
-    else if (p == "any") g_config.policy = BuildPolicy::Any;
+    else if (p == "verified-only") {
+        g_config.policy = explicit_policy ? BuildPolicy::VerifiedOnly : BuildPolicy::Ask;
+        if (!explicit_policy) KLOG_I("config: the unmarked legacy verified-only setting now uses policy ask");
+    } else if (p == "any") g_config.policy = BuildPolicy::Any;
     else KLOG_W("config: %s policy '%s' is not ask, verified-only or any; ignored", where, p.c_str());
 }
 
@@ -138,7 +136,7 @@ const char* build_policy_name(BuildPolicy p) {
 }
 
 void allow_unverified_session() {
-    g_config.policy = BuildPolicy::Any;
+    g_config.unverified_allowed = true;
     if (g_config.native_policy == NativePolicy::VerifiedOnly) g_config.native_policy = NativePolicy::Always;
 }
 
@@ -154,11 +152,10 @@ void load_config() {
         return;
     }
     try {
-        const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        const auto doc = nlohmann::json::parse(text, nullptr, true, true);
+        const auto doc = nlohmann::json::parse(in, nullptr, true, true);
         g_doc = doc;
-        if (text == kLegacyDefault) KLOG_I("config: the unchanged legacy kiln.json default now uses policy ask");
-        else read_policy(doc, "kiln.json");
+        const auto marker = doc.find("policy_explicit");
+        read_policy(doc, "kiln.json", marker != doc.end() && *marker == true);
         g_config.clr = doc.value("clr", true);
         g_config.plugins = doc.value("plugins", true);
         g_config.log_level = parse_level(doc.value("log_level", "info"));
@@ -186,7 +183,7 @@ void apply_side(uint32_t side) {
         read_preview(sec, name);
         read_debugging(sec, name);
         read_tooltip_probe(sec, name);
-        read_policy(sec, name);
+        read_policy(sec, name, true);
         g_config.clr = sec.value("clr", g_config.clr);
         g_config.plugins = sec.value("plugins", g_config.plugins);
         if (sec.contains("log_level")) {

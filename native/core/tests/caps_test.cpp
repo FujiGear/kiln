@@ -1751,14 +1751,16 @@ void build_policy_config(const std::filesystem::path& dir) {
     read(R"({"server":{"policy":"verified-only"}})", KILN_SIDE_SERVER);
     CHECK(logged("section: policy=verified-only"), "policy: preserve an explicit server override");
     read(R"({"policy":"verified-only","log_level":"debug"})", KILN_SIDE_CLIENT);
-    CHECK(logged("policy=verified-only"), "policy: preserve edited client configuration");
+    CHECK(logged("policy=ask"), "policy: edits to other settings do not make the legacy default explicit");
+    read(R"({"policy":"verified-only","policy_explicit":true,"log_level":"debug"})", KILN_SIDE_CLIENT);
+    CHECK(logged("policy=verified-only"), "policy: preserve a marked top-level opt-out");
     read(R"({"policy":"any","client":{"policy":"verified-only"}})", KILN_SIDE_CLIENT);
     CHECK(logged("section: policy=verified-only"), "policy: preserve a client override");
     read(R"({"policy":"verified-only","server":{"policy":"ask"}})", KILN_SIDE_SERVER);
     CHECK(logged("section: policy=ask"), "policy: allow an explicit ask override");
     read(R"({"native":{"policy":"verified-only"}})", KILN_SIDE_CLIENT);
     kiln::allow_unverified_session();
-    CHECK(kiln::config().policy_any() && kiln::config().native_policy == kiln::NativePolicy::Always,
+    CHECK(!kiln::config().policy_any() && kiln::config().unverified_allowed && kiln::config().native_policy == kiln::NativePolicy::Always,
           "policy: native mods use the allowed unverified session");
     read(R"({"native":{"policy":"never"}})", KILN_SIDE_SERVER);
     kiln::allow_unverified_session();
