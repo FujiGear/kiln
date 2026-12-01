@@ -156,9 +156,23 @@ internal sealed partial class PageMods
             float bx = x0 + U(ArtLabelX), by1 = y1 - U(ArtLabelBottom), by0 = by1 - lh - U(8);
             ui.DrawRect(UiLayer.Window, bx, by0, bx + lw + U(16), by1, _t[UiToken.ListBottom]);
             Text(ui, bx + U(8), by0 + U(4), label, GameTextStyle.UiMark, 13, UiToken.Sub);
+            // the framed panel's gold line over the art, as plate 01 draws it: the panel's frame drawn again here, where this
+            // child clips it to the header (the panel drew it before this child covered it)
+            FrameOverArt(ui, r);
         }
         ui.EndChild();
         ui.DrawRect(UiLayer.Window, x0, y1 - MathF.Max(1, U(1)), x1, y1, _t[UiToken.Divider]);
+    }
+
+    // The framed panel's frame (kiln.ui.widgets' panel_begin, KILN_UI_PANEL_FRAMED: the game's frame 4 units outside the panel,
+    // its edge the theme's frame edge, no centre) over the panel's whole rectangle.
+    private void FrameOverArt(UiDraw ui, PageRect r)
+    {
+        var frame = UiGameLook.Art(UiArt.FrameFull);
+        if (frame is not { State: UiArtState.Ready }) return;
+        float fe = _t.Metric(UiMetric.FrameEdge) * _s, o = 4 * _s;
+        ui.NineSlice(frame, r.X - o, r.Y - o, r.Right + o, r.Bottom + o, Color.White, UiLayer.Window,
+            new UiNineSliceOptions { Edge = (fe, fe, fe, fe), NoCenter = true });
     }
 
     // The header's ground: the mock's radial gradient (style.css .art at 52 % 85 %: warm at the middle, the list's slate at
