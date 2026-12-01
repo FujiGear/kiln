@@ -1,1 +1,18 @@
 #nullable enable
+Kiln.Villager.HoldAtWith(Kiln.WorldPosition spot, System.TimeSpan hold, Kiln.VillagerHoldOptions! options) -> void
+Kiln.VillagerFollowOptions.KeepHome.get -> bool
+Kiln.VillagerFollowOptions.KeepHome.init -> void
+Kiln.VillagerFollowOptions.NoPathCatchUp.get -> System.TimeSpan
+Kiln.VillagerFollowOptions.NoPathCatchUp.init -> void
+Kiln.VillagerHoldOptions
+Kiln.VillagerHoldOptions.<Clone>$() -> Kiln.VillagerHoldOptions!
+Kiln.VillagerHoldOptions.Equals(Kiln.VillagerHoldOptions? other) -> bool
+Kiln.VillagerHoldOptions.KeepHome.get -> bool
+Kiln.VillagerHoldOptions.KeepHome.init -> void
+Kiln.VillagerHoldOptions.VillagerHoldOptions() -> void
+override Kiln.VillagerHoldOptions.Equals(object? obj) -> bool
+override Kiln.VillagerHoldOptions.GetHashCode() -> int
+override Kiln.VillagerHoldOptions.ToString() -> string!
+static Kiln.VillagerHoldOptions.operator !=(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
+static Kiln.VillagerHoldOptions.operator ==(Kiln.VillagerHoldOptions? left, Kiln.VillagerHoldOptions? right) -> bool
+static readonly Kiln.VillagerHoldOptions.Default -> Kiln.VillagerHoldOptions!

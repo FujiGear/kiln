@@ -224,6 +224,7 @@
     "repl.schema": true,
     "repl.touch": true,
     "routines.decisions": true,
+    "routines.keep_home": true,
     "rules.camera_check": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -914,6 +915,7 @@
     "respec/client.AltarCountRet": "0xc7eeb4",
     "respec/client.HeaderCountRet": "0xcb9cb4",
     "respec/client.NodeCountRet": "0xcb7e98",
+    "routines/BaseAdoption": "0x458e90",
     "routines/DecideTask": "0x4631a0",
     "routines/FSM": "0x465d40",
     "routines/FinishState": "0x45bcd0",
@@ -2165,6 +2167,8 @@
     "routines/ctx.commonTracker": "0x328",
     "routines/ctx.dynamic": "0x1b0",
     "routines/ctx.dynamicTracker": "0x1d8",
+    "routines/ctx.saved": "0x1e0",
+    "routines/ctx.savedTracker": "0x208",
     "routines/ctx.template": "0x450",
     "routines/ctx.time": "0x148",
     "routines/dynamic.decision": "0x2",
@@ -4291,11 +4295,14 @@
       "date": "2026-11-13",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@routines/AdoptionCall": "static",
         "@routines/Context": "static",
         "@routines/DirtyRecord": "static",
+        "@routines/SavedRecord": "static",
         "@routines/SleepFields": "static",
         "@routines/TemplateLoad": "static",
         "@routines/TimeNowBody": "static",
+        "routines/BaseAdoption": "static",
         "routines/DecideTask": "static",
         "routines/FSM": "static",
         "routines/FinishState": "static",
@@ -4320,6 +4327,8 @@
         "routines/ctx.commonTracker": "static",
         "routines/ctx.dynamic": "static",
         "routines/ctx.dynamicTracker": "static",
+        "routines/ctx.saved": "static",
+        "routines/ctx.savedTracker": "static",
         "routines/ctx.template": "static",
         "routines/ctx.time": "static",
         "routines/dynamic.decision": "static",
@@ -4330,7 +4339,8 @@
         "routines/time.now": "static"
       },
       "features": {
-        "routines.decisions": "static"
+        "routines.decisions": "static",
+        "routines.keep_home": "static"
       }
     },
     "dev29-10-equipment-sets": {

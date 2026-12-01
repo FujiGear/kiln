@@ -26,7 +26,8 @@ public sealed partial class Villager
     /// <see cref="Follow"/>, <see cref="Stay"/> or <see cref="HoldAt"/> goes on, measured from the new home. Saved with
     /// the world, like a home the game sets. Kiln checks that the place is in the world, not that he can stand there: the
     /// game takes him to that very place when it takes him home, so give a place on the ground, not in a wall or under
-    /// the terrain.</summary>
+    /// the terrain. Since 0.2.0-dev.32.3, while Kiln holds him and keeps his home (<see cref="Follow"/>,
+    /// <see cref="HoldAt"/>, <see cref="Stay"/>, KeepHome on), the home you set is the one kept from the next update on.</summary>
     /// <returns>The write's answer, on the tick thread after the next step: <see cref="WorldWriteResult.Ok"/> when the
     /// game took it (<see cref="WorldWriteStatus.Unchanged"/> when it was that already); a villager gone in between
     /// answers <see cref="WorldWriteStatus.NoComponent"/>.</returns>
