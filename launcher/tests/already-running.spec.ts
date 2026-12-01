@@ -65,3 +65,21 @@ test("when the other launcher closes by itself, this one goes on without a click
   await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
   expect(await calls(page)).not.toContain("launcher_peer_close");
 });
+
+test("focus follows the step: the main button of each, from the keyboard alone", async ({ page }) => {
+  await page.goto("/?peer=old#/settings/mods");
+  const close = dialog(page).getByRole("button", { name: "Close it and continue" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  const end = dialog(page).getByRole("button", { name: "End it and continue" });
+  await expect(end).toBeFocused();
+  await dialog(page).getByRole("button", { name: "Back" }).click();
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(end).toBeFocused();
+  // Escape is Back on the confirmation (as B), and nothing else on this screen
+  await page.keyboard.press("Escape");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeVisible();
+});

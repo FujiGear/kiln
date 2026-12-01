@@ -122,3 +122,13 @@ test("the error lines are in every locale", () => {
       expect(table[`shell.alreadyRunning.${k}`], `${f} ${k}`).toBeTruthy();
   }
 });
+
+test("each step's main button carries the focus mark", () => {
+  const focused = (html: string) => [...html.matchAll(/<button[^>]*data-autofocus[^>]*>(?:<[^>]+>)*([^<]+)</g)].map((m) => m[1]);
+  expect(focused(screen([newer]))).toEqual(["Close it and continue"]);
+  expect(focused(screen([older], "confirmEnd"))).toEqual(["End it and continue"]);
+  expect(focused(screen([olderWindows], "cannotEnd"))).toEqual(["Try again"]);
+  expect(focused(screen([]))).toEqual(["Try again"]);
+  expect(focused(screen([newer], "stillRunning"))).toEqual(["Close it and continue"]);
+  expect(focused(screen([newer], "notShown"))).toEqual(["Close it and continue"]);
+});

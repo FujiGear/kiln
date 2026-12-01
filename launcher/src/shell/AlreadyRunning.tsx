@@ -6,6 +6,7 @@
 // Kiln Launcher that holds the folder), Quit.
 // - its own words, by step and by error code, never the backend's message (it may name a process or a file: that goes
 //   to launcher.log, src-tauri/src/commands/snapshot.rs);
+// - focus on each step's main button, at every step change;
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
 import { Button, Modal } from "../ui";
@@ -75,20 +76,28 @@ export function AlreadyRunningFooter({ holders, step, on }: { holders?: api.Laun
   const { show, close, unknown } = peerChoices(holders);
   const busy = step === "closing" || step === "ending";
   const quit = <Button onClick={on.quit}>{t("shell.alreadyRunning.quit")}</Button>;
+  // each step's main button carries data-autofocus: focus goes there when the dialog opens and at every step change
   if (step === "confirmEnd") return <>
     <Button onClick={on.back}>{t("shell.alreadyRunning.back")}</Button>
     <Button variant="danger" onClick={on.end} data-autofocus>{t("shell.alreadyRunning.endIt")}</Button>
   </>;
   if (unknown || step === "cannotEnd") return <>
     {quit}
-    <Button variant="primary" onClick={on.retry}>{t("shell.alreadyRunning.tryAgain")}</Button>
+    <Button variant="primary" onClick={on.retry} data-autofocus>{t("shell.alreadyRunning.tryAgain")}</Button>
   </>;
   return <>
     {quit}
     {show && step !== "notShown" && <Button onClick={on.show} disabled={busy}>{t("shell.alreadyRunning.show")}</Button>}
     {step === "stillRunning" && <Button onClick={on.retry}>{t("shell.alreadyRunning.tryAgain")}</Button>}
-    {close && <Button variant="primary" onClick={on.close} loading={busy}>{t("shell.alreadyRunning.close")}</Button>}
+    {close && <Button variant="primary" onClick={on.close} loading={busy} data-autofocus>{t("shell.alreadyRunning.close")}</Button>}
   </>;
+}
+
+/** Focus on the step's main button (an open dialog focuses it only once, when it opens). A busy step's button is
+ *  disabled: focus stays where it is until the answer. */
+export function focusPrimary() {
+  const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+  dialogs[dialogs.length - 1]?.querySelector<HTMLElement>("[data-autofocus]:not([disabled])")?.focus();
 }
 
 /** The screen itself (SnapshotGate shows it for phase "elsewhere"). `refresh`: read the gate's status again. */
@@ -98,7 +107,7 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
   // a key of the screen's own words (peerErrorKey), translated when shown
   const [error, setError] = useState<string | null>(null);
   const holders = status.holders;
-  const { target } = peerChoices(holders);
+  const { target, show, close, unknown } = peerChoices(holders);
   // the other launcher may close by itself (its window's own close, the old one after an update's restart): the start
   // goes on without a click. Quietly, every few seconds, while nothing else is asked of it.
   const quiet = useRef(step);
@@ -110,6 +119,9 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     }, AUTO_RETRY_MS);
     return () => clearInterval(timer);
   }, [refresh]);
+  // focus follows the step (and the buttons a change of holder brings)
+  const buttons = `${step}|${show}|${close}|${unknown}`;
+  useEffect(() => { focusPrimary(); }, [buttons]);
   const fail = (action: PeerAction) => (e: unknown) => {
     const key = peerErrorKey(action, e);
     if (key === "cannotEnd") { setError(null); setStep("cannotEnd"); } else { setError(key); setStep("ask"); }
