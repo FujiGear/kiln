@@ -383,16 +383,15 @@ internal sealed class BuffGrants
         {
             // gone (the sweep has not seen it yet): its buff went with the character, this grant still counted
             if (NoteRejoin(key, s, _game.NowMs)) SaveRejoins();
-            g.End(over);
-            s.Grants.Remove(g);
+            Prune(s, _game.NowMs);
             Drop(key, s, BuffGrantEnd.TargetGone);
             return ok;
         }
-        g.End(over);
-        s.Grants.Remove(g);
         var now = _game.NowMs;
         Prune(s, now);
-        var game = Observe(key, s, now);
+        var game = Observe(key, s, now); // a cleanse seen here ended every share before this Remove
+        g.End(over);
+        s.Grants.Remove(g);
         var want = Wanted(s, now);
         if (want > now)
         {

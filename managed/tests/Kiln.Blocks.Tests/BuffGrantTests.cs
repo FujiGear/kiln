@@ -623,6 +623,33 @@ public sealed class BuffGrantTests
     }
 
     [Fact]
+    public void RemovingAfterTheTargetLeftReportsTargetGoneForEveryShare()
+    {
+        var (g, l, a, b) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var theirs = Done(l.Grant(Player, Aura, S(90), Player, b));
+        g.Here.Remove(Player);
+        Done(ours.Remove());
+        Assert.Equal(BuffGrantEnd.TargetGone, EndOf(ours));
+        Assert.Equal(BuffGrantEnd.TargetGone, EndOf(theirs));
+        Assert.Equal(0, l.Count);
+    }
+
+    [Fact]
+    public void RemovingAfterACleanseReportsTakenOffForEveryShare()
+    {
+        var (g, l, a, b) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var theirs = Done(l.Grant(Player, Aura, S(90), Player, b));
+        g.Now += BuffGrants.SettleMs;
+        g.Ends.Remove((Player, Aura));
+        Done(ours.Remove());
+        Assert.Equal(BuffGrantEnd.TakenOff, EndOf(ours));
+        Assert.Equal(BuffGrantEnd.TakenOff, EndOf(theirs));
+        Assert.Equal(0, l.Count);
+    }
+
+    [Fact]
     public void EndedRunsNoContinuationInsideKilnsCode()
     {
         var (g, l, a, _) = Setup();
