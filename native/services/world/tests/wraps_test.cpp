@@ -142,6 +142,55 @@ bool seh_write_other(Slice* out, void*, ProgramCtx*, uint64_t accessor, uint32_t
 }
 }  // namespace kw
 
+// The villager brain gate (kiln.creatures' brains.cpp, since 0.2.0-dev.31.33) over this file's real kiln.world: since
+// 0.2.0-dev.32.3 (Living Legends #52) the gate's whole path through the wraps and the layout, on a fixture enemy01 with the
+// game's own lists (brain_gate_on_enemy01 below). Its kiln.creatures side is stubbed as in creatures/tests/brains_test.cpp.
+#include "../../creatures/brains.cpp"
+
+namespace kcr {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 4242;
+uint64_t g_step = 0;
+Layout L;
+Fns fn;
+Features F;
+void logf(int, const char* fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    std::lock_guard lock(kw::g_log_mu);
+    kw::g_log_lines.emplace_back(buf);
+    if (std::getenv("KILN_TEST_LOG")) std::fprintf(stderr, "%s\n", buf);
+}
+bool seh_read(const void* p, void* out, size_t n) {
+    if (!p) return false;
+    std::memcpy(out, p, n);
+    return true;
+}
+bool seh_write(void* p, const void* in, size_t n) {
+    if (!p) return false;
+    std::memcpy(p, in, n);
+    return true;
+}
+// the villagers with a combat body kiln.creatures knows: their DynamicEnemy01BehaviorState (Pre writes land here)
+std::map<KilnEntity, std::vector<uint8_t>> g_gate_dyn;
+uint32_t g_gate_npc_hash = 0;  // kiln.world's hash of DynamicActiveNpcState
+bool on_tick() { return true; }
+uintptr_t world() { return 0x1000; }
+void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
+    if (size) *size = 0;
+    const auto it = g_gate_dyn.find(e);
+    if (it == g_gate_dyn.end() || (hash != H::Dyn && hash != g_gate_npc_hash)) return nullptr;
+    if (size) *size = static_cast<uint32_t>(it->second.size());
+    return it->second.data();
+}
+bool entity_exists(KilnEntity e) { return g_gate_dyn.count(e) != 0; }
+int64_t rules_ai_switch_offset() { return 0x498; }  // DynamicEnemy01BehaviorState.enabled
+bool rules_ai_off(KilnEntity) { return false; }
+}  // namespace kcr
+
 using namespace kw;
 
 namespace {
@@ -1350,7 +1399,7 @@ void retirement_under_load() {
 // (type indices FuelSetup 3, CurrentTransform 5, DynamicFuelSetup 10, Fuel 20: the WRITE group is NOT descriptor
 // order, which lists Fuel first). Each slot of row r points at base(slot) + 64 r; a write record's tracker is rec[5].
 constexpr uint32_t kRowStride = 64;
-uintptr_t g_slot_override[32];  // a slot whose rows point into real memory (base + 64 r)
+uintptr_t g_slot_override[256];  // a slot whose rows point into real memory (base + 64 r)
 uintptr_t slot_base(int slot) {
     return g_slot_override[slot] ? g_slot_override[slot] : 0x7000000ull + 0x10000ull * static_cast<unsigned>(slot);
 }
@@ -1417,7 +1466,8 @@ void KILN_CALL st_attr(KilnGameSlice* s, void*) { game_slice_iterate(s, &each_at
 // fuel_setup's descriptor lists (names as the engine stores them)
 NameRef g_fs_sread[] = {{"impact::AttributeRegistry", 25}};
 NameRef g_fs_tpl[] = {{"FuelSetup", 9}}, g_fs_ropt[] = {{"CurrentTransform", 16}},
-        g_fs_write[] = {{"Fuel", 4}, {"DynamicFuelSetup", 16}}, g_unser[] = {{"Health", 6}};
+        g_fs_write[] = {{"Fuel", 4}, {"DynamicFuelSetup", 16}}, g_unser[] = {{"Health", 6}},
+        g_nosuch[] = {{"NoSuchComponent", 15}};
 void counts(Job& j, uint8_t t, uint16_t r, uint16_t w) {
     j.bytes[0x4B0] = t;
     std::memcpy(j.bytes + 0x4B8, &r, 2);
@@ -1517,13 +1567,16 @@ void per_entity() {
     g_type_index = {{fnv1a("FuelSetup", fnv1a("keen::ecs::")), 3}, {fnv1a("CurrentTransform", fnv1a("keen::ecs::")), 5},
                     {fnv1a("DynamicFuelSetup", fnv1a("keen::ecs::")), 10}, {fnv1a("Fuel", fnv1a("keen::ecs::")), 20},
                     {fnv1a("Health", fnv1a("keen::ecs::")), 30}};
-    // the next world: fuel_setup with its lists, despawn_link with other_write_unser (no view)
+    // the next world: fuel_setup with its lists, despawn_link with other_write_unser and an all_write name the world does
+    // not know (no view: since 0.2.0-dev.32.3 the layout models other_write_unser, all_read and all_write; the unknown name
+    // refuses the view)
     world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
     wworld(0);
     g_wdesc[0].tpl = {g_fs_tpl, 1};
     g_wdesc[0].read_opt = {g_fs_ropt, 1};
     g_wdesc[0].write = {g_fs_write, 2};
     g_wdesc[4].other_write_unser = {g_unser, 1};
+    g_wdesc[4].all_write = {g_nosuch, 1};
     static uintptr_t registry[8]{};
     std::memcpy(g_wworld + kStorage, &registry, 0);
     const auto reg = reinterpret_cast<uintptr_t>(registry);
@@ -1571,13 +1624,13 @@ void per_entity() {
         const KilnResult rc = game_program_contract(KILN_WORLD_SERVER, 0, &c, text, sizeof text, &size);
         check(rc == KILN_OK && want0 == text && size == want0.size() && c == fnv(want0),
               "contract: the descriptor's text and its FNV-1a-32, as the program catalog writes them");
-        const std::string want4 = text_of("other_write_unser=Health\n") +
+        const std::string want4 = text_of("other_write_unser=Health\nall_write=NoSuchComponent\n") +
                                   "sys_read_opt=0000000000000000\nsys_write_opt=0000000000000000\n"
                                   "sys_write_parallel=0000000000000000\nflags=00000000\ninterval=0\n";
         uint32_t c4 = 0;
         check(game_program_contract(KILN_WORLD_SERVER, 4, &c4, text, sizeof text, nullptr) == KILN_OK && want4 == text &&
                   c4 == fnv(want4),
-              "contract: other_write_unser (a list the slot view does not model) is in it too");
+              "contract: other_write_unser and all_write are in it too");
         char small[8];
         uint32_t c2 = 0, size2 = 0;
         check(game_program_contract(KILN_WORLD_SERVER, 0, &c2, small, sizeof small, &size2) == KILN_OK && c2 == c &&
@@ -1596,7 +1649,9 @@ void per_entity() {
     KilnGameProgramInfo pi{};
     pi.size = sizeof pi;
     game_program_info(KILN_WORLD_SERVER, 4, &pi);
-    check((pi.flags & KILN_GAME_PROGRAM_NO_VIEW) != 0, "a program with other_write_unser has no view (flag)");
+    check((pi.flags & KILN_GAME_PROGRAM_NO_VIEW) == 0,
+          "a readable descriptor is no NO_VIEW program, also with other_write_unser and all_write (since 0.2.0-dev.32.3: the "
+          "flag is an unreadable descriptor's)");
 
     // the slice's archetype: the entity map holds entity 100 -> a record whose layout has bits 5 and 20
     alignas(16) static uint64_t layout_bits[2] = {(1ull << 5) | (1ull << 20), 0};
@@ -1633,6 +1688,12 @@ void per_entity() {
     run_slice(wentry(0), job);
     check(g_seen4.rcs.size() == 7 && g_seen4.rcs[6] == KILN_OK && g_seen4.count == 5 && g_seen4.ids.size() == 5,
           "iterate: every entity of the slice, once");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(it, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE && wi.detail[0] == 0,
+              "wrap info: an ACTIVE stage on a program with a slot view has no detail");
+    }
     bool same = true;
     for (uint32_t r = 0; r < g_seen4.ids.size(); ++r) same &= g_seen4.ids[r] == job.ids[r * 4] && g_seen4.rows[r] == r;
     check(same, "iterate: per-entity ids equal the job's id list, in row order");
@@ -1941,6 +2002,14 @@ void per_entity() {
     run_slice(wentry(0), other);
     check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0 && g_seen4.ct == 0, "counts that differ from the view: iteration "
           "works, no slot");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(it2, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE && wi.disabled == KILN_WRAP_OK &&
+                  std::string(wi.detail) ==
+                      "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor",
+              "wrap info: an ACTIVE stage whose view the engine's counts refuted says so (since 0.2.0-dev.32.3, LL #52)");
+    }
     game_program_unwrap(it2);
     wpre();
     // a program with no view: iterate works, no slot
@@ -1948,7 +2017,17 @@ void per_entity() {
     const KilnHandle nv = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
     wpre();
     run_slice(wentry(4), job);
-    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0, "a NO_VIEW program: iteration works, no slot");
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0, "a program with no slot view: iteration works, no slot");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(nv, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE &&
+                  std::string(wi.detail) == "no slot view: all_write: unknown component 'NoSuchComponent'",
+              "wrap info: an ACTIVE stage on a program with no slot view says why, naming the list and the name (since "
+              "0.2.0-dev.32.3, LL #52)");
+        check(logs_with("wraps: despawn_link has no slot view: all_write: unknown component 'NoSuchComponent'") == 1,
+              "kiln.log names the list and the name, once");
+    }
     game_program_unwrap(nv);
     wpre();
     // Attribute formulas: the program declares impact::AttributeRegistry; the Fuel block is clamped by them
@@ -2024,7 +2103,314 @@ void per_entity() {
     wpre();
     g_slot_override[9] = g_slot_override[15] = 0;
     g_wdesc[0].sys_read = NameListE{};
-    g_wdesc[0].tpl = g_wdesc[0].read_opt = g_wdesc[0].write = g_wdesc[4].other_write_unser = NameListE{};
+    g_wdesc[0].tpl = g_wdesc[0].read_opt = g_wdesc[0].write = g_wdesc[4].other_write_unser = g_wdesc[4].all_write = NameListE{};
+}
+
+// Since 0.2.0-dev.32.3 (Living Legends #52; docs/re/world.md "other_write_unser, all_read and all_write"): the game's
+// iteration builder (server 0x628e70, client 0x98cfe0) appends a program's other_read, then its other_write, then its
+// other_write_unser types, each by type index, to the job's "other" array (the O group, one qword each); all_read and
+// all_write take no iterator slot and no archetype match (they widen the scheduler's read and write sets only). enemy01
+// declares other_write_unser on both builds, so before this its view, and the villager brain gate's slot, did not exist.
+NameRef g_ou_write[] = {{"Fuel", 4}}, g_ou_oread[] = {{"Health", 6}, {"CurrentTransform", 16}},
+        g_ou_unser[] = {{"Health", 6}, {"CurrentTransform", 16}}, g_ou_all_read[] = {{"FuelSetup", 9}},
+        g_ou_all_write[] = {{"DynamicFuelSetup", 16}}, g_ou_events[] = {{"HitEvent", 8}};
+void unserialized_and_whole_world_lists() {
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    // despawn_link as enemy01 is built: an own write, other_read, other_write_unser of two of those types, an event in, and
+    // (enemy01 has none, collider_system has all_read) whole-world lists
+    g_wdesc[4].write = {g_ou_write, 1};
+    g_wdesc[4].other_read = {g_ou_oread, 2};
+    g_wdesc[4].other_write_unser = {g_ou_unser, 2};
+    g_wdesc[4].all_read = {g_ou_all_read, 1};
+    g_wdesc[4].all_write = {g_ou_all_write, 1};
+    g_wdesc[4].events_in = {g_ou_events, 1};
+    g_type_index[fnv1a("HitEvent", fnv1a("keen::ecs::"))] = 7;
+    const bool events_before = F.events;
+    const int64_t reg_events_before = L.reg_events;
+    F.events = true;
+    L.reg_events = 0x30;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+    KilnGameProgramInfo pi{};
+    pi.size = sizeof pi;
+    check(game_program_info(KILN_WORLD_SERVER, 4, &pi) == KILN_OK && (pi.flags & KILN_GAME_PROGRAM_NO_VIEW) == 0,
+          "other_write_unser, all_read and all_write: the program is no NO_VIEW program");
+    // the layout: [0] ctx | W Fuel 1..6 | O: other_read CurrentTransform 7, Health 8; other_write_unser CurrentTransform 9,
+    // Health 10 | EI HitEvent 11 (after the unserialized writes) | 12 qwords; all_read and all_write: no slot
+    KilnForeignLayout fl{};
+    fl.size = sizeof fl;
+    check(foreign_layout(KILN_WORLD_SERVER, kstr("despawn_link"), &fl) == KILN_OK && fl.counts[2] == 1 && fl.counts[5] == 4 &&
+              fl.counts[6] == 1 && fl.iter_size == 12 * 8,
+          "layout: other_write_unser takes O slots after other_write (W 1, O 2 + 2, EI 1, 12 qwords); all_read, all_write none");
+    check(foreign_slot(&fl, KILN_GAME_LIST_OTHER_READ, kstr("CurrentTransform")) == 7 &&
+              foreign_slot(&fl, KILN_GAME_LIST_OTHER_READ, kstr("Health")) == 8 &&
+              foreign_slot(&fl, KILN_GAME_LIST_EVENTS_IN, kstr("HitEvent")) == 11 &&
+              foreign_slot(&fl, KILN_GAME_LIST_WRITE, kstr("Fuel")) == 1,
+          "layout: other_read by type index, the unserialized writes after them, events in after those");
+    // a Before stage reaches its own write slot through the job the engine built (W 1, O 4, EI 1)
+    Job job(5);
+    counts(job, 0, 0, 1);
+    job.bytes[0x7A8] = 4;
+    const uint64_t ei = 1;
+    std::memcpy(job.bytes + 0x1A8, &ei, 8);
+    alignas(16) static uint8_t st[0x200]{};
+    st[8] = KILN_WORLD_SERVER;
+    uint8_t* stp = st;
+    std::memcpy(job.bytes, &stp, 8);
+    g_seen4 = Seen{};
+    const KilnHandle h = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
+    wpre();
+    run_slice(wentry(4), job);
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == slot_base(1) + kRowStride && g_seen4.fuel_writable == 1,
+          "a Before stage on a program with other_write_unser reaches its write slot (the villager brain gate's case)");
+    check(winfo(h).detail[0] == 0 && logs_with("wraps: despawn_link has no slot view") == 1,
+          "no slot-view reason for it (the one kiln.log line is per_entity's unknown name)");
+    // the engine's counts are the proof: a job whose O group lacked the unserialized writes refutes the view
+    game_program_unwrap(h);
+    wpre();
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+    const KilnHandle h2 = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
+    wpre();
+    job.bytes[0x7A8] = 2;
+    g_seen4 = Seen{};
+    run_slice(wentry(4), job);
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0 &&
+              std::string(winfo(h2).detail) ==
+                  "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor",
+          "a job whose O group has no unserialized writes: no slot, and the wrap says why");
+    game_program_unwrap(h2);
+    wpre();
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    g_wdesc[4].write = g_wdesc[4].other_read = g_wdesc[4].other_write_unser = g_wdesc[4].all_read = g_wdesc[4].all_write =
+        g_wdesc[4].events_in = NameListE{};
+    g_type_index.erase(fnv1a("HitEvent", fnv1a("keen::ecs::")));
+    F.events = events_before;
+    L.reg_events = reg_events_before;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+}
+
+// Since 0.2.0-dev.32.3 (Living Legends #52): kiln.creatures' villager brain gate over this kiln.world, on enemy01 with the
+// game's own 21 lists (sigdb/programs, both builds alike: other_write_unser DynamicEnemyMarker, Velocity). Before, kiln.world
+// had no slot view of it and the gate failed ("cannot reach DynamicEnemy01BehaviorState"); now its Before stage finds the
+// switch's write slot by type index in the job the engine builds for enemy01 (O = 9 other_read + 2 other_write_unser) and
+// writes each villager's switch there, before the update.
+std::vector<std::vector<NameRef>> g_e01_lists;  // stable storage of the fixture's names
+std::vector<std::string> g_e01_names;
+NameListE e01_list(std::initializer_list<const char*> names) {
+    auto& v = g_e01_lists.emplace_back();
+    for (const char* n : names) v.push_back(NameRef{n, std::strlen(n)});
+    return NameListE{v.data(), v.size()};
+}
+uint32_t e01_hash(std::string_view n) { return fnv1a(n, fnv1a("keen::ecs::")); }
+KilnWorldEventFn g_gate_world_fn = nullptr;
+uint32_t KILN_CALL gate_component_hash(KilnStr name) { return e01_hash(sv(name)); }
+KilnResult KILN_CALL gate_find(uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) {
+    uint32_t n = 0;
+    if (hash == kcr::g_gate_npc_hash)
+        for (const auto& [e, d] : kcr::g_gate_dyn) {
+            if (n < cap) out[n] = e;
+            ++n;
+        }
+    *count = n;
+    return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+KilnResult KILN_CALL gate_caps_find(KilnStr name, KilnCapRow* out) {
+    if (sv(name) != "villagers.combat.body") return KILN_ERR_NOT_FOUND;
+    out->state = KILN_CAP_AVAILABLE;
+    return KILN_OK;
+}
+KilnWorldApi g_gate_world{};
+KilnCapsApi g_gate_caps{};
+KilnApi g_gate_core{};
+void brain_gate_on_enemy01() {
+    const char* const saved_name = kWNames[4];
+    const EngineDesc saved_desc = g_wdesc[4];
+    const bool events_before = F.events, singletons_before = F.singletons;
+    const auto type_index_before = g_type_index;  // per_entity's indices (CurrentTransform 5, Health 30, ...) come back
+    const int64_t reg_events_before = L.reg_events;
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    uintptr_t registry = 0;  // per_entity's registry: wworld clears the world, the next world keeps it
+    std::memcpy(&registry, g_wworld + kStorage, 8);
+    // enemy01 as the game registers it (server .rdata 0x13533c0, client 0x1dfa150; docs/re/world.md)
+    kWNames[4] = "enemy01";
+    wworld(0);
+    std::memcpy(g_wworld + kStorage, &registry, 8);
+    EngineDesc& d = g_wdesc[4];
+    d.tpl = e01_list({"Enemy01BehaviorState", "EnemyArsenalReference", "PathWalker"});
+    d.tpl_opt = e01_list({"EnemyPhases", "Flying", "FlyingEnemy", "MovementColliderConfig"});
+    d.read = e01_list({"ClearPathToTarget", "CurrentTransform", "Faction", "Health", "DynamicHitReactionBehavior", "Velocity"});
+    d.read_opt = e01_list({"Boss", "EnemyMarkerCheck", "EnemySettings", "FriendSensor", "Gravity", "ImpactHierarchy",
+                           "PacifiedState", "ServerAnimationGraphSlotComponent", "SteeringBehavior_Separation", "UnitGroupMember"});
+    d.write = e01_list({"Actor", "ActorInput", "DynamicEnemy01BehaviorState", "DynamicFleeSensor", "DynamicLocomotion", "Movement",
+                        "DynamicNetworkLocomotion", "DynamicPathWalker", "ServerAnimationGraphInput", "Stamina"});
+    d.write_opt = e01_list({"DynamicAggro", "CombatFlags", "DynamicEnemyAiming", "EnemyDebug", "DynamicEnemyPhases", "DynamicFlying",
+                            "LifeTime", "MovementCollider", "SelectedTargets", "SlopeAlignment", "SteeringAgent",
+                            "DynamicSteeringLocomotion"});
+    d.sys_read = e01_list({"ActionSequenceRegistry", "BalancingRegistry", "TerraformingEfficiencyRegistry", "WeatherSystem",
+                           "ecs::ColliderSystem", "ecs::EntityGrid", "ecs::GameSettings", "ecs::PathGridSystem", "ecs::VoxelGrid",
+                           "g38_daytime::Daytime", "g38_enemy::EnemyArsenalRegistry", "g38_enemy::EnemyRegistry",
+                           "impact::AttributeRegistry"});
+    d.other_tpl = e01_list({"EnemyMarker", "EntityTagContainer"});
+    d.other_read = e01_list({"CombatTargetActor", "CurrentTransform", "DynamicEnemyMarker", "Faction", "Health", "Threat",
+                             "ThreatBonus", "TriggerShape", "Velocity"});
+    d.other_write_unser = e01_list({"DynamicEnemyMarker", "Velocity"});
+    d.events_in = e01_list({"CallForHelpEvent", "HitEvent", "HookEvent", "NoiseEvent", "SetEnemyVariableEvent",
+                            "StartGuardingEvent", "StopGuardingEvent", "SyncedAttackEvent"});
+    d.events_out = e01_list({"AddThreatTargetEvent", "ApplyPushBackEvent", "CallForHelpEvent", "EnemyAttackStartedEvent",
+                             "EnemyIsHelpingEvent", "EnemySfxEvent", "EnterFlyingStateEvent", "RestoreEnemyHealthEvent",
+                             "SetToggleStateEvent", "StartFlyingEvent", "StopFlyingEvent"});
+    d.interval = 1;
+    // the world's type indices: every component, template and event by name order (the singletons' plain hashes too)
+    std::vector<std::string> names;
+    for (const NameListE* l : {&d.tpl, &d.tpl_opt, &d.read, &d.read_opt, &d.write, &d.write_opt, &d.other_tpl, &d.other_read,
+                               &d.other_write_unser, &d.events_in, &d.events_out})
+        for (uint64_t i = 0; i < l->n; ++i) names.emplace_back(l->p[i].s, l->p[i].n);
+    names.emplace_back("DynamicActiveNpcState");
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    for (size_t i = 0; i < names.size(); ++i) g_type_index[e01_hash(names[i])] = static_cast<uint16_t>(64 + i);
+    for (uint64_t i = 0; i < d.sys_read.n; ++i)
+        g_type_index[fnv1a(std::string_view(d.sys_read.p[i].s, d.sys_read.p[i].n))] = static_cast<uint16_t>(400 + i);
+    const uint16_t npc_type = g_type_index[e01_hash("DynamicActiveNpcState")];
+    F.events = F.singletons = true;
+    L.reg_events = 0x30;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+    // the switch's write slot as the engine lays the job out: W after ctx, T 7, R 16, by type index among write+write_opt
+    std::vector<uint16_t> writes;
+    for (const NameListE* l : {&d.write, &d.write_opt})
+        for (uint64_t i = 0; i < l->n; ++i) writes.push_back(g_type_index[e01_hash(std::string_view(l->p[i].s, l->p[i].n))]);
+    std::sort(writes.begin(), writes.end());
+    const auto rank = std::find(writes.begin(), writes.end(), g_type_index[e01_hash("DynamicEnemy01BehaviorState")]) - writes.begin();
+    const int wslot = 1 + 7 + 16 + 6 * static_cast<int>(rank);
+    check(wslot != 1 + 7 + 16 + 6 * 2, "fixture: the switch's slot is not its descriptor place (the type order decides)");
+    alignas(16) static uint8_t dyn_rows[64 * 4 + 0x500]{};
+    g_slot_override[wslot] = reinterpret_cast<uintptr_t>(dyn_rows);
+    for (int r = 0; r < 3; ++r) dyn_rows[64 * r + 0x498] = 1;  // the game spawns an enemy brain switched on
+    // villagers 100..102 (one archetype with DynamicActiveNpcState), the entity map of their storage
+    alignas(16) static uint64_t npc_layout[16]{};
+    npc_layout[npc_type >> 6] |= 1ull << (npc_type & 63);
+    alignas(16) static uint8_t npc_record[0x20]{};
+    const auto nl = reinterpret_cast<uintptr_t>(npc_layout);
+    std::memcpy(npc_record + 0x18, &nl, 8);
+    const uint32_t first = 100;
+    std::memcpy(npc_record + 0x10, &first, 4);
+    static uint64_t mbits[1] = {0};
+    static uint32_t mkeys[8]{};
+    static uint64_t mvalues[8]{};
+    mkeys[100 & 7] = 100;  // entity 100's hash slot is 4, as its id's (per_entity)
+    mvalues[100 & 7] = reinterpret_cast<uintptr_t>(npc_record);
+    mbits[0] = 1ull << (100 & 7);
+    alignas(16) static uint8_t gstorage[0x200]{};
+    gstorage[8] = KILN_WORLD_SERVER;
+    uint8_t* gmap = gstorage + 0x40;
+    const uint64_t mcap = 8;
+    const uint32_t mcount = 1;
+    const auto pb = reinterpret_cast<uintptr_t>(mbits), pk = reinterpret_cast<uintptr_t>(mkeys), pv = reinterpret_cast<uintptr_t>(mvalues);
+    std::memcpy(gmap + 0x08, &pb, 8);
+    std::memcpy(gmap + 0x10, &mcap, 8);
+    std::memcpy(gmap + 0x28, &pk, 8);
+    std::memcpy(gmap + 0x40, &pv, 8);
+    std::memcpy(gmap + 0x54, &mcount, 4);
+    // the job the engine builds for enemy01's slice of them: T 7, R 16, W 22, S 13, OT 2, O 9 + 2, EI 8, EO 11
+    Job job(3);
+    counts(job, 7, 16, 22);
+    alignas(16) static uint8_t singletons[0x401]{};
+    singletons[0x400] = 13;
+    uint8_t* sp = singletons;
+    std::memcpy(job.bytes + 0xC0, &sp, 8);
+    job.bytes[0x7F8] = 2;
+    job.bytes[0x7A8] = 11;
+    const uint64_t ei = 8;
+    const uint32_t eo = 11;
+    std::memcpy(job.bytes + 0x1A8, &ei, 8);
+    std::memcpy(job.bytes + 0x1B0, &eo, 4);
+    uint8_t* gs = gstorage;
+    std::memcpy(job.bytes, &gs, 8);
+    // kiln.creatures with this kiln.world: its tables of kiln.world, kiln.caps and the core
+    g_gate_world.header.size = sizeof g_gate_world;
+    g_gate_world.component_hash = &gate_component_hash;
+    g_gate_world.find = &gate_find;
+    g_gate_world.game_program_find = &game_program_find;
+    g_gate_world.game_program_list = &game_program_list;
+    g_gate_world.game_program_wrap = &game_program_wrap;
+    g_gate_world.game_wrap_info = &game_wrap_info;
+    g_gate_world.game_slice_iterate = &game_slice_iterate;
+    g_gate_world.game_slice_slot = &game_slice_slot;
+    g_gate_world.game_slice_mark = &game_slice_mark;
+    g_gate_world.game_slice_archetype = &game_slice_archetype;
+    g_gate_world.game_archetype_has = &game_archetype_has;
+    g_gate_caps.header.size = sizeof g_gate_caps;
+    g_gate_caps.find = &gate_caps_find;
+    g_gate_core.size = sizeof g_gate_core;
+    g_gate_core.service = [](KilnStr name, uint32_t) -> const void* {
+        if (sv(name) == KILN_WORLD_SERVICE) return &g_gate_world;
+        if (sv(name) == KILN_CAPS_SERVICE) return &g_gate_caps;
+        return nullptr;
+    };
+    g_gate_core.subscribe_world = [](KilnOwner, KilnWorldEventFn f, void*, KilnHandle* h) -> KilnResult {
+        g_gate_world_fn = f;
+        *h = 1;
+        return KILN_OK;
+    };
+    g_gate_core.side = [] { return uint32_t{KILN_SIDE_CLIENT}; };  // Marshall's case: the server world of a hosting game
+    kcr::g_api = &g_gate_core;
+    kcr::g_gate_npc_hash = e01_hash("DynamicActiveNpcState");
+    for (KilnEntity e : {100u, 101u, 102u}) kcr::g_gate_dyn[e].assign(0x500, 1);
+    kcr::brains_init(&g_gate_core);
+    auto gate_pre = [] {
+        ++kcr::g_step;
+        kcr::brains_pre();
+    };
+    auto gate = [] {
+        KilnVillagerBrainsStatus st{};
+        st.size = sizeof st;
+        kcr::villager_brains_status_api(&st);
+        return st;
+    };
+    gate_pre();  // asks for the Before stage on enemy01
+    check(gate().state == KILN_VILLAGER_BRAINS_PENDING, "gate: the Before stage on enemy01 is asked for");
+    wpre();      // kiln.world applies it (and makes enemy01's view)
+    gate_pre();
+    check(gate().state == KILN_VILLAGER_BRAINS_ACTIVE && winfo(kcr::g_wrap).detail[0] == 0,
+          "gate: active on enemy01 with other_write_unser, kiln.world has its slot view (was: no slot view, failed)");
+    run_slice(wentry(4), job);
+    const KilnVillagerBrainsStatus a = gate();
+    check(dyn_rows[0x498] == 0 && dyn_rows[64 + 0x498] == 0 && dyn_rows[128 + 0x498] == 0 && a.stage_writes == 3 &&
+              a.villager_slices == 1 && a.state == KILN_VILLAGER_BRAINS_ACTIVE && kcr::s_slot_misses.load() == 0,
+          "gate: the stage wrote every villager's switch off through the switch's write slot, before enemy01's update");
+    check(kcr::villager_brain_api(77, 101, 1) == KILN_OK, "gate: an owner turns villager 101's brain on");
+    gate_pre();  // an "on" counts from the next Pre
+    run_slice(wentry(4), job);
+    check(dyn_rows[0x498] == 0 && dyn_rows[64 + 0x498] == 1 && dyn_rows[128 + 0x498] == 0 && gate().state == KILN_VILLAGER_BRAINS_ACTIVE,
+          "gate: his switch on through the same slot, the others' off");
+    check(logs_with("villagers.combat: brain gate active (server world of a self-hosted client)") == 1 &&
+              logs_with("wraps: enemy01 has no slot view") == 0,
+          "gate: kiln.log says active on the self-hosted side; kiln.world logs no missing view");
+    // done: the gate's stage out, its world forgotten, the fixture gone
+    kcr::brains_release_owner(77);
+    uint32_t pending = 0;
+    game_wraps_release(kcr::g_owner, &pending);
+    wpre();
+    const KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, 0x1000};
+    if (g_gate_world_fn) g_gate_world_fn(&stop, nullptr);
+    kcr::g_wrap = 0;
+    kcr::g_gate_dyn.clear();
+    g_slot_override[wslot] = 0;
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    kWNames[4] = saved_name;
+    g_wdesc[4] = saved_desc;
+    wworld(0);
+    std::memcpy(g_wworld + kStorage, &registry, 8);
+    g_type_index = type_index_before;
+    F.events = events_before;
+    F.singletons = singletons_before;
+    L.reg_events = reg_events_before;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
 }
 
 // Stress, as the engine runs it: Pre on the main thread (4 wraps on entity programs come and go every 50 steps), then
@@ -2745,6 +3131,8 @@ int main(int argc, char** argv) {
     retirement_under_load();
     record_link_refused();
     per_entity();
+    unserialized_and_whole_world_lists();
+    brain_gate_on_enemy01();
     foreign_views();
     directory_read_in_stage();
     stress_steps();

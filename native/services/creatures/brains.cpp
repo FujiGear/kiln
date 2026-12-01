@@ -22,6 +22,9 @@
 // kiln.routines has published that step's holds and the worker skip asked with the order starts at the next Pre too (both
 // brains would move him for the rest of the step otherwise). An "off" is written at once (a step with neither is safe).
 // Nothing runs in a start without villager combat bodies (kiln.content's row villagers.combat.body).
+// A stage that cannot reach the switch fails closed (Pre writes again): since 0.2.0-dev.32.3 (LL #52) at once when kiln.world
+// says enemy01 has no slot view (game_wrap_info's detail of an ACTIVE stage), with kiln.world's reason, else at the first
+// villager slice that misses.
 // kiln.log (since 0.2.0-dev.32.3, LL #52): "villagers.combat: brain gate <state> (<world side>): <why>" whenever the state
 // or its reason changes, and "brain gate not armed" once when a world starts without bodies.
 //
@@ -31,6 +34,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 #include "internal.h"
 #include "services/kiln_caps.h"
@@ -45,6 +49,7 @@ constexpr char kProgram[] = "enemy01";
 constexpr char kBrain[] = "DynamicEnemy01BehaviorState";
 constexpr uint64_t kScanStepsFailed = 25, kScanStepsActive = 250;  // waiting or pending: every Pre
 constexpr int32_t kPriority = 1000000;  // first among the Befores: the switch is set before any other stage reads it
+constexpr char kNoView[] = "no slot view";  // kiln.world's ACTIVE-stage detail when the program has none (since 0.2.0-dev.32.3)
 
 const KilnWorldApi* W = nullptr;
 const KilnCapsApi* g_caps = nullptr;
@@ -255,15 +260,23 @@ void ask_for_stage() {
 
 void follow_stage() {
     if (!g_wrap) return;
-    if (s_slot_misses.load(std::memory_order_relaxed)) {
-        // the stage cannot reach a villager's switch: fail closed (Pre writes again, villagers.combat goes off)
-        set_state(KILN_VILLAGER_BRAINS_FAILED, "the Before stage on enemy01 cannot reach DynamicEnemy01BehaviorState (kiln.world's view of "
-                                               "the program differs): Pre writes only");
-        return;
-    }
     KilnGameWrapInfo info{};
     info.size = sizeof info;
-    if (W->game_wrap_info(g_wrap, &info) != KILN_OK) return;
+    const bool known = W->game_wrap_info(g_wrap, &info) == KILN_OK;
+    info.detail[sizeof info.detail - 1] = 0;
+    // Since 0.2.0-dev.32.3 (LL #52): an ACTIVE stage's detail is kiln.world's word on why enemy01 has no slot view; then the
+    // stage can reach no villager's switch, and the gate says so at once, in kiln.world's words, before a villager slice misses
+    const bool no_view = known && info.state == KILN_WRAP_ACTIVE && info.disabled == KILN_WRAP_OK &&
+                         std::strncmp(info.detail, kNoView, sizeof kNoView - 1) == 0;
+    if (no_view || s_slot_misses.load(std::memory_order_relaxed)) {
+        // the stage cannot reach a villager's switch: fail closed (Pre writes again, villagers.combat goes off)
+        set_state(KILN_VILLAGER_BRAINS_FAILED,
+                  no_view ? std::string("enemy01's Before stage: ") + info.detail + ": Pre writes only"
+                          : "the Before stage on enemy01 cannot reach DynamicEnemy01BehaviorState (kiln.world's view of the program "
+                            "differs): Pre writes only");
+        return;
+    }
+    if (!known) return;
     if (info.state == KILN_WRAP_ACTIVE && info.disabled == KILN_WRAP_OK) {
         set_state(KILN_VILLAGER_BRAINS_ACTIVE, "the Before stage on enemy01 gates every villager's enemy brain");
     } else if (info.state == KILN_WRAP_PENDING) {
