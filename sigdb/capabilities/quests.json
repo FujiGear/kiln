@@ -10,11 +10,27 @@
       ],
       "producer": "kiln.knowledge",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "writes": [
+        {
+          "what": "knowledge granted through the game's knowledge queue",
+          "via": [
+            "players/KnowledgeQueuePush",
+            "players/KnowledgeIndex"
+          ],
+          "at": "native/services/quests/knowledge.cpp:1815-1840"
+        }
+      ],
       "evidence": [
-        "native/services/quests/kiln_knowledge.h:48"
-      ]
+        "native/services/quests/kiln_knowledge.h:48",
+        "native/services/quests/knowledge.cpp:1810-1880"
+      ],
+      "confidence": "guess",
+      "note": "knowledge reads, grants, revokes and holds (see the quests.* rows)"
     },
     "kiln.survivors": {
       "kind": "service",
@@ -22,12 +38,27 @@
         "server"
       ],
       "producer": "kiln.survivors",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "survivors.assign"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a survivor's bed assignment written on both sides (tracked)",
+          "at": "native/services/quests/survivors.cpp:97",
+          "literals": [
+            "native/services/quests/survivors.cpp:92 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+          ]
+        }
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_survivors.h:55"
-      ]
+        "native/core/abi/services/kiln_survivors.h:55",
+        "native/services/quests/survivors.cpp:336-350"
+      ],
+      "confidence": "guess",
+      "note": "survivors: read, recruit, summon, assign; highest class the bed writes"
     },
     "npcs.client_roster_read": {
       "kind": "service-row",
@@ -36,13 +67,17 @@
         "server"
       ],
       "producer": "kiln.quests",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.npc"
+        ]
+      },
       "evidence": [
-        "native/services/quests/roster.cpp:558",
-        "native/services/quests/roster.cpp:560"
-      ]
+        "native/services/quests/roster.cpp:558"
+      ],
+      "confidence": "guess",
+      "note": "a client's view of the roster"
     },
     "npcs.expanded_roster": {
       "kind": "service-row",
@@ -52,12 +87,25 @@
       ],
       "producer": "kiln.quests",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.npc_pages"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's extra roster pages (quests.npc_pages)",
+          "via": [
+            "quests/NpcRegistrySetUnlocks"
+          ],
+          "at": "native/services/quests/roster.cpp:285"
+        }
+      ],
       "evidence": [
-        "native/services/quests/roster.cpp:285",
-        "native/services/quests/roster.cpp:288"
-      ]
+        "native/services/quests/roster.cpp:285"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's extra roster pages (quests.npc_pages)"
     },
     "npcs.roster_budget": {
       "kind": "service-row",
@@ -66,13 +114,17 @@
         "server"
       ],
       "producer": "kiln.quests",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.npc"
+        ]
+      },
       "evidence": [
-        "native/services/quests/roster.cpp:552",
-        "native/services/quests/roster.cpp:555"
-      ]
+        "native/services/quests/roster.cpp:552"
+      ],
+      "confidence": "guess",
+      "note": "the roster's room left (a read)"
     },
     "npcs.roster_read": {
       "kind": "service-row",
@@ -81,13 +133,17 @@
         "server"
       ],
       "producer": "kiln.quests",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.npc"
+        ]
+      },
       "evidence": [
-        "native/services/quests/roster.cpp:551",
-        "native/services/quests/roster.cpp:554"
-      ]
+        "native/services/quests/roster.cpp:551"
+      ],
+      "confidence": "guess",
+      "note": "the NPC roster read"
     },
     "quests.boot_pack": {
       "kind": "service-row",
@@ -96,12 +152,22 @@
       ],
       "producer": "kiln.quests",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.boot"
+        ]
+      },
+      "writes": [
+        {
+          "what": "boot packs' quests and NPCs applied",
+          "at": "native/services/quests/native_pack.cpp:901"
+        }
+      ],
       "evidence": [
-        "native/services/quests/native_pack.cpp:901",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:89"
-      ]
+        "native/services/quests/native_pack.cpp:901"
+      ],
+      "confidence": "guess",
+      "note": "quest and NPC data packs applied at boot into the game's data"
     },
     "quests.changes": {
       "kind": "sigdb-feature",
@@ -110,11 +176,33 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/KnowledgeApplyQueue",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:1868"
+        }
+      ],
+      "writes": [
+        {
+          "what": "knowledge revoked or set in the apply queue",
+          "via": [
+            "quests/KnowledgeApplyQueue"
+          ],
+          "at": "native/services/quests/knowledge.cpp:1868"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:241"
-      ]
+        "native/services/quests/knowledge.cpp:1843-1850",
+        "native/services/quests/knowledge.cpp:1866-1872"
+      ],
+      "confidence": "guess",
+      "note": "revoke/set of knowledge and change events: the apply queue is hooked"
     },
     "quests.client_input": {
       "kind": "sigdb-feature",
@@ -123,11 +211,33 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/KnowledgeInputPush",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:1875"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a client's knowledge input refused",
+          "via": [
+            "quests/KnowledgeInputPush"
+          ],
+          "at": "native/services/quests/knowledge.cpp:1875"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:288"
-      ]
+        "native/services/quests/knowledge.cpp:1854",
+        "native/services/quests/knowledge.cpp:1875"
+      ],
+      "confidence": "checked",
+      "note": "client knowledge input vetoed (a mid hook at KnowledgeInputPush)"
     },
     "quests.dialogue": {
       "kind": "sigdb-feature",
@@ -136,11 +246,33 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/DialogLineFound",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:1881"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a dialogue line's knowledge held back",
+          "via": [
+            "quests/DialogLineFound"
+          ],
+          "at": "native/services/quests/knowledge.cpp:1881"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:278"
-      ]
+        "native/services/quests/knowledge.cpp:1852",
+        "native/services/quests/knowledge.cpp:1881"
+      ],
+      "confidence": "checked",
+      "note": "dialogue-line knowledge held (a mid hook at DialogLineFound)"
     },
     "quests.journal": {
       "kind": "sigdb-feature",
@@ -148,12 +280,17 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:257"
-      ]
+        "native/services/quests/knowledge.cpp:1850"
+      ],
+      "confidence": "checked",
+      "note": "journal queries evaluated with the game's QueryEval (a read)"
     },
     "quests.knowledge": {
       "kind": "sigdb-feature",
@@ -162,11 +299,26 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "players.skill_knowledge"
+        ]
+      },
+      "writes": [
+        {
+          "what": "knowledge granted through the game's knowledge queue",
+          "via": [
+            "players/KnowledgeQueuePush",
+            "players/KnowledgeIndex"
+          ],
+          "at": "native/services/quests/knowledge.cpp:1815-1840"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:206"
-      ]
+        "native/services/quests/knowledge.cpp:1815-1840"
+      ],
+      "confidence": "guess",
+      "note": "the world's knowledge read and granted through the game's knowledge queue"
     },
     "quests.npc": {
       "kind": "sigdb-feature",
@@ -174,12 +326,20 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/quests/roster.cpp:493 NpcResource stride 136"
+        ],
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
       "evidence": [
-        "sigdb/symbols/server.d/quests.json:266"
-      ]
+        "native/services/quests/roster.cpp:488-492"
+      ],
+      "confidence": "guess",
+      "note": "the NPC registry's layout read (npcs, version, state); the NpcResource stride 136 is compiled in"
     },
     "quests.npc_body": {
       "kind": "service-row",
@@ -188,12 +348,23 @@
       ],
       "producer": "kiln.quests",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.boot_pack"
+        ]
+      },
+      "writes": [
+        {
+          "what": "NPC body templates",
+          "at": "native/services/quests/native_pack.cpp:1003"
+        }
+      ],
       "evidence": [
         "native/services/quests/native_pack.cpp:908",
         "native/services/quests/native_pack.cpp:1003"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "NPC bodies of packs (templates registered at boot)"
     },
     "quests.npc_pages": {
       "kind": "sigdb-feature",
@@ -202,11 +373,46 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "quests.npc"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/NpcIsUnlocked",
+          "mode": "steer",
+          "at": "native/services/quests/roster.cpp:589"
+        },
+        {
+          "symbol": "quests/NpcRegistrySetUnlocks",
+          "mode": "steer",
+          "at": "native/services/quests/roster.cpp:590"
+        },
+        {
+          "symbol": "quests/NpcEvalUnlocks",
+          "mode": "steer",
+          "at": "native/services/quests/roster.cpp:591"
+        }
+      ],
+      "writes": [
+        {
+          "what": "NPC unlock answers and the registry's unlock mask changed for Kiln's roster pages",
+          "via": [
+            "quests/NpcEvalUnlocks",
+            "quests/NpcRegistrySetUnlocks",
+            "quests/NpcIsUnlocked",
+            "quests/NpcFind"
+          ],
+          "at": "native/services/quests/roster.cpp:589-591"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/dev29-17c-roster-cap.json:74"
-      ]
+        "native/services/quests/roster.cpp:495-505",
+        "native/services/quests/roster.cpp:589-591"
+      ],
+      "confidence": "checked",
+      "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
     },
     "survivors.assign": {
       "kind": "service-row",
@@ -214,13 +420,26 @@
         "server"
       ],
       "producer": "kiln.quests",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "survivors.assignment.layout"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a survivor's bed assignment written on both sides (tracked)",
+          "at": "native/services/quests/survivors.cpp:97",
+          "literals": [
+            "native/services/quests/survivors.cpp:92 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+          ]
+        }
+      ],
       "evidence": [
-        "native/services/quests/survivors.cpp:347",
-        "managed/services/Kiln.Quests/Survivors.cs:24"
-      ]
+        "native/services/quests/survivors.cpp:347-349"
+      ],
+      "confidence": "checked",
+      "note": "two-sided tracked bed writes through the bed program"
     },
     "survivors.assignment.layout": {
       "kind": "sigdb-feature",
@@ -229,13 +448,21 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "writes": [
+        {
+          "what": "a survivor's bed assignment written on both sides (tracked)",
+          "at": "native/services/quests/survivors.cpp:97",
+          "literals": [
+            "native/services/quests/survivors.cpp:92 hashed type names of the bed records (h_common, h_bed, h_saved, h_base)"
+          ]
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/dev31-18-survivors.json:63",
-        "sigdb/symbols/client.d/dev31-18-survivors.json:63"
-      ]
+        "native/services/quests/survivors.cpp:90-100"
+      ],
+      "confidence": "guess",
+      "note": "the bed assignment's layout: two-sided tracked bed writes use it"
     },
     "survivors.read": {
       "kind": "service-row",
@@ -243,13 +470,17 @@
         "server"
       ],
       "producer": "kiln.quests",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.npc"
+        ]
+      },
       "evidence": [
-        "native/services/quests/survivors.cpp:340",
-        "managed/services/Kiln.Quests/Survivors.cs:18"
-      ]
+        "native/services/quests/survivors.cpp:340"
+      ],
+      "confidence": "checked",
+      "note": "survivors read (kiln.knowledge's roster)"
     },
     "survivors.recruit": {
       "kind": "service-row",
@@ -258,12 +489,23 @@
       ],
       "producer": "kiln.quests",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "quests.changes",
+          "kiln.items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a survivor recruited (knowledge grant + item)",
+          "at": "native/services/quests/survivors.cpp:341"
+        }
+      ],
       "evidence": [
-        "native/services/quests/survivors.cpp:341",
-        "managed/services/Kiln.Quests/Survivors.cs:20"
-      ]
+        "native/services/quests/survivors.cpp:341"
+      ],
+      "confidence": "checked",
+      "note": "recruit: a knowledge grant, the registry's confirmation and a kiln.items tool"
     },
     "survivors.summon": {
       "kind": "service-row",
@@ -272,12 +514,22 @@
       ],
       "producer": "kiln.quests",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "kiln.spawn"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a survivor summoned home: kiln.creatures Reset or a kiln.spawn body, inside kiln.build base zones",
+          "at": "native/services/quests/survivors.cpp:342-343"
+        }
+      ],
       "evidence": [
-        "native/services/quests/survivors.cpp:342",
-        "managed/services/Kiln.Quests/Survivors.cs:22"
-      ]
+        "native/services/quests/survivors.cpp:342-343"
+      ],
+      "confidence": "checked"
     }
   }
 }
