@@ -336,6 +336,7 @@ void recipe_record() {
     check(kc::def_mod(def("", "blocks:kiln-storage-terminal", 1)) == "kiln-storage-terminal", "a blocks: owner's definition is that mod's");
     check(kc::def_mod(def("lumen", "mod lumen", 1)) == "lumen", "a mod's own definition: its mod");
     check(kc::def_mod(def("", "server sync", 1)).empty() && kc::def_mod(def("", "kiln", 1)).empty(), "no mod: a server's sync, Kiln's own");
+    check(kc::def_mod(def("", "blocks:lumen:kind:plate", 1)) == "lumen", "a kind plan's owner (blocks:<mod>:kind:<plan>): that mod's");
     const fs::path dir = fs::path(root) / "kiln-quests" / "native";
     const fs::path ledger = dir / "kiln-storage-terminal.recipes.json";
     // an earlier start's record stays: the file only grows

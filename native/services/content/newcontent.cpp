@@ -810,12 +810,13 @@ using DefPtr = std::shared_ptr<Def>;
 // made under its own owner for a mod's data files ("blocks:<id>", Kiln.Blocks BlockJson.cs / BootLowering.cs), that mod. Its
 // `mod` stays as it is (the registry's front-end list reads it); this is for what follows the mod's own folder: a model its
 // assets.json declares (a dedicated server that did not cook) and the record of its recipes. Empty: no mod (a placeholder's
-// and an orphan's are left out by their callers).
+// and an orphan's are left out by their callers). A kind plan's owner is "blocks:<id>:kind:<plan>" (Kinds/KindApply.cs): what
+// the plan generated for that mod is the mod's too.
 std::string def_mod(const Def& d) {
     if (!d.mod.empty()) return d.mod;
-    static constexpr const char kBlocks[] = "blocks:";
-    if (d.owner_label.rfind(kBlocks, 0) == 0) return d.owner_label.substr(sizeof kBlocks - 1);
-    return {};
+    static constexpr size_t kFrom = sizeof "blocks:" - 1;
+    if (d.owner_label.rfind("blocks:", 0) != 0) return {};
+    return d.owner_label.substr(kFrom, d.owner_label.find(':', kFrom) - kFrom);
 }
 
 bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, std::string* why) {
