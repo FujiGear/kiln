@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Tests of tools/gate/game_values.py on a throwaway repository: each kind of compiled-in game value is found (offsets,
+layout constants and size checks, enum numbers by the dump's type names, exact build lists, byte patterns); comments,
+messages, Kiln ABI checks, name hashes and Kiln limits are not; an annotation or an allowlist row exempts a value, one
+more use of an allowed literal fails, malformed rows and annotations fail, stale rows are listed, the warn switch
+(--warn, KILN_GAME_VALUES_WARN=1) prints but passes. python3 -I tools/gate/test_game_values.py"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECK = os.path.join(HERE, 'game_values.py')
+sys.path.insert(0, HERE)
+import game_values  # noqa: E402
+
+SHA = 'd6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605'
+
+
+class Lines(unittest.TestCase):
+    """hits_in on one line: what is a game value and what is not."""
+
+    @classmethod
+    def setUpClass(cls):
+        game_values.GAME_ENUMS.clear()
+        game_values.GAME_ENUMS.update({'PlayerInputType', 'FactionType'})
+        game_values.GAME_STRUCTS.clear()
+        game_values.GAME_STRUCTS.update({'ItemInfo', 'DynamicAggro'})
+
+    def hits(self, code, comment='', above=''):
+        return game_values.hits_in(code, comment, above)
+
+    def line(self, text):
+        code, comment, _ = game_values.split(text, False)
+        return self.hits(code, comment)
+
+    def scan(self, text, name='x.cpp'):
+        d = tempfile.mkdtemp(prefix='game-values-scan-')
+        try:
+            with open(os.path.join(d, name), 'w') as f:
+                f.write(text)
+            hits, bad = game_values.scan(d, name)
+            self.assertEqual(bad, [])
+            return [(line, kind, lit) for line, kind, lit, _ in hits]
+        finally:
+            shutil.rmtree(d)
+
+    def test_offsets(self):
+        self.assertEqual(self.line('const bool fits = info[0x104] == slot;'), [('offset', '[0x104]')])
+        self.assertEqual(self.line('ev.actor = rd32(d + 0x8);'), [('offset', '+0x8')])
+        self.assertEqual(self.line('const uint8_t* info = *reinterpret_cast<uint8_t* const*>(out + 8);'), [('offset', '+8')])
+        self.assertEqual(self.line('let used = *(queue.add(0x10) as *const u32) as usize;'), [('offset', 'add(0x10)')])
+        self.assertEqual(self.line('var op = b.U32(at + 0x5c);'), [('offset', '+0x5c')])
+        self.assertEqual(self.line('x = base + i * 0x1b0;'), [('offset', '*0x1b0')])
+        self.assertIn(('offset', 'offset==0x28'), self.line('ok = api->constant(text("tools/cost.cell"), &offset) == KILN_OK && offset == 0x28;'))
+
+    def test_accessor_offsets(self):
+        # a typed accessor with the displacement as its second argument
+        self.assertEqual(self.line('const uint32_t lo = rd<uint32_t>(info, 0x674), hi = rd<uint32_t>(info, 0x678);'),
+                         [('offset', 'rd<uint32_t>(,0x674)'), ('offset', 'rd<uint32_t>(,0x678)')])
+        self.assertEqual(self.line('if (get<uint8_t>(a->storage, 8) != 0) return;'), [('offset', 'get<uint8_t>(,8)')])
+        self.assertEqual(self.line('at<float>(r, 0x2C) = 1.0f;'), [('offset', 'at<float>(,0x2c)')])
+        # offset 0, std::get, a method named get, a non-accessor template: not offsets
+        for text in ('const uint64_t slot = rd<uint64_t>(op, 0);', 'auto v = std::get<uint32_t>(t, 4);',
+                     'auto p = pool.get<Item>(id, 16);', 'auto* mem = alloc_near(near, std::max<size_t>(size, 0x1000));'):
+            self.assertEqual(self.line(text), [], text)
+
+    def test_spaced_byte_patterns(self):
+        self.assertEqual(self.line('uint8_t* loop = Find("40 53 55 56 57 48 81 EC ?? 00", nullptr);'),
+                         [('bytes', '4053555657488' '1EC??00')])
+        self.assertEqual(self.line('if (!qualify(site - 5, "E8 ?? ?? ?? ??")) return;'), [('bytes', 'E8????????')])
+        self.assertEqual(self.line('const char* s = "pick 48 8B 05";'), [])     # text, not a pattern string
+        self.assertEqual(self.line('// "48 8B ?? 05": the pattern form'), [])    # a comment
+
+    def test_multi_line_lists(self):
+        scan = self.scan
+        # an enum body under a comment naming the game's enum
+        self.assertEqual(scan('// keen::PixelFormat values\nenum : uint32_t {\n    R8_unorm = 9, R8_srgb = 15,\n'
+                              '    BC7_unorm = 145,\n};\nint x = 9;\n'),
+                         [(3, 'enum', '9'), (3, 'enum', '15'), (4, 'enum', '145')])
+        # C#: the brace on its own line, the summary naming keen::
+        self.assertEqual(scan('/// <summary>keen::UiState: the state.</summary>\npublic enum GameUiState : byte\n{\n'
+                              '    Loading = 2,\n    Play = 7,\n}\n', 'x.cs'),
+                         [(4, 'enum', '2'), (5, 'enum', '7')])
+        # Kiln's own enum: nothing
+        self.assertEqual(scan('enum class Mode : uint8_t {\n    Off = 0, On = 1, Auto = 2,\n};\n'), [])
+        # a constant list over several lines on a game struct
+        self.assertEqual(scan('constexpr size_t kItemSlot = 0x104,  // keen::ItemInfo\n    kItemLevels = 0x674;\n'),
+                         [(1, 'layout', 'kItemSlot=0x104'), (2, 'layout', 'kItemLevels=0x674')])
+        # Kiln's own flag list over several lines: only its first line is judged as before
+        self.assertEqual(scan('public const uint ReasonNone = 0, ReasonNoWorld = 1,\n    ReasonLayoutOff = 9;\n', 'x.cs'), [])
+
+    def test_layout(self):
+        self.assertEqual(self.line('inline constexpr size_t kDynamicAggroSize = 0xb20;'), [('layout', 'kDynamicAggroSize=0xb20')])
+        self.assertEqual(self.line('constexpr size_t kU_Known = 0x4, kU_Levels = 0x804;'),
+                         [('layout', 'kU_Known=0x4'), ('layout', 'kU_Levels=0x804')])
+        self.assertEqual(self.line('constexpr size_t kOffPosition = 8;'), [('layout', 'kOffPosition=8')])
+        self.assertEqual(self.line('static_assert(sizeof(WorldTransform) == 56);'), [('layout', 'sizeof(WorldTransform)==56')])
+        self.assertEqual(self.line('alignas(16) uint8_t buf[0x68];'), [('layout', '[0x68]')])
+        self.assertEqual(self.line('const DESCRIPTOR: usize = 0xf0;'), [('layout', 'DESCRIPTOR=0xf0')])
+
+    def test_enums_by_game_type_names(self):
+        self.assertEqual(self.line('constexpr int kSprint = 53;  // PlayerInputType.Sprint'), [('enum', 'kSprint=53')])
+        self.assertEqual(self.line('constexpr uint8_t kPlayerAlly = 11;  // keen::FactionType PlayerAlly'),
+                         [('enum', 'kPlayerAlly=11')])
+        self.assertEqual(self.line('E.trigger(out, input, 0x38 /* PlayerInputType: none */);'), [('enum', '0x38')])
+        self.assertEqual(self.line('if (faction == 7) return;  // FactionType Player'), [('enum', '7')])
+        # a bit constant whose comment sits above it
+        self.assertEqual(self.hits('constexpr uint32_t kNoPermission = 1u << 14;', '', ' CursorFlag bits: PlayerInputType'),
+                         [('enum', 'kNoPermission=1u<<14')])
+        # no game enum named: Kiln's own constants
+        self.assertEqual(self.line('constexpr uint32_t kSlots = 64;'), [])
+        self.assertEqual(self.line('constexpr uint32_t kFlagStop = 1u << 3;'), [])
+        self.assertEqual(self.line('new Color(0xa1, 0xae, 0x96),  // ItemRarity'), [])
+
+    def test_build_lists(self):
+        self.assertEqual(self.line('{"%s", false,' % SHA), [('build', SHA)])
+        self.assertEqual(self.line('inline constexpr uint32_t kTestedBuilds[] = {1792148057, 1793791038};'),
+                         [('build', '1792148057'), ('build', '1793791038')])
+        self.assertEqual(self.line('if (build == 27054986) return;'), [('build', '27054986')])
+        # a message naming a build is text
+        self.assertEqual(self.line('const char* from = "the layout measured on server 26430253";'), [])
+
+    def test_bytes(self):
+        self.assertEqual(self.line('    0x48,0x8b,0xc4,0x48,0x89,0x58,0x18,'), [('bytes', '0x48,0x8b,0xc4,0x48')])
+        self.assertEqual(self.line(r'if (std::memcmp(p, "\x48\x89\x5c\x24", 4) == 0) {'), [('bytes', r'\x48\x89\x5c\x24')])
+        self.assertEqual(self.line('const uint8_t e[] = {0x48, 0x89};'), [])
+
+    def test_not_game_values(self):
+        for text in (
+            '// info[0x104] is the slot type',                                 # a comment
+            'return fail("the pide at +0x0c is not where it was");',            # a message
+            'static_assert(sizeof(KilnItemsApi) == 400);',                      # Kiln's ABI
+            'public const uint TypeUiTexture = 0xf9e86997;',                    # a name hash
+            '[0x9786a9f3] = (PlaceKind.Region, "area"),',                       # a name hash as a key
+            'constexpr uint32_t kMaxModels = 0x40;',                            # a Kiln limit
+            'constexpr double kPiD = 3.14159265358979323846;',                  # not an integer
+            'if (descriptor.Format != 1) throw new ArgumentException("x");',    # not an offset name
+            'var sb = new StringBuilder(s.Length + 2);',                        # not a read helper
+            'int n = count + 1;',
+        ):
+            self.assertEqual(self.line(text), [], text)
+
+
+class Repo(unittest.TestCase):
+    """The whole check on a throwaway repository."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='game-values-')
+        subprocess.run(['git', 'init', '-q', self.root], check=True)
+        self.put('sigdb/types/server/x.json', json.dumps({'types': [
+            {'name': 'PlayerInputType', 'values': [{'name': 'Sprint', 'value': 53}]},
+            {'name': 'ItemInfo', 'fields': []}]}))
+        self.allow = ['# path\tkind\tliteral\tcount\treason\n']
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def put(self, path, text):
+        p = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as f:
+            f.write(text)
+        subprocess.run(['git', '-C', self.root, 'add', path], check=True)
+
+    def run_check(self, *args, env=None):
+        os.makedirs(os.path.join(self.root, 'tools/gate'), exist_ok=True)
+        with open(os.path.join(self.root, 'tools/gate/game_values.tsv'), 'w') as f:
+            f.writelines(self.allow)
+        e = dict(os.environ)
+        e.pop('KILN_GAME_VALUES_WARN', None)
+        e.update(env or {})
+        r = subprocess.run([sys.executable, '-I', CHECK, '--root', self.root, *args], capture_output=True, text=True, env=e)
+        return r.returncode, r.stdout
+
+    def test_new_value_blocks(self):
+        self.put('native/services/x/x.cpp', 'bool f(const uint8_t* info) { return info[0x104] == 3; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('game-values: FAIL native/services/x/x.cpp:1: offset [0x104] outside sigdb and kiln.types', out)
+        self.assertTrue(out.strip().split('\n')[-1].startswith('game-values: FAILED: 1 finding(s)'), out)
+
+    def test_warn_switch(self):
+        self.put('native/services/x/x.cpp', 'bool f(const uint8_t* info) { return info[0x104] == 3; }\n')
+        for args, env in (((('--warn',)), None), ((), {'KILN_GAME_VALUES_WARN': '1'})):
+            rc, out = self.run_check(*args, env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertIn('game-values: WARN native/services/x/x.cpp:1: offset [0x104]', out)
+            self.assertIn('not blocking (warn mode)', out)
+
+    def test_scope(self):
+        # tests, cook tools, the C ABI headers and code outside the binding paths are not scanned
+        for p in ('native/services/x/tests/t.cpp', 'native/services/x/x_test.cpp', 'native/services/vfx/cook/w.cpp',
+                  'native/core/abi/services/kiln_x.h', 'crates/kiln-manage/src/a.rs', 'native/services/x/Generated/g.cs'):
+            self.put(p, 'int f(const uint8_t* p) { return p[0x104]; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('0 game-value literals', out)
+
+    def test_rust_tests_module_not_scanned(self):
+        self.put('native/plugins/sl/src/game.rs', 'fn f(p: *const u8) -> u8 { unsafe { *p.add(0xb0) } }\n'
+                                                  '#[cfg(test)]\nmod tests { fn g(b: &mut [u8]) { b[0x3ff] = 1; } }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('game.rs:1: offset add(0xb0)', out)
+        self.assertNotIn('0x3ff', out)
+
+    def test_annotations(self):
+        self.put('native/services/x/a.cpp',
+                 'int a(const uint8_t* p) { return p[0x104]; }  // kiln-game-value: kiln.types keen::ItemInfo.equipmentSlotType\n'
+                 '// kiln-game-value: not a game value: the x86 jmp Kiln writes\n'
+                 'constexpr uint8_t kJmp[] = {\n    0xe9, 0x00, 0x00, 0x00,\n    0x00, 0x90, 0x90, 0x90};\n'
+                 'int b(const uint8_t* p) { return p[0x108]; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('a.cpp:6: offset [0x108]', out)
+        self.assertEqual(out.count('FAIL native'), 1, out)
+
+    def test_annotation_needs_a_source_or_reason(self):
+        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104]; }  // kiln-game-value: fine\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('"kiln-game-value: fine": say the source or the reason', out)
+
+    def test_allowlist_counts(self):
+        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104] + p[0x104]; }\n')
+        self.allow.append('native/services/x/a.cpp\toffset\t[0x104]\t2\tpending kiln.types keen::ItemInfo.equipmentSlotType\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('2 pending', out)
+        # one more use of the same literal is a new value
+        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104] + p[0x104] + p[0x104]; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('a.cpp:1: offset [0x104]', out)
+
+    def test_stale_rows(self):
+        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104]; }\n')
+        self.allow += ['native/services/x/a.cpp\toffset\t[0x104]\t3\tpending kiln.types keen::ItemInfo.x\n',
+                       'native/services/x/gone.cpp\toffset\t[0x8]\t1\tpending x\n']
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('stale allowlist row: native/services/x/a.cpp offset [0x104] (1 of 3 found now)', out)
+        self.assertIn('stale allowlist row: native/services/x/gone.cpp (gone)', out)
+
+    def test_whole_file_row(self):
+        self.put('native/services/ui/logo.h', 'const uint8_t kLogo[] = {0x89, 0x50, 0x4e, 0x47, 0x0d};\n')
+        self.allow.append('native/services/ui/logo.h\t*\t*\t*\tnot a game value: an embedded PNG\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('1 not game values', out)
+
+    def test_malformed_rows(self):
+        self.put('native/services/x/a.cpp', 'int a() { return 0; }\n')
+        self.allow += ['native/services/x/a.cpp\toffset\t[0x104]\t1\tbecause\n',
+                       'native/services/x/a.cpp\twhatever\t[0x8]\t1\tpending x\n',
+                       'native/services/x/b.cpp\t*\t*\t*\tpending x\n',
+                       'native/services/x/c.cpp\toffset\n']
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('game_values.tsv:2: the reason must start with', out)
+        self.assertIn('game_values.tsv:3: kind is one of', out)
+        self.assertIn('game_values.tsv:4: a whole-file row is', out)
+        self.assertIn('game_values.tsv:5: a row needs path, kind, literal, count and reason', out)
+
+    def test_enum_from_dump_names(self):
+        self.put('native/services/x/a.cpp', 'constexpr int kSprint = 53;  // PlayerInputType.Sprint\n')
+        rc, out = self.run_check('--json', os.path.join(self.root, 'out.json'))
+        self.assertEqual(rc, 1, out)
+        self.assertIn('a.cpp:1: enum kSprint=53', out)
+        with open(os.path.join(self.root, 'out.json')) as f:
+            d = json.load(f)
+        self.assertEqual([(h['kind'], h['literal'], h['standing']) for h in d['hits']], [('enum', 'kSprint=53', 'NEW')])
+
+
+if __name__ == '__main__':
+    unittest.main()
