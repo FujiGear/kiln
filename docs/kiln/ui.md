@@ -1592,7 +1592,9 @@ settings > Look**, [Looks and themes](#looks-and-themes-020-dev2916)), opened by
 pause menu's **Mods** entry; Escape (gamepad B) or the **Back** hint goes back. A title, a tab row of sections, a footer
 of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad move; Enter or A chooses; Ctrl+F jumps to the search box.
 - **Mods**: three columns.
-  - Left: **All mods**, **Needs attention** (only when a mod failed or its folder is missing), then one row per engine
+  - Left: **All mods**, **Needs attention** (only when a mod failed or its folder is missing; since 0.2.0-dev.32.9 the
+    first main menu of a start says so once in a toast, "Kiln: 3 mods did not start. See Mods in the Kiln menu, or the
+    launcher's Play page.", `ModStartNotice.cs`), then one row per engine
     that has mods (Kiln, native DLL mods, Kiln plugins, chain DLLs, EMF, EML, XHL, ShroudForge, SET, Greeneye, Flame,
     Shroudtopia, Enshwick, shroudlink, Ember) with its count and a mark (green fine, grey idle, red a problem), and
     **Kiln settings**: the **Look** of Kiln's UI (always on a game client; [Looks and themes](#looks-and-themes-020-dev2916)),

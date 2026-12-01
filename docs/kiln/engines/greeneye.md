@@ -62,6 +62,16 @@ say which. A mod that crashed, had a hook refused or failed for another reason o
 that ending (the outcome after it says why), and no line when it asked nothing at all. A mod that starts gets the line
 only when one of its reads saw through such a hook, without the signature count.
 
+**The outcome names missing signatures (since 0.2.0-dev.32.9).** A mod that returned false while a signature it asked
+`find` for was not found has the outcome `did not start: 2 of its 12 signatures were not found in the game's code`, in
+kiln.log and as its reason in `greeneye.json`: made for another build of the game. The launcher's Play page then says
+the mod "needs an update from its author for this game build" ([launcher/app.md](../launcher/app.md), `launch_state`
+`failed`), as it does when the mod's own `*.status` file in its folder says a `state=error_*` (The Worst Map Mod writes
+`state=error_signature_not_found` when its own scans fail, although every signature it asked Kiln for was found). A
+plain `did not start` there reads "chose not to start (see Logs)". In the game, the first main menu of a start shows
+one toast when any mod needs attention ("Kiln: 3 mods did not start. See Mods in the Kiln menu, or the launcher's Play
+page."), for mods of every kind.
+
 ## Which mods load
 
 Exactly Greeneye Loader's rules, read from the same `mod.json` fields with the same lenient reader:

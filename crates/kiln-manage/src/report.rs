@@ -1341,7 +1341,7 @@ fn short_name(e: crate::engines::Engine) -> &'static str {
     n.split(" (").next().unwrap_or(n)
 }
 
-fn kind_name(k: ModKind) -> &'static str {
+pub(crate) fn kind_name(k: ModKind) -> &'static str {
     match k.engine() {
         Some(e) => short_name(e),
         None => match k {
@@ -1449,7 +1449,7 @@ fn emf_runs_its_own(kind: ModKind, state: &serde_json::Value) -> Option<String> 
     jstr(state.get("steppedAsideReason")).filter(|r| r.starts_with("EMF's loader is loaded") || r.starts_with("EMF's core is loaded"))
 }
 
-fn failed_word(w: &str) -> bool {
+pub(crate) fn failed_word(w: &str) -> bool {
     let w = w.to_ascii_lowercase();
     w.contains("fail") || w.contains("error") || w.contains("refus")
 }
@@ -1968,7 +1968,6 @@ pub fn build(input: &ReportInput) -> Report {
         None
     });
     let engines = engine_mods::status(&game);
-    let mut failed: Vec<String> = Vec::new();
     // a client's server mods: skipped in the menu, they start with the player's own world (docs/kiln/client.md)
     let (mut hosted, mut hosted_off): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     if let Some(m) = &mods {
@@ -1976,9 +1975,6 @@ pub fn build(input: &ReportInput) -> Report {
         for x in &m.mods {
             let st = format!("{:?}", x.state).to_lowercase();
             let _ = writeln!(ls, "  {:<32} {:<16} {:<9}{}", x.id, x.version.as_deref().unwrap_or("-"), st, x.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
-            if x.state == crate::state::ManagedState::Failed {
-                failed.push(format!("{} (Kiln): {}", x.id, x.reason.as_deref().unwrap_or("no reason given")));
-            }
             if x.state == crate::state::ManagedState::Skipped {
                 match x.reason.as_deref() {
                     Some(crate::profile::GAME_HOSTED_WAITING) => hosted.push(&x.id),
@@ -2015,17 +2011,6 @@ pub fn build(input: &ReportInput) -> Report {
         for x in &n.mods {
             let st = format!("{:?}", x.state).to_lowercase();
             let _ = writeln!(ls, "  {:<32} {:<16} {:<9}{}", x.id, x.version.as_deref().unwrap_or("-"), st, x.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
-            if x.state == crate::state::NativeModState::Failed {
-                failed.push(format!("{} (native): {}", x.id, x.reason.as_deref().unwrap_or("no reason given")));
-            }
-        }
-    }
-    if let Some(b) = &boot {
-        for p in b.plugins.iter().filter(|p| p.status == "failed") {
-            failed.push(format!("{} (Kiln plugin): {}", p.file, p.error.as_deref().unwrap_or("no reason given")));
-        }
-        for c in b.chain.iter().filter(|c| matches!(c.status, crate::state::ChainStatus::Failed | crate::state::ChainStatus::Missing)) {
-            failed.push(format!("{} (chain.ini): {}", c.path.rsplit(['\\', '/']).next().unwrap_or(&c.path), format!("{:?}", c.status).to_lowercase()));
         }
     }
     // the profile's native mods that are another engine's own loader (r1110: SET's powrprof.dll imported as a native mod)
@@ -2079,9 +2064,6 @@ pub fn build(input: &ReportInput) -> Report {
         let _ = writeln!(ls, "  {:<18} {word}{}", e.plugin, reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default());
         for (id, state, why) in engine_mod_lines(st) {
             let _ = writeln!(ls, "    {:<30} {:<10}{}", id, state.as_deref().unwrap_or("-"), why.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
-            if state.as_deref().is_some_and(failed_word) {
-                failed.push(format!("{id} ({}): {}", kind_name(e.kind), why.as_deref().unwrap_or("no reason given")));
-            }
         }
         // 0.2.0-dev.31.12: a mod the profile has off that ran all the same, from a folder of the player's that nothing could
         // skip (kiln-eml's `own-loader` row "… although it is off in the profile: it is your own folder …"; the `status`
@@ -2212,6 +2194,9 @@ pub fn build(input: &ReportInput) -> Report {
             && boot_pid.is_some() && st.get("pid").and_then(|v| v.as_u64()) == boot_pid
     })).map(|e| e.kind).collect();
     check_loaders_in_folder(&mut cx, &proxies, facts.platform, &aside, &ran);
+    // the files of the last start, as the launcher's Play page reads them (start_failures.rs), of whatever start here
+    let failed: Vec<String> = crate::start_failures::collect(boot.as_ref(), mods.as_ref(), native.as_ref(),
+        &crate::start_failures::engine_states(&engines), None).iter().map(|f| f.report_line()).collect();
     if !failed.is_empty() {
         let shown: Vec<&String> = failed.iter().take(20).collect();
         cx.find("mod-failed", Level::Problem, format!("{} failed at the last start: {}{}", plural(failed.len(), "mod or DLL", "mods or DLLs"),

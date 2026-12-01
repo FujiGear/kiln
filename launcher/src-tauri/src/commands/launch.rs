@@ -23,6 +23,10 @@ pub struct BootState {
     /// the menu). None when kiln.log is from another run or missing.
     #[serde(default)]
     pub log: Option<LogErrors>,
+    /// The mods and DLLs that failed in the run that wrote boot.json, each with its cause for the player
+    /// (`kiln_manage::start_failures`: the support report's "failed at the last start" finding reads the same files).
+    #[serde(default)]
+    pub failed: Vec<kiln_manage::start_failures::StartFailure>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -496,9 +500,11 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
         // under Proton the pid in boot.json is the game's Windows pid: boot_is_current compares write and start times
         let stale = boot.as_ref().is_some_and(|b| !kiln_manage::launch::boot_is_current(&g, b));
         let log = boot.as_ref().and_then(|b| log_errors(&g.path, b));
+        let library = dirs().ok().map(|d| d.library().join(kiln_manage::manifest::ModKind::Greeneye.as_str()));
+        let failed = kiln_manage::start_failures::last_start(&g, boot.as_ref(), mods.as_ref(), native.as_ref(), library.as_deref());
         observe_stop(&g, kiln_manage::proc::find_game(&g).ok().flatten().map(|p| p.pid));
         let stopped_start = STOPS.lock().unwrap_or_else(|e| e.into_inner()).get(&game_id).and_then(|s| s.result.clone());
-        Ok(BootState { boot, mods, native, stale, log, stopped_start })
+        Ok(BootState { boot, mods, native, stale, log, stopped_start, failed })
     })
     .await
 }

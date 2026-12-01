@@ -1082,6 +1082,23 @@ export interface BootState {
   stale: boolean;
   /** kiln.log's error lines for the run that wrote boot.json (null: kiln.log is another run's or missing). */
   log?: { errors: number; first: string[] } | null;
+  /** The mods and DLLs that failed in the run that wrote boot.json (kiln_manage::start_failures; the support report's
+   *  "failed at the last start" finding reads the same files). */
+  failed?: StartFailure[];
+}
+/** One mod or DLL that did not start (`launch_state.failed`). */
+export interface StartFailure {
+  id: string;
+  /** The state file's display name, when it has one. */
+  name?: string | null;
+  /** kiln | native | plugin | chain | an engine kind (greeneye, emf, ...) */
+  source: string;
+  /** The source as the report says it: "Kiln", "native", "Kiln plugin", "chain.ini", "Greeneye Loader". */
+  sourceName: string;
+  reason?: string | null;
+  /** update: made for another game build (signatures not found, its own status file says error_*); error: threw or
+   *  crashed while starting; declined: chose not to start. */
+  cause: "update" | "error" | "declined";
 }
 /** What kiln-eml is doing before the game's window exists (kiln/state/eml.json, phase running): `launch_prestart`. */
 export interface PreStart {

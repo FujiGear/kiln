@@ -204,6 +204,13 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-head-start { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 /* above the title: the display face's line box reaches up over the last banner and would take its clicks */
 .k-hero-banner { position: relative; z-index: 2; margin-bottom: 4px; }
+/* mods that did not start at the last start (shell/ModStartNotice.tsx): one row per mod under the title, name then cause */
+.k-banner-text:has(> .k-modstart) { flex-basis: 100%; }
+.k-modstart { list-style: none; margin: 1px 0 0; padding: 0; display: grid; gap: 1px; }
+.k-modstart > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+.k-modstart-name { color: var(--k-text-0); font-weight: 500; overflow-wrap: anywhere; }
+.k-modstart-why { color: var(--k-text-2); font-size: 15.5px; }
+.k-modstart-more { color: var(--k-text-2); font-size: 15.5px; }
 /* the main list (pages/mods/MainList.tsx): a dark well over the wall; it takes the column's free height and scrolls */
 .k-mods { flex: 1 1 0; min-height: 132px; display: flex; flex-direction: column; border-radius: var(--k-radius-m);
   background: linear-gradient(rgba(14, 9, 7, .78), rgba(10, 7, 5, .7)); box-shadow: inset 0 0 0 1px var(--k-line), 0 10px 30px rgba(0, 0, 0, .35); }

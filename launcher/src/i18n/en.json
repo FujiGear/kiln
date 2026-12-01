@@ -3781,6 +3781,21 @@
       "title": "Play vanilla once",
       "text": "A character carrying items from a Kiln mod can crash on a server that lets vanilla clients in, and may lose those items on other servers. Use another character."
     },
+    "modStart": {
+      "title": {
+        "one": "{count} mod did not start",
+        "other": "{count} mods did not start"
+      },
+      "update": "Needs an update from its author for this game build.",
+      "error": "Failed while starting (see Logs).",
+      "declined": "Chose not to start (see Logs).",
+      "more": {
+        "one": "and {count} more (see Logs)",
+        "other": "and {count} more (see Logs)"
+      },
+      "logs": "Logs",
+      "label": "Mods that did not start at the last start"
+    },
     "problems": {
       "none": "no errors",
       "didNotLoad": "{file} did not load",

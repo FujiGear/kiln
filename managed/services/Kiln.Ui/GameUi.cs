@@ -516,6 +516,7 @@ public static class Screens
             Crafting.ScreenChanged(prev, cur);
             UiInventoryScreens.ScreenChanged(cur);
             RefusalNotice.ScreenChanged(prev, cur);
+            ModStartNotice.ScreenChanged(prev, cur);  // the first main menu: one toast when mods did not start
             SfiSafetyNotice.ScreenChanged(prev, cur);  // entering a world shows the do-not-save banner again
             foreach (var (h, owner) in Handlers.Snapshot()) UiModCalls.Invoke(owner, x => h(x.prev, x.cur), (prev, cur), "Ui.Screens.Changed");
             if (Events.HasSubscribers<ScreenChangedEvent>()) Events.Enqueue(new ScreenChangedEvent(prev, cur));
