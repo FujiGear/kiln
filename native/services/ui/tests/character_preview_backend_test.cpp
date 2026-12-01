@@ -924,7 +924,12 @@ static void glue() {
         std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", build_hash);
         return KILN_OK;
     };
-    host.feature = [](KilnStr name) -> bool { return std::strcmp(name.ptr, "ui.character_preview_backend") == 0; };
+    // the core's answer for the feature and for "qualified/<feature>" (sigdb's measured-build qualification names this exe)
+    static bool qualified = true;
+    host.feature = [](KilnStr name) -> bool {
+        const std::string n(name.ptr, name.len);
+        return n == "ui.character_preview_backend" || (qualified && n == "qualified/ui.character_preview_backend");
+    };
     host.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const auto it = symbols.find(std::string(name.ptr, name.len));
         *out = it == symbols.end() ? 0 : it->second;
@@ -959,20 +964,30 @@ static void glue() {
         if (std::strcmp(name.ptr, KILN_CAPS_SERVICE) == 0) return &caps;
         return nullptr;
     };
-    // Policy "any" can resolve every signature on a different executable. That is not the measured build: no hooks,
+    // Policy "any" can resolve every signature on a different executable. That is not a measured build: no hooks,
     // and no available capability, even if the overlay already draws. Isolate these boot checks from the real install.
-    for (int unknown = 0; unknown != 2; ++unknown) {
+    // The measured builds are sigdb data (the feature's qualification): the core answers "qualified/<feature>" false for
+    // any other exe (case 1); no executable identity at all (case 0). Case 2: another exe the core does qualify (client
+    // 27054636) installs like the first: kiln-ui compiles in no build.
+    for (int unknown = 0; unknown != 3; ++unknown) {
         const pid_t child = fork();
         CHECK(child >= 0);
         if (child == 0) {
             const int before = failures;
             fakevk::overlay = 1;
-            if (unknown) build_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            if (unknown == 2) build_hash = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";
+            else if (unknown) build_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", qualified = false;
             else host.build_info = nullptr;
             kui::preview_ready(&host, 99);
-            CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_POLICY &&
-                  cap_text.find("executable") != std::string::npos);
-            CHECK(!g_backend && mids.empty());
+            if (unknown == 2) {
+                CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE && cap_text.empty());
+                CHECK(g_backend && mids.size() == 4);
+            } else {
+                CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_POLICY &&
+                      cap_text.find("executable") != std::string::npos);
+                if (unknown) CHECK(cap_text.find("aaaaaaaa") != std::string::npos);  // names the exe it refused
+                CHECK(!g_backend && mids.empty());
+            }
             std::fflush(stdout);
             _exit(failures == before ? 0 : 1);
         }
