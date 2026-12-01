@@ -82,15 +82,15 @@ enum: End, AfterStats
 ## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
 - `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
 - `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
-- `static CanConfirm { get; } -> bool` `upcoming` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
-- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `upcoming` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
-- `const CharacterPreviewCapability = "ui.character_preview" -> string` `upcoming` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
-- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `upcoming` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
-- `const ConfirmCapability = "ui.confirm" -> string` `upcoming` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
-- `static ConfirmUnavailableReason { get; } -> string` `upcoming` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
-- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `upcoming` — Creates a session/local-player-bound character preview (each dimension 1..4096).
-- `const EntityScreensCapability = "ui.entity_screens" -> string` `upcoming` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
-- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `upcoming` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
+- `static CanConfirm { get; } -> bool` `0.2.35` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
+- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `0.2.35` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
+- `const CharacterPreviewCapability = "ui.character_preview" -> string` `0.2.35` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
+- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `0.2.35` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
+- `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
+- `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
+- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
+- `const EntityScreensCapability = "ui.entity_screens" -> string` `0.2.35` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
+- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `0.2.35` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
 - `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
 - `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
 - `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
@@ -101,7 +101,7 @@ enum: End, AfterStats
 - `static LoadImage(byte[] png) -> UiImage?` — A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or there is no...
 - `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
 - `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
-- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `upcoming` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
+- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `0.2.35` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
 - `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
 - `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
 - `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
@@ -219,7 +219,7 @@ enum: End, AfterStats
 - `LabelOverride { get; init; } -> UiText?` — The label.
 - `Max { get; init; } -> uint` — The maximum number, in the units of the kind.
 
-## UiCharacterPreview `upcoming` — A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and local player.
+## UiCharacterPreview `0.2.35` — A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and local player.
 - `Detail { get; } -> string` — A non-null diagnostic; empty when nothing is wrong.
 - `Dispose() -> void` — Ends the handle immediately; backend resources retire only when their last use completes.
 - `Frame { get; } -> ulong` — The last completed backend frame; 0 before a frame exists.
@@ -230,7 +230,7 @@ enum: End, AfterStats
 - `State { get; } -> UiCharacterPreviewState` — The current state, also after disposal.
 - `Width { get; } -> int` — The latest requested width in pixels, 1..4096.
 
-## UiCharacterPreviewState `upcoming` — A character preview's state.
+## UiCharacterPreviewState `0.2.35` — A character preview's state.
 enum: Waiting, Ready, Ended, Failed, Unavailable
 
 ## UiChildFlags — Flags of `UiDraw.BeginChild`.
@@ -273,7 +273,7 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `Button(string label, float width = 0, float height = 0) -> bool` — A button; true on the frame it is clicked.
 - `ButtonHeld(UiMouseButton button = UiMouseButton.Left) -> bool` `0.2.13` — `button` is held down now (pressed in an earlier frame or this one, not yet released), wherever the pointer is.
 - `Capturing { get; } -> bool` — Kiln captures mouse and keyboard right now.
-- `CharacterPreview(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `upcoming` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
+- `CharacterPreview(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `0.2.35` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Checkbox(string label, ref bool value) -> bool` — A check box; true on the frame `value` was toggled.
 - `CloseScreen() -> void` — Closes the `UiScreen` being drawn (inside its draw callback).
 - `CollapsingHeader(string label, bool defaultOpen = false) -> bool` — A header that folds what follows it; true while it is open.
@@ -387,9 +387,3 @@ enum: Default, Game, GameBold
 ## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
 - `Bytes { get; } -> int` — The size of its file in bytes.
 - `Dispose() -> void` — Frees the font.
-
-## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
-- `Dispose() -> void` — Frees the image.
-- `Height { get; } -> int` — The image's height in pixels.
-- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
-- `Width { get; } -> int` — The image's width in pixels.

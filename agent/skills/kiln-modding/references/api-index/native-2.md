@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.35): part 2 of 3
+# Native ABI rows (mod API 0.2.36): part 2 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -136,9 +136,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_jump.h — service `kiln.jump`
 ### KilnJumpApi — 32 bytes
-- kiln_jump.h `KilnJumpApi.listen` @8 `upcoming` — fn and out are required.
-- kiln_jump.h `KilnJumpApi.unlisten` @16 `upcoming` — NOT_FOUND for a removed/unknown handle
-- kiln_jump.h `KilnJumpApi.status` @24 `upcoming`
+- kiln_jump.h `KilnJumpApi.listen` @8 `0.2.35` — fn and out are required.
+- kiln_jump.h `KilnJumpApi.unlisten` @16 `0.2.35` — NOT_FOUND for a removed/unknown handle
+- kiln_jump.h `KilnJumpApi.status` @24 `0.2.35`
 
 ## services/kiln_labbot.h — service `kiln.labbot`
 ### KilnLabBotApi — 56 bytes
@@ -160,9 +160,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_loot.h — service `kiln.loot`
 ### KilnLootApi — 32 bytes
-- kiln_loot.h `KilnLootApi.listen` @8 `upcoming` — fn and out required.
-- kiln_loot.h `KilnLootApi.unlisten` @16 `upcoming` — NOT_FOUND for a removed/unknown handle
-- kiln_loot.h `KilnLootApi.status` @24 `upcoming`
+- kiln_loot.h `KilnLootApi.listen` @8 `0.2.35` — fn and out required.
+- kiln_loot.h `KilnLootApi.unlisten` @16 `0.2.35` — NOT_FOUND for a removed/unknown handle
+- kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
 ### KilnMapApi — 16 bytes
@@ -295,12 +295,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_pins.h — service `kiln.pins`
 ### KilnPinsApi — 56 bytes
-- kiln_pins.h `KilnPinsApi.status` @8 `upcoming` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
-- kiln_pins.h `KilnPinsApi.snapshot` @16 `upcoming` — Copies one consistent published snapshot. *count is the total required, not the number copied.
-- kiln_pins.h `KilnPinsApi.subscribe` @24 `upcoming` — No initial replay: obtain the initial state from snapshot.
-- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `upcoming` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
-- kiln_pins.h `KilnPinsApi.create` @40 `upcoming` — Both queue calls copy their inputs and return immediately.
-- kiln_pins.h `KilnPinsApi.remove` @48 `upcoming`
+- kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
+- kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
+- kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
+- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
+- kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
+- kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
@@ -362,12 +362,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 56 bytes
-- kiln_preview.h `KilnPreviewApi.create` @8 `upcoming`
-- kiln_preview.h `KilnPreviewApi.resize` @16 `upcoming`
-- kiln_preview.h `KilnPreviewApi.info` @24 `upcoming`
-- kiln_preview.h `KilnPreviewApi.release` @32 `upcoming`
-- kiln_preview.h `KilnPreviewApi.image` @40 `upcoming`
-- kiln_preview.h `KilnPreviewApi.status` @48 `upcoming`
+- kiln_preview.h `KilnPreviewApi.create` @8 `0.2.35`
+- kiln_preview.h `KilnPreviewApi.resize` @16 `0.2.35`
+- kiln_preview.h `KilnPreviewApi.info` @24 `0.2.35`
+- kiln_preview.h `KilnPreviewApi.release` @32 `0.2.35`
+- kiln_preview.h `KilnPreviewApi.image` @40 `0.2.35`
+- kiln_preview.h `KilnPreviewApi.status` @48 `0.2.35`
 
 ## services/kiln_profile.h — service `kiln.profile`
 ### KilnProfileApi — 88 bytes
@@ -466,7 +466,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.outline_remove` @128 `0.2.13`
 - kiln_render.h `KilnRenderApi.outline_clear` @136 `0.2.13`
 - kiln_render.h `KilnRenderApi.outline_status` @144 `0.2.13`
-- kiln_render.h `KilnRenderApi.text_styled` @152 `upcoming` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
+- kiln_render.h `KilnRenderApi.text_styled` @152 `0.2.35` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -519,7 +519,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_routines.h `KilnRoutinesApi.claim_mod` @80 `0.2.17` — Framework only: 'owner' is the owner mod 'mod_id''s calls come with (see Owners above).
 - kiln_routines.h `KilnRoutinesApi.hold` @88 `0.2.30` — Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner...
 - kiln_routines.h `KilnRoutinesApi.release` @96 `0.2.30` — Ends the hold from the next Pre: the game decides for the villager again (or its routine, unless it is...
-- kiln_routines.h `KilnRoutinesApi.hold_flags` @104 `0.2.30` — The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off.
+- kiln_routines.h `KilnRoutinesApi.hold_flags` @104 `0.2.30` — The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER; KILN_ROUTINES_HOLD_GET_UP...
 
 ## services/kiln_rules.h — service `kiln.rules`
 ### KilnRulesApi — 80 bytes
@@ -552,8 +552,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
 - kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
 - kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.
-- kiln_screen.h `KilnScreenApi.backdrop` @56 `upcoming` — the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check...
-- kiln_screen.h `KilnScreenApi.backdrop_status` @64 `upcoming`
+- kiln_screen.h `KilnScreenApi.backdrop` @56 `0.2.35` — the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check...
+- kiln_screen.h `KilnScreenApi.backdrop_status` @64 `0.2.35`
 
 ## services/kiln_settings.h — service `kiln.settings`
 ### KilnSettingsApi — 96 bytes
