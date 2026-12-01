@@ -32,7 +32,7 @@
             "symbol": "client/InputSample",
             "size": 1312
           },
-          "pattern": "48 8B 4D {client/input.world:d8} E8 {client/WorldStepOf:rel32} 48 8B 8C 24 ?? ?? ?? ?? 48 8D 55 ?? 48 89 4C 24 ?? 4D 8B CC 89 44 24 ?? 4C 8B C6 8B 84 24 ?? ?? ?? ?? 49 8B CE 48 89 5C 24 ?? 48 89 7C 24 ?? 89 44 24 ?? 48 8B 85 ?? ?? ?? ?? 48 89 44 24 ?? 48 8B 45 ?? 4C 89 6C 24 ?? 48 89 44 24 ?? E8 {client/InputDigital:rel32}"
+          "pattern": "48 8B 4D {client/input.world:d8} E8 {client/WorldStepOf:rel32} 48 8B 8C 24 ?? ?? ?? ?? 4C 8D 85 ?? ?? ?? ?? 48 89 4C 24 ?? 48 8D 55 ?? 89 44 24 ?? 4D 8B CC 8B 84 24 ?? ?? ?? ?? 49 8B CE 48 89 5C 24 ?? 48 89 7C 24 ?? 89 44 24 ?? 48 8B 85 ?? ?? ?? ?? 48 89 44 24 ?? 48 8B 45 ?? 48 89 74 24 ?? 48 89 44 24 ?? E8 {client/InputDigital:rel32}"
         }
       ]
     },
@@ -84,15 +84,11 @@
     "client/input.world": {
       "value": 8
     },
-    "client/input.step": {
-      "value": 14778012
-    },
+    "client/input.step": {},
     "client/cpi.cursor": {
       "value": 760
     },
-    "client/cpi.digital": {
-      "value": 936
-    },
+    "client/cpi.digital": {},
     "client/cpi.create": {
       "value": 500
     },
