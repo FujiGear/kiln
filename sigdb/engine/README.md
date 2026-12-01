@@ -48,9 +48,11 @@ compare the two leaf by leaf and take ShroudForge's.
   changed: the world's program table entries grew by 8 bytes (`serviceLayout.systemStride` 7976 -> 7984, the four
   binding offsets inside an entry +8, `systemCountOffset`, `executionEntityManagerOffset` and `executionModeOffset`
   +0x1c00), the building query context's source entity list moved by 8 (`sourceEntityIdsOffset` 2096 -> 2104), the
-  GameSettings contract's four addresses and 13 other function, data and vtable addresses. Fork commit 03dd54ff
-  (branch kiln-dev32.4 on kiln-dev32.1 6df0a6ec), evidence `docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
-  there. Statically checked; the three attribute-program interpreters are code-identical, so the attribute model stays.
+  GameSettings contract's four addresses and 13 other function, data and vtable addresses. Profile fork commit 03dd54ff;
+  release pin 3075807a adds only the review correction to its evidence page's direct-callee count (eight, including the
+  logging and library helpers). Branch kiln-dev32.4 on kiln-dev32.1 6df0a6ec, evidence
+  `docs/evidence/runtime/2026-12-01-port-server-27054986.en.md` there. Statically checked; the three attribute-program
+  interpreters are code-identical apart from relocated references, so the attribute model stays.
   Lab 2026-12-01 (two runs each on 27054986 and 26430253, Kiln tree 6ab60210, the bundled ShroudForge runtime 6df0a6ec
   with this profile, the gate's 11 self tests, a read-only ShroudForge probe mod): kiln.engine selects the profile;
   loaded resources and their writes, voxel grid tasks, ECS reads and writes and the GameSettings named service are on;
