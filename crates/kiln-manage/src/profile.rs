@@ -393,6 +393,44 @@ pub struct Profile {
     /// Native mod ids whose dllmain DLLs load after Kiln and ShroudForge (chain.ini [late]) instead of in the proxy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub late: Vec<String>,
+    /// The launcher's last few mod sets from before a bulk switch ("All off", "All on", a restore), oldest first, at
+    /// most [`MOD_SETS_KEPT`]: what "Restore the mod set from before …" puts back, after another bulk switch and after a
+    /// restart. Launcher-only: never in profile.json, and a copy of the profile starts without them. One that does not
+    /// read (another launcher's form) is dropped, never a reason the profile does not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient_mod_sets")]
+    pub mod_sets: Vec<ModSet>,
+}
+
+/// How many [`ModSet`]s a profile keeps (`save` drops the oldest beyond it).
+pub const MOD_SETS_KEPT: usize = 5;
+
+/// The mods that were on and off in a profile right before a bulk switch, by `<kind>/<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModSet {
+    /// When (RFC 3339).
+    pub at: String,
+    /// What changed the set right after: "on" or "off" (a bulk switch), "restore" (an earlier set put back).
+    pub action: String,
+    /// What the bulk switch covered: "all" (every mod), "shown" (the filtered rows) or "selected".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope: String,
+    /// How many switches it changed.
+    #[serde(default)]
+    pub count: u32,
+    /// The listed mods that were on.
+    #[serde(default)]
+    pub on: Vec<String>,
+    /// The listed mods that were off.
+    #[serde(default)]
+    pub off: Vec<String>,
+}
+
+/// `modSets` as written, or none when it does not read: a launcher-side convenience never makes a profile unreadable.
+fn lenient_mod_sets<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<ModSet>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let Some(list) = v.as_array() else { return Ok(Vec::new()) };
+    Ok(list.iter().filter_map(|s| serde_json::from_value(s.clone()).ok()).collect())
 }
 
 impl Profile {
@@ -850,6 +888,8 @@ pub fn create(dirs: &DataDirs, name: &str, copy_from: Option<&str>) -> Result<Pr
         data_dir: src.as_ref().map(|s| s.data_dir).unwrap_or_default(),
         server: src.as_ref().and_then(|s| s.server.clone()),
         late: src.as_ref().map(|s| s.late.clone()).unwrap_or_default(),
+        // the copy's own history starts now: "Restore the mod set from before …" never names the original's switches
+        mod_sets: Vec::new(),
     };
     check_profile(&p)?;
     let dir = dirs.profile(&id);
@@ -908,6 +948,9 @@ pub fn save(dirs: &DataDirs, profile: &Profile) -> Result<Profile> {
     p.generation = next_generation(p.generation)?;
     p.created = stored.created;
     p.updated = now_rfc3339();
+    // the newest few mod sets only (the launcher trims too; an older or another one may not)
+    let extra = p.mod_sets.len().saturating_sub(MOD_SETS_KEPT);
+    p.mod_sets.drain(..extra);
     // durably (crate::durable): kept versions' records depend on the profile they follow
     let mut text = serde_json::to_string_pretty(&p)?;
     text.push('\n');
@@ -2681,5 +2724,42 @@ mod review_tests {
         }
         assert!(running_process_with(dir, crate::game::CLIENT_EXE, |_, _| Ok(None)).unwrap().is_none());
         assert!(running_process_with(dir, crate::game::CLIENT_EXE, |_, _| Err(Error::invalid("cannot inspect processes"))).is_err());
+    }
+
+    fn mod_set(n: u32) -> ModSet {
+        ModSet { at: format!("2026-12-01T16:{n:02}:00Z"), action: "off".into(), scope: "all".into(), count: n, on: vec![format!("kiln/m{n}")], off: vec![] }
+    }
+
+    /// The mod sets from before a bulk switch ("Restore the mod set from before …") are saved with the profile and read
+    /// back after a restart; a save keeps the newest MOD_SETS_KEPT; a copy of the profile starts without them; a profile
+    /// without any writes no `modSets` key; and a set another launcher wrote in a form this one does not read is dropped
+    /// while the profile still reads.
+    #[test]
+    fn mod_sets_are_saved_trimmed_to_the_newest_and_never_copied() {
+        let root = std::env::temp_dir().join(format!("km-profile-mod-sets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(root.join("data"));
+        let mut p = create(&dirs, "My mods", None).unwrap();
+        let text = std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap();
+        assert!(!text.contains("modSets"), "{text}");
+        p.mod_sets = (1..=7).map(mod_set).collect();
+        let saved = save(&dirs, &p).unwrap();
+        assert_eq!(saved.mod_sets.iter().map(|s| s.count).collect::<Vec<_>>(), [3, 4, 5, 6, 7]);
+        let read = get(&dirs, &p.id).unwrap();
+        assert_eq!(read.mod_sets, saved.mod_sets);
+        let copy = create(&dirs, "Night run", Some(&p.id)).unwrap();
+        assert!(copy.mod_sets.is_empty());
+        assert!(get(&dirs, &copy.id).unwrap().mod_sets.is_empty());
+        // another form: a set without `at`, a set that is not an object, a list that is not a list
+        let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap()).unwrap();
+        json["modSets"] = serde_json::json!([{ "action": "off" }, 7, { "at": "2026-12-01T16:47:00Z", "action": "off", "on": ["kiln/a"] }]);
+        std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
+        let read = get(&dirs, &p.id).unwrap();
+        assert_eq!(read.mod_sets.len(), 1);
+        assert_eq!((read.mod_sets[0].on.clone(), read.mod_sets[0].count, read.mod_sets[0].scope.as_str()), (vec!["kiln/a".to_string()], 0, ""));
+        json["modSets"] = serde_json::json!({ "not": "a list" });
+        std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
+        assert!(get(&dirs, &p.id).unwrap().mod_sets.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
