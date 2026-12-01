@@ -72,6 +72,9 @@ bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change);
 void pre(uintptr_t world);
 void world_reset();
 }  // namespace kc::shelter
+namespace kc::damage {  // damage.cpp: kiln.combat.damage (Combat.OnDamageCalculated), published by this plugin too
+void boot(const KilnApi* api, KilnOwner owner);
+}  // namespace kc::damage
 static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
@@ -2574,6 +2577,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_VILLAGER_GUARD_SERVICE, std::strlen(KILN_VILLAGER_GUARD_SERVICE)}, &kGuardTable);
     // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
     kc::shelter::boot(api, owner, g_hits_ok);
+    // kiln.combat.damage (0.2.0-dev.32.9, kiln#174): the end of the game's damage computation; links only with a handler
+    kc::damage::boot(api, owner);
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }
