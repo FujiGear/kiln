@@ -521,6 +521,10 @@ docs/re/admin-protect.md 4).
   `Size`, which this Kiln.Admin reads as the same box (an edit of that zone on the older Kiln.Admin makes it a sphere). An older client (the Kiln Launcher, a Kilnwarden before 0.2.4) shows a box as the
   circle `pos` + `radius` and keeps it a box when it saves it; it cannot change the size. Older forms still limit
   radius to 2000 m and cannot save a box whose listed radius is larger; use a box-aware client for those boxes.
+  The box-aware admin pages (`launcher/src/admin`, shown in Kilnwarden 0.2.4 and later; admin-pages.md, "Zone shapes")
+  never send a radius for a box: a box sends `shape: "box"` and `size`, a box saved by the Kiln Launcher's page sends
+  neither radius nor shape (Kiln.Admin keeps both), and a zone leaving its base for a box always sends its size. The
+  browser mock (`launcher/src/admin/mock/world.ts`) and `tools/launcher/mock-admin.py` keep these rules.
 - **Protected objects and rebinding.** A lock is a Kiln.Gameplay object protection on one entity, refused natively
   before any zone. It is kept by template and position: after a restart (a prop comes back with a new entity id) the
   entity of that template within 0.5 m of where it stood is protected again, at load and every 125 steps while unbound

@@ -19,7 +19,7 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 |---|---|---|
 | `players` | who is in the world (live) as a table and the selected player's form: SteamIDs, rights, health; teleport (player, waypoint, grave, coords), give item (the item picker on `item_search`: icon, category, rarity; gear with level/rarity), heal, god, kill (typed confirmation), inventory, tell; everyone seen | players (state), teleport, teleport_to_player, give_item, item_search, heal, god, kill, inventory, tell, permissions_get |
 | `map` | Leaflet map: tiles + WebGL relief, markers, place names, find & filter, search, players gliding with the pushes, follow, waypoints, graves, zones drawn and editable, enemies near players, routes, context menus (teleport, waypoint, protect an area) | zones_list, zones_add, zones_remove, teleport, teleport_to_player, enemies |
-| `zones` | protection zones: list, add/edit (centre from a player, picked on the map or as numbers; a radius slider; refused actions; owners from the player picker; admins), remove, the build's hooks | zones_list, zones_add, zones_remove, gameplay_status |
+| `zones` | protection zones: list, add/edit (centre from a player, picked on the map or as numbers; a radius slider, on Kilnwarden a sphere or a box with a size per side; refused actions; owners from the player picker; admins), remove, the build's hooks | zones_list, zones_add, zones_remove, gameplay_status |
 | `items` | the server's item list with icon, category and rarity; the selected item's form: give to a player (quantity and level steppers, rarity choice), drop into the world | item_search, give_item, spawn_item |
 | `spawn` | the creature picker (the server's catalog + a local catalog + types the server saw; a GUID as the raw id), 1..20 next to a player or at coords, spread, labels, remove spawned | spawn, enemies, despawn_spawned, creature_catalog |
 | `world` | time of day (presets, slider, HH:MM, game-clock reset), weather reset, broadcast, live world settings (the game's ranges), make permanent | time_get, time_set, weather_reset, broadcast, settings_get, settings_set, settings_save |
@@ -90,6 +90,38 @@ switch (`useProtectFeatures()`):
   `unit/admin-mock-zones.test.ts` (the mock keeps Kiln.Admin's contract), `tests/admin-zone-presets.spec.ts`,
   `tests/admin-base-altars.spec.ts`, and the goldens of `tests/admin-zone-goldens.spec.ts` (1440 and 390 px, no game
   art).
+
+**Zone shapes: spheres and boxes (0.2.0-dev.32.3, AlphaNovaLight; Kilnwarden only).** Behind the same switch, where
+`gameplay_status.zoneShapes` lists `"box"` (Kiln.Admin 0.2.0-dev.32.3; the protocol is in admin-protocol.md, "zone
+shapes"):
+
+- **Sphere / Box tiles** (`src/admin/pages/zones/ZoneShape.tsx`) in the Zones form (any kind, not on a zone that follows
+  a base) and in the map's "New zone here…". On an older server the Box tile is off and says "Box zones need Kiln
+  0.2.0-dev.32.3 on the server." Switching keeps the other shape's values (the radius while it is a box, the sides
+  while it is a sphere); a sphere first turned into a box becomes the box around it (2r each way).
+- **The box editor**: the size in words ("120 × 20 m, 30 m high", and the ground it covers), a chip per floor side
+  (east-west, north-south) and one for the height that scroll or drag sideways (Shift: 10 m steps, Alt: tenths; the
+  arrows, Page Up/Down, Home and End; never a text box), the height on a vertical slider (log scale, 1 to 4000 m) with
+  presets (Low 10 m, House 30 m, Tower 100 m, Ground to sky 4000 m; a box stands around its centre). The Zones page adds
+  the box seen from above, with a handle on each side and corner and the box itself to move it.
+- **On the map** a box draft has a handle on each side (that side moves, the opposite one stays, the centre follows), on
+  each corner (Shift keeps it square) and in the middle (moves it), sides in whole metres (Alt: tenths), 1 to 4000 m. A
+  drag moves an edge by as much as the pointer moved; a box only a few pixels wide on screen hides its corners and keeps
+  its side handles 18 px from its centre. A change from the chips glides the box there. A box zone's menu has "Change
+  the size…" (the same handles and chips; Save sends `name`, `x`, `y`, `z`, `shape: "box"` and `size` only) and never
+  "Change the radius…". The Zones page's "Shape it on the map" opens a saved box's size there.
+- **What is sent** (`zoneArgs` in `src/admin/zones.ts`): a box sends `shape: "box"` and `size {x, y, z}` and never a
+  radius (Kiln.Admin refuses any radius on a box other than exactly the listed one); a box opened as a box and saved as a
+  sphere sends `shape: "sphere"` with its radius; a new sphere sends what it always sent. A zone that leaves its base for
+  a box of its own starts from its base's box with each side brought into 1 to 4000 m, and always sends that size.
+- **Shown everywhere**: every box zone (its own, or a base's) is drawn as its box on the map, in the Kiln Launcher too (a
+  box of its own around `pos` by `size`, a base's from `min`/`max`). The Zones table's Size column has a shape icon and
+  the sides ("120 × 20 × 30 m"). The Kiln Launcher's page shows a box's sides, keeps a box a box when it saves it (no
+  radius sent; "A box, … Saving keeps its shape and size.") and its map has no radius change on a box.
+- **Test ids**: `zone-shape-sphere`, `zone-shape-box`, `zone-box-editor`, `zone-size-readout`, `zone-size-x`,
+  `zone-size-y`, `zone-size-z`, `zone-height`, `zone-height-<low|house|tower|sky>`, `zone-plan` (grips:
+  `[data-grip=e|w|n|s|ne|nw|se|sw]`), `zone-shape-on-map`, `zone-kept-box`; on the map `.ka-box-grip.ka-grip-<grip>`.
+  Tests: `unit/admin-zone-shapes.test.ts` (payloads, handle math, the mock's shape rules), `tests/admin-zone-shapes.spec.ts`.
 
 Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin/api/creatures-admin.ts`
 (`CREATURES_ADMIN_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`, for `catalog.ts`'s host gate) and in
