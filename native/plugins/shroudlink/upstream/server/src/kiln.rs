@@ -66,6 +66,8 @@ impl KilnStr {
 }
 
 type Fp = *const c_void;
+/// `KilnApi.constant`: a layout constant of Kiln's sigdb for the running game build (kiln_api.h)
+type ConstantFn = unsafe extern "C" fn(KilnStr, *mut i64) -> i32;
 
 #[repr(C)]
 pub struct KilnApi {
@@ -85,7 +87,7 @@ pub struct KilnApi {
     tick_info: Fp,
     subscribe_log: Fp,
     symbol: Fp,
-    constant: Fp,
+    constant: Option<ConstantFn>,
     service: Option<unsafe extern "C" fn(KilnStr, u32) -> *const c_void>,
     register_service: Fp,
     server_world: Fp,
@@ -193,6 +195,28 @@ pub(crate) fn container_name(entity: u32, key: u64) -> Option<String> {
     }
     say(8, "chest names: read from kiln.items (the game's string table), no memory sweep");
     String::from_utf8(text.to_vec()).ok()
+}
+
+/// kiln: sigdb's name of `keen::ItemInfo.flags` (bit 1 `HasPIDE`). Kiln captures it per game build from the game's own
+/// HasPIDE test in its give function (items/InventoryAddItems, the function shroudlink's `give_items` calls): +0x5d8 on
+/// server 26430253 and client 26430625, +0x5dc on server 27054986, whose ItemInfo grew by 4 bytes before the field.
+pub(crate) const ITEM_FLAGS: &str = "items/item.flags";
+/// No ItemInfo field lies this far in (the struct is 0x828 bytes on every build so far).
+const ITEM_INFO_LIMIT: i64 = 0x10000;
+
+/// The byte offset of `keen::ItemInfo.flags` on this game build, from Kiln's sigdb, or why there is none.
+pub(crate) fn item_flags() -> Result<usize, String> {
+    unsafe { item_flags_from(api().and_then(|a| a.constant)) }
+}
+
+unsafe fn item_flags_from(constant: Option<ConstantFn>) -> Result<usize, String> {
+    let Some(constant) = constant else { return Err("this Kiln core has no constant lookup".into()) };
+    let mut at = 0i64;
+    match constant(KilnStr::lit(ITEM_FLAGS), &mut at) {
+        KILN_OK if (1..ITEM_INFO_LIMIT).contains(&at) => Ok(at as usize),
+        KILN_OK => Err(format!("Kiln's sigdb gives {ITEM_FLAGS} = {at:#x}, not an ItemInfo field")),
+        rc => Err(format!("Kiln's sigdb has no {ITEM_FLAGS} for this game build (result {rc})")),
+    }
 }
 
 fn klog(level: i32, text: &str) {
@@ -845,6 +869,34 @@ mod tests {
     unsafe extern "C" fn test_service(_: KilnStr, _: u32) -> *const c_void { std::ptr::null() }
     unsafe extern "C" fn test_side() -> u32 { 0 }
     unsafe extern "C" fn test_add(_: KilnStr, _: KilnStr) -> i32 { KILN_OK }
+
+    unsafe extern "C" fn flags_27054986(name: KilnStr, out: *mut i64) -> i32 {
+        if name.text() != ITEM_FLAGS { return KILN_ERR_NOT_FOUND; }
+        *out = 0x5dc;
+        KILN_OK
+    }
+    unsafe extern "C" fn flags_26430253(name: KilnStr, out: *mut i64) -> i32 {
+        if name.text() != ITEM_FLAGS { return KILN_ERR_NOT_FOUND; }
+        *out = 0x5d8;
+        KILN_OK
+    }
+    unsafe extern "C" fn flags_unresolved(_: KilnStr, _: *mut i64) -> i32 { KILN_ERR_NOT_FOUND }
+    unsafe extern "C" fn flags_absurd(_: KilnStr, out: *mut i64) -> i32 {
+        *out = -4;
+        KILN_OK
+    }
+
+    #[test]
+    fn item_flags_come_from_kiln_s_sigdb_per_build() {
+        // game update 27054986: ItemInfo grew by 4 bytes before `flags` (0x5d8 -> 0x5dc); the offset is the build's own
+        assert_eq!(unsafe { item_flags_from(Some(flags_27054986)) }, Ok(0x5dc));
+        assert_eq!(unsafe { item_flags_from(Some(flags_26430253)) }, Ok(0x5d8));
+        // missing or nonsense: no offset (the items feature turns off with the reason), never a guessed one
+        let missing = unsafe { item_flags_from(Some(flags_unresolved)) }.unwrap_err();
+        assert!(missing.contains(ITEM_FLAGS), "{missing}");
+        assert!(unsafe { item_flags_from(Some(flags_absurd)) }.is_err());
+        assert!(unsafe { item_flags_from(None) }.is_err());
+    }
 
     #[test]
     fn entry_contracts_reject_short_tables_without_writing() {

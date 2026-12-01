@@ -186,6 +186,14 @@ pub(crate) fn start(load_mods: impl FnOnce()) -> bool {
             hooks::disable(hooks::Feature::WorldContext, e);
         }
     }
+    // kiln: creating and removing items runs in a world context and reads ItemInfo.flags at this build's offset; without
+    // either the feature is off with the reason (before: on, and every call did nothing)
+    if hooks::available(hooks::Feature::Items) {
+        let ready = if hooks::available(hooks::Feature::WorldContext) { items::install() } else { Err("needs the world_context feature".into()) };
+        if let Err(e) = ready {
+            hooks::disable(hooks::Feature::Items, e);
+        }
+    }
     if hooks::available(hooks::Feature::Buffs) {
         if let Err(e) = buffs::install() {
             hooks::disable(hooks::Feature::Buffs, e);
