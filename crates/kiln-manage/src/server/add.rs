@@ -274,7 +274,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     Some(PackSkip::Client)
                 } else if !m.on(&Default::default()) {
                     Some(PackSkip::Off)
-                } else if !present.contains(&m.id) {
+                } else if !present.contains(&(m.kind, m.id.clone())) {
                     absent = true;
                     Some(PackSkip::Absent)
                 } else {

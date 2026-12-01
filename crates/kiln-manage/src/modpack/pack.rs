@@ -502,15 +502,18 @@ pub fn peek_format(zip_file: &Path) -> Result<u32> {
     v.get("format").and_then(Value::as_u64).map(|f| f as u32).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
 }
 
-/// A pack's index (its rules checked) and the ids of the mods its zip carries files of, without unpacking or hashing:
+/// A pack's index (its rules checked) and the mods (kind and id) its zip carries files of, without unpacking or hashing:
 /// what a drop on a server's Mods page plans with before [`import_pack_mods`] checks every file (a pack put together for
-/// game clients lacks the mods only a server uses).
+/// game clients lacks the mods only a server uses). The entry limit is [`read`]'s.
 #[cfg(feature = "zip")]
-pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<String>)> {
+pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKind, String)>)> {
     use std::io::Read;
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
     let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
     let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
+    if a.len() > MAX_ENTRIES {
+        return Err(err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries", zip_file.display())));
+    }
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
         let mut b = Vec::new();
@@ -524,10 +527,18 @@ pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<String>
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
     };
     check_index(&index)?;
+    // an entry's mod by one lookup: a plugin is its file (mods/plugin/<file>.dll), any other mod its folder
+    // (mods/<kind>/<id>/..., check_index pins the path); kind and id, as one id may be two kinds' mods
+    let owners: BTreeMap<&str, &PackMod> = index.mods.iter().map(|m| (m.path.as_str(), m)).collect();
     let mut present = BTreeSet::new();
     for name in a.file_names().filter_map(|n| n.ok()).filter(|n| !n.ends_with('/')) {
-        if let Some(m) = index.mods.iter().find(|m| if m.kind == ModKind::Plugin { *name == *m.path } else { name.starts_with(&format!("{}/", m.path)) }) {
-            present.insert(m.id.clone());
+        let name: &str = &name;
+        let owner = match owners.get(name) {
+            Some(m) if m.kind == ModKind::Plugin => Some(*m),
+            _ => name.match_indices('/').nth(2).and_then(|(i, _)| owners.get(&name[..i])).copied().filter(|m| m.kind != ModKind::Plugin),
+        };
+        if let Some(m) = owner {
+            present.insert((m.kind, m.id.clone()));
         }
     }
     Ok((index, present))

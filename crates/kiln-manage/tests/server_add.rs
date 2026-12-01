@@ -419,4 +419,54 @@ mod packs {
         assert_eq!(plan.items.len(), 1);
         assert!(plan.skipped.iter().any(|s| s.path.ends_with("broken.kilnpack") && !s.reason.is_empty()), "{:?}", plan.skipped);
     }
+
+    /// A copy of a zip with one entry's bytes changed and the entries under `drop` left out.
+    fn rezip(file: &Path, to: &Path, change: Option<(&str, &[u8])>, drop: Option<&str>) {
+        use std::io::{Read, Write};
+        let mut src = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+        let mut w = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+        for i in 0..src.len() {
+            let mut e = src.by_index(i).unwrap();
+            let name = e.name().unwrap().to_string();
+            if drop.is_some_and(|d| name.starts_with(d)) {
+                continue;
+            }
+            let mut data = Vec::new();
+            e.read_to_end(&mut data).unwrap();
+            if let Some((n, b)) = change && n == name {
+                data = b.to_vec();
+            }
+            w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(&data).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn a_mod_missing_from_the_file_is_told_apart_from_another_kinds_mod_with_its_id() {
+        let t = tmp("pack-same-id");
+        let dirs = DataDirs::at(t.0.join("creator"));
+        // a Kiln mod and a native mod both called lamp
+        let r = library::import(&dirs, &[kiln_mod(&t.0.join("k"), "lamp", "1.0.0", "both"), native_mod(&t.0.join("n"), "lamp", "1.0.0")], &mut NoProgress).unwrap();
+        let refs: Vec<LibraryRef> = r.imported.iter().chain(&r.existing).cloned().collect();
+        assert_eq!(refs.len(), 2, "{refs:?} {:?}", r.skipped);
+        let mut p = profile::create(&dirs, "Lamps", None).unwrap();
+        for e in &refs {
+            p.mods.list_mut(e.kind).push(ProfileMod { id: e.id.clone(), version: e.version.clone(), hash: e.hash.clone(), enabled: true });
+        }
+        profile::save(&dirs, &p).unwrap();
+        let built = pack::build(&dirs, &BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), ..Default::default() }, &t.0.join("out"), &mut NoProgress).unwrap();
+        // the file lacks the native lamp only
+        let part = t.0.join("lamps.kilnpack");
+        rezip(&built.file, &part, None, Some("mods/native/lamp/"));
+
+        let owner = DataDirs::at(t.0.join("owner"));
+        let plan = add::plan_paths(&owner, &instance(&t.0.join("server")), &[part], &mut NoProgress).unwrap();
+        assert!(plan.skipped.is_empty(), "{:#?}", plan.skipped);
+        let items: Vec<(ModKind, &str)> = plan.items.iter().map(|i| (i.entry.kind, i.entry.id.as_str())).collect();
+        assert_eq!(items, [(ModKind::Kiln, "lamp")], "{plan:#?}");
+        let absent: Vec<(ModKind, &str, PackSkip)> = plan.pack_skipped.iter().map(|s| (s.entry.kind, s.entry.id.as_str(), s.why)).collect();
+        assert_eq!(absent, [(ModKind::Native, "lamp", PackSkip::Absent)]);
+        assert!(plan.packs[0].for_players);
+    }
 }
