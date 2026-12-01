@@ -186,6 +186,9 @@ void start_proxy_chain_after_failure() noexcept {
     if (g_chain_started) return;
     try {
         KLOG_W("boot: Kiln's boot failed before the chained DLL step; preserving the build decision (Kiln stays off)");
+    } catch (...) {
+    }
+    try {
         start_proxy_chain(g_chain_allowed);
     } catch (...) {
     }
@@ -898,13 +901,19 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootI
         kiln::boot();
         return KILN_OK;
     } catch (const std::exception& e) {
-        kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed: %s", e.what());
-        kiln::caps::boot_complete();  // capabilities.json says what there is
-        kiln::progress_state::failed(std::string("Kiln's boot failed: ") + e.what());
+        try {  // error reporting allocates too; it must not prevent the chain fallback below
+            kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed: %s", e.what());
+            kiln::caps::boot_complete();  // capabilities.json says what there is
+            kiln::progress_state::failed(std::string("Kiln's boot failed: ") + e.what());
+        } catch (...) {
+        }
     } catch (...) {
-        kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed");
-        kiln::caps::boot_complete();
-        kiln::progress_state::failed("Kiln's boot failed (kiln.log)");
+        try {
+            kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed");
+            kiln::caps::boot_complete();
+            kiln::progress_state::failed("Kiln's boot failed (kiln.log)");
+        } catch (...) {
+        }
     }
     // outside the handlers (the throw's frames are gone): the player's chained DLLs, unless boot() already asked
     kiln::start_proxy_chain_after_failure();

@@ -43,6 +43,7 @@ int g_freezes = 0;
 std::string g_throw_at;       // the stub that throws (an exception in boot()), empty: none
 bool g_throw_other = false;   // throw something that is no std::exception
 bool g_profile_seen = false;  // allow_profile of the last chain call
+bool g_error_log_fails = false;
 bool g_native_never = false;  // kiln.json native.policy never
 
 void maybe_throw(const char* at) {
@@ -165,7 +166,10 @@ bool launcher_allowed_unverified(const std::string&, const std::string&) { calls
 void warn_unverified_build(uint32_t, const std::string&) { calls.push_back("warning"); }
 namespace log {
 void start() { calls.push_back("kiln.log"); }
-void writef(int, const char*, const char*, ...) { calls.push_back("boot failed"); }
+void writef(int, const char*, const char*, ...) {
+    calls.push_back("boot failed");
+    if (g_error_log_fails) throw std::bad_alloc();
+}
 }  // namespace log
 namespace profile {
 struct State {
@@ -264,6 +268,7 @@ void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, b
     g_throw_at.clear();
     g_throw_other = false;
     g_native_never = false;
+    g_error_log_fails = false;
     kiln::g_boot_info.play_once = g_no_mods ? KILN_PLAY_ONCE_NO_MODS : KILN_PLAY_ONCE_NONE;
     kiln::g_booted = false;
     kiln::g_chain_started = false;
@@ -412,6 +417,17 @@ int main() {
     run_failure("after answer", true, false, /*declined=*/true);
     run_failure("holds", true, false, false, false, /*opted_out=*/true);
     run_failure("gates", true, false, false, /*native_never=*/true);
+    for (const bool other : {false, true}) {
+        reset(true, true, false, false, false, false, false, false);
+        g_throw_at = "staged";
+        g_throw_other = other;
+        g_error_log_fails = true;  // logging allocates; it can fail while reporting an earlier allocation failure
+        bool escaped = false;
+        KilnResult rc = KILN_OK;
+        try { rc = kiln_boot_with_chain(nullptr, record_chain); } catch (...) { escaped = true; }
+        check(!escaped && rc == KILN_ERR_INTERNAL, "boot failure reporting must not escape the bootstrap export");
+        check(count("chain allowed") == 1, "a failed error log cannot prevent the early-boot chain fallback");
+    }
     std::printf("launch boot order: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
