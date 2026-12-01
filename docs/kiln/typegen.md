@@ -694,7 +694,10 @@ No stamp, a stale one, no Kiln.Game in `kiln/host`, or a Kiln.Game older than th
 ### 6.5 After a game update (mod authors)
 1. Nothing, usually. A mod whose fields still exist with the same types keeps loading: a moved field, a new field, a
    new enum value or a resized struct does not refuse it (the cross-layout test below proves the moved-field case).
-2. A refused mod names the type and field in the log. Update to the Kiln SDK that knows the new build (its
+   Where the game moved data a mod reads into another component, the build's alias table (§7) lays the old struct
+   over the new component, and the mod keeps loading and reads the build's values.
+2. A refused mod names the type and field in the log, and, where the build's alias table has one, the reason and
+   what to use on that build instead (§7.3). Update to the Kiln SDK that knows the new build (its
    `kiln/lib/Kiln.Game.dll` is the new layouts), rebuild: the compiler shows where the field is gone or retyped. Fix
    those lines, ship the rebuilt folder (the new `kiln.gametypes.json` comes with it).
 3. A mod built against a newer Kiln.Game than the player's runs where its fields exist in the older one and is refused,
@@ -743,6 +746,109 @@ element type, is refused before load (§3.7). Not covered, and not checked befor
 - `Kiln.Host.Tests/GameTypesTests` (in the host patch): the variant name, the file choice, the log line, a refused mod
   (state failed, the reason in the record and the log), a passing stamp, a stale MVID, no Kiln.Game, an older one.
 
+## 7. Per-build alias tables (`sigdb/typealias`)
+Every mod is compiled against the Kiln.Game of the SDK, generated from one reference dump (`KilnGameDump`, §3.9: server
+`f0d824be…`, game svn 1287369). On another build the host loads that build's variant (§6.2), and the stamp check (§3.7)
+refuses a mod that uses a member the build lost. The update of game svn 1313305 (server 27054986, clients 27054636 and
+27063612) took `itemId` out of `keen::ecs::PickupItem`, and Kiln Auto Loot 0.2.17 was refused on client 27063612:
+`KilnAutoLoot.dll: Kiln.Ecs+PickupItem.itemId (Ecs.HashKey32) is gone in this Kiln.Game (client 20f1d447)`. Worse, a mod
+that read only `rarity` and `pickupAmount` passed the check and then read nothing: on those builds no live entity carries
+`PickupItem` any more (the game's programs read the pickup's own `DynamicRuntimePickupItem` and the template's
+`RuntimePickupItem`; `PickupItem` is template data).
+
+An alias table, one per build whose layouts differ from the reference, says what the build has instead:
+
+```
+sigdb/typealias/<side>/<exe_sha256>.json   data beside the dumps: drafted by the tool, reviewed by hand, checked by a test
+```
+
+### 7.1 What a table holds
+Structure only, as the dumps (names, offsets, kinds, sizes, hashes) and our own one-line reasons; never a default value
+or an address. Schema 1 (`tools/typegen/aliases.py` has the whole of it):
+
+| Key | |
+|---|---|
+| `schema`, `side`, `exe_sha256` | 1, and the build (its dump is `sigdb/types/<side>/<exe_sha256>.json`) |
+| `from` | the reference dump's `exe_sha256`: the layouts mods are built against |
+| `storage` | dump-form structs an alias stores into that the build's dump does not hold. The dump holds the closure of the reflection's component and event lists, and the per-entity `Dynamic*` components the game creates for its template components are in neither (they are in the live type table, which kiln.types reads) |
+| `types` | `{ "<reference qualified name>": entry }` |
+| entry `as`, `why`, `fields` | an **alias**: the struct reads the build's component `as`; each old field (name) is a dotted path in it (`data.itemId`) |
+| entry `fallback` | `{ "template": "<qualified name>", "when": "<path in as>" }`, optional: where the game itself reads the entity's template value of `template` instead of `as` when the `when` field is zero, the typed read does too. The template type has the same fields as `as` |
+| entry `refused` | a **refusal**: one reason for the whole type, or `{ "<field, method or enum value>": "<reason>" }`; the member `*` stands for every member of the type the stamp check refuses that the entry does not name |
+
+An alias field must be the same kind with the same bytes as the old one (the old field's C# type and the leaf's are the
+same, and so are their layout hashes, §3.5): the struct is then a view over the component, and a read or a whole write
+through it is the read or write the old mod made. A field that is not (another width, a value the game moved
+elsewhere) is refused, with the reason naming what to read instead. An aliased struct accounts for every field of the
+old type: aliased or refused.
+
+### 7.2 What the variant of the build holds
+`typegen.py generate --aliases auto` (what `Kiln.Game.csproj` passes, `KilnGameAliases`, default `auto`; so
+`build-game.sh` applies the table of every verified build it makes a variant for, and the flat `Kiln.Game.dll` and the
+SDK, generated from the reference dump itself, have none) changes three things:
+- For an alias, the struct of the old C# name is the old shape over the storage component: the aliased fields with
+  their old names and C# types at the offsets of their paths, and `Name`, `Hash`, `QualifiedName` and `Size` of the
+  storage component, so `Ecs.TryGet`, `Has`, `All`, `World.Write` and `World.Update` go to the component the build keeps
+  the data in, and the first-use check (§4.2) compares that component with the game's live type table (a storage type
+  is in `Kiln.Game.types`). It keeps its old role (`IGameComponent<T>` for a component). The build's own type of that
+  name (on 27054986 the 20-byte template `PickupItem`) is not in the variant; the generator refuses a table that would
+  replace a type another type of the build names, and program views (§4.5) leave such a type untyped.
+- The layout table gets the struct's line (`S  Kiln.Ecs+PickupItem  <layout>  keen::ecs::DynamicRuntimePickupItem  8
+  component  itemId@0:Ecs.HashKey32  rarity@5:Ecs.ItemRarity  pickupAmount@6:ushort`), whose layout hash is the alias's
+  (`alias <qn>`, `from <sha>`, `storage <qn> <h>`, then `field <name> <offset> <path> <leaf qn> <h>` per field), so a
+  stamp compares field by field, and one line per refusal: `R  <C# name>  <member, - for the type, * for every member>
+  <reason>`, after the type's own line. The header gains `aliases=<from>` and `refusals=<n>`; `types=` counts the
+  `S`, `E` and `F` lines only. The SDK's stamp task skips `R` lines.
+- `GameLayoutStamps.Check` reads the `R` lines: a refusal of a member or type the table names ends with `: <reason>`.
+- A `fallback` becomes a row of the internal `EcsAliases` (the generated half of `managed/Kiln.Game/EcsAliases.cs`,
+  written only when a table has one): after `Ecs.TryGet`/`Get` read the storage component, a value whose `when` bytes are
+  all zero is replaced by the entity's template value of the fallback's component (kiln.world's `template_component`,
+  [services/world.md](services/world.md), since 0.2.0-dev.32.9), and the first-use check compares that type with the
+  game's too. `World.Update` of such a struct answers `LayoutMismatch` with the reason (it edits the entity's own
+  component in place, inside the game's step, and cannot see the template); `World.Write` of a value read with
+  `Ecs.TryGet` writes it whole into the entity's own component, which the game then reads (as it read the old per-entity
+  `PickupItem`).
+
+### 7.3 The tables of game svn 1313305
+Server 27054986 (`d6037fd6…`), clients 27054636 (`9dc2f50d…`) and 27063612 (`20f1d447…`); the three dumps differ only in
+`side` and `exe_sha256`, and so do their tables. Against the reference, the stamp check would refuse 63 members: 10 types
+gone, 4 fields gone, 1 field retyped, 2 enum values gone, 46 enum values renumbered.
+
+| | Members | What a mod built against the reference gets |
+|---|---|---|
+| **aliased** | `PickupItem.itemId`, `rarity`, `pickupAmount` (and so `PickupItem` itself) | `Ecs.PickupItem` over `DynamicRuntimePickupItem` (`data.itemId`, `data.rarity`, `data.pickupAmount`): the pickup's own item, rarity and amount; where that holds item id 0 (a pickup placed from a template: lab `dev32-tcompat-probe` read zeros in `LootPickup_Ammo_ArrowT0_Wood`'s, while a dropped item's holds its item), the template's `RuntimePickupItem.data`, as the game's pickup helper reads it |
+| refused | `PickupItem.item` | the item reference is template data there: use `itemId`, or the entity's template (`Spawn.Inspect(entity)?.Template`) |
+| refused | `PickupItem.level` | one byte there (`data.level`, it was a `uint`): `Reflected.Component(entity, "keen::ecs::DynamicRuntimePickupItem")?.Get<byte>("data.level")` |
+| refused | `AffectedByIncreasedPickupSkill`, `BaseShared`, `CSPDummy`, `ClientInteractionLock`, `CommerceInventoryDone`, `ForceSave`, `GrowthHint`, `KnowledgeUiWorldEvent`, `TemporaryMining`, `Terraforming` | removed, nothing replaces them: `GameTypes.Find("<qn>")` is null there |
+| refused | `GameSettings.fishingDifficulty`, `RoamingSetup.usePathGridToFindTargetPosition`, `TriggerBoxMultiSpawner.lastTriggerTime` | removed: `Settings.All` lists each build's settings; `GameTypes.Find(qn)?.Field(name)` tells a build that has the field |
+| refused | `CursorFlag` (and its mask): `NoPermission` and every flag from `DisableCursor` on; `PlayerInputType` (and its mask): every input from `BuildingUndo` on; `DismantleMethod.PickUp`, `TearDown` | renumbered (`NoPermission` split in two; `BuildingModeFlyHorizonLock` and `Delete` inserted): the old numbers are compiled into the mod, so no table can make them right; read the build's numbers by name, `GameTypes.Find("<qn>")?.EnumValues` |
+
+A refusal reads like `PickupMod.dll: Kiln.Ecs+PickupItem.level (uint) is gone in this Kiln.Game (server d6037fd6): the
+level is one byte on this build (…): read Reflected.Component(entity, "keen::ecs::DynamicRuntimePickupItem")?.Get<byte>("data.level")`.
+
+Writes: `World.Write` of an `Ecs.PickupItem` goes to `DynamicRuntimePickupItem` with the game's write tracking, like any
+typed write, but the mod's `"writes"` in kiln.mod.json must name that component: the SDK wrote `PickupItem` for an old
+mod, so kiln.world answers `NotDeclared` until the mod lists `DynamicRuntimePickupItem` (Kiln Auto Loot only reads).
+`World.Update` is refused with the reason (above).
+
+### 7.4 Adding or updating a table (a new game build)
+```sh
+python3 tools/typegen/aliases.py inventory --from sigdb/types/server/<reference>.json --to sigdb/types/<side>/<sha>.json
+python3 tools/typegen/aliases.py draft --to sigdb/types/<side>/<sha>.json --from sigdb/types/server/<reference>.json \
+        [--keep <an older build's table>] --out sigdb/typealias/<side>/<sha>.json
+python3 tools/typegen/aliases.py check --strict            # every committed table
+```
+`inventory` prints what the stamp check refuses on the build for mods built against the reference. `draft` refuses
+each of those with a `draft: …` reason and keeps what `--keep` already says (an earlier build of the same update).
+Then review by hand: find where the game moved the data (its programs' lists in `sigdb/programs`, the live type table
+for `Dynamic*` types), turn true equivalents into aliases, and rewrite every reason to say what to use on that build.
+`check --strict` (`tools/typegen/tests/run.py`, run by `GeneratorTests`) refuses a table whose references do not
+resolve in the two dumps, whose alias fields are not the same kind and bytes, that leaves a refusable member of the
+build uncovered, or that still has a `draft:` reason. The tests: `run.py` (`test_aliases_*`, `test_generate_*`, made-up
+dumps and the committed tables), `GameLayoutStampsTests` (refusal lines), `CompatAliasTests` (a mod compiled against the
+default Kiln.Game reading `PickupItem` against the three variants, the refusals with their reasons, and Kiln Auto Loot
+0.2.17's stamp passing), `RoundTripTests` (each variant against its dump and its table).
+
 ## Caveats
 - The dump is per build. A new game build is a new dump (§2) and one line in `Kiln.Game.csproj` (`KilnGameDump`);
   nothing generated is committed, so there is nothing else to regenerate. `Generated.cs` is the golden copy of the
@@ -750,7 +856,9 @@ element type, is refused before load (§3.7). Not covered, and not checked befor
 - Building Kiln.Game needs python3 (3.8 or newer). Without it the build stops with one line saying so (§3.9).
 - The generated types follow the game. A game update can drop or retype a field: the public API record does not hold
   them (only the nine legacy types and the hand-written members are recorded); the layout stamps and
-  `GameLayoutStamps.Check` (§3.7) do.
+  `GameLayoutStamps.Check` (§3.7) do, and the build's alias table (§7) keeps what has a true equivalent loading.
+- An alias is a view: it can rename and move a field, not convert it. A field the game narrowed or widened (the
+  pickup's level), and every renumbered enum value (its number is compiled into the mod), stays refused with a reason.
 - Blob arrays and blob strings stay raw bytes: their data lives outside the struct, behind a self-relative offset that
   only means something in the game's memory.
 - The base of the attribute components (`keen::ecs::AttributeComponent`) is reflected on this build and flattened like
