@@ -743,7 +743,7 @@ mod tests {
         assert!(none.log_off.is_empty() && none.reason().is_none(), "lines on both builds are not listed");
     }
 
-    /// kiln.content's resolve line names every OFF (content.cpp since 0.2.0-dev.32.5) on one line: a hold of one of them
+    /// kiln.content's resolve line names every OFF on one line (content.cpp resolve(), 12-01): a hold of one of them
     /// must not pass another. An OFF the baseline printed already (there without its name) is not new; kiln.rules'
     /// unnamed OFFs (`placement OFF (collider OFF, reported OFF)`) are one each, and nothing but a fix explains them.
     #[test]

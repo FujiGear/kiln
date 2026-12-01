@@ -476,7 +476,11 @@ the gate was green while the level guard, item options and sockets, and ai.targe
 also compares the copy's `kiln/state/capabilities.json` ([caps.md](services/caps.md)) with the baseline's.
 - **Where the tables are kept.** The copy starts without the instance's table and writes its own. The gate keeps it as
   `<sha12>-<time>.capabilities.json` next to the result. Whenever a run becomes the baseline (`--baseline`, or a mark
-  by `update`/`port`), its table is copied to `baseline.capabilities.json` beside `baseline.json`.
+  by `update`/`port`), its table is copied to `baseline.capabilities.json` beside `baseline.json`, which names it
+  (`capabilities_file`). The gate compares only with that table: one `baseline.json` does not name (left by an older
+  baseline, or with `baseline.json` gone) or that another exe wrote is not used. `--baseline` refuses a run whose copy
+  did not stop cleanly: the core writes the table a last time on its exit path, so a killed copy's table may be from
+  before the world stopped, and every later gate would show the rows the world's stop turns pending as lowered.
 - **What counts.** A row counts as a change when, compared with the baseline, it is:
   - `off`: available or pending before, unavailable now;
   - `lowered`: available before, pending now;
@@ -490,28 +494,41 @@ also compares the copy's `kiln/state/capabilities.json` ([caps.md](services/caps
   `kiln/sigdb/builds/server/<sha>.json`, the candidate record in a port) says why. That is either a `holds` entry
   (`{"feature": NAME, "reason": ...}` for a sigdb feature, `{"capability": NAME, "reason": ...}` for a capability row;
   exactly one of the two) or a feature set to `false` in `features`. The entry must name one of:
-  - the row itself;
-  - a parent of the row (`tools.actions` covers `tools.actions.add`);
-  - a name the row's new reason gives (`needs gems.craft: ...`).
+  - the row itself. Only that name: the core holds exact names, so a hold of `items.gear` does not explain
+    `items.gear.armor` (both sigdb features);
+  - a name the row's new reason says it needs (`needs gems.craft: ...`, the form kiln.caps' helpers write; a chain
+    `needs A: needs B: ...` needs each). A reason that only names it (`a server sends markers (markers.send)`) does
+    not count.
 
-  A hold also counts when the row's reason quotes the hold's reason. The gate reads both fields defensively: if they
-  are absent or have another shape (an entry with both keys or neither), they explain nothing.
-- **The verdict.** Any unexplained change, row or kiln.log line (below), turns the gate RED, and the reason lists each
+  A hold also counts when the row's reason carries the core's held text for it, `game test pending: <its reason> (held
+  on this game build)`: a dependent that passes the held row's text on. A missing row is explained by its name only.
+  The record counts only when the core would apply it on this exe: its `sha256` is the exe and its `side`, if given,
+  is `server`; otherwise it explains nothing and the report says why. The gate reads the record no looser than the
+  core: a name outside kiln.caps' name rule (the core ignores it) explains nothing, a hold without a reason has the
+  core's default one, and the shapes the core takes only with a warning (a bare name, an entry with both keys) explain
+  nothing, as does an entry with neither, so the gate stays red until the record is written right.
+- **The verdict.** Any unexplained change, row or kiln.log `OFF` (below), turns the gate RED, and the reason lists each
   one (rows with their kind). Explained
   changes appear as info. The gate is also red when a baseline table exists but the copy wrote none, or wrote one for
-  another exe. If there is no baseline table (a baseline recorded before this check), the report says so and nothing is
-  compared. Record the baseline again on a verified build.
+  another exe. If there is no baseline table (no baseline, or one recorded before this check), or `baseline.json` names
+  one that is gone, unreadable or another exe's, the report says so and nothing is compared (rows and kiln.log alike);
+  that alone does not turn the gate red. Record the baseline again on a verified build.
 - **The report.** `capabilities` in `<sha12>-<time>.json` is the comparison as JSON: per change its `name`, `kind`, old
   and new state, `reason`, `reasonText`, `source` and `explainedBy` (null when unexplained). The `off`, `lowered` and
   `missing` changes are the build's off list for the notes, and a hold's reason is the player-facing text.
   `<sha12>-<time>.capabilities.txt` has the same comparison as text, unexplained rows first, and the gate prints it.
-- **kiln.log OFF lines.** The gate also compares kiln.log lines from Kiln and its services (not mods) that say `OFF`
-  (digits masked). On 12-01 this is where the level guard and kiln.items' options showed: their capability rows still
-  said available. A line only the new build printed turns the gate RED unless the record explains it, matched as for
-  rows: a hold or an off feature whose name the line gives (`OFF (items.pide_options)`), or a hold whose reason it
-  quotes. A line without such a name (`level guard OFF`) needs the record changed or the service fixed. Lines both
-  builds print are not listed. JSON: `capabilities.logOff`, each `line` and `explainedBy`. This check stays until
-  every row is decided by the same check that gates its code.
+- **kiln.log OFF lines.** The gate also compares the `OFF`s in kiln.log lines from Kiln and its services (not mods).
+  On 12-01 this is where the level guard and kiln.items' options showed: their capability rows still said available.
+  One line can hold several (kiln.content's resolve line, kiln.rules' hooks line), so each clause of a line (split at
+  `,` and `;` outside brackets) that says `OFF` is judged on its own. An `OFF` the baseline printed too (same source
+  tag, same words before it, digits masked) is not listed, also when the service has since started naming its
+  feature. A new one turns the gate RED unless the record explains it, matched as for rows by the name in brackets
+  right after it (`level guard OFF (content.level_guard)`, `OFF (items.pide_options)`): a hold of one name on a line
+  does not pass another `OFF` beside it. An `OFF` without such a name (`placement OFF (collider OFF, reported OFF)`)
+  is explained only by a clause that says it needs a held name, so in practice the service has to be fixed or name
+  its feature. JSON: `capabilities.logOff`, each `line`
+  (the whole line), `part` (its tag and clause) and `explainedBy`. This check stays until every row is decided by the
+  same check that gates its code.
 
 Verified in a lab: baseline on 1285601;
 `update --dry-run --old <1273043 exe>` (port 122/122 + 314/314, no definition change, gate GREEN in 1:42, "ready to
