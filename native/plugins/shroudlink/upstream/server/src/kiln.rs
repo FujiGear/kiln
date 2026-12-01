@@ -201,22 +201,89 @@ pub(crate) fn container_name(entity: u32, key: u64) -> Option<String> {
 /// HasPIDE test in its give function (items/InventoryAddItems, the function shroudlink's `give_items` calls): +0x5d8 on
 /// server 26430253 and client 26430625, +0x5dc on server 27054986, whose ItemInfo grew by 4 bytes before the field.
 pub(crate) const ITEM_FLAGS: &str = "items/item.flags";
-/// No ItemInfo field lies this far in (the struct is 0x828 bytes on every build so far).
-const ITEM_INFO_LIMIT: i64 = 0x10000;
-
-/// The byte offset of `keen::ItemInfo.flags` on this game build, from Kiln's sigdb, or why there is none.
-pub(crate) fn item_flags() -> Result<usize, String> {
-    unsafe { item_flags_from(api().and_then(|a| a.constant)) }
+// kiln: kiln.types v1 prefix and records (native/core/abi/services/kiln_types.h). Validate the sigdb capture against
+// this build's actual field and struct size, not a loose upper bound that can admit reads beyond ItemInfo.
+#[repr(C)]
+struct KilnTypesApi {
+    header: KilnServiceHeader,
+    before: [Fp; 4], // status, type_count, type_at, type_by_hash
+    type_by_name: Option<unsafe extern "C" fn(KilnStr) -> *const c_void>,
+    type_info: Option<unsafe extern "C" fn(*const c_void, *mut KilnTypeInfo) -> i32>,
+    type_field: Option<unsafe extern "C" fn(*const c_void, u32, *mut KilnTypeField) -> i32>,
 }
 
-unsafe fn item_flags_from(constant: Option<ConstantFn>) -> Result<usize, String> {
+#[repr(C)]
+struct KilnTypeInfo {
+    size: u32,
+    index: u32,
+    name: KilnStr,
+    qualified_name: KilnStr,
+    type_size: u32,
+    alignment: u16,
+    kind: u8,
+    flags: u8,
+    hash: u32,
+    field_count: u32,
+    inner: Fp,
+    defaults: Fp,
+}
+
+#[repr(C)]
+struct KilnTypeField {
+    name: KilnStr,
+    type_: Fp,
+    offset: u64,
+}
+
+#[derive(Clone, Copy)]
+struct ItemFlagsLayout {
+    size: u32,
+    offset: u64,
+    width: u32,
+}
+
+unsafe fn item_flags_layout(types: *const KilnTypesApi) -> Option<ItemFlagsLayout> {
+    if !service_usable(types.cast(), std::mem::size_of::<KilnTypesApi>()) { return None; }
+    let (by_name, info, field) = ((*types).type_by_name?, (*types).type_info?, (*types).type_field?);
+    let item = by_name(KilnStr::lit("keen::ItemInfo"));
+    if item.is_null() { return None; }
+    let mut item_info: KilnTypeInfo = std::mem::zeroed();
+    item_info.size = std::mem::size_of::<KilnTypeInfo>() as u32;
+    if info(item, &mut item_info) != KILN_OK { return None; }
+    for index in 0..item_info.field_count {
+        let mut f: KilnTypeField = std::mem::zeroed();
+        if field(item, index, &mut f) != KILN_OK { return None; }
+        if f.name.text() != "flags" { continue; }
+        if f.type_.is_null() { return None; }
+        let mut field_info: KilnTypeInfo = std::mem::zeroed();
+        field_info.size = std::mem::size_of::<KilnTypeInfo>() as u32;
+        if info(f.type_, &mut field_info) != KILN_OK { return None; }
+        return Some(ItemFlagsLayout { size: item_info.type_size, offset: f.offset, width: field_info.type_size });
+    }
+    None
+}
+
+/// The byte offset of `keen::ItemInfo.flags` on this game build, from Kiln's sigdb and checked against its reflection.
+pub(crate) fn item_flags() -> Result<usize, String> {
+    let a = api();
+    let layout = unsafe {
+        a.and_then(|a| a.service).and_then(|service| item_flags_layout(service(KilnStr::lit("kiln.types"), 1).cast()))
+    };
+    unsafe { item_flags_from(a.and_then(|a| a.constant), layout) }
+}
+
+unsafe fn item_flags_from(constant: Option<ConstantFn>, layout: Option<ItemFlagsLayout>) -> Result<usize, String> {
     let Some(constant) = constant else { return Err("this Kiln core has no constant lookup".into()) };
     let mut at = 0i64;
-    match constant(KilnStr::lit(ITEM_FLAGS), &mut at) {
-        KILN_OK if (1..ITEM_INFO_LIMIT).contains(&at) => Ok(at as usize),
-        KILN_OK => Err(format!("Kiln's sigdb gives {ITEM_FLAGS} = {at:#x}, not an ItemInfo field")),
-        rc => Err(format!("Kiln's sigdb has no {ITEM_FLAGS} for this game build (result {rc})")),
+    let rc = constant(KilnStr::lit(ITEM_FLAGS), &mut at);
+    if rc != KILN_OK {
+        return Err(format!("Kiln's sigdb has no {ITEM_FLAGS} for this game build (result {rc})"));
     }
+    let Some(layout) = layout else { return Err("kiln.types has no ItemInfo.flags layout for this game build".into()) };
+    if at < 0 || layout.width != 4 || layout.offset.checked_add(4).is_none_or(|end| end > layout.size as u64) || at as u64 != layout.offset {
+        return Err(format!("Kiln's sigdb {ITEM_FLAGS} = {at:#x} disagrees with reflected ItemInfo.flags (+{:#x}, {} bytes, ItemInfo {} bytes)", layout.offset, layout.width, layout.size));
+    }
+    Ok(at as usize)
 }
 
 fn klog(level: i32, text: &str) {
@@ -886,16 +953,74 @@ mod tests {
         KILN_OK
     }
 
+    unsafe extern "C" fn flags_outside_item_info(_: KilnStr, out: *mut i64) -> i32 {
+        *out = 0x828; // kiln: one byte past ItemInfo on all three reviewed builds
+        KILN_OK
+    }
+
+    fn flags_layout(offset: u64) -> Option<ItemFlagsLayout> {
+        Some(ItemFlagsLayout { size: 0x828, offset, width: 4 })
+    }
+
+    #[test]
+    fn item_flags_outside_the_actual_item_info_are_refused() {
+        assert!(unsafe { item_flags_from(Some(flags_outside_item_info), flags_layout(0x5dc)) }.is_err());
+        // kiln: even mutually agreeing bad metadata must leave four bytes inside this build's ItemInfo.
+        for offset in [0x825, 0x828, u64::MAX] {
+            assert!(unsafe { item_flags_from(Some(flags_outside_item_info), flags_layout(offset)) }.is_err());
+        }
+        assert!(unsafe { item_flags_from(Some(flags_27054986), Some(ItemFlagsLayout { size: 0x5df, offset: 0x5dc, width: 4 })) }.is_err());
+        assert!(unsafe { item_flags_from(Some(flags_27054986), Some(ItemFlagsLayout { size: 0x828, offset: 0x5dc, width: 1 })) }.is_err());
+    }
+
     #[test]
     fn item_flags_come_from_kiln_s_sigdb_per_build() {
         // game update 27054986: ItemInfo grew by 4 bytes before `flags` (0x5d8 -> 0x5dc); the offset is the build's own
-        assert_eq!(unsafe { item_flags_from(Some(flags_27054986)) }, Ok(0x5dc));
-        assert_eq!(unsafe { item_flags_from(Some(flags_26430253)) }, Ok(0x5d8));
+        assert_eq!(unsafe { item_flags_from(Some(flags_27054986), flags_layout(0x5dc)) }, Ok(0x5dc));
+        assert_eq!(unsafe { item_flags_from(Some(flags_26430253), flags_layout(0x5d8)) }, Ok(0x5d8));
+        // kiln: a stale, in-range old-build constant cannot select the new build's neighbouring bytes.
+        assert!(unsafe { item_flags_from(Some(flags_26430253), flags_layout(0x5dc)) }.is_err());
+        assert!(unsafe { item_flags_from(Some(flags_27054986), flags_layout(0x5d8)) }.is_err());
         // missing or nonsense: no offset (the items feature turns off with the reason), never a guessed one
-        let missing = unsafe { item_flags_from(Some(flags_unresolved)) }.unwrap_err();
+        let missing = unsafe { item_flags_from(Some(flags_unresolved), flags_layout(0x5dc)) }.unwrap_err();
         assert!(missing.contains(ITEM_FLAGS), "{missing}");
-        assert!(unsafe { item_flags_from(Some(flags_absurd)) }.is_err());
-        assert!(unsafe { item_flags_from(None) }.is_err());
+        assert!(unsafe { item_flags_from(Some(flags_absurd), flags_layout(0x5dc)) }.is_err());
+        assert!(unsafe { item_flags_from(None, flags_layout(0x5dc)) }.is_err());
+        assert!(unsafe { item_flags_from(Some(flags_27054986), None) }.is_err());
+    }
+
+    #[test]
+    fn item_flags_reflection_uses_the_checked_types_service_prefix() {
+        unsafe extern "C" fn by_name(name: KilnStr) -> Fp {
+            if name.text() == "keen::ItemInfo" { 1usize as Fp } else { std::ptr::null() }
+        }
+        unsafe extern "C" fn info(t: Fp, out: *mut KilnTypeInfo) -> i32 {
+            assert_eq!((*out).size as usize, std::mem::size_of::<KilnTypeInfo>());
+            (*out).type_size = if t as usize == 1 { 0x828 } else { 4 };
+            (*out).field_count = 1;
+            KILN_OK
+        }
+        unsafe extern "C" fn field(_: Fp, index: u32, out: *mut KilnTypeField) -> i32 {
+            assert_eq!(index, 0);
+            *out = KilnTypeField { name: KilnStr::lit("flags"), type_: 2usize as Fp, offset: 0x5dc };
+            KILN_OK
+        }
+        let mut types: KilnTypesApi = unsafe { std::mem::zeroed() };
+        types.header.size = std::mem::size_of::<KilnTypesApi>() as u32;
+        types.header.version = 1;
+        types.type_by_name = Some(by_name); types.type_info = Some(info); types.type_field = Some(field);
+        assert_eq!(std::mem::size_of::<KilnTypesApi>(), 64);
+        assert_eq!(std::mem::size_of::<KilnTypeInfo>(), 72);
+        assert_eq!(std::mem::size_of::<KilnTypeField>(), 32);
+        assert_eq!(unsafe { item_flags_layout(&types) }.map(|f| (f.size, f.offset, f.width)), Some((0x828, 0x5dc, 4)));
+        for size in 0..std::mem::size_of::<KilnTypesApi>() {
+            types.header.size = size as u32;
+            assert!(unsafe { item_flags_layout(&types) }.is_none());
+        }
+        assert!(unsafe { item_flags_layout(std::ptr::null()) }.is_none());
+        types.header.size = std::mem::size_of::<KilnTypesApi>() as u32;
+        types.type_field = None;
+        assert!(unsafe { item_flags_layout(&types) }.is_none());
     }
 
     #[test]
