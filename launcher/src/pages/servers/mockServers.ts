@@ -36,9 +36,9 @@ const schema = {
   ],
   presets: ["Default", "Relaxed", "Hard", "Survival", "Custom"],
   permissions: [
-    { key: "canKickBan", field: "CanKickBan", label: "Kick & ban" }, { key: "canAccessInventories", field: "CanAccessInventories", label: "Open chests" },
-    { key: "canEditWorld", field: "CanEditWorld", label: "Edit the world" }, { key: "canEditBase", field: "CanEditBase", label: "Build in bases" },
-    { key: "canExtendBase", field: "CanExtendBase", label: "Extend bases" },
+    { key: "canKickBan", field: "canKickBan", label: "Kick & ban" }, { key: "canAccessInventories", field: "canAccessInventories", label: "Open chests" },
+    { key: "canEditWorld", field: "canEditWorld", label: "Edit the world" }, { key: "canEditBase", field: "canEditBase", label: "Build in bases" },
+    { key: "canExtendBase", field: "canExtendBase", label: "Extend bases" },
   ],
 };
 const mods: Record<string, unknown>[] = [

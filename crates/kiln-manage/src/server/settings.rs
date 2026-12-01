@@ -82,14 +82,23 @@ pub fn game_settings() -> Vec<Value> {
 }
 
 pub const PRESETS: &[&str] = &["Default", "Relaxed", "Hard", "Survival", "Custom"];
-/// (field in the editor, key in the file, label)
+/// (field in the editor, key in the file, label). The game reads the lowercase keys only (case-sensitive): a group without
+/// them gets canEditWorld true and every other right false (the dedicated server's reader, 0x140539ce4 in the
+/// 2026-11 build). Kiln up to 0.2.0-dev.32.1 wrote `CanKickBan`..`CanExtendBase` here, which the game never read
+/// ([`legacy_key`]: still read, and replaced, when a group is saved).
 pub const PERMISSIONS: &[(&str, &str, &str)] = &[
-    ("canKickBan", "CanKickBan", "Kick & ban"),
-    ("canAccessInventories", "CanAccessInventories", "Open chests"),
-    ("canEditWorld", "CanEditWorld", "Edit the world"),
-    ("canEditBase", "CanEditBase", "Build in bases"),
-    ("canExtendBase", "CanExtendBase", "Extend bases"),
+    ("canKickBan", "canKickBan", "Kick & ban"),
+    ("canAccessInventories", "canAccessInventories", "Open chests"),
+    ("canEditWorld", "canEditWorld", "Edit the world"),
+    ("canEditBase", "canEditBase", "Build in bases"),
+    ("canExtendBase", "canExtendBase", "Extend bases"),
 ];
+
+/// The capitalised key older Kiln builds wrote for a right (`canKickBan` -> `CanKickBan`).
+fn legacy_key(key: &str) -> String {
+    let mut c = key.chars();
+    c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
+}
 
 pub fn schema() -> Value {
     json!({
@@ -206,21 +215,44 @@ pub fn validate(new: &Value, old: &Value) -> Result<Value> {
             let name = g.get("name").and_then(|n| n.as_str()).map(str::trim).unwrap_or("");
             need(!name.is_empty() && name.chars().count() <= 32, "Group names: 1 to 32 characters.")?;
             need(names.insert(name.to_lowercase()), format!("Duplicate group name {name}."))?;
-            let pw = g.get("password").and_then(|p| p.as_str()).unwrap_or("");
-            need(pw.chars().count() <= 64 && !pw.chars().any(|c| "\"\\\n\r\t".contains(c)), format!("{name}: password up to 64 characters, no quotes, backslashes or tabs."))?;
+            // A group is matched by name (originalName after a rename), never by position. Of an existing group only
+            // what the edit carries changes: a right, the password or the reserved slots it leaves out stay as the
+            // file has them (never a default). A new group gets what the editor shows for it: every right off.
             let original = g.get("originalName").and_then(|n| n.as_str()).unwrap_or(name);
-            let mut base = old_groups.get(original).and_then(|v| v.as_object()).cloned().unwrap_or_default();
+            let old = old_groups.get(original).and_then(|v| v.as_object());
+            let is_new = old.is_none();
+            let mut base = old.cloned().unwrap_or_default();
             base.insert("name".into(), json!(name));
-            base.insert("password".into(), json!(pw));
+            match g.get("password") {
+                Some(p) => {
+                    let pw = p.as_str().unwrap_or("");
+                    need(pw.chars().count() <= 64 && !pw.chars().any(|c| "\"\\\n\r\t".contains(c)), format!("{name}: password up to 64 characters, no quotes, backslashes or tabs."))?;
+                    base.insert("password".into(), json!(pw));
+                }
+                None if is_new => {
+                    base.insert("password".into(), json!(""));
+                }
+                None => {}
+            }
             for (key, file_key, label) in PERMISSIONS {
-                let v = g.get(*key).or_else(|| g.get(*file_key)).cloned().unwrap_or(json!(false));
+                let legacy = legacy_key(key);
+                let sent = g.get(*key).or_else(|| g.get(*file_key)).or_else(|| g.get(&legacy)).cloned();
+                let kept = base.get(*file_key).or_else(|| base.get(&legacy)).cloned();
+                let Some(v) = sent.or(kept).or(is_new.then_some(json!(false))) else { continue };
                 need(v.is_boolean(), format!("{name}: {label} must be on or off."))?;
-                base.remove(*key);
+                base.remove(&legacy);
                 base.insert((*file_key).into(), v);
             }
-            let rs = g.get("reservedSlots").cloned().unwrap_or(json!(0));
-            need(rs.as_i64().is_some_and(|n| (0..=slots).contains(&n)), format!("{name}: reserved slots out of range."))?;
-            base.insert("reservedSlots".into(), rs);
+            match g.get("reservedSlots") {
+                Some(rs) => {
+                    need(rs.as_i64().is_some_and(|n| (0..=slots).contains(&n)), format!("{name}: reserved slots out of range."))?;
+                    base.insert("reservedSlots".into(), rs.clone());
+                }
+                None if is_new => {
+                    base.insert("reservedSlots".into(), json!(0));
+                }
+                None => {}
+            }
             result.push(Value::Object(base));
         }
         let pws: Vec<&str> = result.iter().filter_map(|g| g["password"].as_str()).filter(|p| !p.is_empty()).collect();
@@ -271,15 +303,92 @@ pub fn write(instance: &ServerInstance, values: &serde_json::Value) -> Result<Se
         return Err(Error::new(ErrorCode::Conflict, "The server is running and rewrites this file: stop it first."));
     }
     let path = instance.local_dir()?.join(super::game::CONFIG);
-    let merged = validate(values, &read_value(&path)?)?;
-    crate::util::write_atomic(&path, render(&merged)?.as_bytes())?;
+    edit_file(&path, values)?;
     read(instance)
 }
 
 /// Sets `name` and `queryPort` of a config file (server creation).
 pub fn set_name_port(path: &Path, name: &str, port: u16) -> Result<()> {
-    let merged = validate(&json!({"name": name, "queryPort": port}), &read_value(path)?)?;
-    crate::util::write_atomic(path, render(&merged)?.as_bytes())
+    edit_file(path, &json!({"name": name, "queryPort": port}))
+}
+
+fn edit_file(path: &Path, values: &Value) -> Result<()> {
+    let text = std::fs::read_to_string(path).map_err(crate::util::io_at(path, "reading"))?;
+    let out = apply_edit(&text, values).map_err(|e| match e.code {
+        ErrorCode::Parse => Error::new(ErrorCode::Parse, format!("{}: {}", path.display(), e.message)),
+        _ => e,
+    })?;
+    if out != text {
+        crate::util::write_atomic(path, out.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// The file text after an edit (validated, merged onto `text`). Only the values that change are spliced into the text:
+/// every other byte (the game's layout, key order, numbers like `4.000000`, keys Kiln does not know) stays.
+pub fn apply_edit(text: &str, values: &Value) -> Result<String> {
+    let old = crate::admin::parse_jsonc(text).map_err(|e| Error::new(ErrorCode::Parse, e.message))?;
+    let merged = validate(values, &old)?;
+    if merged == old {
+        return Ok(text.to_string());
+    }
+    let mut edits = Vec::new();
+    diff(&old, &merged, &mut Vec::new(), &mut edits);
+    let mut out = text.strip_prefix('\u{feff}').unwrap_or(text).to_string();
+    for (path, v) in &edits {
+        let next = match v {
+            Some(v) => crate::jsonc::set_value(&out, path, v),
+            None => crate::jsonc::remove_value(&out, path),
+        };
+        match next {
+            Ok(t) => out = t,
+            // text the splicer cannot take: the whole file, as before
+            Err(_) => return render(&merged),
+        }
+    }
+    match crate::admin::parse_jsonc(&out) {
+        Ok(v) if v == merged => Ok(if text.starts_with('\u{feff}') { format!("\u{feff}{out}") } else { out }),
+        _ => render(&merged),
+    }
+}
+
+type Edit = (Vec<crate::jsonc::PathSeg>, Option<Value>);
+
+/// The leaf edits that turn `old` into `new` (None = remove), in an order that keeps later paths valid.
+fn diff(old: &Value, new: &Value, path: &mut Vec<crate::jsonc::PathSeg>, out: &mut Vec<Edit>) {
+    use crate::jsonc::PathSeg;
+    if old == new {
+        return;
+    }
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            for k in a.keys().filter(|k| !b.contains_key(*k)) {
+                out.push(([path.as_slice(), &[PathSeg::Key(k.clone())]].concat(), None));
+            }
+            for (k, vb) in b {
+                path.push(PathSeg::Key(k.clone()));
+                match a.get(k) {
+                    Some(va) => diff(va, vb, path, out),
+                    None => out.push((path.clone(), Some(vb.clone()))),
+                }
+                path.pop();
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            for (i, (va, vb)) in a.iter().zip(b).enumerate() {
+                path.push(PathSeg::Index(i));
+                diff(va, vb, path, out);
+                path.pop();
+            }
+            for i in (b.len()..a.len()).rev() {
+                out.push(([path.as_slice(), &[PathSeg::Index(i)]].concat(), None));
+            }
+            for (i, vb) in b.iter().enumerate().skip(a.len()) {
+                out.push(([path.as_slice(), &[PathSeg::Index(i)]].concat(), Some(vb.clone())));
+            }
+        }
+        _ => out.push((path.clone(), Some(new.clone()))),
+    }
 }
 
 #[cfg(test)]
@@ -298,7 +407,8 @@ mod tests {
         assert_eq!(out["gameSettings"]["playerHealthFactor"], 1.235);
         assert_eq!(out["gameSettings"]["weatherFrequency"], "Rare");
         assert_eq!(out["userGroups"][0]["extra"], 5, "kept from the renamed group");
-        assert_eq!(out["userGroups"][0]["CanKickBan"], true);
+        assert_eq!(out["userGroups"][0]["canKickBan"], true, "the game's own key");
+        assert!(out["userGroups"][0].get("CanKickBan").is_none(), "the capitalised key older builds wrote is replaced");
         assert_eq!(out["bannedAccounts"], json!(["76561198000000001", "76561198000000002"]));
         assert!(validate(&json!({"slotCount": 17}), &old).is_err());
         assert!(validate(&json!({"gameSettings": {"enemyDamageFactor": 9}}), &old).is_err());
@@ -306,5 +416,141 @@ mod tests {
         assert!(validate(&json!({"userGroups": [{"name": "a", "password": "p"}, {"name": "b", "password": "p"}]}), &old).is_err());
         let text = render(&out).unwrap();
         assert!(text.contains("\n\t\"name\": \"B\""), "{text}");
+    }
+
+    /// A file like the game writes it (tabs, `4.000000`, the game's lowercase keys), an Admin group with every right,
+    /// an unknown key in a group and at the top, and a fifth, custom group.
+    const GAME_FILE: &str = "{\n\t\"name\": \"Fury\",\n\t\"saveDirectory\": \"./savegame\",\n\t\"logDirectory\": \"./logs\",\n\
+        \t\"ip\": \"0.0.0.0\",\n\t\"queryPort\": 15637,\n\t\"slotCount\": 16,\n\t\"tags\": [\n\t],\n\
+        \t\"voiceChatMode\": \"Proximity\",\n\t\"enableVoiceChat\": false,\n\t\"enableTextChat\": true,\n\
+        \t\"useAlternativeP2P\": true,\n\t\"gameSettingsPreset\": \"Custom\",\n\t\"gameSettings\": {\n\
+        \t\t\"playerHealthFactor\": 1,\n\t\t\"playerStaminaFactor\": 4.000000,\n\t\t\"shroudTimeFactor\": 1.650000,\n\
+        \t\t\"dayTimeDuration\": 3600000000000\n\t},\n\t\"userGroups\": [\n\
+        \t\t{\n\t\t\t\"name\": \"Admin\",\n\t\t\t\"password\": \"adm\",\n\t\t\t\"canKickBan\": true,\n\
+        \t\t\t\"canAccessInventories\": true,\n\t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": true,\n\
+        \t\t\t\"canExtendBase\": true,\n\t\t\t\"reservedSlots\": 2,\n\t\t\t\"futureRight\": true\n\t\t},\n\
+        \t\t{\n\t\t\t\"name\": \"Friend\",\n\t\t\t\"password\": \"fr\",\n\t\t\t\"canKickBan\": false,\n\
+        \t\t\t\"canAccessInventories\": true,\n\t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": true,\n\
+        \t\t\t\"canExtendBase\": false,\n\t\t\t\"reservedSlots\": 0\n\t\t},\n\
+        \t\t{\n\t\t\t\"name\": \"Guest\",\n\t\t\t\"password\": \"gu\",\n\t\t\t\"canKickBan\": false,\n\
+        \t\t\t\"canAccessInventories\": false,\n\t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": false,\n\
+        \t\t\t\"canExtendBase\": false,\n\t\t\t\"reservedSlots\": 0\n\t\t},\n\
+        \t\t{\n\t\t\t\"name\": \"Visitor\",\n\t\t\t\"password\": \"vi\",\n\t\t\t\"canKickBan\": false,\n\
+        \t\t\t\"canAccessInventories\": false,\n\t\t\t\"canEditWorld\": false,\n\t\t\t\"canEditBase\": false,\n\
+        \t\t\t\"canExtendBase\": false,\n\t\t\t\"reservedSlots\": 0\n\t\t},\n\
+        \t\t{\n\t\t\t\"name\": \"Builders\",\n\t\t\t\"password\": \"bu\",\n\t\t\t\"canKickBan\": false,\n\
+        \t\t\t\"canAccessInventories\": true,\n\t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": true,\n\
+        \t\t\t\"canExtendBase\": true,\n\t\t\t\"reservedSlots\": 1\n\t\t}\n\t],\n\t\"bannedAccounts\": [\n\t]\n}\n";
+
+    /// The groups the way the launcher's Server settings page sends them: every group as read (spread from the file),
+    /// `originalName` added, and a toggled right under both schema names.
+    fn page_groups(change: impl Fn(usize, &mut Map<String, Value>)) -> Value {
+        let file = crate::admin::parse_jsonc(GAME_FILE).unwrap();
+        let mut gs = file["userGroups"].as_array().unwrap().clone();
+        for (i, g) in gs.iter_mut().enumerate() {
+            let o = g.as_object_mut().unwrap();
+            let name = o["name"].clone();
+            o.insert("originalName".into(), name);
+            change(i, o);
+        }
+        Value::Array(gs)
+    }
+
+    #[test]
+    fn untouched_bytes_stay_and_user_groups_keep_the_games_keys() {
+        // a game setting only: one value changes, every other byte stays (tabs, 4.000000, key order, the groups)
+        let out = apply_edit(GAME_FILE, &json!({"gameSettings": {"playerHealthFactor": 1.5}})).unwrap();
+        assert_eq!(out, GAME_FILE.replace("\"playerHealthFactor\": 1,", "\"playerHealthFactor\": 1.5,"));
+
+        // name and port (server creation, set_name_port)
+        let out = apply_edit(GAME_FILE, &json!({"name": "Fury 2", "queryPort": 15640})).unwrap();
+        assert_eq!(out, GAME_FILE.replace("\"Fury\"", "\"Fury 2\"").replace("15637", "15640"));
+
+        // the page saves the groups after one password changed: only that password changes. Admin keeps every right
+        // under the game's own lowercase keys (the game reads those only; a missing canEditWorld becomes true and the
+        // other rights false: the "Guest" row BeerdedFury got), its reserved slots and its unknown key.
+        let groups = page_groups(|i, g| {
+            if i == 1 {
+                g.insert("password".into(), json!("fr2"));
+            }
+        });
+        let out = apply_edit(GAME_FILE, &json!({"userGroups": groups})).unwrap();
+        assert_eq!(out, GAME_FILE.replace("\"password\": \"fr\"", "\"password\": \"fr2\""));
+
+        // a right toggled on the page (sent under both schema names): only that value changes
+        let groups = page_groups(|i, g| {
+            if i == 2 {
+                for p in schema()["permissions"].as_array().unwrap() {
+                    if p["key"] == "canEditBase" {
+                        g.insert(p["key"].as_str().unwrap().into(), json!(true));
+                        g.insert(p["field"].as_str().unwrap().into(), json!(true));
+                    }
+                }
+            }
+        });
+        let out = apply_edit(GAME_FILE, &json!({"userGroups": groups})).unwrap();
+        let guest = GAME_FILE.find("\"Guest\"").unwrap();
+        let mut want = GAME_FILE.to_string();
+        let at = guest + want[guest..].find("\"canEditBase\": false").unwrap();
+        want.replace_range(at..at + "\"canEditBase\": false".len(), "\"canEditBase\": true");
+        assert_eq!(out, want);
+    }
+
+    #[test]
+    fn a_group_edit_never_writes_rights_it_was_not_given() {
+        // a client that sends only name and password: the rights and reserved slots of the file stay
+        let mut groups = page_groups(|_, _| {});
+        for g in groups.as_array_mut().unwrap() {
+            let o = g.as_object_mut().unwrap();
+            o.retain(|k, _| matches!(k.as_str(), "name" | "password" | "originalName"));
+        }
+        let out = apply_edit(GAME_FILE, &json!({"userGroups": groups})).unwrap();
+        assert_eq!(out, GAME_FILE);
+        // a new group gets what the page shows for it: every right off, no reserved slot
+        let mut groups = page_groups(|_, _| {});
+        groups.as_array_mut().unwrap().push(json!({"name": "Group 6", "password": "g6", "reservedSlots": 0}));
+        let out: Value = serde_json::from_str(&apply_edit(GAME_FILE, &json!({"userGroups": groups})).unwrap()).unwrap();
+        let old: Value = serde_json::from_str(GAME_FILE).unwrap();
+        assert_eq!(out["userGroups"].as_array().unwrap()[..5], old["userGroups"].as_array().unwrap()[..]);
+        assert_eq!(out["userGroups"][5], json!({"name": "Group 6", "password": "g6", "canKickBan": false,
+            "canAccessInventories": false, "canEditWorld": false, "canEditBase": false, "canExtendBase": false, "reservedSlots": 0}));
+    }
+
+    #[test]
+    fn a_single_admin_group_with_its_own_rights_survives_every_write() {
+        // BeerdedFury's shape: one group only (no Friend/Guest/Visitor), Admin with every right and 2 reserved slots
+        let one = "{\n\t\"name\": \"Fury\",\n\t\"queryPort\": 15637,\n\t\"slotCount\": 4,\n\t\"userGroups\": [\n\t\t{\n\
+            \t\t\t\"name\": \"Admin\",\n\t\t\t\"password\": \"adm\",\n\t\t\t\"canKickBan\": true,\n\t\t\t\"canAccessInventories\": true,\n\
+            \t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": true,\n\t\t\t\"canExtendBase\": true,\n\t\t\t\"reservedSlots\": 2\n\
+            \t\t}\n\t],\n\t\"bannedAccounts\": [\n\t]\n}\n";
+        assert_eq!(apply_edit(one, &json!({"name": "Fury", "queryPort": 15637})).unwrap(), one, "creation path: nothing to change");
+        // a new key goes at the end: every byte before it stays
+        let out = apply_edit(one, &json!({"gameSettings": {"playerHealthFactor": 2}})).unwrap();
+        assert!(out.starts_with(&one[..one.len() - 3]), "{out}");
+        assert_eq!(crate::admin::parse_jsonc(&out).unwrap()["gameSettings"], json!({"playerHealthFactor": 2}));
+        let mut g = crate::admin::parse_jsonc(one).unwrap()["userGroups"].clone();
+        g[0]["originalName"] = json!("Admin");
+        assert_eq!(apply_edit(one, &json!({"userGroups": g.clone()})).unwrap(), one, "the page's save of the same group");
+        g[0]["password"] = json!("new");
+        assert_eq!(apply_edit(one, &json!({"userGroups": g})).unwrap(), one.replace("\"adm\"", "\"new\""));
+    }
+
+    #[test]
+    fn rights_an_older_kiln_wrote_capitalised_come_back_under_the_games_keys() {
+        // dev.32.1 and older wrote CanKickBan..CanExtendBase, which the game does not read
+        let old = GAME_FILE.replacen("\"canKickBan\": true,\n\t\t\t\"canAccessInventories\": true,\n\t\t\t\"canEditWorld\": true,\n\t\t\t\"canEditBase\": true,\n\t\t\t\"canExtendBase\": true,",
+            "\"CanKickBan\": true,\n\t\t\t\"CanAccessInventories\": true,\n\t\t\t\"CanEditWorld\": true,\n\t\t\t\"CanEditBase\": true,\n\t\t\t\"CanExtendBase\": true,", 1);
+        assert_ne!(old, GAME_FILE);
+        let groups: Vec<Value> = crate::admin::parse_jsonc(&old).unwrap()["userGroups"].as_array().unwrap().iter()
+            .map(|g| { let mut g = g.clone(); g["originalName"] = g["name"].clone(); g }).collect();
+        let out: Value = serde_json::from_str(&apply_edit(&old, &json!({"userGroups": groups})).unwrap()).unwrap();
+        let admin = out["userGroups"][0].as_object().unwrap();
+        for (k, _, _) in PERMISSIONS {
+            assert_eq!(admin.get(*k), Some(&json!(true)), "{k}: {admin:?}");
+            let cap = format!("C{}", &k[1..]);
+            assert!(!admin.contains_key(&cap), "{cap} left behind: {admin:?}");
+        }
+        assert_eq!(admin["reservedSlots"], 2);
+        assert_eq!(admin["futureRight"], true);
     }
 }
