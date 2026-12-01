@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (player storage: restore item entities and holder slots through the game's inventory)
 // Game-memory adapters. Structural calls require the no-jobs Post gate; inventory writes use program accessors.
 #include "storage_engine.h"
 #include "xfer.h"
