@@ -140,7 +140,10 @@ counts check every view at its first slice, as before (a disagreement turns the 
 says so). A stage reaches only the public lists, the program's own components in its own slice, on the program's thread
 before or after its update: what the program itself declared and what the scheduler already orders for it. The queued
 other_write_unser writes are applied after the program's last slice, so a stage never touches them. No new access, so no
-new data race. Host tests: `native/services/world/tests/wraps_test.cpp` (`unserialized_and_whole_world_lists`).
+new data race. Host tests: `native/services/world/tests/wraps_test.cpp`: `unserialized_and_whole_world_lists` (the
+layout, the slots, the engine's counts as the proof) and `brain_gate_on_enemy01` (kiln.creatures' villager brain gate over
+the real wraps, on `enemy01` with the game's 21 lists and the job counts the engine builds for it: active, the switch
+written off and on through its write slot, on the server world of a self-hosted client).
 
 ## Command buffer
 

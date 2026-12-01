@@ -15,7 +15,7 @@ and how Kiln keeps a fighting villager alive (he goes down at 1 health instead o
 | Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
 | Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
 | Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
-| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp` |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
 
 ## What a mod writes
 
@@ -250,6 +250,7 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
 ## Not seen in a real game yet
 
 Everything here was checked on the host (the managed rules over a fake game; kiln.routines' hooks over a stubbed villager
-worker; kiln.creatures' gate over a fake kiln.world). Not seen: a fight with a player near (both brains then run in the
+worker; kiln.creatures' gate over a fake kiln.world, and since 0.2.0-dev.32.3 over kiln.world's real wraps and layout on an
+`enemy01` fixture with the game's lists). Not seen: a fight with a player near (both brains then run in the
 game), the enemy brain walking him, an escort's catch-up, a Watch's alarm, the moves, a hosted world, a client joined to a
 server.
