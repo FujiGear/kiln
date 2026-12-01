@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to an isolated build directory}"
 export KILN_OUT
 "$here/../../../build.sh" ui-window-input-test >/dev/null
-export WINEPREFIX=$KILN_OUT/ui-input-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
+export WINEPREFIX=$KILN_OUT/ui-input-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d;xinput1_4=n"
 unset DISPLAY
 export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"

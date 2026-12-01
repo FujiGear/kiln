@@ -82,6 +82,22 @@ public:
     }
 };
 
+// One controller's buttons that went down while Kiln had the input (its menu, a screen, the wheel). The game reads an
+// idle pad then; when Kiln lets go of the input with such a button still held (B closed Kiln's menu and is still down),
+// the game would see it go down at its next poll as a new press: B would close the game's pause menu right after Kiln's.
+// They stay hidden from the game until let go, as Escape's key release is the only part of that press the game gets.
+// step(capturing, held) returns the buttons to hide now (held()'s bits). Protected by input.cpp's g_pad_mu.
+// The same rule the other way round (step(!capturing, held)): the buttons already held when Kiln takes the input stay
+// out of Kiln's screens until let go (A that chose the pause menu's Mods entry chooses nothing in Kiln's menu).
+struct CaptureTail {
+    uint32_t mask = 0;
+    uint32_t step(bool capturing, uint32_t held_now) {
+        held_now &= kButtons;
+        mask = capturing ? held_now : (mask & held_now);
+        return mask;
+    }
+};
+
 // Hides the kept buttons from a pad state the game (or Kiln's screens) will read.
 inline void hide(uint32_t kept, uint16_t* buttons, uint8_t* lt, uint8_t* rt) {
     *buttons = static_cast<uint16_t>(*buttons & ~(kept & 0xFFFFu));

@@ -31,6 +31,10 @@ target_link_libraries(ui-addon-harness PRIVATE kiln-safetyhook kiln-imgui user32
 add_executable(ui-window-input-test EXCLUDE_FROM_ALL tests/window_input/harness.cpp input.cpp input_own.cpp keys.cpp)
 target_include_directories(ui-window-input-test PRIVATE . ${CMAKE_SOURCE_DIR}/core/abi ${CMAKE_SOURCE_DIR}/third_party)
 target_link_libraries(ui-window-input-test PRIVATE kiln-safetyhook kiln-imgui user32 imm32 dwmapi gdi32)
+# Its stand-in xinput1_4.dll next to it (XInputGetStateEx at ordinal 100, as Windows' and Wine's): the XInput hooks.
+add_library(ui-xinput-fake SHARED EXCLUDE_FROM_ALL tests/window_input/xinput_fake.cpp tests/window_input/xinput_fake.def)
+set_target_properties(ui-xinput-fake PROPERTIES PREFIX "" OUTPUT_NAME xinput1_4)
+add_dependencies(ui-window-input-test ui-xinput-fake)
 # Production outline_info against the released 24-byte, 4-aligned caller record, without a game or renderer.
 add_executable(ui-outline-abi-test EXCLUDE_FROM_ALL tests/outline_abi_test.cpp)
 target_include_directories(ui-outline-abi-test PRIVATE . ${CMAKE_SOURCE_DIR}/core/abi ${CMAKE_SOURCE_DIR}/third_party)

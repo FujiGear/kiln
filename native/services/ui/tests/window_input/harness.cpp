@@ -2232,6 +2232,78 @@ void synthetic_escape() {
     kui::keys_unsubscribe(kh);
 }
 
+// A controller's B while Kiln's menu is open (a mod author's report, 0.2.0-dev.32.2: B closed the game's pause menu
+// under Kiln's menu, which stayed open over the unpaused game). The game polls XInputGetStateEx, ordinal 100, and takes
+// XInputGetState by name only where that is missing (enshrouded.exe 0x140fd481d); Kiln hooked XInputGetState only, so
+// the game read the real pad behind Kiln's menu and Kiln never saw B. This exe's xinput1_4.dll is the test's
+// (xinput_fake.cpp). While the menu is open, B through either export: the game reads an idle pad and Kiln gets Escape
+// (once per press, the fake's XInputGetState going through its own XInputGetStateEx included); after the menu closed
+// with B still held, the game still does not see that B go down; the next B, in play, is the game's.
+struct XPad {
+    DWORD packet;
+    WORD buttons;
+    BYTE lt, rt;
+    SHORT lx, ly, rx, ry;
+};
+using XPollFn = DWORD(WINAPI*)(DWORD, XPad*);
+size_t escapes(size_t from) {
+    size_t n = 0;
+    for (size_t i = from; i < kui::g_kiln_keys.size(); ++i) n += kui::g_kiln_keys[i].rfind("vk=27 ", 0) == 0 &&
+                                                               kui::g_kiln_keys[i].find(" down=1 ") != std::string::npos;
+    return n;
+}
+void pad_back_in_menu() {
+    HMODULE m = LoadLibraryW(L"xinput1_4.dll");
+    auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
+    auto polls = m ? reinterpret_cast<LONG(WINAPI*)()>(GetProcAddress(m, "KilnFakeXInputPolls")) : nullptr;
+    check(m && set && polls, "pad: this exe's xinput1_4.dll is the test's (WINEDLLOVERRIDES xinput1_4=n)");
+    if (!m || !set || !polls) return;
+    kui::input_hook_xinput();  // as after the game's LoadLibrary of XInput (load_hook.h)
+    // as the game: ordinal 100 first, XInputGetState by name otherwise
+    const auto ex = reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100)));
+    const auto by_name = reinterpret_cast<XPollFn>(GetProcAddress(m, "XInputGetState"));
+    check(ex && by_name && reinterpret_cast<void*>(ex) != reinterpret_cast<void*>(by_name),
+          "pad: the fake exports XInputGetStateEx at ordinal 100 and XInputGetState by name");
+    if (!ex || !by_name) return;
+    auto poll = [](XPollFn fn) {
+        XPad p{};
+        const DWORD r = fn(0, &p);
+        return r == ERROR_SUCCESS ? static_cast<int>(p.buttons) : -1;
+    };
+    constexpr WORD kB = 0x2000, kA = 0x1000;
+    for (XPollFn fn : {ex, by_name}) {
+        const char* via = fn == ex ? "ordinal 100" : "XInputGetState";
+        kui::g_menu_open = false;
+        set(0);
+        poll(fn);
+        set(kB);
+        check(poll(fn) == kB, "pad (%s): in play the game reads B", via);
+        set(0);
+        poll(fn);
+        kui::g_menu_open = true;  // Kiln's menu, opened from the pause menu's Mods entry
+        check(poll(fn) == 0, "pad (%s): menu open, nothing held: idle", via);
+        const size_t before = kui::g_kiln_keys.size();
+        const LONG polls_before = polls();
+        set(kB);
+        const int b_down = poll(fn);
+        check(b_down == 0, "pad (%s): menu open, B goes down: the game reads an idle pad (read 0x%x)", via, b_down);
+        check(escapes(before) == 1, "pad (%s): menu open, B goes down: Kiln gets one Escape (%zu)", via, escapes(before));
+        check(polls() == polls_before + 1, "pad (%s): one poll of the pad", via);
+        check(poll(fn) == 0 && escapes(before) == 1, "pad (%s): B held: still idle to the game, no second Escape", via);
+        kui::g_menu_open = false;  // Escape closed Kiln's menu (ui.cpp dispatch_key); the game's pause menu is back
+        check(poll(fn) == 0, "pad (%s): menu closed by B, B still held: the game does not see it go down", via);
+        set(kB | kA);
+        check(poll(fn) == kA, "pad (%s): A pressed after the close is the game's; B stays hidden", via);
+        set(0);
+        check(poll(fn) == 0 && escapes(before) == 1, "pad (%s): all let go: idle", via);
+        set(kB);
+        check(poll(fn) == kB && escapes(before) == 1, "pad (%s): the next B, in play, is the game's and no Escape", via);
+        set(0);
+        poll(fn);
+    }
+    kui::g_menu_open = false;
+}
+
 // With raw keyboard input seen, a key whose first raw record never came (Proton): its WM_KEYDOWN reaches the game, then the
 // raw record of its auto-repeat is a new press to Kiln, which an owner takes. The game saw the key go down, so it must get
 // the WM_KEYUP too (the stuck-press guard: the claim is leaked), and the owner hears the release marked leaked (review 31.13).
@@ -2361,6 +2433,7 @@ int main() {
     late_client();
     owned_input();
     synthetic_escape();
+    pad_back_in_menu();
     owned_key_game_saw();
     mouse_captured();
     kui::keys_unsubscribe(kiln_ui_h);
