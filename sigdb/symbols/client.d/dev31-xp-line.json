@@ -173,9 +173,14 @@
         "ui/UiApp",
         "ui/NativeTextLineChildRet",
         "ui/NativeTextLineSetupRet",
-        "@ui/UiChildFrame.fields"
+        "@ui/UiChildFrame.fields",
+        "@ui/NativeTextLine.extent",
+        "@ui/NativeTextSetup.extent",
+        "@ui/UiChildFrame.extent"
       ],
       "constants": [
+        "ui/text.lastDword",
+        "ui/frame.lastByte",
         "ui/ui.config",
         "ui/xp.frameObj",
         "ui/xp.textObj",

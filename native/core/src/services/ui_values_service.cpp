@@ -233,10 +233,11 @@ using NodeAlignFn = void(__fastcall*)(void* node, const uint16_t* align);
 using NodeSizeFn = void(__fastcall*)(void* node, Float2 size);
 using NodeRectFn = const float*(__fastcall*)(void* node);
 bool draw_text(const TextDraw* d, uintptr_t* node_out) {
+    if (!d->layout.fits()) return false;
     crash::Capture cap{};
     unsigned long code = 0;
     __try {
-        alignas(16) uint8_t obj[0x200];  // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+        alignas(16) uint8_t obj[kTextCopyBytes];  // capacity checked against the build's constructor extent
         std::memset(obj, 0, sizeof obj);
         const text::GameText t{d->text, d->text_len, d->text_fnv};
         reinterpret_cast<TextLineFn>(d->line_fn)(obj, &t, reinterpret_cast<const void*>(d->style), 1);
@@ -303,10 +304,11 @@ bool end_hud_frame(uintptr_t fn, void* frame) {
     }
 }
 bool draw_hud_line(const HudLineDraw* d) {
+    if (!d->layout.fits()) return false;
     crash::Capture cap{};
     unsigned long code = 0;
-    alignas(16) uint8_t frame[0x80];  // the game's child frame object is 0x28 bytes (0xa3cbd0 writes through +0x22)
-    alignas(16) uint8_t obj[0x200];   // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+    alignas(16) uint8_t frame[kFrameCopyBytes];  // capacities, not assumed game object sizes
+    alignas(16) uint8_t obj[kTextCopyBytes];
     volatile bool open = false;       // the child frame is begun and not ended
     __try {
         std::memset(frame, 0, sizeof frame);

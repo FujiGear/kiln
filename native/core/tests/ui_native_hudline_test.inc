@@ -73,7 +73,8 @@ void setup() {
                        {"ui/xp.textNode", 0x28}, {"ui/xp.textFlags", 0xb0}, {"ui/xp.textSize", 0x9c},
                        {"ui/center.ring", kRing}, {"ui/center.head", kHead}, {"ui/center.tail", kTail},
                        {"ui/center.capacity", 16}, {"ui/center.entryBytes", 0x58}, {"ui/center.doorType", 9},
-                       {"ui/center.doorSound", 0x50}, {"ui/frame.open", 0x14}, {"ui/textline.closed", 0x16}};
+                       {"ui/center.doorSound", 0x50}, {"ui/frame.open", 0x14}, {"ui/textline.closed", 0x16},
+                       {"ui/text.lastDword", 0x140}, {"ui/frame.lastByte", 0x22}};
     open = {"ui.hud.lines", "ui.hud.banner"};
     fake::rows.insert("ui.hud.lines");
     fake::rows.insert("ui.hud.banner");
@@ -396,6 +397,21 @@ void run() {
         if (bad == 3) fake::constants["ui/textline.closed"] = 0x400;              // outside Kiln's text object copy
         CHECK(!(state_now(KILN_UI_HUDLINE_LINES).ready & KILN_UI_HUDLINE_LINES),
               "hudline: the lines stay off without a usable unwind interval or frame flag (%d)", bad);
+    }
+    // A resolved entry point is not proof that the game's constructors fit Kiln's stack buffers.
+    for (int bad = 0; bad < 6; ++bad) {
+        setup();
+        fake::constants["ui/text.lastDword"] = 0x140;
+        fake::constants["ui/frame.lastByte"] = 0x22;
+        if (bad == 0) fake::constants.erase("ui/text.lastDword");
+        if (bad == 1) fake::constants.erase("ui/frame.lastByte");
+        if (bad == 2) fake::constants["ui/text.lastDword"] = 0x200;
+        if (bad == 3) fake::constants["ui/frame.lastByte"] = 0x80;
+        if (bad == 4) fake::constants["ui/text.lastDword"] = -1;
+        if (bad == 5) fake::constants["ui/frame.lastByte"] = -1;
+        const auto checked = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+        CHECK(checked.ready == KILN_UI_HUDLINE_BANNER && !mid_at("ui.hudline/LootLogXpDrawCall"),
+              "hudline: an absent/odd constructor extent keeps only lines off (%d)", bad);
     }
     setup();
     fake::client_side = false;
