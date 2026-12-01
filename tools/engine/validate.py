@@ -13,6 +13,13 @@ chunk and row and the layout's bits, offsets and strides (GetComponentByType), t
 engine's own entity-to-template reader), the world inside the GameServer (two GameServer functions). Each function is
 found by its own code, never by an address. The fields no code shows by itself are listed with what confirms them at
 run time (RUNTIME_ONLY).
+
+serviceLayout and the fields a game update moves with the world's program table (service_checks, since server
+27054986): the named-service records and the system binding lists and counts (the binding writer), the program table,
+stride and count (the program runner and loop), ecsWriteLayout.executionModeOffset (the world constructor),
+buildingPropSpawnLayout.sourceEntityIdsOffset (ShroudForge's source helper and the spawn owner) and the change tracker's
+context. The named-service contract against the image's data (contract_checks): the reflected type's metadata, its
+registry slot, the mutable system's descriptor and function, as ShroudForge resolves them at run time.
 """
 import hashlib
 import json
@@ -216,6 +223,122 @@ def ecs_read_checks(ecs, write, text, text_va):
     return checks, shown
 
 
+def service_checks(profile, text, text_va):
+    """The fields a game update moves with the world's program table and the building query context, each read out of
+    code found by its own bytes: the named-service binding writer (the records ShroudForge's named services read and
+    the system's binding lists and counts it fills, resolve_named_service.cpp resolve), the program runner and the
+    program loop (the table, its stride and count), the world constructor's execution-mode store, ShroudForge's
+    building-prop source helper (submit_building_prop_spawn.cpp source_recipe) and the spawn owner that reads the same
+    list and the change tracker's context. Returns (checks, shown): shown = '<section>.<field>' names the code showed."""
+    checks, shown = [], set()
+    s, w = profile['serviceLayout'], profile['ecsWriteLayout']
+    spawn = profile['buildingPropSpawnLayout']
+
+    def one(name, pattern, lo=None, hi=None):
+        hits = find(text, text_va, pattern, lo, hi)
+        checks.append((len(hits) == 1, '%s found once by its code (%d match%s)' % (name, len(hits), '' if len(hits) == 1 else 'es')))
+        return hits[0] if len(hits) == 1 else None
+
+    def same(section, model, field, value, where):
+        ok = model[field] == value
+        checks.append((ok, '%s.%s %d = %s (%d)' % (section, field, model[field], where, value)))
+        if ok:
+            shown.add('%s.%s' % (section, field))
+
+    writer = one('the named-service binding writer',
+                 '41 0F B6 92 {ncount:d32} 80 FA 80 74 ?? 0F B7 01 4C 69 C0 {rstride:d32} 4C 03 85 {records:d32} '
+                 '49 8B 80 {normal:d32} 49 89 84 D2 {nbind:d32} 41 FE 82 {ncount2:d32} 41 F6 80 ?? ?? ?? ?? ?? '
+                 '41 0F B6 82 {acount:d32}')
+    if writer:
+        h = writer[1]
+        checks.append((h['ncount'] == h['ncount2'], 'the binding writer counts the normal bindings it appends (%d, %d)' % (h['ncount'], h['ncount2'])))
+        same('serviceLayout', s, 'systemNormalCountOffset', h['ncount'], 'the binding writer\'s normal count')
+        same('serviceLayout', s, 'systemNormalBindingsOffset', h['nbind'], 'the binding writer\'s normal list')
+        same('serviceLayout', s, 'systemAlternateCountOffset', h['acount'], 'the binding writer\'s alternate count')
+        same('serviceLayout', s, 'recordStride', h['rstride'], 'the binding writer\'s record stride')
+        same('serviceLayout', s, 'recordsPointerOffset', h['records'], 'the binding writer\'s records')
+        same('serviceLayout', s, 'recordNormalPointerOffset', h['normal'], 'the binding writer\'s record normal pointer')
+        alt = one('the binding writer\'s alternate half', '48 8B C8 49 8B 80 {alt:d32} 49 89 84 CA {abind:d32}', writer[0], writer[0] + 0x100)
+        if alt:
+            same('serviceLayout', s, 'recordAlternatePointerOffset', alt[1]['alt'], 'the binding writer\'s record alternate pointer')
+            same('serviceLayout', s, 'systemAlternateBindingsOffset', alt[1]['abind'], 'the binding writer\'s alternate list')
+    runner = one('the program runner', '41 0F B7 04 24 41 0F B6 4E 08 48 69 E8 {stride:d32} 48 81 C5 {systems:d32} 49 03 ED')
+    if runner:
+        same('serviceLayout', s, 'systemStride', runner[1]['stride'], 'the program runner\'s stride')
+        same('serviceLayout', s, 'systemsOffset', runner[1]['systems'], 'the program runner\'s table')
+    loop = one('the program loop', '0F B7 87 {count:d32} 48 FF C6 49 81 C6 {stride:d32} 48 3B F0 72')
+    if loop:
+        same('serviceLayout', s, 'systemCountOffset', loop[1]['count'], 'the program loop\'s count')
+        same('serviceLayout', s, 'systemStride', loop[1]['stride'], 'the program loop\'s stride')
+    mode = one('the execution mode store', '41 0F B6 06 88 87 {mode:d32} 49 8B 46 38 48 89 87')
+    if mode:
+        same('ecsWriteLayout', w, 'executionModeOffset', mode[1]['mode'], 'the world constructor\'s execution mode')
+    helper = one('the source helper', '8B 41 08 4C 8B C2 85 C0 75 ?? 89 02 48 8B C2 C3 8D 50 FF 48 8B 01 48 03 D2 48 8B 88 '
+                 '{source:d32} 8B 04 D1 41 89 00 49 8B C0 C3')
+    if helper:
+        same('buildingPropSpawnLayout', spawn, 'sourceEntityIdsOffset', helper[1]['source'], 'the source helper\'s list')
+    owner = one('the spawn owner', '45 33 D2 4C 89 10 84 D2 74 ?? 49 8B 09 48 8B 91 {source:d32} 48 89 50 08 41 0F B7 48 0A '
+                '66 89 48 10 44 88 78 12 49 8B 09 48 8B 11 48 81 C2 {tracker:d32}')
+    if owner:
+        same('buildingPropSpawnLayout', spawn, 'sourceEntityIdsOffset', owner[1]['source'], 'the spawn owner\'s list')
+        same('ecsWriteLayout', w, 'changeTrackerContextOffset', owner[1]['tracker'], 'the spawn owner\'s change tracker context')
+    return checks, shown
+
+
+def contract_checks(profile, read, base, starts):
+    """Each named-service contract against the image's own data (read(rva, n) -> bytes or None): the reflected type's
+    metadata (+0x20 its qualified name, +0x40 size, +0x50 hash), the registry slot holding it, the mutable system's
+    descriptor (+0x10 its function, a .pdata start; +0x98/+0xa0 reads, +0xb0/+0xb8 writes, the key among the writes),
+    as ShroudForge's resolve checks them at run time (resolve_named_service.cpp)."""
+    checks = []
+
+    def q(rva):
+        raw = read(rva, 8)
+        return struct.unpack('<Q', raw)[0] if raw else None
+
+    def u32(rva):
+        raw = read(rva, 4)
+        return struct.unpack('<I', raw)[0] if raw else None
+
+    def text(va, n=256):
+        """The NUL-terminated string at an image pointer, at most n bytes with its NUL; None otherwise."""
+        if va is None or va < base:
+            return None
+        out = b''
+        for k in range(n):
+            ch = read(va - base + k, 1)
+            if ch is None:
+                return None
+            if ch == b'\0':
+                return out.decode('latin1')
+            out += ch
+        return None
+
+    for c in profile.get('serviceLayout', {}).get('contracts', []):
+        meta, slot = c['metadataRva'], c['registrySlotRva']
+        desc, fn = c['mutableSystemDescriptorRva'], c['mutableSystemFunctionRva']
+        name = text(q(meta + 0x20), len(c['qualifiedType']) + 1)
+        checks.append((name == c['qualifiedType'] and q(meta + 0x28) == len(c['qualifiedType']) and
+                       u32(meta + 0x40) == c['size'] and u32(meta + 0x50) == c['qualifiedHash'],
+                       'metadataRva 0x%x is %s\'s reflected type: %s, %s bytes, hash %s' % (
+                           meta, c['qualifiedType'], name, u32(meta + 0x40), u32(meta + 0x50))))
+        checks.append((q(slot) == base + meta, 'registrySlotRva 0x%x holds the type\'s metadata' % slot))
+        views = []
+        for at, count in ((0x98, 0xa0), (0xb0, 0xb8)):
+            pointer, n = q(desc + at), q(desc + count)
+            if pointer is None or n is None or n > 64 or pointer < base:
+                views.append(None)
+                continue
+            views.append([text(q(pointer - base + 16 * k)) for k in range(n)])
+        checks.append((views[1] is not None and views[0] is not None and len(views[0]) + len(views[1]) <= 64 and
+                       views[1].count(c['key']) == 1 and c['key'] not in views[0],
+                       'mutableSystemDescriptorRva 0x%x is a system that writes %s (reads %s, writes %s)' % (
+                           desc, c['key'], views[0], views[1])))
+        checks.append((q(desc + 0x10) == base + fn and fn in starts,
+                       'mutableSystemFunctionRva 0x%x is the descriptor\'s function and a .pdata function start' % fn))
+    return checks
+
+
 def pe(data):
     pe_at = struct.unpack_from('<I', data, 0x3c)[0]
     if data[:2] != b'MZ' or data[pe_at:pe_at + 4] != b'PE\0\0':
@@ -319,6 +442,11 @@ def main():
            '(%d of %d by code)' % (len(shown & set(ecs)), len(ecs)))
         for key in rest:
             print('note ecsReadLayout.%s = %s: %s' % (key, ecs[key], RUNTIME_ONLY.get(key, 'NOT COVERED')))
+    if 'serviceLayout' in profile and 'buildingPropSpawnLayout' in profile:
+        text_va, _, text_raw, text_rsize, _ = sections['.text']
+        checks, _ = service_checks(profile, data[text_raw:text_raw + text_rsize], text_va)
+        for cond, line in checks + contract_checks(profile, file_bytes, base, starts):
+            ok(cond, line)
     print('%s: %d failure(s)' % (profile_path.name, failures))
     return 1 if failures else 0
 
