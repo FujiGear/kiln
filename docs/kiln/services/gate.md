@@ -287,6 +287,10 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   the game's programs every step and keeps the game from switching away while the hold lasts. It cannot undo what the
   creature did with another target earlier in that step (an attack already started). A pin of `EntityId.None` keeps it
   without a target after each step; it is not a hostility shield either.
+- **Lifetimes**: with kiln.world's verified entity reads, a numeric frame generation is the raw game generation plus one
+  (raw 0 -> frame 1, raw 1 -> frame 2), because frame 0 is reserved for absence. This also keys the spawn-stamp cache:
+  a reused id cannot inherit the first creature's pin or a queued preference. Raw `UINT32_MAX` cannot fit that encoding
+  and is refused, never wrapped to an old lifetime. An unversioned `e:<id>` still means the entity under that id now.
 - **Several mods**: pins compose as every Gate hold does, in load order (the last pin sets the selection); they share one
   hold of the game's target switching, and releasing one never lets go of another's. Release and removal follow the
   hold's removal choice: REVERT puts the selection back when nobody changed it since, KEEP leaves it; either way the

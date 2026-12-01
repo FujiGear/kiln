@@ -27,13 +27,13 @@ std::unique_ptr<gateframe::Binder> g_binder;
 const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
 }
-// the entity id's generation (kiln.world's verified reads); without them, 1 for an entity that exists now
+// The frame generation (raw game generation + 1, 0 reserved for absent); without verified reads, 1 for an entity now.
 uint32_t f_generation(void*, uint32_t entity) {
     if (!entity) return 0;
     if (ecs_prod_available()) {
         KilnObjectRef ref{};
         ref.size = sizeof ref;
-        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK) return ref.generation ? ref.generation : 1;
+        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK) return gateframe::entity_generation(ref.generation);
         return 0;
     }
     return exists(entity) ? 1 : 0;

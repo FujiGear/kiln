@@ -717,7 +717,9 @@ void test_entity_ref_keys() {
     Fixture f;
     const KilnOwner a = f.mod("grower");
     const uint64_t s1 = 3ull << 60 | 0x0123456789abcdefull;  // kiln.spawn's stamp of a SpawnTime
-    f.world.spawn(5000, 1.0, 7);
+    KilnObjectRef opened{};
+    opened.generation = 0;
+    f.world.spawn(5000, 1.0, GT::Host::opened(opened, 0).generation);
     f.world.ents[5000].stamp = s1;
     KilnGateField fd{};
     fd.size = sizeof fd;
@@ -741,7 +743,8 @@ void test_entity_ref_keys() {
     check(f.world.get(5000, GF::kScaleY) == 2.0 && f.world.stamp_calls == calls,
           "held at 2.0; the spawn's stamp is not asked again for its generation (" + std::to_string(f.world.stamp_calls) + " calls)");
     // the id is another spawn's now: the old ref is stale, its pin gone, the new entity untouched
-    f.world.spawn(5000, 1.0, 8);
+    opened.generation = 1;  // specifically the first reuse: must not hit generation 0's cached stamp
+    f.world.spawn(5000, 1.0, GT::Host::opened(opened, 0).generation);
     f.world.ents[5000].stamp = 3ull << 60 | 0x0123456789abcdf0ull;
     const uint64_t t2 = f.put(a, GF::kScaleX, 5000, 3.0, s1);
     f.tick();

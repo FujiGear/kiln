@@ -1169,7 +1169,7 @@ void test_live_generation_zero() {
         if (!x.store.lives.count(e))
             return target::Lifetime{};  // the open failed: unknown, as production
         KilnObjectRef ref{};
-        ref.generation = 0, ref.session = 77;  // alive, its game generation 0
+        ref.generation = x.store.lives.at(e) - 1, ref.session = 77;  // store 1 = raw game generation 0
         return target::Host::opened(ref, 0);
     };
     h.declaration = [](void *, std::string *why) {
@@ -1181,7 +1181,7 @@ void test_live_generation_zero() {
                   void *ctx, uint64_t *ticket) {
         auto &x = *static_cast<Fixture *>(u);
         auto job = kw::write_pair_job(91, e, ca, cb, change, done, ctx);
-        job.epoch = 1, job.has_generation = true, job.generation = 1;
+        job.epoch = 1;  // exercise the binder's lifetime guard independently of the queue's generation guard
         return x.queue.submit(std::move(job), x.step, ticket);
     };
     h.mod_of = [](void *, KilnOwner owner) { return "mod" + std::to_string(owner); };
@@ -1201,10 +1201,28 @@ void test_live_generation_zero() {
     KilnObjectRef ref{};
     ref.generation = 0, ref.session = 5;
     const auto life = target::Host::opened(ref, 9);
-    ref.generation = 4;
+    ref.generation = 1;
     check(life.known && life.generation == 1 && life.session == 5 && life.serial == 9 &&
-              target::Host::opened(ref, 9).generation == 4,
-          "test_live_generation_zero: an opened entity is alive (0 is generation 1, as frame keys; others as read)");
+              target::Host::opened(ref, 9).generation == 2,
+          "test_live_generation_zero: raw generations 0 and 1 have distinct nonzero frame generations");
+    ref.generation = UINT32_MAX;
+    check(target::Host::opened(ref, 9).generation == 0,
+          "test_live_generation_zero: an unrepresentable frame generation fails closed, never wraps to an old key");
+    f.prefer(7, 200);
+    const auto before_a = f.sel(), before_b = f.aggro();
+    f.store.lives[11] = 2;  // source id reused: raw game generation 0 -> 1
+    f.flush();
+    check(f.sel() == before_a && f.aggro() == before_b && f.results.back().outcome == KILN_GATE_DROPPED,
+          "test_live_generation_zero: queued PreferTarget cannot write a source reused from raw generation 0 to 1");
+    const auto old_key = Fixture::key();
+    KilnContentValue v{};
+    check(f.ops.read(f.ops.user, &old_key, &v) == KILN_ERR_NOT_FOUND,
+          "test_live_generation_zero: the old numeric frame key cannot read the reused creature");
+    f.prefer(8, 200);
+    f.store.lives[200] = 2;  // destination id reused before application
+    f.flush();
+    check(f.sel() == before_a && f.aggro() == before_b && f.results.back().outcome == KILN_GATE_DROPPED,
+          "test_live_generation_zero: queued PreferTarget cannot select a destination reused from raw generation 0 to 1");
 }
 // The game's components must be the reflected sizes: a binder given the other build's layout refuses at application
 // (never a write by another build's offsets) and says why.
