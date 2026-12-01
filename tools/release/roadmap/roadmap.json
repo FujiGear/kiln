@@ -4879,10 +4879,24 @@
     {
       "version": "0.2.0-dev.32.6",
       "status": "next",
-      "title": "More of Kiln on the updated client",
-      "summary": "ShroudForge mods' in-game features, map markers from servers and Kiln's game data work again on the updated game client; mods can set enemy targets again on updated servers; the launcher no longer waits on a game update Steam has only queued. Mod API 0.2.36, unchanged.",
+      "title": "Kiln on the second client update, and a choice on unverified versions",
+      "summary": "Kiln runs on the game client update of 12:18 pm (build 27063612); a game version Kiln has not verified asks whether to continue with mods instead of turning them off; more of Kiln works on the updated client, mods can set enemy targets again on updated servers, and the launcher no longer stops at a dead end. Mod API 0.2.36, unchanged.",
       "patch": true,
       "features": [
+        {
+          "title": "Continue on an unverified game version",
+          "text": "When the game updates before Kiln does, the game asks whether to continue with mods anyway instead of turning them off; dedicated servers continue with a warning.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The second client update",
+          "text": "Kiln knows client build 27063612, the game fix that came one minute after 0.2.0-dev.32.5.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
         {
           "title": "ShroudForge and markers on the updated client",
           "text": "ShroudForge mods' in-game features and map markers sent from servers work on client build 27054636.",
@@ -4900,6 +4914,13 @@
         {
           "title": "Play while an update is queued",
           "text": "The launcher no longer holds Play and Kiln installs while Steam only has a game update queued. Thanks HadToRegister.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Another launcher still running",
+          "text": "A newly started launcher says Kiln Launcher is already running and offers to show it or close it, instead of a dead end.",
           "area": "launcher",
           "kind": "fix",
           "gamePending": true
