@@ -2999,8 +2999,6 @@ void unknown_layout() {
 }
 
 void write_layout_validation() {
-    // The pairs are the build's own stores (sigdb captures): each must be a u32 pair, the maximum right after the value.
-    // 0x580 is client 27054636's health, but not next to this layout's maximum (0x57c).
     for (const char* name : {"ui/play.health", "ui/play.healthMax", "ui/play.heldFuel", "ui/play.heldFuelMax"}) {
         for (int64_t bad : {int64_t(-4), int64_t(0x3100), INT64_MAX, int64_t(0x580)}) {
             prime_update();
@@ -3013,18 +3011,15 @@ void write_layout_validation() {
     }
 }
 
-// Client 27054636 moved the HUD pairs by 8 (health 0x580, stamina 0x58c, mana 0x5a4) and the local entity to +0x20: the
-// captures are the layout, nothing compiled in refuses them.
+// The held pair and the pide's stack slot are the build's captures: another place for the pair is taken as the build's
+// (shape checked), a pide slot out of an 8-bit rsp displacement's range, or none, is refused.
 void moved_layout() {
     prime_update();
-    for (const auto& [k, v] : std::map<std::string, int64_t>{{"ui/play.health", 0x580}, {"ui/play.healthMax", 0x584},
-                                                           {"ui/play.stamina", 0x58c}, {"ui/play.staminaMax", 0x590},
-                                                           {"ui/play.mana", 0x5a4}, {"ui/play.manaMax", 0x5a8}})
-        fake::constants[k] = v;
+    fake::constants["ui/play.heldFuel"] = 0x2e48;
+    fake::constants["ui/play.heldFuelMax"] = 0x2e4c;
     auto r = reg_record();
-    CHECK(T()->subscribe(fake::owner("mod:hud-27054636"), KUI_HEALTH, 0, &pass, nullptr, &r) == KILN_OK &&
-              fake::raws.size() == 1 && fake::mids.size() == 1,
-          "layout: client 27054636's HUD pairs (+8) install (%zu raw, %zu mid)", fake::raws.size(), fake::mids.size());
+    CHECK(T()->subscribe(fake::owner("mod:held-moved"), KUI_HELD, 0, &pass, nullptr, &r) == KILN_OK && fake::mids.size() == 2,
+          "layout: a held pair at another place of the build installs (%zu mid)", fake::mids.size());
     for (int64_t bad : {int64_t(0), int64_t(-1), int64_t(0x100)}) {
         prime_update();
         fake::constants["ui/held.pide_stack"] = bad;

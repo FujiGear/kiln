@@ -128,7 +128,7 @@
     "crafting.dye_sources": true,
     "crafting.dye_ui": true,
     "crafting.respec_sources": true,
-    "crafting.source_ui": false,
+    "crafting.source_ui": true,
     "crafting.sources": true,
     "creatures.ai": true,
     "creatures.arsenal_writer": true,
@@ -315,7 +315,7 @@
     "stations.client_view": true,
     "stations.control": true,
     "stations.craft_sources": true,
-    "stations.craft_ui": false,
+    "stations.craft_ui": true,
     "stations.events": true,
     "stations.fill": true,
     "stations.fill_items": true,
@@ -353,7 +353,7 @@
     "ui.ammo.trace": true,
     "ui.character_preview_backend": true,
     "ui.chest.buttons": true,
-    "ui.confirm": false,
+    "ui.confirm": true,
     "ui.crafting": true,
     "ui.entity_check": false,
     "ui.entity_screens": false,
@@ -1123,6 +1123,7 @@
     "stations/client.CraftAltStockRead": "0x3feab4",
     "stations/client.CraftAltStockTakeRet": "0x3feb83",
     "stations/client.CraftAltTakeRet": "0x3fea57",
+    "stations/client.CraftPreviewReturn": "0x2c0e79",
     "stations/client.CraftStockTable": "0x476570",
     "stations/client.FactoryInfoFind": "0x3c4960",
     "stations/client.FactoryInfoGroups": "0xea6380",
@@ -1192,11 +1193,13 @@
     "ui/ConfirmCall1": "0xb404dd",
     "ui/ConfirmCall2": "0xb5de5f",
     "ui/ConfirmCall3": "0xc2b08c",
+    "ui/ConfirmCall4": "0xc70212",
     "ui/ConfirmCall5": "0xc90ac1",
     "ui/ConfirmCall6": "0xc91a2f",
     "ui/ConfirmCaller1": "0xb402f0",
     "ui/ConfirmCaller2": "0xb5bfa0",
     "ui/ConfirmCaller3": "0xc2a0b0",
+    "ui/ConfirmCaller4": "0xc6e620",
     "ui/ConfirmCaller5": "0xc8f540",
     "ui/ConfirmCaller6": "0xc90ba0",
     "ui/ConfirmFrame": "0xbdbed0",
@@ -6624,18 +6627,13 @@
         "stations/client.CraftAltStockRead": "static",
         "stations/client.CraftAltStockTakeRet": "static",
         "stations/client.CraftAltTakeRet": "static",
-        "stations/client.CraftPreviewReturn": "unresolved",
+        "stations/client.CraftPreviewReturn": "static",
         "stations/client.CraftStockTable": "static"
       },
       "constants": {},
       "features": {
-        "crafting.source_ui": "unresolved",
-        "stations.craft_ui": "unresolved"
-      },
-      "unresolved": {
-        "crafting.source_ui": "needs stations/client.CraftPreviewReturn",
-        "stations.craft_ui": "needs stations/client.CraftPreviewReturn",
-        "stations/client.CraftPreviewReturn": "stations/client.CraftPreviewReturn.find[0]: 0 matches"
+        "crafting.source_ui": "static",
+        "stations.craft_ui": "static"
       }
     },
     "stations-fill-ui": {
@@ -7034,13 +7032,13 @@
         "ui/ConfirmCall1": "static",
         "ui/ConfirmCall2": "static",
         "ui/ConfirmCall3": "static",
-        "ui/ConfirmCall4": "unresolved",
+        "ui/ConfirmCall4": "static",
         "ui/ConfirmCall5": "static",
         "ui/ConfirmCall6": "static",
         "ui/ConfirmCaller1": "static",
         "ui/ConfirmCaller2": "static",
         "ui/ConfirmCaller3": "static",
-        "ui/ConfirmCaller4": "unresolved",
+        "ui/ConfirmCaller4": "static",
         "ui/ConfirmCaller5": "static",
         "ui/ConfirmCaller6": "static",
         "ui/ConfirmFrame": "static",
@@ -7063,12 +7061,7 @@
       },
       "constants": {},
       "features": {
-        "ui.confirm": "unresolved"
-      },
-      "unresolved": {
-        "ui.confirm": "needs ui/ConfirmCaller4, ui/ConfirmCall4",
-        "ui/ConfirmCall4": "ui/ConfirmCall4.find[0]: scope ui/ConfirmCaller4 unresolved",
-        "ui/ConfirmCaller4": "ui/ConfirmCaller4.find[0]: 0 matches"
+        "ui.confirm": "static"
       }
     },
     "ui-entity-check": {

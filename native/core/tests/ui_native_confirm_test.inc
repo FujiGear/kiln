@@ -15,6 +15,7 @@ alignas(16) uint8_t renderer_code[16], insert_code[16];  // the two hook sites' 
 alignas(16) uint8_t frame_context[0x40];
 uintptr_t ui_app = 0;  // the game's UiApp global: the frame context while a UI frame runs, else 0
 std::string image_sha;
+bool verified = true;  // the running build has a verified build record (env().build_verified)
 std::set<std::string> open;
 bool ticks_ok = true;
 int tick_subscriptions = 0;
@@ -172,6 +173,7 @@ void setup() {
     fake::rows.insert("ui.confirm");
     open = {"ui.confirm"};
     image_sha = kMeasured;
+    verified = true;
     ticks_ok = true;
     tick_subscriptions = 0;
     tick_fn = nullptr;
@@ -188,6 +190,7 @@ void setup() {
     Env& e = env();
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
     e.image_is = [](const char* sha) { return sha && image_sha == sha; };
+    e.build_verified = [] { return verified; };
     e.subscribe_ui_tick = [](void (*fn)(uint64_t, void*), void* user) {
         ++tick_subscriptions;
         if (!ticks_ok) return false;
@@ -351,7 +354,7 @@ void confirm_unavailable() {
     };
     const Case cases[] = {
         {"a dedicated server", [] { fake::client_side = false; }, "server", false},
-        {"another client build", [] { image_sha = std::string(64, '0'); }, "measured", true},
+        {"a build without a verified record", [] { verified = false; }, "verified", true},
         {"the feature did not resolve", [] { open.clear(); }, "ui.confirm", true},
         {"a symbol is missing", [] { fake::symbols.erase("ui/ConfirmFrameInsert"); }, "ConfirmFrameInsert", true},
         {"the capability row is off", [] { fake::rows.erase("ui.confirm"); }, "ui.confirm", false},
@@ -372,14 +375,24 @@ void confirm_unavailable() {
               "off %d",
               c.name, s.reason, row);
     }
+    // the build's sha alone never decides any more: a verified record does (and its holds, through the row)
+    setup();
+    image_sha = std::string(64, '0');
+    {
+        const KilnUiConfirmStatus v = status_now();
+        CHECK(v.available == 1 && fake::rows_off.empty(),
+              "confirm: another client build with a verified record is available (%u '%.40s')", v.available, v.reason);
+    }
+    setup();
+    verified = false;
+    confirm_boot();
+    CHECK(std::count(fake::rows_off.begin(), fake::rows_off.end(), std::string("ui.confirm")) == 1 && fake::raws.empty(),
+          "confirm unavailable: at boot a build without a verified record turns the row off, nothing hooked");
     setup();
     image_sha = std::string(64, '1');
     confirm_boot();
-    CHECK(std::count(fake::rows_off.begin(), fake::rows_off.end(), std::string("ui.confirm")) == 1 && fake::raws.empty(),
-          "confirm unavailable: at boot another client build turns the row off, nothing hooked");
-    setup();
-    confirm_boot();
-    CHECK(fake::rows_off.empty() && fake::raws.empty(), "confirm unavailable: at boot the measured build stays on");
+    CHECK(fake::rows_off.empty() && fake::raws.empty(),
+          "confirm unavailable: at boot a verified build stays on, whatever its sha (client 27054636 too)");
     // kiln.ui publishes its UI tick after the core started: not there yet is no verdict, the next call tries again
     setup();
     ticks_ok = false;

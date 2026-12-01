@@ -614,15 +614,10 @@ void wire() {
     e.now_ms = [] { return kiln::now_ms(); };
     e.tick_ms = []() -> uint64_t { return GetTickCount64(); };
     e.client_side = [] { return image().side == KILN_SIDE_CLIENT; };
-    // 05a's private fields and mid-hook register contracts are proven per game build: the build's verified record
-    // (sigdb/builds) says the definitions were checked on that exe, and its holds keep off whatever was not
-    // (docs/kiln/sigport.md "Holds"; a held feature's row is unavailable, so its kind never installs). A matching code
-    // pattern alone, as under policy any on a build without a verified record, never qualifies a build. Until
-    // 0.2.0-dev.32.6 this was client 26430625's sha256 alone.
+    // 05a's fixed private fields and mid-hook register contracts were derived only on this image.
+    // A matching code pattern alone cannot prove those layouts on another executable, even with policy=any.
     e.layout_supported = [] {
-        KilnBuildInfo b{};
-        b.size = sizeof b;
-        return api()->build_info(&b) == KILN_OK && b.verified != 0;
+        return image().sha256 == "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
     };
     e.row_available = &row_available;
     e.row_off = &row_off;
@@ -694,6 +689,11 @@ void wire() {
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
+    e.build_verified = [] {
+        KilnBuildInfo b{};
+        b.size = sizeof b;
+        return api()->build_info(&b) == KILN_OK && b.verified != 0;
+    };
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }
