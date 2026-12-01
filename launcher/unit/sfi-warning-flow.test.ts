@@ -208,6 +208,17 @@ test("verified builds, explicit policies and starts without mods skip the build 
   expect(calls).toEqual(["play a profile", "play a profile", "play a profile", "play a vanilla", "play a no-mods"]);
 });
 
+test("a retried request never reuses an earlier Continue when the version lookup fails", async () => {
+  const req: LaunchRequest = { ...REQ, unverifiedBuild: unverifiedBuild.sha256 };
+  const io: StartIo = {
+    gameBuild: async () => { throw new Error("lookup failed"); },
+    play: async (g, r) => { expect(r.unverifiedBuild).toBeUndefined(); return result(g); },
+    confirm: async () => { throw new Error("no confirm"); }, cancel: async () => true,
+  };
+  await launchWithPreflight("a", req, asker([]).ask, io, async () => { throw new Error("no question"); });
+  expect(req.unverifiedBuild).toBe(unverifiedBuild.sha256);
+});
+
 test("a failed version lookup still allows Play", async () => {
   const { io, calls } = backend(null);
   io.gameBuild = async () => { throw new Error("no record lookup"); };
