@@ -150,6 +150,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/text_kee
 # the pad Kiln's screens follow: every poll per user, a stick back at centre included, dead zones (pad_slots.h, kiln#123)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/pad_slots_test.cpp" -o "$out/pad_slots_test"
 "$out/pad_slots_test"
+# the device used last, the controller glyph family, the left stick as the D-pad, the right stick as scroll keys and
+# kiln.ui.widgets' input snapshot (input_device.h, 0.2.0-dev.32.2); who takes Back while the Kiln menu shows (back_key.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/input_device_test.cpp" \
+    -o "$out/input_device_test"
+"$out/input_device_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/back_key_test.cpp" -o "$out/back_key_test"
+"$out/back_key_test"
 # Repeat-window configuration on the render thread alongside key events on the window thread.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/key_hold_thread_test.cpp" -o "$out/key_hold_thread_test"
 "$out/key_hold_thread_test"
@@ -175,6 +182,25 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/menu_foo
 # built-in English against runtime/locales/en.json
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/ui_text_test.cpp" -o "$out/ui_text_test"
 "$out/ui_text_test" "$here/../../../../runtime/locales/en.json"
+# kiln.ui.theme's pure rules: design tokens, overrides, easing, the one UI scale, nine-slice maths, art and sound tables,
+# sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
+"$out/theme_test"
+# kiln.ui.chrome's pure rules: the window frame's geometry, the scale switch, the notices' timing, stagger, places,
+# stacking, sizes and word wrap, the HUD anchors (window_skin.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/window_skin_test.cpp" -o "$out/window_skin_test"
+"$out/window_skin_test"
+# kiln.ui.widgets' scroll list rules: rows in view, "12-19 of 46", the rail and thumb, cut fades, the selection-follow
+# rule, key steps, the right stick, positions kept per id (list_scroll.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/list_scroll_test.cpp" -o "$out/list_scroll_test"
+"$out/list_scroll_test"
+# kiln.ui.widgets' pure rules: the ABI's layout, the states, hover and press timing, the slider's numbers and the owner's
+# wheel rule, the search field's clear rules, choices, badge colours, the hint glyphs (widgets_state.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/widgets_test.cpp" -o "$out/widgets_test"
+"$out/widgets_test"
+# the offline render harness's check on its placeholders (no game data; render_harness/README.md): the theme service, the
+# scale from a game canvas, every art name and sound resolved, the four faces, sounds through a fake kiln.audio
+bash "$here/render_harness/run.sh" --check --no-game
 # which of the game's fonts gives the overlay a Chinese, Japanese or Korean language's glyphs (font_group.h), made-up data
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/font_group_test.cpp" -o "$out/font_group_test"
 "$out/font_group_test"

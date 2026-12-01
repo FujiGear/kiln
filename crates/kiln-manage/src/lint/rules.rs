@@ -131,6 +131,7 @@ pub(crate) fn run(l: &mut Linter) {
         }
         manifest_rules(&mut out, m, &defs, mi);
         manifest_reader(&mut out, m, &schema_errors);
+        mod_icon(&mut out, m);
         for f in &m.files {
             skipped_refs += refs(&mut out, m, mi, f, cat, &defs, &code);
             files(&mut out, Some(m), f);
@@ -1450,7 +1451,7 @@ fn manifest_reader(out: &mut Out, m: &LMod, schema_errors: &HashSet<String>) {
     let known: Vec<&str> = vec![
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side", "clients",
         "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports", "advanced", "native", "tests",
-        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "views", "gate",
+        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "views", "gate", "icon",
     ];
     for mem in root.as_object().into_iter().flatten().filter(|x| !known.contains(&x.key.as_str())) {
         let key = mem.key.as_str();
@@ -1483,6 +1484,64 @@ fn manifest_reader(out: &mut Out, m: &LMod, schema_errors: &HashSet<String>) {
                 .pointer("/updates"),
         );
     }
+    if let Ok(parsed) = crate::manifest::parse_kiln(text) {
+        icon_unread(out, mf, root, &parsed.warnings);
+    }
+}
+
+// --------------------------------------------------------------------------------------------- mod icon ----
+
+/// The mod's icon (crate::mod_icons, docs/kiln/modding/mod-icons.md): the file kiln.mod.json names (`"icon"`), else a
+/// `mod-icon.png` at the mod's root. There (KL501, a named file), a PNG (KL503), and as the spec asks: 256 x 256, sRGB,
+/// with transparency, and one Kiln reads at all (KL506). A path Kiln.Host does not read is KL103 (manifest_reader).
+fn mod_icon(out: &mut Out, m: &LMod) {
+    use crate::mod_icons;
+    let Some(mf) = m.manifest() else { return };
+    let named = mf.root.as_ref().and_then(|r| r.member("icon")).filter(|_| mf.kind == "manifest")
+        .and_then(|mem| mem.value.as_str().filter(|rel| crate::manifest::icon_path_rule(rel).is_ok()).map(|rel| (rel.to_string(), mem.value.span)));
+    let (rel, span, pointer) = match named {
+        Some((rel, span)) => (rel, span, "/icon"),
+        None if m.root.join(mod_icons::CONVENTION).is_file() => {
+            let at = mf.root.as_ref().map_or(Span::new(0, 1), |r| Span::new(r.span.start, r.span.start + 1));
+            (mod_icons::CONVENTION.to_string(), at, "")
+        }
+        None => return,
+    };
+    let p = m.root.join(&rel);
+    if !p.is_file() {
+        out.push(Diagnostic::new(&mf.display, codes::FILE_MISSING, span, &format!("{rel}: no such file ({}): the mod shows the default Kiln emblem", display(&p))).pointer(pointer));
+        return;
+    }
+    let size = std::fs::metadata(&p).map(|x| x.len()).unwrap_or(0);
+    let head = {
+        use std::io::Read;
+        let mut b = Vec::new();
+        let _ = std::fs::File::open(&p).and_then(|f| f.take(64 * 1024).read_to_end(&mut b));
+        b
+    };
+    let Some(h) = mod_icons::png_header(&head) else {
+        out.push(Diagnostic::new(&mf.display, codes::NOT_PNG, span, &format!("{rel} is not a PNG file: the mod shows the default Kiln emblem")).pointer(pointer));
+        return;
+    };
+    if size > mod_icons::MAX_BYTES {
+        out.push(Diagnostic::new(&mf.display, codes::MOD_ICON, span, &format!(
+            "{rel} is {size} bytes: Kiln shows the default emblem for an icon file over {} bytes; save it smaller (a 256 x 256 icon is far less)", mod_icons::MAX_BYTES
+        )).pointer(pointer));
+    }
+    for finding in mod_icons::spec_findings(&h) {
+        out.push(Diagnostic::new(&mf.display, codes::MOD_ICON, span, &format!("{rel}: {finding}")).pointer(pointer));
+    }
+}
+
+// an "icon" Kiln.Host can't read: KL103, as for "updates" (the mod loads and shows its engine's default emblem)
+fn icon_unread(out: &mut Out, mf: &LFile, root: &super::json::Node, warnings: &[String]) {
+    let Some(why) = warnings.iter().find_map(|w| w.strip_prefix("\"icon\" is not read")) else { return };
+    let Some(mem) = root.as_object().into_iter().flatten().rfind(|x| x.key == "icon") else { return };
+    let why = why.rsplit_once("): ").map_or(why, |x| x.1);
+    out.push(
+        Diagnostic::new(&mf.display, codes::UNKNOWN_KEY, mem.key_span, &format!("\"icon\": Kiln ignores it and shows the default emblem: {why}"))
+            .pointer("/icon"),
+    );
 }
 
 // --------------------------------------------------------------------------------------------- assets ----

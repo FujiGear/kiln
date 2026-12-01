@@ -99,6 +99,26 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// <see cref="Max"/> is where a slider stops, not a limit; values above it are allowed. Mod API 0.2.26.</summary>
     public bool SoftMax { get; init; }
 
+    /// <summary>The unit of an "int" or "float" entry (<see cref="RangeAttribute.Unit"/>: "m", "%"), trimmed; null when it
+    /// has none or it was not valid. Kiln's settings form writes it after the entry's numbers. Display only. Since
+    /// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public string? Unit { get; init; }
+
+    // The option tags below are Kiln's own (its settings form, Kiln.Ui), not public API: three parallel lists are not the
+    // shape to keep for good. When code outside Kiln needs an option's colour or item, it gets one per-option type instead.
+
+    /// <summary>The <see cref="SwatchAttribute"/> colours of the enum's options as "#RRGGBB" (upper case), in the order of
+    /// <see cref="Options"/>: empty when no option has one, else one per option, null for an option without one (or with a
+    /// colour that is not valid). Kiln's settings form draws the entry as swatches only when none is null.</summary>
+    internal IReadOnlyList<string?> OptionColors { get; init; } = [];
+
+    /// <summary>The <see cref="ItemIconAttribute"/> items of the enum's options (a debug name or an id, trimmed, as the mod
+    /// wrote it), in the order of <see cref="Options"/>: empty when no option has one, else one per option, null for an
+    /// option without one. Whether Kiln knows the item is decided where it is drawn: Kiln's settings form draws the entry
+    /// as item slots only when none is null and every item is known.</summary>
+    internal IReadOnlyList<string?> OptionItems { get; init; } = [];
+
     /// <summary>True when the file's value differs from the running one, so the change waits for a reload or restart.
     /// Never true for a value that came from the server.</summary>
     public bool PendingRestart => !FromServer && !ConfigSchema.ValueEquals(Value, FileValue);
@@ -133,7 +153,7 @@ public abstract class ConfigFile
         PerWorld = perWorld;
         FilePath = perWorld ? "" : System.IO.Path.Combine(KilnPaths.Config, id + ".json");
         var defaults = Activator.CreateInstance(type)!;
-        _nodes = ConfigSchema.Build(type, defaults);
+        _nodes = ConfigSchema.Build(type, defaults, _tagWarnings);
         Collect(_nodes, []);
         _initialized = true;
     }
@@ -532,7 +552,14 @@ public abstract class ConfigFile
         var running = node.Get(Holder(chain));
         var file = _file.TryGetValue(node.Path, out var f) ? f : running;
         return new ConfigEntry(node.Path, node.TypeName, node.Comment, node.Default, running, file, node.Min, node.Max,
-            node.Options, node.RequiresRestart, node.Synced) { FromServer = IsFromServer(node.Path), Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax };
+            node.Options, node.RequiresRestart, node.Synced)
+        {
+            FromServer = IsFromServer(node.Path), Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
+#pragma warning disable KILNX033 // the display tags of mod API 0.2.35
+            Unit = node.Unit,
+#pragma warning restore KILNX033
+            OptionColors = node.OptionColors, OptionItems = node.OptionItems,
+        };
     }
 
     /// <summary>The object holding a value: the config object or one of its sections (created when null).</summary>
@@ -975,6 +1002,22 @@ public abstract class ConfigFile
     /// <summary>A reading that only compares values (Kiln.Host's restart check of a boot mod's config): logs nothing.</summary>
     internal bool Quiet;
 
+    // what is wrong with the entries' display tags ([Swatch], [ItemIcon], a [Range] unit): logged once, when the config joins
+    // the registry (Register, RegisterWorld), not for the throwaway reads of Kiln.Host and OnBoot
+    private readonly List<string> _tagWarnings = [];
+    private bool _tagsReported;
+
+    /// <summary>Logs, once per config, why display tags of its entries are not used (the mod's log: the mod is named there).</summary>
+    internal void ReportTagWarnings()
+    {
+        if (_tagsReported) return;
+        _tagsReported = true;
+        foreach (var w in _tagWarnings) Log(LogLevel.Warn, $"config {Id} ({Owner?.Info.Name ?? ModId}): {w}");
+    }
+
+    /// <summary>The display-tag warnings (tests).</summary>
+    internal IReadOnlyList<string> TagWarnings => _tagWarnings;
+
     private void Log(LogLevel level, string text)
     {
         if (Quiet) return;
@@ -1073,6 +1116,7 @@ public static partial class Config
         if (mod is not null) mod.Retiring += () => Unregister(file);
         file.Load(initial: true, TakeBootRead(id, file.ModId));
         file.WriteSnapshot();
+        file.ReportTagWarnings();
         try
         {
             if (ServerValuesFor?.Invoke(file) is { } server) file.ApplyServerValues(server, initial: true);

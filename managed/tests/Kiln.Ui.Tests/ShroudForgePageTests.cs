@@ -93,6 +93,26 @@ public sealed class ShroudForgePageTests : IDisposable
         Assert.Equal("new", Value(folder, "note"));
     }
 
+    /// <summary>The Kiln shell's Mods page draws the switch as its own Enable / Disable action: hosted there, the block
+    /// leaves its on/off box out (one switch, not two) and keeps its settings; drawn standalone (today's page) the box is
+    /// there and still writes the switch. Both show the same state (SwitchOn, an edit waiting for the writer included).</summary>
+    [Fact]
+    public void The_switch_box_is_left_out_where_the_host_draws_the_switch()
+    {
+        var folder = Package("""{"level":{"value":true,"label":"Level"}}""");
+        Assert.True(ShroudForgeUi.SwitchOn(folder));
+        FakeUiTable.Reset();
+        ShroudForgeUi.Draw(_ui, Mod(folder), 1, 1, (_, _, _) => { }, switchShown: false);
+        Assert.Equal([1.0], FakeUiTable.Values);  // the Level setting's box only
+        FakeUiTable.Reset();
+        FakeUiTable.Set = (0, 0);  // standalone: the first box is the switch; turn it off
+        ShroudForgeUi.Draw(_ui, Mod(folder), 1, 1, (_, _, _) => { });
+        Assert.Equal([1.0, 1.0], FakeUiTable.Values);
+        Assert.False(ShroudForgeUi.SwitchOn(folder));  // the edit waiting for the writer shows at once
+        ShroudForgeUi.Flush();
+        Assert.False(JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "extended.mod.json")))!["enabled"]!.GetValue<bool>());
+    }
+
     [Fact]
     public void Text_typed_into_a_field_that_went_away_is_dropped_not_shown_as_the_value()
     {

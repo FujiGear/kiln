@@ -30,6 +30,7 @@
 //! | [`chain`] | `kiln/chain.ini`, `kiln/chain/once.ini` |
 //! | [`compat`] | closed DLL mods: compat rules, the last session's hooks.json overlaps, chain.ini [late] plans |
 //! | [`manifest`] | `kiln.mod.json` (port of Manifest.cs), `native.json` |
+//! | [`mod_icons`] | which icon a mod shows: its own (`kiln.mod.json` or its engine's `mod.json` `"icon"`) or its engine's default emblem |
 //! | [`semver`] | port of SemVer.cs |
 //! | [`resolver`] | port of Resolver.cs |
 //! | [`library`] | the content-addressed mod library, import detection |
@@ -112,6 +113,7 @@ pub mod blocked;
 pub mod archive;
 pub mod library;
 pub mod manifest;
+pub mod mod_icons;
 pub mod playonce;
 pub mod prestart;
 pub mod profile;

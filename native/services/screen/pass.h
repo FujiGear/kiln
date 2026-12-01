@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 
+#include "backdrop.h"
 #include "core.h"
 #include "services/kiln_ui.h"
 
@@ -25,6 +26,15 @@ struct PassStatus {
     uint64_t frames = 0, skipped = 0;
     double pipeline_ms = 0;
     std::string reason;
+    // the backdrop (chain.cpp)
+    bool backdrop_off = false;   // it cannot run here (backdrop_reason); the effects may still
+    bool blur = true;            // the blur can run (else BLUR is drawn as DIM)
+    bool stepped_aside = false;  // it costs more than the budget on this swapchain: Kiln's menus dim the game themselves
+    uint32_t shown = 0;          // KILN_SCREEN_BACKDROP_* of the last present
+    uint64_t backdrop_frames = 0;
+    uint32_t backdrop_width = 0, backdrop_height = 0;
+    float backdrop_gpu_ms = 0;
+    std::string backdrop_reason;
 };
 
 class Pass {
@@ -32,24 +42,36 @@ public:
     explicit Pass(LogFn log);
     ~Pass();
 
-    // Render thread, never waits. True: this swapchain can be drawn to now. False: not yet (it starts the build), or it is off.
-    bool prepare(const KilnUiPreOverlay& p);
+    // Render thread, never waits. True: this swapchain can be drawn to now. False: not yet (it starts the build), or it is off. backdrop: a
+    // backdrop is asked for, so its chain is built too (on its own thread, once the rest is there; backdrop_ready says when).
+    bool prepare(const KilnUiPreOverlay& p, bool backdrop = false);
+    // After prepare said true: the backdrop can be drawn on this swapchain now (at least dimmed).
+    bool backdrop_ready() const;
 
     // Render thread, after prepare said true. True: the work is submitted, it waited on p.wait_semaphores, and *out_semaphore is what the
     // present waits on instead. False: nothing was submitted, and the game's semaphores are untouched. frame.resolution and frame.transfer are
-    // filled here.
-    bool present(const KilnUiPreOverlay& p, GpuFrame& frame, void** out_semaphore);
+    // filled here. frame.count 0: no effects; backdrop.weight 0: no backdrop (one of the two is drawn, else nothing is submitted).
+    bool present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFrame& backdrop, void** out_semaphore);
 
     // What a swapchain or (swapchain null) a whole device owned goes. Blocks until the work in flight is done, for at most a second; past that
     // the objects are left alone rather than destroyed under the GPU.
     void gone(void* device, void* swapchain);
 
-    // Frees the copy of the frame and the rest of what only a playing effect needs, once nothing is in flight. Never waits: false means
-    // "not yet", so call it again next frame. The pipeline stays.
+    // Frees the copy of the frame and the rest of what only a playing effect or a backdrop needs (the blur's levels), once nothing is in
+    // flight. Never waits: false means "not yet", so call it again next frame. The pipelines stay.
     bool release_when_idle();
 
     bool off() const;
+    // The backdrop cannot run (its chain could not be built): the effects may still.
+    bool backdrop_off() const;
     PassStatus status() const;
+    // KILN_SCREEN_BACKDROP_* the last present drew (NONE: it drew none, or present said false).
+    uint32_t drawn_mode() const;
+    // The backdrop steps aside on this swapchain: it costs more than the budget (until that swapchain goes or another one is built).
+    bool backdrop_stepped_aside() const;
+    // Low end: a backdrop whose fastest frame of a window of 31 (no effects in them) took longer than this, in ms, steps aside on this
+    // swapchain (Kiln's menus dim the game themselves). kBackdropBudgetMs by default; tests set it.
+    void set_backdrop_budget(float ms);
 
 private:
     struct Impl;

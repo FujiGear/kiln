@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+// The Settings form's side panel (the in-game UI redesign, 0.2.0-dev.32.2, lane C3; DESIGN.md "Settings and actions": "the
+// right pane explains the focused setting"; plates 16 and 17; the mock's settings.js inspector() and style.css .panel.info):
+// the framed panel with the setting's motif, "Setting details", its name and what it does; VALUE (current, default, the range
+// and its increment, or the choices); SCOPE (who can change it, when it takes effect); a pending restart with the value
+// running this session; why the last change was refused; for a slider whose range only ends the slider, a field to type an
+// exact value past it; and "# Show raw ID" for the config key. What it says is SettingsFacts (pure, tested). Render thread.
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln;
+
+/// <summary>What the inspector says about a field, as words (no drawing).</summary>
+internal static class SettingsFacts
+{
+    /// <summary>The VALUE pairs: Current, Default, then Range and Increment (a slider) or Choices (in words; a swatch or item
+    /// setting's choices are drawn as their tiles instead: <see cref="SettingsInspector"/>).</summary>
+    public static IReadOnlyList<(string Key, string Value)> Value(SettingField f, object? shown)
+    {
+        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), SettingsText.Value(f, shown)) };
+        if (f.Default is not null) pairs.Add((KilnText.T("settingspage.inspector.default"), SettingsText.Value(f, f.Default)));
+        switch (f.Kind)
+        {
+            case SettingControl.Slider:
+                pairs.Add((KilnText.T("settingspage.inspector.range"), SettingsText.Range(f)));
+                if (f.Step > 0) pairs.Add((KilnText.T("settingspage.inspector.increment"), SettingsText.Number(f, f.Step)));
+                break;
+            case SettingControl.Choice when f.Visual != SettingVisual.None:
+                break;
+            case SettingControl.Choice:
+            case SettingControl.Toggle:
+                pairs.Add((KilnText.T("settingspage.inspector.choices"), SettingsText.ChoiceList(f)));
+                break;
+            default:
+                if (f.Hint is { Length: > 0 } hint) pairs.Add((KilnText.T("settingspage.inspector.format"), hint));
+                break;
+        }
+        return pairs;
+    }
+
+    /// <summary>The SCOPE pairs: who can change it, when it takes effect.</summary>
+    public static IReadOnlyList<(string Key, string Value)> Scope(SettingField f) =>
+    [
+        (KilnText.T("settingspage.inspector.changed_by"), KilnText.T(f.Who switch
+        {
+            SettingWho.Host => "settingspage.who.host",
+            SettingWho.Server => "settingspage.who.server",
+            SettingWho.Game => "settingspage.who.game",
+            _ => "settingspage.who.player",
+        })),
+        (KilnText.T("settingspage.inspector.takes_effect"), KilnText.T(f.RequiresRestart ? "settingspage.when.next_launch"
+            // a config's entry ("<config id>/<path>") is applied and saved on the world's tick: in the main menu or a paused game
+            // it waits for a world to run (the form's bar says so too)
+            : f.Key.Contains('/') && !ConfigScreens.Ticking ? "settingspage.when.world" : "settingspage.when.now")),
+    ];
+
+    /// <summary>"Active this session · 160 m" while a restart is pending; else null.</summary>
+    public static string? Pending(SettingField f) =>
+        f.RestartPending ? KilnText.T("settingspage.inspector.active", ("value", SettingsText.Value(f, f.Active))) : null;
+}
+
+/// <summary>The inspector panel beside an owner's form.</summary>
+internal sealed class SettingsInspector
+{
+    private bool _raw;
+    private string _exactKey = "", _exact = "";
+    private string? _exactError;
+
+    /// <summary>A control of the panel had the keyboard / controller focus when it was drawn last ("# Show raw ID", the exact
+    /// value's field): Back then returns the focus to the form's field before it leaves the form.</summary>
+    internal bool HasFocus { get; set; }
+
+    /// <summary>Draws the panel at the cursor, <paramref name="widthUnits"/> x <paramref name="heightUnits"/>, about
+    /// <paramref name="f"/> (null: the owner has no fields; the panel says so). <paramref name="apply"/> applies a value
+    /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).</summary>
+    public void Draw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
+        Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits)
+    {
+        HasFocus = false;
+        if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits)) return;
+        var panel = ui.Cursor;
+        var inside = SettingsDraw.BeginInside(ui, "kiln.settings.inspector.in", scroll: true);
+        try
+        {
+            using var _ = ui.Id("kiln.settings.inspector");
+            if (inside) Body(ui, ctx, t, owner, f, shown, apply, typed, panel);
+        }
+        finally
+        {
+            ui.EndChild();
+            ui.EndGamePanel();
+        }
+    }
+
+    // Laid out by hand from the panel's top at plate 16's places (the cogwheel's middle 76 units down, the rule at 127, the caption
+    // at 155, the name at 199, what it does from 250, a group caption 65 under the text before it and 55 under a pair, pairs 42
+    // apart); a last item makes the panel as tall as what it holds, so it scrolls.
+    private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
+        Action<string, object> apply, Func<string, string, object?> typed, UiCursor panel)
+    {
+        var s = ctx.Scale;
+        var p = ui.Cursor;  // the panel's inside (it scrolls when the text is long)
+        float x0 = panel.WindowX + 35 * s, x1 = panel.WindowX + panel.WindowWidth - 35 * s - (p.ScrollMaxY > 0 ? 14 * s : 0);
+        var w = x1 - x0;
+        var top = panel.WindowY - p.ScrollY;
+
+        // the motif: the game's cogwheel, a rule under it (style.css .motif)
+        // (Kiln's own cogwheel where this game build lacks the art or it does not load: never a blank)
+        var cog = UiGameLook.ArtAt(SettingsIcons.CogPath);
+        if (cog is { State: UiArtState.Ready })
+            ui.NineSlice(cog, x0, top + 46 * s, x0 + 61 * s, top + 107 * s, t[UiToken.CaptionGold], UiLayer.Window, Stretched);
+        else if (cog is not { State: UiArtState.Loading })
+            SettingsIcons.Cogwheel(ui, x0 + 30.5f * s, top + 76.5f * s, 61 * s, t[UiToken.CaptionGold]);
+        ui.DrawRect(UiLayer.Window, x0, top + 127 * s, x1, top + 128 * s, t[UiToken.Divider].WithAlpha(150));
+        float y;
+        if (f is null)
+        {
+            y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
+            End(ui, x0, y, s);
+            return;
+        }
+        Centred(ui, t, x0, top + 155 * s, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, null, s);
+        // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
+        // (as wide as its words need with the player's text scale, a little more than 40 units for its box)
+        var raw = KilnText.T("settingspage.inspector.raw");
+        var rawW = Math.Max(Math.Min(w * 0.45f, 190 * s), Math.Min(w * 0.6f, ui.MeasureStyledText(raw, GameTextStyle.UiControl).Width + 40 * s));
+        var g = PageSettings.Grow(t);
+        ui.PlaceNextWidget(x1 - rawW, top + 155 * s - 14 * s * g, x1, top + 155 * s + 14 * s * g);
+        ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        if (ui.LastWidget.Focused) HasFocus = true;
+        var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
+        y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
+        var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
+        var textEnd = y;
+        if (f.Description is { Length: > 0 } about)
+            textEnd = SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, y + 51 * s - (bodyLh + titleLh) / 2, w, s);  // 250 - 199
+
+        // VALUE: 65 under the last line's middle
+        var cy = textEnd - bodyLh / 2 + 65 * s;
+        SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.value"), s);
+        y = cy + 12 * s;
+        foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);
+        if (f.Kind == SettingControl.Choice && f.Visual != SettingVisual.None) y = VisualChoices(ui, t, f, shown, x0, x1, y, s);
+        cy = y + 34 * s;
+        SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.scope"), s);
+        y = cy + 12 * s;
+        foreach (var (k, v) in SettingsFacts.Scope(f)) y = Pair(ui, t, k, v, x0, x1, y, s);
+        if (f.Locked is { } locked) y = SettingsDraw.Paragraph(ui, t, locked, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 12 * s, w, s);
+        if (SettingsFacts.Pending(f) is { } active)
+        {
+            // style.css #fieldinfo .pending: the badge, then what runs until the next launch, 62 under the last pair's middle
+            var py = y + 26 * s;
+            var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
+            ui.PlaceNextWidget(x0, py, x0 + bw, py + 30 * s);
+            ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn);
+            Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, SettingsDraw.Fit(ui, active, GameTextStyle.UiSecondary, w - bw - 14 * s),
+                GameTextStyle.UiSecondary, UiToken.Sub, s);
+            y = py + 30 * s;
+        }
+        if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
+        if (f.Kind == SettingControl.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
+
+        if (_raw && f.RawId.Length > 0) y = SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, y + 18 * s, w, s);
+        End(ui, x0, y, s);
+    }
+
+    // the panel's content ends at y (its scroll range)
+    private static void End(UiDraw ui, float x0, float y, float s)
+    {
+        SettingsDraw.MoveTo(ui, x0, y);
+        ui.Space(1, 1);
+    }
+
+    // one line of a style with its middle at cy
+    private static void Centred(UiDraw ui, UiTokens t, float x, float cy, string text, GameTextStyle style, UiToken? ink, float s)
+    {
+        var h = ui.MeasureStyledText(text, style).Height;
+        SettingsDraw.Text(ui, t, x, cy - h / 2, text, style, ink);
+    }
+
+    // A slider whose range only ends the slider: a value past it is typed here (ConfigScreens.TryNumber decides).
+    private float Exact(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f, object? shown,
+        Action<string, object> apply, Func<string, string, object?> typed, float x0, float w, float y)
+    {
+        var s = ctx.Scale;
+        if (_exactKey != owner.Id + "/" + f.Key)
+        {
+            _exactKey = owner.Id + "/" + f.Key;
+            _exact = SettingsText.Value(f, shown).Replace(f.Unit, "", StringComparison.Ordinal);
+            _exactError = null;
+        }
+        y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.exact"), GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, w, s);
+        ui.PlaceNextWidget(x0, y + 6 * s, x0 + Math.Min(w, 220 * s), y + 53 * s);
+        ui.TextBox("##exact", ref _exact, "", 32, new UiWidgetOptions { Error = _exactError });
+        var st = ui.LastWidget;
+        if (st.Active) ctx.HoldKeys();
+        if (st.Focused || st.Active) HasFocus = true;
+        if (st.Submitted)
+        {
+            if (typed(f.Key, _exact) is { } v)
+            {
+                apply(f.Key, v);
+                _exactError = null;
+            }
+            else _exactError = KilnText.T("settingspage.inspector.exact_refused");
+        }
+        return y + (_exactError is null ? 53 : 75) * s;
+    }
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    // A swatch or item setting's choices (lane C6), as the form draws them: "Choices", then one line each, its tile (the
+    // swatch's colour or the item's icon in a slot, the chosen one outlined in gold) and its name (the chosen one in ink).
+    // Passive: no focus stops. Answers where it ends.
+    private static float VisualChoices(UiDraw ui, UiTokens t, SettingField f, object? shown, float x0, float x1, float y, float s)
+    {
+        Centred(ui, t, x0, y + 21 * s, KilnText.T("settingspage.inspector.choices"), GameTextStyle.UiControl, UiToken.Sub, s);
+        y += 42 * s;
+        var chosen = f.ChoiceIndex(shown);
+        const float tile = 26, line = 36;
+        for (var i = 0; i < f.Choices.Count; i++)
+        {
+            var c = f.Choices[i];
+            float ty0 = y + (line - tile) / 2 * s, ty1 = ty0 + tile * s, tx1 = x0 + tile * s;
+            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
+            if (c.Swatch is { } colour) ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
+            else if (SettingItems.Picture(c.Item) is { } picture)
+            {
+                SettingsDraw.MoveTo(ui, x0 + 2 * s, ty0 + 2 * s);
+                ui.Image(picture, (tile - 4) * s, (tile - 4) * s);
+            }
+            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge], 0,
+                Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, c.Label, GameTextStyle.UiControl, x1 - x0 - (tile + 12) * s),
+                GameTextStyle.UiControl, i == chosen ? UiToken.Ink : UiToken.Sub, s);
+            y += line * s;
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + 5 * s, x1, y + 6 * s, t[UiToken.Rule].WithAlpha(102));
+        return y + 6 * s;
+    }
+
+    // a key / value pair over a hairline, 42 units (the value right-aligned, wrapped to 70 % of the width when long); answers
+    // where it ends
+    private static float Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float y, float s)
+    {
+        var maxW = (x1 - x0) * 0.7f;
+        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiControl).Width);
+        if (lines.Count <= 1)
+        {
+            ui.PlaceNextWidget(x0, y, x1, y + 42 * s);
+            ui.ValueRow(key, value);
+            return y + 42 * s;
+        }
+        var lh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiControl, s);
+        var h = Math.Max(42 * s, lines.Count * lh + 16 * s);
+        Centred(ui, t, x0, y + 21 * s, key, GameTextStyle.UiControl, UiToken.Sub, s);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var lw = ui.MeasureStyledText(lines[i], GameTextStyle.UiControl).Width;
+            Centred(ui, t, x1 - lw, y + 21 * s + i * lh, lines[i], GameTextStyle.UiControl, UiToken.Ink, s);
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + h - 1, x1, y + h, t[UiToken.Rule].WithAlpha(102));
+        return y + h;
+    }
+}

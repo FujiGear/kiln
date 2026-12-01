@@ -930,6 +930,33 @@ new; the registry stage that reads and edits through them is not wired yet. The 
 A registry leaves experimental when its schema is marked stable; until then field names and types can still change. The
 guide: [registries/README.md](registries/README.md).
 
+<a id="kilnx033"></a>
+## KILNX033: the in-game UI rebuild
+**What.** The code uses the API of Kiln's in-game UI rebuilt in the game's own look (the guide:
+[game-look-ui.md](game-look-ui.md)). One id covers all of it: the foundation (`UiGameLook` with its tokens, the one UI
+scale `UiGameLook.Scale`, the game's UI art, menu sounds and controller glyphs; `UiTokens`, `UiTokenOverride`,
+`UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`, `UiDraw.StyledText`,
+`UiDraw.MeasureStyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder`,
+`UiFont.GameItalic` / `GameBoldItalic`), the widget set on `UiDraw` (`ActionButton`, `Toggle`, `ValueSlider`, `ListRow`
+and the rest, with `UiWidgetOptions`, `UiScrollList`, `UiHint` and `UiWidgets`), `UiLetterBoard` and the controller keys
+`UiKey.GamepadB`, `GamepadLT`, `GamepadRT`, a window's `UiWindowOptions.Backdrop`, mod icons (`ModIcons`, `ModIcon`,
+`ModInfo.Icon`), a mod's action buttons in Kiln's Settings (`Ui.AddSettingsActions`, `UiSettingsActions`) and the
+typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`:
+[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)). They are
+`[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every
+mod gets without opting in (its windows' new frame, the new toasts) is not
+behind the id.
+
+**Since when.** 0.2.0-dev.32.2.
+
+**Fix.** Opt in once in the mod's project file:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX033</NoWarn>
+</PropertyGroup>
+```
+
 ---
 
 <a id="kiln194"></a>

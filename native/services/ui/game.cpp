@@ -33,6 +33,7 @@
 #include "overlay_guard_runtime.h"
 #include "ui.h"
 #include "ui_text.h"
+#include "theme.h"
 
 namespace kui {
 namespace {
@@ -438,6 +439,7 @@ void after_frame(uintptr_t sys10) {
     page_after_frame(sys10, g_frame_no);
     popups_after_frame(sys10, g_frame_no);  // the game's popup panels this frame drew (popups.cpp)
     footer_after_frame(sys10);  // the canvas for the mark next to Kiln's line in the main menu's footer (menu_footer.cpp)
+    scale_after_frame(sys10, g_frame_no);  // the game's canvas: kiln.ui.theme's one UI scale (ui_scale.cpp)
     scroll_after_frame(g_frame_no);  // the scrolling pause menu's crash guard (menu_scroll.cpp)
     g_ui_thread = GetCurrentThreadId();
     Raw raw{};

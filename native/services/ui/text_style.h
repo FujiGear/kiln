@@ -27,6 +27,7 @@ struct Style {
     bool available = false;
     float size_units = 0, spacing = 0;
     bool bold = false, uppercase = false, outline = false, shadow = false;
+    bool italic = false;  // Kiln's type styles only (KILN_TEXT_STYLE_UI_*): the game's italic faces
     uint32_t fill = 0xffffffffu, outline_color = 0, shadow_color = 0;
     float shadow_x = 0, shadow_y = 0;
 };
@@ -60,7 +61,7 @@ inline Style decode(const uint8_t* data, size_t len, const Layout& l) {
     auto color = [&](Field f) { uint32_t v; std::memcpy(&v, data + l.offset[f], 4); return look::from_keen(v); };
     if (bit(kActiveSize)) s.size_units = number(kSize);
     if (bit(kActiveTracking)) s.spacing = number(kSpacing);
-    s.bold = bit(kActiveVariant) && bit(kBold); // italic has no exposed face and is deliberately ignored
+    s.bold = bit(kActiveVariant) && bit(kBold); // the game's italic variant is not read (Kiln's UI_* styles have italic)
     s.uppercase = bit(kActiveUppercase) && bit(kUppercase);
     if (bit(kActiveColor)) s.fill = color(kColor);
     s.outline = bit(kActiveOutline) && bit(kOutline);
@@ -100,21 +101,57 @@ inline size_t rune(std::string_view text, size_t at, uint32_t& cp) {
     cp = value;
     return n;
 }
+// A letter's simple capital in the scripts of Kiln's languages and the game's (Latin-1, Latin Extended-A: Polish, Czech,
+// Turkish, Hungarian...; Greek; Cyrillic), else the code point itself. Dotless i is I; dotted i stays I's pair (Turkish
+// İ needs the language, which a style does not know).
+inline uint32_t capital(uint32_t cp) {
+    if (cp >= 'a' && cp <= 'z') return cp - 32;
+    if (cp < 0x80) return cp;
+    if ((cp >= 0xe0 && cp <= 0xf6) || (cp >= 0xf8 && cp <= 0xfe)) return cp - 32;
+    if (cp == 0xff) return 0x178;  // y-diaeresis
+    if (cp == 0xb5) return 0x39c;  // micro sign -> capital Mu
+    if (cp >= 0x100 && cp <= 0x17f) {
+        if (cp == 0x131) return 'I';
+        if (cp == 0x17f) return 'S';                         // long s
+        if (cp == 0x138 || cp == 0x149 || cp == 0x178) return cp;  // kra, n preceded by apostrophe: none; Y-diaeresis
+        if (cp <= 0x137 || (cp >= 0x14a && cp <= 0x177)) return (cp & 1) ? cp - 1 : cp;  // capital even, small odd
+        return (cp & 1) ? cp : cp - 1;                       // 0x139..0x148, 0x179..0x17e: capital odd, small even
+    }
+    if (cp >= 0x3b1 && cp <= 0x3cb) return cp == 0x3c2 ? 0x3a3 : cp - 32;  // Greek; final sigma
+    if (cp == 0x3ac) return 0x386;
+    if (cp >= 0x3ad && cp <= 0x3af) return cp - 37;
+    if (cp == 0x3cc) return 0x38c;
+    if (cp == 0x3cd || cp == 0x3ce) return cp - 63;
+    if (cp >= 0x430 && cp <= 0x44f) return cp - 32;  // Cyrillic
+    if (cp >= 0x450 && cp <= 0x45f) return cp - 80;
+    if ((cp >= 0x460 && cp <= 0x481) || (cp >= 0x48a && cp <= 0x4bf) || (cp >= 0x4d0 && cp <= 0x52f)) return (cp & 1) ? cp - 1 : cp;
+    if (cp >= 0x4c1 && cp <= 0x4ce) return (cp & 1) ? cp : cp - 1;
+    if (cp == 0x4cf) return 0x4c0;
+    return cp;
+}
+inline void append_utf8(std::string& out, uint32_t cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    } else {  // capital() answers nothing above the BMP
+        out.push_back(static_cast<char>(0xe0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    }
+}
 inline std::string uppercase(std::string_view text) {
     std::string out;
     out.reserve(text.size());
     for (size_t at = 0; at < text.size();) {
         uint32_t cp;
         const size_t n = rune(text, at, cp);
-        if (cp >= 'a' && cp <= 'z') out.push_back(static_cast<char>(cp - 32));
-        else if (n == 2 && ((cp >= 0xe0 && cp <= 0xf6) || (cp >= 0xf8 && cp <= 0xfe))) {
-            cp -= 32;
-            out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-        } else if (n == 2 && cp == 0xdf) out += "SS";
-        else if (n == 2 && cp == 0xff) out += "\xc5\xb8"; // Latin-1 y-diaeresis -> Y-diaeresis
-        else if (n == 2 && cp == 0xb5) out += "\xce\x9c"; // micro sign -> capital Mu
-        else out.append(text.substr(at, n));
+        const bool malformed = n == 1 && cp >= 0x80;
+        const uint32_t up = malformed ? cp : capital(cp);
+        if (n == 2 && cp == 0xdf) out += "SS";
+        else if (up != cp) append_utf8(out, up);
+        else out.append(text.substr(at, n));  // unchanged (malformed bytes too)
         at += n;
     }
     return out;
@@ -123,7 +160,26 @@ inline std::string uppercase(std::string_view text) {
 struct Input {
     float x, y, size_units, width, height, default_pixels;
     uint32_t flags;
+    float unit_pixels = 0;  // pixels per UI unit (Kiln's type styles: kiln.ui.theme's UI scale); 0: min(width / 1920, height / 1080)
 };
+
+// Kiln's game-look type scale (KILN_TEXT_STYLE_UI_FIRST..LAST, kiln.ui.theme): resolved by theme.cpp from the design
+// tokens in effect (a mod's push_tokens included) into a style and the UI scale. Unset (a host test, an older theme):
+// those ids draw plain.
+inline constexpr bool is_ui_style(uint32_t id) { return id >= KILN_TEXT_STYLE_UI_FIRST && id <= KILN_TEXT_STYLE_UI_LAST; }
+struct UiResolved {
+    Style style;
+    float unit_pixels = 0;
+};
+using UiResolver = bool (*)(uint32_t id, UiResolved* out);
+inline UiResolver& ui_resolver() {
+    static UiResolver r = nullptr;
+    return r;
+}
+// The game face a style draws with: KILN_UI_FONT_GAME, _BOLD, _ITALIC or _BOLD_ITALIC.
+inline uint32_t face_of(const Style& s) {
+    return s.italic ? (s.bold ? KILN_UI_FONT_GAME_BOLD_ITALIC : KILN_UI_FONT_GAME_ITALIC) : (s.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME);
+}
 enum class PassKind { shadow, outline, fill };
 struct Pass { PassKind kind; float x, y; uint32_t color; };
 struct Glyph { size_t at, bytes; float x, y; };
@@ -142,7 +198,7 @@ struct Plan {
 template<class Measure>
 Plan build(uint32_t id, const Style& style, const Input& in, std::string_view text, Measure measure) {
     Plan p;
-    p.plain = id == KILN_TEXT_STYLE_NONE || id >= kStyleCount || !style.available;
+    p.plain = id == KILN_TEXT_STYLE_NONE || (id >= kStyleCount && !is_ui_style(id)) || !style.available;
     p.text = !p.plain && style.uppercase ? uppercase(text) : std::string(text);
     if (p.text.empty()) return p;
     if (p.plain) {
@@ -150,10 +206,10 @@ Plan build(uint32_t id, const Style& style, const Input& in, std::string_view te
         p.passes[p.count++] = {PassKind::fill, std::floor(in.x), std::floor(in.y), 0xffffffffu};
         return p; // render.cpp delegates this case to the existing text call with no flags
     }
-    const float scale = std::min(in.width / 1920.0f, in.height / 1080.0f);
+    const float scale = in.unit_pixels > 0 ? in.unit_pixels : std::min(in.width / 1920.0f, in.height / 1080.0f);
     const float units = in.size_units > 0 ? in.size_units : style.size_units;
     p.pixels = units > 0 ? units * scale : in.default_pixels;
-    p.face = style.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME;
+    p.face = face_of(style);
     p.tracking = style.spacing * p.pixels;
     if (!std::isfinite(p.pixels) || p.pixels <= 0 || !std::isfinite(p.tracking) || scale <= 0) return p;
     float x = 0, y = 0;

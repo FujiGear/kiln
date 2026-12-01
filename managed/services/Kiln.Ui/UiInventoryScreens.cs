@@ -303,22 +303,23 @@ internal static unsafe class UiInventoryScreens
         var all = Box.Of(v.AllPx);
         var focus = s.Kind == InventoryScreenKind.Chest && v.ContainerSlots > 0 ? Box.Of(v.ContainerPx)
             : s.Kind == InventoryScreenKind.Backpack && v.PlayerSlots > 0 ? Box.Of(v.PlayerPx) : all;
-        var scale = ui.Scale;
         var used = new Dictionary<InventoryPanelSide, float>();
         foreach (var p in ps)
         {
             if (!Shows(p, s)) continue;
             var o = p.Options;
+            var looks = ui.LookDepth;
+            // first: Ui.Scale is the look's (an older mod's panel keeps the classic look at the DPI scale; UiWindowChrome.cs)
+            ui.PushWindowLook(o.Theme, o.Style, p.Owner);
+            var scale = ui.Scale;
             var w = o.Width * scale;
             used.TryGetValue(o.Side, out var u);
             var (x, y) = Dock(o.Side, all, focus, w, u, ui.Width, ui.Height, scale);
             ui.NextWindowPos(x, y, 1 /* always: docked to the game's screen */, 0, 0);
             ui.NextWindowSize(w, 0, 1);
             // no resize/move/collapse, auto-size, no focus on appearing
-            uint flags = (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6) | (1u << 12);
-            if (!o.Interactive) flags |= (1u << 9) | (1u << 18) | (1u << 19);
-            var looks = ui.LookDepth;
-            ui.PushLookRaw(o.Theme, o.Style);
+            uint flags = ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoCollapse | ImGuiFlags.AlwaysAutoResize | ImGuiFlags.NoFocusOnAppearing;
+            if (!o.Interactive) flags |= ImGuiFlags.NoInputs;
             if (ui.BeginWindowNoClose($"{p.Title}{p.Id}", flags))
             {
                 var inner = ui.LookDepth;

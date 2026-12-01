@@ -34,6 +34,10 @@
 #include "ini_file.h"
 #include "draw_slots.h"
 #include "ui_text.h"
+#include "theme.h"
+#include "window_skin.h"
+#include "widgets.h"
+#include "back_key.h"
 
 namespace kui {
 
@@ -47,6 +51,7 @@ std::atomic<bool> g_text_input{false}, g_want_mouse{false};
 std::atomic<uint32_t> g_hover_panels{0};
 namespace {
 std::atomic<KilnHandle> g_handles{1};
+back::Lease g_back;  // the Kiln shell handles Escape and B itself while it renews this (claim_back, back_key.h)
 }
 KilnHandle next_handle() { return g_handles.fetch_add(1); }
 thread_local CallbackLifetime* t_callback = nullptr;
@@ -107,6 +112,16 @@ void after_library_load() {
 bool guarded_frame(KilnUiFrameFn fn, const KilnUiFrame* f, void* user) {
     __try {
         fn(f, user);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// What a frame callback left open (kiln.ui.widgets' panels and lists, child windows; widgets.h), ended after it, under the
+// same guard: after a faulted callback ImGui's state is whatever the fault left.
+bool guarded_unwind(const WidgetsMark* m) {
+    __try {
+        widgets_unwind(*m);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -322,7 +337,9 @@ bool build_frame(float width, float height, float dpi) {
         CallbackLifetime::Invocation invocation(s.get());
         auto* outer = t_callback;
         t_callback = s.get();
-        const bool ok = guarded_frame(s->fn, &f, s->user);
+        const WidgetsMark mark = widgets_mark();
+        const bool ran = guarded_frame(s->fn, &f, s->user);
+        const bool ok = guarded_unwind(&mark) && ran;  // unwound after a fault too
         t_callback = outer;
         if (!ok) {
             s->active.store(false, std::memory_order_release);
@@ -357,9 +374,11 @@ bool dispatch_key(const KilnUiKey& key, bool mouse) {
         return true;
     }
     // Escape (and gamepad B, which input.cpp turns into Escape) on the game page: back to the game's main menu. In a
-    // text field it goes to ImGui first (it leaves the field).
-    if (key.down && key.vk == VK_ESCAPE && !key.text_input && page_escape()) return true;
-    if (key.down && key.vk == VK_ESCAPE && g_menu_open.load() && !key.text_input) {
+    // text field it goes to ImGui first (it leaves the field). A host that claims Back (claim_back) gets it instead.
+    const bool kiln_back = back::route(key.down && key.vk == VK_ESCAPE, key.text_input != 0, g_back.held(now_ms()),
+                                       page_active() || g_menu_open.load()) == back::Taker::kiln;
+    if (kiln_back && page_escape()) return true;
+    if (kiln_back && g_menu_open.load()) {
         g_menu_open = false;
         return true;
     }
@@ -641,6 +660,24 @@ KilnResult KILN_CALL t_chat_search(KilnUiChatSearch* io) {
     if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
     return chat_search_io(io);
 }
+// A window's begin and end (Kiln.Ui's windows and screens, native plugins): kiln.ui.widgets' mark after the begin, unwound
+// before the end, so a callback that threw with a panel, a list or a child window open does not make this End() end that
+// child instead of the window, nor the next window draw inside it (widgets.h, 0.2.0-dev.32.2).
+bool KILN_CALL t_window_begin(KilnStr title, bool* open, uint32_t flags) {
+    const bool shown = t_begin(title, open, flags);
+    if (in_frame()) widgets_window_begun();
+    return shown;
+}
+void KILN_CALL t_window_end() {
+    if (in_frame()) widgets_window_ending();
+    t_end();
+}
+// The Kiln shell's Back stack (0.2.0-dev.32.2, back_key.h): Kiln.Ui's call only, renewed each frame.
+KilnResult KILN_CALL t_claim_back() {
+    if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
+    g_back.claim(now_ms());
+    return KILN_OK;
+}
 KilnHandle KILN_CALL t_font_load(KilnOwner o, const void* data, size_t len) {
     if (!overlay_drawing_on()) return 0;
     return font_load(o, data, len);
@@ -718,7 +755,9 @@ static_assert(offsetof(KilnUiApi, pointer) == 1056 && offsetof(KilnUiApi, drag_s
 static_assert(offsetof(KilnUiApi, popups) == 1080 && sizeof(KilnUiPopups) == 88 &&
                   offsetof(KilnUiPopups, frame) == 16 && offsetof(KilnUiPopups, rect) == 24 && sizeof(KilnUiPopupRect) == 16,
               "kiln.ui appends popups after drop_target (0.2.0-dev.31.9, issue 117; UiNative.TablePopups)");
-static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiApi) == 1096 && sizeof(KilnUiWindowState) == 24 &&
+static_assert(offsetof(KilnUiApi, claim_back) == 1096 && sizeof(KilnUiApi) == 1104,
+              "kiln.ui appends claim_back after window_state (0.2.0-dev.32.2; UiNative.TableBack)");
+static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
 static_assert(offsetof(KilnUiChatCompletion, text) == 60 &&
@@ -756,7 +795,7 @@ const KilnUiApi kTable = {
     {sizeof(KilnUiApi), KILN_UI_VERSION},
     &t_status, &t_subscribe_frame, &t_subscribe_key, &t_unsubscribe, &t_set_demand, &t_set_capture, &t_set_menu,
     &t_set_menu_key, &t_key_name,
-    &t_begin, &t_end, &t_text, &t_text_colored, &t_text_wrapped, &t_text_disabled, &t_button, &t_small_button,
+    &t_window_begin, &t_window_end, &t_text, &t_text_colored, &t_text_wrapped, &t_text_disabled, &t_button, &t_small_button,
     &t_checkbox, &t_slider_float, &t_slider_int, &t_input_text, &t_collapsing_header, &t_tree_node, &t_tree_pop,
     &t_selectable, &t_separator, &t_separator_text, &t_same_line, &t_spacing, &t_push_id, &t_pop_id,
     &t_set_next_window_pos, &t_set_next_window_size, &t_set_next_window_bg_alpha, &t_progress_bar, &t_begin_table,
@@ -800,6 +839,7 @@ const KilnUiApi kTable = {
     &t_pointer, &t_drag_source, &t_drop_target,  // the pointer, held buttons, drag and drop (0.2.0-dev.30.3, issue 113)
     &t_popups,  // the game's popup panels (0.2.0-dev.31.9, issue 117)
     &t_window_state,  // a window's place, dragged or resized by the player: window docking (issue 149)
+    &t_claim_back,  // the Kiln shell handles Escape and B itself (0.2.0-dev.32.2)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
@@ -905,6 +945,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_BLOCKS_SERVICE, sizeof(KILN_UI_BLOCKS_SERVICE) - 1}, &kBlocksTable);
     // input a plugin owns from press to release, and the controllers' view (0.2.0-dev.31.13, input_own.cpp)
     api->register_service(owner, KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, input_table());
+    // the game-look UI's foundation: tokens, scale, the game's art and sounds (kiln_ui_theme.h, theme.cpp)
+    api->register_service(owner, KilnStr{KILN_UI_THEME_SERVICE, sizeof(KILN_UI_THEME_SERVICE) - 1}, theme_table());
+    // the game look's window frame, notices and HUD lines (kiln_ui_chrome.h, window_skin.cpp)
+    api->register_service(owner, KilnStr{KILN_UI_CHROME_SERVICE, sizeof(KILN_UI_CHROME_SERVICE) - 1}, chrome_table());
+    // the game-look widget set: controls and lists in the design's states (kiln_ui_widgets.h, widgets_core.cpp)
+    api->register_service(owner, KilnStr{KILN_UI_WIDGETS_SERVICE, sizeof(KILN_UI_WIDGETS_SERVICE) - 1}, widgets_table());
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     if (!overlay_drawing_on()) report_drawing_off(g_overlay_reason);
     return result;

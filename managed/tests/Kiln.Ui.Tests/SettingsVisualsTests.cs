@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT
+// Visual pickers and units for typed config settings (SettingsVisuals.cs; lane C6 of the in-game UI redesign, plate 16): an
+// enum whose options all carry [Swatch] is swatches, one whose options all name a known [ItemIcon] item is item slots (named by
+// the item), a mixed or partly tagged one or an unknown item stays the drop-down (logged once); the tiles wrap to a second line
+// and past two lines are the drop-down again; units after a no-break space; a tile choice is one Undo step; a locked setting
+// keeps its visual (drawn disabled); the config file is the same as without the tags. No game.
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // the redesign's experimental surface and the display tags under test
+
+namespace Kiln.SettingsVisualsTests;
+
+public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather, [Swatch("#A5C890")] Leaf }
+public enum MixedTags { [Swatch("#F5C558")] Gold, [ItemIcon("Material_T1_Resin")] Resin }
+public enum PartColour { [Swatch("#F5C558")] Gold, Frost }
+public enum Offering
+{
+    [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark,
+    [ItemIcon("Material_T1_Resin")] Resin,
+    [ItemIcon("0x6efc6fe1")] Amber,
+}
+public enum Unknown { [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark, [ItemIcon("No_Such_Item")] Nothing }
+
+public sealed class Looks
+{
+    public CompassColour CompassColour { get; set; } = CompassColour.Gold;
+    public Offering TrackedOffering { get; set; } = Offering.Spark;
+    public MixedTags Mixed { get; set; } = MixedTags.Gold;
+    public PartColour Part { get; set; } = PartColour.Gold;
+    public Unknown Unknown { get; set; } = Unknown.Spark;
+    [Range(40, 240, 10, Unit = "m")] public int TrackingRadius { get; set; } = 160;
+    [Range(0, 1, 0.05, Unit = "%")] public double Share { get; set; } = 0.5;
+    [Synced] public CompassColour ServerColour { get; set; } = CompassColour.Frost;
+}
+
+public sealed class TilesAndUnitsTests
+{
+    [Theory]
+    // 845 units: the plate's form row at 1080p; 45 % of it holds 9 swatches (pitch 40) or 7 slots (pitch 55) a line
+    [InlineData(4, SettingTiles.Swatch, 845, 4, 1)]
+    [InlineData(9, SettingTiles.Swatch, 845, 9, 1)]
+    [InlineData(10, SettingTiles.Swatch, 845, 9, 2)]
+    [InlineData(18, SettingTiles.Swatch, 845, 9, 2)]
+    [InlineData(4, SettingTiles.Slot, 845, 4, 1)]
+    [InlineData(8, SettingTiles.Slot, 845, 7, 2)]
+    [InlineData(14, SettingTiles.Slot, 845, 7, 2)]
+    public void Tiles_fill_a_line_then_wrap_to_a_second(int count, float tile, float row, int perLine, int lines)
+    {
+        var l = SettingTiles.Layout(count, tile, row * SettingTiles.RowShare);
+        Assert.NotNull(l);
+        Assert.Equal((perLine, lines), (l.Value.PerLine, l.Value.Lines));
+        Assert.True(l.Value.Width <= row * SettingTiles.RowShare);
+    }
+
+    [Theory]
+    [InlineData(19, SettingTiles.Swatch, 845)]   // past two lines: the drop-down
+    [InlineData(15, SettingTiles.Slot, 845)]
+    [InlineData(0, SettingTiles.Slot, 845)]
+    [InlineData(3, SettingTiles.Slot, 40)]       // not even one tile fits
+    public void Past_two_lines_it_is_the_drop_down(int count, float tile, float row) =>
+        Assert.Null(SettingTiles.Layout(count, tile, row * SettingTiles.RowShare));
+
+    [Fact]
+    public void Tiles_sit_on_their_lines_and_the_second_line_adds_to_the_row()
+    {
+        var l = SettingTiles.Layout(10, SettingTiles.Swatch, 380)!.Value;
+        Assert.Equal((0f, 0f), l.At(0));
+        Assert.Equal((40f, 0f), l.At(1));
+        Assert.Equal((0f, 40f), l.At(9));
+        Assert.Equal(9 * 32 + 8 * 8, l.Width);
+        Assert.Equal(72, l.Height);
+        var f = new SettingField
+        {
+            Key = "c", Label = "C", Kind = SettingControl.Choice, Visual = SettingVisual.Swatches,
+            Choices = [.. Enumerable.Range(0, 10).Select(i => new SettingChoice("O" + i, "O" + i) { Swatch = new Color(1, 2, 3) })],
+        };
+        Assert.Equal(40, SettingTiles.ExtraHeight(f, 845));
+        Assert.Equal(0, SettingTiles.ExtraHeight(f with { Choices = f.Choices.Take(4).ToArray() }, 845));
+        Assert.Null(SettingTiles.Of(f with { Visual = SettingVisual.None }, 845));   // a drop-down
+    }
+
+    [Fact]
+    public void A_unit_follows_its_number_after_a_no_break_space()
+    {
+        Assert.Equal(" m", SettingsText.UnitSuffix("m"));
+        Assert.Equal(" m", SettingsText.UnitSuffix(" m "));
+        Assert.Equal("%", SettingsText.UnitSuffix("%"));
+        Assert.Equal("°", SettingsText.UnitSuffix("°"));
+        Assert.Equal("", SettingsText.UnitSuffix(null));
+        Assert.Equal("", SettingsText.UnitSuffix("  "));
+        var f = new SettingField { Key = "r", Label = "R", Kind = SettingControl.Slider, Min = 40, Max = 240, Step = 10, Unit = SettingsText.UnitSuffix("m") };
+        Assert.Equal("180 m", SettingsText.Number(f, 180));
+        Assert.Equal("40–240 m", SettingsText.Range(f));
+        Assert.Equal("%.0f m", SettingsText.SliderFormat(f));
+        Assert.Equal("%.0f m", WidgetsNative.SliderFormat(SettingsText.SliderFormat(f)));   // the widget's format filter keeps it
+        Assert.Equal([("Current", "180 m"), ("Default", "160 m"), ("Range", "40–240 m"), ("Increment", "10 m")],
+            SettingsFacts.Value(f with { Default = 160.0 }, 180.0));
+    }
+
+    [Fact]
+    public void A_swatch_or_item_setting_lists_its_choices_as_tiles_not_words()
+    {
+        var swatches = new SettingField
+        {
+            Key = "c", Label = "Compass colour", Kind = SettingControl.Choice, Visual = SettingVisual.Swatches, Value = "Gold", Default = "Gold",
+            Choices = [new("Gold", "Gold") { Swatch = new Color(0xf5, 0xc5, 0x58) }, new("Frost", "Frost") { Swatch = new Color(0x93, 0xcd, 0xdb) }],
+        };
+        Assert.Equal([("Current", "Gold"), ("Default", "Gold")], SettingsFacts.Value(swatches, "Gold"));
+        Assert.Equal([("Current", "Gold"), ("Default", "Gold"), ("Choices", "Gold · Frost")],
+            SettingsFacts.Value(swatches with { Visual = SettingVisual.None }, "Gold"));
+    }
+
+    private sealed class Store : ISettingsTarget
+    {
+        public readonly List<(string Key, object Value)> Sets = [];
+        public void Set(string owner, string key, object value) => Sets.Add((key, value));
+    }
+
+    [Fact]
+    public void A_tile_choice_is_one_undo_step_and_a_locked_setting_takes_none()
+    {
+        var e = new SettingsEditor();
+        var s = new Store();
+        var colour = new SettingField
+        {
+            Key = "colour", Label = "Compass colour", Kind = SettingControl.Choice, Visual = SettingVisual.Swatches, Value = "Gold", Default = "Gold",
+            Choices = [new("Gold", "Gold") { Swatch = new Color(1, 1, 1) }, new("Frost", "Frost") { Swatch = new Color(2, 2, 2) }],
+        };
+        e.Change(s, "altars", colour, "Frost", false, 0);   // what the tile's click does (as the drop-down's choice)
+        Assert.Equal([("colour", (object)"Frost")], s.Sets);
+        Assert.Equal(1, e.History.Count("altars"));
+        Assert.True(e.Undo(s, "altars", 5000));
+        Assert.Equal(("colour", (object)"Gold"), s.Sets[^1]);
+        e.Change(s, "altars", colour with { Locked = "Server-locked" }, "Frost", false, 6000);
+        Assert.Equal(2, s.Sets.Count);
+        Assert.False(e.History.CanUndo("altars"));
+    }
+}
+
+[Collection(UiSerial.Name)]
+public sealed class VisualSourceTests : IDisposable
+{
+    private const string Mod = "flame-altars";
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly string _previousRoot = KilnPaths.Root;
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "kiln-settingsvisuals-" + Guid.NewGuid().ToString("N"));
+    private readonly ModContext _mod;
+    private readonly ConfigFile _file;
+    private readonly List<string> _warned = [];
+    private readonly Func<string, ItemId?> _lookup = SettingItems.Lookup;
+    private readonly Func<ItemId, string?> _name = SettingItems.NameOf;
+    private readonly Func<ItemId, ItemRarity?> _rarity = SettingItems.RarityOf;
+
+    private static readonly Dictionary<string, (uint Id, string Name, ItemRarity? Rarity)> Catalog = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Material_T1_Flame_Essence_Spark"] = (0x5b9329b8, "Spark", null),
+        ["Material_T1_Resin"] = (0xf4f57bb1, "Resin", ItemRarity.Common),
+        ["0x6efc6fe1"] = (0x6efc6fe1, "Amber", ItemRarity.Rare),
+    };
+
+    public VisualSourceTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        Directory.CreateDirectory(Path.Combine(_root, "config"));
+        KilnPaths.Root = _root;
+        KilnPaths.Config = null!;
+        Config.Reset();
+        ConfigScreens.ResetForTests();
+        SettingsOwners.ResetForTests();
+        SettingItems.Reset();
+        SettingItems.Lookup = text => Catalog.TryGetValue(text, out var c) ? new ItemId(c.Id) : null;
+        SettingItems.NameOf = id => Catalog.Values.FirstOrDefault(c => c.Id == id.Value).Name;
+        SettingItems.RarityOf = id => Catalog.Values.FirstOrDefault(c => c.Id == id.Value).Rarity;
+        _mod = HostAccess.CreateContext(new ModInfo(Mod, "Flame Altars", "1.0.0", _root), 0, _root);
+        var previous = HostAccess.Current;
+        HostAccess.Current = _mod;
+        try { Config.Register<Looks>(); }
+        finally { HostAccess.Current = previous; }
+        _file = Config.All.Single(f => f.ModId == Mod);
+    }
+
+    public void Dispose()
+    {
+        SettingItems.Lookup = _lookup;
+        SettingItems.NameOf = _name;
+        SettingItems.RarityOf = _rarity;
+        SettingItems.Reset();
+        ConfigScreens.ResetForTests();
+        SettingsOwners.ResetForTests();
+        _mod.Retire();
+        Config.Reset();
+        KilnPaths.Root = _previousRoot;
+        KilnPaths.Config = null!;
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        try { Directory.Delete(_root, true); }
+        catch (IOException) { }
+    }
+
+    private SettingField Field(string path) => SettingsOwners.Source(Mod)!.Owner().Fields.Single(f => f.Key == _file.Id + "/" + path);
+
+    private ConfigEntry Entry(string path) => _file.Entries.Single(e => e.Path == path);
+
+    [Fact]
+    public void All_swatches_are_swatches_and_all_known_items_are_item_slots_named_by_the_item()
+    {
+        var colour = Field("compassColour");
+        Assert.Equal((SettingControl.Choice, SettingVisual.Swatches), (colour.Kind, colour.Visual));
+        Assert.Equal(["Gold", "Frost", "Heather", "Leaf"], colour.Choices.Select(c => c.Label));
+        Assert.Equal(new Color(0xf5, 0xc5, 0x58), colour.Choices[0].Swatch);
+        Assert.Equal("Gold", colour.Value);   // the value stays the option's name
+        var offering = Field("trackedOffering");
+        Assert.Equal(SettingVisual.Items, offering.Visual);
+        Assert.Equal(["Spark", "Resin", "Amber"], offering.Choices.Select(c => c.Label));
+        Assert.Equal(["Spark", "Resin", "Amber"], offering.Choices.Select(c => c.Value));
+        Assert.Equal([0x5b9329b8u, 0xf4f57bb1u, 0x6efc6fe1u], offering.Choices.Select(c => c.Item.Value));
+        Assert.Equal(new Color?[] { null, new Color(0xa1, 0xae, 0x96), new Color(0x78, 0xa1, 0xdb) }, offering.Choices.Select(c => c.Rarity));
+        Assert.Equal("Resin", SettingsText.Value(offering, "Resin"));
+    }
+
+    [Fact]
+    public void A_mixed_or_partly_tagged_enum_stays_a_drop_down()
+    {
+        Assert.Equal(SettingVisual.None, Field("mixed").Visual);
+        Assert.Equal(["Gold", "Resin"], Field("mixed").Choices.Select(c => c.Label));
+        Assert.Equal(SettingVisual.None, Field("part").Visual);
+        Assert.All(Field("part").Choices, c => Assert.Null(c.Swatch));
+    }
+
+    [Fact]
+    public void An_unknown_item_keeps_the_drop_down_and_is_logged_once_naming_the_mod_and_setting()
+    {
+        var (visual, choices) = SettingVisuals.Of(Entry("unknown"), () => "Flame Altars (flame-altars): setting 'Unknown'", _warned.Add);
+        Assert.Equal(SettingVisual.None, visual);
+        Assert.Equal(["Spark", "Nothing"], choices.Select(c => c.Label));
+        SettingVisuals.Of(Entry("unknown"), () => "Flame Altars (flame-altars): setting 'Unknown'", _warned.Add);
+        var line = Assert.Single(_warned);
+        Assert.Contains("Flame Altars (flame-altars): setting 'Unknown'", line);
+        Assert.Contains("\"No_Such_Item\" of option Nothing", line);
+        Assert.Equal(SettingVisual.None, Field("unknown").Visual);
+    }
+
+    [Fact]
+    public void An_item_is_its_debug_name_in_any_case_never_a_display_name()
+    {
+        var previous = SettingItems.WorldLookup;
+        try
+        {
+            var crate = new ItemInfo(new ItemId(0x1234abcd), "my-mod.crate", "Stout Crate", 20, ItemCategory.Materials, ItemRarity.Common,
+                IsGear: false, LevelMin: 0, LevelMax: 0, EquipSlot: 0, Flags: 0, Guid: Guid.Empty);
+            var resin = new ItemInfo(new ItemId(0xf4f57bb1), "Material_T1_Resin", "Resin", 50, ItemCategory.Materials, ItemRarity.Common,
+                IsGear: false, LevelMin: 0, LevelMax: 0, EquipSlot: 0, Flags: 0, Guid: Guid.Empty);
+            // as Items.Lookup answers in a host's world: debug names in any case, and display names too
+            SettingItems.WorldLookup = text => text.ToLowerInvariant() switch
+            {
+                "my-mod.crate" or "stout crate" => crate,
+                "material_t1_resin" or "resin" => resin,
+                _ => null,
+            };
+            Assert.Equal(new ItemId(0xf4f57bb1), SettingItems.LookupItem("material_t1_resin"));  // the catalog Kiln ships, any case
+            Assert.Equal(new ItemId(0x1234abcd), SettingItems.LookupItem("My-Mod.Crate"));        // a mod's new item, by its debug name
+            // a display name would be item slots in the host's world only (a list in the main menu, on a joined client): never
+            Assert.Null(SettingItems.LookupItem("Resin"));
+            Assert.Null(SettingItems.LookupItem("Stout Crate"));
+        }
+        finally
+        {
+            SettingItems.WorldLookup = previous;
+        }
+    }
+
+    [Fact]
+    public void Units_reach_the_slider_and_Kilns_percent_stays_attached()
+    {
+        Assert.Equal(" m", Field("trackingRadius").Unit);
+        Assert.Equal("180 m", SettingsText.Number(Field("trackingRadius"), 180));
+        Assert.Equal("%", Field("share").Unit);
+        Assert.Equal("", Field("compassColour").Unit);
+    }
+
+    [Fact]
+    public void A_server_locked_swatch_setting_keeps_its_swatches_drawn_disabled()
+    {
+        using (var held = System.Text.Json.JsonDocument.Parse("""{ "serverColour": "Heather" }"""))
+            _file.ApplyServerValues(held.RootElement, initial: true);
+        var f = Field("serverColour");
+        Assert.False(f.Editable);
+        Assert.Equal(SettingVisual.Swatches, f.Visual);
+        Assert.Equal("Heather", f.Value);
+    }
+
+    [Fact]
+    public void A_tile_choice_saves_the_options_name_and_undo_puts_it_back()
+    {
+        var before = File.ReadAllText(_file.FilePath);
+        var e = new SettingsEditor();
+        var target = new SettingsOwners.Target();
+        e.Change(target, Mod, Field("compassColour"), "Heather", false, 0);
+        ConfigScreens.RunCommits();
+        Assert.Equal(CompassColour.Heather, _file.Get("compassColour"));
+        var saved = File.ReadAllText(_file.FilePath);
+        Assert.Contains("\"compassColour\": \"Heather\"", saved);
+        Assert.DoesNotContain("#BE9CDB", saved, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before.Replace("\"compassColour\": \"Gold\"", "\"compassColour\": \"Heather\"", StringComparison.Ordinal), saved);
+        Assert.True(e.Undo(target, Mod, 5000));
+        ConfigScreens.RunCommits();
+        Assert.Equal(CompassColour.Gold, _file.Get("compassColour"));
+        Assert.Equal(before, File.ReadAllText(_file.FilePath));
+    }
+}

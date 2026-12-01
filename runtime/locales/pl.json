@@ -654,6 +654,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Informacja",
+      "success": "Sukces",
+      "warning": "Ostrzeżenie",
+      "error": "Błąd"
+    },
+    "server_notice": "Komunikat serwera",
     "render_off_errors": "{mod}: wyłączono obsługę renderowania (błędy)",
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
   },
@@ -1004,6 +1011,10 @@
       "skip": "Pomiń bieżący test"
     },
     "keys": "Klawisze: lista {open} · zalicz {pass} · nie zalicz {fail} · pomiń {skip} (menu Kiln, Klawisze)"
+  },
+  "widgets": {
+    "on": "Wł.",
+    "off": "Wył."
   },
   "talents": {
     "key": {

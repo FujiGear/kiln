@@ -642,6 +642,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Informazione",
+      "success": "Successo",
+      "warning": "Avviso",
+      "error": "Errore"
+    },
+    "server_notice": "Avviso del server",
     "render_off_errors": "{mod}: un gestore di rendering è stato disattivato (errori)",
     "render_off_slow": "{mod}: un gestore di rendering è stato disattivato (troppo lento)"
   },
@@ -992,6 +999,10 @@
       "skip": "Salta il controllo in corso"
     },
     "keys": "Tasti: elenco {open} · superato {pass} · fallito {fail} · salta {skip} (menu Kiln, Tasti)"
+  },
+  "widgets": {
+    "on": "Attiva",
+    "off": "Spenta"
   },
   "talents": {
     "key": {

@@ -355,7 +355,21 @@ internal sealed class ModManagerPage
 
     /// <summary>Draws the page into <paramref name="r"/> (screen pixels) at UI scale <paramref name="s"/>. Call inside a
     /// window (the host's); the page makes its own child regions.</summary>
-    public void Draw(UiDraw ui, PageRect r, float s)
+    public void Draw(UiDraw ui, PageRect r, float s) => DrawCore(ui, r, s, null);
+
+    /// <summary>The Kiln shell's fallback (KilnShell.cs, until the redesign's page for the section lands): only
+    /// <paramref name="section"/>'s body in <paramref name="r"/>, with no tab row and no section keys (the shell has its rail
+    /// and LB / RB, Q / E).</summary>
+    internal void DrawSection(UiDraw ui, PageRect r, float s, ModManagerSection section) => DrawCore(ui, r, s, section);
+
+    /// <summary>Takes a pending <see cref="Request"/> for the shell's own Mods page: the engine and the mod asked for, or null.</summary>
+    internal (string Engine, string? Mod)? TakeRequestTarget() =>
+        Interlocked.Exchange(ref _request, null) is { } r ? (r.Kind, r.Mod) : null;
+
+    /// <summary>A text field of the page or a capture box has the keyboard (the shell then leaves its section keys alone).</summary>
+    internal bool Typing(ulong frame) => _searchActive || ShroudForgeUi.FieldActive(frame) || ServerSection.Typing?.Invoke(frame) == true;
+
+    private void DrawCore(UiDraw ui, PageRect r, float s, ModManagerSection? only)
     {
         _k = s / (ui.Scale > 0 ? ui.Scale : 1);
         TakeRequest();
@@ -372,11 +386,16 @@ internal sealed class ModManagerPage
         _framesShown++;
         // Tab / Shift+Tab and the shoulder buttons switch sections (claimed, so ImGui's own focus does not move too), but
         // not while a text field has the keyboard: the field would go away without saving what was typed
-        var typing = _searchActive || ShroudForgeUi.FieldActive(ui.FrameNumber) || ServerSection.Typing?.Invoke(ui.FrameNumber) == true;
-        var tab = ui.KeyPressed(UiKey.Tab, repeat: false, claim: true);
-        if (!typing && tab) Section = ModManagerLogic.Step(Section, (ui.HeldMods & KeyMods.Shift) != 0 ? -1 : 1);
-        if (ui.KeyPressed(UiKey.GamepadRB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, 1);
-        if (ui.KeyPressed(UiKey.GamepadLB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, -1);
+        var typing = Typing(ui.FrameNumber);
+        _searchActive = false;  // this frame's search box says again (a frame without it, the Kiln settings rows: not typing)
+        if (only is { } shown) Section = shown;  // the shell's rail chose it
+        else
+        {
+            var tab = ui.KeyPressed(UiKey.Tab, repeat: false, claim: true);
+            if (!typing && tab) Section = ModManagerLogic.Step(Section, (ui.HeldMods & KeyMods.Shift) != 0 ? -1 : 1);
+            if (ui.KeyPressed(UiKey.GamepadRB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, 1);
+            if (ui.KeyPressed(UiKey.GamepadLB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, -1);
+        }
         if (Section == ModManagerSection.Mods && (ui.HeldMods & KeyMods.Ctrl) != 0 && ui.KeyPressed(UiKey.F) && !ShroudForgeUi.Capturing) FocusSearch = true;
 
         var win = ui.Cursor;
@@ -387,7 +406,7 @@ internal sealed class ModManagerPage
             if (ui.BeginChild("kiln.page", r.Width, r.Height, UiChildFlags.NavFlattened, UiWindowFlags.NoScrollbar | UiWindowFlags.NoBackground | UiWindowFlags.NoScrollWithMouse))
             {
                 using var baseFont = ui.FontSize(17 * _k);
-                var tabsH = TabRow(ui, r, s);
+                var tabsH = only is null ? TabRow(ui, r, s) : -22 * s;  // the shell: no tab row, the body fills the rectangle
                 var body = new PageRect(r.X, r.Y + tabsH + 22 * s, r.Width, r.Height - tabsH - 22 * s);
                 switch (Section)
                 {
@@ -937,11 +956,13 @@ internal static class ModManagerHost
         ui.PushStyleRaw(UiStyle.Player);  // the player's look (the game's unless they chose another)
         try
         {
-            // the dimmed game behind: darker at the top and bottom, like the game's own menus (lighter for a translucent look)
+            // the dimmed game behind: darker at the top and bottom, like the game's own menus (lighter for a translucent look);
+            // kiln.screen's backdrop (blurred and dimmed) in its place when it draws one (UiBackdrop.MenuDim: also with the setting Off,
+            // as this page has no panel behind its text)
             var k = GameColors.Backdrop;
-            ui.DrawRect(UiLayer.Background, 0, 0, w, h, GameColors.Night.WithAlpha((byte)(200 * k)));
+            if (UiBackdrop.MenuDim) ui.DrawRect(UiLayer.Background, 0, 0, w, h, GameColors.Night.WithAlpha((byte)(200 * k)));
             const int bands = 10;  // a little darker towards the top and the bottom edge, in soft steps
-            for (var i = 0; i < bands; i++)
+            for (var i = 0; i < bands && UiBackdrop.MenuDim; i++)
             {
                 var a = (byte)(5 * (bands - i) * k);
                 var y0 = MathF.Floor(h * 0.18f * i / bands);
@@ -994,12 +1015,13 @@ internal static class ModManagerChrome
 {
     // no title bar, resize, move, scrollbar, mouse-wheel scroll, collapse, background, saved settings; and no bringing to
     // front on a click: the page covers the display, so a window opened over it (SET's tools) would go behind it
-    public const uint PageWindowFlags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 8) | (1u << 13);
+    public const uint PageWindowFlags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
+        ImGuiFlags.NoScrollWithMouse | ImGuiFlags.NoCollapse | ImGuiFlags.NoBackground | ImGuiFlags.NoSavedSettings | ImGuiFlags.NoBringToFrontOnFocus;
 
     /// <summary>The page's flags for this frame. On the frame it appears it may come to the front (ImGui brings a window
     /// that appears to the front unless it has NoBringToFrontOnFocus): a mod's full-screen screen open before would
     /// otherwise hide the menu. After that a click on it does not raise it.</summary>
-    public static uint PageFlags(bool appearing) => appearing ? PageWindowFlags & ~(1u << 13) : PageWindowFlags;
+    public static uint PageFlags(bool appearing) => appearing ? PageWindowFlags & ~ImGuiFlags.NoBringToFrontOnFocus : PageWindowFlags;
 
     /// <summary>The widest the page's content gets, in UI units (1920x1080 = 1 unit per pixel). 16:9 and 16:10 pages are
     /// narrower (1760 units inside the game's padding); on ultrawide displays the rest stays empty on the right, so lines

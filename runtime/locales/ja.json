@@ -636,6 +636,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "お知らせ",
+      "success": "成功",
+      "warning": "警告",
+      "error": "エラー"
+    },
+    "server_notice": "サーバーからのお知らせ",
     "render_off_errors": "{mod}: 描画ハンドラーをオフにしました（エラー）",
     "render_off_slow": "{mod}: 描画ハンドラーをオフにしました（遅すぎるため）"
   },
@@ -986,6 +993,10 @@
       "skip": "実行中のチェックをスキップ"
     },
     "keys": "キー: 一覧 {open} · 成功 {pass} · 失敗 {fail} · スキップ {skip}（Kiln メニューの「キー」）"
+  },
+  "widgets": {
+    "on": "オン",
+    "off": "オフ"
   },
   "talents": {
     "key": {

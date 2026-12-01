@@ -577,3 +577,46 @@ fn isolated_lint_reads_no_file_next_to_its_name() {
     assert!(!alone.diagnostics.iter().any(|d| d.code == codes::ENTRY_MISSING || d.file.contains("locales")), "{:?}", alone.diagnostics);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A mod folder with this kiln.mod.json `icon` (None: none) and files, linted whole: (code, pointer, severity) at warning or above.
+fn icon_findings(name: &str, icon: Option<&str>, files: &[(&str, Vec<u8>)]) -> Vec<(String, String, Severity)> {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-icon-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = icon.map(|i| format!(r#","icon":"{i}""#)).unwrap_or_default();
+    std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"icon-test","name":"Icon test","version":"1.0.0","apiVersion":"0.2","license":"MIT"{key}}}"#)).unwrap();
+    for (f, bytes) in files {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), bytes).unwrap();
+    }
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+    let out = r.diagnostics.iter().filter(|d| d.severity >= Severity::Warning).map(|d| (d.code.clone(), d.pointer.clone().unwrap_or_default(), d.severity)).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+/// The mod icon: the file "icon" names or mod-icon.png, there (KL501), a PNG (KL503), as the spec asks (KL506 warnings), and a
+/// path Kiln.Host does not read (KL103, never an error).
+#[test]
+fn mod_icons_are_checked_against_the_spec() {
+    use crate::mod_icons::tests::header;
+    let good = header(256, 256, 6, &[(b"sRGB", &[0])]);
+    assert_eq!(icon_findings("good", Some("icons/m.png"), &[("icons/m.png", good.clone())]), vec![]);
+    assert_eq!(icon_findings("conv", None, &[("mod-icon.png", good.clone())]), vec![]);
+    assert_eq!(icon_findings("none", None, &[]), vec![]);
+    let f = icon_findings("gone", Some("icon.png"), &[]);
+    assert!(found(&f, "KL501", "/icon"), "{f:?}");
+    let f = icon_findings("text", Some("icon.png"), &[("icon.png", b"GIF89a, not a png, long enough to read".to_vec())]);
+    assert!(found(&f, "KL503", "/icon"), "{f:?}");
+    let f = icon_findings("conv-text", None, &[("mod-icon.png", b"GIF89a, not a png, long enough to read".to_vec())]);
+    assert!(found(&f, "KL503", ""), "{f:?}");
+    let f = icon_findings("big", Some("icon.png"), &[("icon.png", header(512, 256, 2, &[]))]);
+    let kl506: Vec<_> = f.iter().filter(|x| x.0 == "KL506").collect();
+    assert_eq!(kl506.len(), 2, "not square, no alpha: {f:?}");
+    assert!(kl506.iter().all(|x| x.1 == "/icon" && x.2 == Severity::Warning), "{f:?}");
+    let f = icon_findings("conv-big", None, &[("mod-icon.png", header(128, 128, 6, &[]))]);
+    assert!(f.iter().any(|x| x.0 == "KL506" && x.2 == Severity::Warning), "{f:?}");
+    let f = icon_findings("path", Some("../icon.png"), &[]);
+    assert!(f.iter().any(|x| x.0 == "KL103"), "{f:?}");
+    assert!(f.iter().all(|x| x.2 != Severity::Error), "a path Kiln does not read is never an error: {f:?}");
+}

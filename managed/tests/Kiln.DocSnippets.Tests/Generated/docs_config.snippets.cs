@@ -1,0 +1,31 @@
+// Made by tools/docs-site/snippets.py from docs/kiln/config.md: do not edit; edit the page or
+// tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
+#pragma warning disable CS1591
+
+namespace DocSnippets.docs_config_2
+{
+#pragma warning disable KILNX033
+#line 74 "docs/kiln/config.md"
+public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
+
+public enum Offering
+{
+    [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark,
+    [ItemIcon("Material_T1_Resin")] Resin,
+    [ItemIcon("0x6f0139e1")] Amber,             // an item id works too
+}
+
+public sealed class AltarSettings
+{
+    [Comment("The colour of your altar marker on the compass.")]
+    public CompassColour CompassColour { get; set; } = CompassColour.Gold;     // a row of colour swatches
+
+    [Comment("The offering the altar ledger tracks.")]
+    public Offering TrackedOffering { get; set; } = Offering.Spark;            // a row of item slots
+
+    [Range(40, 240, 10, Unit = "m")]
+    public int TrackingRadius { get; set; } = 160;                             // the slider reads "180 m"
+}
+#line default
+#pragma warning restore KILNX033
+}

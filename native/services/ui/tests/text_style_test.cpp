@@ -96,7 +96,16 @@ int main() {
         CHECK(near(right.pixels, 30) && near(right.width, 33)); // min scale, caller override, one inter-glyph gap
         CHECK(near(right.passes[9].x, 67) && near(right.passes[9].y, 200)); // RIGHT wins
     }
-    CHECK(ts::uppercase("az àéñöøþÿß µ ×÷ Āλ中😀") == "AZ ÀÉÑÖØÞŸSS Μ ×÷ Āλ中😀");
+    CHECK(ts::uppercase("az àéñöøþÿß µ ×÷ Āλ中😀") == "AZ ÀÉÑÖØÞŸSS Μ ×÷ ĀΛ中😀");
+    // the scripts of Kiln's languages and mods' captions in capitals (kiln.ui.chrome's title rows and toast kinds): Polish,
+    // Czech and Turkish letters, Cyrillic, Greek (final sigma, accents); dotless i to I (the dotted capital needs the
+    // language); a byte count that changes stays whole characters
+    CHECK(ts::uppercase("Błąd Ostrzeżenie łódź ść") == "BŁĄD OSTRZEŻENIE ŁÓDŹ ŚĆ");
+    CHECK(ts::uppercase("čřžš ůě ňť ğış ő ű") == "ČŘŽŠ ŮĚ ŇŤ ĞIŞ Ő Ű");
+    CHECK(ts::uppercase("Ошибка Предупреждение ёжик їґ") == "ОШИБКА ПРЕДУПРЕЖДЕНИЕ ЁЖИК ЇҐ");
+    CHECK(ts::uppercase("ελληνικός άέήίόύώ ϊϋ") == "ΕΛΛΗΝΙΚΌΣ ΆΈΉΊΌΎΏ ΪΫ");
+    CHECK(ts::uppercase("ſ ĸ ŉ") == "S ĸ ŉ");  // no single capital: kept
+    CHECK(ts::uppercase("ÀĀАΑ") == "ÀĀАΑ");      // capitals stay
     const std::string invalid("\xc3\x61\xff", 3);
     CHECK(ts::uppercase(invalid) == std::string("\xc3\x41\xff", 3));
     auto in = input();

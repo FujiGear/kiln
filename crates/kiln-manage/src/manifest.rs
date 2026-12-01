@@ -386,6 +386,48 @@ fn small_positive(n: &Node) -> Option<u64> {
     t.parse().ok()
 }
 
+/// The longest `"icon"` path, in characters (Manifest.MaxIconPath).
+pub const MAX_ICON_PATH: usize = 200;
+
+/// The warning for an `"icon"` that is not read.
+pub fn icon_warning(why: &str) -> String {
+    format!("\"icon\" is not read, so Kiln shows the default emblem for this mod (the mod loads): {why}")
+}
+
+/// `"icon"` as both manifest readers take it (Manifest.cs ParseIcon has the same rules, order and texts; the cases are
+/// schema/fixtures/manifest/icon-*.json). Absent or null: no icon, no finding. A value that breaks a rule gives no icon
+/// and the reason: the caller warns and goes on, a manifest is never refused for it.
+pub fn parse_icon(root: &Node) -> (Option<String>, Option<String>) {
+    let Some(v) = root.get("icon").filter(|n| !n.is_null()) else { return (None, None) };
+    let Some(path) = v.as_str() else { return (None, Some("it must be a string, the path of a PNG in the mod folder".into())) };
+    match icon_path_rule(path) {
+        Ok(()) => (Some(path.to_string()), None),
+        Err(why) => (None, Some(why)),
+    }
+}
+
+/// The rule of [`parse_icon`] over one path: `/` between names that start with a letter, digit, `_` or `-` and hold only
+/// those and `.` (no `..`, no hidden file, no drive or root), 1 to [`MAX_ICON_PATH`] characters, ending in `.png`.
+pub fn icon_path_rule(path: &str) -> std::result::Result<(), String> {
+    let chars = path.encode_utf16().count();  // .NET counts UTF-16 units
+    if chars == 0 || chars > MAX_ICON_PATH {
+        return Err(format!("it must be 1 to {MAX_ICON_PATH} characters"));
+    }
+    let name_ok = |n: &str| {
+        n.as_bytes().first().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            && n.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    };
+    if !path.split('/').all(name_ok) {
+        return Err(format!(
+            "'{path}' is not a path in the mod folder such as icon.png or icons/mod.png ('/' between names of letters, digits, '.', '_' and '-'; no name starts with '.')"
+        ));
+    }
+    if !path.to_ascii_lowercase().ends_with(".png") {
+        return Err(format!("'{path}' must name a .png file"));
+    }
+    Ok(())
+}
+
 /// `"updates"` as both manifest readers take it (Manifest.cs ParseUpdates has the same rules, order and texts; the
 /// cases are schema/fixtures/manifest/updates-*.json). Absent or null: no source, no finding. A value that breaks a
 /// rule gives no source and the reason: the caller warns and goes on, a manifest is never refused for it.
@@ -497,6 +539,11 @@ pub struct KilnManifest {
     /// It never decides whether the mod loads: only the launcher and `kiln updates check` read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdatesSpec>,
+    /// `"icon"` as written: the mod's icon, a PNG path relative to the mod folder (`icon.png`, `icons/mod.png`;
+    /// [`parse_icon`]). None when absent or not readable (a warning says why): the menus and the launcher then show the
+    /// default emblem of the mod's engine (crate::mod_icons). Never decides whether the mod loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// Non-fatal findings (unknown keys), same texts as Manifest.cs.
     pub warnings: Vec<String>,
 }
@@ -509,10 +556,10 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 31] = [
+const KNOWN: [&str; 32] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
-    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views",
+    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views", "icon",
 ];
 
 fn id_rule(s: &str) -> bool {
@@ -819,6 +866,11 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     if let Some(why) = updates_error {
         warnings.push(updates_warning(&why));
     }
+    // nor is "icon": a mod without a readable one shows its engine's default emblem
+    let (icon, icon_error) = parse_icon(&root);
+    if let Some(why) = icon_error {
+        warnings.push(icon_warning(&why));
+    }
     // the object initializer's order (Manifest.cs): name, entryType, description, license, url, incompatible,
     // features, tests
     let name = str_of(&root, "name")?.unwrap_or_else(|| id.clone());
@@ -857,6 +909,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         kiln_build,
         boot,
         updates,
+        icon,
         warnings,
     })
 }

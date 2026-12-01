@@ -24,26 +24,59 @@ internal static class ConfigScreens
     private static readonly Dictionary<(string Id, string Path), object> Pending = new();
     // what stands in a slider row's number field while it is no value of the entry (half typed, outside the range)
     private static readonly Dictionary<(string Id, string Path), string> Typed = new();
-    private static readonly ConcurrentQueue<(ConfigFile File, (string Path, object Value)[] Edits)> Commits = new();
+    // Live: from the Settings page (PageSettings), which applies each change as it is made: a refused value shows its reason
+    // there and the entry keeps its value (nothing is staged), and a saved one needs no toast (the page shows it)
+    private static readonly ConcurrentQueue<(ConfigFile File, (string Path, object Value)[] Edits, bool Live)> Commits = new();
+    // the Settings page's live edits wait here for their save (under Lock): a burst of steps of one entry (wheel notches, a held
+    // key) is one save with its last value, at most one per LiveDelayMs, not a file write and a Changed event per step
+    private static readonly Dictionary<(string Id, string Path), (ConfigFile File, object Value, long Due)> LiveDue = new();
     private static int _started;
     private static volatile bool _ticking;
     private static DateTime _lastTick;
 
-    private static void EnsureStarted()
+    /// <summary>How long a live edit waits for more steps of the same entry before it is saved (ms).</summary>
+    internal const long LiveDelayMs = 200;
+
+    /// <summary>Tests: the clock live edits wait by (ms; null: Environment.TickCount64).</summary>
+    internal static Func<long>? Clock;
+
+    private static long Now => Clock?.Invoke() ?? Environment.TickCount64;
+
+    private static long _revision;
+
+    /// <summary>Counts the saves and refusals of edits (any thread): the Settings page reads a form again when it moved.</summary>
+    internal static long Revision => Interlocked.Read(ref _revision);
+
+    internal static void EnsureStarted()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
         ServiceTick.Add("kiln config screens", static (in TickInfo _) =>
         {
             _lastTick = DateTime.UtcNow;
             _ticking = true;
-            RunCommits();
+            RunCommits(all: false);
         });
     }
 
-    /// <summary>Saves what "Apply" queued (the tick thread; the tests call it as the tick would).</summary>
-    internal static void RunCommits()
+    /// <summary>Saves what "Apply" queued and the live edits whose wait is over (<paramref name="all"/>: every live edit now).
+    /// The tick thread; the tests call it as the tick would.</summary>
+    internal static void RunCommits(bool all = true)
     {
-        while (Commits.TryDequeue(out var c)) Commit(c.File, c.Edits);
+        List<(ConfigFile File, string Path, object Value)>? due = null;
+        lock (Lock)
+        {
+            if (LiveDue.Count > 0)
+            {
+                var now = Now;
+                foreach (var (key, d) in LiveDue)
+                    if (all || now >= d.Due) (due ??= []).Add((d.File, key.Path, d.Value));
+                if (due is not null)
+                    foreach (var d in due) LiveDue.Remove((d.File.Id, d.Path));
+            }
+        }
+        if (due is not null)
+            foreach (var d in due) Commit(d.File, [(d.Path, d.Value)], true);
+        while (Commits.TryDequeue(out var c)) Commit(c.File, c.Edits, c.Live);
     }
 
     internal static void ResetForTests()
@@ -54,8 +87,10 @@ internal static class ConfigScreens
             Errors.Clear();
             Pending.Clear();
             Typed.Clear();
+            LiveDue.Clear();
         }
         Commits.Clear();
+        Clock = null;
     }
 
     /// <summary>The mod has configs to show.</summary>
@@ -66,7 +101,7 @@ internal static class ConfigScreens
     }
 
     /// <summary>Why a config cannot be edited here now (null: it can).</summary>
-    private static string? ReadOnly(ConfigFile f)
+    internal static string? ReadOnly(ConfigFile f)
     {
         if (f.Kind != ConfigKind.Server) return null;
         if (Client.IsClient && Client.IsRemote)
@@ -77,6 +112,19 @@ internal static class ConfigScreens
     }
 
     private static bool TickRunning => _ticking && (DateTime.UtcNow - _lastTick).TotalSeconds < 2;
+
+    /// <summary>The tick that applies and saves edits runs now (a world runs, not paused): the Settings page's "Takes effect".</summary>
+    internal static bool Ticking => TickRunning;
+
+    /// <summary>Changes are applied and wait for a tick to save them (the main menu, a paused game): the Settings page says so.</summary>
+    internal static bool Waiting
+    {
+        get
+        {
+            if (TickRunning) return false;
+            lock (Lock) return Pending.Count > 0;
+        }
+    }
 
     // ---- drawing (render thread) ----
 
@@ -392,7 +440,7 @@ internal static class ConfigScreens
             ? FormatDuration(TimeSpan.FromSeconds(v)) : v.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>What a widget edits for a value: bool, int, double, enum name, or text (durations, lists, strings).</summary>
-    private static object Display(ConfigEntry e, object? v) => e.Type switch
+    internal static object Display(ConfigEntry e, object? v) => e.Type switch
     {
         "bool" => v is true,
         "int" when e.Min is not null && e.Max is not null && e.Max - e.Min <= 100_000 => IntValue(v),
@@ -405,7 +453,7 @@ internal static class ConfigScreens
     private static object IntValue(object? v) =>
         Convert.ToDecimal(v ?? 0, CultureInfo.InvariantCulture) is var d && d >= int.MinValue && d <= int.MaxValue ? (int)d : v!;
 
-    private static string Show(ConfigEntry e, object? v) => v switch
+    internal static string Show(ConfigEntry e, object? v) => v switch
     {
         null => "",
         bool b => b ? "true" : "false",
@@ -449,7 +497,58 @@ internal static class ConfigScreens
     internal static object? Edited(ConfigEntry e) => WaitsForRestart(e) ? e.FileValue : e.Value;
 
     /// <summary>A [RequiresRestart] entry whose saved value is not running yet.</summary>
-    private static bool WaitsForRestart(ConfigEntry e) => e.RequiresRestart && e.PendingRestart;
+    internal static bool WaitsForRestart(ConfigEntry e) => e.RequiresRestart && e.PendingRestart;
+
+    // ---- the Settings page's live edits (PageSettings, SettingsForm.cs: ConfigFields) ----
+
+    /// <summary>The value the Settings page shows for an entry: an applied value that waits for the tick to save it, else
+    /// the one <see cref="Edited"/> gives (as <see cref="Display"/> makes it).</summary>
+    internal static object Shown(ConfigFile f, ConfigEntry e)
+    {
+        object? pending;
+        lock (Lock) Pending.TryGetValue((f.Id, e.Path), out pending);
+        return pending ?? Display(e, Edited(e));
+    }
+
+    /// <summary>Why the last change of an entry was refused (null: it was not, or it was changed again since).</summary>
+    internal static string? ErrorOf(ConfigFile f, string path)
+    {
+        lock (Lock) return Errors.TryGetValue((f.Id, path), out var e) ? e : null;
+    }
+
+    /// <summary>The Settings page applies one change now: shown at once, validated and saved by ConfigFile.TrySet on the tick
+    /// thread (as "Apply" is) on the first tick <see cref="LiveDelayMs"/> after the first step that waits: the steps in between
+    /// are one save with the last value. A refused value comes back as <see cref="ErrorOf"/> and the entry keeps its value.</summary>
+    internal static void SetLive(ConfigFile f, string path, object value)
+    {
+        EnsureStarted();
+        lock (Lock)
+        {
+            var key = (f.Id, path);
+            Errors.Remove(key);
+            Staged.Remove(key);
+            Typed.Remove(key);
+            Pending[key] = value;
+            // a step of an entry that waits keeps that wait (a held key saves every LiveDelayMs, not only when let go)
+            LiveDue[key] = (f, value, LiveDue.TryGetValue(key, out var waiting) ? waiting.Due : Now + LiveDelayMs);
+        }
+    }
+
+    /// <summary>The Settings page was left: every live edit that waits for its burst delay is due now, so the next tick saves it
+    /// (ConfigFile.TrySet stays on the tick thread). Any thread.</summary>
+    internal static void SaveLiveSoon()
+    {
+        lock (Lock)
+        {
+            if (LiveDue.Count == 0) return;
+            var now = Now;
+            foreach (var key in LiveDue.Keys.ToArray())
+            {
+                var d = LiveDue[key];
+                if (d.Due > now) LiveDue[key] = (d.File, d.Value, now);
+            }
+        }
+    }
 
     internal static void Stage(ConfigFile f, string path, object value)
     {
@@ -482,15 +581,16 @@ internal static class ConfigScreens
                 Pending[(f.Id, p)] = v;  // shown until the tick thread saved it (Commit)
             }
         }
-        if (edits.Length > 0) Commits.Enqueue((f, edits));
+        if (edits.Length > 0) Commits.Enqueue((f, edits, false));
     }
 
     // ---- saving (tick thread) ----
 
-    private static void Commit(ConfigFile f, (string Path, object Value)[] edits)
+    private static void Commit(ConfigFile f, (string Path, object Value)[] edits, bool live)
     {
         var ok = 0;
         var failed = new List<string>();
+        (string Path, string Error)? first = null;
         foreach (var (path, value) in edits)
         {
             var v = value is string s ? s : value;
@@ -513,15 +613,23 @@ internal static class ConfigScreens
                 if (!saved && !Staged.ContainsKey(key) && !Pending.ContainsKey(key))
                 {
                     Errors[key] = error;
-                    Staged[key] = value;
+                    if (!live) Staged[key] = value;  // the Settings page: the entry keeps its value, the reason shows under it
                 }
             }
             if (saved) ok++;
-            else failed.Add($"{path}: {error}");
+            else
+            {
+                failed.Add($"{path}: {error}");
+                first ??= (path, error);
+            }
         }
+        Interlocked.Increment(ref _revision);
         Backend.Current.Log(0, failed.Count > 0 ? LogLevel.Warn : LogLevel.Info,
             $"ui: config {f.Id}: {ok} change(s) saved from the Kiln menu{(failed.Count > 0 ? "; refused: " + string.Join("; ", failed) : "")}");
-        if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
+        // the Settings page's refusal in words (its row says it too); "Apply"'s as before
+        if (live && first is { } no) Hud.Toast(SettingsText.Reason(no.Error, f.Id, no.Path, SettingsText.Humanize(no.Path)), ToastKind.Error, 5);
+        else if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
+        else if (live) return;  // the Settings page shows what was saved (and a restart it waits for) itself
         else if (edits.Any(x => f.Entries.FirstOrDefault(e => string.Equals(e.Path, x.Path, StringComparison.OrdinalIgnoreCase)) is { } e && WaitsForRestart(e)))
             Hud.Toast(KilnText.T("config.saved_restart", ("id", f.Id)), ToastKind.Success, 4);
         else Hud.Toast(KilnText.T("config.saved", ("id", f.Id)), ToastKind.Success, 2);

@@ -636,6 +636,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "信息",
+      "success": "成功",
+      "warning": "警告",
+      "error": "错误"
+    },
+    "server_notice": "服务器通知",
     "render_off_errors": "{mod}：一个渲染处理程序因出错而停用",
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
   },
@@ -986,6 +993,10 @@
       "skip": "跳过当前检查"
     },
     "keys": "快捷键：列表 {open} · 通过 {pass} · 失败 {fail} · 跳过 {skip}（Kiln 菜单 > 按键）"
+  },
+  "widgets": {
+    "on": "开",
+    "off": "关"
   },
   "talents": {
     "key": {

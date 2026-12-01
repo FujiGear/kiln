@@ -4,7 +4,7 @@
 // what comes out is read back before it is presented. The target is a list of plain images, or a real swapchain on VK_EXT_headless_surface.
 //
 // Device functions reach the pass through a wrapped vkGetDeviceProcAddr, which can make any of them fail on request, and timestamps the pass from
-// its first barrier to the end of its render pass.
+// its first barrier to the end of its command buffer (the effects' render pass, the backdrop's steps).
 //
 // Safety: every wait here has a timeout. A timeout or a lost device outside a requested failure latches the library, and the caller ends the process.
 #include <vulkan/vulkan.h>
@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "../backdrop.h"
 #include "../core.h"
 #include "../pass.h"
 
@@ -106,7 +107,7 @@ PFN_vkCreateImage real_create_image;
 PFN_vkAllocateMemory real_alloc;
 PFN_vkCreateShaderModule real_create_module;
 PFN_vkCmdPipelineBarrier real_barrier;
-PFN_vkCmdEndRenderPass real_end_pass;
+PFN_vkEndCommandBuffer real_end_cb;
 
 // timestamps: written into the pass's own command buffer from outside it. The query pool is reset by the frame before the pass records.
 VkQueryPool g_queries = VK_NULL_HANDLE;
@@ -152,9 +153,9 @@ VKAPI_ATTR void VKAPI_CALL w_barrier(VkCommandBuffer c, VkPipelineStageFlags s, 
     }
     real_barrier(c, s, d, f, mn, m, bn, b, in, i);
 }
-VKAPI_ATTR void VKAPI_CALL w_end_pass(VkCommandBuffer c) {
-    real_end_pass(c);
-    if (g_queries) vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_queries, 1);
+VKAPI_ATTR VkResult VKAPI_CALL w_end_cb(VkCommandBuffer c) {
+    if (g_queries && g_stamped) vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_queries, 1);
+    return real_end_cb(c);
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gdpa(VkDevice d, const char* name) {
@@ -171,8 +172,24 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gdpa(VkDevice d, const char* na
     WRAP("vkAllocateMemory", w_alloc, real_alloc)
     WRAP("vkCreateShaderModule", w_create_module, real_create_module)
     WRAP("vkCmdPipelineBarrier", w_barrier, real_barrier)
-    WRAP("vkCmdEndRenderPass", w_end_pass, real_end_pass)
+    WRAP("vkEndCommandBuffer", w_end_cb, real_end_cb)
 #undef WRAP
+    return real;
+}
+
+// sg_no_blend: the swapchain's format without COLOR_ATTACHMENT_BLEND, as on a device with no blending into A2R10G10B10 (not mandatory).
+bool g_no_blend = false;
+PFN_vkGetPhysicalDeviceFormatProperties real_format_props;
+VKAPI_ATTR void VKAPI_CALL w_format_props(VkPhysicalDevice p, VkFormat f, VkFormatProperties* out) {
+    real_format_props(p, f, out);
+    if (g_no_blend) out->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gipa(VkInstance i, const char* name) {
+    auto real = vkGetInstanceProcAddr(i, name);
+    if (strcmp(name, "vkGetPhysicalDeviceFormatProperties") == 0) {
+        real_format_props = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(real);
+        return reinterpret_cast<PFN_vkVoidFunction>(&w_format_props);
+    }
     return real;
 }
 
@@ -210,6 +227,9 @@ void on_log(int, const char* text) {
 
 std::unique_ptr<kscreen::Pass> g_pass;
 kscreen::Mixer g_mixer;
+kscreen::Backdrop g_backdrop;
+uint32_t g_last_mode = 0;
+bool g_bench = false;  // frames without the host's copies in and out: the GPU works back to back, for timing
 double g_last_cpu_us = 0, g_last_gpu_us = 0;
 bool g_last_stamped = false;
 
@@ -585,10 +605,38 @@ int sg_target(int format, int color_space, int w, int h, int kind, int count, ui
 }
 
 uint32_t sg_play(const KilnScreenEffect* e) { return g_mixer.play(1, *e); }
+// The backdrop, as kiln.screen's table takes it: e set asks for it (owner 1), e NULL lets go. 0 or a KilnResult.
+int sg_backdrop(const KilnScreenBackdrop* e, int immediate) {
+    if (!e) return g_backdrop.let_go(1, immediate != 0) ? 0 : 2;
+    return g_backdrop.ask(1, *e) ? 0 : 1;
+}
+int sg_backdrop_size(void) { return static_cast<int>(sizeof(KilnScreenBackdrop)); }
+int sg_backdrop_active(void) { return g_backdrop.active() ? 1 : 0; }
+// What the last frame drew: KILN_SCREEN_BACKDROP_*.
+int sg_drawn_mode(void) { return static_cast<int>(g_last_mode); }
+// on: sg_frame neither uploads `pixels` (the last ones stay in the staging buffer) nor reads the image back (`out` is left alone).
+void sg_bench(int on) { g_bench = on != 0; }
+// The low-end rule's budget (ms): tiny makes every GPU too slow.
+void sg_backdrop_budget(float ms) { g_pass->set_backdrop_budget(ms); }
+int sg_backdrop_aside(void) { return g_pass->backdrop_stepped_aside() ? 1 : 0; }
+// on: the swapchain's format reads as one the device cannot blend into (vkGetPhysicalDeviceFormatProperties), for the next build.
+void sg_no_blend(int on) { g_no_blend = on != 0; }
+// off, blur, the median GPU time of the frames with a backdrop (ms, the pass's own timestamps), frames; reason into `reason`.
+void sg_backdrop_status(int* off, int* blur, float* gpu_ms, uint64_t* frames, char* reason, int cap) {
+    const kscreen::PassStatus s = g_pass->status();
+    *off = s.backdrop_off;
+    *blur = s.blur;
+    *gpu_ms = s.backdrop_gpu_ms;
+    *frames = s.backdrop_frames;
+    if (cap > 0) snprintf(reason, cap, "%s", s.backdrop_reason.c_str());
+}
 int sg_stop(uint32_t h, int immediate) { return g_mixer.stop(h, immediate != 0) ? 0 : 1; }
 int sg_set_strength(uint32_t h, float s) { return g_mixer.set_strength(h, s) ? 0 : 1; }
 int sg_playing(uint32_t h) { return g_mixer.playing(h) ? 1 : 0; }
-void sg_clear(void) { g_mixer.clear(); }
+void sg_clear(void) {
+    g_mixer.clear();
+    g_backdrop.clear();
+}
 int sg_effect_size(void) { return static_cast<int>(sizeof(KilnScreenEffect)); }
 int sg_frame_size(void) { return static_cast<int>(sizeof(kscreen::GpuFrame)); }
 
@@ -609,7 +657,7 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
         t.next = (t.next + 1) % t.images.size();
     }
     const VkImage image = t.images[index];
-    memcpy(g_upload_map, pixels, size);
+    if (!g_bench) memcpy(g_upload_map, pixels, size);
 
     // the game
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -642,7 +690,7 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     p.instance = g_instance;
     p.physical_device = g_phys;
     p.device = g_dev;
-    p.get_instance_proc_addr = reinterpret_cast<void*>(&vkGetInstanceProcAddr);
+    p.get_instance_proc_addr = reinterpret_cast<void*>(&wrapped_gipa);
     p.get_device_proc_addr = reinterpret_cast<void*>(&harness_gdpa);
     p.queue = g_queue;
     p.swapchain = t.swapchain ? static_cast<void*>(t.swapchain) : static_cast<void*>(t.images[0]);
@@ -660,10 +708,15 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     bool took = false;
     void* out_sem = nullptr;
     g_stamped = false;
-    if (g_mixer.count() > 0 && g_pass->prepare(p)) {
-        kscreen::GpuFrame frame;
-        if (g_mixer.compose(now, frame) > 0) took = g_pass->present(p, frame, &out_sem);
+    const bool backdrop = g_backdrop.active() && !g_pass->backdrop_off() && !g_pass->backdrop_stepped_aside();
+    if ((g_mixer.count() > 0 || backdrop) && g_pass->prepare(p, backdrop)) {
+        kscreen::GpuFrame frame{};
+        if (g_mixer.count() > 0) g_mixer.compose(now, frame);
+        kscreen::BackdropFrame bd;
+        if (backdrop) g_backdrop.compose(now, g_pass->backdrop_ready(), bd);
+        if (frame.count > 0 || bd.weight > 0) took = g_pass->present(p, frame, bd, &out_sem);
     }
+    g_last_mode = took ? g_pass->drawn_mode() : 0;
     g_last_cpu_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     g_last_stamped = took;
     *drew = took ? 1 : 0;
@@ -672,7 +725,7 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     // what comes out, read back; then the present
     CHECK(vkBeginCommandBuffer(g_cmd_read, &begin), "begin read");
     barrier(g_cmd_read, image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    vkCmdCopyImageToBuffer(g_cmd_read, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_download, 1, &region);
+    if (!g_bench) vkCmdCopyImageToBuffer(g_cmd_read, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_download, 1, &region);
     barrier(g_cmd_read, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     CHECK(vkEndCommandBuffer(g_cmd_read), "end read");
     VkPipelineStageFlags read_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -688,7 +741,7 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     const VkResult w = vkWaitForFences(g_dev, 1, &g_fence, VK_TRUE, kWaitNs);
     if (w != VK_SUCCESS) return fail(w, "frame fence");
     CHECK(vkResetFences(g_dev, 1, &g_fence), "reset fence");
-    memcpy(out, g_download_map, size);
+    if (!g_bench) memcpy(out, g_download_map, size);
     if (took && g_queries) {
         uint64_t stamps[2] = {0, 0};
         if (vkGetQueryPoolResults(g_dev, g_queries, 0, 2, sizeof stamps, stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
@@ -726,6 +779,7 @@ void sg_new_pass(void) {
     g_pass->gone(g_dev, nullptr);
     g_pass = std::make_unique<kscreen::Pass>(&on_log);
     g_mixer.clear();
+    g_backdrop.clear();
 }
 
 int sg_release(void) { return g_pass->release_when_idle() ? 1 : 0; }

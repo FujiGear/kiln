@@ -9,14 +9,40 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+#pragma warning disable KILNX033 // the game-look settings go to the redesign's experimental surface (UiGameLook, UiWidgets)
+
 namespace Kiln;
 
 /// <summary>kiln.json's <c>ui</c> section, clamped. <paramref name="Language"/>: the language of Kiln's own texts, "auto" (the
-/// game's) or a tag (UiLanguage, KilnText).</summary>
-internal sealed record LookSettings(string Look, string Theme, float Background, float Opacity, float Scale, string Language = KilnText.Auto)
+/// game's) or a tag (UiLanguage, KilnText). Since 0.2.0-dev.32.2 (Settings > Kiln, the game-look UI): <paramref name="TextScale"/>
+/// (<c>text_scale</c>: 0.8, 1, 1.2 or 1.4, every type size), <paramref name="Sounds"/> (<c>sounds</c>: the game's menu sounds in
+/// Kiln's UI), <paramref name="ReducedMotion"/> (<c>reduced_motion</c>: changes show at once) and <paramref name="Glyphs"/>
+/// (<c>glyphs</c>: the controller glyphs hints draw, auto, xbox, playstation or switch), handed to kiln.ui.theme and
+/// kiln.ui.widgets.</summary>
+internal sealed record LookSettings(string Look, string Theme, float Background, float Opacity, float Scale, string Language = KilnText.Auto,
+    float TextScale = 1f, bool Sounds = true, bool ReducedMotion = false, string Glyphs = "auto")
 {
     public static readonly LookSettings Default = new("game", "", 0.55f, 1f, 1f);
     public static readonly string[] Looks = ["game", "translucent", "kiln", "theme"];
+
+    /// <summary>The text scale's steps (DESIGN.md "Canvas and backdrop").</summary>
+    public static readonly float[] TextScales = [0.8f, 1f, 1.2f, 1.4f];
+
+    /// <summary>The controller glyph settings, in <see cref="UiGlyphFamily"/>'s order.</summary>
+    public static readonly string[] GlyphFamilies = ["auto", "xbox", "playstation", "switch"];
+
+    /// <summary>The nearest text-scale step (1 for a value that is not a number).</summary>
+    public static float TextScaleOf(float v)
+    {
+        if (!float.IsFinite(v)) return 1f;
+        var best = 1f;
+        foreach (var t in TextScales)
+            if (Math.Abs(t - v) < Math.Abs(best - v)) best = t;
+        return best;
+    }
+
+    /// <summary>The glyph setting as kiln.ui.widgets takes it.</summary>
+    public UiGlyphFamily GlyphFamily => (UiGlyphFamily)Math.Max(0, Array.IndexOf(GlyphFamilies, Glyphs));
 
     public LookSettings Clamped() => this with
     {
@@ -26,6 +52,8 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
         Opacity = Clamp(Opacity, 0.3f, 1f, 1f),
         Scale = Clamp(Scale, 0.75f, 1.5f, 1f),
         Language = LanguageOf(Language),
+        TextScale = TextScaleOf(TextScale),
+        Glyphs = GlyphFamilies.Contains((Glyphs ?? "").Trim().ToLowerInvariant()) ? Glyphs!.Trim().ToLowerInvariant() : "auto",
     };
 
     /// <summary>"auto" for null, blank or any spelling of auto; else the tag as written canonically ("zh-CN").</summary>
@@ -156,6 +184,7 @@ internal static unsafe class PlayerLook
             var d = LookSettings.Default;
             string Str(string key, string def) => ui.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? def : def;
             float Num(string key, float def) => ui.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var x) ? (float)x : def;
+            bool Bool(string key, bool def) => ui.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : def;
             var look = Str("look", d.Look).Trim().ToLowerInvariant();
             if (!LookSettings.Looks.Contains(look))
             {
@@ -163,7 +192,8 @@ internal static unsafe class PlayerLook
                 look = "game";
             }
             return new LookSettings(look, Str("theme", "").Trim(), Num("background", d.Background), Num("opacity", d.Opacity), Num("scale", d.Scale),
-                Str("language", KilnText.Auto)).Clamped();
+                Str("language", KilnText.Auto), Num("text_scale", d.TextScale), Bool("sounds", d.Sounds), Bool("reduced_motion", d.ReducedMotion),
+                Str("glyphs", d.Glyphs)).Clamped();
         }
         catch (JsonException e)
         {
@@ -176,6 +206,7 @@ internal static unsafe class PlayerLook
     /// until it is. Any thread.</summary>
     internal static void Apply()
     {
+        ApplyGameLook(_current);
         var t = UiNative.Looks;
         if (t == null || t->SetLook == null) return;
         var s = _current;
@@ -193,6 +224,18 @@ internal static unsafe class PlayerLook
         l.Scale = s.Scale;
         t->SetLook(&l);
     }
+
+    /// <summary>The game-look settings (0.2.0-dev.32.2) to kiln.ui.theme (text scale, sounds, reduced motion) and kiln.ui.widgets
+    /// (the controller glyphs); nothing where they are not here. Any thread.</summary>
+    private static void ApplyGameLook(LookSettings s)
+    {
+        UiGameLook.SetPlayer(s.TextScale, s.Sounds, s.ReducedMotion);
+        // kiln.ui.widgets starts at Automatic: told only when the setting differs from what it has (again if it could not be told)
+        var g = s.GlyphFamily;
+        if (g != _glyphsTold && UiWidgets.SetGlyphs(g)) _glyphsTold = g;
+    }
+
+    private static UiGlyphFamily _glyphsTold = UiGlyphFamily.Auto;
 
     /// <summary>Tests and the preview: this setting in use at once (kiln.ui is told), not saved.</summary>
     internal static void Use(LookSettings s)
@@ -223,6 +266,14 @@ internal static unsafe class PlayerLook
             _save ??= new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
             _save.Change(500, Timeout.Infinite);
         }
+    }
+
+    /// <summary>Writes a change that still waits for its half second now: a mod's unload (UiEngine.Retire), which the game's quit
+    /// is too, so a change made just before quitting is kept (the Settings page applies each change as it is made). Not on the
+    /// render thread.</summary>
+    internal static void FlushSave()
+    {
+        if (_savePending) SaveNow();
     }
 
     private static void SaveNow()
@@ -289,7 +340,16 @@ internal static unsafe class PlayerLook
         };
         // the language is written once it is not auto (or the file has it already): a file that never chose one keeps its
         // other lines as they were
-        if (s.Language == KilnText.Auto && !HasLanguage(text)) values = values[..^1];
+        if (s.Language == KilnText.Auto && !HasKey(text, "language")) values = values[..^1];
+        // the game-look settings (0.2.0-dev.32.2) the same way: once one is not its default, or the file has it
+        var d = LookSettings.Default;
+        var extra = new (string Key, string Json, bool IsDefault)[]
+        {
+            ("text_scale", Num(s.TextScale), s.TextScale == d.TextScale), ("sounds", s.Sounds ? "true" : "false", s.Sounds == d.Sounds),
+            ("reduced_motion", s.ReducedMotion ? "true" : "false", s.ReducedMotion == d.ReducedMotion),
+            ("glyphs", ShroudForgePackages.Quote(s.Glyphs), s.Glyphs == d.Glyphs),
+        };
+        values = [.. values, .. extra.Where(x => !x.IsDefault || HasKey(text, x.Key)).Select(x => (x.Key, x.Json))];
         if (text.Trim().Length == 0)
         {
             var nl = "\n";
@@ -319,13 +379,13 @@ internal static unsafe class PlayerLook
         return text;
     }
 
-    private static bool HasLanguage(string text)
+    private static bool HasKey(string text, string key)
     {
         try
         {
             if (text.Trim().Length == 0) return false;
             var root = JsonSpans.Parse(text);
-            return root.Kind == '{' && root.Get("ui") is { Kind: '{' } ui && ui.Get("language") is not null;
+            return root.Kind == '{' && root.Get("ui") is { Kind: '{' } ui && ui.Get(key) is not null;
         }
         catch (SfEditException)
         {
@@ -336,6 +396,7 @@ internal static unsafe class PlayerLook
     internal static void ResetForTests()
     {
         _current = LookSettings.Default;
+        _glyphsTold = UiGlyphFamily.Auto;
         _started = 0;
         _watch?.Dispose();
         _watch = null;

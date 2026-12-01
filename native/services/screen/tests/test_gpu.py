@@ -37,6 +37,7 @@ OOM, DEVICE_LOST, TIMEOUT = -2, -4, 2
 ap = argparse.ArgumentParser()
 ap.add_argument("--device", default="NVIDIA")
 ap.add_argument("--validate", action="store_true", help="under VK_LAYER_KHRONOS_validation with synchronization validation. Stops if the layer is missing")
+ap.add_argument("--bench", action="store_true", help="only the cost: frames back to back without the host's copies, 300 a case, at 1080p, 1440p and 4K")
 args = ap.parse_args()
 
 fails = 0
@@ -56,6 +57,29 @@ class Effect(ctypes.Structure):
                 ("fade_out", ctypes.c_float), ("exposure", ctypes.c_float), ("contrast", ctypes.c_float), ("saturation", ctypes.c_float), ("gamma", ctypes.c_float),
                 ("temperature", ctypes.c_float), ("tint", ctypes.c_float * 4), ("vignette", ctypes.c_float * 4), ("vignette_radius", ctypes.c_float),
                 ("vignette_softness", ctypes.c_float), ("fill", ctypes.c_float * 4)]
+
+
+class Backdrop(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("mode", ctypes.c_uint32), ("strength", ctypes.c_float), ("fade_in", ctypes.c_float), ("fade_out", ctypes.c_float),
+                ("saturation", ctypes.c_float), ("tint", ctypes.c_float * 4), ("darken", ctypes.c_float * 4), ("vignette", ctypes.c_float * 4),
+                ("vignette_radius", ctypes.c_float), ("vignette_softness", ctypes.c_float)]
+
+
+BLUR, DIM = 1, 2
+
+
+def backdrop(**kw):
+    """kiln_screen_backdrop_defaults, then the fields asked for."""
+    b = Backdrop(size=ctypes.sizeof(Backdrop), mode=BLUR, strength=1, fade_in=0.22, fade_out=0.15, saturation=0.72, vignette_radius=0.3, vignette_softness=0.9)
+    b.tint[:] = [192 / 255, 192 / 255, 192 / 255, 1]
+    b.darken[:] = [144 / 255, 144 / 255, 144 / 255, 112 / 255]
+    b.vignette[:] = [16 / 255, 20 / 255, 30 / 255, 0.53]
+    for k, v in kw.items():
+        if k in ("tint", "darken", "vignette"):
+            getattr(b, k)[:] = v
+        else:
+            setattr(b, k, v)
+    return b
 
 
 def effect(**kw):
@@ -122,6 +146,114 @@ def apply_effect(e, c, edge, weight=None):
     out = out + (np.array([lin(e.vignette[i]) for i in range(3)]) - out) * v
     out = out + (np.array([lin(e.fill[i]) for i in range(3)]) - out) * e.fill[3]
     return c + (out - c) * weight
+
+
+# ---- the backdrop's reference: shaders/backdrop.hlsl's steps written again from kiln_screen.h and chain.h, apart from the shader ------------------
+SIGMA = 1.2
+GAUSS = np.array([np.exp(-k * k / (2 * SIGMA * SIGMA)) for k in range(5)])
+GAUSS = GAUSS / (GAUSS[0] + 2 * GAUSS[1:].sum())
+CLIP_T, CLIP_S = 0.6, 0.4
+
+
+SCRGB_WHITE = 203 / 80  # the backdrop reads scRGB (1.0 = 80 cd/m2) with HDR10's SDR white, 203 cd/m2, as 1.0
+
+
+def shader_transfer(fmt, cs):
+    """What the backdrop reads the swapchain's values as: 0 linear (the view decodes sRGB formats), 1 sRGB in UNORM, 2 PQ, 3 scRGB at 203 cd/m2."""
+    return 0 if fmt in (SRGB_BGRA, SRGB_RGBA) else 3 if fmt == FLOAT16 else (2 if cs == CS_HDR10 else 1)
+
+
+def t_decode(t, v):
+    """The swapchain's linear values (what Screen.decode gives) into the backdrop's light: scRGB scaled to HDR10's white."""
+    return v / SCRGB_WHITE if t == 3 else v
+
+
+def t_encode(t, c):
+    if t == 1:
+        return srgb_encode(c)
+    if t == 2:
+        return pq_encode(np.maximum(c @ TO_2020.T, 0) / PQ_WHITE)
+    if t == 3:
+        return c * SCRGB_WHITE
+    return c
+
+
+def soft_clip(c):
+    m = c.max(axis=2, keepdims=True)
+    over = m - CLIP_T
+    scale = np.where(over > 0, (CLIP_T + CLIP_S * np.maximum(over, 0) / (CLIP_S + np.maximum(over, 0))) / np.where(m > 0, m, 1), 1.0)
+    return c * scale
+
+
+def halve(c):
+    """2x2 averages; an odd edge repeats its last row or column."""
+    h, w = c.shape[:2]
+    hh, ww = (h + 1) // 2, (w + 1) // 2
+    ys = np.minimum(np.arange(2 * hh), h - 1)
+    xs = np.minimum(np.arange(2 * ww), w - 1)
+    c = c[ys][:, xs]
+    return c.reshape(hh, 2, ww, 2, 3).mean(axis=(1, 3))
+
+
+def gauss(c, axis):
+    n = c.shape[axis]
+    out = c * GAUSS[0]
+    for k in range(1, 5):
+        idx_p = np.minimum(np.arange(n) + k, n - 1)
+        idx_m = np.maximum(np.arange(n) - k, 0)
+        out = out + (np.take(c, idx_p, axis=axis) + np.take(c, idx_m, axis=axis)) * GAUSS[k]
+    return out
+
+
+def upsample(c, h, w):
+    """A bilinear read at each texel's centre halved, clamped at the edges, as the sampler does."""
+    sh, sw = c.shape[:2]
+    y = (np.arange(h) + 0.5) * 0.5 - 0.5
+    x = (np.arange(w) + 0.5) * 0.5 - 0.5
+    y0, x0 = np.floor(y).astype(int), np.floor(x).astype(int)
+    fy, fx = (y - y0)[:, None, None], (x - x0)[None, :, None]
+    y0c, y1c = np.clip(y0, 0, sh - 1), np.clip(y0 + 1, 0, sh - 1)
+    x0c, x1c = np.clip(x0, 0, sw - 1), np.clip(x0 + 1, 0, sw - 1)
+    top = c[y0c][:, x0c] * (1 - fx) + c[y0c][:, x1c] * fx
+    bottom = c[y1c][:, x0c] * (1 - fx) + c[y1c][:, x1c] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def look(b, c, px, py, W, H):
+    """Saturation, the gain (tint and darkener multiplying in linear light), the vignette; at swapchain positions px, py (pixels)."""
+    grey = (c @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    c = grey + (c - grey) * b.saturation
+    gain = np.array([(1 + (lin(b.tint[i]) - 1) * b.tint[3]) * (1 + (lin(b.darken[i]) - 1) * b.darken[3]) for i in range(3)])
+    c = c * gain
+    aspect = W / H
+    xx, yy = np.meshgrid(px / W - 0.5, py / H - 0.5)
+    edge = np.sqrt((xx * aspect) ** 2 + yy ** 2) / (0.5 * np.sqrt(aspect * aspect + 1))
+    r0, r1 = b.vignette_radius, b.vignette_radius + b.vignette_softness
+    x = np.clip((edge - r0) / (r1 - r0), 0, 1)
+    v = (x * x * (3 - 2 * x))[..., None] * b.vignette[3]
+    return c + (np.array([lin(b.vignette[i]) for i in range(3)]) - c) * v
+
+
+def blur_values(b, linear, t):
+    """What the blur's last step writes (the shader's values: encoded for t 1 and 2, linear for t 0, scRGB for t 3), at full weight."""
+    H, W = linear.shape[:2]
+    l1 = halve(soft_clip(t_decode(t, linear)))
+    l2 = halve(l1)
+    l3 = halve(l2)
+    l3 = gauss(gauss(l3, 1), 0)
+    h3, w3 = l3.shape[:2]
+    l3 = t_encode(t, look(b, l3, (np.arange(w3) + 0.5) * 8, (np.arange(h3) + 0.5) * 8, W, H))
+    up2 = upsample(l3, *l2.shape[:2])
+    up1 = upsample(up2, *l1.shape[:2])
+    return upsample(up1, H, W)
+
+
+def dim_linear(b, linear, weight=1.0, t=0):
+    """The dim, in the swapchain's linear values (t 3: in scRGB's, the look worked at HDR10's white)."""
+    H, W = linear.shape[:2]
+    if t == 3:
+        return dim_linear(b, linear / SCRGB_WHITE, weight) * SCRGB_WHITE
+    return linear + (look(b, linear, np.arange(W) + 0.5, np.arange(H) + 0.5, W, H) - linear) * weight
 
 
 FORMATS = {
@@ -201,6 +333,11 @@ lib.sg_target.argtypes = [ctypes.c_int] * 6 + [ctypes.c_uint32]
 lib.sg_log.argtypes = [ctypes.c_char_p, ctypes.c_int]
 lib.sg_surface_formats.argtypes = [ctypes.c_char_p, ctypes.c_int]
 lib.sg_status.argtypes = [ctypes.POINTER(ctypes.c_int)] * 3 + [ctypes.POINTER(ctypes.c_uint64)] * 2 + [ctypes.POINTER(ctypes.c_double), ctypes.c_char_p, ctypes.c_int]
+lib.sg_backdrop.argtypes = [ctypes.POINTER(Backdrop), ctypes.c_int]
+lib.sg_bench.argtypes = [ctypes.c_int]
+lib.sg_backdrop_budget.argtypes = [ctypes.c_float]
+lib.sg_backdrop_status.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_uint64),
+                                   ctypes.c_char_p, ctypes.c_int]
 
 
 def fatal(what):
@@ -238,6 +375,21 @@ def status():
     reason = ctypes.create_string_buffer(256)
     lib.sg_status(off, ready, transfer, frames, skipped, ms, reason, 256)
     return dict(off=bool(off.value), ready=bool(ready.value), transfer=transfer.value, frames=frames.value, skipped=skipped.value, pipeline_ms=ms.value, reason=reason.value.decode())
+
+
+def bd_status():
+    off, blur, ms, frames = ctypes.c_int(), ctypes.c_int(), ctypes.c_float(), ctypes.c_uint64()
+    reason = ctypes.create_string_buffer(256)
+    lib.sg_backdrop_status(off, blur, ms, frames, reason, 256)
+    return dict(off=bool(off.value), blur=bool(blur.value), gpu_ms=ms.value, frames=frames.value, reason=reason.value.decode())
+
+
+def ask(b):
+    return lib.sg_backdrop(ctypes.byref(b), 0)
+
+
+def let_go(immediate=1):
+    return lib.sg_backdrop(None, immediate)
 
 
 def log_text():
@@ -320,6 +472,48 @@ print("device:", results["device"], flush=True)
 RES = OUT / "screen-gpu" / "".join(c if c.isalnum() else "-" for c in args.device.lower())
 RES.mkdir(parents=True, exist_ok=True)
 
+if args.bench:
+    # the GPU kept busy (no host copies between frames) so that its clocks stay up, as under a game; the pass's own timestamps
+    lib.sg_bench(1)
+    bench = {}
+    for w, h_ in ((1920, 1080), (2560, 1440), (3840, 2160)):
+        s = Screen("R8G8B8A8_UNORM", w, h_)
+        image = np.resize(test_image(64, 64), (h_, w, 3))
+        data = s.pack(image)  # packed once: the host does nothing between frames
+        sink = ctypes.create_string_buffer(len(data))
+        drew_c = ctypes.c_int()
+
+        def frame(now):
+            ok(lib.sg_frame(data, sink, s.bpp, now, drew_c), "frame")
+            return drew_c.value != 0
+        lib.sg_bench(0)
+        frame(0.5)  # the picture, once
+        lib.sg_bench(1)
+        row = {}
+        for label in ("effect", "blur", "dim"):
+            lib.sg_new_pass()
+            lib.sg_backdrop_budget(1e6)  # timed whatever it costs: the low-end rule would step down after 31 frames
+            if label == "effect":
+                x = lib.sg_play(effect(exposure=0.2, contrast=1.1, saturation=0.8, tint=(0.8, 0.9, 1.0, 0.5), vignette=(0, 0, 0, 0.5)))
+            else:
+                ask(backdrop(fade_in=0, mode=BLUR if label == "blur" else DIM))
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 20 and not frame(1.0):
+                pass
+            gpu = []
+            for i in range(300):
+                if frame(1.0 + i / 60) and i >= 100:
+                    gpu.append(lib.sg_gpu_us())
+            lib.sg_clear()
+            row[label] = dict(median_us=float(np.median(gpu)), p10_us=float(np.percentile(gpu, 10)), min_us=float(np.min(gpu)))
+            print(f"bench {w}x{h_} {label}: median {np.median(gpu):.0f} us, 10th percentile {np.percentile(gpu, 10):.0f} us, min {np.min(gpu):.0f} us of GPU", flush=True)
+        bench[f"{w}x{h_}"] = row
+    lib.sg_bench(0)
+    lib.sg_shutdown()
+    (RES / "bench.json").write_text(json.dumps({"device": results["device"], "bench": bench}, indent=1))
+    print(f"bench: {RES / 'bench.json'}", flush=True)
+    sys.exit(0)
+
 if args.validate:
     seen = lib.sg_validation_control()
     if seen != 3:
@@ -340,14 +534,22 @@ if shutil.which("spirv-val") and shutil.which("spirv-dis"):
     check(offsets == [0, 16, 32, 48, 64, 80, 0, 8, 12, 16], f"the constant buffer's offsets are GpuFrame's ({offsets})")
     check("ArrayStride 96" in dis, "effects are 96 bytes apart")
     check(sorted(re.findall(r"OpDecorate %\S+ Binding (\d+)", dis)) == ["0", "1"] and set(re.findall(r"OpDecorate %\S+ DescriptorSet (\d+)", dis)) == {"0"}, "set 0, bindings 0 and 1")
+    check(lib.sg_backdrop_size() == ctypes.sizeof(Backdrop) == 80, "KilnScreenBackdrop's size is the mirror's here (80)")
+    path = SHADERS / "build" / "backdrop_fs.spv"
+    check(subprocess.run(["spirv-val", "--target-env", "vulkan1.0", str(path)]).returncode == 0, "backdrop_fs.spv passes spirv-val for Vulkan 1.0")
+    dis = subprocess.run(["spirv-dis", str(path)], capture_output=True, text=True).stdout
+    offsets = [int(x) for x in re.findall(r"OpMemberDecorate %\S+ \d+ Offset (\d+)", dis)]
+    check(offsets == [0, 8, 16, 20, 24, 28, 32, 48, 64], f"the backdrop's push constants are chain.cpp's Push ({offsets})")
+    check("PushConstant" in dis and sorted(re.findall(r"OpDecorate %\S+ Binding (\d+)", dis)) == ["0", "1"], "the backdrop: push constants, set 0 bindings 0 and 1")
 if shutil.which("glslc"):
     with tempfile.TemporaryDirectory() as tmp:
         same = True
-        for stage, entry, name in (("vertex", "vs_main", "screen_vs"), ("fragment", "ps_main", "screen_fs")):
+        for stage, entry, name, source in (("vertex", "vs_main", "screen_vs", "screen.hlsl"), ("fragment", "ps_main", "screen_fs", "screen.hlsl"),
+                                           ("fragment", "ps_main", "backdrop_fs", "backdrop.hlsl")):
             out = Path(tmp) / f"{name}.spv"
-            subprocess.run(["glslc", "--target-env=vulkan1.0", "--target-spv=spv1.0", "-O", "-x", "hlsl", f"-fshader-stage={stage}", f"-fentry-point={entry}", str(SHADERS / "screen.hlsl"), "-o", str(out)], check=True)
+            subprocess.run(["glslc", "--target-env=vulkan1.0", "--target-spv=spv1.0", "-O", "-x", "hlsl", f"-fshader-stage={stage}", f"-fentry-point={entry}", str(SHADERS / source), "-o", str(out)], check=True)
             same = same and out.read_bytes() == (SHADERS / "build" / f"{name}.spv").read_bytes()
-        check(same, "the committed .spv is what screen.hlsl compiles to")
+        check(same, "the committed .spv files are what screen.hlsl and backdrop.hlsl compile to")
 
 # ---- the maths, on every kind of swapchain ---------------------------------------------------------------------------------------------------------------
 W, H = 64, 48
@@ -412,6 +614,276 @@ for name in FORMATS:
     alpha = s.unpack(s.raw(image)[0], W, H)[1]
     check(float(np.min(alpha)) == 1.0, f"{name}: alpha is kept")
     lib.sg_stop(a, 1)
+
+# ---- the backdrop's maths, on every kind of swapchain ---------------------------------------------------------------------------------------------------------
+
+
+def compare_backdrop(screen, got, want_linear, what, steps_ok=2.0):
+    """The blur reads three halvings back up through two bilinear filters in RGBA16F: within two steps of the format (half floats: 0.5%)."""
+    want = screen.encode(want_linear)
+    if screen.fmt == FLOAT16:
+        worst = float(np.max(np.abs(got - want) / np.maximum(np.abs(want), 0.02)))
+        check(worst < 0.005, f"{what}: within 0.5% of the reference (worst {worst * 100:.3f}%)")
+        return worst
+    steps = float(np.max(np.abs(got - want) / screen.step))
+    check(steps <= steps_ok, f"{what}: within {steps_ok:g} steps of the reference (worst {steps:.2f})")
+    return steps
+
+
+BW, BH = 64, 48
+for name in FORMATS:
+    tag(f"backdrop {name}")
+    lib.sg_new_pass()
+    for (w, h) in ((BW, BH), (67, 45)):
+        s = Screen(name, w, h)
+        t = shader_transfer(s.fmt, s.cs)
+        image = test_image(w, h, seed=5, hdr=s.fmt == FLOAT16)
+        if s.fmt == A2B10:
+            image[h // 2, w // 2] = [1.0, 1.0, 1.0]   # 10000 cd/m2: the soft clip keeps it from spreading
+        if s.fmt == FLOAT16:
+            image[h // 2, w // 2] = [125.0, 125.0, 125.0]  # 10000 cd/m2 in scRGB
+            image[h // 4, :] = SCRGB_WHITE                 # SDR white (203 cd/m2), as HDR10's 1.0
+        before = s.pack(image)
+        held, _ = s.unpack(before, w, h)
+        linear = s.decode(held)
+        size = f"{w}x{h}"
+        b = backdrop(fade_in=0, fade_out=0)
+        ask(b)
+        got = s.until_drawn(image, 1.0)
+        check(got is not None and lib.sg_drawn_mode() == BLUR, f"{name} {size}: the backdrop builds and draws blurred")
+        final = blur_values(b, linear, t)
+        compare_backdrop(s, got, s.decode(final) if t in (1, 2) else final, f"{name} {size}: blurred and dimmed")
+        if (w, h) == (BW, BH):
+            # the soft clip: an HDR highlight of 10000 cd/m2 behind the menu stays under SDR white after the blur
+            if s.fmt == A2B10:
+                check(float(np.max(s.decode(got))) < 1.0, f"{name}: a 10000 cd/m2 highlight stays under SDR white ({float(np.max(s.decode(got))):.3f})")
+            if s.fmt == FLOAT16:
+                # scRGB is calmed in the same light as HDR10: SDR white at 203 cd/m2, so a highlight ends under it, and a row of SDR
+                # white comes out as bright as HDR10's 1.0 would (not soft-clipped as if 80 cd/m2 were white)
+                peak = float(np.max(got))
+                check(peak < SCRGB_WHITE, f"{name}: a 10000 cd/m2 highlight stays under SDR white ({peak:.3f} < {SCRGB_WHITE:.3f})")
+                as_80 = blur_values(b, linear, 0)  # read as if 1.0 (80 cd/m2) were white: clipped from 48 cd/m2, darker
+                apart = float(np.max(np.abs(got - as_80) / np.maximum(np.abs(as_80), 0.02)))
+                check(apart > 0.2, f"{name}: not read as if 80 cd/m2 were white (differs from that by up to {apart * 100:.0f}%)")
+            ask(backdrop(fade_in=0, fade_out=0, mode=DIM))
+            got, drew = s.frame(image, 1.1)
+            check(drew and lib.sg_drawn_mode() == DIM, f"{name}: asked again for the dim only, it changes at the next frame")
+            bd = backdrop(fade_in=0, fade_out=0, mode=DIM)
+            compare(s, got, dim_linear(bd, linear, t=t), f"{name}: dimmed only")
+            alpha = s.unpack(s.raw(image, 1.2)[0], w, h)[1]
+            check(float(np.min(alpha)) == 1.0, f"{name}: the dim keeps alpha")
+            # a strength under 1: the blur blended over the picture by it, in the swapchain's own values (a fade's frames are the same)
+            ask(backdrop(fade_in=0, fade_out=0, strength=0.5))
+            got, _ = s.frame(image, 1.3)
+            sharp = held if t in (1, 2) else linear
+            blend = sharp + (final - sharp) * 0.5
+            compare_backdrop(s, got, s.decode(blend) if t in (1, 2) else blend, f"{name}: at strength 0.5, half over the picture")
+            ask(backdrop(fade_in=0, fade_out=0, mode=DIM, strength=0.5))
+            got, _ = s.frame(image, 1.4)
+            compare(s, got, dim_linear(bd, linear, 0.5, t), f"{name}: dimmed at strength 0.5")
+            # with an effect playing: the effect first, then the backdrop over the picture with it
+            e = effect(tint=(1.0, 0.3, 0.3, 1.0), exposure=0.5)
+            hfx = lib.sg_play(e)
+            ask(backdrop(fade_in=0, fade_out=0))
+            got, _ = s.frame(image, 1.5)
+            effected, _ = s.unpack(s.pack(s.encode(apply_effect(e, linear, edge_of(w, h)))), w, h)
+            fin = blur_values(b, s.decode(effected), t)
+            compare_backdrop(s, got, s.decode(fin) if t in (1, 2) else fin, f"{name}: an effect, then the backdrop over it")
+            lib.sg_stop(hfx, 1)
+        let_go(1)
+        raw, drew = s.raw(image, 2.0)
+        check(not drew and raw == before, f"{name} {size}: let go at once, the picture is the game's, byte for byte")
+    lib.sg_clear()
+
+# ---- the backdrop's fades and its life ----------------------------------------------------------------------------------------------------------------------------
+tag("backdrop envelope")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+grey = np.full((32, 32, 3), 0.5)
+before = s.pack(grey)
+held, _ = s.unpack(before, 32, 32)
+base = s.decode(held)
+b = backdrop(mode=DIM, fade_in=1, fade_out=2, vignette=(0, 0, 0, 0), saturation=1)
+full = dim_linear(b, base)
+
+
+def level_of(got):
+    return float((np.mean(base) - np.mean(s.decode(got))) / (np.mean(base) - np.mean(full)))
+
+
+ask(b)
+first = None
+for i in range(400):
+    raw, drew = s.raw(grey, 100.0)
+    if drew:
+        first = i
+        break
+    if not raw == before:
+        break
+    time.sleep(0.001)
+check(first is None, "while the pass and the backdrop build, frames are the game's picture, byte for byte (and a fade in shows nothing at its first frame)")
+got, _ = s.frame(grey, 100.5)
+check(abs(level_of(got) - 0.5) < 0.02, f"half way up its fade in: half dimmed ({level_of(got):.3f})")
+got, _ = s.frame(grey, 101.5)
+check(abs(level_of(got) - 1) < 0.02, f"then full ({level_of(got):.3f})")
+let_go(0)
+got, _ = s.frame(grey, 102.5)
+check(abs(level_of(got) - 0.5) < 0.02 and lib.sg_backdrop_active(), f"let go: half way down its fade out ({level_of(got):.3f})")
+raw, drew = s.raw(grey, 103.6)
+check(not drew and raw == before and not lib.sg_backdrop_active(), "faded out: the picture is the game's, byte for byte, and nothing is asked of the pass")
+released = False
+for _ in range(1000):
+    if lib.sg_release():
+        released = True
+        break
+    s.raw(grey, 104)
+check(released, "nothing playing and no backdrop: the frame's copy and the blur's levels are freed, with no wait")
+calls = lib.sg_pipeline_calls()
+ask(backdrop(fade_in=0))
+got = s.until_drawn(grey, 200.0)
+check(got is not None and lib.sg_pipeline_calls() == calls and lib.sg_drawn_mode() == BLUR, "a backdrop after that builds its levels again, with the pipelines kept")
+for i in range(8):
+    s.raw(grey, 200.0 + i / 60)
+st = bd_status()
+check(st["gpu_ms"] > 0 and not st["off"] and st["blur"], f"the pass times its own frames with a backdrop ({st['gpu_ms']:.3f} ms here)")
+let_go(1)
+lib.sg_clear()
+
+# ---- the backdrop on a real swapchain, and a resize -----------------------------------------------------------------------------------------------------------------
+tag("backdrop swapchain")
+if lib.sg_surface_formats(ctypes.create_string_buffer(4096), 4096) >= 0:
+    lib.sg_new_pass()
+    s = Screen(UNORM_BGRA, 128, 96, kind=1, count=3)
+    image = test_image(128, 96, seed=3)
+    held, _ = s.unpack(s.pack(image), 128, 96)
+    b = backdrop(fade_in=0)
+    ask(b)
+    got = s.until_drawn(image, 1.0)
+    compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "swapchain: the backdrop, read back from a driver's swapchain image")
+    for i in range(30):
+        s.frame(image, 1.0 + i / 60)
+    s2 = Screen(UNORM_BGRA, 200, 120, kind=1, count=3)
+    image2 = test_image(200, 120, seed=4)
+    held2, _ = s2.unpack(s2.pack(image2), 200, 120)
+    got2 = s2.until_drawn(image2, 2.0)
+    compare_backdrop(s2, got2, s2.decode(blur_values(b, s2.decode(held2), 1)), "swapchain: after a resize the backdrop goes on at the new size")
+    let_go(1)
+    lib.sg_clear()
+else:
+    print("SKIP the backdrop on a real swapchain: no headless presentation here", flush=True)
+
+# ---- the low-end rule: too slow, it steps aside (Kiln dims itself, no GPU pass: kiln.screen's dim costs as much where it matters); a new ------
+# ---- swapchain is measured again, also after an idle release let go of the slow one ----------------------------------------------------------
+tag("backdrop low end")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 64, 48)
+image = test_image(64, 48)
+before = s.pack(image)
+lib.sg_backdrop_budget(0.0001)  # every GPU is too slow for this
+ask(backdrop(fade_in=0))
+s.until_drawn(image, 1.0)
+modes = []
+for i in range(200):
+    raw, drew = s.raw(image, 1.0 + i / 60)
+    modes.append(lib.sg_drawn_mode())
+    if lib.sg_backdrop_aside():
+        # the frame that found it too slow was already drawn blurred: the next one is not drawn
+        s.raw(image, 5.0)
+        modes.append(lib.sg_drawn_mode())
+        break
+seq = [m for k, m in enumerate(modes) if k == 0 or m != modes[k - 1]]
+check(seq == [BLUR, 0], f"blurred, then stepped aside after a window of timed frames, never through kiln.screen's dim ({seq}, {len(modes)} frames)")
+st = bd_status()
+check(lib.sg_backdrop_aside() and "dim the game themselves" in st["reason"] and "blurred (budget" in log_text(), f"and it says why: {st['reason']}")
+raw, drew = s.raw(image, 10.0)
+check(not drew and raw == before, "stepped aside, every frame is the game's, byte for byte")
+s = Screen("B8G8R8A8_UNORM", 48, 32)
+lib.sg_backdrop_budget(3.0)
+got = s.until_drawn(test_image(48, 32), 11.0)
+check(got is not None and lib.sg_drawn_mode() == BLUR and not lib.sg_backdrop_aside(), "a new swapchain is measured again: blurred")
+# stepped aside, then freed while idle (the pass lets go of the swapchain): the slow swapchain's going still forgets it
+lib.sg_backdrop_budget(0.0001)
+for i in range(200):
+    s.raw(test_image(48, 32), 12.0 + i / 60)
+    if lib.sg_backdrop_aside():
+        break
+released = False
+for _ in range(1000):
+    if lib.sg_release():
+        released = True
+        break
+    s.raw(test_image(48, 32), 20.0)
+check(released and lib.sg_backdrop_aside(), "stepped aside and freed while idle: it stays aside on that swapchain")
+s = Screen("B8G8R8A8_UNORM", 40, 30)
+lib.sg_backdrop_budget(3.0)
+got = s.until_drawn(test_image(40, 30), 21.0)
+check(got is not None and lib.sg_drawn_mode() == BLUR and not lib.sg_backdrop_aside(), "and when that swapchain goes, the next one is measured again")
+let_go(1)
+lib.sg_clear()
+
+# ---- the backdrop's failures: the effects and the game's frames go on -------------------------------------------------------------------------------------------------
+tag("backdrop failure levels")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+image = test_image(32, 32)
+held, _ = s.unpack(s.pack(image), 32, 32)
+lib.sg_inject(b"vkCreateImage", OOM, 1)  # the frame's copy is made, the blur's first level is not
+ask(backdrop(fade_in=0))
+got = s.until_drawn(image, 1.0)
+lib.sg_inject(b"vkCreateImage", 0, 0)
+st = bd_status()
+check(got is not None and lib.sg_drawn_mode() == DIM and not st["blur"] and not st["off"], f"no memory for the blur: the backdrop is dimmed only ({st['reason']})")
+compare(s, got, dim_linear(backdrop(), s.decode(held)), "and the dim is right")
+check("the blur cannot run" in log_text(), "with a log line")
+let_go(1)
+lib.sg_clear()
+
+tag("backdrop no blending")
+# a swapchain format the device cannot blend into (no mandatory support for A2R10G10B10): the blur shows at full weight through its fade
+lib.sg_new_pass()
+lib.sg_no_blend(1)
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+image = test_image(32, 32)
+held, _ = s.unpack(s.pack(image), 32, 32)
+b = backdrop(fade_in=0)
+ask(b)
+got = s.until_drawn(image, 1.0)
+compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "no blending: the blur at full weight")
+let_go(1)
+ask(backdrop(fade_in=1))
+raw, drew = s.raw(image, 200.0)  # its fade starts: nothing yet
+got, drew = s.frame(image, 200.5)
+check(drew and lib.sg_drawn_mode() == BLUR, "no blending: drawn half way through its fade")
+compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "no blending: half way through its fade it is the blur at full weight, not blended")
+alpha = s.unpack(s.raw(image, 200.6)[0], 32, 32)[1]
+check(float(np.min(alpha)) == 1.0, "no blending: alpha stays opaque")
+check("cannot be blended into" in log_text(), "no blending: with a log line")
+lib.sg_no_blend(0)
+let_go(1)
+lib.sg_clear()
+
+tag("backdrop failure pipeline")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+before = s.pack(image)
+hfx = lib.sg_play(effect(exposure=1))
+s.until_drawn(image, 1.0)
+lib.sg_inject(b"vkCreateGraphicsPipelines", OOM, 0)  # the effects' pipeline is there; the backdrop's first one fails
+ask(backdrop(fade_in=0))
+t0 = time.monotonic()
+while not bd_status()["off"] and time.monotonic() - t0 < 20:
+    s.raw(image, 1.1)
+lib.sg_inject(b"vkCreateGraphicsPipelines", 0, 0)
+st = bd_status()
+check(st["off"] and not status()["off"], f"a backdrop that cannot be built turns the backdrop off, not the effects: {st['reason']}")
+got, drew = s.frame(image, 1.2)
+compare(s, got, apply_effect(effect(exposure=1), s.decode(held), edge_of(32, 32)), "the effect plays on")
+check("the backdrop is off, Kiln's menus dim the game themselves" in log_text(), "with a plain log line")
+lib.sg_stop(hfx, 1)
+raw, drew = s.raw(image, 1.3)
+check(not drew and raw == before, "and with only the backdrop asked, every frame is the game's, byte for byte")
+let_go(1)
+lib.sg_clear()
 
 # ---- the envelope, reaching the pixels ------------------------------------------------------------------------------------------------------------------------
 tag("envelope")
@@ -634,8 +1106,23 @@ for w, h_ in ((1920, 1080), (2560, 1440), (3840, 2160)):
             cpu.append(lib.sg_cpu_us())
             gpu.append(lib.sg_gpu_us())
     lib.sg_stop(x, 1)
-    results["cost"][f"{w}x{h_}"] = dict(cpu_us_idle=float(np.median(idle)), cpu_us=float(np.median(cpu)), gpu_us=float(np.median(gpu)))
-    print(f"cost at {w}x{h_}: nothing playing {np.median(idle):.1f} us of CPU in the runner; playing {np.median(cpu):.0f} us of CPU, {np.median(gpu):.0f} us of GPU", flush=True)
+    results["cost"][f"{w}x{h_}"] = dict(cpu_us_idle=float(np.median(idle)), cpu_us=float(np.median(cpu)), gpu_us=float(np.median(gpu)), gpu_us_min=float(np.min(gpu)))
+    print(f"cost at {w}x{h_}: nothing playing {np.median(idle):.1f} us of CPU in the runner; playing {np.median(cpu):.0f} us of CPU, {np.median(gpu):.0f} us of GPU (min {np.min(gpu):.0f})", flush=True)
+    for label, b in (("blur", backdrop(fade_in=0)), ("dim", backdrop(fade_in=0, mode=DIM))):
+        ask(b)
+        s.until_drawn(image, 2.0)
+        for i in range(10):
+            s.raw(image, 2.0)
+        cpu, gpu = [], []
+        for i in range(40):
+            _, drew = s.raw(image, 2.0 + i / 60)
+            if drew:
+                cpu.append(lib.sg_cpu_us())
+                gpu.append(lib.sg_gpu_us())
+        let_go(1)
+        s.raw(image, 3.0)
+        results["cost"][f"{w}x{h_}"][label] = dict(cpu_us=float(np.median(cpu)), gpu_us=float(np.median(gpu)), gpu_us_min=float(np.min(gpu)), own_gpu_ms=bd_status()["gpu_ms"])
+        print(f"cost at {w}x{h_}: backdrop {label}: {np.median(cpu):.0f} us of CPU, {np.median(gpu):.0f} us of GPU (min {np.min(gpu):.0f}; the pass's own timing {bd_status()['gpu_ms'] * 1000:.0f} us)", flush=True)
 results["pipeline_ms"] = status()["pipeline_ms"]
 print(f"pipeline: {results['pipeline_ms']:.1f} ms, on the pass's own thread", flush=True)
 

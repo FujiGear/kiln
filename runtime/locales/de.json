@@ -644,6 +644,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Information",
+      "success": "Erfolg",
+      "warning": "Warnung",
+      "error": "Fehler"
+    },
+    "server_notice": "Servermeldung",
     "render_off_errors": "{mod}: ein Render-Handler wurde abgeschaltet (Fehler)",
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
   },
@@ -994,6 +1001,10 @@
       "skip": "Laufenden Test überspringen"
     },
     "keys": "Tasten: Liste {open} · bestanden {pass} · Fehler {fail} · überspringen {skip} (Kiln-Menü, Tasten)"
+  },
+  "widgets": {
+    "on": "An",
+    "off": "Aus"
   },
   "talents": {
     "key": {

@@ -89,6 +89,7 @@ public static partial class KilnDevTools
     private static void Add(string id, DevView view, Action<UiDraw> draw, float w, float h)
     {
         var win = Ui.Window(KilnText.T("dev." + id + ".title"), draw, new UiWindowOptions { Width = w, Height = h, StartOpen = false });
+        win.NoBackdrop = true;  // a developer tool: the world it inspects stays sharp
         Panels.Add((view, win));
         WindowsById[id] = win;
         var key = KeyBindings.Register("kiln.devtools." + id, "None", () => win.Toggle(), KilnText.T("dev.window_key", ("window", KilnText.T("dev." + id + ".title"))));

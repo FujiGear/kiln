@@ -48,8 +48,8 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   main menu, also when Kiln hosts it). The entries are drawn before that entry all the same, and `kiln.log` says once
   through which module it is drawn (`ui: the main menu's Settings entry is drawn through ...`).
 - The game's menus do not scroll: every entry before Settings pushes the game's own entries down, and with enough of
-  them Quit leaves the screen. So the player's Kiln setting `modEntries` (`kiln/config/menus-client.json`, on the
-  Mods page under **Kiln settings**) decides when mods' entries are drawn: `Auto` (the default: every one in the pause
+  them Quit leaves the screen. So the player's Kiln setting `modEntries` (`kiln/config/menus-client.json`; in game
+  **Settings > Kiln**, before 0.2.0-dev.32.2 the Mods page's **Kiln settings**) decides when mods' entries are drawn: `Auto` (the default: every one in the pause
   menu while it can scroll, below, wrapped or not; otherwise as `Few`), `Few` (a menu draws them while it has at most
   3 visible ones, else none of them), `Always` (every one, as before 0.2.0-dev.27) or `Never`.
 - **The pause menu scrolls (an experiment, feature `ui.menu_scroll`).** When its entries (the game's, Kiln's and the
@@ -121,8 +121,8 @@ right above the build number: Kiln's mark, then **Kiln &lt;version&gt; - &lt;N&g
   line is always drawn, green or red, so a warning is never hidden (docs/re/game-ui.md "The main menu's footer").
   kiln.log: `ui: the main menu's footer: XHL-Core's footer line is at ...`, then `... XHL-Core reports a problem` or
   `... reports no problem` whenever that changes.
-- **The setting** `mainMenuFooter` (on by default; Kiln's config `kiln/config/menus-client.json`, on the Mods page under
-  **Kiln settings**) hides it: the game's footer is then drawn as it always was, with XHL-Core's line (green or red) where
+- **The setting** `mainMenuFooter` (on by default; Kiln's config `kiln/config/menus-client.json`, in game **Settings >
+  Kiln**) hides it: the game's footer is then drawn as it always was, with XHL-Core's line (green or red) where
   XHL-Core is installed.
 - **Fail safe.** On a game build where the footer's code does not match (feature `ui.menu_footer` off), when the copy
   cannot be made or checked, when another module changed the footer's code in a way other than a patched call, before
@@ -851,6 +851,11 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   0.2.0-dev.31.11 `MoveTo` / `Resize` move it later and `RememberPlacement` keeps where the player left it
   ([Placing screens and windows](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)).
 - A window belongs to its mod and goes away when the mod unloads. A draw that throws 5 times closes the window.
+- **The game's look** (since 0.2.0-dev.32.2): a window or screen of a mod built for mod API 0.2.35 or later, in the
+  player's look, is drawn in the game's own frame (a solid surface, the ornamented gold frame, a title row with Kiln's mark
+  and a close button), its plain ImGui takes the game look's colours and font, `ui.Scale` follows the game's UI scale, and
+  the world behind is blurred while it takes input (`UiWindowOptions.Backdrop` opts out). Windows of mods built for an
+  older mod API keep their 0.2.0-dev.32.1 look. The guide, with the widget set: [modding/game-look-ui.md](modding/game-look-ui.md).
 
 ### Layout for full screens
 For pages laid out like the game's own menus (the Kiln menu uses these). Sizes are pixels; multiply your own by `ui.Scale`.
@@ -949,8 +954,8 @@ another. Mods can give their own windows a theme, and can offer a theme the play
   pages draw with it.
 
 ### The player's setting
-In `kiln/kiln.json` (the launcher's **Settings**, "Kiln's in-game look"), and in game on Kiln's menu, **Mods > Kiln
-settings > Look**, where a change shows at once and is written back to kiln.json half a second after the last change
+In `kiln/kiln.json` (the launcher's **Settings**, "Kiln's in-game look"), and in game on Kiln's menu, **Settings > Kiln**
+(before 0.2.0-dev.32.2: **Mods > Kiln settings > Look**), where a change shows at once and is written back to kiln.json half a second after the last change
 (a value edit that keeps the file's comments and layout, on a worker). Kiln.Ui also reads the section again when the file
 changes (checked every 2 seconds), so a change in the launcher shows while the game runs.
 ```jsonc
@@ -961,6 +966,10 @@ changes (checked every 2 seconds), so a change in the launcher shows while the g
   "opacity": 1,         // Kiln's whole overlay, text included, 0.3 to 1
   "scale": 1,           // the overlay's size on top of the display's scale, 0.75 to 1.5
   "language": "auto",   // Kiln's own texts: auto (the game's text language) or a tag, "zh-CN" (Kiln's language, below)
+  "text_scale": 1,      // since 0.2.0-dev.32.2: the game look's text size, 0.8, 1, 1.2 or 1.4 (Settings > Kiln > Text size)
+  "sounds": true,       // since 0.2.0-dev.32.2: the game's menu sounds in Kiln's UI (Interface sounds)
+  "reduced_motion": false, // since 0.2.0-dev.32.2: panels and notices change at once (Reduced motion)
+  "glyphs": "auto",     // since 0.2.0-dev.32.2: controller glyphs, auto | xbox | playstation | switch (Controller glyphs)
   "item_icons": {       // the item icon cache (since 0.2.0-dev.31; "Item icons" below)
     "max_icons": 512,   // icons held at once, 64 to 512
     "max_mib": 48       // their pixels in MiB (RGBA8 textures on the GPU), 8 to 128
@@ -1003,6 +1012,34 @@ KilnLanguage.Changed += () => Relabel();   // another language, the English fall
 - `Changed` runs on the thread that made the change (often the overlay's render thread, or the window thread for the
   in-game setting), after the new values are in place. Keep it short. A handler that throws is logged under its mod and
   does not stop the others; a mod's handlers are dropped when it unloads.
+
+### The game look's window frame (since 0.2.0-dev.32.2)
+A `Ui.Window` or `Ui.Screen` (not full-screen) in the game's look (`UiStyle.Player` while the player's look is the game's or
+the translucent one, or `UiStyle.Game`; no `Theme`) wears the frame of the approved design: a solid reading surface, the
+game's ornamented gold frame (read from the player's game; a hairline where it cannot be), and a title row with Kiln's mark,
+the window's title in capitals and a close button (drawn by kiln.ui.chrome, `kiln_ui_chrome.h`). Plain ImGui drawn inside
+takes the design's tokens (`UiGameLook.Tokens`): colours, paddings and the controls' text size (21 units), at the game
+look's scale. `BackgroundAlpha` sets the surface's opacity. `UiStyle.Kiln` or your own `Theme` keep your window as you
+draw it, without the frame.
+
+- **Ui.Scale** is the scale of the look in effect where it is read: inside a game-look window the game's own UI scale (its
+  pixels per unit at its 1920x1080 canvas and its UI-scale setting, times Kiln's size), elsewhere (your `Ui.Frame` drawing,
+  other looks) the display's DPI scale as before. Size your windows' contents with it, not with a scale read outside.
+- **The player's setting** "Match the game's UI scale" (Kiln's config `kiln/config/game-look-client.json`,
+  `matchGameUiScale`, default on; Mods page > **Kiln settings**): off sizes the game look's windows by the display's DPI
+  rule as before 0.2.0-dev.32.2.
+- **Mods made for an older mod API** (below 0.2.35: `kilnBuild.api`, else the lowest version `apiVersion` admits) keep the
+  look they had in 0.2.0-dev.32.1 everywhere: their windows, screens, crafting and inventory panels, config pages and
+  `ui.Look(UiStyle.Game)` get the classic game look at the DPI scale, without the frame, and their `ui.Scale` is the DPI
+  scale. Toasts and HUD lines take the new look for every mod (below).
+- `UiWindowOptions.Backdrop = false` (KILNX033) keeps the world sharp behind a window that takes input (The world behind,
+  below).
+- **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` (KILNX033) draws
+  the window or screen exactly as an older mod's: the classic game look at the DPI scale, ImGui's own title bar, no frame,
+  `ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
+  `ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
+  (`UiThemeSpec { Base = UiStyle.Game }`) is drawn in the same classic recipe, at the DPI scale and without the frame, with
+  your colour changes; `ClassicLook` is that look with no theme of yours.
 
 ### Mod themes
 ```csharp
@@ -1248,6 +1285,18 @@ screen is not known it shows. By default a line shows over the menus too. `GameS
 `Ui.Frame += ui => …` runs every overlay frame for custom drawing. For drawing shapes, text and images every frame,
 in pixels or at world positions with the game's camera, use `RenderFrameEvent` ([render.md](render.md)): it draws under
 Kiln's windows and turns off a handler that is too slow.
+
+**In the game look** (since 0.2.0-dev.32.2, the player's look is the game's): toasts are the design's notices. A toast's first
+line is its title, the lines after it its body (wrapped, cut after four lines), under the kind in words (Information,
+Success, Warning, Error) with the game's icon for it, entering one after another with the game's notice sound. Every
+anchor at the bottom (the default, `BottomRight`) goes to one stack at the left of the play view, the newest at its
+bottom edge; `TopCenter` (a server notice) shows under the compass, `TopLeft` under the status bars and `TopRight` under
+the minimap. HUD lines are boxes at anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
+the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. A line can carry the
+design's icon and bold value (KILNX033): `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
+(the icon 23 units square, as the image is; in another look the value follows the text as " · 84 m" and the icon is left
+out). In Kiln's ember look or a mod's theme, toasts and HUD lines stay as they were.
+Details: [modding/game-look-ui.md](modding/game-look-ui.md#toasts-server-notices-and-hud-lines).
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
 named (else its reason) for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is
@@ -1514,6 +1563,17 @@ belongs to (a UI site in Kiln.Ui, a gameplay site in Kiln.Gameplay, and so on). 
 itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 
 ## The Kiln menu (the mod manager)
+**Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
+pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
+**Conflicts**; **Tools** under Developer), the section's page, and a hint bar for the device used last. Q / E or LB / RB
+switch sections, Esc or B goes back one step at a time and closes the menu last, the world behind is blurred (the
+player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
+settings form, its keys, its menu entry as the Mods page's main action):
+[modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu).
+
+The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
+(a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.
+
 A page in the player's look (the game's colours and its UI font unless the player chose another look under **Kiln
 settings > Look**, [Looks and themes](#looks-and-themes-020-dev2916)), opened by the menu key (Insert), the main menu's and the
 pause menu's **Mods** entry; Escape (gamepad B) or the **Back** hint goes back. A title, a tab row of sections, a footer
@@ -1656,6 +1716,18 @@ How the game side works, and what still has to be checked on a real client: [doc
 "Main-menu pages".
 
 `tools/ui-preview/` renders the page to PNGs on Linux without the game (its README).
+
+### The world behind (since 0.2.0-dev.32.2)
+While the stand-alone Kiln menu, a Kiln screen with `DimBackground` (the default) or a Kiln window with `Interactive` (the default) is
+open, the world behind is blurred and dimmed like behind the game's own tabbed menus: kiln.screen's backdrop, drawn under Kiln's overlay
+([services/screen.md](services/screen.md#the-backdrop-since-020-dev322)). The page inside the game's main menu, HUD lines, toasts and
+windows that take no input leave the world as it is. Windows and screens of a mod made for a mod API older than 0.2.35 (its
+`kilnBuild.api`, else the lowest version its `apiVersion` admits) never ask for it: they show the world as they always did (a screen
+that dims keeps its plain dark layer). A window can opt out; Kiln's own windows over a game screen (the map's right-click menu, item
+details) and its developer tools do. The player's setting `blurBehindMenus` (Kiln's config `kiln/config/backdrop-client.json`, in game
+**Settings > Kiln > Blur behind menus**): `On` (blurred and dimmed), `DimOnly` (Kiln's plain dark layer as before, no GPU pass: the world stays sharp), `Off`
+(nothing behind Kiln's screens and windows; the stand-alone menu keeps its plain layer, which its text needs). Where kiln.screen cannot
+draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
 
 ## C (native plugins)
 Key callbacks: `subscribe_key` gets keyboard keys only, as it always did, so a plugin built against an older `kiln_ui.h`
@@ -2364,3 +2436,47 @@ Not verified in a real game yet (static analysis of client 26430625 and host tes
 - crafts from a screen opened this way accepted (and refused) by a joined server;
 - the screen closing when its entity disappears;
 - the game's own interactions and screens taking over while a request waits.
+
+## Game-look foundation (experimental)
+
+Since 0.2.0-dev.32.2, experimental (`KILNX033`, opt in with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). The foundation of
+Kiln's in-game UI in the game's own look, which Kiln's menu, its window frame, its toasts and its widgets are built on,
+and which mods use too: `UiGameLook.Tokens` (the design's colours, sizes, type styles and motion, with the player's text
+size, reduced motion and sound switch; `ui.TokenOverride`, `ui.TokenLook()`), `UiGameLook.Scale` (the one UI scale: the
+game's pixels per UI unit times the player's Kiln size), the type styles `GameTextStyle.UiScreenTitle` to
+`GameTextStyle.UiPlaceholder` (`ui.StyledText`, `ui.MeasureStyledText`, `RenderDraw.GameText`), the game's UI art
+(`UiGameLook.Art`, `UiGameLook.ArtAt`, `ui.NineSlice`, `ui.NineSliceImage`), its menu sounds (`UiGameLook.PlaySound`) and
+its controller glyphs (`UiGameLook.PadGlyph`). Everything of the game's is read from the player's own game files at run
+time, never shipped; where it cannot be read the UI stays usable (flat colours, the system font, no sound). The guide:
+[modding/game-look-ui.md](modding/game-look-ui.md).
+
+Native plugins have the same through the `kiln.ui.theme` service (`native/core/abi/services/kiln_ui_theme.h`), the
+window frame, notices and HUD boxes through `kiln.ui.chrome` (`kiln_ui_chrome.h`).
+
+## Game-look widgets (experimental)
+
+Since 0.2.0-dev.32.2 (`KILNX033`): the widget set Kiln's menu is drawn with, for mods' windows too: `ui.ActionButton`,
+`ui.Toggle`, `ui.CheckOption`, `ui.ValueSlider`, `ui.Dropdown`, `ui.TextBox`, `ui.SearchField`, `ui.TabStrip`,
+`ui.KeyHint`, `ui.HintBar`, `ui.ListRow` in a `UiScrollList`, `ui.Card`, `ui.ItemSlotTile`, `ui.ValueRow`,
+`ui.StateBadge`, `ui.InfoTip`, `ui.InfoLine`, `ui.Meter`, `ui.SectionDivider`, `ui.FocusRing`, `ui.BeginGamePanel` /
+`ui.EndGamePanel`, with `UiWidgetOptions`, `ui.PlaceNextWidget`, `ui.LastWidget` and `UiWidgets.Available`; and
+`UiLetterBoard` for typing with a controller. One section each, with examples:
+[modding/game-look-ui.md](modding/game-look-ui.md#the-widget-set). Native plugins: `kiln.ui.widgets`
+(`native/core/abi/services/kiln_ui_widgets.h`).
+
+## Working on Kiln's UI (contributors)
+
+Kiln's in-game UI can be drawn without the game:
+
+- `native/services/ui/tests/render_harness/` ([README](../../native/services/ui/tests/render_harness/README.md)) draws
+  Kiln's native drawing (the foundation, the widgets, the window frame and notices) with Dear ImGui's software rasteriser
+  into PNGs, with the game's fonts and textures read from a local game install when there is one (neutral placeholders
+  otherwise), and checks what the pictures rely on (`run.sh --check`).
+- `tools/ui-preview/` ([README](../../tools/ui-preview/README.md)) runs Kiln.Ui's real pages (the Kiln menu, its
+  sections) against that native code and writes PNGs. Its plate gate, `tools/ui-preview/gate.sh`, compares the pages'
+  scenes with the approved design's plates region by region and fails a region over its limit; a lane changing a page
+  runs it with `--require <lane>` (the plate's owner in `tools/ui-preview/plates.json`), so a region its scene still
+  leaves unimplemented fails too. The README has the options and how to add a scene.
+
+Game assets stay out of the tree: the harness and the preview read them from the local install at run time into
+`$KILN_OUT`, never into the repository.

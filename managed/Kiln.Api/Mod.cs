@@ -121,6 +121,14 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// its own Steam peer message leases (<c>SteamMessages.Open</c> in Kiln.Network refuses every other mod). Since
     /// 0.2.0-dev.30.3.</summary>
     public bool SteamMessages { get; init; }
+
+    /// <summary>The full path of the icon the mod's <c>kiln.mod.json</c> names (<c>"icon"</c>, a PNG in the mod folder:
+    /// 256 x 256 px, sRGB, the silhouette inside the middle 214 x 214 px); null when it names none or a path Kiln does not
+    /// read (a warning in kiln.log says why). Whether the file is there and readable is not checked here: Kiln.Ui's
+    /// <c>ModIcons</c> reads it and gives the default emblem of the mod's engine for a missing or unreadable file, as
+    /// Kiln's menus and the launcher show it. Since 0.2.0-dev.32.2.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033")]
+    public string? Icon { get; init; }
 }
 
 /// <summary>Everything a mod gets from Kiln. One per loaded mod instance.</summary>
@@ -195,6 +203,13 @@ public sealed class ModContext
     /// the one managed source of a mod's generation, for the old APIs' front-ends that route a Gate mod's call to the registry
     /// (G11b: Gems.AllowSockets). 0 for Kiln's own contexts and in tests that do not set it.</summary>
     internal int GateGeneration { get; set; }
+
+    /// <summary>The mod API version the mod was made for: kiln.mod.json's <c>kilnBuild.api</c> (the Kiln.Api Kiln.Sdk compiled it
+    /// against), else the lowest version its <c>apiVersion</c> admits; a pre-release counts as its release. Null for Kiln's own
+    /// contexts, in tests that do not set it, and when neither reads. Kiln.Host sets it when it makes the context
+    /// (ModApiBuiltFor.Of). A service keeps a published mod's behaviour with it when a release changes a default the mod cannot
+    /// have chosen (Kiln.Ui: the world behind a window is calmed only for mods made for mod API 0.2.35 or later).</summary>
+    internal Version? BuiltForApi { get; set; }
 
     /// <summary>Services use this to attribute work (and callbacks) to the calling mod. Tick thread only.</summary>
     [ThreadStatic] internal static ModContext? CurrentMod;

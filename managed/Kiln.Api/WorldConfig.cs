@@ -62,6 +62,7 @@ public static partial class Config
             Files.Add(file);
         }
         if (mod is not null) mod.Retiring += () => Unregister(file);
+        file.ReportTagWarnings();
         try
         {
             file.BindWorld(WorldConfigs.Current());

@@ -62,3 +62,112 @@ its yes), `checks-note` (the fail note being typed, with a guard warning).
 
 Limits: the backdrop is not the game's picture; ImGui is rasterised on the CPU (close to the GPU result, not equal); the
 game's own menu entries and transitions are not drawn; the gamepad is not simulated (keys are: `Scene.Keys`).
+
+## Plates: the visual gate of the in-game UI redesign
+
+One scene per plate of the approved design (the private mock, `/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock/renders`,
+plates 01-18), drawn by Kiln.Ui's real code with the real `kiln.ui.theme` and `kiln.ui.widgets`, then scored against the
+plates region by region. Every lane of the redesign runs it:
+
+```sh
+tools/ui-preview/gate.sh                                      # this tree: every plate (about 3 minutes), the report
+tools/ui-preview/gate.sh --plate 13                           # one plate (its id, number or scene)
+tools/ui-preview/gate.sh --no-game                            # the placeholders even when the game is installed
+tools/ui-preview/gate.sh --report-only                        # exit 0 even when a region is over its limit
+tools/ui-preview/gate.sh --require C2                         # a C2 region the scene leaves not implemented fails too (plates
+                                                              # without a C2 region require nothing: one run can name every lane)
+tools/ui-preview/gate.sh --branch dev32/ui-b1                 # another branch, untouched: a temporary worktree of it
+tools/ui-preview/gate.sh --branch dev32/ui-b1 --branch dev32/ui-b2   # ... or a merge of several (and the gate)
+tools/ui-preview/gate.sh --plate 12 --glyphs playstation      # the input the widgets see (default: plates.json's per plate)
+tools/ui-preview/preview.sh --build-only                      # does the shim link on this tree? (a missing symbol by name)
+tools/ui-preview/selftest.sh                                  # the gate's own self-test (seconds; no build, no game)
+```
+(`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
+with `--branch`): `report.md` (the result first; per plate: state, data source, per region colour, structure and coverage
+scores, limits, verdict and a reading such as "darker by 6 L, much less detail"), `report.json`, and per plate `<id>.png`
+(the render), `<id>.status.json` (what the scene could draw), `<id>.diff.png` (the colour difference as a heat map over
+the render, the regions outlined with their scores) and `<id>.side.png` (plate | preview | difference). Exit 1 when a
+region the scene drew is over its limits, a scene failed or did not render (no picture, no status.json, a picture of
+another size, or a picture an earlier run left: every status.json carries its run's id), a plate is missing, a required
+region is not implemented, or the shim or the preview app did not build (the previous build is never used); exit 2 when
+plates.json is not valid (plate ids and files must be plain names: they name the work folder the run deletes and
+rewrites), 3 when `--branch` meets a merge conflict. A pass says how many regions it judged; a run in which every region
+is not implemented reads **NOTHING GATED**, never "pass". A region plates.json marks `"accept": "<reason>"` (a difference
+from the plate the owner decided to keep) reads **ACCEPTED** with its scores and the reason, listed in the report's head
+and counted apart in the result line: never a pass, never a failure, and `--require` counts it as implemented;
+`"accept_placeholders": "<reason>"` does the same only in a run with the placeholders (a difference the stand-in font or
+art makes; with the game's data the region is judged as usual). One run
+at a time per `KILN_OUT` (a second waits). The
+app builds with `-m:4 -p:UseSharedCompilation=false --disable-build-servers` (no shared compiler servers outside the
+caller's slot) and `LP_NUM_THREADS` defaults to 4.
+`--branch` merges into a temporary detached worktree of the first branch (its own `mktemp` folder, removed on every exit,
+Ctrl-C included): the other branches, then your worktree's HEAD (which carries the gate, and with it your branch) unless
+the first branch already has it; no branch, index or other worktree is touched, no hook runs. Needs g++, zlib, binutils'
+nm, the .NET SDK, python3 with numpy and Pillow.
+
+How it works:
+- `theme_shim.cpp` and the kiln.ui sources: preview.sh picks them by rule, no list to keep up to date. Drawn and linked
+  whole: `style.cpp`, `theme.cpp`, `game_art.cpp`, `ui_scale.cpp`, `render.cpp` and every `widgets*.cpp` the tree has
+  (one that does not build stops the preview). Every other `native/services/ui/*.cpp` that builds without the game goes
+  into an archive the linker takes a file from only when the drawn code calls into it; the ones that do not build here
+  (Win32, Vulkan, hooks: `input.cpp`, `ui.cpp`, `vk.cpp`, ...) are left out, and shim.cpp / theme_shim.cpp stand in for
+  what the drawn code needs from them: the `KilnUiApi` table (shim.cpp), the widgets' input snapshot
+  (`kui::input_widgets_input` / `input_set_glyphs`, built with D1's `input_device.h` as input.cpp builds it: the device
+  and glyph family the plate asks for, nothing held, live) and the theme's pad family (`kui::theme_set_pad_family`, when
+  the tree has it). The link uses `-Wl,--no-undefined`: a symbol nothing defines stops the build with its name and the
+  sources left out (their errors in `$KILN_OUT/ui-preview/extra-<name>.log`); the fix is a stand-in in theme_shim.cpp,
+  never a scene that draws less. `preview.sh --build-only` checks just that. theme_shim.cpp serves `kiln.ui.theme` and
+  `kiln.ui.widgets` from the linked code (shim.cpp asks it first). Their game comes from the offline render harness
+  (`native/services/ui/tests/render_harness`, used as is): `fake_game.h` serves kiln.types, kiln.assets (with
+  `texture_rgba`) and kiln.audio from what the harness's `game_ui_data.py` read from the local game into
+  `$KILN_OUT/ui-preview/game/` (never the tree), or from its `placeholders.h` (grey art, the system's serif faces) when
+  the game is not installed: the gate runs without it. The game UI system's canvas for the window size is fed before
+  every frame (the one UI scale). Behind the plates the shim paints a dark, soft stand-in for the dimmed game.
+  `kui::widgets_table()` is asked for weakly (a tree without the widget set still links): status.json and the report
+  then say `widgets: false` / **kiln.ui.widgets: NOT LINKED** and its regions are not implemented; a tree that has
+  `widgets*.cpp` but no definition of it stops the build instead.
+- Input: keyboard and mouse unless the plate's `input` in plates.json says `xbox`, `playstation` or `switch` (a pad with
+  those glyphs; plate 12 is `xbox`); `--glyphs keyboard|xbox|playstation|switch` sets it for every plate (and for the
+  non-plate scenes). status.json records it. The pointer and keys a scene drives are its own (`Plates.Mouse`, `Plates.Key`).
+- `plates.json`: per plate its file, size, scene, pixels per unit (`ui_scale`, plate 13 is drawn at 1 px per unit) and
+  the regions scored (`rect` in the plate's pixels, `owner` = the lane that draws it), with the limits.
+- `Kiln.Ui.Preview/Plates*.cs`: the runner (`--plates`), the design's 46-mod review profile as the files the real
+  ModCatalog reads (`PlatesFixture.cs`; the mock's icons copied into the work folder when the mock is there), the scenes
+  (`PlatesScenes.cs`) and the preview's view of the `kiln.ui.widgets` table (`PlatesWidgets.cs`). A scene marks every
+  region it cannot draw with code that exists as not implemented (reported with its score as a baseline, never failed):
+  plate 13 asks the widgets table for each row's member (hover, pressed and focused cells are each drawn in their own
+  frames with the pointer or focus on them, reduced motion on); plate 18 looks for the modicons lane's `ModIcons`; the
+  shell plates draw today's Kiln menu as their baseline until C1's shell and the C pages exist.
+- A lane's scenes live in its own file, `Kiln.Ui.Preview/Plates<Page>.cs` (e.g. `PlatesSettings.cs`, `PlatesMods.cs`),
+  so no two lanes edit the same one: a `[ModuleInitializer]` there calls `PlateScenes.Use("settings", "C3", r => ...)`
+  for each scene it draws, replacing the baseline. Two lanes giving the same scene, or a scene name no plate of
+  plates.json has (a typo would leave the plate on its baseline), stop the run with the reason; each status.json and the
+  report say who drew the plate (`drawn_by`: the lane, the baseline, or a file that set `PlateScenes.All[...]` directly,
+  which still works but is not checked for clashes).
+- Shell plates (the Kiln menu with a page in it): C1's `PlatesShell.cs` gives them with `PlateScenes.UseShell` (the shell
+  with today's page, only C1's regions implemented); the page lane's `PlateScenes.Use` replaces that scene (either order,
+  no clash) and opens the shell with `PlatesShell.Open(r, section, target)`, leaving no region not implemented, so one
+  scene scores both lanes (C2: 01, 07, 12, 15; C3 does the same for 02, 08, 16, 17 and C4 for 03-06, 14).
+- `compare.py`: per region a colour score (mean CIE76 delta E after a 2 px blur: the plate shifted 3 px scores 2, 15 %
+  darker 4, another page of the design 10, today's menu 10-16; limit 6), a structure score (how far the edges differ
+  after a 3 px blur, 0..1: a 3 px shift 0.25-0.4, today's menu 0.8-0.95; limit 0.55) and a coverage score (the share of
+  the plate's edges the render has in the same place: a 3 px shift or softer anti-aliasing keeps 0.7-0.95, half the
+  region's text gone or the text gone with its frames kept 0.25-0.65, an empty region under 0.2; minimum 0.6). Coverage
+  is there because the other two forgive lost drawing: the mean colour of a region that is mostly background hardly
+  moves when its text or one badge is missing, and the symmetric structure score of a region with two thirds of its
+  edges gone is still about 0.5. With the placeholders the limits are 1.5 x, + 0.1 and - 0.1. The blur scales with the
+  plate's pixels per unit. Renders and plates must be the plate's size (never resized to fit).
+- `selftest.sh` / `selftest.py`: compare.py's verdicts on synthetic pairs made at run time (honest renders pass; flat,
+  covered, half-empty, text-less, scaled, moved-down and wrong-size renders fail; the bookkeeping failures above) and
+  gate.sh `--branch` in a throwaway repository (exit codes, cleanup on every exit, two runs at once, spaces in paths).
+
+For a lane: when your widget or page lands, give your plates' scenes from your own `Plates<Page>.cs` (above), or for a
+widget row replace the baseline in `PlatesScenes.cs` and drop its `NotImplemented` calls, and run the gate with `--require <your lane>` (plates.json's `owner`) so a
+region you forgot to switch on fails instead of reading "not implemented"; add regions or tighten limits in
+`plates.json` if a plate needs it (a looser per-region limit needs a reason in the lane's report). Limits: the backdrop
+is a stand-in (regions are Kiln's surfaces only); CPU rasterised (close to the GPU, not equal); the placeholders' grey
+art and serif faces score worse than the game's (hence the looser limits); a plate's own state (a hovered row, a focused
+field, a connected server) needs the scene to drive it; the scores are per region, so a small element (an icon, a count
+badge) in a large region can be missing or wrong and still pass, and a region moved sideways by up to about 20 px keeps
+most of its horizontal edges and can pass too (a move up or down of 8 px fails): look at `<id>.side.png`, the scores
+are a floor, not the review.
