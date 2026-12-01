@@ -142,6 +142,7 @@ public static class Places
     private static long _retryAt;       // when a failed read may run again (long.MaxValue: never, data of another shape)
     private static bool _reading;       // a read is under way (off the tick thread)
     private static TaskCompletionSource<bool> _ready = NewReady();
+    private static long _generation;     // a read from a previous world must never publish in this one
 
     /// <summary>What a tick-thread call says while the read runs.</summary>
     internal const string ReadingText = "the game's places are being read off the tick thread (from the world's start, about a second); await Places.WhenReady, or check Places.Ready";
@@ -159,7 +160,7 @@ public static class Places
 
     /// <summary>The place <paramref name="position"/> is in, the most specific one when places nest (a district of the
     /// capital before the capital, the smallest space first); null when it is in none. The game's places are read once per
-    /// process, off the tick thread, from the world's start (since 0.2.0-dev.32.3; before, the first call read them on its
+    /// world, off the tick thread, from the world's start (since 0.2.0-dev.32.3; before, the first call read them on its
     /// own thread). Any thread: on the tick thread it never waits for the read (see <see cref="Ready"/>); on another thread
     /// it waits for it.</summary>
     /// <exception cref="KilnUnavailableException"><c>world.places</c> is off: kiln.assets cannot read the world data here,
@@ -228,7 +229,8 @@ public static class Places
     public static bool Ready => Volatile.Read(ref _table) is not null;
 
     /// <summary>Completes when the read is over: true when the places are read (<see cref="Ready"/>), false when this build's
-    /// data cannot be read (<c>world.places</c> is off for good: data of another shape). While the data is not there yet
+    /// data cannot be read (<c>world.places</c> is off for this world: data of another shape), or the world changes before
+    /// the read finishes (ask again for the next world's task). While the data is not there yet
     /// (resources still loading) it stays pending and the read is tried again. Asking starts the read off the tick thread
     /// when none runs. Its continuations never run inside Kiln's read: an <c>await</c> resumes on the caller's
     /// synchronization context (the mod's scheduler on the tick thread). Never faults. Any thread. Since 0.2.0-dev.32.3.</summary>
@@ -292,9 +294,11 @@ public static class Places
     internal static void Warm()
     {
         if (Volatile.Read(ref _table) is not null) return;
+        long generation;
         lock (Gate)
         {
             if (_table is not null || _reading) return;
+            generation = _generation;
             var now = Environment.TickCount64;
             if (_why is not null && now < _retryAt) return;
             _retryAt = now + 10_000;  // data that is not there yet is tried again after 10 s, not at every call
@@ -303,13 +307,14 @@ public static class Places
         }
         try
         {
-            _ = Background(ReadOnce);
+            _ = Background(() => ReadOnce(generation));
         }
         catch (Exception e)
         {
             // no thread for it now (the pool refused): the next call starts it again
             lock (Gate)
             {
+                if (generation != _generation) return;
                 _reading = false;
                 _retryAt = 0;
                 Monitor.PulseAll(Gate);
@@ -319,8 +324,10 @@ public static class Places
     }
 
     // The read itself, off the tick thread: the table is made in full, then published at once
-    private static void ReadOnce()
+    private static void ReadOnce(long generation)
     {
+        lock (Gate)
+            if (generation != _generation) return;
         PlaceTable? table = null;
         string? why = null;
         var never = false;
@@ -348,9 +355,9 @@ public static class Places
             why = $"the game's world data could not be read ({e.GetType().Name}: {e.Message})";
             never = true;
         }
-        TaskCompletionSource<bool> ready;
         lock (Gate)
         {
+            if (generation != _generation) return;
             _reading = false;
             if (table is not null)
             {
@@ -362,12 +369,11 @@ public static class Places
                 _why = why;
                 if (never) _retryAt = long.MaxValue;
             }
-            ready = _ready;
             Monitor.PulseAll(Gate);
+            if (table is not null) ServiceCaps.Report(Capability, CapabilityState.Available);
+            else ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, why!);
+            if (table is not null || never) _ready.TrySetResult(table is not null);
         }
-        if (table is not null) ServiceCaps.Report(Capability, CapabilityState.Available);
-        else ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, why!);
-        if (table is not null || never) ready.TrySetResult(table is not null);
     }
 
     /// <summary>The row before the first read (Kiln.Blocks' rows): pending, the places are read when a world is there; after
@@ -383,16 +389,20 @@ public static class Places
         }
     }
 
-    /// <summary>Tests: forget the places read.</summary>
+    /// <summary>A world change (also tests): forget the places read and finish any old world's pending wait.</summary>
     internal static void Forget()
     {
         lock (Gate)
         {
-            _table = null;
+            ++_generation;
+            Volatile.Write(ref _table, null);
             _why = null;
             _retryAt = 0;
             _reading = false;
+            _ready.TrySetResult(false);
             _ready = NewReady();
+            Monitor.PulseAll(Gate);
+            ReportRow();
         }
     }
 
@@ -772,13 +782,14 @@ internal static class PlaceVisits
 
 /// <summary>Kiln's own step that starts the read of the game's places as soon as a world is there (since 0.2.0-dev.32.3;
 /// Living Legends, PR #47 review), so the first <see cref="Places.At"/> finds them read: started at the first service tick
-/// (ServiceTick.AutoStart, Kiln.PlacesStartup), it asks <see cref="Places.Warm"/> each step while they are not read (a read
-/// under way, or a failed one's wait, makes that a no-op) and goes once they are, or once this build's data turned out
-/// unreadable for good.</summary>
+/// (ServiceTick.AutoStart, Kiln.PlacesStartup), it asks <see cref="Places.Warm"/> each step (an existing table, a read under
+/// way, or a failed one's wait makes that a no-op). It keeps watching world sessions, so each world gets its own table
+/// and a previous world's unfinished read can never publish there.</summary>
 internal static class PlacesWarmup
 {
     private static IDisposable? _tick;
     private static readonly object Gate = new();
+    private static (bool Server, long Session)? _world;
 
     /// <summary>A world whose resources are loaded is there: a server world starting or running (a dedicated server, a game
     /// that hosts), or a joined game. Never the main menu.</summary>
@@ -799,19 +810,23 @@ internal static class PlacesWarmup
 
     private static void Step()
     {
-        if (Places.Settled)
+        var phase = Lifecycle.Phase;
+        (bool Server, long Session)? world = null;
+        if (WorldIsThere(phase, clientInGame: false)) world = (true, Lifecycle.ServerSession);
+        else
         {
-            lock (Gate)
+            try
             {
-                _tick?.Dispose();
-                _tick = null;
+                if (Client.Available && Client.InGame) world = (false, Client.ClientWorldSession);
             }
-            return;
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { }
         }
-        bool inGame;
-        try { inGame = Client.Available && Client.InGame; }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { inGame = false; }
-        if (WorldIsThere(Lifecycle.Phase, inGame)) Places.Warm();
+        if (_world != world)
+        {
+            _world = world;
+            Places.Forget();
+        }
+        if (world is not null) Places.Warm();
     }
 }
 

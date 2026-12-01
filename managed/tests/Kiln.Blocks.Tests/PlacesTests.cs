@@ -388,6 +388,51 @@ public sealed class PlacesTests : IDisposable
     }
 
     [Fact]
+    public void TheWarmupResetsPlacesBetweenWorlds()
+    {
+        Places.Read = Reader(World());
+        var phase = Lifecycle.Phase;
+        var step = typeof(PlacesWarmup).GetMethod("Step", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        try
+        {
+            Lifecycle.Phase = ServerPhase.Starting;
+            step.Invoke(null, null);
+            Assert.True(Places.Ready);
+            Lifecycle.Phase = ServerPhase.Idle;
+            step.Invoke(null, null);
+            Assert.False(Places.Ready);
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Starting;
+            step.Invoke(null, null);
+            Assert.True(Places.Ready);
+        }
+        finally
+        {
+            Lifecycle.Phase = phase;
+        }
+    }
+
+    [Fact]
+    public void AReadFromThePreviousWorldCannotPublishOrStrandItsWaiter()
+    {
+        var queued = new List<Action>();
+        Places.Background = work => { queued.Add(work); return Task.CompletedTask; };
+        Places.Read = Reader(World());
+        var previous = Places.WhenReady;
+        Places.Forget();
+        Assert.True(previous.IsCompletedSuccessfully);
+        Assert.False(previous.Result);
+        var current = Places.WhenReady;
+        Assert.NotSame(previous, current);
+        queued[0](); // the previous world's delayed read
+        Assert.False(Places.Ready);
+        Assert.False(current.IsCompleted);
+        queued[1]();
+        Assert.True(Places.Ready);
+        Assert.True(current.Result);
+    }
+
+    [Fact]
     public void TheListOfPlacesCannotBeChangedByAMod()
     {
         var t = World();
