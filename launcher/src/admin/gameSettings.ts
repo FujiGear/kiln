@@ -112,6 +112,15 @@ export const NS_PER_MIN = 60e9;
 /** The spec with the server's own range of the setting (settings_get `ranges`; durations in nanoseconds), when it reports one: a
  * factor's bounds as the game's float32s give them (0.2 for 0.2000000030), whole numbers and minutes rounded inwards so every value
  * the slider offers is inside the range. Without a range (an older server) the table's game ranges stand. */
+/** The rows of the settings the server's game build has. A server that reported its values (settings_get) lists exactly the
+ * settings of its build (kiln.settings reads them from the game's reflection), so a row it did not report is a setting that
+ * build does not have (server 27054986 removed fishingDifficulty) and is left out. Nothing reported yet: every row (each
+ * then shows "not reported"). */
+export function settingsOnServer(specs: SettingSpec[], values?: Record<string, unknown>): SettingSpec[] {
+  if (!values || Object.keys(values).length === 0) return specs;
+  return specs.filter((s) => s.key in values);
+}
+
 export function withRange(spec: SettingSpec, range?: { min: number; max: number }): SettingSpec {
   if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min > range.max) return spec;
   if (spec.kind === "factor") {
