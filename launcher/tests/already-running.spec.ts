@@ -6,6 +6,11 @@ import { expect, test, type Page } from "@playwright/test";
 const TITLE = /Kiln Launcher( 0\.2\.0-dev\.32\.7)? is already running/;
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock.calls());
 const dialog = (page: Page) => page.getByRole("dialog", { name: TITLE });
+/** A press of the controller as the native reader sends it (src/deck/input.ts). */
+async function pad(page: Page, button: string) {
+  for (const pressed of [true, false]) await page.evaluate(([b, p]) => (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock
+    .emit("kiln://gamepad", { kind: "button", button: b, pressed: p, repeat: false, device: "event9" }), [button, pressed] as const);
+}
 
 test("a launcher that answers: Close it and continue opens this one; never the beta copy's dialog", async ({ page }) => {
   await page.goto("/?peer=new#/settings/mods");
@@ -82,4 +87,27 @@ test("focus follows the step: the main button of each, from the keyboard alone",
   await expect(close).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeVisible();
+});
+
+test("the Steam Deck controller: the D-pad moves between the buttons, A presses, B is Back", async ({ page }) => {
+  await page.goto("/?peer=old&deck=steamdeck");
+  await expect(dialog(page)).toBeVisible();
+  const quit = dialog(page).getByRole("button", { name: "Quit" });
+  const close = dialog(page).getByRole("button", { name: "Close it and continue" });
+  await expect(close).toBeFocused();
+  await pad(page, "left");
+  await expect(quit).toBeFocused();
+  await pad(page, "right");
+  await expect(close).toBeFocused();
+  await pad(page, "a");
+  await expect(dialog(page).getByRole("button", { name: "End it and continue" })).toBeFocused();
+  await pad(page, "b");
+  await expect(close).toBeFocused();
+  await pad(page, "a");
+  await expect(dialog(page).getByRole("button", { name: "End it and continue" })).toBeFocused();
+  await pad(page, "a");
+  await expect(dialog(page)).toHaveCount(0);
+  const c = await calls(page);
+  expect(c).toContain("launcher_peer_close");
+  expect(c).not.toContain("deck_quit");
 });

@@ -3,6 +3,7 @@ import * as api from "../api/commands";
 import { Button, Modal, Splash, errorText } from "../ui";
 import { useT } from "../i18n";
 import { AlreadyRunning } from "./AlreadyRunning";
+import { GatePad } from "../deck/gatePad";
 
 export function SnapshotGate({ children }: { children: ReactNode }) {
   const t = useT();
@@ -35,6 +36,7 @@ export function SnapshotGate({ children }: { children: ReactNode }) {
     <Button onClick={() => void api.deckQuit()}>{t("shell.dataFolderGate.quit")}</Button>
     {status?.canContinue && <Button variant="primary" onClick={() => void go()}>{t("shell.snapshotGate.goOn")}</Button>}
   </>}>
+    <GatePad />
     <p>{t("shell.snapshotGate.held")}</p>
     {(status?.reasons ?? []).map((reason) => <p key={reason}>{reason}</p>)}
     {error && <p>{error}</p>}

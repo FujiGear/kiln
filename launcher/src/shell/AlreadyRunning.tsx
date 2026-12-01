@@ -8,8 +8,10 @@
 //   to launcher.log, src-tauri/src/commands/snapshot.rs);
 // - focus on each step's main button, at every step change;
 // - a launcher that is closing is not "a program Kiln cannot tell" for a moment (steadyHolders);
+// - the controller, as in the Deck UI (deck/gatePad.ts).
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
+import { useGatePad } from "../deck/gatePad";
 import { Button, Modal } from "../ui";
 import { useT, type TFunction } from "../i18n";
 
@@ -180,6 +182,8 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     back: () => setStep("ask"),
     retry: () => void goOn(),
   };
+  // the controller: B is Back on the confirmation, nothing elsewhere (the screen cannot be dismissed)
+  useGatePad(step === "confirmEnd" ? on.back : undefined);
   return <Modal open locked onClose={() => {}} title={peerTitle(t, holders)}
     footer={<AlreadyRunningFooter holders={holders} step={step} on={on} />}>
     <AlreadyRunningBody holders={holders} step={step} error={error ? t(error) : null} />

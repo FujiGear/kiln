@@ -28,7 +28,7 @@ pub fn refusal() -> Option<Error> {
     (s.phase != "ready").then(|| Error::new(ErrorCode::Busy, if s.reasons.is_empty() { "Preparing the copy from before the beta.".into() } else { s.reasons.join("\n") }))
 }
 pub fn command_refusal(cmd: &str) -> Option<Error> {
-    if matches!(cmd, "snapshot_status" | "snapshot_continue" | "launcher_peer_show" | "launcher_peer_close" | "launcher_peer_retry" | "app_info" | "app_started" | "app_render_frame" | "data_folder_get" | "deck_quit" | "app_open_url" | "task_list" | "task_get" | "task_cancel") { None } else { refusal() }
+    if matches!(cmd, "snapshot_status" | "snapshot_continue" | "launcher_peer_show" | "launcher_peer_close" | "launcher_peer_retry" | "deck_gamepad" | "app_info" | "app_started" | "app_render_frame" | "data_folder_get" | "deck_quit" | "app_open_url" | "task_list" | "task_get" | "task_cancel") { None } else { refusal() }
 }
 /// A restore of the beta copy stopped half way (its journal is there): only its recovery writes the folder.
 pub fn restore_unfinished(root: &Path) -> bool { present(root, super::JOURNAL) }

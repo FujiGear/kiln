@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { LauncherHolder } from "../src/api/commands";
 import { t } from "../src/i18n";
 import { AlreadyRunningBody, AlreadyRunningFooter, HOLD_GONE_MS, peerChoices, peerErrorKey, peerTitle, steadyHolders, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
+import { deckStart } from "../src/deck/gatePad";
 import en from "../src/i18n/en.json";
 import { flatten } from "../src/i18n/format";
 import { readdirSync, readFileSync } from "node:fs";
@@ -151,4 +152,12 @@ test("a launcher that is closing is not shown as an unknown program for a moment
   expect(steadyHolders({ shown: undefined, since: null }, [older], 0).shown).toEqual([older]);
   // another launcher in its place is no loss: shown at once
   expect(steadyHolders(start, [{ ...older, pid: 77 }], 0).shown).toEqual([{ ...older, pid: 77 }]);
+});
+
+test("the controller's native reader runs on the start's screens only for a Deck start", () => {
+  expect(deckStart({ deck: { forced: "deck", detected: false } } as never)).toBe(true);
+  expect(deckStart({ deck: { forced: null, detected: true } } as never)).toBe(true);
+  expect(deckStart({ deck: { forced: "desktop", detected: true } } as never)).toBe(false);
+  expect(deckStart({ deck: { forced: null, detected: false } } as never)).toBe(false);
+  expect(deckStart(null)).toBe(false);
 });
