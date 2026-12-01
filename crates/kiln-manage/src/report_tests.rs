@@ -2238,6 +2238,33 @@ fn a_left_out_file_is_described_but_not_in_the_zip_and_kilns_own_cannot_be_left_
     assert!(none.left_out.is_empty() && !file(&none, "summary.txt").unwrap().contains("Left out by the player"));
 }
 
+/// A server whose user group rights an older Kiln saved under capitalised keys (BeerdedFury, 0.2.0-dev.32.2): a finding
+/// support's known-problems list can match, with counts and rights only (no group name, no password).
+#[test]
+fn capitalised_user_group_rights_are_a_finding_without_names_or_passwords() {
+    let f = Fx::new("usergroup-keys");
+    let group = |name: &str, pw: &str, keys: &str| format!(r#"{{"name": "{name}", "password": "{pw}", {keys} "reservedSlots": 0}}"#);
+    let config = format!(r#"{{"name": "Fury", "userGroups": [{}, {}, {}]}}"#,
+        group("Secret Admins", "hunter2-pw", r#""CanKickBan": true, "CanEditBase": true,"#),
+        group("Pals", "pals-pw", r#""canKickBan": false, "CanKickBan": true,"#),
+        group("Guest", "guest-pw", r#""canEditWorld": true,"#));
+    f.w("enshrouded_server.json", &config);
+    let r = build(&f.input());
+    let found: Vec<_> = r.findings.iter().filter(|x| x.id == "server-usergroups-capital-keys").collect();
+    assert_eq!(found.len(), 1, "{:?}", r.findings);
+    assert_eq!(found[0].level, Level::Warning);
+    let t = &found[0].text;
+    assert!(t.contains("(canKickBan, canEditBase)") && t.contains("in 2 of 3 groups") && t.contains("1 with only those")
+        && t.contains("1 beside the game's own keys"), "{t}");
+    for secret in ["Secret Admins", "hunter2", "Pals", "pals-pw", "Guest"] {
+        assert!(!t.contains(secret), "{secret} in {t}");
+    }
+    // a clean file (the game's keys only), or none: no finding
+    assert_eq!(server_rights_finding(&config.replace("\"CanKickBan\": true, ", "").replace("\"CanEditBase\": true,", "")), None);
+    f.rm("enshrouded_server.json");
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "server-usergroups-capital-keys"));
+}
+
 #[test]
 fn contents_counts_each_replacement_per_file() {
     let f = Fx::healthy("contents");

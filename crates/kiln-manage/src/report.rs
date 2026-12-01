@@ -885,7 +885,7 @@ pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `no-game`, `sf-startup-failed`, `sf-startup-skipped`,
-    /// `sf-mod-bundled-newer`, `ioring-kiln-content`,
+    /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`,
     /// `optiscaler`, `install-blocked`; from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`.
     pub id: String,
     pub level: Level,
@@ -2237,6 +2237,7 @@ pub fn build(input: &ReportInput) -> Report {
         let _ = writeln!(ls, "kiln.log:      none");
     }
     check_ioring_content(&mut cx, game);
+    check_server_rights(&mut cx, game);
     let proxy_log = cx.add_tail(crate::paths::game::PROXY_LOG, SMALL_LOG_MAX);
     cx.add_tail("kiln/logs/eml.log", SMALL_LOG_MAX);
     // Kiln's per-minute step times of each world (core/src/tick.cpp; rewritten at every game start): whether a slow
@@ -2628,6 +2629,34 @@ const GAME_LOG_SCAN_MAX: u64 = 4 << 20;
 /// in the main menu. Raised when the game's log (enshrouded.log, the last start) shows the ring and has the fatal mip-tail
 /// read or the ring's end-of-file completion, and kiln.log's last boot served content blobs (without a boot in kiln.log: the
 /// game read Kiln's container on the ring).
+/// A server's enshrouded_server.json with user group rights under the capitalised keys Kiln up to 0.2.0-dev.32.1 wrote
+/// (the game never reads them): `server-usergroups-capital-keys`.
+fn check_server_rights(cx: &mut Ctx, game: &Path) {
+    let Ok(text) = std::fs::read_to_string(rel(game, crate::server::game::CONFIG)) else { return };
+    if let Some(text) = server_rights_finding(&text) {
+        cx.find("server-usergroups-capital-keys", Level::Warning, text);
+    }
+}
+
+/// The finding's sentence, or None: counts and rights only, never a group's name or password.
+fn server_rights_finding(config: &str) -> Option<String> {
+    let l = crate::server::settings::legacy_rights(&crate::admin::parse_jsonc(config).ok()?);
+    if l.affected == 0 {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if l.only > 0 {
+        parts.push(format!("{} with only those (Kiln moves them to the game's keys at the next start or save of the groups)",
+            l.only));
+    }
+    if l.both > 0 {
+        parts.push(format!("{} beside the game's own keys, which the game uses (check those groups' rights on the Server settings page)",
+            l.both));
+    }
+    Some(format!("enshrouded_server.json has user group rights under capitalised keys an older Kiln wrote ({}), which the game \
+        does not read: in {} of {} groups; {}.", l.rights.join(", "), l.affected, l.groups, parts.join("; ")))
+}
+
 fn check_ioring_content(cx: &mut Ctx, game: &Path) {
     let Ok(Some((game_log, _))) = tail(&rel(game, "enshrouded.log"), GAME_LOG_SCAN_MAX) else { return };
     let kiln_log = tail(&rel(game, "kiln/logs/kiln.log"), KILN_LOG_MAX).ok().flatten().map(|(t, _)| t).unwrap_or_default();
