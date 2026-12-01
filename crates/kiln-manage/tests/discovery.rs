@@ -102,7 +102,7 @@ fn libraries_manifests_compat_tool_and_launch_options() {
     assert_eq!((c.app_id, c.name.as_str(), c.build_id.as_deref(), c.state_flags, c.updating), (1203620, "Enshrouded", Some("26404966"), 4, false));
     assert_eq!(c.install_dir, f.client);
     let s = steam::app_manifest(&f.root, 2278520).unwrap().unwrap();
-    assert!(s.updating, "StateFlags 1030 = installed + update required + update started");
+    assert!(s.updating && !s.update_queued, "StateFlags 1030 = installed + update required + update started");
     assert!(steam::app_manifest(&f.root, 1203620).unwrap().is_none());
     write(&f.root.join("steamapps/appmanifest_9.acf"), "\"AppState\" {");
     assert_eq!(steam::app_manifest(&f.root, 9).unwrap_err().code, ErrorCode::Parse);
@@ -244,12 +244,23 @@ fn records_status_and_launch_options_info() {
 
     // status: not running; the server's Steam update shows; play-once pending; launch options of user 111
     let st = game::status_with(&dirs, s, &roots).unwrap();
-    assert!(!st.running && st.steam_updating && !st.runtime.installed);
+    assert!(!st.running && st.steam_updating && !st.steam_update_queued && !st.runtime.installed);
     assert!(st.launch_options.as_ref().is_some_and(|l| !l.has_dll_override && l.value.is_none()), "no options for the server");
     write(&c.path.join("kiln/play-once.ini"), "mode = vanilla\n");
     let st = game::status_with(&dirs, c, &roots).unwrap();
-    assert!(st.play_once_pending && !st.steam_updating && !st.running);
+    assert!(st.play_once_pending && !st.steam_updating && !st.steam_update_queued && !st.running);
     assert!(st.launch_options.as_ref().is_some_and(|l| l.has_dll_override && l.advice.is_none()), "user 111 sets the override");
+    // Steam has an update queued for the client (StateFlags 6, 12-01): said, not "updating"
+    let acf = f.lib2.join("steamapps/appmanifest_1203620.acf");
+    let installed = fs::read_to_string(&acf).unwrap();
+    assert!(installed.contains("\"StateFlags\"\t\t\"4\""), "the fixture's flags moved: {installed}");
+    write(&acf, installed.replace("\"StateFlags\"\t\t\"4\"", "\"StateFlags\"\t\t\"6\""));
+    let st = game::status_with(&dirs, c, &roots).unwrap();
+    assert!(!st.steam_updating && st.steam_update_queued);
+    write(&acf, installed.replace("\"StateFlags\"\t\t\"4\"", "\"StateFlags\"\t\t\"1048582\""));
+    let st = game::status_with(&dirs, c, &roots).unwrap();
+    assert!(st.steam_updating && !st.steam_update_queued, "downloading");
+    write(&acf, installed);
 
     // launch option facts
     assert!(game::overrides_dinput8_native("mshtml=;dinput8=n,b"));

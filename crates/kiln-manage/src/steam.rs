@@ -43,8 +43,11 @@ pub struct AppManifest {
     pub install_dir: PathBuf,
     pub build_id: Option<String>,
     pub state_flags: u32,
-    /// StateFlags says an update, validation or download is in progress: the installer refuses.
+    /// StateFlags says Steam is changing the game's files right now (`is_updating`): the installer refuses.
     pub updating: bool,
+    /// StateFlags says an update is only queued (`is_update_queued`): nothing waits for it.
+    #[serde(default)]
+    pub update_queued: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,14 +57,20 @@ pub struct LaunchOptions {
     pub value: String,
 }
 
-/// Steam's `EAppState` bits that mean "Steam is (or must be) changing the game's files right now":
-/// UpdateRequired 0x2, Locked 0x10, FilesMissing 0x20, FilesCorrupt 0x80, UpdateRunning 0x100, UpdatePaused 0x200,
-/// UpdateStarted 0x400, Uninstalling 0x800, BackupRunning 0x1000, Reconfiguring 0x10000, Validating 0x20000,
-/// AddingFiles 0x40000, Preallocating 0x80000, Downloading 0x100000, Staging 0x200000, Committing 0x400000,
-/// UpdateStopping 0x800000. Not counted: FullyInstalled 0x4, Encrypted 0x8, AppRunning 0x40 (the game running is
-/// checked through the process list).
-pub const STATE_UPDATING_MASK: u32 = 0x2
-    | 0x10
+/// Steam's `EAppState` bits that mean "Steam is changing the game's files right now" (or the files are not whole):
+/// Locked 0x10, FilesMissing 0x20, FilesCorrupt 0x80, UpdateRunning 0x100, UpdatePaused 0x200, UpdateStarted 0x400,
+/// Uninstalling 0x800, BackupRunning 0x1000, Reconfiguring 0x10000, Validating 0x20000, AddingFiles 0x40000,
+/// Preallocating 0x80000, Downloading 0x100000, Staging 0x200000, Committing 0x400000, UpdateStopping 0x800000.
+/// Installs, repairs, art extraction and Play wait while any of them is set.
+///
+/// UpdatePaused counts as changing: a paused update may already have committed part of its files into the game folder
+/// (Steam pauses between chunks, and some updates patch files in place), so the folder can hold files from two builds
+/// until Steam resumes or validates.
+///
+/// Not counted: UpdateRequired 0x2 alone ([`STATE_UPDATE_REQUIRED`]: an update is queued, nothing is downloaded or
+/// written yet; Steam's own Play applies it first, and Kiln's Play goes through Steam), FullyInstalled 0x4,
+/// Encrypted 0x8, AppRunning 0x40 (the game running is checked through the process list).
+pub const STATE_UPDATING_MASK: u32 = 0x10
     | 0x20
     | 0x80
     | 0x100
@@ -78,11 +87,22 @@ pub const STATE_UPDATING_MASK: u32 = 0x2
     | 0x400000
     | 0x800000;
 
+/// `EAppState` UpdateRequired: Steam knows of a newer build. Alone (no [`STATE_UPDATING_MASK`] bit) it is a queued
+/// update, which holds nothing: Kiln's files are not Steam's files.
+pub const STATE_UPDATE_REQUIRED: u32 = 0x2;
+
 pub const STATE_FULLY_INSTALLED: u32 = 0x4;
 
-/// StateFlags means an update / validation / download is pending or running.
+/// StateFlags means Steam is changing the game's files right now (an update, validation or download running, started
+/// or paused; locked, missing or corrupt files). A queued update alone is not: see [`is_update_queued`].
 pub fn is_updating(state_flags: u32) -> bool {
     state_flags & STATE_UPDATING_MASK != 0
+}
+
+/// StateFlags means Steam has an update queued for the game and is not changing its files yet (UpdateRequired without
+/// any [`STATE_UPDATING_MASK`] bit, e.g. 6 = UpdateRequired + FullyInstalled). Nothing waits for it.
+pub fn is_update_queued(state_flags: u32) -> bool {
+    state_flags & STATE_UPDATE_REQUIRED != 0 && !is_updating(state_flags)
 }
 
 /// The flavor a root path suggests (Flatpak and Snap sandboxes by their well-known folders).
@@ -342,6 +362,7 @@ pub fn app_manifest_from_text(library: &Path, text: &str) -> Result<AppManifest>
         build_id,
         state_flags,
         updating: is_updating(state_flags),
+        update_queued: is_update_queued(state_flags),
     })
 }
 
@@ -455,10 +476,26 @@ mod tests {
 
     #[test]
     fn state_flags() {
-        assert!(!is_updating(4));
-        assert!(is_updating(6));
-        assert!(is_updating(4 | 0x100 | 0x400));
-        assert!(is_updating(0x20000 | 4));
-        assert!(!is_updating(4 | 0x40)); // running
+        // (flags, Steam changing files, update queued)
+        for (flags, updating, queued) in [
+            (4, false, false),              // installed
+            (6, false, true),               // installed + update required: queued, nothing downloaded yet (12-01)
+            (2, false, true),               // update required, not fully installed: still only queued
+            (0x402, true, false),           // 1026: update required + update started
+            (0x406, true, false),           // 1030
+            (0x100006, true, false),        // downloading
+            (4 | 0x100 | 0x400, true, false),
+            (0x20000 | 4, true, false),     // validating
+            (0x206, true, false),           // update paused: files may be half committed
+            (0x400006, true, false),        // committing
+            (4 | 0x40, false, false),       // the game running
+            (6 | 0x40, false, true),
+        ] {
+            assert_eq!((is_updating(flags), is_update_queued(flags)), (updating, queued), "StateFlags {flags:#x}");
+        }
+        let m = app_manifest_from_text(Path::new("/lib"), "\"AppState\" { \"appid\" \"1203620\" \"installdir\" \"Enshrouded\" \"StateFlags\" \"6\" }").unwrap();
+        assert_eq!((m.updating, m.update_queued), (false, true));
+        let m = app_manifest_from_text(Path::new("/lib"), "\"AppState\" { \"appid\" \"1203620\" \"installdir\" \"Enshrouded\" \"StateFlags\" \"1048582\" }").unwrap();
+        assert_eq!((m.updating, m.update_queued), (true, false));
     }
 }

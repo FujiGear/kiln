@@ -93,7 +93,12 @@ pub struct GameStatus {
     /// it was started (the launcher, Steam, a shortcut). None while it is not running or when the time is unreadable.
     #[serde(default)]
     pub started: Option<String>,
+    /// Steam is changing the game's files right now (`steam::is_updating`): installs, repairs and Play wait.
     pub steam_updating: bool,
+    /// Steam only has an update queued (`steam::is_update_queued`): nothing waits; Steam installs it when the game
+    /// starts through Steam. Never true together with `steam_updating`.
+    #[serde(default)]
+    pub steam_update_queued: bool,
     pub runtime: crate::install::InstallState,
     /// The profile of this data folder that is active in the game. None also when another data folder's profile is
     /// (then `other_folder_profile`).
@@ -887,11 +892,9 @@ pub fn newer_mods(dirs: &DataDirs, runtime: &crate::install::InstallState, activ
 /// `status` with explicit Steam roots.
 pub fn status_with(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot]) -> Result<GameStatus> {
     let proc = crate::proc::find_game(install).ok().flatten();
-    let steam_updating = install
-        .library
-        .as_deref()
-        .and_then(|l| steam::app_manifest(l, install.app_id).ok().flatten())
-        .is_some_and(|m| m.updating);
+    let manifest = install.library.as_deref().and_then(|l| steam::app_manifest(l, install.app_id).ok().flatten());
+    let steam_updating = manifest.as_ref().is_some_and(|m| m.updating);
+    let steam_update_queued = manifest.as_ref().is_some_and(|m| m.update_queued);
     let runtime = crate::install::status(dirs, install).unwrap_or_else(|_| fallback_install_state(install));
     let (active_profile, other_folder_profile) = match crate::profile::game_profile_owner(dirs, install) {
         Ok(crate::profile::GameProfileOwner::Here { id }) => (Some(id), None),
@@ -909,6 +912,7 @@ pub fn status_with(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot]) 
         pid: proc.as_ref().map(|p| p.pid),
         started: proc.as_ref().and_then(|p| crate::proc::start_rfc3339(p.pid)),
         steam_updating,
+        steam_update_queued,
         runtime,
         active_profile,
         other_folder_profile,
