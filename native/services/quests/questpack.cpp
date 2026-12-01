@@ -930,7 +930,7 @@ void tracked_knowledge(Ctx& c, const std::string& k, const ojson& v, std::pair<c
 std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
                                                 const std::vector<std::pair<std::string, std::vector<uint32_t>>>& sets,
                                                 const std::set<uint32_t>& taken, std::vector<std::string>* warnings,
-                                                std::map<std::string, size_t>* added) {
+                                                std::map<std::string, size_t>* added, size_t more_player) {
     std::vector<KnowledgeDef> out;
     uint32_t cw = 0, cp = 0;
     if (!res || !knowledge_counts(res, len, &cw, &cp)) {
@@ -945,7 +945,7 @@ std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
             // the game's (or an earlier layer's) id, an id a mod's own knowledge has, or twice: as it is
             if (!id || taken.count(id) || !seen.insert(id).second) continue;
             if (knowledge_find(res, len, true, id) || knowledge_find(res, len, false, id)) continue;
-            if (uint64_t{cp} + out.size() >= kAutoPlayerCap) {
+            if (uint64_t{cp} + more_player + out.size() >= kAutoPlayerCap) {
                 if (left.empty() || left.back().first != mod) left.emplace_back(mod, 0);
                 ++left.back().second;
                 ++left_total;
@@ -963,7 +963,7 @@ std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
         std::string who;
         for (const auto& [mod, n] : left) who += (who.empty() ? "" : ", ") + mod + " (" + std::to_string(n) + ")";
         warnings->push_back("auto knowledge: " + std::to_string(left_total) + " recipe(s) keep the crafting menu's \"new\" mark: the player knowledge table is kept at " +
-                            std::to_string(kAutoPlayerCap) + " objects at most (the game's own " + std::to_string(cp) + " and " + std::to_string(out.size()) +
+                            std::to_string(kAutoPlayerCap) + " objects at most (the table's own " + std::to_string(uint64_t{cp} + more_player) + " and " + std::to_string(out.size()) +
                             " of the mods' recipes); left out: " + who);
     }
     return out;
@@ -1135,6 +1135,7 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
     // that mod's). Never an error: without the game's table they keep the "new" mark (the per-mod build does this as its last
     // layer instead: bootpack.cpp, with_auto false)
     size_t auto_objects = 0;
+    const bool own_any = out.any;  // the mods' own native content, before the recipes' objects
     if (with_auto) {
         const ModInput layer = auto_layer_input(mods);
         const uint8_t* kp = nullptr;
@@ -1144,9 +1145,13 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
             out.warnings.push_back("auto knowledge: " + why + ": the mods' recipes keep the crafting menu's \"new\" mark");
         } else if (!layer.auto_sets.empty()) {
             std::set<uint32_t> taken;
-            for (const KnowledgeDef& d : out.knowledge) taken.insert(d.id);
+            size_t own_player = 0;  // the mods' own player objects: not in the game's table yet, but under the same cap
+            for (const KnowledgeDef& d : out.knowledge) {
+                taken.insert(d.id);
+                own_player += d.player;
+            }
             std::map<std::string, size_t> added;
-            std::vector<KnowledgeDef> defs = auto_recipe_knowledge(kp, kn, layer.auto_sets, taken, &out.warnings, &added);
+            std::vector<KnowledgeDef> defs = auto_recipe_knowledge(kp, kn, layer.auto_sets, taken, &out.warnings, &added, own_player);
             if (!defs.empty()) {
                 auto_objects = defs.size();
                 out.manifest["autoKnowledge"] = auto_manifest(defs.size(), added);
@@ -1174,9 +1179,32 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
         out.manifest["failed"] = why;  // nothing of any mod is built (a boot generation's required mods are left out by it)
         return out;
     };
-    if (!read_required(game, kGuidKnowledge, kTypeKnowledge, &p, &n, &err)) return fail(err, true);
+    if (!read_required(game, kGuidKnowledge, kTypeKnowledge, &p, &n, &err)) {
+        if (own_any) return fail(err, true);
+        out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes keep the crafting menu's \"new\" mark");
+        out.knowledge.clear();
+        out.manifest.erase("autoKnowledge");
+        out.any = false;
+        out.ok = out.errors.empty();
+        return out;
+    }
     out.knowledge_source_size = n;
-    if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) return fail(err);
+    if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) {
+        if (!auto_objects) return fail(err);
+        // the recipes' objects never fail the build (a whole failure stops a start): without them, the mods' own as before
+        out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes keep the crafting menu's \"new\" mark");
+        out.knowledge.resize(out.knowledge.size() - auto_objects);
+        out.manifest.erase("autoKnowledge");
+        auto_objects = 0;
+        out.res_knowledge.clear();
+        if (!own_any) {
+            out.any = false;
+            out.knowledge_source_size = 0;
+            out.ok = out.errors.empty();
+            return out;
+        }
+        if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) return fail(err);
+    }
     uint32_t cw = 0, cp = 0;
     // the recipes' objects hold a state only for the recipes a player looked at: not counted against the game's reservation
     if (knowledge_counts(out.res_knowledge.data(), out.res_knowledge.size(), &cw, &cp) && (cw > kReservedWorld || cp - auto_objects > kReservedPlayer))

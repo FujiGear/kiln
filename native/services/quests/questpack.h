@@ -128,11 +128,12 @@ constexpr const char* kAutoLayer = "kiln-auto-knowledge";  // the boot build's o
 constexpr uint32_t kAutoPlayerCap = 16384;
 // The objects for `sets` (mod id, recipe ids; in load order) that `res` (the effective GameKnowledgeResource) does not
 // have in either map, and that are not in `taken` (ids a mod's own knowledge has in this build). Never an error:
-// an id that is there already is skipped. `added` (optional): how many per mod. Warnings: the cap.
+// an id that is there already is skipped. `added` (optional): how many per mod. Warnings: the cap. `more_player`: player
+// objects the table will have besides `res`'s own (the one-pass build's mods' own), counted under the cap.
 std::vector<KnowledgeDef> auto_recipe_knowledge(const uint8_t* res, size_t len,
                                                 const std::vector<std::pair<std::string, std::vector<uint32_t>>>& sets,
                                                 const std::set<uint32_t>& taken, std::vector<std::string>* warnings,
-                                                std::map<std::string, size_t>* added = nullptr);
+                                                std::map<std::string, size_t>* added = nullptr, size_t more_player = 0);
 // The layer input for `mods`' recipes (auto_layer; empty auto_sets when no mod has any).
 ModInput auto_layer_input(const std::vector<ModInput>& mods);
 

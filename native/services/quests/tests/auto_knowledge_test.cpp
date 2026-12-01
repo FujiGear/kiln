@@ -156,6 +156,16 @@ void table_size() {
     CHECK(told);
     // the game's reservation warning does not count the recipes' objects (they hold a state only for recipes a player looked at)
     for (const auto& w : over.warnings) CHECK(w.find("reserves") == std::string::npos);
+    // review: the one-pass build counts the mods' own player objects (not in the game's table yet) under the same cap
+    ModInput own;
+    own.id = "own";
+    ojson known = ojson::object();
+    for (int i = 0; i < 300; ++i) known["k" + std::to_string(i)] = ojson::object();
+    own.documents = {ojson{{"knowledge", known}}};
+    const auto capped = compile_pack({own, recipes_mod("many", ids_from(0x00400000, kAutoPlayerCap))}, backend.game);
+    CHECK(capped.ok && capped.any && capped.errors.empty());
+    CHECK(player_objects(capped.res_knowledge) == kAutoPlayerCap);
+    CHECK(capped.manifest["autoKnowledge"].value("objects", 0) == static_cast<int>(kAutoPlayerCap) - 301);
     // the helper itself: an id taken by a mod, an id of the game's other map, 0
     std::vector<std::string> warnings;
     const Bytes b = base();
