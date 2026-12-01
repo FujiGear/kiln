@@ -33,7 +33,7 @@
         "server"
       ],
       "producer": "kiln.engine",
-      "class": 1,
+      "class": 4,
       "inputs": {
         "engineProfile": [
           "ownerLayout",
@@ -44,6 +44,16 @@
           "kiln.internal.engine"
         ]
       },
+      "writes": [
+        {
+          "what": "the engine's thread-registry lock word taken Shared by CAS (current + 1) and released (InterlockedDecrement) around the dedicated server's view of the registered Scene (ecs_view, resolve_owners); a client's view takes no lock",
+          "literals": [
+            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
+            "native/services/engine/memory_win.cpp:55 0x7fffffff (the shared-count bound of the lock word)"
+          ],
+          "at": "native/services/engine/resolve.cpp:128-140"
+        }
+      ],
       "api": [
         "KilnEngineNativeApi.copy",
         "KilnEngineNativeApi.ecs_view"
@@ -52,10 +62,12 @@
         "native/services/engine/engine.cpp:363",
         "native/services/engine/engine.cpp:366",
         "native/services/engine/engine.cpp:92-110",
-        "native/services/engine/resolve.cpp:226"
+        "native/services/engine/resolve.cpp:125-140",
+        "native/services/engine/resolve.cpp:226",
+        "native/services/engine/memory_win.cpp:49-62"
       ],
       "confidence": "checked",
-      "note": "Available when the matched profile has the owners and ECS read sections. The read primitives (SEH copies, optimistic double-resolved view) only read; on the dedicated server the view takes the registry word Shared (a lock-word CAS) during traversal, which is counted under kiln.internal.engine's writes."
+      "note": "Available when the matched profile has the owners and ECS read sections. copy() only reads (SEH). ecs_view() on the dedicated server is not a pure read: resolve_owners takes the game's registry lock word Shared by CAS at a profile offset for the traversal and releases it, so the row is a layout-dependent write (the same lock word kiln.internal.engine's gate takes). Every value comes from the exact-exe profile, so no automatic port enables it."
     },
     "engine.ecs_write": {
       "kind": "service-row",
