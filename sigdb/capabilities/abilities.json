@@ -8,52 +8,152 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.abilities"
+        ]
+      },
+      "writes": [
+        {
+          "what": "buffs applied and removed through the game's natives (Abilities.ApplyBuff)",
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:19-22"
+        }
+      ],
+      "api": [
+        "Abilities.ApplyBuff",
+        "Abilities.RemoveBuff"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:22"
-      ]
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:19-22"
+      ],
+      "confidence": "checked"
     },
     "abilities.ecs_pin": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.abilities",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the lab's unpin: the impact pin byte in the server world's storage cleared (lab only)",
+          "constants": [
+            "abilities/impact.pin"
+          ],
+          "at": "native/services/abilities/abilities.cpp:960-970"
+        }
+      ],
+      "api": [
+        "Abilities.Natives (ECS bridge)"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:153"
-      ]
+        "native/services/abilities/abilities.cpp:958-970",
+        "native/services/abilities/abilities.cpp:1044-1045",
+        "native/services/abilities/abilities.cpp:3351-3357"
+      ],
+      "confidence": "checked",
+      "note": "outside the lab the pin byte is only read (the ECS bridge's serial condition); the write runs only when g_lab_unpin is set"
     },
     "abilities.instances": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "abilities.programs"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "abilities/CreateInstance",
+          "mode": "steer",
+          "at": "native/services/abilities/abilities.cpp:3397"
+        },
+        {
+          "symbol": "abilities/RunImpact",
+          "mode": "steer",
+          "at": "native/services/abilities/abilities.cpp:3399"
+        }
+      ],
+      "writes": [
+        {
+          "what": "impact instances held, canceled or overridden before they run (RunImpact returns early for a held or canceled impact)",
+          "via": [
+            "abilities/CreateInstance",
+            "abilities/RunImpact",
+            "abilities/InstanceLookup"
+          ],
+          "constants": [
+            "abilities/inst.program",
+            "abilities/inst.entity",
+            "abilities/inst.flags"
+          ],
+          "literals": [
+            "native/services/abilities/abilities.cpp:876 iter_ctx+0x110 the native registry pointer (read, not captured)"
+          ],
+          "at": "native/services/abilities/abilities.cpp:872-890"
+        }
+      ],
+      "api": [
+        "Abilities.OnImpact",
+        "Abilities.Hold",
+        "Abilities.Cancel"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:117"
-      ]
+        "native/services/abilities/abilities.cpp:790-805",
+        "native/services/abilities/abilities.cpp:872-890",
+        "native/services/abilities/abilities.cpp:3391-3401"
+      ],
+      "confidence": "checked"
     },
     "abilities.natives": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "abilities/RegisterNative",
+          "mode": "observe",
+          "at": "native/services/abilities/abilities.cpp:3380"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's own natives (kiln.Log and mods' impact natives) registered into the game's native registry through the hook's trampoline",
+          "via": [
+            "abilities/RegisterNative"
+          ],
+          "constants": [
+            "abilities/natives.name_cap",
+            "abilities/natives.map"
+          ],
+          "at": "native/services/abilities/abilities.cpp:3420"
+        }
+      ],
+      "api": [
+        "Abilities.Natives.Register"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:95"
-      ]
+        "native/services/abilities/abilities.cpp:760-775",
+        "native/services/abilities/abilities.cpp:3376-3386",
+        "native/services/abilities/abilities.cpp:3416-3422"
+      ],
+      "confidence": "checked",
+      "note": "the RegisterNative detour calls on unchanged and captures the game's own registrations; the write is Kiln's own registration. native/services/abilities/abilities.cpp:3199-3202 cst(name, default): the natives/programs/instances/sequences constants fall back to compiled-in values (0x20, 0xbc, 0x78, 0x70, 0x90, 0xa8, 8, 4, 8, 0x1f2, 0x178) when sigdb has none; each feature only resolves with all its constants, so the defaults are unused while the feature is on"
     },
     "abilities.natives.attach": {
       "kind": "managed-row",
@@ -61,14 +161,28 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "abilities.natives.sync"
+        ]
+      },
+      "hooks": [
+        {
+          "site": "a vanilla native's call in one program (Before/After attachment)",
+          "mode": "steer",
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:33-36"
+        }
+      ],
+      "api": [
+        "Abilities.Natives.Attach"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36",
-        "managed/Kiln.TestKit/Fakes/Abilities/AbilitiesFake.cs:33"
-      ]
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:33-36"
+      ],
+      "confidence": "checked",
+      "note": "handlers attached to a vanilla native may change its answer (combat.pvp, combat.shelter.buffs use it)"
     },
     "abilities.natives.ecs": {
       "kind": "managed-row",
@@ -76,14 +190,28 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "abilities.natives.sync",
+          "abilities.ecs_pin"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a native's call reads and writes other entities' components through the ECS bridge",
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:38-45"
+        }
+      ],
+      "api": [
+        "Abilities.Natives (ECS)"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:45",
-        "managed/Kiln.TestKit/Fakes/Abilities/AbilitiesTable.cs:24"
-      ]
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:38-45"
+      ],
+      "confidence": "guess",
+      "note": "component writes go through the bridge; the per-component layouts were not traced"
     },
     "abilities.natives.sync": {
       "kind": "managed-row",
@@ -91,53 +219,110 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "abilities.natives"
+        ]
+      },
+      "writes": [
+        {
+          "what": "synchronous natives mods register (they run inside the game's impact programs)",
+          "via": [
+            "abilities/RegisterNative"
+          ],
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:28-31"
+        }
+      ],
+      "api": [
+        "Abilities.Natives.RegisterSync"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:31",
-        "managed/Kiln.TestKit/Fakes/Abilities/AbilitiesFake.cs:33"
-      ]
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:28-31"
+      ],
+      "confidence": "checked"
     },
     "abilities.programs": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.abilities",
+      "class": 1,
+      "api": [
+        "Abilities.Programs"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:104"
-      ]
+        "native/services/abilities/abilities.cpp:3366-3371",
+        "native/services/abilities/abilities.cpp:3387-3390"
+      ],
+      "confidence": "checked",
+      "note": "GetProgram and the program map read (lookups)"
     },
     "abilities.sequences": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.abilities",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.clock",
+          "storage.clock_period"
+        ]
+      },
+      "writes": [
+        {
+          "what": "an action sequence triggered on an actor: the ActorInput's trigger fields written, then the game's TriggerSequence",
+          "via": [
+            "abilities/TriggerSequence"
+          ],
+          "constants": [
+            "abilities/actor.trigger_counter",
+            "abilities/actor.trigger_context",
+            "abilities/actor.trigger_size",
+            "abilities/actor.trigger_type"
+          ],
+          "at": "native/services/abilities/abilities.cpp:2996-3000"
+        }
+      ],
+      "api": [
+        "Abilities.PlaySequence"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:138"
-      ]
+        "native/services/abilities/abilities.cpp:3408-3414",
+        "native/services/abilities/abilities.cpp:2990-3000"
+      ],
+      "confidence": "checked"
     },
     "emf.attributes": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "emf",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "EMF's attribute add (its API names emf/AttrAdd)",
+          "via": [
+            "emf/AttrAdd",
+            "combat/AttrFind"
+          ],
+          "at": "sigdb/symbols/server.d/emf.json:39"
+        }
+      ],
       "evidence": [
         "sigdb/symbols/server.d/emf.json:39"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "the EMF plugin's own use was not traced (no Kiln code names emf/AttrAdd)"
     },
     "gems.read": {
       "kind": "managed-row",
@@ -145,13 +330,24 @@
         "client",
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Abilities",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ]
+      },
+      "api": [
+        "Gems.Catalog",
+        "Gems.Get",
+        "Gems.Equipped",
+        "Gems.Socket"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:10"
-      ]
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:10",
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:49-60"
+      ],
+      "confidence": "checked"
     },
     "gems.sources": {
       "kind": "managed-row",
@@ -159,13 +355,29 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "gems.read",
+          "kiln.items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "offered chest gems placed into the gem forge (Gems.OfferChestGems)",
+          "at": "managed/services/Kiln.Abilities/Gems/GemSources.cs:143"
+        }
+      ],
+      "api": [
+        "Gems.OfferChestGems",
+        "GemForgeOpenedEvent"
+      ],
       "evidence": [
         "managed/services/Kiln.Abilities/Gems/GemSources.cs:143"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "server-side offer path not walked"
     },
     "gems.triggers": {
       "kind": "managed-row",
@@ -173,40 +385,92 @@
         "client",
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "gems.read",
+          "kiln.abilities"
+        ]
+      },
+      "writes": [
+        {
+          "what": "gems with their own effects run through kiln.abilities' natives on GemTriggeredEvent",
+          "at": "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:328"
+        }
+      ],
+      "api": [
+        "GemTriggeredEvent"
+      ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:328",
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:13"
-      ]
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:13",
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:70-80"
+      ],
+      "confidence": "guess",
+      "note": "effect execution path not walked"
     },
     "impact.end": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.abilities",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "impact.pool"
+        ]
+      },
+      "writes": [
+        {
+          "what": "an orphaned impact instance put on the game's own end list (kiln.json impacts.orphanCleanup)",
+          "via": [
+            "impact/ScheduleEnd"
+          ],
+          "constants": [
+            "impact/comp.instance"
+          ],
+          "literals": [
+            "native/services/abilities/impact_watch.cpp:851 comp.instance must be 0x14 (keen::ecs::Impact.impactId)"
+          ],
+          "at": "native/services/abilities/impact_watch.cpp:387"
+        }
+      ],
+      "api": [
+        "Abilities.ImpactPool"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/impact-pool.json:153"
-      ]
+        "native/services/abilities/impact_watch.cpp:849-862",
+        "native/services/abilities/impact_watch.cpp:387"
+      ],
+      "confidence": "checked"
     },
     "impact.pool": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.abilities",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.clock",
+          "storage.clock_period"
+        ]
+      },
+      "api": [
+        "Abilities.ImpactPool"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/impact-pool.json:131"
-      ]
+        "native/services/abilities/impact_watch.cpp:829-848",
+        "native/core/src/tick.cpp:219-221"
+      ],
+      "confidence": "checked",
+      "note": "the impact pool's usage and blocks read for the watch and the tick's counters"
     },
     "kiln.abilities": {
       "kind": "service",
@@ -215,12 +479,35 @@
         "server"
       ],
       "producer": "kiln.abilities",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "abilities.natives",
+          "abilities.programs"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: natives registered and attached, impacts held/canceled, sequences triggered (see the feature rows)",
+          "via": [
+            "abilities/RegisterNative",
+            "abilities/RunImpact",
+            "abilities/TriggerSequence"
+          ],
+          "constants": [
+            "abilities/actor.trigger_counter"
+          ],
+          "at": "native/services/abilities/abilities.cpp:2996-3000"
+        }
+      ],
+      "api": [
+        "Abilities"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_abilities.h:27"
-      ]
+        "native/core/abi/services/kiln_abilities.h:27",
+        "native/services/abilities/abilities.cpp:3350-3425"
+      ],
+      "confidence": "checked"
     }
   }
 }
