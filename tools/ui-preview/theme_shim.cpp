@@ -85,6 +85,12 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+// character_preview.cpp (kiln.preview, 0.2.0-dev.32.2; Vulkan, left out here): style.cpp's image draw asks it for a
+// character preview's texture. No previews in the preview: nothing to draw. Weak, so a tree that links the real one wins.
+__attribute__((weak)) bool preview_texture(KilnHandle, uint64_t* tex_id) {
+    if (tex_id) *tex_id = 0;
+    return false;
+}
 }  // namespace kui
 
 // ---- input.cpp's kiln.ui.widgets input (Win32 messages and the XInput hooks in the game): the preview's own ----
