@@ -82,10 +82,17 @@ the payers cannot pay, nothing is paid and nothing moves (`NotEnough`); outside 
 in the payers and in `ReturnTo`. Other than the player, both need the capability `gems.payers`; a replaced price
 (`Cost`, not free) is the player's and is refused together with another payer (`ArgumentException`).
 
-**Does the game's forge take essence from base storage itself?** No (client 26430625, server 26430253, static
-analysis): the handler's payment is the inventory transaction's removeItems with the player as the owner, which walks the
-player's own InventorySetup links, not `InventoryPay`/base stock as crafting does; and the forge screen's price test counts
-the material only in the player's own Generic pages. `PayFrom` is the way to make chests pay.
+**Does the game's forge take essence from base storage itself?** It depends on the game build (static analysis,
+[docs/re/gems-forge.md](../../re/gems-forge.md)):
+- Server 26430253 and client 26430625: no. The handler's payment is the inventory transaction's removeItems with the
+  player as the owner, which walks the player's own InventorySetup links, not `InventoryPay`/base stock as crafting does;
+  and the forge screen's price test counts the material only in the player's own Generic pages. `PayFrom` is the way to
+  make chests pay.
+- Server 27054986 (the 2026-12-01 update): yes. The handler pays through `InventoryPay` as crafting does: the player's
+  bag first, then the Magic chests of the base the player stands in, behind the CanAccessInventories right. With the
+  default `PayFrom` (the player) Kiln leaves the price to the game there: it does not refuse a code action because the
+  bag alone is short (the game decides; a refusal of a player short in the bag is `NotEnough`), and `Paid` is the
+  game's price (taken from the bag and the base, one transaction). A `PayFrom` container pays alone, as before.
 
 ### Chest gems in the forge's own GEMS list (since 0.2.0-dev.29.15)
 A server mod can offer a player the loose gems of a container at the Shroud Forge: on the player's Kiln client they appear
@@ -226,7 +233,7 @@ Events.On<GemCraftedEvent>(e =>
 | Row | Kind | What it says |
 |---|---|---|
 | `gems.craft` | sigdb feature (server; a hosting client composes it) | the four actions, their events and the forgeless return |
-| `gems.payers` | sigdb feature (`server.d/gems-forge.json`, since 0.2.0-dev.29.15) | `PayFrom` and `ReturnTo` other than the player: the five call sites of the handler Kiln's mid hooks sit on (its three payments, its unslot move, Recycle's give), each checked before hooking to be the call the static analysis measured. kiln-items.dll lowers it (`faulted`) when a hook cannot go in; Kiln.Abilities lowers it (`service-older`) with a kiln-items.dll before 0.2.0-dev.29.15 |
+| `gems.payers` | sigdb feature (`server.d/gems-forge.json`, since 0.2.0-dev.29.15) | `PayFrom` and `ReturnTo` other than the player: the call sites of the handler Kiln's mid hooks sit on (its three payments, its unslot move, Recycle's give; on server 27054986 the three payments are one `InventoryPay` call of a helper the branches share), each checked before hooking to be the call the static analysis measured. kiln-items.dll lowers it (`faulted`) when a hook cannot go in; Kiln.Abilities lowers it (`service-older`) with a kiln-items.dll before 0.2.0-dev.29.15 |
 | `gems.sources` | managed, session (Kiln.Abilities, since 0.2.0-dev.29.15) | `Gems.OfferChestGems`, `WithdrawChestGems`, `GemForgeOpenedEvent`: needs `gems.craft`, kiln.gemcraft's appended part (`service-older` before 0.2.0-dev.29.15) and kiln.net; pending until the server world runs |
 | `ui.gemforge.sources` | sigdb feature (client, since 0.2.0-dev.29.15) | the offered rows in the GEMS grid ([../ui-gemforge.md](../ui-gemforge.md#chest-gems-in-the-gems-grid)) |
 
