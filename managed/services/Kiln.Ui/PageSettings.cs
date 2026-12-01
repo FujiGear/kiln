@@ -119,8 +119,9 @@ internal sealed partial class PageSettings : IKilnPage
 
     private double _nowMs;
 
-    // a locked value's inspect mark: its size and its gap after the value, in units (the mock's " ◇" at the control size)
-    private const float LockMark = 12, LockMarkGap = 7;
+    // a locked value's inspect mark: the box of the game's diamond (which fills about 83 % of it) and its gap after the value,
+    // in units: plate 16's " ◇", 20 units across, 6 after the digits
+    private const float LockMark = 24, LockMarkGap = 4;
 
     /// <summary>The section changed or the menu closed: a value being typed or dragged applies now, as losing the focus would (a
     /// valid one is saved, a refused one shows its reason on the next visit), and the waiting live saves are due at the next
