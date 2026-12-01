@@ -114,6 +114,7 @@ KilnDamageHit blizzard_parts(bool crit) {
     blizzard(f, st, crit);
     KilnDamageHit h{};
     CHECK(on_final(st, f.r, f.L, &h));
+    h.reserved0 = 1;
     return h;
 }
 
@@ -323,6 +324,7 @@ void test_land_repeats_and_groups() {
     std::vector<KilnDamageHit> parts{blizzard_parts(true)};
     KilnDamageHit other = blizzard_parts(false);
     other.target = 2001;
+    other.reserved0 = 2;
     other.game_amount = other.amount = -124;
     parts.push_back(other);
     List l{Hit{.repeatable = 1}, Hit{.target = 2001, .hc = -124, .flags = 0, .repeatable = 1}, Hit{.target = 2001, .hc = -100, .repeatable = 1},
@@ -349,9 +351,24 @@ void test_land_repeats_and_groups() {
     KilnDamageHit a = blizzard_parts(true);
     a.attack_mod = 0.25f;  // tells it apart: the first record of equals keeps the group's parts
     List eq{Hit{}, Hit{}};
-    std::vector<KilnDamageHit> two{a};
+    KilnDamageHit b = a;
+    b.attack_mod = 2.f;
+    a.reserved0 = 1;  // the pending record's one-based index, not just its rounded amount
+    b.reserved0 = 2;
+    std::vector<KilnDamageHit> two{a, b};
     CHECK(land(eq.b.data(), eq.count(), eq.L, already, two, &d, &direct, c) == 1);
     CHECK(g_seen.attack_mod == 0.25f);
+    // Reducing a weakspot's winning hit must not make the earlier body record win the new tie.
+    reset_dispatcher();
+    List weak{Hit{.target = 2001, .root = 2000, .hc = -124, .flags = 0},
+              Hit{.target = 2002, .root = 2000, .hc = -179, .flags = 0x8}};
+    a.target = 2001, a.game_amount = -124, a.reserved0 = 1;
+    b.target = 2002, b.game_amount = -179, b.reserved0 = 2;
+    two = {a, b};
+    g_set_amount = -10;
+    CHECK(land(weak.b.data(), weak.count(), weak.L, already, two, &d, &direct, c) == 1);
+    CHECK(field<uint32_t>(weak.rec(0), kc::kHitTarget) == 2002);
+    CHECK((weak.flags(0) & weak.L.crit) != 0);
 }
 
 void test_land_crit_and_blocked() {
@@ -396,6 +413,7 @@ void test_land_no_parts_no_dispatcher() {
     const Dispatch d{&dispatcher, nullptr};
     List l{Hit{.impact = 0xDEF}};  // another engine function's hit: no parts
     std::vector<KilnDamageHit> parts{blizzard_parts(true)};
+    parts[0].reserved0 = 2;  // the captured call queued a different slot
     g_set_amount = -1;
     CHECK(land(l.b.data(), l.count(), l.L, already, parts, &d, &direct, c) == 0);
     CHECK(g_calls == 0 && c.unmatched == 1 && l.hc(0) == -179);
@@ -455,6 +473,10 @@ void test_repeat_rule() {
 }  // namespace
 
 int main() {
+    KilnDamageHit bound{};
+    CHECK(bind_pending(bound, 1024 + 3 * 336, 1024, 4, 336) && bound.reserved0 == 4);
+    CHECK(!bind_pending(bound, 1025, 1024, 4, 336));
+    CHECK(!bind_pending(bound, 1024 + 4 * 336, 1024, 4, 336));
     test_disp8();
     test_final_reads_the_parts_and_writes_nothing();
     test_missing_stages();

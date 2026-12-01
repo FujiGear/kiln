@@ -74,7 +74,7 @@ void pre(uintptr_t world);
 void world_reset();
 }  // namespace kc::shelter
 namespace kc::damage {  // damage.cpp: kiln.combat.damage (Combat.OnDamageCalculated), published by this plugin too
-void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(uintptr_t record, uint32_t* index));
 void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
                void* user);
 }  // namespace kc::damage
@@ -513,6 +513,15 @@ void after_conclusion() {
 // kiln.combat.damage: the step's fresh pending list (nothing held, released or injected yet) gets the damage handlers
 // first, so the hold, EntityHurtEvent and the conclusion see their decisions (damage.cpp land_step; no lock of ours held
 // while a handler runs).
+bool damage_pending_index(uintptr_t record, uint32_t* index) {
+    uint8_t* data = nullptr;
+    uint64_t count = 0;
+    KilnDamageHit h{};
+    if (!read_list(g_system.load(std::memory_order_acquire), &data, &count) ||
+        !kc::damage::bind_pending(h, record, reinterpret_cast<uintptr_t>(data), count, H.size)) return false;
+    *index = h.reserved0;
+    return true;
+}
 struct LandCtx {
     void* sys;
     const PendingImpacts* pending;
@@ -2631,7 +2640,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
     kc::shelter::boot(api, owner, g_hits_ok);
     // kiln.combat.damage (0.2.0-dev.32.9, kiln#174): the end of the game's damage computation; links only with a handler
-    kc::damage::boot(api, owner, g_hits_ok);
+    kc::damage::boot(api, owner, g_hits_ok, &damage_pending_index);
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }

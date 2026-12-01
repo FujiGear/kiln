@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: four mid links inside the game's applyDamage only read; the decided amount and crit flag go into the step's pending hits in kiln.combat's conclusion hook, behaviour hooks D7, decided by Kiln.Combat's handlers, not game data a mod writes)
+// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: five mid links inside the game's applyDamage only read; the decided amount and crit flag go into the step's pending hits in kiln.combat's conclusion hook, behaviour hooks D7, decided by Kiln.Combat's handlers, not game data a mod writes)
 // kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h; Kiln.Combat's Combat.OnDamageCalculated): the end of
 // the game's damage computation (kiln#174). Published by kiln-combat.dll next to kiln.combat.
 //
@@ -26,7 +26,7 @@
 #include "services/kiln_combat_damage.h"
 
 namespace kc::damage {
-void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(uintptr_t record, uint32_t* index));
 void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
                void* user);
 }  // namespace kc::damage
@@ -37,7 +37,8 @@ using namespace kc::damage;
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout g_L;
-uintptr_t g_raw = 0, g_hit = 0, g_target = 0, g_final = 0;
+uintptr_t g_raw = 0, g_hit = 0, g_target = 0, g_final = 0, g_queued = 0;
+bool (*g_pending_index)(uintptr_t record, uint32_t* index) = nullptr;
 bool g_available = false;
 std::atomic<bool> g_installed{false};
 std::atomic<const Dispatch*> g_dispatch{nullptr};
@@ -46,8 +47,10 @@ Stash g_stash;
 std::atomic<uint32_t> g_bit_blocked{0}, g_bit_crit{0}, g_bit_immune{0}, g_bit_backstab{0}, g_bit_visceral{0};  // keen::ecs::HitEventFlags, from kiln.types
 std::mutex g_mu;          // installation, the detail text
 std::string g_detail;     // why available / installed is 0
-kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook;
+kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook, g_queued_hook;
 thread_local Stage t_stage;
+thread_local KilnDamageHit t_pending;
+thread_local uintptr_t t_pending_frame = 0;
 
 constexpr char kRow[] = "combat.damage_calc";
 
@@ -82,6 +85,7 @@ bool guarded(KilnDamageFn fn, KilnDamageHit* hit, void* user, uint64_t* elapsed_
 
 // ---- the mid links (the game's Impact thread) ----
 void hk_raw(KilnRegisters& r) {
+    t_pending_frame = 0;
     if (g_dispatch.load(std::memory_order_acquire)) on_raw(t_stage, r, g_L);
 }
 void hk_hit(KilnRegisters& r) {
@@ -97,8 +101,19 @@ void hk_final(KilnRegisters& r) {
     }
     KilnDamageHit h;
     if (on_final(t_stage, r, g_L, &h)) {
-        g_stash.put(h);
+        t_pending = h;
+        t_pending_frame = r.rbp;
         g_c.computed.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void hk_queued(KilnRegisters& r) {
+    if (t_pending_frame != r.rbp) return;
+    t_pending_frame = 0;
+    uint32_t index = 0;
+    if (g_dispatch.load(std::memory_order_acquire) && g_pending_index && g_pending_index(r.r8, &index)) {
+        t_pending.reserved0 = index;
+        g_stash.put(t_pending);
     }
 }
 
@@ -114,12 +129,13 @@ bool install(kiln::MidHook2& h, uintptr_t at, void (*fn)(KilnRegisters&), const 
 bool install_links() {
     if (g_installed.load()) return true;
     // the last site first: a call that passes a link installed before the others finds no stage and is not dispatched
-    const bool ok = install(g_final_hook, g_final, &hk_final, "combat/DamageFinal") &&
+    const bool ok = install(g_queued_hook, g_queued, &hk_queued, "combat/DamageQueued") &&
+                    install(g_final_hook, g_final, &hk_final, "combat/DamageFinal") &&
                     install(g_target_hook, g_target, &hk_target, "combat/DamageTarget") &&
                     install(g_hit_hook, g_hit, &hk_hit, "combat/DamageHit") &&
                     install(g_raw_hook, g_raw, &hk_raw, "combat/DamageRaw");
     if (!ok) {
-        g_raw_hook.revoke(), g_hit_hook.revoke(), g_target_hook.revoke(), g_final_hook.revoke();
+        g_raw_hook.revoke(), g_hit_hook.revoke(), g_target_hook.revoke(), g_final_hook.revoke(), g_queued_hook.revoke();
         g_detail = "a mid link inside applyDamage could not be installed (kiln.log)";
         return false;
     }
@@ -209,7 +225,7 @@ bool resolve() {
         return false;
     }
     if (!sym("combat/DamageRaw", &g_raw) || !sym("combat/DamageHit", &g_hit) || !sym("combat/DamageTarget", &g_target) ||
-        !sym("combat/DamageFinal", &g_final)) {
+        !sym("combat/DamageFinal", &g_final) || !sym("combat/DamageQueued", &g_queued)) {
         g_detail = "a mid site of applyDamage is missing";
         return false;
     }
@@ -229,7 +245,8 @@ void report_row() {
 
 namespace kc::damage {
 
-void boot(const KilnApi* api, KilnOwner owner, bool hits) {
+void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(uintptr_t record, uint32_t* index)) {
+    g_pending_index = pending_index;
     g_api = api;
     g_owner = owner;
     QueryPerformanceFrequency(&g_freq);

@@ -27,22 +27,22 @@ from sigdb_check import Resolver  # noqa: E402
 FEATURE = "combat.damage_calc"
 FILE = ROOT / "sigdb" / "symbols" / "server.d" / "combat-damage.json"
 SITES = ("combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/DamageTarget", "combat/DamageFinal",
-         "combat/DamageSum", "combat/DamageStep")
+         "combat/DamageSum", "combat/DamageStep", "combat/DamageQueued")
 # sha256 -> (label, rva of each name in SITES)
 PINNED = {
     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605":
-        ("server 27054986", (0x17FF50, 0x1813EE, 0x1819A7, 0x181BAC, 0x181C38, 0x189F00, 0x1828F0)),
+        ("server 27054986", (0x17FF50, 0x1813EE, 0x1819A7, 0x181BAC, 0x181C38, 0x189F00, 0x1828F0, 0x18283A)),
     "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2":
-        ("server 26430253", (0x17CF80, 0x17E3F4, 0x17E9AD, 0x17EBAC, 0x17EC38, 0x186ED0, 0x17F8F0)),
+        ("server 26430253", (0x17CF80, 0x17E3F4, 0x17E9AD, 0x17EBAC, 0x17EC38, 0x186ED0, 0x17F8F0, 0x17F83A)),
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77":
-        ("client 26430625", (0x3DBDC0, 0x3DD234, 0x3DD7ED, 0x3DD9EC, 0x3DDA78, 0x3E5D10, 0x3DE730)),
+        ("client 26430625", (0x3DBDC0, 0x3DD234, 0x3DD7ED, 0x3DD9EC, 0x3DDA78, 0x3E5D10, 0x3DE730, 0x3DE67A)),
     # the client builds 27054636 and 27063612 share their applyDamage code (and its addresses)
     "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c":
-        ("client 27054636", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690)),
+        ("client 27054636", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690, 0x3E35DA)),
     "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d":
-        ("client 27063612", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690)),
+        ("client 27063612", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690, 0x3E35DA)),
 }
-CONSTANTS = {"combat/dmg.vec_a": 0xF0, "combat/dmg.vec_b": 0x90, "combat/dmg.raw": 0xA0, "combat/dmg.attack_mod": 0x38,
+CONSTANTS = {"combat/dmg.send": 0x14C, "combat/dmg.vec_a": 0xF0, "combat/dmg.vec_b": 0x90, "combat/dmg.raw": 0xA0, "combat/dmg.attack_mod": 0x38,
              "combat/dmg.attack_mod_off": 0xA4, "combat/dmg.healing": 0x728, "combat/dmg.crit": 0x41,
              "combat/dmg.immune": 0x48, "combat/dmg.ctx": 0x720, "combat/dmg.ctx_impact": 0x40,
              "combat/dmg.ctx_program": 0x54}
@@ -99,6 +99,17 @@ def cases(path, label, want):
             self.assertGreater(at, 0)
             symbols = self.off_after(at, bytes.fromhex("410f28dd"), bytes.fromhex("410f28dc"))
             self.assertFalse(symbols.get("combat/DamageHit", {}).get("ok"))
+
+        def test_queue_register_changed(self):
+            self.off_after(want[7], bytes.fromhex("41c680"), bytes.fromhex("41c681"))
+
+        def test_scale_register_changed(self):
+            # The parts view reads xmm14/15, so a reallocated scale must disable the feature too.
+            for old, new in (("410f28de", "410f28dc"), ("410f28df", "410f28dc")):
+                at = self.image.img.find(bytes.fromhex(old), want[1], want[2])
+                self.assertGreater(at, 0)
+                with self.subTest(scale=old):
+                    self.off_after(at, bytes.fromhex(old), bytes.fromhex(new))
 
         def test_attacker_register_changed(self):
             # mov [rbp+rec+0x90], r12d (the record's rootSource) -> r13d: the attacker would not be r12d

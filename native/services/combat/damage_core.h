@@ -14,11 +14,12 @@
 //   final  after the final sum: eax = final sum, [rbp+vec_a] = final, [rbp+vec_b] = after susceptibility; [rsp+crit] crit
 //                               byte, [rsp+immune] immune byte; r12d root source, r15d target, sil attack category;
 //                               [rbp+ctx] = NativeCtx* (impact id, program id)
-// final puts the call's parts into the Stash (nothing in the game is written there). The game then pushes the call's
+// final reads the call's parts; DamageQueued binds them to their allocated pending slot in the Stash (nothing in the game is written there). The game then pushes the call's
 // pending hit. In the same step impact_hit_conclusion takes the pending list; before it does, land() picks the hits it will
 // apply (per merge group the largest abs(healthChange), the first of equals; never a repeat it skips), finds each one's
 // parts, runs the dispatcher and writes the decided amount and crit flag into every pending hit of the group.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -201,16 +202,20 @@ inline bool on_final(Stage& st, const KilnRegisters& r, const Layout& L, KilnDam
 
 // ------------------------------------------------------------------------------------------------- the landing --
 
-// The parts of a pending hit: same impact and target; of several (a zone computes a target several times a step), the
-// one whose computed amount is the hit's, else the last.
-inline const KilnDamageHit* parts_of(const std::vector<KilnDamageHit>& parts, uint32_t impact, uint32_t target, int32_t hc) {
-    const KilnDamageHit* any = nullptr;
-    for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
-        if (it->impact_id != impact || it->target != target) continue;
-        if (it->game_amount == hc) return &*it;
-        if (!any) any = &*it;
-    }
-    return any;
+// DamageQueued binds the parts to the actual pending slot, before its final send-event store. The pool may grow
+// later, so keep the index rather than its address. Equal rounded amounts (and blocked / visceral overrides) are not
+// identities: two calls on the same target can have different vectors and exactly the same amount.
+inline bool bind_pending(KilnDamageHit& h, uintptr_t record, uintptr_t data, uint64_t count, int64_t size) {
+    if (!data || size <= 0 || record < data) return false;
+    const uint64_t offset = record - data, index = offset / static_cast<uint64_t>(size);
+    if (offset % static_cast<uint64_t>(size) || index >= count || index >= UINT32_MAX) return false;
+    h.reserved0 = static_cast<uint32_t>(index + 1);  // private correlation marker; 0 means not queued
+    return true;
+}
+inline const KilnDamageHit* parts_of(const std::vector<KilnDamageHit>& parts, uint64_t index) {
+    for (const auto& p : parts)
+        if (p.reserved0 && p.reserved0 == index + 1) return &p;
+    return nullptr;
 }
 
 // The step's fresh pending list (data[count] records of L.size bytes), before kiln.combat holds anything: for each hit
@@ -245,7 +250,7 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
         uint8_t* win = data + g.winner * L.size;
         const int32_t hc = field<int32_t>(win, L.health_change);
         const uint32_t flags = field<uint32_t>(win, L.flags);
-        const KilnDamageHit* p = parts_of(parts, field<uint32_t>(win, kHitImpact), field<uint32_t>(win, kHitTarget), hc);
+        const KilnDamageHit* p = parts_of(parts, g.winner);
         if (!p) {
             c.unmatched.fetch_add(1, std::memory_order_relaxed);
             continue;
@@ -273,6 +278,12 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
         if (amount) c.amount_changed.fetch_add(1, std::memory_order_relaxed);
         if (crit) c.crit_changed.fetch_add(1, std::memory_order_relaxed);
         if (!amount && !crit) continue;
+        // Equalising the amounts makes the first record win. Keep the original winner's *whole* record first, or
+        // a weakspot decision would apply with the body's flags, target, reaction and type mask instead.
+        if (amount && g.winner != g.members.front()) {
+            uint8_t* first = data + g.members.front() * L.size;
+            std::swap_ranges(win, win + L.size, first);
+        }
         // every hit of the group: whichever one the conclusion keeps applies the decision
         for (uint64_t m : g.members) {
             uint8_t* rec = data + m * L.size;

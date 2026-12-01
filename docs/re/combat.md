@@ -375,3 +375,13 @@ Zone spells: Blizzard (`Ammo_T*_Spell_Ice_Blizzard_*` -> placedEntity `Zone_Spel
 0x396274c4) loops clearConsecutiveHits / filterFriends / filterConsecutiveHits / forEachCollisionInStream -> applyDamage
 (ignoreConsecutiveHits true: record +0x14D) -> applyBuff. Its ticks are ordinary applyDamage calls: `Abilities.OnDamage`
 and `Combat.OnDamageCalculated` see them.
+
+**Review correction (dev.32.9).** Rounded amount, target and impact are not a call identity. A fifth read-only mid site,
+`combat/DamageQueued`, at the completed pending record's send-event store (`0x18283a` new server, `0x17f83a` old;
+clients `0x3de67a` / `0x3e35da`) binds the four-stage snapshot to the actual allocated slot: r8 is the pending record,
+rbp is still the applyDamage frame. Both allocation paths join here; no-allocation paths skip it. The slot index is
+captured against the current primary pending array (existing combat/hits.pool and record size), not its address, so
+later pool growth cannot invalidate the association. The conclusion selects that exact slot, even when two calls round
+to the same damage or the game overrides the amount for block / visceral. Changing a group's amount equalises its
+members; the original winning record is moved first so the new tie retains its target, flags and reaction. The scale
+registers are also guarded at their Step calls (`@combat/DamageHit.scales`), not only inferred from the prologue.

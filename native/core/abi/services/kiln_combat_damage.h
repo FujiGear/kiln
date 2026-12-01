@@ -17,7 +17,7 @@
  *   final       susceptible after the target's armour (Armor_*_Mod, then ArmorPoints_* per type, not below 0).
  * The health change is round_half_away(|healing| - sum of the other twelve): negative for damage.
  *
- * While a dispatcher is set, the four mid links read those parts in every applyDamage call, and the dispatcher runs once
+ * While a dispatcher is set, the five mid links read those parts in every applyDamage call, and the dispatcher runs once
  * for each hit that LANDS: in impact_hit_conclusion, before the game applies the step's pending hits (and before kiln.combat
  * holds them for EntityHurtEvent), for the hit the conclusion will apply of each merge group (root target and impact: the
  * one with the largest abs(healthChange), the first of equals), never for a repeat the game skips (ignoreConsecutiveHits
@@ -32,7 +32,7 @@
  *
  * Threads: the dispatcher runs on the thread that runs the game's impact_hit_conclusion (a worker of the server world's
  * step), inside the simulation step: it must not block or call tick-only functions. set_dispatcher on the tick thread
- * (it installs four kiln.hooks mid links inside applyDamage the first time a dispatcher is set; nothing is hooked
+ * (it installs five kiln.hooks mid links inside applyDamage the first time a dispatcher is set; nothing is hooked
  * before; it needs kiln.combat's conclusion hook, sigdb combat.hits); status on any thread. Server worlds: a dedicated
  * server, or a client that hosts its own game (its server world runs applyDamage and the conclusion; a joined client
  * runs neither).
