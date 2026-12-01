@@ -210,8 +210,11 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     let mut plan = plan_report(dirs, server, &report, running)?;
     plan.skipped.splice(0..0, skipped);
     for (p, format) in packs {
-        if let Err(e) = format.and_then(|f| plan_pack(dirs, server, &p, f, running, &mut plan, progress)) {
-            plan.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+        match format.and_then(|f| plan_pack(dirs, server, &p, f, running, &mut plan, progress)) {
+            Ok(()) => {}
+            // the player stopped the task: the drop as a whole, not this pack
+            Err(e) if e.code == ErrorCode::Canceled => return Err(e),
+            Err(e) => plan.skipped.push(Skipped { path: p.display().to_string(), reason: e.message }),
         }
     }
     fold_pack_refusals(&mut plan);
@@ -258,11 +261,13 @@ fn pack_extras(ix: &crate::modpack::pack::PackIndex) -> Vec<PackExtra> {
 }
 
 /// A modpack file of the drop: its server-side mods into the Library and the plan (every rule of [`plan_one`] applies),
-/// the others into `pack_skipped` with the reason. The server folder does not change.
+/// the others into `pack_skipped` with the reason. The server folder does not change. The plan gets nothing of a pack
+/// that fails part way (it is one line of `skipped`).
 #[cfg(feature = "zip")]
 fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: bool, plan: &mut ServerAddPlan, progress: &mut dyn Progress) -> Result<()> {
     use crate::modpack::pack::{self, PackMod};
     let file = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut pack_skipped: Vec<PackSkipped> = Vec::new();
     let (dropped, refs) = match format {
         2 => {
             let (ix, present) = pack::peek_parts(zip)?;
@@ -281,7 +286,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     None
                 };
                 match why {
-                    Some(why) => plan.pack_skipped.push(PackSkipped { entry: m.library_ref(), name: named(m), pack: ix.name.clone(), why, reason: None }),
+                    Some(why) => pack_skipped.push(PackSkipped { entry: m.library_ref(), name: named(m), pack: ix.name.clone(), why, reason: None }),
                     None => wanted.push((m.kind, m.id.clone())),
                 }
             }
@@ -304,14 +309,17 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
         }
         n => return Err(Error::new(ErrorCode::Unsupported, format!("This modpack's format ({n}) is newer than this launcher: update Kiln."))),
     };
+    let mut items = Vec::new();
     for mut item in plan_refs(dirs, server, &refs, running)? {
         // the same mod dropped on its own as well: the loose copy is the one planned
         if plan.items.iter().any(|i| i.entry.kind == item.entry.kind && i.entry.id == item.entry.id) {
             continue;
         }
         item.pack = Some(dropped.name.clone());
-        plan.items.push(item);
+        items.push(item);
     }
+    plan.items.extend(items);
+    plan.pack_skipped.extend(pack_skipped);
     plan.packs.push(dropped);
     Ok(())
 }

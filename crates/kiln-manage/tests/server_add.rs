@@ -443,6 +443,24 @@ mod packs {
     }
 
     #[test]
+    fn a_pack_that_fails_its_checks_after_the_index_leaves_nothing_of_it_in_the_plan_or_the_library() {
+        let t = tmp("pack-tampered");
+        let (_, built) = creator_pack(&t.0);
+        // a client-only mod's file changed: the index reads fine, the whole pack's check fails
+        let bad = t.0.join("tampered.kilnpack");
+        rezip(&built.file, &bad, Some(("mods/kiln/hud/M.dll", b"changed")), None);
+        let dirs = DataDirs::at(t.0.join("owner"));
+        let inst = instance(&t.0.join("server"));
+        let plan = add::plan_paths(&dirs, &inst, &[bad, kiln_mod(&t.0, "night-owl", "1.0.0", "both")], &mut NoProgress).unwrap();
+        let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, ["night-owl"], "the rest of the drop goes on: {plan:#?}");
+        assert!(plan.skipped.iter().any(|s| s.path.ends_with("tampered.kilnpack") && s.reason.contains("hud")), "{:?}", plan.skipped);
+        assert!(plan.packs.is_empty() && plan.pack_skipped.is_empty(), "no half of a failed pack: {plan:#?}");
+        let lib: Vec<String> = library::list(&dirs, None).unwrap().into_iter().map(|e| e.id).collect();
+        assert!(!lib.iter().any(|id| id == "keeper" || id == "warden"), "{lib:?}");
+    }
+
+    #[test]
     fn a_mod_missing_from_the_file_is_told_apart_from_another_kinds_mod_with_its_id() {
         let t = tmp("pack-same-id");
         let dirs = DataDirs::at(t.0.join("creator"));
