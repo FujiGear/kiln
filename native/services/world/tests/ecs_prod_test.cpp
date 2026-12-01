@@ -121,7 +121,8 @@ int main() {
           "ecs_registration: without entity reads it is unavailable and names no type");
     // G5b: ecs_compare_exchange_by is in the table at 656 (664 bytes), answers as ecs_compare_exchange where writes are off,
     // and a committed CurrentTransform exchange is recorded under the package it was made for (on_behalf), not the ref's owner
-    check(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && sizeof(KilnWorldApi) == 664, "ecs_compare_exchange_by appends at 656");
+    check(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656, "ecs_compare_exchange_by appends at 656");
+    check(offsetof(KilnWorldApi, template_component) == 664 && sizeof(KilnWorldApi) == 672, "template_component appends at 664");
     {
         KilnObjectRef ref{};
         ref.entity = 4711;

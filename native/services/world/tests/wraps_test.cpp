@@ -2695,8 +2695,13 @@ void abi(const char* path) {
     }
     {
         // ecs_compare_exchange_by, appended after ecs_registration (0.2.0-dev.32 round 3, the Gate, G5b).
-        auto& l = list("KilnWorldApiCompareExchangeBy", sizeof(KilnWorldApi));
+        auto& l = list("KilnWorldApiCompareExchangeBy", offsetof(KilnWorldApi, template_component));
         F(KilnWorldApi, ecs_compare_exchange_by);
+    }
+    {
+        // template_component, appended after ecs_compare_exchange_by (0.2.0-dev.32.9: Kiln.Game's per-build aliases).
+        auto& l = list("KilnWorldApiTemplateComponent", sizeof(KilnWorldApi));
+        F(KilnWorldApi, template_component);
     }
     {
         auto& l = list("KilnEcsRegistrationDetail", sizeof(KilnEcsRegistrationDetail));

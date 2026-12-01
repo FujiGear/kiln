@@ -86,6 +86,37 @@ const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
     return s.ptr;
 }
 
+// The template value of a component (GetTemplateComponent returns a bare pointer): its size is the reflected size of the
+// type with that hash in kiln.types, looked up once per hash; no kiln.types or an unknown hash reads nothing.
+static uint32_t reflected_size(uint32_t hash) {
+    static std::atomic<const KilnTypesApi*> g_types{nullptr};  // a program update may call this on a game worker
+    const KilnTypesApi* types = g_types.load(std::memory_order_acquire);
+    if (!types && g_api && g_api->service) {
+        const auto* t = static_cast<const KilnTypesApi*>(
+            g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+        if (t && t->header.size >= offsetof(KilnTypesApi, type_info) + sizeof(void*) && t->type_by_hash && t->type_info) {
+            types = t;
+            g_types.store(t, std::memory_order_release);
+        }
+    }
+    if (!types) return 0;
+    const KilnType* t = types->type_by_hash(hash);
+    KilnTypeInfo info{};
+    info.size = sizeof info;
+    return t && types->type_info(t, &info) == KILN_OK && info.hash == hash ? info.type_size : 0;
+}
+
+const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
+    if (out_size) *out_size = 0;
+    const uintptr_t world = g_world.load(std::memory_order_acquire);
+    if (!F.entities || !fn.get_template_component || !world || !entity || !hash || !may_touch_world()) return nullptr;
+    const uint32_t size = reflected_size(hash);
+    const void* p = nullptr;
+    if (!size || !seh_get_template_component(world, hash, entity, &p) || !p) return nullptr;
+    if (out_size) *out_size = size;
+    return p;
+}
+
 bool exists(KilnEntity entity) {
     const uintptr_t world = g_world.load(std::memory_order_acquire);
     if (!F.entities || !world || !entity || !may_touch_world()) return false;
