@@ -132,6 +132,13 @@
         { "pattern": "F3 0F 10 83 C0 02 00 00 F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" }
       ]
     },
+    "rules/InputStickRead": {
+      "comment": "rules.glide_stick's site, the same as @rules/Input.stick's with both stick fields literal (PlayerInput.fromClient.movementStick x +0x2c0 and y +0x2c4 into ActorInput.desiredLocalMoveInput +0x18c / +0x194), one strategy per build shape: server 26430253 and client 26430625, then server 27054986 (PlayerInput in r15, one REX byte more per load). @rules/Input.stick keeps the second capture of rules/input.stick where it matches",
+      "find": [
+        { "pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 0F 10 83 C0 02 00 00 F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" },
+        { "pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 41 0F 10 87 C0 02 00 00 F3 41 0F 10 97 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" }
+      ]
+    },
     "@rules/Input.camera": {
       "comment": "player_deflect_parried_projectiles turns (0,0,1) by the player's camera orientation (PlayerInput.fromClient.camera, a Quaternion) before reading fromClientSettings.attackDirectionInput: the camera's forward, which a boosted glider takes its pitch from",
       "find": [
@@ -362,7 +369,7 @@
                     "rules/input.mask", "rules/input.trigger", "rules/grav.actor", "storage.kind"]
     },
     "rules.glide_stick": {
-      "symbols": ["@rules/Loco.input", "@rules/Input.stick"],
+      "symbols": ["@rules/Loco.input", "rules/InputStickRead"],
       "constants": ["rules/input.stick"]
     },
     "rules.glide_view": {

@@ -6,9 +6,9 @@
   "pdb": "enshrouded_server.pdb",
   "steam_build": 27054986,
   "verified": false,
-  "note": "candidate: offline resolve only (tools/sigport/build_record.py), not verified at runtime. Ported from server 26430253 (f0d824be) by tools/sigport/port.py and by hand (dev32/gu-27054986, 2026-12-01): off on this build, each for a game change Kiln code must follow: gems.craft and gems.payers (the gem handler's iterator is 0x100 bytes, its payments use a new helper), queries.path (GetPathQueryResult's out struct: result at +0x22), rules.cursor, rules.cursor_occupied, rules.cursor_reported (keen::ecs::CursorFlag renumbered: @rules/CursorFlag.bits), rules.glide_stick (the stick probe's per-build shape is pending), ui.entity_check (its service is measured on f0d824be only)",
+  "note": "candidate: offline resolve only (tools/sigport/build_record.py), not verified at runtime. Ported from server 26430253 (f0d824be) by tools/sigport/port.py and by hand (dev32/gu-27054986, 2026-12-01): off on this build, each for a game change Kiln code must follow: gems.craft and gems.payers (the gem handler's iterator is 0x100 bytes, its payments use a new helper), queries.path (GetPathQueryResult's out struct: result at +0x22), rules.cursor, rules.cursor_occupied, rules.cursor_reported (keen::ecs::CursorFlag renumbered: @rules/CursorFlag.bits), ui.entity_check (its service is measured on f0d824be only)",
   "declared": {
-    "symbols": 916,
+    "symbols": 917,
     "constants": 960,
     "features": 242
   },
@@ -189,7 +189,7 @@
     "rules.fly": true,
     "rules.glide": true,
     "rules.glide_steer": true,
-    "rules.glide_stick": false,
+    "rules.glide_stick": true,
     "rules.glide_view": true,
     "rules.noclip": true,
     "rules.shroud": true,
@@ -681,6 +681,7 @@
     "rules/GlideSteerEntityId": "0x65f480",
     "rules/GlideSteerInput": "0x824e6",
     "rules/GlideStep": "0x1d54d0",
+    "rules/InputStickRead": "0xcf239",
     "rules/InventoryPay": "0x19d000",
     "rules/LocoNextState": "0x1c8330",
     "rules/LocoStateWrite": "0x1e31bf",
@@ -3987,6 +3988,7 @@
         "rules/GlideSteerEntityId": "static",
         "rules/GlideSteerInput": "static",
         "rules/GlideStep": "static",
+        "rules/InputStickRead": "static",
         "rules/InventoryPay": "static",
         "rules/LocoNextState": "static",
         "rules/LocoStateWrite": "static",
@@ -4059,7 +4061,7 @@
         "rules.fly": "static",
         "rules.glide": "static",
         "rules.glide_steer": "static",
-        "rules.glide_stick": "unresolved",
+        "rules.glide_stick": "static",
         "rules.glide_view": "static",
         "rules.noclip": "static",
         "rules.shroud": "static",
@@ -4071,8 +4073,7 @@
         "@rules/Input.stick": "no match",
         "rules.cursor": "needs @rules/CursorFlag.bits",
         "rules.cursor_occupied": "needs @rules/CursorFlag.bits",
-        "rules.cursor_reported": "needs @rules/CursorFlag.bits",
-        "rules.glide_stick": "needs @rules/Input.stick"
+        "rules.cursor_reported": "needs @rules/CursorFlag.bits"
       }
     },
     "saves": {
