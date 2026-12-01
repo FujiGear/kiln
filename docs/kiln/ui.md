@@ -2312,8 +2312,11 @@ mod button. Actual row sizing, visual placement and controller navigation remain
 ## Questions in the game's confirmation dialog (since 0.2.0-dev.32.2)
 `await Ui.Confirm(title, body, yes, no, cancellationToken)` asks the player a yes/no question in the game's own
 confirmation dialog: the window the game opens for its destructive questions (a respec at the altar, ...), drawn by the
-game's renderer with the game's look, mouse, keyboard and controller input. It is not a Kiln overlay window. The task
-completes with `true` for the first button (`yes`) and `false` for the second (`no`) or the game's back/close. The texts
+game's renderer with the game's look, mouse, keyboard and controller input. It is not a Kiln overlay window. While
+Kiln's menu or a full-screen Kiln screen is open when you ask, Kiln asks in its own confirmation panel there instead
+(the game's dialog would be hidden under it), with `no` focused; the answers, cancellation, the limit and the task are
+the same, and closing that menu or screen while the question waits answers `false`
+([modding/game-look-ui.md](modding/game-look-ui.md#confirmations)). The task completes with `true` for the first button (`yes`) and `false` for the second (`no`) or the game's back/close. The texts
 are literal UTF-8 (not localization keys; localize them yourself): `title` and `body` may be empty, `yes` and `no` may
 not, each at most 4096 UTF-8 bytes without NUL.
 ```csharp
