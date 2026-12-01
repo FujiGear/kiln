@@ -9,7 +9,7 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1515,
+    "symbols": 1521,
     "constants": 1478,
     "features": 352
   },
@@ -602,6 +602,7 @@
     "gameplay/InventoryActions": "0x4047f0",
     "gameplay/InventorySort": "0x3fe080",
     "gameplay/InventoryTransfer": "0x3fd580",
+    "gameplay/ItemActionVersionRead": "0x404e0a",
     "gameplay/JobEventBuffer": "0x9c5360",
     "gameplay/JobProgramId": "0x9c3760",
     "gameplay/PickUpProp": "0x490a30",
@@ -612,6 +613,9 @@
     "gameplay/RandomSpawnerSpawnRet": "0x346c27",
     "gameplay/RecipeFind": "0xe997e0",
     "gameplay/TerraformImpact": "0x3ece10",
+    "gameplay/TransferEndsRead": "0x3fd761",
+    "gameplay/TransferSlotRead": "0x3fdb06",
+    "gameplay/TransferVersionRead": "0x404f60",
     "gems/GemAction": "0x385880",
     "gems/GemRecycleYield": "0xe91f20",
     "gems/GemSlotCost": "0xe91e60",
@@ -629,6 +633,7 @@
     "gems/UnslotMoveCall": "0x386089",
     "impact/AllocStats": "0x8c0890",
     "impact/DrainEnds": "0x12398f0",
+    "impact/DrainEndsList": "0x123990b",
     "impact/ImpactDestroyed": "0x287e70",
     "impact/PoolAlloc": "0x123e410",
     "impact/ReportUsage": "0x12454b0",
@@ -653,6 +658,7 @@
     "items/EquipItem": "0x4152d0",
     "items/EquipLocationKind": "0x416bb0",
     "items/GetItemVolume": "0x41af40",
+    "items/GuardTargetSlotRead": "0x3fdb19",
     "items/GuidToItemId": "0x223400",
     "items/HashMapFindEntity": "0x9b4dc0",
     "items/HitCounterLimit": "0xe8f960",
@@ -1100,6 +1106,7 @@
     "time/WeatherUpdateLayers": "0xaac250",
     "tools/BrushQuery": "0xd25b50",
     "tools/BrushQueryFrame": "0xc3fe18",
+    "tools/BuildAreaAccessCall": "0x3ed5d0",
     "tools/BuildAreaIntersects": "0xea3cd0",
     "tools/HistoryBegin": "0x498a40",
     "tools/HistoryDiscard": "0x4993e0",
@@ -4855,6 +4862,7 @@
         "gameplay/EmitEvent": "lab",
         "gameplay/InventoryActions": "lab",
         "gameplay/InventoryTransfer": "lab",
+        "gameplay/ItemActionVersionRead": "static",
         "gameplay/JobEventBuffer": "lab",
         "gameplay/JobProgramId": "lab",
         "gameplay/PickUpProp": "lab",
@@ -4864,7 +4872,8 @@
         "gameplay/QueueSpawn": "lab",
         "gameplay/RandomSpawnerSpawnRet": "lab",
         "gameplay/RecipeFind": "lab",
-        "gameplay/TerraformImpact": "lab"
+        "gameplay/TerraformImpact": "lab",
+        "gameplay/TransferVersionRead": "static"
       },
       "constants": {
         "gameplay/buffer.stride": "lab",
@@ -4924,7 +4933,9 @@
         "@gameplay/InventoryActions.container_ops": "static",
         "@gameplay/InventorySort.target": "static",
         "@gameplay/InventoryTransfer.ends": "static",
-        "gameplay/InventorySort": "static"
+        "gameplay/InventorySort": "static",
+        "gameplay/TransferEndsRead": "static",
+        "gameplay/TransferSlotRead": "static"
       },
       "constants": {
         "gameplay/pi.altar.base": "static",
@@ -5087,6 +5098,7 @@
         "@impact/ReportUsage.walk": "static",
         "impact/AllocStats": "static",
         "impact/DrainEnds": "static",
+        "impact/DrainEndsList": "static",
         "impact/ImpactDestroyed": "static",
         "impact/PoolAlloc": "static",
         "impact/ReportUsage": "static",
@@ -5660,7 +5672,6 @@
         "@items/guard.pi.source_entity": "static",
         "@items/guard.pi.source_slot": "static",
         "@items/guard.pi.target_entity": "static",
-        "@items/guard.pi.target_slot": "static",
         "@items/guard.pi.type": "static",
         "@items/record.binding.durability": "static",
         "@items/record.binding.dye": "static",
@@ -5677,6 +5688,7 @@
         "items/CmdDestroyEntity": "static",
         "items/CommandCreateEntity": "static",
         "items/CreateEntity": "static",
+        "items/GuardTargetSlotRead": "static",
         "items/PageBuilder": "static",
         "items/PageTemplateGuid": "static",
         "items/PideFromRecord": "static",
@@ -5984,6 +5996,7 @@
       "date": "2026-11-11",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@rules/CursorFlag.bits": "static",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
         "@rules/FlightMover.dynloco": "static",
@@ -6746,8 +6759,8 @@
       "date": "2026-11-22",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@tools/BuildArea.access": "static",
         "@tools/BuildArea.fields": "static",
+        "tools/BuildAreaAccessCall": "static",
         "tools/BuildAreaIntersects": "static"
       },
       "constants": {
