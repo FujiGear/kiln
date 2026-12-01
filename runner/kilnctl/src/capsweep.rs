@@ -150,6 +150,31 @@ impl Explanations {
     }
 }
 
+/// The first 12 characters of an exe's sha256 as a file gave it (never splits a character of a malformed one).
+pub fn short(sha: &str) -> String {
+    sha.chars().take(12).collect()
+}
+
+/// Why a server build record cannot explain anything on exe `sha`, or None when it can (or there is none: Null). The
+/// core applies a record's holds only when its `sha256` is that exe and its `side`, if given, is server
+/// (native/core/src/config.cpp build_holds); its `features` are of that exe too.
+pub fn record_problem(record: &Value, sha: &str) -> Option<String> {
+    if record.is_null() {
+        return None;
+    }
+    let Some(o) = record.as_object() else { return Some("the build record is no JSON object".into()) };
+    match o.get("sha256").and_then(Value::as_str) {
+        Some(s) if s == sha => {}
+        Some(s) => return Some(format!("the build record names another exe ({})", short(s))),
+        None => return Some("the build record names no exe (no sha256)".into()),
+    }
+    match o.get("side") {
+        None => None,
+        Some(s) if s.as_str() == Some("server") => None,
+        Some(s) => Some(format!("the build record is for side {s}, not server")),
+    }
+}
+
 /// The core's text of a row the build record holds (native/core/src/gates.h kBuildHoldText + reason + kBuildHoldTail).
 const HELD_TEXT: &str = "game test pending: ";
 const HELD_TAIL: &str = " (held on this game build)";
@@ -328,7 +353,7 @@ impl Sweep {
         let explained = self.changes.len() + self.log_off.len() - self.unexplained;
         out.push(format!(
             "capabilities: {} rows vs {} on the baseline {}: {} unexplained, {} explained (rows and kiln.log OFF lines)",
-            self.rows, self.baseline_rows, &self.baseline_sha256[..12.min(self.baseline_sha256.len())], self.unexplained, explained
+            self.rows, self.baseline_rows, short(&self.baseline_sha256), self.unexplained, explained
         ));
         if !self.note.is_empty() {
             out.push(format!("  note: {}", self.note));

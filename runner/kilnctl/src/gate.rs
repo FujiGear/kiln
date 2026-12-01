@@ -131,11 +131,17 @@ pub fn capability_sweep(sha: &str, base: Option<Result<capsweep::Snapshot, Strin
         Some(Ok(n)) => n,
     };
     if !new.sha256.is_empty() && new.sha256 != sha {
-        let why = format!("capabilities: the gate copy's {} was written on another exe ({})", capsweep::CAPS_REL, &new.sha256[..12.min(new.sha256.len())]);
+        let why = format!("capabilities: the gate copy's {} was written on another exe ({})", capsweep::CAPS_REL, capsweep::short(&new.sha256));
         return (capsweep::Sweep::not_compared(why.clone()), Some(why));
     }
+    // a record the core would not apply on this exe (another exe's, the client's) explains nothing
+    let bad = capsweep::record_problem(record, sha);
+    let record = if bad.is_some() { &serde_json::Value::Null } else { record };
     let mut s = capsweep::sweep(&base, &new, record);
     s.add_log_off(base_off, new_off, record);
+    if let Some(b) = bad {
+        s.note = format!("{b}: it explains nothing on this exe");
+    }
     let why = s.reason();
     (s, why)
 }
@@ -657,9 +663,26 @@ mod tests {
         assert_eq!(s.log_off[0].line, "[service:x] level guard OFF");
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, on), &null, &["[service:x] level guard OFF".into()], &["[service:x] level guard OFF".into()]);
         assert!(why.is_none() && s.log_off.is_empty(), "a line both builds print is no change");
-        let rec = serde_json::json!({"holds": [{"feature": "content.level_guard", "reason": "waits for the ItemInfo port"}]});
+        let rec = serde_json::json!({"sha256": sha, "side": "server", "holds": [{"feature": "content.level_guard", "reason": "waits for the ItemInfo port"}]});
+        // the core applies a record's holds only on its own exe and side: another exe's, the client's or one without
+        // a sha256 explains nothing, and the report says why
+        for (bad, says) in [(serde_json::json!({"sha256": "e".repeat(64)}), "another exe (eeeeeeeeeeee)"), (serde_json::json!({"sha256": sha, "side": "client"}), "side \"client\""),
+                            (serde_json::json!({}), "no sha256"), (serde_json::json!([1]), "no JSON object")] {
+            let r = match bad.as_object() {
+                Some(b) => {
+                    let mut r = rec.clone();
+                    let o = r.as_object_mut().expect("an object");
+                    o.remove("sha256");
+                    o.extend(b.clone());
+                    r
+                }
+                None => bad.clone(),
+            };
+            let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &r, &[], &[]);
+            assert!(why.unwrap().contains("content.level_guard (off)") && s.note.contains(says) && s.note.contains("explains nothing"), "{r}: {}", s.note);
+        }
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &rec, &[], &[]);
-        assert!(why.is_none() && s.compared && s.changes.len() == 1, "{s:?}");
+        assert!(why.is_none() && s.compared && s.changes.len() == 1 && s.note.is_empty(), "{s:?}");
         // the gate result carries the sweep as JSON (the notes' off list is generated from it)
         let r = GateResult { capabilities: Some(s), ..Default::default() };
         let v = serde_json::to_value(&r).unwrap();
