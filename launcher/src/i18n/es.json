@@ -4484,6 +4484,26 @@
       "notice": "La pestaña MODS de Shroudlink viene de su complemento de cliente, que este perfil no carga. Tus mods de Shroudlink siguen funcionando; activa el complemento para tener la pestaña.",
       "noticeDownload": "La pestaña MODS de Shroudlink viene de su complemento de cliente, que este perfil no carga. Tus mods de Shroudlink siguen funcionando; activa el complemento para tener la pestaña. Obtén el complemento de cliente de la descarga de Shroudlink y añádelo a la Biblioteca."
     },
+    "alreadyRunning": {
+      "title": "Kiln Launcher ya se está ejecutando",
+      "titleVersion": "Kiln Launcher {version} ya se está ejecutando",
+      "text": "Otro Kiln Launcher está usando tus ajustes, perfiles y mods, así que este espera. Puede que su ventana esté oculta o minimizada.",
+      "older": "Es un launcher más antiguo, así que no se puede traer al frente desde aquí.",
+      "unknown": "Kiln no puede saber qué programa es. Cierra tú mismo el otro Kiln Launcher (o la herramienta de Kiln) y luego elige Reintentar.",
+      "show": "Mostrarlo",
+      "close": "Cerrarlo y continuar",
+      "tryAgain": "Reintentar",
+      "quit": "Salir",
+      "back": "Atrás",
+      "closing": "Pidiendo al otro launcher que se cierre…",
+      "ending": "Terminando el otro launcher…",
+      "noAnswer": "El otro launcher no responde. Puede que sea una versión más antigua o que esté bloqueado.",
+      "endText": "Kiln puede terminarlo como tu sistema termina un programa. Lo que estuviera haciendo se detiene; tus ajustes, perfiles y mods guardados se quedan como están.",
+      "endIt": "Terminarlo y continuar",
+      "cannotEnd": "Ciérralo tú mismo (búscalo en la barra de tareas o en la bandeja) y luego elige Reintentar.",
+      "stillRunning": "El otro launcher sigue abierto. Puede que te esté preguntando algo en su ventana: respóndele allí y luego elige Reintentar.",
+      "notShown": "El otro launcher no pasó al frente. Búscalo en la barra de tareas o ciérralo aquí."
+    },
     "snapshotGate": {
       "title": "No se pudo completar la copia de antes de la beta",
       "goOn": "Continuar sin vuelta atrás",

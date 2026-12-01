@@ -4664,6 +4664,26 @@
       "notice": "Karta MODS w Shroudlink pochodzi z jego dodatku klienta, którego ten profil nie wczytuje. Twoje mody Shroudlink nadal działają; włącz dodatek, aby mieć tę kartę.",
       "noticeDownload": "Karta MODS w Shroudlink pochodzi z jego dodatku klienta, którego ten profil nie wczytuje. Twoje mody Shroudlink nadal działają; włącz dodatek, aby mieć tę kartę. Weź dodatek klienta z pobranego Shroudlink i dodaj go do biblioteki."
     },
+    "alreadyRunning": {
+      "title": "Kiln Launcher już działa",
+      "titleVersion": "Kiln Launcher {version} już działa",
+      "text": "Inny Kiln Launcher używa twoich ustawień, profili i modów, więc ten czeka. Jego okno może być ukryte lub zminimalizowane.",
+      "older": "To starszy launcher, więc nie da się go stąd wysunąć na wierzch.",
+      "unknown": "Kiln nie potrafi rozpoznać, co to za program. Zamknij sam drugi Kiln Launcher (lub narzędzie Kiln), a potem wybierz Spróbuj ponownie.",
+      "show": "Pokaż go",
+      "close": "Zamknij go i kontynuuj",
+      "tryAgain": "Spróbuj ponownie",
+      "quit": "Zakończ",
+      "back": "Wstecz",
+      "closing": "Proszę drugi launcher o zamknięcie…",
+      "ending": "Kończę drugi launcher…",
+      "noAnswer": "Drugi launcher nie odpowiada. Może to starsza wersja albo się zawiesił.",
+      "endText": "Kiln może go zakończyć tak, jak system kończy program. To, co robił, zostanie przerwane; zapisane ustawienia, profile i mody zostaną bez zmian.",
+      "endIt": "Zakończ go i kontynuuj",
+      "cannotEnd": "Zamknij go sam (poszukaj go na pasku zadań lub w zasobniku), a potem wybierz Spróbuj ponownie.",
+      "stillRunning": "Drugi launcher jest wciąż otwarty. Może o coś pyta w swoim oknie: odpowiedz tam, a potem wybierz Spróbuj ponownie.",
+      "notShown": "Drugi launcher nie wysunął się na wierzch. Poszukaj go na pasku zadań albo zamknij go tutaj."
+    },
     "snapshotGate": {
       "title": "Nie udało się dokończyć kopii sprzed bety",
       "goOn": "Kontynuuj bez drogi powrotu",

@@ -283,6 +283,12 @@ impl DataLock {
         &self.path
     }
 
+    /// The locked file as the system knows it (crate::launcher_peers::LockId; None where there is no such id): the
+    /// other launchers on this data folder are the other holders of this very file, whatever its path names now.
+    pub fn id(&self) -> Option<crate::launcher_peers::LockId> {
+        crate::launcher_peers::LockId::of(&self.file)
+    }
+
     /// Shared to exclusive (this process's own shared lock, for its move). Ok(false): another launcher holds it too;
     /// the lock is shared again then. Err: callers must stop writing until the lock is known to be held again.
     pub fn upgrade(&mut self) -> Result<bool> {

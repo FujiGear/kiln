@@ -4484,6 +4484,26 @@
       "notice": "La scheda MODS di Shroudlink viene dal suo addon client, che questo profilo non carica. Le tue mod Shroudlink funzionano comunque; attiva l'addon per avere la scheda.",
       "noticeDownload": "La scheda MODS di Shroudlink viene dal suo addon client, che questo profilo non carica. Le tue mod Shroudlink funzionano comunque; attiva l'addon per avere la scheda. Prendi l'addon client dal download di Shroudlink e aggiungilo alla Libreria."
     },
+    "alreadyRunning": {
+      "title": "Kiln Launcher è già in esecuzione",
+      "titleVersion": "Kiln Launcher {version} è già in esecuzione",
+      "text": "Un altro Kiln Launcher sta usando le tue impostazioni, i profili e le mod, quindi questo aspetta. La sua finestra potrebbe essere nascosta o ridotta a icona.",
+      "older": "È un launcher più vecchio, quindi non si può portare in primo piano da qui.",
+      "unknown": "Kiln non riesce a capire quale programma sia. Chiudi tu l’altro Kiln Launcher (o lo strumento Kiln), poi scegli Riprova.",
+      "show": "Mostralo",
+      "close": "Chiudilo e continua",
+      "tryAgain": "Riprova",
+      "quit": "Esci",
+      "back": "Indietro",
+      "closing": "Chiedo all’altro launcher di chiudersi…",
+      "ending": "Termino l’altro launcher…",
+      "noAnswer": "L’altro launcher non risponde. Forse è una versione più vecchia, o è bloccato.",
+      "endText": "Kiln può terminarlo come il tuo sistema termina un programma. Quello che stava facendo si interrompe; impostazioni, profili e mod salvati restano come sono.",
+      "endIt": "Terminalo e continua",
+      "cannotEnd": "Chiudilo tu (cercalo nella barra delle applicazioni o nell’area di notifica), poi scegli Riprova.",
+      "stillRunning": "L’altro launcher è ancora aperto. Forse ti sta chiedendo qualcosa nella sua finestra: rispondi lì, poi scegli Riprova.",
+      "notShown": "L’altro launcher non è venuto in primo piano. Cercalo nella barra delle applicazioni, o chiudilo da qui."
+    },
     "snapshotGate": {
       "title": "Non è stato possibile completare la copia di prima della beta",
       "goOn": "Continua senza via di ritorno",

@@ -5647,6 +5647,26 @@
       "notice": "Shroudlink's MODS tab comes from its client addon, which this profile does not load. Your Shroudlink mods still run; switch the addon on to get the tab.",
       "noticeDownload": "Shroudlink's MODS tab comes from its client addon, which this profile does not load. Your Shroudlink mods still run; switch the addon on to get the tab. Get the client addon from the Shroudlink download and add it to the Library."
     },
+    "alreadyRunning": {
+      "title": "Kiln Launcher is already running",
+      "titleVersion": "Kiln Launcher {version} is already running",
+      "text": "Another Kiln Launcher is using your settings, profiles and mods, so this one waits. Its window may be hidden or minimised.",
+      "older": "It is an older launcher, so it cannot be brought forward from here.",
+      "unknown": "Kiln cannot tell which program it is. Close the other Kiln Launcher (or Kiln tool) yourself, then choose Try again.",
+      "show": "Show it",
+      "close": "Close it and continue",
+      "tryAgain": "Try again",
+      "quit": "Quit",
+      "back": "Back",
+      "closing": "Asking the other launcher to close…",
+      "ending": "Ending the other launcher…",
+      "noAnswer": "The other launcher does not answer. It may be an older version, or stuck.",
+      "endText": "Kiln can end it the way your system ends a program. Anything it was doing stops; your saved settings, profiles and mods stay as they are.",
+      "endIt": "End it and continue",
+      "cannotEnd": "Close it yourself (look for it in your taskbar or tray), then choose Try again.",
+      "stillRunning": "The other launcher is still open. It may be asking you something in its window: answer it there, then choose Try again.",
+      "notShown": "The other launcher did not come forward. Look for it in your taskbar, or close it here."
+    },
     "snapshotGate": {
       "title": "The copy from before the beta could not be completed",
       "goOn": "Go on without a way back",
