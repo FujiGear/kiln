@@ -21,3 +21,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
     "$here/prefer_test.cpp" -o "$KILN_OUT/creatures-tests/prefer-test"
 "$KILN_OUT/creatures-tests/prefer-test"
+# The shipped catalog knows the game's newest creatures (0.2.0-dev.32.7, Enshrouded Patch #2: the DLC pet, the new Scavengers)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/catalog_data_test.cpp" -o "$KILN_OUT/creatures-tests/catalog-data-test"
+"$KILN_OUT/creatures-tests/catalog-data-test"

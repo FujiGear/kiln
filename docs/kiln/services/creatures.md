@@ -493,24 +493,32 @@ drops it on one creature; when `/creature` goes away, all of it is reverted.
 
 ## Catalog
 
-- 689 shipped templates: 538 enemy-AI (341 melee, 106 ranger, 91 mage), 82 wildlife, 11 animals, 58 villagers; 54 bosses,
-  79 that can guard players. Fields: GUID, name, display name, kind, flags (boss, phases, saved,
+- 705 shipped templates (since 0.2.0-dev.32.7: the game data of Enshrouded Patch #2, client 27063612, the same rows as
+  client 27054636 and server 27054986; 689 before): 552 enemy-AI (350 melee, 110 ranger, 92 mage), 84 wildlife, 11
+  animals, 58 villagers; 58 bosses, 79 that can guard players. Patch #2's 16: the four new Scavengers (the two Heavies are
+  mini-bosses, each with a boss-bar variant) and their night-patrol variants, a desert turret, a Fogger drone, and the
+  Winter Hearth pet (`game:animal_wildlife_piglet_01_cozywinterdlc_ag2`, wildlife) with its placement helper. Templates a
+  newer game build has and these rows lack exist on that build for the engine (spawn by name), but a wildlife or farm
+  animal among them is no catalog creature until the rows are regenerated (the engine check below adds enemy-AI and
+  villager templates only), so Kiln.Pets and Kiln.Taming refuse it (`CreatureUnknown`). Fields: GUID, name, display name, kind, flags (boss, phases, saved,
   guards-player, ally, weakspot, boss bar), faction, level and level max, enemy class, arsenal, loot labels and slots,
   XP mod, scale, model and animation graph (client data, for reference). Since 0.2.0-dev.32 the values the creatures
   registry covers (level, level max, faction, scale, XP mod, loot slots) are the registry's wherever a mod changed them,
   registry edits and data packs alike (before: always the shipped numbers), read again when the registry's values change.
   Of two templates with the same name, the one a registry edit names by its plain id is not known here: both keep the
   shipped numbers and kiln.log says so (`game:<name>~<GUID>` ids are matched).
-- At the first step after the world runs the service checks it against the engine: `catalog: 689 templates (689
-  shipped and loaded by the game); engine: 538 enemy-AI and 58 villager templates, 0 added from the engine`. Engine
+- At the first step after the world runs the service checks it against the engine (lab on 26430625 with the 689 rows:
+  `catalog: 689 templates (689 shipped and loaded by the game); engine: 538 enemy-AI and 58 villager templates, 0 added
+  from the engine`; on an older build the rows it lacks are simply not loaded). Engine
   templates with enemy AI / villager state that the shipped data lacks (kiln.content clones, a newer game build) are
   added as `Runtime` entries (name, GUID, kind only); the check repeats every 250 steps when the engine's template count
   changes.
 - Cross-check with a creature-templates.json display-name list (269 entries): 251 are catalog creatures; the other
   18 are not creatures (weapons and attachments `Enemy_*_Weapon_*`, `Attack_*`, `VFX_SubEntity_*`, one loot pickup).
-- Regenerate after a game update: decode every creature template with `tools/kfc` (`templates_full.jsonl`, see the
-  generator's header), then `python3 native/services/creatures/gen_catalog.py <jsonl> <creature-templates.json> >
-  native/services/creatures/catalog_data.inc`.
+- Regenerate after a game update: `python3 native/services/creatures/gen_catalog.py <client folder> <creature-templates.json>
+  > native/services/creatures/catalog_data.inc` (the folder read only: the generator surveys every template with
+  `tools/kfc`; a `templates_full.jsonl` of an earlier survey works too, see the generator's header). Rows are sorted by
+  name, then GUID. `native/services/creatures/tests/catalog_data_test.cpp` checks the newest build's creatures are in.
 
 ## Replication marks
 
