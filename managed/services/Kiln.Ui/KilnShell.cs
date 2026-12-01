@@ -175,9 +175,10 @@ internal static partial class KilnShell
 
     private static IKilnPage?[]? _pages;
     private static readonly bool[] Faulted = new bool[ShellNav.Count];  // Kiln's own pages (a mod's section goes when it throws)
-    // the mods' sections as pages, per slot (index: slot - ShellNav.Count), as the rail has them (SyncMenuSections); replaced
-    // whole, so any thread may read it
-    private static IKilnPage?[] _modPages = new IKilnPage?[ShellNav.ModSlots];
+    // the mods' sections per slot (index: slot - ShellNav.Count) as the rail has them (SyncMenuSections): their numbers
+    // (MenuSections.Entry.Seq, 0 none), never their pages, so a removed section's code is not held between frames (kiln.ui
+    // draws none while nothing asks: an unloaded mod's load context could not be collected); replaced whole, any thread reads it
+    private static long[] _modSlots = new long[ShellNav.ModSlots];
     private static long _sectionsVersion = -1;
     private static IShellModal? _modal;
     private static bool _modalAsked;
@@ -232,9 +233,10 @@ internal static partial class KilnShell
     }
 
     /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
-    /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array.</summary>
+    /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array. A
+    /// mod's slot: the page of the section the rail has there, while it is still added.</summary>
     internal static IKilnPage? Provided(ShellSection s) =>
-        ShellNav.IsMod(s) ? Volatile.Read(ref _modPages)[(int)s - ShellNav.Count] :
+        ShellNav.IsMod(s) ? MenuSections.PageOf(Volatile.Read(ref _modSlots)[(int)s - ShellNav.Count]) :
         (int)s is >= 0 and < ShellNav.Count ? (Volatile.Read(ref _pages) ?? MakePages())[(int)s] : null;
 
     private static readonly Lock PagesLock = new();
@@ -260,38 +262,38 @@ internal static partial class KilnShell
     /// <summary>The page that draws a section: the page lane's, or today's (until it lands or after it faulted).</summary>
     internal static IKilnPage PageFor(ShellSection s)
     {
-        // a mod's section: its page; a slot the rail no longer fills (for the frame until Mods shows): today's Mods page
-        if (ShellNav.IsMod(s)) return Provided(s) ?? ShellLegacyPages.For(ShellSection.Mods);
+        // a mod's section: its page; a slot whose section went during this frame (until the next frame shows Mods): nothing
+        if (ShellNav.IsMod(s)) return Provided(s) ?? VacatedMenuPage.Instance;
         if ((int)s is < 0 or >= ShellNav.Count) return ShellLegacyPages.For(ShellSection.Mods);
         return !Faulted[(int)s] && Provided(s) is { } p ? p : ShellLegacyPages.For(s);
     }
 
-    /// <summary>Hands the mods' sections (Ui.AddMenuSection) to the rail when they changed: their pages per slot, their order
-    /// (ShellNav.SetModSections), a slot that holds another section than before forgets its routes and focus, and the shell
-    /// shows Mods when the section shown went. The page that went is told Hidden when Mods takes its place (Showing). Render
-    /// thread, at each frame's start (tests call it).</summary>
+    /// <summary>Hands the mods' sections (Ui.AddMenuSection) to the rail when they changed: which section holds each slot, their
+    /// order (ShellNav.SetModSections), a slot that holds another section than before forgets its routes and focus, and the
+    /// shell shows Mods when the section shown went. The page that went is told Hidden when Mods takes its place (Showing).
+    /// Render thread, at each frame's start and before a request names a mod's section (tests call it).</summary>
     internal static void SyncMenuSections()
     {
         var (version, entries) = MenuSections.Snapshot();
         if (version == _sectionsVersion) return;
         _sectionsVersion = version;
-        var pages = new IKilnPage?[ShellNav.ModSlots];
+        var slots = new long[ShellNav.ModSlots];
         var order = new List<ShellSection>(entries.Length);
         foreach (var e in entries)
         {
-            pages[(int)e.Slot - ShellNav.Count] = e.Page;
+            slots[(int)e.Slot - ShellNav.Count] = e.Seq;
             order.Add(e.Slot);
         }
-        var old = Volatile.Read(ref _modPages);
+        var old = Volatile.Read(ref _modSlots);
         var reset = new List<ShellSection>();
-        for (var i = 0; i < pages.Length; i++)
-            if (!ReferenceEquals(old[i], pages[i]))
+        for (var i = 0; i < slots.Length; i++)
+            if (old[i] != slots[i])
             {
                 var slot = (ShellSection)(ShellNav.Count + i);
                 reset.Add(slot);
                 BadgeTexts[(int)slot] = null;
             }
-        Volatile.Write(ref _modPages, pages);
+        Volatile.Write(ref _modSlots, slots);
         Nav.SetModSections(order, reset);
     }
 
@@ -1173,7 +1175,7 @@ internal static partial class KilnShell
         int rows = 0, mods = 0;
         foreach (var sec in Nav.Order)
         {
-            if (!Nav.IsListed(sec)) continue;
+            if (!OnRail(sec)) continue;
             rows++;
             if (ShellNav.IsMod(sec)) mods++;
         }
@@ -1254,7 +1256,7 @@ internal static partial class KilnShell
         var modsSaid = false;
         foreach (var sec in Nav.Order)
         {
-            if (!Nav.IsListed(sec)) continue;
+            if (!OnRail(sec)) continue;
             if (sec == ShellSection.Tools) y = RailCaption(ui, x0, x1, y, v, s, KilnText.T("shell.rail.developer"));
             else if (ShellNav.IsMod(sec) && !modsSaid)
             {
@@ -1270,6 +1272,10 @@ internal static partial class KilnShell
         }
         return (hover, focus);
     }
+
+    // A row the rail draws: a listed section; a mod's only while its section is still added (one that went during this frame,
+    // Dispose or an unload on another thread, has no row until the next frame's sync takes it off the rail).
+    private static bool OnRail(ShellSection sec) => Nav.IsListed(sec) && (!ShellNav.IsMod(sec) || Provided(sec) is ModMenuPage);
 
     // A caption's block on the rail (Developer before Tools, Mods before the mods' sections): a rule, the caption; returns where
     // the next row starts.
@@ -1325,6 +1331,7 @@ internal static partial class KilnShell
         var ink = selected || hovered ? UiToken.Ink : UiToken.Sub;
         var cy = y + h / 2;
         if (mod is not null) ModIconOnRail(ui, mod, x + 24 * s, cy - 13 * s, 26 * s, selected || hovered ? 1f : 0.8f, selected ? C(UiToken.Trim) : C(ink, 0.8f));
+        else if (ShellNav.IsMod(sec)) Glyph(ui, (int)ShellSection.Tools, x + 24 * s, cy - 13 * s, 26 * s, C(ink, 0.8f));  // went this instant
         else Icon(ui, (int)sec, x + 24 * s, cy - 13 * s, 26 * s, selected ? C(UiToken.Trim) : C(ink, 0.8f));
         var badge = 0;
         var page = PageFor(sec);

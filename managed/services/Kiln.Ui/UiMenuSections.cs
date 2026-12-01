@@ -6,9 +6,11 @@
 // section's focus memory are the shell's (KilnShell.cs, ShellNav.cs). The mod draws with UiDraw like in a window.
 //
 // MenuSections keeps what the mods added (any thread); KilnShell.SyncMenuSections hands it to the rail on the render thread
-// (ShellNav.SetModSections); ModMenuPage is the IKilnPage that calls the mod (UiWindowChrome.InvokeModPage, as the mod's
-// code). A Draw that throws removes its section for the session (logged once); another callback that throws is not asked
-// again (logged once). The mod unloading, or Dispose, removes the section: the shell shows Mods when it was shown.
+// (ShellNav.SetModSections; the shell keeps only each slot's section number, never a page, so nothing of a removed section or
+// an unloaded mod stays referenced while the menu draws no frames); ModMenuPage is the IKilnPage that calls the mod
+// (UiWindowChrome.InvokeModPage, as the mod's code). A Draw that throws removes its section for the session (logged once);
+// another callback that throws is not asked again (logged once). The mod unloading, or Dispose, removes the section: the shell
+// shows Mods when it was shown.
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
@@ -383,6 +385,7 @@ internal static class MenuSections
         var id = string.IsNullOrWhiteSpace(section.Id) ? DefaultId : section.Id.Trim();
         string? refused = null;
         Entry? entry = null;
+        Action? retired = null;
         lock (Lock)
         {
             UiModCalls.RequireAlive(owner);
@@ -397,10 +400,18 @@ internal static class MenuSections
                 refused = $"the Kiln menu's rail already holds {Total} sections of mods: '{title.Trim()}' of {modId} was not added";
             else
             {
-                entry = new Entry(modId, id, section, owner, ++_seq, slot);
-                var e = entry;
-                entry.Handle = new UiMenuSectionHandle(() => Remove(x => ReferenceEquals(x, e)), null);
-                _entries = [.. _entries.Append(entry).OrderBy(x => x.Order).ThenBy(x => x.Seq)];
+                var e = new Entry(modId, id, section, owner, ++_seq, slot);
+                Action unload = () => Remove(x => ReferenceEquals(x, e));
+                entry = e;
+                retired = unload;
+                // Dispose also takes the section's unload step off its mod: a mod that adds its section anew to change it
+                // (every member is read once) does not grow its Retiring list for the session
+                e.Handle = new UiMenuSectionHandle(() =>
+                {
+                    Remove(x => ReferenceEquals(x, e));
+                    if (owner is not null) owner.Retiring -= unload;
+                }, null);
+                _entries = [.. _entries.Append(e).OrderBy(x => x.Order).ThenBy(x => x.Seq)];
                 Interlocked.Increment(ref _version);
             }
         }
@@ -412,9 +423,9 @@ internal static class MenuSections
         }
         if (owner is not null)
         {
-            void Retired() => Remove(x => ReferenceEquals(x.Owner, owner));
-            owner.Retiring += Retired;
-            if (!owner.Alive) Retired();  // its unload took the Retiring list between RequireAlive and the line above
+            owner.Retiring += retired;
+            if (!owner.Alive) retired!();  // its unload took the Retiring list between RequireAlive and the line above
+            if (entry!.Removed) owner.Retiring -= retired;  // gone meanwhile (Dispose, a Draw that threw): nothing left to do
         }
         return entry!.Handle;
     }
@@ -460,6 +471,17 @@ internal static class MenuSections
             foreach (var e in _entries)
                 if (e.ModId == modId && (sectionId is null || e.Id == sectionId.Trim())) return e.Slot;
         }
+        return null;
+    }
+
+    /// <summary>The page of the section <paramref name="seq"/> (Entry.Seq) while it is still added, else null. Any thread: the
+    /// shell keeps only the numbers of the sections it shows, never their pages, so a removed section (and an unloaded mod's
+    /// code) is let go at once, also while the Kiln menu draws no frames.</summary>
+    internal static ModMenuPage? PageOf(long seq)
+    {
+        if (seq == 0) return null;
+        foreach (var e in Volatile.Read(ref _entries))
+            if (e.Seq == seq) return e.Removed ? null : e.Page;
         return null;
     }
 
@@ -624,4 +646,23 @@ internal sealed class ModMenuPage(MenuSections.Entry entry) : IKilnPage
 
     /// <summary>Kiln's own code around the section threw (the shell's PageFault): the section goes, as when its Draw throws.</summary>
     internal void KilnFault(string what, Exception e) => MenuSections.Fault(entry, what, e);
+}
+
+/// <summary>The page of a mod's slot whose section went during this frame (Dispose or an unload on another thread, after the
+/// frame's KilnShell.SyncMenuSections): nothing drawn, no hints; the next frame shows Mods. Render thread.</summary>
+internal sealed class VacatedMenuPage : IKilnPage
+{
+    internal static readonly VacatedMenuPage Instance = new();
+
+    public ShellSection Section => ShellSection.Mods;
+
+    public int Badge => 0;
+
+    public void Draw(UiDraw ui, ShellPageContext ctx) { }
+
+    public bool Back(ShellPageContext ctx) => false;
+
+    public void Hints(ShellHintList hints, ShellPageContext ctx) { }
+
+    public bool Open(string target, ShellPageContext ctx) => false;
 }

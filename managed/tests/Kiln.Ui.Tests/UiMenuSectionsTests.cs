@@ -341,6 +341,50 @@ public sealed class MenuSectionTests : IDisposable
     }
 
     [Fact]
+    public void ARemovedSectionIsLetGoAtOnceAlsoWhileTheMenuDrawsNoFrames()
+    {
+        var held = AddedThenDisposed(out var slot);
+        // no frame since (kiln.ui draws none without demand): the shell keeps the slot listed, but not the section's page
+        Assert.True(KilnShell.Nav.IsListed(slot));
+        Assert.Null(KilnShell.Provided(slot));
+        Assert.IsType<VacatedMenuPage>(KilnShell.PageFor(slot));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(held.IsAlive);  // nothing of the section's code is referenced: an unloaded mod's load context can go
+        KilnShell.SyncMenuSections();
+        Assert.False(KilnShell.Nav.IsListed(slot));
+    }
+
+    // A section whose Draw holds an object, on the rail (synced), then disposed; the object's weak reference.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference AddedThenDisposed(out ShellSection slot)
+    {
+        var state = new object();
+        var h = UiApi.AddMenuSection("lantern-keeper", new UiMenuSection { Title = "Lanterns", Draw = (_, _) => GC.KeepAlive(state) });
+        KilnShell.SyncMenuSections();
+        slot = SlotOf("lantern-keeper");
+        Assert.IsType<ModMenuPage>(KilnShell.Provided(slot));
+        h.Dispose();
+        return new WeakReference(state);
+    }
+
+    [Fact]
+    public void DisposeTakesTheSectionsUnloadStepOffItsMod()
+    {
+        static int Steps(ModContext m) =>
+            (typeof(ModContext).GetField("Retiring", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(m) as Delegate)?.GetInvocationList().Length ?? 0;
+        var before = Steps(_mod);
+        for (var i = 0; i < 5; i++) AddAsMod("lantern-keeper", Section("Lanterns " + i)).Dispose();  // added anew to change it
+        Assert.Equal(before, Steps(_mod));
+        using var kept = AddAsMod("lantern-keeper", Section("Lanterns"));
+        Assert.Equal(before + 1, Steps(_mod));
+        _mod.Retire();
+        Assert.Empty(MenuSections.Of("lantern-keeper"));
+    }
+
+    [Fact]
     public void ThePageContextActsOnlyWhileItsSectionShows()
     {
         UiMenuPageContext? page = null;
