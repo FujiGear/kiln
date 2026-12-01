@@ -30,7 +30,8 @@ shroudlink. Kiln adds:
   existing one. On build 26430253 this is the game-event dispatcher, which Kiln.Gameplay hooks
   (`kiln: found in the exe file (already hooked in memory): +0x6c2300`).
 - **per game build**: `ItemInfo.flags` (the `HasPIDE` bit give/remove check) comes from Kiln's sigdb for the running
-  build (`items/item.flags`: +0x5d8 on server 26430253, +0x5dc on server 27054986). Without it the items feature turns
+  build (`items/item.flags`: +0x5d8 on server 26430253, +0x5dc on server 27054986), and a hook point whose function a
+  game update reordered has a checked alternative signature (`init_ctx` on 27054986). Without either the feature turns
   off with the reason in `shroudlink.json` and `shroudlink_hooks.txt`; nothing reads a guessed offset.
 - **no mods, no hooks**: without any shroudlink mod DLL the core does not start.
 

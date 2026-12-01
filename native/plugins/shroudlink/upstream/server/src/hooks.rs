@@ -86,6 +86,26 @@ pub const POINTS: &[HookPoint] = &[
     HookPoint { name: "init_ctx", feature: Feature::WorldContext, signature: "33 D2 33 C0 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48 89 81 80 00 00 00" },
 ];
 
+/// kiln: other builds' code of a hook point, tried in this order when its own signature is not found. Each one is the
+/// same function, checked against the build it was taken from (its body compared with the build the signature above
+/// was written for: same stores, same layout), so a hook point still turns off when a game update changes the code.
+pub const ALTERNATIVES: &[(&str, &str)] = &[
+    // server 27054986 (game update 2026-12-01): FUN_14003fb40 stores the same zeroes and inline-buffer pointers as
+    // before, reordered; only +0x80..+0x90, which build_ctx fills from its descriptor (now 16 bytes, before 8 + 4), lost
+    // its zeroing but for a byte at +0x8c. Context size, the +0xb0 flags and the +0x118 inline buffer are unchanged.
+    ("init_ctx", "33 D2 48 8D 81 18 01 00 00 88 91 8C 00 00 00 88 91 B0 00 00 00 48 89 91 E0 00 00 00 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78"),
+];
+
+/// kiln: a hook point's address: its own signature, else its [`ALTERNATIVES`] in order; the own signature's error when
+/// none is found.
+fn find_point(point: &HookPoint, find: impl Fn(&str) -> Result<usize, String>) -> Result<usize, String> {
+    let own = find(point.signature);
+    if own.is_ok() {
+        return own;
+    }
+    ALTERNATIVES.iter().filter(|(name, _)| *name == point.name).find_map(|(_, signature)| find(signature).ok()).ok_or_else(|| own.unwrap_err())
+}
+
 pub struct Registry {
     found: BTreeMap<&'static str, Result<usize, String>>,
     /// features switched off later (e.g. a hook that could not be installed), with the reason
@@ -105,7 +125,7 @@ pub fn scan(module: &Module) {
     let broken: Vec<&str> = marker.lines().filter_map(|l| l.trim().strip_prefix("break ")).map(str::trim).collect();
     let found = POINTS
         .iter()
-        .map(|p| (p.name, if broken.contains(&p.name) { Err("broken by the self-test".to_string()) } else { module.find(p.signature) }))
+        .map(|p| (p.name, if broken.contains(&p.name) { Err("broken by the self-test".to_string()) } else { find_point(p, |sig| module.find(sig)) }))
         .collect();
     let _ = REGISTRY.set(std::sync::Mutex::new(Registry { found, disabled: BTreeMap::new() }));
 }
@@ -168,4 +188,67 @@ pub fn report(module: &Module) {
     drop(r);
     let _ = std::fs::write(chestsort_common::game_dir().join(REPORT), &text);
     log!("features: {}", FEATURES.iter().map(|&f| format!("{} {}", f.name(), if available(f) { "on" } else { "OFF" })).collect::<Vec<_>>().join(", "));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Signature matching as `Module::find` does it: the one match of an IDA-style pattern in `code`, at `base + i`.
+    fn unique_in(code: &'static [u8], base: usize) -> impl Fn(&str) -> Result<usize, String> {
+        move |pattern: &str| {
+            let pat: Vec<Option<u8>> = pattern.split_whitespace().map(|t| if t.starts_with('?') { None } else { u8::from_str_radix(t, 16).ok() }).collect();
+            let hits: Vec<usize> = code.windows(pat.len()).enumerate().filter(|(_, w)| pat.iter().zip(w.iter()).all(|(p, b)| p.map_or(true, |p| p == *b))).map(|(i, _)| base + i).collect();
+            match hits.as_slice() {
+                [one] => Ok(*one),
+                [] => Err(format!("pattern not found: {pattern}")),
+                _ => Err(format!("pattern not unique: {pattern}")),
+            }
+        }
+    }
+
+    /// The inventory context constructor's first bytes: server 26430253 FUN_14003ed10 and server 27054986 FUN_14003fb40.
+    const CTOR_26430253: &[u8] = &[
+        0x33, 0xd2, 0x33, 0xc0, 0x48, 0x89, 0x11, 0x48, 0x89, 0x51, 0x08, 0x48, 0x89, 0x51, 0x10, 0x48, 0x89, 0x51, 0x18, 0x48, 0x89, 0x51,
+        0x20, 0x48, 0x89, 0x51, 0x28, 0x48, 0x89, 0x51, 0x30, 0x48, 0x89, 0x51, 0x38, 0x48, 0x89, 0x51, 0x40, 0x48, 0x89, 0x51, 0x48, 0x48,
+        0x89, 0x51, 0x50, 0x48, 0x89, 0x51, 0x58, 0x48, 0x89, 0x51, 0x60, 0x48, 0x89, 0x51, 0x68, 0x48, 0x89, 0x51, 0x70, 0x48, 0x89, 0x51,
+        0x78, 0x48, 0x89, 0x81, 0x80, 0x00, 0x00, 0x00, 0x89, 0x81, 0x88, 0x00, 0x00, 0x00,
+    ];
+    const CTOR_27054986: &[u8] = &[
+        0x33, 0xd2, 0x48, 0x8d, 0x81, 0x18, 0x01, 0x00, 0x00, 0x88, 0x91, 0x8c, 0x00, 0x00, 0x00, 0x88, 0x91, 0xb0, 0x00, 0x00, 0x00, 0x48,
+        0x89, 0x91, 0xe0, 0x00, 0x00, 0x00, 0x48, 0x89, 0x11, 0x48, 0x89, 0x51, 0x08, 0x48, 0x89, 0x51, 0x10, 0x48, 0x89, 0x51, 0x18, 0x48,
+        0x89, 0x51, 0x20, 0x48, 0x89, 0x51, 0x28, 0x48, 0x89, 0x51, 0x30, 0x48, 0x89, 0x51, 0x38, 0x48, 0x89, 0x51, 0x40, 0x48, 0x89, 0x51,
+        0x48, 0x48, 0x89, 0x51, 0x50, 0x48, 0x89, 0x51, 0x58, 0x48, 0x89, 0x51, 0x60, 0x48, 0x89, 0x51, 0x68, 0x48, 0x89, 0x51, 0x70, 0x48,
+        0x89, 0x51, 0x78, 0x48, 0x89, 0x91, 0x90, 0x00, 0x00, 0x00, 0x48, 0x89, 0x91, 0x98, 0x00, 0x00, 0x00,
+    ];
+
+    fn point(name: &str) -> &'static HookPoint {
+        POINTS.iter().find(|p| p.name == name).unwrap()
+    }
+
+    #[test]
+    fn init_ctx_is_found_on_both_server_builds() {
+        let init = point("init_ctx");
+        // server 26430253: the own signature, as before
+        assert_eq!(find_point(init, unique_in(CTOR_26430253, 0x14003ed10)), Ok(0x14003ed10));
+        // server 27054986 (game update 2026-12-01): its reordered constructor, through the alternative
+        assert_eq!(find_point(init, unique_in(CTOR_27054986, 0x14003fb40)), Ok(0x14003fb40));
+        // neither build's code: off, with the own signature's error
+        let none = find_point(init, unique_in(&[0xcc; 64], 0)).unwrap_err();
+        assert!(none.contains(init.signature), "{none}");
+    }
+
+    #[test]
+    fn alternatives_belong_to_known_hook_points_and_never_to_a_build_s_other_code() {
+        for (name, signature) in ALTERNATIVES {
+            let p = POINTS.iter().find(|p| p.name == *name).unwrap_or_else(|| panic!("alternative for unknown hook point {name}"));
+            assert_ne!(p.signature, *signature);
+        }
+        // the 27054986 alternative does not match 26430253's constructor (its own signature does)
+        let old = unique_in(CTOR_26430253, 0);
+        assert!(ALTERNATIVES.iter().filter(|(n, _)| *n == "init_ctx").all(|(_, s)| old(s).is_err()));
+        // a hook point without alternatives is found by its own signature only
+        let quick_stack = point("quick_stack");
+        assert!(find_point(quick_stack, unique_in(CTOR_27054986, 0)).is_err());
+    }
 }

@@ -65,13 +65,15 @@ renamed object's key is found at the ask when its record lies near known ones, e
 `ask_gap` (30 s, or the last whole sweep's duration) plus the time an early-stopping sweep takes to reach it.
 
 Game update 27054986 (server 2026-12-01, 0.2.0-dev.32.4, marked `kiln:`; the plugin read `ItemInfo.flags` at a
-compiled-in +0x5d8, which on server 27054986 is `fitToItemModelBoundingBox`):
+compiled-in +0x5d8, which on server 27054986 is `fitToItemModelBoundingBox`, and its inventory-context constructor
+signature no longer matched, so world_context and with it items were off):
 
 | File | Change |
 |---|---|
 | `server/src/kiln.rs` | `KilnApi.constant` declared; `item_flags` reads `keen::ItemInfo.flags` for the running build from Kiln's sigdb (`items/item.flags`, captured from the game's own HasPIDE test in its give function: +0x5d8 on server 26430253 / client 26430625, +0x5dc on server 27054986). Missing, unresolved or out of range: an error, never a guessed offset. Host test `item_flags_come_from_kiln_s_sigdb_per_build`. |
 | `server/src/items.rs` | `install` resolves the two functions and the flags offset once at start; `plain` reads `HasPIDE` at that offset (`no_pide`). Without the offset the feature is off with the reason, and give/remove say once why they refuse. Host test `has_pide_is_read_where_the_build_keeps_the_flags` (both layouts). Without `kiln`: upstream's +0x5d8. |
 | `server/src/lib.rs` | items starts after world_context (`items::install`); without world_context or the flags offset it is off with the reason (before: on, and every call created or removed nothing). |
+| `server/src/hooks.rs` | `ALTERNATIVES`: other builds' code of a hook point, tried in order when its own signature is not found (`find_point`). `init_ctx` has server 27054986's constructor (the same stores reordered; context size, +0xb0 flags and the +0x118 inline buffer unchanged). Host tests `init_ctx_is_found_on_both_server_builds`, `alternatives_belong_to_known_hook_points_and_never_to_a_build_s_other_code`. |
 
 Checked against both server builds' reflection and code (dev32 out/game-update-27054986/gu-shroudlink/): every other
 compiled-in layout is unchanged on 27054986: ItemInfo itemId +0 / maxStackSize +0x14, ItemStack (12 bytes), the
