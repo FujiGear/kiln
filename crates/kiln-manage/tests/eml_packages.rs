@@ -2439,6 +2439,8 @@ fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
     let t = tmp("copy-config");
     let dirs = DataDirs::at(t.0.join("data"));
     let mut g = game_with_z(&t.0);
+    // (the mode follows the install: no Z: drive in the prefix means Copy, game::path_mode_for)
+    g.prefix = None;
     g.path_mode = PathMode::Copy;
     let z = zip(&t, "mod-at-root", "mod-at-root");
     kiln_manage::quick::add_with(&dirs, &g, &[z], false, &mut NoProgress).unwrap();
