@@ -5,7 +5,8 @@
     "characters.id": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.characters",
       "class": 1,

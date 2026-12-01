@@ -5,7 +5,8 @@
     "gameplay.terraform": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 4,
@@ -165,7 +166,8 @@
     "rules.consume": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -212,7 +214,8 @@
     "rules.costs": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -281,7 +284,8 @@
     "rules.cursor": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -371,7 +375,8 @@
     "rules.cursor_occupied": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -453,7 +458,8 @@
     "rules.cursor_reported": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -535,7 +541,8 @@
     "rules.dig": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -588,7 +595,8 @@
     "rules.flight": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -705,7 +713,8 @@
     "rules.fly": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -756,7 +765,8 @@
     "rules.glide": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -853,7 +863,8 @@
     "rules.glide_steer": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -905,7 +916,8 @@
     "rules.glide_stick": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -940,7 +952,8 @@
     "rules.glide_view": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -1059,7 +1072,8 @@
     "rules.noclip": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -1291,7 +1305,8 @@
     "rules.shroud": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -1412,7 +1427,8 @@
     "rules.storage": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -1496,7 +1512,8 @@
     "rules.zone": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,

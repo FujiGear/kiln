@@ -426,7 +426,8 @@
     "tools.build_area": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.tools",
       "class": 3,
@@ -577,7 +578,8 @@
     "tools.material_lookup": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.tools",
       "class": 3,
@@ -687,7 +689,8 @@
     "tools.paid_terrain": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.tools",
       "class": 4,

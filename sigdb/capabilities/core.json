@@ -761,7 +761,8 @@
     "hooks.owner_cleanup": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -805,7 +806,8 @@
     "hooks.typed": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -3691,7 +3693,8 @@
     "weather.sample": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,

@@ -21,7 +21,8 @@
     "gameplay.altar_actions": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay.protect",
       "class": 4,
@@ -61,7 +62,8 @@
     "gameplay.build": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 3,
@@ -194,7 +196,8 @@
     "gameplay.container_ops": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay.protect",
       "class": 4,
@@ -240,7 +243,8 @@
     "gameplay.craft": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 2,
@@ -310,7 +314,8 @@
     "gameplay.craft_phase": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 2,
@@ -334,7 +339,8 @@
     "gameplay.discard": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 4,
@@ -383,7 +389,8 @@
     "gameplay.entities": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 3,
@@ -621,7 +628,8 @@
     "gameplay.queues": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 1,
@@ -641,7 +649,8 @@
     "gameplay.recipes": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 1,
@@ -658,7 +667,8 @@
     "gameplay.spawn": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 3,
@@ -886,7 +896,8 @@
     "gameplay.transfer": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay.protect",
       "class": 4,

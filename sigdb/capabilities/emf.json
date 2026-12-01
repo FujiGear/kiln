@@ -5,7 +5,8 @@
     "abilities.attributes": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -28,7 +29,8 @@
     "creatures.commands": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -103,7 +105,8 @@
     "gameplay.emit": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -162,7 +165,8 @@
     "spawn.create": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -249,7 +253,8 @@
     "world.entities": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,

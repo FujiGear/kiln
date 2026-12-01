@@ -258,7 +258,8 @@
     "repl.filter": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.repl.net",
       "class": 4,
@@ -485,7 +486,8 @@
     "repl.messages.server": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.repl.net",
       "class": 4,
@@ -530,7 +532,8 @@
     "repl.observe": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.repl",
       "class": 2,
@@ -617,7 +620,8 @@
     "repl.schema": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.repl.net",
       "class": 1,
@@ -644,7 +648,8 @@
     "repl.touch": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.repl.net",
       "class": 3,

@@ -53,7 +53,8 @@
     "types.events": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -115,7 +116,8 @@
     "types.systems": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,

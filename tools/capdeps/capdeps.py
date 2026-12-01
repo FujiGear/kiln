@@ -6,7 +6,9 @@
 Errors (exit 1), each one line "capdeps: ERROR <file>: <entry>: <what>":
   - a manifest file or entry that breaks the format (schema/capability-deps.schema.json);
   - a class outside 1-4, a class-2 row with a steering hook, a class-1 row with a hook or a write;
-  - a sigdb feature, symbol or constant the entry cites that sigdb does not declare (on the entry's sides);
+  - a sigdb feature, symbol or constant the entry cites that sigdb does not declare (on the entry's sides; a side's sigdb
+    is <side>.json plus its .d as the core loads it, the client's composed from server.d: side_docs);
+  - a sigdb-feature entry whose sides leave out a side that declares the feature (the core reports it there too);
   - a regmap row (registry.field) that regmap/common does not have, an engine profile section no profile has;
   - a capability edge to a name with no manifest entry, or a cycle in the capability -> capability edges (sigdb's own
     feature "requires" edges included);
@@ -82,8 +84,44 @@ def pattern_captures(node):
             yield from pattern_captures(v)
 
 
+SIGDB_SECTIONS = ("symbols", "constants", "features")
+
+
+def side_docs(root, side):
+    """The sigdb documents the core loads on a side: <side>.json and <side>.d as tools/sigport/sides.py composes it. The
+    client's .d is server.d with client.d over it: a server.d file without a client.d twin is shared as is, a client.d file
+    with "extends" replaces the base's entries of the same name and drops its "remove" lists, one without replaces the
+    server.d file whole."""
+    base = os.path.join(root, "sigdb/symbols")
+
+    def load(p):
+        with open(p, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    docs = [load(os.path.join(base, f"{side}.json"))] if os.path.isfile(os.path.join(base, f"{side}.json")) else []
+    own = {os.path.basename(p): p for p in glob.glob(os.path.join(base, f"{side}.d/*.json"))}
+    shared = {} if side == "server" else {os.path.basename(p): p for p in glob.glob(os.path.join(base, "server.d/*.json"))}
+    for name in sorted(set(own) | set(shared)):
+        if name not in own:
+            docs.append(load(shared[name]))
+            continue
+        d = load(own[name])
+        ext = d.get("extends")
+        if ext and os.path.isfile(os.path.join(base, ext)):
+            out = load(os.path.join(base, ext))
+            for sec in SIGDB_SECTIONS:
+                dst = out.setdefault(sec, {})
+                dst.update(d.get(sec, {}))
+                for k in d.get("remove", {}).get(sec, []):
+                    dst.pop(k, None)
+            d = out
+        docs.append(d)
+    return docs
+
+
 def load_sigdb(root):
-    """side -> {"symbols": set, "constants": set, "features": {name: requires}}
+    """side -> {"symbols": set, "constants": set, "features": {name: requires}}, over the side's composed documents
+    (side_docs: the client's include the shared server.d files).
 
     A name is declared by a top-level "symbols"/"constants" key, by a {name:kind} capture in a pattern (a rel32 hole
     names a symbol, d8/d16/d32/s32 and the rest a constant: the loader resolves both), or by a feature's own
@@ -91,13 +129,7 @@ def load_sigdb(root):
     out = {}
     for side in SIDES:
         s = {"symbols": set(), "constants": set(), "features": {}}
-        files = [os.path.join(root, f"sigdb/symbols/{side}.json")] + sorted(
-            glob.glob(os.path.join(root, f"sigdb/symbols/{side}.d/*.json")))
-        for f in files:
-            if not os.path.isfile(f):
-                continue
-            with open(f, encoding="utf-8") as fh:
-                d = json.load(fh)
+        for d in side_docs(root, side):
             s["symbols"].update(d.get("symbols", {}))
             s["constants"].update(d.get("constants", {}))
             for name, kind in pattern_captures(d):
@@ -309,6 +341,9 @@ def check_entry(name, e, where, ctx, rep):
         for s in sides:
             if name not in ctx["sigdb"][s]["features"]:
                 rep.error(w, f"no sigdb feature of this name on the {s} side")
+        for s in SIDES:  # the core reports a feature's verdict on every side that declares it
+            if s not in sides and name in ctx["sigdb"][s]["features"]:
+                rep.error(w, f"sigdb declares this feature on the {s} side too: sides must name it")
     check_sigdb(w, sides, feats, inp.get("symbols", []), inp.get("constants", []), ctx, rep)
     for r in inp.get("regmap", []):
         if r not in ctx["regmap"]:

@@ -185,7 +185,8 @@
     "skills.functions": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.skills",
       "class": 3,
@@ -225,7 +226,8 @@
     "skills.login_guard": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.skills",
       "class": 4,
@@ -282,7 +284,8 @@
     "skills.shadow": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.skills",
       "class": 3,
@@ -402,7 +405,8 @@
     "skills.tree_load": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.skills",
       "class": 4,

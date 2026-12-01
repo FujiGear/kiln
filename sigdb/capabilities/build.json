@@ -32,7 +32,8 @@
     "build.block_damage": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 3,
@@ -113,7 +114,8 @@
     "build.block_metadata": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 3,
@@ -155,7 +157,8 @@
     "build.block_provenance": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 4,
@@ -219,7 +222,8 @@
     "build.box_fill_air": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -483,7 +487,8 @@
     "build.items": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 1,
@@ -503,7 +508,8 @@
     "build.persist": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 4,
@@ -597,7 +603,8 @@
     "build.read": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 1,
@@ -668,7 +675,8 @@
     "build.write": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 4,
@@ -709,7 +717,8 @@
     "build.zones": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 3,

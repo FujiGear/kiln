@@ -104,7 +104,8 @@
     "time.read": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 2,
@@ -133,7 +134,8 @@
     "time.scale": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 3,
@@ -183,7 +185,8 @@
     "time.set": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 4,
@@ -271,7 +274,8 @@
     "time.sync_probe": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 2,
@@ -300,7 +304,8 @@
     "time.weather": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 4,
@@ -355,7 +360,8 @@
     "time.weather_choose": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 4,

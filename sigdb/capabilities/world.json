@@ -379,7 +379,8 @@
     "world.component_bits": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -395,7 +396,8 @@
     "world.dead_check": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -528,7 +530,8 @@
     "world.find": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -633,7 +636,8 @@
     "world.names": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -651,7 +655,8 @@
     "world.names.events": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -666,7 +671,8 @@
     "world.names.singletons": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -705,7 +711,8 @@
     "world.programs": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -809,7 +816,8 @@
     "world.queue": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -857,7 +865,8 @@
     "world.read_other": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,
@@ -880,7 +889,8 @@
     "world.slice_record": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,
@@ -926,7 +936,8 @@
     "world.systems": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -954,7 +965,8 @@
     "world.teleport": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -1114,7 +1126,8 @@
     "world.write": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 3,

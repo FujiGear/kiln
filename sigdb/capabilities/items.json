@@ -5,7 +5,8 @@
     "combat.health": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.combat",
       "class": 3,
@@ -51,7 +52,8 @@
     "crafting.build_sources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -197,7 +199,8 @@
     "crafting.dye_sources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -569,7 +572,8 @@
     "crafting.sources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -666,7 +670,8 @@
     "gameplay.intercept": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 4,
@@ -709,7 +714,8 @@
     "gameplay.kinds": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.gameplay",
       "class": 1,
@@ -741,7 +747,8 @@
     "gems.craft": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -862,7 +869,8 @@
     "gems.payers": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -942,7 +950,8 @@
     "items.catalog": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -1059,7 +1068,8 @@
     "items.equip": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1240,7 +1250,8 @@
     "items.equip_sets": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1303,7 +1314,8 @@
     "items.fuel": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1345,7 +1357,8 @@
     "items.gear": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1441,7 +1454,8 @@
     "items.gear.armor": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1559,7 +1573,8 @@
     "items.gear.power": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -1666,7 +1681,8 @@
     "items.gear.rolls": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -1875,7 +1891,8 @@
     "items.give_equip": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1940,7 +1957,8 @@
     "items.give_equip.instance_ammo": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1979,7 +1997,8 @@
     "items.instances": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2164,7 +2183,8 @@
     "items.move": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -2198,7 +2218,8 @@
     "items.names": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -2222,7 +2243,8 @@
     "items.pide_options": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2269,7 +2291,8 @@
     "items.program": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -2306,7 +2329,8 @@
     "items.read": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -2340,7 +2364,8 @@
     "items.recipe": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2384,7 +2409,8 @@
     "items.rename": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2446,7 +2472,8 @@
     "items.scan": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -2467,7 +2494,8 @@
     "items.storage": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items.storage",
       "class": 4,
@@ -2612,7 +2640,8 @@
     "items.tool_wear_debit": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2714,7 +2743,8 @@
     "items.transaction": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -2763,7 +2793,8 @@
     "items.transfer": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -2794,7 +2825,8 @@
     "items.transfer.sort": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 3,
@@ -3352,7 +3384,8 @@
     "markers.anchors.server": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.markers",
       "class": 2,
@@ -3448,7 +3481,8 @@
     "players.client_action_hold": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.playerstate",
       "class": 3,
@@ -3485,7 +3519,8 @@
     "rules.consume_buff": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 4,
@@ -3527,7 +3562,8 @@
     "rules.craft": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.rules",
       "class": 3,
@@ -3576,7 +3612,8 @@
     "spawn.destroy": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.spawn",
       "class": 3,
@@ -3605,7 +3642,8 @@
     "spawn.entities": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.spawn",
       "class": 1,
@@ -3629,7 +3667,8 @@
     "spawn.templates": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.spawn",
       "class": 3,
@@ -3694,7 +3733,8 @@
     "stations.control": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -3742,7 +3782,8 @@
     "stations.craft_sources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -3880,7 +3921,8 @@
     "stations.events": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -3905,7 +3947,8 @@
     "stations.fill": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -3958,7 +4001,8 @@
     "stations.fill_items": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -4039,7 +4083,8 @@
     "stations.output_sources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -4081,7 +4126,8 @@
     "stations.read": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 1,
@@ -4140,7 +4186,8 @@
     "stations.stock_overlay": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -4189,7 +4236,8 @@
     "stations.stock_overlay_guard": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,

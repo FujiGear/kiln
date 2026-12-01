@@ -29,7 +29,8 @@
     "assets.content": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.assets",
       "class": 4,
@@ -170,7 +171,8 @@
     "assets.resources": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.assets",
       "class": 4,

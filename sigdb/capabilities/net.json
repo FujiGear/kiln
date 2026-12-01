@@ -374,7 +374,8 @@
     "net.disconnect": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.net",
       "class": 3,

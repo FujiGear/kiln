@@ -44,6 +44,8 @@ class Fixture(unittest.TestCase):
                          "items.write": {"symbols": ["items/Write"], "constants": ["items/item.flags"]}}})
         write(self.root, "sigdb/symbols/client.json", {"format": 1, "symbols": {"ui/Frame": {}},
                                                         "features": {"ui.frame": {"symbols": ["ui/Frame"]}}})
+        # a standalone client twin replaces server.d/items.json on the client: the items features are the server's only
+        write(self.root, "sigdb/symbols/client.d/items.json", {"format": 1, "side": "client"})
         write(self.root, "regmap/common/items.json", {"regmap": 1, "registry": "items", "rows": {"maxStack": {}}})
         write(self.root, "sigdb/engine/server/1.json", {"ecsWriteLayout": {}, "id": "x"})
         write(self.root, "sigdb/types/server/a.json", {"types": [
@@ -180,6 +182,7 @@ class Names(Fixture):
         write(self.root, "sigdb/symbols/server.d/listed.json", {
             "format": 1, "features": {"items.listed": {"symbols": ["items/OnlyListed"],
                                                        "constants": ["items/only.listed"]}}})
+        write(self.root, "sigdb/symbols/client.d/listed.json", {"format": 1, "side": "client"})  # server only
         self.manifest["items.listed"] = entry()
         self.manifest["items.read"]["inputs"] = {"symbols": ["items/OnlyListed"], "constants": ["items/only.listed"]}
         self.assertEqual(self.run_check(), 0, self.out)
@@ -191,6 +194,28 @@ class Names(Fixture):
     def test_a_feature_entry_must_exist_on_each_of_its_sides(self):
         self.manifest["items.read"]["sides"] = ["server", "client"]
         self.assertError("no sigdb feature of this name on the client side")
+
+    def test_the_client_composes_server_d_as_the_core_loads_it(self):
+        # shared: a server.d file without a client.d twin is the client's too, so its feature is a row on both sides
+        write(self.root, "sigdb/symbols/server.d/shared.json", {
+            "format": 1, "symbols": {"shared/S": {}}, "features": {"shared.f": {"symbols": ["shared/S"]}}})
+        self.manifest["shared.f"] = entry()
+        self.assertError("sigdb declares this feature on the client side too: sides must name it")
+        self.manifest["shared.f"]["sides"] = ["server", "client"]
+        self.manifest["ui.frame"]["inputs"] = {"symbols": ["shared/S"]}  # a client-only entry sees the shared name
+        self.assertEqual(self.run_check(), 0, self.out)
+        # an overlay: its entries replace the base's, its "remove" lists drop base entries on the client
+        write(self.root, "sigdb/symbols/server.d/over.json", {
+            "format": 1, "symbols": {"over/Gone": {}, "over/Kept": {}},
+            "features": {"over.gone": {"symbols": ["over/Gone"]}}})
+        write(self.root, "sigdb/symbols/client.d/over.json", {
+            "format": 1, "side": "client", "extends": "server.d/over.json", "symbols": {"over/ClientOnly": {}},
+            "remove": {"symbols": ["over/Gone"], "features": ["over.gone"]}})
+        self.manifest["over.gone"] = entry()  # server only: the client's overlay removed it
+        self.manifest["ui.frame"]["inputs"] = {"symbols": ["over/Kept", "over/ClientOnly"]}
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.manifest["ui.frame"]["inputs"] = {"symbols": ["over/Gone"]}
+        self.assertError("sigdb symbol over/Gone: not declared on client")
 
     def test_write_and_hook_names_are_checked(self):
         self.manifest["items.write"]["writes"][0]["via"] = ["items/Gone"]

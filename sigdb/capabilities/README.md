@@ -26,7 +26,7 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 | Field | Meaning |
 |---|---|
 | `kind` | `sigdb-feature` (its own sigdb declaration is an input, implied), `core`, `service` (`kiln.<service>`: the table is here), `service-row`, `managed-row`, `boot-row`, `family` (rows made from data at run time: `registry.<registry>.*`, `eml.*`, `sig/*`; `pattern` says which) |
-| `sides` | `server`, `client` |
+| `sides` | `server`, `client`; a `sigdb-feature` names every side whose sigdb declares it (the client's sigdb includes the shared `server.d` files, `tools/sigport/sides.py`) |
 | `producer` | the service, plugin or `core` whose code decides the row |
 | `class` | the safety class, below |
 | `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it |

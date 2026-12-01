@@ -209,7 +209,8 @@
     "players.action_cancel": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.playerstate",
       "class": 3,
@@ -235,7 +236,8 @@
     "players.admin": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.players",
       "class": 1,
@@ -339,7 +341,8 @@
     "players.jump_type": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.jump",
       "class": 3,
@@ -406,7 +409,8 @@
     "players.progression": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.progression",
       "class": 4,
@@ -448,7 +452,8 @@
     "players.progression_events": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.progression",
       "class": 4,
@@ -484,7 +489,8 @@
     "players.records": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.players",
       "class": 1,
@@ -510,7 +516,8 @@
     "players.reflection": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.playerstate",
       "class": 1,
@@ -526,7 +533,8 @@
     "players.sequence_names": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.playerstate",
       "class": 1,
@@ -543,7 +551,8 @@
     "players.singleton_map": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.players",
       "class": 2,
@@ -568,7 +577,8 @@
     "players.skill_knowledge": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.progression",
       "class": 4,
@@ -609,7 +619,8 @@
     "players.skills": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.progression",
       "class": 3,

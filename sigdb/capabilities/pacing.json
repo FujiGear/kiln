@@ -71,7 +71,8 @@
     "pacing.loop_wait": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.pacing",
       "class": 2,
@@ -119,7 +120,8 @@
     "pacing.server_wait": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.pacing",
       "class": 3,
@@ -150,7 +152,8 @@
     "pacing.task_workers": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.pacing",
       "class": 3,

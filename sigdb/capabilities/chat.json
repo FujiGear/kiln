@@ -5,7 +5,8 @@
     "chat.players": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.chat",
       "class": 1,
@@ -34,7 +35,8 @@
     "chat.receive": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.chat",
       "class": 4,
@@ -98,7 +100,8 @@
     "chat.send": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.chat",
       "class": 4,

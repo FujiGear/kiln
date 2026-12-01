@@ -132,7 +132,8 @@
     "settings.daytime": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.settings",
       "class": 1,
@@ -154,7 +155,8 @@
     "settings.live": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.settings",
       "class": 4,
@@ -339,7 +341,8 @@
     "settings.resend": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.settings",
       "class": 4,
@@ -373,7 +376,8 @@
     "settings.world": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.settings",
       "class": 1,

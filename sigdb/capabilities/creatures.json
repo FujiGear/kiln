@@ -5,7 +5,8 @@
     "creatures.ai": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 4,
@@ -63,7 +64,8 @@
     "creatures.arsenal_writer": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 4,
@@ -101,7 +103,8 @@
     "creatures.arsenals": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 1,
@@ -117,7 +120,8 @@
     "creatures.attacks": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 3,
@@ -169,7 +173,8 @@
     "creatures.ready": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 1,
@@ -185,7 +190,8 @@
     "creatures.reflection": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 1,
@@ -201,7 +207,8 @@
     "creatures.rules": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 3,
@@ -251,7 +258,8 @@
     "creatures.slots": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 1,
@@ -272,7 +280,8 @@
     "creatures.table": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.creatures",
       "class": 1,

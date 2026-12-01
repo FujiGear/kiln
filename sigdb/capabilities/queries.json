@@ -136,7 +136,8 @@
     "queries.path": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.queries",
       "class": 4,
@@ -265,7 +266,8 @@
     "queries.voxel_ray": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.queries",
       "class": 1,

@@ -121,7 +121,8 @@
     "saves.load": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.saves",
       "class": 2,
@@ -181,7 +182,8 @@
     "saves.reasons": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.saves",
       "class": 1,
@@ -204,7 +206,8 @@
     "saves.request": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.saves",
       "class": 3,
@@ -247,7 +250,8 @@
     "saves.write": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.saves",
       "class": 3,
