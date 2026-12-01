@@ -35,7 +35,7 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr uint64_t kMaxModels = 64;   // inventory models of one update (the player's own, an open container, ...)
-constexpr int64_t kMaxPlayField = 0x10000;  // a HUD or held pair lies in the play data's first 64 KiB (0x2e48 at most so far)
+constexpr int64_t kMaxPlayField = 0x10000;  // the held pair lies in the play data's first 64 KiB (0x2e48 so far)
 constexpr int64_t kMaxPideStack = 0xff;     // the pide's slot is an 8-bit displacement of rsp in the update's code
 constexpr uint64_t kMaxViews = 4096;  // item views of one model
 constexpr size_t kViewChunk = 64;     // views copied per guarded read
@@ -359,10 +359,10 @@ bool install_base() {
     return true;
 }
 
-// The u32 pairs (value, maximum) are the build's own stores in the update, captured per build by sigdb, so their
-// places are the build's. What is checked is their shape: the maximum right after the value, both inside the play data
-// that kiln.ui.values reads. A pair that is not a pair is refused before anything is hooked: SEH cannot catch a wrong
-// but mapped address.
+// The held item's u32 pair (fuel, maximum) is the update's own store, captured per build by sigdb (ui/HeldFuelStore),
+// so its place is the build's. What is checked is its shape: the maximum right after the value, inside the play data
+// kiln.ui.values reads. A pair that is not a pair is refused before anything is hooked: SEH cannot catch a wrong but
+// mapped address. (The HUD pairs below keep their own check, kiln.ui.values' measured layout.)
 bool pair_layout(const char* cur_name, const char* max_name, int64_t* cur, int64_t* max) {
     return sig_constant(cur_name, cur) && sig_constant(max_name, max) && *cur > 0 && *cur < kMaxPlayField &&
            *max == *cur + static_cast<int64_t>(sizeof(uint32_t));
@@ -392,10 +392,13 @@ bool install_update(uint32_t list) {
         static const char* const kPairs[][2] = {{"ui/play.health", "ui/play.healthMax"},
                                                 {"ui/play.stamina", "ui/play.staminaMax"},
                                                 {"ui/play.mana", "ui/play.manaMax"}};
-        // Per build (sigdb captures of the update's own stores: 0x578/0x584/0x59c on client 26430625, +8 on 27054636);
-        // pair_layout refuses anything that is not a u32 pair.
+        // This private layout family is measured on client 26430625. Refuse drift rather than
+        // writing another readable field (SEH cannot detect a wrong but mapped address).
+        static constexpr int64_t expected[] = {0x578, 0x584, 0x59c};
         for (uint32_t k = KUI_HEALTH; k <= KUI_MANA; ++k)
-            if (!pair_layout(kPairs[k - KUI_HEALTH][0], kPairs[k - KUI_HEALTH][1], &g_upd.cur[k], &g_upd.max[k])) {
+            if (!sig_constant(kPairs[k - KUI_HEALTH][0], &g_upd.cur[k]) ||
+                !sig_constant(kPairs[k - KUI_HEALTH][1], &g_upd.max[k]) ||
+                g_upd.cur[k] != expected[k - KUI_HEALTH] || g_upd.max[k] != expected[k - KUI_HEALTH] + 4) {
                 logf(KILN_LOG_ERROR, "ui.values: the HUD pairs' constants did not resolve");
                 return false;
             }
