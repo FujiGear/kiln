@@ -148,7 +148,7 @@ class CloseOnTheClient(unittest.TestCase):
         self.assertIn("mov dword ptr [rax + 4], ebx", ops)
         self.assertIn("mov dword ptr [rax + 8], esi", ops)
         self.assertIn("mov ebx, dword ptr [r15 + 0x2c50]", ops)  # play.target
-        self.assertEqual(HUD_REQUEST, calls[1])
+        self.assertEqual([EVENT_ALLOC, HUD_REQUEST, 0xA4F310], calls)  # farewell, normal screen, close sound
         hud = [i for i in leave if i.mnemonic == "mov" and i.op_str == "dl, 1"]
         self.assertEqual(1, len(hud))  # HudScreenType 1, InGame: the normal screen
         # esi is 0 there: cleared at 0xc49452 and not written again on the way to the call (rsi is callee-saved)
@@ -169,6 +169,18 @@ class CloseOnTheClient(unittest.TestCase):
         ops = [f"{i.mnemonic} {i.op_str}" for i in say]
         self.assertIn("add rcx, 0x1c", ops)
         self.assertIn(EVENT_ALLOC, [int(i.op_str, 16) for i in say if i.mnemonic == "call"])
+
+    def test_a_picks_new_box_cannot_read_playoutro_in_the_same_draw(self):
+        # The menu is drawn only when the box was hidden at entry; that saved flag also skips the dismissal block
+        # after the click returns. Clearing PlayOutro on leaving the draw therefore precedes either game's read.
+        saved = disasm(self.image, 0xB8F75C, 0xB8F764)
+        self.assertEqual(["movzx r12d, byte ptr [rsi + 0x3ce0]"], [f"{i.mnemonic} {i.op_str}" for i in saved])
+        menu = disasm(self.image, 0xB8F7EF, 0xB8F7F8)
+        self.assertEqual(["test r12b, r12b", "jne 0xb8fcb9"], [f"{i.mnemonic} {i.op_str}" for i in menu])
+        after = disasm(self.image, 0xB8FE2B, 0xB8FE3C)
+        self.assertEqual("test r12b, r12b", f"{after[0].mnemonic} {after[0].op_str}")
+        self.assertEqual("jne 0xb8feea", f"{after[-1].mnemonic} {after[-1].op_str}")
+        self.assertGreater(int(after[-1].op_str, 16), OUTRO_READS[1])
 
     def test_the_end_action_is_read_only_when_the_box_is_dismissed(self):
         text, va = self.image.text, self.image.text_va

@@ -197,4 +197,7 @@ window when `caller()` is the NPC layer's call (`npcdialog/NpcLayerWindowCall`, 
 detour, after the game's SayLine, sees the picked entry's end action 1 in that window and puts the reply (`W+0x2b0`) in
 the NPC's bubble for 5 s; DialogWindow's detour then answers 0 for that draw and sets `W+0x2ae` to 0. The game's leave
 follows, in the pick's own frame; neither dismissal path can read PlayOutro afterwards. Both hooks go in on kiln.ui's
-post-frame UI tick. Scripts and decompiles: `/mnt/Dongus/kiln-wave/dev32/out/lv-talk-close/re/`.
+post-frame UI tick. A closing talk-page pick's Kiln event is held separately from the drainable events until that tick
+observes the NPC talk screen gone. The host's server thread can drain events concurrently with the UI draw, so publishing
+it inside SayLine (or at the draw's return, before the caller runs its leave) would let `OnPick` run too soon.
+Scripts and decompiles: `/mnt/Dongus/kiln-wave/dev32/out/lv-talk-close/re/`.

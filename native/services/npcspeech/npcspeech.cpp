@@ -644,8 +644,11 @@ const KilnNpcSpeechApi kTable = {{sizeof(KilnNpcSpeechApi), KILN_NPCSPEECH_VERSI
 
 // kiln.ui's tick after every UI frame (its UI thread): the closing topic's hooks go in here, and the bubble's after a
 // close put a reply there.
-void KILN_CALL on_ui_tick(const KilnUiScreen*, void*) {
+void KILN_CALL on_ui_tick(const KilnUiScreen* screen, void*) {
     install_close();
+    if (screen && screen->available &&
+        (screen->ui_state != KILN_UI_STATE_PLAY || screen->hud_screen != KILN_UI_HUD_NPC_DIALOG))
+        g_core.talk_closed();
     if (g_bubble_wanted.exchange(false, std::memory_order_acq_rel) && !install())
         NS_W("a closing topic's reply could not go to the NPC's speech bubble (its hooks are off)");
 }

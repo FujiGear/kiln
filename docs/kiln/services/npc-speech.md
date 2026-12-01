@@ -257,7 +257,8 @@ What happens now, on the player's game:
 3. The reply shows as the NPC's speech bubble for 5 s (a Say), so nothing the topic says is lost.
 4. The server hears the pick after that frame: the option's `do` (or the topic's `OnPick` on the host) runs **after
    the talk has closed**. Before 0.2.0-dev.32.3 it ran with the talk screen still open; a mod that relied on that
-   notices.
+   notices. For a closing talk-page topic, Kiln holds its pick event until a post-frame UI tick observes that the NPC
+   talk screen is gone; even the host's own server tick cannot run `OnPick` during the closing draw.
 
 Two hooks do it: the dialogue window's draw (only its call from the HUD's NPC layer; the pre-altar Flame speech
 window's two calls stay the game's) and the line call. Both go in on kiln.ui's post-frame UI tick, never on a caller's

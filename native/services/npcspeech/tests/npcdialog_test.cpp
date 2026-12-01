@@ -385,6 +385,49 @@ int main() {
         CHECK(!c.said(other.b.data(), npcspeech::kPlayOutro, 0x5eed, 7, 1200), "another window's SayLine: nothing");
         CHECK(c.window_leave(w.b.data(), 1, &w.b[0x2ae]) == 1 && c.counts().closes == 0 && !c.active(), "no close, no bubble");
     }
+    {  // review-ltc: the host's server tick can drain events while the UI is still inside the pick's draw
+        npcspeech::Core c;
+        Window w;
+        c.topics(7, food, 2);
+        c.window_enter(w.b.data(), true);
+        bool reply = true, closes = false;
+        CHECK(c.picked(7, 0x70d2, &reply, &closes) && closes, "the host's closing topic was picked");
+        KilnSpeechEvent ev[4];
+        CHECK(c.drain(ev, 4) == 0, "a server tick during the pick cannot run OnPick before the leave");
+        c.said(w.b.data(), npcspeech::kPlayOutro, 0, 7, 1000);
+        CHECK(c.window_leave(w.b.data(), 1, &w.b[0x2ae]) == 0, "the draw asks its caller to leave");
+        CHECK(c.drain(ev, 4) == 0, "returning 0 precedes the caller's leave: OnPick still waits");
+        // A still-open/unavailable screen does not call talk_closed; a later UI tick observes the normal screen.
+        c.talk_closed();
+        CHECK(c.drain(ev, 4) == 1 && ev[0].npc == 7 && ev[0].value == 0x70d2, "after the UI observes the leave, OnPick is due");
+        c.talk_closed();
+        CHECK(c.drain(ev, 4) == 0, "the post-frame release reports each pick once");
+        auto closing = food[0];
+        closing.close = 1;  // the same ordering with a reply, through the normal SayLine path
+        c.topics(7, &closing, 1);
+        c.window_enter(w.b.data(), true);
+        CHECK(c.picked(7, closing.id, &reply, &closes) && reply && closes, "closing topic with a reply");
+        CHECK(c.drain(ev, 4) == 0, "with a reply too, the pick is hidden from a concurrent server tick");
+        c.said(w.b.data(), npcspeech::kPlayOutro, closing.reply, 7, 1100);
+        c.window_leave(w.b.data(), 1, &w.b[0x2ae]);
+        c.talk_closed();
+        CHECK(c.drain(ev, 4) == 1 && ev[0].value == closing.id, "the reply topic's OnPick follows the leave");
+        c.window_enter(w.b.data(), true);
+        c.picked(7, closing.id, &reply, &closes);
+        c.window_leave(w.b.data(), 1, &w.b[0x2ae]);
+        c.clear_all();
+        c.talk_closed();
+        CHECK(c.drain(ev, 4) == 0, "unload/world end forgets an unpublished closing pick");
+        c.topics(7, food, 2);
+        c.window_enter(w.b.data(), true);
+        c.picked(7, food[0].id, &reply, &closes);
+        CHECK(c.drain(ev, 4) == 1 && ev[0].value == food[0].id, "a non-close topic keeps its immediate event");
+        c.window_leave(w.b.data(), 1, &w.b[0x2ae]);
+        c.window_enter(w.b.data(), false);
+        c.picked(7, food[1].id, &reply, &closes);
+        CHECK(c.drain(ev, 4) == 1 && ev[0].value == food[1].id, "outside the closing NPC draw, event delivery is unchanged");
+        c.window_leave(w.b.data(), 1, &w.b[0x2ae]);
+    }
     {  // a Kiln talk-page topic that closes: picked() says so (the caller closes even when it has no reply box)
         npcspeech::Core c;
         c.topics(7, food, 2);

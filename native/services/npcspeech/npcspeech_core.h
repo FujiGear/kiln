@@ -271,7 +271,9 @@ public:
             if (k.id == line) {
                 if (has_reply) *has_reply = k.reply != 0;
                 if (closes) *closes = k.close != 0;
-                push({npc, KILN_SPEECH_EVENT_TOPIC, 0, 0, 0, line});
+                // The hosted server tick can drain while this UI draw still runs. A closing pick must not reach
+                // OnPick until a post-frame tick observes the caller's leave, not merely a 0 waiting to be returned.
+                push({npc, KILN_SPEECH_EVENT_TOPIC, 0, 0, 0, line}, k.close && win_);
                 picks_++;
                 return true;
             }
@@ -321,6 +323,14 @@ public:
         if (!close) return kept;
         if (say_end) *say_end = 0;
         return 0;
+    }
+
+    // The UI tick after a frame has observed the NPC talk gone. Only now may a tick on another thread (the hosted
+    // server's too) drain closing talk-page picks. An unavailable/still-open screen leaves them pending.
+    void talk_closed() {
+        std::lock_guard lock(mu_);
+        for (const auto& e : close_picks_) push(e);
+        close_picks_.clear();
     }
 
     // A host's reply waits for a menu (the window's hook looks every frame, not only at an open or a close).
@@ -402,6 +412,7 @@ public:
     void clear_all() {
         std::lock_guard lock(mu_);
         says_.clear();
+        close_picks_.clear();
         for (auto it = npcs_.begin(); it != npcs_.end();) {
             for (auto& L : it->second.kinds) L = Lines{};
             it->second.topics.clear();
@@ -638,12 +649,13 @@ private:
         return i;
     }
 
-    void push(const KilnSpeechEvent& e) {
-        if (events_.size() >= kMaxEvents) {
-            events_.pop_front();
+    void push(const KilnSpeechEvent& e, bool after_close = false) {
+        auto& queue = after_close ? close_picks_ : events_;
+        if (queue.size() >= kMaxEvents) {
+            queue.pop_front();
             dropped_++;
         }
-        events_.push_back(e);
+        queue.push_back(e);
     }
 
     // An NPC with nothing left is dropped unless voice-overs still need putting back.
@@ -732,7 +744,7 @@ private:
 
     mutable std::mutex mu_;
     std::unordered_map<uint32_t, Npc> npcs_;
-    std::deque<KilnSpeechEvent> events_;
+    std::deque<KilnSpeechEvent> events_, close_picks_;  // closing talk-page picks wait for the UI's post-frame tick
     std::atomic<bool> any_{false}, lines_{false};
     std::atomic<uint32_t> texts_{0};
     bool prune_later_ = false;
