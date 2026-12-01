@@ -104,6 +104,18 @@ public sealed class RegistryDisplayNameTests : IDisposable
     }
 
     [Fact]
+    public void A_map_marker_look_is_named_by_its_kind()
+    {
+        // moved from RegistryTests.MapMarkerLooksRegistryIsTyped, outside this collection, whose ResetForTests and registration
+        // raced the tests here on the process-wide table (check.sh: "Wood Logs (T1)", Derived here; "Flame Shrine", Derived there)
+        var altar = new MapMarkerLookEntry(RegistryId.Game("marker_1095684e"), new FakeCells());
+        // a kind no service names yet: a name made from the id, never empty
+        Assert.Equal(("Marker 1095684e", DisplayNameSource.Derived), (altar.DisplayName, altar.DisplayNameSource));
+        DisplayNames.RegisterEntries("mapMarkerLooks", id => id == "game:marker_1095684e" ? ("Flame Shrine", DisplayNameSource.Game) : null);
+        Assert.Equal(("Flame Shrine", DisplayNameSource.Game), (altar.DisplayName, altar.DisplayNameSource));
+    }
+
+    [Fact]
     public void Views_their_entries_snapshots_and_templates_have_names()
     {
         DisplayNames.RegisterEntries("template", id => id == "game:projectile_player_staff_fireball_1" ? ("Fireball", DisplayNameSource.Catalog) : null);

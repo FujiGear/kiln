@@ -300,19 +300,8 @@ public class RegistryTests
         Assert.Equal("mapMarkerLooks", altar.Registry);
         altar.FastTravelAction = false;
         Assert.Equal([$"set {MapMarkerLookFields.FastTravelAction:x8}[-1] = False"], cells.Edits);
-        // a kind no service names yet: a name made from the id, never empty
-        DisplayNames.ResetForTests();
-        DisplayNames.EntryProvidersEnabled = false;
-        try
-        {
-            Assert.Equal(("Marker 1095684e", DisplayNameSource.Derived), (altar.DisplayName, altar.DisplayNameSource));
-            DisplayNames.RegisterEntries("mapMarkerLooks", id => id == "game:marker_1095684e" ? ("Flame Shrine", DisplayNameSource.Game) : null);
-            Assert.Equal(("Flame Shrine", DisplayNameSource.Game), (altar.DisplayName, altar.DisplayNameSource));
-        }
-        finally
-        {
-            DisplayNames.ResetForTests();
-        }
+        // its names: RegistryDisplayNameTests.A_map_marker_look_is_named_by_its_kind (the "registry views" collection, which owns
+        // Kiln.Api's process-wide DisplayNames table: resetting it here raced that collection's tests)
     }
 
     [Fact]
