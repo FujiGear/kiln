@@ -368,10 +368,19 @@ bool inject(void* sys, const HitBuf& r) {
     return copy_bytes(slot, r.b, static_cast<size_t>(H.size));
 }
 
+// The repeatable hits this kiln.combat holds or puts back in this conclusion (g_mu held): their impacts count as having hit.
+PendingImpacts pending_impacts() {
+    PendingImpacts p;
+    for (const auto& h : g_held_new) p.add(h.rec.b, HitOffsets::ignore_consecutive);
+    for (const auto& h : g_release) p.add(h.rec.b, HitOffsets::ignore_consecutive);
+    return p;
+}
+
 void before_conclusion(void* sys) {
     std::lock_guard lock(g_mu);
     const uint64_t step = g_step.load();
     if (g_holding.load()) {
+        const PendingImpacts pending = pending_impacts();
         uint8_t* data = nullptr;
         uint64_t count = 0;
         if (read_list(sys, &data, &count) && count) {
@@ -392,11 +401,16 @@ void before_conclusion(void* sys) {
                 uint8_t* rec = data + i * H.size;
                 if (kinds[i] == 0 && !hold[next_hit++]) {
                     c_unheld.fetch_add(1, std::memory_order_relaxed);
-                } else if (kinds[i] == 0 && consecutive_repeat(rec, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
-                    // a repeat of an impact that already hit the target: the conclusion skips it in this step, as without
-                    // the hold (held, it would be judged a step later, after a zone's timer may have cleared the impact's
-                    // hits: it would land unreported)
+                } else if (kinds[i] == 0 && consecutive_repeat(rec, HitOffsets::ignore_consecutive, [&](uint32_t imp, uint32_t e) {
+                               return already_hit(sys, imp, e) || pending.contains(imp, e);
+                           })) {
+                    // a repeat of an impact that already hit the target, or whose earlier hit on it is held or put back
+                    // now (in the game's own step it would have landed already): dropped, as the conclusion would in
+                    // that step. Held, it would be judged a step later, after a zone's timer may have cleared the
+                    // impact's hits, and land unreported (kiln#174); kept, the conclusion would keep one of it and the
+                    // put-back hit by size.
                     c_repeats.fetch_add(1, std::memory_order_relaxed);
+                    continue;
                 } else if (kinds[i] == 0) {  // entity hit: hold it for the listener
                     Held h{g_next_id++, step, 0, {}};
                     if (copy_bytes(h.rec.b, rec, static_cast<size_t>(H.size))) {
@@ -499,7 +513,14 @@ void after_conclusion() {
 // kiln.combat.damage: the step's fresh pending list (nothing held, released or injected yet) gets the damage handlers
 // first, so the hold, EntityHurtEvent and the conclusion see their decisions (damage.cpp land_step; no lock of ours held
 // while a handler runs).
-bool damage_already_hit(void* sys, uint32_t impact, uint32_t target) { return already_hit(sys, impact, target); }
+struct LandCtx {
+    void* sys;
+    const PendingImpacts* pending;
+};
+bool damage_already_hit(void* user, uint32_t impact, uint32_t target) {
+    const auto* c = static_cast<const LandCtx*>(user);
+    return already_hit(c->sys, impact, target) || c->pending->contains(impact, target);
+}
 void damage_land(void* sys) {
     uint8_t* data = nullptr;
     uint64_t count = 0;
@@ -507,7 +528,13 @@ void damage_land(void* sys) {
     kc::damage::HitLayout layout;
     layout.size = H.size, layout.kind = H.kind, layout.flags = H.flags, layout.health_change = H.health_change;
     layout.ignore_consecutive = HitOffsets::ignore_consecutive;
-    kc::damage::land_step(data, count, layout, &damage_already_hit, sys);
+    PendingImpacts pending;
+    {
+        std::lock_guard lock(g_mu);
+        pending = pending_impacts();
+    }
+    const LandCtx ctx{sys, &pending};
+    kc::damage::land_step(data, count, layout, &damage_already_hit, const_cast<LandCtx*>(&ctx));
 }
 
 void __fastcall hk_conclusion(void* ctx) {
