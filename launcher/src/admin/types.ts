@@ -222,6 +222,9 @@ export interface GameplayStatus {
   /** the zone effects this Kiln.Admin has ("heal", "calm"; 0.2.0-dev.32.1): a client shows a zone's heal and
    *  calm switches only when listed. Absent on an older Kiln.Admin */
   zoneEffects?: string[];
+  /** the zone shapes zones_add takes ("sphere", "box"; 0.2.0-dev.32.3): a client offers a box only when "box" is
+   *  listed. Absent on an older Kiln.Admin */
+  zoneShapes?: string[];
   /** calm zones work here now (Combat.Shelter behind the combat.shelter capability) */
   calmActive?: boolean;
   /** why not, when calmActive is false */

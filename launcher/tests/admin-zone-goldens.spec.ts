@@ -3,7 +3,8 @@
 // 390 px phone: the Zones page's "Add a zone" with the safe tile picked (a new safe zone: healing off, enemies kept off;
 // 0.2.0-dev.32.2), a safe zone that heals opened to change it, and the zones' badges, the map's zone form with the PvP
 // tile picked and its PvP-mode note, the Bases page's rows opened to their altars, and the Live tab's altars
-// by base. The flows are tested in admin-zone-presets.spec.ts and admin-base-altars.spec.ts.
+// by base. Since 0.2.0-dev.32.3 the zone forms lead with the Sphere / Box tiles and the table's last column is each zone's
+// shape and size. The flows are tested in admin-zone-presets.spec.ts, admin-zone-shapes.spec.ts and admin-base-altars.spec.ts.
 //
 // As admin-picker-goldens.spec.ts: NO game art (the mocks' invented content; the map has no art here and is not drawn),
 // still pictures (reduced motion, the mock's players stand still), a little tolerance, Linux renders only. To redraw

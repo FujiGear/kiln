@@ -394,6 +394,68 @@ input.ka-name-guess { cursor: text; }
 .ka-zone-badges:empty { display: none; }
 .ka-zone-cell > .k-mono { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--k-text-2); }
 .ka-zone-heal { padding-left: 46px; }
+/* A zone's shape (pages/zones/ZoneShape.tsx, Kilnwarden, 0.2.0-dev.32.3): Sphere / Box tiles side by side; the box's
+   editor: its size in words, the plan view seen from above with a handle on each side and corner, a chip per side
+   (scroll or drag it), the height's vertical slider and presets. Handles grow under the pointer; the box glides to its
+   new size (not while a handle is dragged). */
+.ka-zshapes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+.ka-zshape { --zk: var(--k-gold-400); display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 0; border-radius: var(--k-radius-m);
+  background: var(--k-bg-2); box-shadow: inset 0 0 0 1px var(--k-line-strong); color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: box-shadow .18s, transform .18s var(--k-out), background .18s; animation: ka-rise .2s var(--k-out) backwards; }
+.ka-zshape:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zk) 60%, transparent), 0 8px 20px rgba(0, 0, 0, .35); }
+.ka-zshape.on { background: linear-gradient(120deg, color-mix(in srgb, var(--zk) 18%, transparent), transparent 72%), var(--k-bg-2);
+  box-shadow: inset 0 0 0 1.5px var(--zk), 0 0 0 3px color-mix(in srgb, var(--zk) 14%, transparent); }
+.ka-zshape:disabled { cursor: not-allowed; opacity: .62; }
+.ka-zshape:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ka-zshape-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--zk);
+  background: color-mix(in srgb, var(--zk) 12%, transparent); transition: transform .26s var(--k-spring), background .18s, color .18s; }
+.ka-zshape-icon svg { width: 18px; height: 18px; }
+.ka-zshape:hover:not(:disabled) .ka-zshape-icon { transform: rotate(-8deg) scale(1.08); }
+.ka-zshape.on .ka-zshape-icon { background: var(--zk); color: var(--k-text-on-ember); }
+.ka-zshape-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ka-zshape-text b { font-family: var(--k-font-label); font-weight: 500; font-size: 16.5px; line-height: 1.15; color: var(--k-text-0); }
+.ka-zshape-text small { font-size: 13.5px; line-height: 1.25; color: var(--k-text-2); }
+.ka-zbox { display: flex; flex-direction: column; gap: 10px; min-width: 0; animation: ka-unfold .22s var(--k-out) backwards; }
+.ka-zreadout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+.ka-zreadout b { font-family: var(--k-font-label); font-weight: 500; font-size: 18px; color: var(--k-text-0); }
+.ka-zreadout span { font-size: 14px; color: var(--k-text-2); }
+.ka-zplan { margin: 0; border-radius: var(--k-radius-m); background: color-mix(in srgb, var(--k-bg-0) 70%, transparent); box-shadow: inset 0 0 0 1px var(--k-line-strong); overflow: hidden; }
+.ka-zplan svg { display: block; width: 100%; height: auto; touch-action: none; user-select: none; }
+.ka-zplan-gridline { fill: none; stroke: var(--k-line); stroke-width: 1; }
+.ka-zplan-north path { fill: var(--k-text-2); }
+.ka-zplan-north text { fill: var(--k-text-2); font-size: 10px; text-anchor: middle; font-family: var(--k-font-label); }
+.ka-zplan-box { fill: color-mix(in srgb, var(--k-gold-400) 14%, transparent); stroke: var(--k-gold-400); stroke-width: 1.5; stroke-dasharray: 5 3; cursor: move;
+  transition: transform .2s var(--k-out), width .2s var(--k-out), height .2s var(--k-out); }
+.ka-zplan-dim { fill: var(--k-text-1); font-size: 11.5px; font-family: var(--k-font-mono, monospace); pointer-events: none; transition: x .2s var(--k-out), y .2s var(--k-out); }
+.ka-zplan-grip { transition: transform .2s var(--k-out); }
+.ka-zplan-grip .ka-zplan-hit { fill: transparent; }
+.ka-zplan-grip > rect, .ka-zplan-grip > circle:not(.ka-zplan-hit) { fill: var(--k-gold-400); stroke: #0b0806; stroke-width: 1.5; transition: transform .16s var(--k-spring), fill .16s; transform-box: fill-box; transform-origin: center; }
+.ka-zplan-grip:hover > rect, .ka-zplan-grip:hover > circle:not(.ka-zplan-hit) { transform: scale(1.35); fill: var(--k-text-0); }
+.ka-zplan svg.drag .ka-zplan-box, .ka-zplan svg.drag .ka-zplan-grip, .ka-zplan svg.drag .ka-zplan-dim { transition: none; }
+.ka-zbox-sides { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.ka-zbox-sides > .ka-chip { flex: 1 1 0; }
+.ka-zbox-times { align-self: center; color: var(--k-text-2); font-size: 18px; }
+.ka-chip { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 12px; border-radius: var(--k-radius-m); background: var(--k-bg-2);
+  box-shadow: inset 0 0 0 1px var(--k-line-strong); cursor: ew-resize; user-select: none; touch-action: none; transition: box-shadow .16s, background .16s; }
+.ka-chip:hover, .ka-chip.drag { box-shadow: inset 0 0 0 1px var(--k-line-hot), 0 0 0 3px color-mix(in srgb, var(--k-gold-400) 12%, transparent); background: var(--k-warm-1); }
+.ka-chip:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ka-chip small { font-size: 13px; color: var(--k-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ka-chip b { font-family: var(--k-font-mono, monospace); font-weight: 500; font-size: 18px; color: var(--k-text-0); white-space: nowrap; }
+.ka-chip-n { display: inline-block; animation: ka-tick .16s var(--k-out); }
+@keyframes ka-tick { from { transform: translateY(-3px); opacity: .55; } }
+.ka-zheight { display: flex; align-items: stretch; gap: 12px; min-width: 0; }
+.ka-zheight-range { flex: none; width: 28px; height: 150px; margin: 0; writing-mode: vertical-lr; direction: rtl; accent-color: var(--k-gold-400); cursor: ns-resize; }
+.ka-zheight-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ka-zheight-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ka-zpreset { padding: 4px 10px; border: 0; border-radius: 999px; background: var(--k-bg-2); box-shadow: inset 0 0 0 1px var(--k-line-strong); color: var(--k-text-1);
+  font: inherit; font-size: 14px; cursor: pointer; transition: background .14s, box-shadow .14s, color .14s; }
+.ka-zpreset:hover { color: var(--k-text-0); background: var(--k-warm-1); }
+.ka-zpreset.on { color: var(--k-text-on-ember); background: var(--k-gold-400); box-shadow: none; }
+.ka-zone-size { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ka-zone-size svg { width: 14px; height: 14px; color: var(--k-text-2); flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ka-zshape, .ka-zbox, .ka-chip-n, .ka-zplan-box, .ka-zplan-grip, .ka-zplan-dim, .ka-zplan-grip > rect, .ka-zplan-grip > circle { animation: none; transition: none; }
+}
 
 /* The bases (pages/AdminBasesPage.tsx): a table's look (small-caps heads, a rule under each base) whose rows open. The
    altars button turns its arrow; the altars unfold under the row (.ka-fold: the row's height grows from nothing) and
