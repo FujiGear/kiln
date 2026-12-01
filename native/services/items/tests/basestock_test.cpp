@@ -324,6 +324,54 @@ void guard_split() {
     CHECK(removals_apply(KILN_BASESTOCK_REMOVALS_ONLY) && removals_apply(KILN_BASESTOCK_READY) && !removals_apply(KILN_BASESTOCK_STOOD_DOWN));
 }
 
+// ---- step 3: a Kiln client's own overlay from the server's lists (kiln:craftstock) ----
+// The server sends the templates its world's overlay adds and takes out (Sets::add_guids / remove_guids, by GUID); a joined
+// Kiln client turns them into values (remote_values: add 1, remove 0) and plans them against its own world's templates, then
+// runs the same pass on its own client bases system after its own rebuild: no entry twice where its template already holds
+// the component, the guard's marks for its own area deposit.
+void client_lists() {
+    // the server world: the Magic chest out, the ordinary chest in; its lists by GUID
+    const Sets server = plan({{guid(1), 0}, {guid(2), 1}, {guid(4), 1}, {guid(7), 1}}, facts_of);
+    CHECK(server.add_guids == std::vector<Guid>{guid(2)} && server.remove_guids == std::vector<Guid>{guid(1)});
+    // the client: its own values from the lists; a GUID in both lists is dropped (the message is refused that one)
+    uint32_t dropped = 0;
+    const auto values = remote_values(server.add_guids, server.remove_guids, &dropped);
+    CHECK(values.size() == 2 && dropped == 0 && values[0].first == guid(1) && values[0].second == 0 && values[1].first == guid(2) &&
+          values[1].second == 1);
+    const auto both = remote_values({guid(2), guid(3), guid(2)}, {guid(3)}, &dropped);
+    CHECK(both.size() == 1 && both[0].first == guid(2) && both[0].second == 1 && dropped == 1);
+    CHECK(remote_values({}, {}, &dropped).empty() && dropped == 0);
+    // the client world's own templates: other addresses, and its chest's template already holds the component (a start's
+    // edit on this side too): the add makes no entry there, the removal does
+    constexpr uintptr_t cMagic = 0x91000, cChest = 0x92000;
+    const auto client_facts = [&](const Guid& g) -> Facts {
+        if (g == guid(1)) return {true, cMagic, true};
+        if (g == guid(2)) return {true, cChest, true};
+        return {};
+    };
+    const Sets client = plan(values, client_facts);
+    CHECK(client.add.empty() && client.remove == std::vector<uintptr_t>{cMagic} && client.unchanged == 1);
+    // and where its chest's template lacks it, the client lists the chest too; its own rebuild, its own pass and marks
+    const auto client_facts2 = [&](const Guid& g) -> Facts {
+        if (g == guid(1)) return {true, cMagic, true};
+        if (g == guid(2)) return {true, cChest, false};
+        return {};
+    };
+    const Sets client2 = plan(values, client_facts2);
+    FakeBases f;
+    f.base({500, 501}, 0, 10);  // the client's view of a base: the Magic chest 501, another Magic chest 500
+    f.templates = {{500, 0x93000}, {501, cMagic}, {600, cChest}};
+    f.positions = {{600, 4}};
+    Mark marks[kMaxBases];
+    uint32_t n = 0;
+    FakeEnv env{&f};
+    const Pass p = run(env, client2, {600}, marks, &n);
+    CHECK(f.list(0) == (std::vector<uint32_t>{500, 600}) && p.removed == 1 && p.added == 1);
+    CHECK(guard_count(marks[0].list, 2, marks, n) == 1);  // its own area deposit sees the game's one entry
+    // the lists the server's message carries are bounded
+    CHECK(kMaxListGuids == kMaxValues);
+}
+
 void cadence() {
     CHECK(cache_due(100, 0, false));    // never built
     CHECK(cache_due(100, 99, true));    // a set changed
@@ -447,7 +495,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"values_table", values_table}, {"plan_entries", plan_entries}, {"compaction", compaction},
         {"pass_after_rebuild", pass_after_rebuild}, {"guard_cut", guard_cut}, {"list_limit", list_limit},
-        {"stand_down", stand_down}, {"guard_split", guard_split}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
+        {"stand_down", stand_down}, {"guard_split", guard_split}, {"client_lists", client_lists}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
     };
     for (const auto& [name, fn] : tests) {
         const int before = fail;

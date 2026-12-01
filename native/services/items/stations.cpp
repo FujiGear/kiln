@@ -23,6 +23,7 @@
 //    ordinary chests does the same for those chests in between: player and Magic chests first, then the chests, then
 //    the station outputs. docs/re/stations.md §8 and §9.
 #include "stations.h"
+#include "basestock.h"
 #include "dyes.h"
 #include "storage_guard.h"
 
@@ -5541,6 +5542,15 @@ uint32_t KILN_CALL t_fill_flags() {
     return f;
 }
 
+// 0.2.0-dev.32.3 (cstock-live step 3): the live crafting stock overlay's lists (basestock.cpp), for Kiln.Blocks' kiln:craftstock
+KilnResult KILN_CALL t_base_stock_lists(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap,
+                                        uint32_t* remove_n) {
+    return basestock_server_lists(add, add_cap, add_n, remove, remove_cap, remove_n);
+}
+KilnResult KILN_CALL t_set_base_stock_lists(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n) {
+    return basestock_set_remote(add, add_n, remove, remove_n);
+}
+
 const KilnStationsApi kTable = {
     {sizeof(KilnStationsApi), KILN_STATIONS_VERSION},
     &t_status, &t_base_count, &t_base_at, &t_base_of, &t_base_at_position, &t_base_storage, &t_base_water, &t_base_stock,
@@ -5551,6 +5561,7 @@ const KilnStationsApi kTable = {
     &t_set_build_stock,  // GitHub #132 (0.2.0-dev.31.12), after #147's members
     &t_fill_flags,       // GitHub #132 (0.2.0-dev.31.16)
     &t_set_respec_stock, // GitHub #150 (0.2.0-dev.31.18)
+    &t_base_stock_lists, &t_set_base_stock_lists,  // 0.2.0-dev.32.3: the crafting stock overlay's lists for Kiln clients
 };
 
 bool sym(const char* name, uintptr_t* out) {

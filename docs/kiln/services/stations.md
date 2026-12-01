@@ -328,7 +328,12 @@ component of every container it sees without checking it is there, so its view i
 deposits). Nothing is written to a template, a component or the save. Its values come through the Kiln-internal table
 `kiln.internal.basestock` v1 (`native/services/items/basestock_internal.h`); since 0.2.0-dev.32.3 the storage registry's
 `craftingStock` (now `applies: now`) hands it every value composed after the start (kiln.content's live back-end,
-`registry_live.cpp` `bind_base_stock`), so a live change or a reloaded pack reaches the bases at once. Capability `stations.stock_overlay`; the
+`registry_live.cpp` `bind_base_stock`), so a live change or a reloaded pack reaches the bases at once. A Kiln client
+follows it (0.2.0-dev.32.3): the server sends each Kiln client the templates its overlay adds and takes out
+(`kiln:craftstock` message 12, `required: false`) at its join and whenever they change (it looks every 30 steps; kiln.stations
+`base_stock_lists`), and the client's own overlay applies them to its own bases after its own rebuild (`set_base_stock_lists`,
+against its own templates), so its crafting menu and fill buttons count the same chests; a hosting player's own world follows
+in process. A vanilla client counts the game's own stock; the server still decides every craft and fill. Capability `stations.stock_overlay`; the
 game's facts: [docs/re/stations.md](../../re/stations.md) 16.1. Where another module patched the code it needs
 (Cross-Base Storage's list rewrite in RebuildBaseStock or AddToBaseStock), the overlay stands down with one kiln.log line and
 no value applies. Where only the area deposit's guard cannot go in (Unified Tweaks Live's hook inside BaseStockForPlayer,

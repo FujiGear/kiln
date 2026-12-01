@@ -19,5 +19,9 @@ void basestock_register();
 void basestock_server_pre();
 // The server world closed: its entries, cache and marks name nothing any more.
 void basestock_server_closed();
+// step 3 (kiln.stations' base_stock_lists / set_base_stock_lists, kiln_stations.h): the server world's overlay entries by
+// template GUID (16 bytes each) for its Kiln clients, and a joined Kiln client's copy of them. Any thread.
+KilnResult basestock_server_lists(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap, uint32_t* remove_n);
+KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n);
 
 }  // namespace kitems

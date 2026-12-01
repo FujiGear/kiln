@@ -82,8 +82,10 @@ This is [`mods/samples/BaseStorage`](../../../../mods/samples/BaseStorage/conten
 
 `craftingStock`'s start value is made in the templates on each side at its own start, so **every player needs the mod**
 (`side: both`, `clients: mod`), and the join compares it (`kiln.registry.boot`). A change after the start is the server's
-alone for now (`joinedClient: serverOnly`): the server's fills, crafts and deposits follow it, and a joined client's crafting
-menu shows the game's own counts until Kiln clients receive it too. `areaDeposit` is `now`: the content sync carries it to Kiln
+sent to Kiln clients (`joinedClient: now`): the server sends each Kiln client the templates its list adds and takes out
+(kiln:craftstock) at its join and on a change, and the client's own list follows, so its crafting menu and fill buttons count
+the same chests; a hosting player's own game follows in process. A vanilla client counts the game's own stock (the server
+still decides every craft and fill). `areaDeposit` is `now`: the content sync carries it to Kiln
 clients, whose inventory screen shows the switch. `water` is read-only
 ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 

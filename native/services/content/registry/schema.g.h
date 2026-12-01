@@ -487,7 +487,7 @@ inline constexpr Field kFields[] = {
     {0x00120003u, "impacts", "pushBack", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|verySmall|small|normal|big|veryBig|pullSmall|pullNormal", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00120004u, "impacts", "radius", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00120005u, "impacts", "gravity", Kind::Float, Kind::Float, true, true, -100.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
-    {0x00130001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00130001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00130002u, "storage", "areaDeposit", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00130003u, "storage", "water", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00140001u, "materials", "hardness", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "soft|slightlyHard|moderatelyHard|hard|veryHard|unbreakable", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},

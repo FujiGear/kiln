@@ -111,6 +111,7 @@ KilnOwner g_owner = 0;
 
 std::mutex g_mu;  // the values, the worlds, the status text; never held while hooks are installed
 Values g_values;
+Values g_remote;  // step 3: a joined Kiln client's values from the server's lists (kiln:craftstock); its client world plans them
 std::atomic<uint32_t> g_status{KILN_BASESTOCK_UNAVAILABLE};
 std::string g_why = "not resolved";  // g_mu
 
@@ -679,10 +680,14 @@ void world_pre(int kind, uintptr_t world) {
         }
         if (!world) return;
         ++w.steps;
-        const uint64_t v = g_values.version();
+        // step 3: a joined Kiln client's world (no server world in this process) follows the server's lists; the server world,
+        // and a hosting player's own client world, the values of this process (in process: nothing is sent to itself)
+        const bool remote = kind == 1 && !items_server_world();
+        const Values& src = remote ? g_remote : g_values;
+        const uint64_t v = src.version() * 2 + (remote ? 1 : 0);
         const uint32_t gen = g_guard_gen.load();
         if (v != w.version || gen != w.guard_gen) {
-            const auto values = g_values.list();
+            const auto values = src.list();
             PlanJob j{w.storage, &values, !g_guard_off.load(), {}, nullptr, false};
             unsigned long code = 0;
             const bool read = values.empty() || guarded(&j, &plan_impl, &code);
@@ -795,7 +800,10 @@ void KILN_CALL client_pre(const KilnTickInfo* tick, void*) {
     world_pre(1, g_api->world(KILN_WORLD_CLIENT));
 }
 void KILN_CALL client_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STOPPING) world_closed(1);
+    if (ev->kind != KILN_WORLD_CLIENT || ev->event != KILN_WORLD_STOPPING) return;
+    world_closed(1);
+    std::lock_guard lock(g_mu);
+    g_remote.clear();  // the server's lists named that session's server
 }
 
 // ---- kiln.internal.basestock v1 ----
@@ -931,6 +939,41 @@ void basestock_register() {
 }
 
 void basestock_server_pre() { world_pre(0, items_server_world()); }
+
+// step 3 (kiln.stations' base_stock_lists): the server world's overlay entries by template GUID, for its Kiln clients.
+KilnResult basestock_server_lists(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap, uint32_t* remove_n) {
+    if (!add_n || !remove_n || (add_cap && !add) || (remove_cap && !remove)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mu);
+    const World& w = g_worlds[0];
+    static const std::vector<Guid> none;
+    const std::vector<Guid>& a = g_off.load() ? none : w.sets.add_guids;
+    const std::vector<Guid>& r = g_off.load() ? none : w.sets.remove_guids;
+    *add_n = static_cast<uint32_t>(a.size());
+    *remove_n = static_cast<uint32_t>(r.size());
+    if (a.size() > add_cap || r.size() > remove_cap) return KILN_ERR_BUFFER_TOO_SMALL;
+    for (size_t i = 0; i < a.size(); ++i) std::memcpy(add + 16 * i, a[i].b, 16);
+    for (size_t i = 0; i < r.size(); ++i) std::memcpy(remove + 16 * i, r[i].b, 16);
+    return KILN_OK;
+}
+
+// step 3 (kiln.stations' set_base_stock_lists): a joined Kiln client takes the server's lists (0 and 0 clears them).
+KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n) {
+    if (add_n > kMaxListGuids || remove_n > kMaxListGuids || (add_n && !add) || (remove_n && !remove)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<Guid> a(add_n), r(remove_n);
+    for (uint32_t i = 0; i < add_n; ++i) std::memcpy(a[i].b, add + 16 * i, 16);
+    for (uint32_t i = 0; i < remove_n; ++i) std::memcpy(r[i].b, remove + 16 * i, 16);
+    uint32_t dropped = 0;
+    const auto values = remote_values(a, r, &dropped);
+    std::lock_guard lock(g_mu);
+    Values next;
+    for (const auto& [g, v] : values) next.set(g, v);
+    // the same values: nothing changes (the client world plans again only when they differ)
+    if (next.list() == g_remote.list()) return KILN_OK;
+    g_remote.clear();
+    for (const auto& [g, v] : values) g_remote.set(g, v);
+    if (dropped) LOGW("stations: the server's crafting stock lists name %u template(s) in both lists: left out", dropped);
+    return KILN_OK;
+}
 
 void basestock_server_closed() { world_closed(0); }
 

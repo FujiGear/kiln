@@ -1509,5 +1509,9 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   the deposit call's target is checked by kiln-items at resolve. `native/services/items/tests/basestock_sigdb_test.py` checks
   every address above, the hash, the two unchecked reads, the .pdata extents, and that a changed byte at each site turns only
   this feature off; `tests/basestock_test.cpp` runs the pass on a fake bases system.
+- **Kiln clients** (step 3): the server sends the add and remove lists by template GUID (Kiln.Blocks `BaseStockNet`,
+  message 12 on `kiln:craftstock`) at a join and on a change; a joined client's kiln-items plans them against its own world's
+  template table (each world has its own) and runs the same post-hook and guard on its own `RebuildBaseStock` (C `0x46fde0`,
+  C `0x4734fb`) and area deposit (C `0x4132de`); a hosting client's client world plans the process's own values.
 - **Not seen in a game yet** (step 4 is the lab): the pass on the dedicated server, the guard under a real area deposit,
   a hosting client's two worlds, and whether a joined client's counts can include an added chest ([hyp], ANSWER.md section 3).

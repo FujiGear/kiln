@@ -101,6 +101,7 @@ struct Facts {
 };
 struct Sets {
     std::vector<uintptr_t> add, remove;  // template infos, sorted and unique
+    std::vector<Guid> add_guids, remove_guids;  // the same templates by GUID, sorted (step 3: the server's lists for its clients)
     uint32_t unknown = 0;                // values of templates this world does not have
     uint32_t unchanged = 0;              // values equal to the world's own component (no entry)
     uint32_t refused = 0;                // templates made crafting stock while the area deposit's guard cannot go in
@@ -132,10 +133,38 @@ Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve, b
             continue;
         }
         (v ? s.add : s.remove).push_back(f.info);
+        (v ? s.add_guids : s.remove_guids).push_back(g);
     }
     sort_unique(&s.add);
     sort_unique(&s.remove);
+    for (auto* v : {&s.add_guids, &s.remove_guids}) {
+        std::sort(v->begin(), v->end());
+        v->erase(std::unique(v->begin(), v->end()), v->end());
+    }
     return s;
+}
+
+// ---- step 3 (kiln:craftstock): a joined Kiln client's values from the server's lists ----
+// The server sends the templates its world's overlay adds and takes out; the client plans them against its own world's
+// templates (each world has its own template table), so a template its own start already made crafting stock makes no entry.
+constexpr uint32_t kMaxListGuids = kMaxValues;  // GUIDs per list in one message (kiln_stations.h KILN_STATIONS_MAX_BASE_STOCK)
+// add -> 1, remove -> 0, sorted and unique; a GUID in both lists is left out (*dropped counts them), as an all-zero one is.
+inline std::vector<std::pair<Guid, int8_t>> remote_values(const std::vector<Guid>& add, const std::vector<Guid>& remove, uint32_t* dropped) {
+    std::map<Guid, int8_t> m;
+    std::vector<Guid> conflict;
+    for (const Guid& g : add)
+        if (!guid_zero(g)) m[g] = 1;
+    for (const Guid& g : remove) {
+        if (guid_zero(g)) continue;
+        const auto it = m.find(g);
+        if (it != m.end() && it->second == 1) conflict.push_back(g);
+        else m[g] = 0;
+    }
+    std::sort(conflict.begin(), conflict.end());
+    conflict.erase(std::unique(conflict.begin(), conflict.end()), conflict.end());
+    for (const Guid& g : conflict) m.erase(g);
+    if (dropped) *dropped = static_cast<uint32_t>(conflict.size());
+    return {m.begin(), m.end()};
 }
 
 // ---- list A ----

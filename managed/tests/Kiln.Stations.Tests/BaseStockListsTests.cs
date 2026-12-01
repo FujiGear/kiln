@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// 0.2.0-dev.32.3 (cstock-live step 3): storage.craftingStock after the start on a joined Kiln client. The server sends the
+// templates its crafting stock overlay makes crafting stock and takes out (BaseStockLists, message 12 on kiln:craftstock,
+// required: false) to each Kiln client at its join and on a change; the client hands them to its own kiln-items overlay
+// (kiln.stations set_base_stock_lists), which applies them to its own world's bases after its own rebuild; a hosting player's
+// own world follows the server world in process (nothing is sent to it). The overlay itself is native
+// (native/services/items/tests/basestock_test.cpp: client_lists, the client's own pass on a fake bases system).
+using Kiln;
+using Kiln.TestKit;
+using Xunit;
+namespace Kiln.StationsTests;
+
+public sealed class BaseStockListsTests : IDisposable
+{
+    private static readonly Guid Chest = new("0a0b0c0d-0102-0304-0506-0708090a0b0c"), Magic = new("1a1b1c1d-1112-1314-1516-1718191a1b1c"),
+                                 Plant = new("2a2b2c2d-2122-2324-2526-2728292a2b2c");
+
+    public void Dispose() => BaseStockNet.ResetForTests();
+
+    private static BaseStockLists RoundTrip(BaseStockLists m)
+    {
+        var w = new NetWriter();
+        BaseStockLists.Encode(m, w);
+        var r = new NetReader(w.WrittenSpan);
+        return BaseStockLists.Decode(ref r);
+    }
+
+    [Fact]
+    public void The_wire_message_round_trips_and_refuses_bad_lists()
+    {
+        Assert.Equal(12, BaseStockLists.Id);  // 1 to 11 are taken on kiln:craftstock
+        var back = RoundTrip(new BaseStockLists([Chest, Plant], [Magic]));
+        Assert.Equal([Chest, Plant], back.Add);
+        Assert.Equal([Magic], back.Remove);
+        Assert.Empty(RoundTrip(BaseStockNet.None).Add);
+        // the game's GUID bytes go through as they are (the native lists are raw 16-byte GUIDs)
+        var raw = Chest.ToByteArray();
+        Assert.Equal(raw, BaseStockNet.Bytes([Chest]));
+        Assert.Equal([Chest], BaseStockNet.Guids(raw, 1));
+        void Bad(Action<NetWriter> write)
+        {
+            var w = new NetWriter();
+            write(w);
+            Assert.Throws<InvalidDataException>(() => { var r = new NetReader(w.WrittenSpan); BaseStockLists.Decode(ref r); });
+        }
+        Bad(w => w.UInt16(2).Guid(Chest).Guid(Chest).UInt16(0));                        // one template twice in a list
+        Bad(w => w.UInt16(1).Guid(Guid.Empty).UInt16(0));                               // no template
+        Bad(w => w.UInt16(1).Guid(Chest).UInt16(1).Guid(Chest));                        // made crafting stock and taken out
+        Bad(w => w.UInt16((ushort)(BaseStockNet.MaxGuids + 1)));                        // too many
+    }
+
+    [Fact]
+    public void The_server_sends_its_lists_to_each_Kiln_client_at_its_join_and_on_a_change()
+    {
+        var add = new[] { Chest };
+        var remove = new[] { Magic };
+        var rc = StationsNative.Ok;
+        BaseStockNet.ListsHook = () => (rc, add, remove);
+        var peers = new List<EntityId> { new(5), new(6) };
+        BaseStockNet.PeersHook = () => peers;
+        var sent = new List<(EntityId Player, BaseStockLists Message)>();
+        var deliver = true;
+        BaseStockNet.SendHook = (p, m) => { sent.Add((p, m)); return deliver; };
+        BaseStockNet.Pump(100);
+        Assert.Equal([5u, 6u], sent.Select(s => s.Player.Value));
+        Assert.All(sent, s => Assert.True(s.Message.Add.SequenceEqual([Chest]) && s.Message.Remove.SequenceEqual([Magic])));
+        BaseStockNet.Pump(110);
+        Assert.Equal(2, sent.Count);                                   // unchanged: nothing again
+        add = [Chest, Plant];
+        BaseStockNet.Pump(120);
+        Assert.Equal(2, sent.Count);                                   // looked at every 30 steps
+        BaseStockNet.Pump(131);
+        Assert.Equal(4, sent.Count);                                   // the change goes to both
+        Assert.True(sent[^1].Message.Add.SequenceEqual([Chest, Plant]));
+        peers.Add(new(7));                                             // a Kiln client joins: sent the lists as they are now
+        BaseStockNet.Pump(132);
+        Assert.Equal(7u, Assert.Single(sent.Skip(4)).Player.Value);
+        // a rejoin into the same slot (another login) is sent them again
+        BaseStockNet.Joined(new(6));
+        BaseStockNet.Pump(133);
+        Assert.Equal(6u, sent[^1].Player.Value);
+        Assert.Equal(6, sent.Count);
+        // a failed delivery is tried again at the next look
+        deliver = false;
+        add = [Plant];
+        BaseStockNet.Pump(164);
+        var tried = sent.Count;
+        deliver = true;
+        BaseStockNet.Pump(195);
+        Assert.Equal(tried + 3, sent.Count);
+        // kiln-items without the overlay's lists: the clients are cleared once
+        rc = StationsNative.Unavailable;
+        BaseStockNet.Pump(226);
+        Assert.All(sent.TakeLast(3), s => Assert.True(s.Message.Add.Length == 0 && s.Message.Remove.Length == 0));
+        BaseStockNet.Pump(257);
+        Assert.Equal(tried + 6, sent.Count);
+    }
+
+    [Fact]
+    public void The_client_hands_the_lists_to_kiln_items_only_from_a_Kiln_server_and_never_when_hosting()
+    {
+        var applied = new List<(Guid[] Add, Guid[] Remove)>();
+        BaseStockNet.ApplyHook = (a, r) => { applied.Add((a, r)); return StationsNative.Ok; };
+        BaseStockNet.ServerSideHook = () => true;
+        BaseStockNet.HostingHook = () => false;
+        var m = new BaseStockLists([Chest], [Magic]);
+        Assert.True(BaseStockNet.ClientApply(m));
+        Assert.True(applied[^1].Add.SequenceEqual([Chest]) && applied[^1].Remove.SequenceEqual([Magic]));
+        BaseStockNet.ServerSideHook = () => false;                     // a vanilla or older server: the client's lists cleared
+        Assert.True(BaseStockNet.ClientApply(m));
+        Assert.True(applied[^1].Add.Length == 0 && applied[^1].Remove.Length == 0);
+        BaseStockNet.ServerSideHook = () => true;
+        BaseStockNet.HostingHook = () => true;                         // the hosting player's world follows in process
+        var before = applied.Count;
+        Assert.True(BaseStockNet.ClientApply(m));
+        Assert.Equal(before, applied.Count);
+    }
+
+    [Fact]
+    public void The_lists_members_reach_kiln_stations()
+    {
+        Assert.Equal(StationsNative.TableRespec + 2 * sizeof(long), StationsNative.TableBaseStock);
+        Assert.False(CraftingCore.HasBaseStockMembers((uint)StationsNative.TableRespec));
+        Assert.True(CraftingCore.HasBaseStockMembers((uint)StationsNative.TableBaseStock));
+        Assert.Equal(1024, StationsNative.MaxBaseStock);
+        Assert.Equal(StationsNative.MaxBaseStock, BaseStockNet.MaxGuids);
+        // the kit's kiln.stations has no such members: the server sends nothing, the client applies nothing
+        using var h = new KilnHarness();
+        Assert.Equal(StationsNative.Unavailable, h.Run(() => CraftingCore.BaseStockLists()).Rc);
+    }
+}

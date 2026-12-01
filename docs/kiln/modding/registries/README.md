@@ -829,7 +829,7 @@ fields follow ContentSync. `recipes.station` is read-only/server-only; the remai
 `unlock`. `loot`/`drops` never require a client copy. `skills.cost`, `amount` and `amountPerLevel` follow ContentSync; the other
 `skills` fields and every `stations` field are read-only. `storage.areaDeposit` follows ContentSync (a client's inventory
 screen shows the switch); `storage.craftingStock`'s start value is made at each side's own start (`clients: "mod"`, `side: "both"`), a later change
-the server's alone (`serverOnly`, Kiln's list of each base's crafting stock). Of
+reaches Kiln clients through kiln:craftstock (`now`; a vanilla client counts the game's own stock). Of
 `buffs`, only `magnitude` is `now` (a buff's tooltip row); `impacts` are `serverOnly`; `items.launch.*` follows ContentSync. The
 generated pages are the per-field reference.
 
