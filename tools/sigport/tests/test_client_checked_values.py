@@ -52,6 +52,8 @@ PINNED = {
     "npcdialog/entry.line": "@npcdialog/SayLine.fields",
     # 0x28c: lea rdx, [rsi + 0x8c]; movzx edi, byte [rdx + 0x200], BuildTopics' copy of an option's voice-over count
     "npcdialog/entry.vo_n": "@npcdialog/BuildTopics.fields",
+    # 0: mov r8, [rdi], the station HUD's read of G38UiPlayData's clock (the screen's: mov r8, [rsi])
+    "stations/play.clock": "@stations/client.HudRemaining",
 }
 
 
