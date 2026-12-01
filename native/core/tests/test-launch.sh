@@ -7,7 +7,9 @@
 #   launch_test (TSan)      the same, built with ThreadSanitizer: readers racing the freeze, designations racing
 #   launch_boot_order_test  boot.cpp's boot() up to the signatures step, cut out of the file as it is, against stubs:
 #                           the build decision precedes the proxy chain and the freeze follows compat rules. Native mods and early plugins
-#                           see kiln.launch frozen, with boot's own build_verified answer (0 for backend none)
+#                           see kiln.launch frozen, with boot's own build_verified answer (0 for backend none). With
+#                           boot.cpp's start_proxy_chain and kiln_boot_with_chain as they are: the chain is asked for
+#                           once per start, and a boot that throws before it still loads it after the error, never twice
 #   load_one                api.cpp's plugin loader (Windows code): the designation is asked for plugins only, for
 #                           kiln/plugins/kiln-sfi.dll, with the build-stamp test, before the plugin's kiln_plugin_main
 #   launch_boot             launch_boot.cpp (Windows code): the sf18 veto is the release policy's alone
@@ -37,6 +39,14 @@ boot = pathlib.Path(sys.argv[1]).read_text()
 start = boot.index('void boot() {')
 end = boot.index('    progress_state::step("signatures");', start)
 (pathlib.Path(sys.argv[2]) / 'launch_boot_order.inc').write_text(boot[start:end] + '}\n')
+# the proxy chain's start (start_proxy_chain and what follows it up to the unverified-build prompt) and the exported
+# entry kiln_boot_with_chain with its catch blocks: a boot that throws still loads the player's chained DLLs, once
+start = boot.index('void start_proxy_chain(bool allowed) {')
+end = boot.index('bool ask_unverified_build(', start)
+(pathlib.Path(sys.argv[2]) / 'launch_boot_chain.inc').write_text(boot[start:end])
+start = boot.index('extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(')
+end = boot.index('\n}\n', start) + 3
+(pathlib.Path(sys.argv[2]) / 'launch_boot_entry.inc').write_text(boot[start:end])
 PY
 
 # load_one's designation, read from the source as it is: one block, gated on kind "plugin", the frozen backend, the
