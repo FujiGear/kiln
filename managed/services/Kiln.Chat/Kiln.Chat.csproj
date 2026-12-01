@@ -22,6 +22,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Ui" />
+    <InternalsVisibleTo Include="Kiln.Ui.Tests" />
     <!-- Services whose command trees Kiln shares between mods (Commands.RegisterShared). -->
     <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Build" />

@@ -114,9 +114,21 @@ internal static unsafe class UiEngine
         PlayerLook.Start();  // the player's look of Kiln's UI (kiln.json "ui")
         UiLanguage.Start();  // the language of Kiln's own texts (kiln.json "ui.language"), handed to kiln.ui too
         GraphicsTools.Start();  // Kiln's own graphics tools (kiln.json "graphics"), handed to kiln.ui (0.2.0-dev.29.18)
+        CommandIndexNetwork.Start();
         ChatCompletionNetwork.Start(); // optional kiln:chat completion protocol
         UiNative.ChatSearchEnable(); // Phase 1c: only a matching managed UI activates Ctrl+R capture
         KeyBindings.Load();
+        var bindingOwner = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            KeyBindings.Register("kiln.commands", "None", () => {
+                ModManagerHost.Page.CancelRequest();
+                ModManagerHost.Page.Section = ModManagerSection.Commands;
+                Ui.MenuOpen = true;
+            }, KilnText.T("menu.sections.commands"));
+        }
+        finally { ModContext.CurrentMod = bindingOwner; }
         ApplyMenuKey(KeyBindings.MenuKey);
         // the game page needs the layout calls (v3) for the page itself and v4 for the page state
         _pageHost = UiNative.DrawingOffReason == null && UiNative.T3 != null && GamePageHost.Claim();
@@ -372,6 +384,7 @@ internal static unsafe class UiEngine
         if (UiBackdrop.Holding) demand++;
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
+        if (CommandBrowser.Pending.Active) demand++;
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
@@ -420,6 +433,7 @@ internal static unsafe class UiEngine
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
         UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && KilnShell.AsksBackdrop(host, page, KilnShell.Visible)));
+        CommandBrowser.Update((f.MenuOpen != 0 || page.IsShown) && ModManagerHost.Page.Section == ModManagerSection.Commands);
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try
