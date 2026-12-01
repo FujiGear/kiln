@@ -35,7 +35,6 @@
 namespace kc::damage {
 
 constexpr uint32_t kTypes = KILN_DAMAGE_TYPES;
-constexpr uint32_t kMaxPlayer = 1023;   // player entities are 1..1023 (the game's own test: id - 1 < 0x3ff)
 constexpr size_t kStashMax = 4096;      // parts kept per step (a step computes far fewer hits)
 
 // sigdb's frame slots: signed displacements from rbp (vec_a, vec_b, raw, attack_mod, attack_mod_off, healing, ctx) or
@@ -43,6 +42,7 @@ constexpr size_t kStashMax = 4096;      // parts kept per step (a step computes 
 struct Layout {
     int32_t vec_a = 0, vec_b = 0, raw = 0, attack_mod = 0, attack_mod_off = 0, healing = 0, ctx = 0;
     int32_t crit = 0, immune = 0, ctx_impact = 0, ctx_program = 0;
+    uint32_t player_limit = 0;  // sigdb: the operand of (rootSource - 1) <= limit
 };
 // A disp8 hole (sigdb d8, 0..255) as the signed displacement the instruction means.
 inline int32_t disp8(int64_t v) {
@@ -177,7 +177,7 @@ inline bool on_final(Stage& st, const KilnRegisters& r, const Layout& L, KilnDam
     const bool immune = *at(r.rsp, L.immune) != 0;
     const auto attacker = static_cast<uint32_t>(r.r12);
     h.flags = (st.healing ? KILN_DAMAGE_HIT_HEALING : 0u) | (immune ? KILN_DAMAGE_HIT_IMMUNE : 0u) |
-              (attacker >= 1 && attacker <= kMaxPlayer ? KILN_DAMAGE_HIT_PLAYER_ATTACKER : 0u) |
+              (attacker != 0 && attacker - 1 <= L.player_limit ? KILN_DAMAGE_HIT_PLAYER_ATTACKER : 0u) |
               ((seen & kSeenRaw) ? KILN_DAMAGE_HIT_RAW : 0u) | ((seen & kSeenTarget) ? KILN_DAMAGE_HIT_TARGET : 0u);
     h.attacker = attacker;
     h.target = static_cast<uint32_t>(r.r15);

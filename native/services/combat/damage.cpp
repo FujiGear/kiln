@@ -225,11 +225,11 @@ bool resolve() {
         g_detail = "sigdb combat.damage_calc did not resolve on this build (applyDamage's sites or frame slots)";
         return false;
     }
-    int64_t v[11] = {};
-    static const char* const kNames[11] = {"combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod",
+    int64_t v[12] = {};
+    static const char* const kNames[12] = {"combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod",
                                            "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.ctx", "combat/dmg.crit",
-                                           "combat/dmg.immune", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"};
-    for (int i = 0; i < 11; ++i)
+                                           "combat/dmg.immune", "combat/dmg.ctx_impact", "combat/dmg.ctx_program", "combat/dmg.player_limit"};
+    for (int i = 0; i < 12; ++i)
         if (!cst(kNames[i], &v[i])) {
             g_detail = std::string("sigdb constant ") + kNames[i] + " is missing";
             return false;
@@ -238,8 +238,9 @@ bool resolve() {
     g_L.attack_mod = disp8(v[3]), g_L.attack_mod_off = disp8(v[4]), g_L.healing = static_cast<int32_t>(v[5]);
     g_L.ctx = static_cast<int32_t>(v[6]), g_L.crit = disp8(v[7]), g_L.immune = disp8(v[8]);
     g_L.ctx_impact = disp8(v[9]), g_L.ctx_program = disp8(v[10]);
+    g_L.player_limit = static_cast<uint32_t>(v[11]);
     if (g_L.vec_a == g_L.vec_b || g_L.crit < 0 || g_L.immune < 0 || g_L.crit == g_L.immune || g_L.ctx_impact < 0 ||
-        g_L.ctx_program < 0) {
+        g_L.ctx_program < 0 || v[11] < 0 || v[11] >= UINT32_MAX) {
         g_detail = "applyDamage's frame slots on this build are not the layout kiln.combat.damage reads";
         return false;
     }

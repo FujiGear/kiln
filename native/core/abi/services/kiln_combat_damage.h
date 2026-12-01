@@ -53,7 +53,7 @@ extern "C" {
 /* KilnDamageHit.flags */
 #define KILN_DAMAGE_HIT_HEALING 0x1u         /* a healing hit (its Damage config has Healing): amount is positive */
 #define KILN_DAMAGE_HIT_IMMUNE 0x2u          /* the game makes the target immune: it takes 0 whatever amount says */
-#define KILN_DAMAGE_HIT_PLAYER_ATTACKER 0x4u /* the root attacker is a player (entity 1..1023) */
+#define KILN_DAMAGE_HIT_PLAYER_ATTACKER 0x4u /* the root attacker is a player (the build's player entity range, from sigdb) */
 #define KILN_DAMAGE_HIT_RAW 0x8u             /* raw and attack_mod were read (else 0 and 1) */
 #define KILN_DAMAGE_HIT_TARGET 0x10u         /* pre_target was read (else a copy of hit) */
 #define KILN_DAMAGE_HIT_BLOCKED 0x20u        /* the target blocked the hit (HitEvent flag 1): the game's amount is 0 */

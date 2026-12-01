@@ -45,6 +45,12 @@
         { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8B 45 ?? 48 85 C0 74 ?? 4C 8B C8 48 89 7C 24 20 4C 8D 44 24 ?? 48 8D 54 24 ?? 48 8D 4D {combat/dmg.vec_a:d8} E8 ?? ?? ?? ?? 0F 10 45 {combat/dmg.vec_a:d8} 48 8B 95 ?? ?? ?? ?? 48 8B 5D ?? 0F 10 4D ?? 0F 11 85 {combat/dmg.vec_b:d32}" }
       ]
     },
+    "@combat/DamageHit.player": {
+      "comment": "The player's DamageMod branch tests (rootSource - 1) <= this immediate. It supplies IsPlayerAttacker without a compiled-in entity ceiling.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "3D {combat/dmg.player_limit:d32} 77 ?? 45 84 C9 75 ?? F3 0F 10 45 C0 0F 2E C6" }
+      ]
+    },
     "@combat/DamageHit.scales": {
       "comment": "The actual stat and weapon scales passed to Step are xmm15 and xmm14. Both must still be these registers, not merely the same applyDamage prologue.",
       "find": [
@@ -83,6 +89,7 @@
     }
   },
   "constants": {
+    "combat/dmg.player_limit": {},
     "combat/dmg.vec_a": { "min_votes": 2 },
     "combat/dmg.vec_b": { "min_votes": 2 },
     "combat/dmg.raw": { "min_votes": 2 },
@@ -98,8 +105,8 @@
   "features": {
     "combat.damage_calc": {
       "symbols": ["combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/DamageTarget", "combat/DamageFinal", "combat/DamageQueued", "combat/DamageQueuedFallback", "combat/DamageSum", "combat/DamageStep",
-        "@combat/DamageRaw.attack_mod", "@combat/DamageHit.scales", "@combat/DamageHit.crit", "@combat/DamageHit.category", "@combat/DamageFinal.ctx", "@combat/DamageFinal.regs"],
-      "constants": ["combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod", "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.crit", "combat/dmg.immune", "combat/dmg.ctx", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"]
+        "@combat/DamageRaw.attack_mod", "@combat/DamageHit.scales", "@combat/DamageHit.player", "@combat/DamageHit.crit", "@combat/DamageHit.category", "@combat/DamageFinal.ctx", "@combat/DamageFinal.regs"],
+      "constants": ["combat/dmg.player_limit", "combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod", "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.crit", "combat/dmg.immune", "combat/dmg.ctx", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"]
     }
   }
 }

@@ -38,6 +38,7 @@ struct Frame {
     Frame() {
         L.vec_a = disp8(0xF0), L.vec_b = 0x90, L.raw = disp8(0xA0), L.attack_mod = 0x38, L.attack_mod_off = disp8(0xA4);
         L.healing = 0x728, L.ctx = 0x720, L.crit = 0x41, L.immune = 0x48, L.ctx_impact = 0x40, L.ctx_program = 0x54;
+        L.player_limit = 1022;  // captured operand of the game's (rootSource - 1) <= player_limit test
         r.rsp = reinterpret_cast<uintptr_t>(mem.data()) + 0x100;
         r.rbp = reinterpret_cast<uintptr_t>(mem.data()) + 0x800;
         put<uintptr_t>(r.rbp, L.ctx, reinterpret_cast<uintptr_t>(ctx));
@@ -275,6 +276,13 @@ void test_healing_and_players() {
     CHECK((h.flags & KILN_DAMAGE_HIT_HEALING) != 0);
     CHECK((h.flags & KILN_DAMAGE_HIT_PLAYER_ATTACKER) == 0);
     CHECK(h.game_amount == 40 && h.raw_amount == 40);
+    f.L.player_limit = 3;  // a build with a different game-side player range must change the flag too
+    Stage changed;
+    blizzard(f, changed, false);
+    f.r.r12 = 5;
+    CHECK(on_final(changed, f.r, f.L, &h));
+    CHECK((h.flags & KILN_DAMAGE_HIT_PLAYER_ATTACKER) == 0);
+    f.L.player_limit = 1022;
     for (uint32_t id : {0u, 1023u, 1024u}) {  // root attacker 1023 is a player, 1024 and 0 are not
         Stage s2;
         blizzard(f, s2, false);

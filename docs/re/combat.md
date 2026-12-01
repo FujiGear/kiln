@@ -390,3 +390,6 @@ its target, flags and reaction. The scale registers are guarded at their Step ca
 only inferred from the prologue. The signature test checks incoming branches across the complete displaced instructions
 for a 14-byte fallback jump at both new handoffs (not only the usual near jump). In particular the shared send-event
 store is **not** a safe 14-byte hook site: no-hit branches enter the following instruction eight bytes later.
+
+The player-attacker flag also reads the game's own entity-range operand (`combat/dmg.player_limit`, 1022 on these
+five exes; `@combat/DamageHit.player`): `(rootSource - 1) <= limit`. No 1023 ceiling is compiled into this reader.
