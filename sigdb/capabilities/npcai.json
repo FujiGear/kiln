@@ -10,11 +10,40 @@
       ],
       "producer": "kiln.npcai",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "npcai/FactionHostile",
+          "mode": "steer",
+          "at": "native/services/npcai/npcai.cpp:353"
+        },
+        {
+          "symbol": "npcai/FactionFriend",
+          "mode": "steer",
+          "at": "native/services/npcai/npcai.cpp:353"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Hostile/Friend faction answers changed for Kiln's pairs, rows and the world table",
+          "via": [
+            "npcai/FactionHostile",
+            "npcai/FactionHostileValue",
+            "npcai/FactionFriend",
+            "npcai/FactionFriendOpt",
+            "npcai/FactionFriendValue"
+          ],
+          "at": "native/services/npcai/npcai.cpp:347-360"
+        }
+      ],
+      "api": [
+        "NpcAi",
+        "Factions"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_npcai.h:19"
-      ]
+        "native/core/abi/services/kiln_npcai.h:1-10",
+        "native/services/npcai/npcai.cpp:347-360"
+      ],
+      "confidence": "checked"
     }
   }
 }

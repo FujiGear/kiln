@@ -8,11 +8,36 @@
         "client",
         "server"
       ],
-      "producer": "kiln.creature-control",
-      "class": 3,
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creature_control"
+        ]
+      },
+      "writes": [
+        {
+          "what": "as kiln.creature_control (the broker's leases)",
+          "layouts": [
+            "keen::ecs::SteeringAgent@size",
+            "keen::ecs::SteeringAgent.queryId",
+            "keen::ecs::SteeringAgent.desiredVelocity",
+            "keen::ecs::SteeringAgent.velocity",
+            "keen::ecs::ActorInput@size",
+            "keen::ecs::ActorInput.desiredLocalMoveInput",
+            "keen::ecs::ActorInput.desiredWorldMoveInput",
+            "keen::ecs::ActorInput.desiredWorldLookDirection",
+            "keen::ecs::ActorInput.locomotionSpeed",
+            "keen::ecs::Actor.currentState"
+          ],
+          "at": "native/services/creature_control/control.cpp:305"
+        }
+      ],
+      "evidence": [
+        "native/services/creature_control/types_guard.h:30-60"
+      ],
       "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
-      "evidence": []
+      "note": "the skeleton found no code line naming this row; it may be a stale alias of kiln.creature_control"
     },
     "kiln.creature_control": {
       "kind": "service",
@@ -21,12 +46,49 @@
         "server"
       ],
       "producer": "kiln.creature_control",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "kiln.types",
+          "kiln.world"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a leased body's SteeringAgent snapshotted and removed (put back with queryId and velocities zeroed at the end), its ActorInput movement written while the lease drives, zeroed for 3 steps after",
+          "layouts": [
+            "keen::ecs::SteeringAgent@size",
+            "keen::ecs::SteeringAgent.queryId",
+            "keen::ecs::SteeringAgent.desiredVelocity",
+            "keen::ecs::SteeringAgent.velocity",
+            "keen::ecs::ActorInput@size",
+            "keen::ecs::ActorInput.desiredLocalMoveInput",
+            "keen::ecs::ActorInput.desiredWorldMoveInput",
+            "keen::ecs::ActorInput.desiredWorldLookDirection",
+            "keen::ecs::ActorInput.locomotionSpeed",
+            "keen::ecs::Actor.currentState"
+          ],
+          "enums": [
+            "keen::actor::StateFlag.IsReadyForGameplay",
+            "keen::actor::StateFlag.Dead"
+          ],
+          "at": "native/services/creature_control/control.cpp:305"
+        }
+      ],
+      "api": [
+        "CreatureControl"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_creature_control.h:38"
-      ]
+        "native/core/abi/services/kiln_creature_control.h:1-12",
+        "native/services/creature_control/types_guard.h:30-60",
+        "native/services/creature_control/control.cpp:300-330"
+      ],
+      "confidence": "checked",
+      "note": "every offset is checked against the build's reflection by name (types_guard.cpp); the guard compares with the compiled expected values (types_guard.h:31-51), so a build that moved one keeps the broker off until the table is updated"
     },
     "kiln.pets": {
       "kind": "service",
@@ -35,134 +97,259 @@
       ],
       "producer": "kiln.pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.creature_control",
+          "kiln.combat"
+        ]
+      },
+      "hooks": [
+        {
+          "site": "kiln.decisions' native death guard and kiln.combat's pre-ApplyHit policy (pets_safety.cpp)",
+          "mode": "steer",
+          "at": "native/core/abi/services/kiln_pets.h:1-12"
+        }
+      ],
+      "writes": [
+        {
+          "what": "guarded pets never marked dead (DownPending), hits involving pets decided by the pet's target rule",
+          "at": "native/services/creature_control/pets_safety.cpp:1"
+        }
+      ],
+      "api": [
+        "PetControl"
+      ],
       "evidence": [
+        "native/core/abi/services/kiln_pets.h:1-12",
         "native/core/abi/services/kiln_pets.h:32"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "pets_safety.cpp not walked; the header states the death and hit policies"
     },
     "pets.commands": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Pets",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:55"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "owners' pet orders through channel kiln:pets; the row's report (PetsRuntime.ReportRows) was not walked; Kiln data or Kiln channel only"
     },
     "pets.control": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pets driven through creature control leases",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:47",
-        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pets driven through creature control leases; the row's report (PetsRuntime.ReportRows) was not walked"
     },
     "pets.definitions": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Pets",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/Pets.cs:85",
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:44"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pet definitions (Kiln data); the row's report (PetsRuntime.ReportRows) was not walked; Kiln data or Kiln channel only"
     },
     "pets.downed": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pets downed instead of dying (death guard)",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:50",
-        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pets downed instead of dying (death guard); the row's report (PetsRuntime.ReportRows) was not walked"
     },
     "pets.fight": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pets fighting (AI and targets)",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:49",
-        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pets fighting (AI and targets); the row's report (PetsRuntime.ReportRows) was not walked"
     },
     "pets.follow": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pets following their owner (movement input)",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:48",
-        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pets following their owner (movement input); the row's report (PetsRuntime.ReportRows) was not walked"
     },
     "pets.hud.client": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the pets' HUD drawn on the owner's game",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:52"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "the pets' HUD drawn on the owner's game; the row's report (PetsRuntime.ReportRows) was not walked"
     },
     "pets.hud.server": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Pets",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:51"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "the pets' HUD state sent to owners; the row's report (PetsRuntime.ReportRows) was not walked; Kiln data or Kiln channel only"
     },
     "pets.summon": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
+      "producer": "Kiln.Pets",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.pets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pets summoned (bodies spawned)",
+          "at": "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+        }
+      ],
+      "api": [
+        "Pets"
+      ],
       "evidence": [
-        "managed/services/Kiln.Pets/PetsCapabilities.cs:46",
-        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
-      ]
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56"
+      ],
+      "confidence": "guess",
+      "note": "pets summoned (bodies spawned); the row's report (PetsRuntime.ReportRows) was not walked"
     }
   }
 }
