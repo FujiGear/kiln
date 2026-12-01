@@ -486,12 +486,14 @@ bool overlay_guard_start() noexcept {
                 ? "ui: overlay crash guard: graphics wrappers changed again before an overlay frame succeeded; keeping earlier startup failures"
                 : "ui: overlay crash guard: graphics wrappers changed or the guard was updated; allowing one fresh startup attempt");
         if (record.phase == overlay_guard::Phase::trying && record.stage == overlay_guard::Stage::stalled) {
-            // overlay_guard::begin counts it as no failure; say which case the guard judged
+            // overlay_guard::begin counts it as no failure; say which case the guard judged. Whether this start draws is
+            // said by the lines after it (a switch, Streamline or OptiScaler may still keep the drawing off).
             std::string why = "ui: overlay crash guard: during the last start the game stalled after Kiln's overlay had presented "
-                              "its first frame (too few frames for 20 s or more, none of them while Kiln's overlay drew) and then "
-                              "closed without a normal exit; that was the game's own stall, not an overlay failure, so it is not "
-                              "counted and the overlay's drawing stays on";
-            if (record.failures)
+                              "its first frame (no frame for 20 s or more) and then closed without a normal exit; Kiln's overlay "
+                              "was not drawing then, so it is not counted as an overlay failure and does not turn the overlay's "
+                              "drawing off";
+            // begin keeps the history unless the graphics wrappers changed (the line above says so then)
+            if (record.failures && (record.modules == wrapper_set || record.wrapper_retry))
                 why += std::string("; the earlier interrupted overlay start (stage: ") + overlay_guard::stage_name(record.failed_stage) +
                        ") still counts";
             logf(KILN_LOG_INFO, "%s", why.c_str());
@@ -578,7 +580,7 @@ void overlay_guard_first_draw() noexcept {
             save();
             if (!stall_left_said) {
                 stall_left_said = true;
-                logf(KILN_LOG_INFO, "ui: overlay crash guard: Kiln's overlay draws again after the game's stall; if the game closes before its frames are presented for a while, that counts against the overlay again");
+                logf(KILN_LOG_INFO, "ui: overlay crash guard: Kiln's overlay draws again after the game's stall; if the game closes now, before the start counts as fine, that counts against the overlay again");
             }
         }
         if (draw_seen.exchange(true) || !active) return;

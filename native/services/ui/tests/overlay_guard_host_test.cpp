@@ -379,7 +379,7 @@ int main() {
             expect(!kui::overlay_guard_start(), "the overlay's drawing is on" + s);
             if (session == 2)
                 expect(logged("during the last start the game stalled after Kiln's overlay had presented its first frame") &&
-                       logged("not an overlay failure, so it is not counted and the overlay's drawing stays on") &&
+                       logged("Kiln's overlay was not drawing then, so it is not counted as an overlay failure and does not turn the overlay's drawing off") &&
                        !logged("still counts") && !logged("stays off"), "kiln.log says which case it judged" + s);
             kui::g_presents = 0;
             stages(Stage::swapchain);
@@ -411,6 +411,24 @@ int main() {
         stages(Stage::begun);
         expect(record_text() == rec("1 0 0 0 0"), "an attempt with no failure counted, got " + record_text());
         kui::overlay_guard_exit();
+    });
+    // A stall after an earlier real death: kiln.log says the earlier one still counts, but only while it does. Changed
+    // graphics wrappers clear the history (overlay_guard::begin), and the line must not claim otherwise.
+    std::ofstream(g_state / "overlay-start.guard", std::ios::binary) << rec("1 6 5 1 0");
+    start("a stall after an earlier death at the first draw", [&] {
+        expect(!kui::overlay_guard_start(), "on");
+        expect(logged("during the last start the game stalled") &&
+               logged("the earlier interrupted overlay start (stage: the overlay's first draw) still counts"), "the history is named");
+        stages(Stage::begun);
+        expect(record_text() == rec("1 0 5 1 0"), "the earlier death kept, got " + record_text());
+    });
+    std::ofstream(g_state / "overlay-start.guard", std::ios::binary) << "5 1 6 5 1 0 0.2.0-dev.29.19 w2-ffffffffffffffff\n";
+    start("a stall after an earlier death, the wrappers changed since", [&] {
+        expect(!kui::overlay_guard_start(), "on");
+        expect(logged("during the last start the game stalled") && logged("graphics wrappers changed"), "both said");
+        expect(!logged("still counts"), "no history claimed: the wrapper change cleared it");
+        stages(Stage::begun);
+        expect(record_text() == rec("1 0 0 0 1"), "the history cleared, got " + record_text());
     });
 
     // A stall the game recovers from: the start completes as before.
