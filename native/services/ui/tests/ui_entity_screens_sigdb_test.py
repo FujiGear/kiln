@@ -451,7 +451,10 @@ def cases(client, server):
             source = (ROOT / "native/core/src/services/ui_native_entity_screens.cpp").read_text(encoding="utf-8")
             gate = self.doc["features"][FEATURE]["qualification"]["exe_sha256"]
             self.assertEqual(re.findall(r'kMeasuredClient = "([0-9a-f]{64})"', source), [gate])
-            named = set(re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source))
+            # v1's names (v2's chest, factory and altar names are ui_entity_screens_v2_sigdb_test.py's)
+            named = {n for n in re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source)
+                     if not n.startswith(("ui/entity_chest.", "ui/entity_factory.", "ui/entity_altar.", "ui/EntityChest",
+                                          "ui/EntityFactory", "ui/EntityAltar"))}
             self.assertEqual(named, {"ui/EntityScreenMerge", "ui/EntityScreenSetter", "ui/entity_screens.target",
                                      "ui/entity_screens.workshop", "ui/entity_screens.hud", "ui/entity_screens.entity"})
             self.assertTrue(named <= set(self.doc["features"][FEATURE]["symbols"]) | set(CONSTANTS))
@@ -461,8 +464,10 @@ def cases(client, server):
                 with self.subTest(constant=name):
                     self.assertEqual(int(value, 16), CONSTANTS[name])
             screens = dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source))
-            self.assertEqual(screens, {"kHudNone": "0", "kHudNoUi": str(HUD_NO_UI), "kHudStationCrafting": str(HUD_STATION),
-                                       "kHudNpcCrafting": str(HUD_NPC)})
+            v1 = {"kHudNone": "0", "kHudNoUi": str(HUD_NO_UI), "kHudStationCrafting": str(HUD_STATION),
+                  "kHudNpcCrafting": str(HUD_NPC)}
+            self.assertEqual({k: v for k, v in screens.items() if k in v1}, v1)
+            self.assertEqual(set(screens) - set(v1), {"kHudStorageChest", "kHudFactory", "kHudFlameAltar", "kHudInGame"})
             header = (ROOT / "native/core/abi/services/kiln_ui_entity_screens.h").read_text(encoding="utf-8")
             self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header), "the public header carries no game address")
 

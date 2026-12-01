@@ -454,6 +454,20 @@ bool call_entity_screen_done(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScre
     }
 }
 
+// kiln.ui.entityscreens v2 (0.2.0-dev.32.3): the link's question to the server (Kiln.Ui's managed code).
+bool call_entity_screen_ask(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen, void* user,
+                            uint32_t* sent) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *sent = fn(id, target, screen, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens link to the server", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 // kiln.ui.inventory: kiln.ui's presses (subscribe_pointer_press, 0.2.0-dev.30), with the service's owner.
 bool subscribe_pointer(KilnUiPointerFn fn, void* user) {
     KilnUiScreen probe{};
@@ -619,6 +633,7 @@ void wire() {
     e.call_confirm_done = &call_confirm_done;
     e.call_screen_setter = &call_screen_setter;
     e.call_entity_screen_done = &call_entity_screen_done;
+    e.call_entity_screen_ask = &call_entity_screen_ask;
     e.subscribe_ui_tick = &subscribe_ui_tick;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)

@@ -1,0 +1,618 @@
+// SPDX-License-Identifier: MIT
+// gate: binder gameplay (kiln.ui.entitycheck: the game's own interaction checks run for a player and an entity on the
+// server, read only: the query's candidate test called from the game's query update, the press's lock rules with its
+// helpers, the press's sequence decoded for the screen it opens; nothing is written; DESIGN 8.1 G15)
+// kiln.ui.entitycheck v1 (abi/services/kiln_ui_entity_check.h, since 0.2.0-dev.32.3; EMBER #14d v2): the server's yes or
+// no before a client opens a storage chest, a factory or a Flame Altar screen for its player. The rules over CheckEnv
+// (host test: native/core/tests/ui_entity_check_test.cpp); the game's side: ui_entity_check_service.cpp. Evidence:
+// sigdb/symbols/server.d/ui-entity-check.json (and client.d for hosted worlds; native/services/ui/tests/
+// ui_entity_check_sigdb_test.py), docs/re/game-ui.md "Entity screens v2".
+//
+// A check (player, target, kind) is decided in three parts, every one the game's own:
+//   1. target selection, in the game's code: the query update's mid hook (ui/EntityCheckQueryHook, right after the
+//      player's permission byte) calls the game's candidate test (ui/EntityCheckCandidate) for a pending target of the
+//      player it iterates, with the update's own block [rbp-0x60] and permission byte. A second mid hook at the
+//      candidate test's first geometry instruction (ui/EntityCheckGeometry), active only during Kiln's call (a thread
+//      flag), records "every rule passed" and resumes at the test's refusal exit (ui/EntityCheckRefusal): the range,
+//      view and occlusion tests never run for Kiln (no distance limit, as v1). Out 0x1e without that flag is the building
+//      spark; 6 without it a rule's refusal.
+//   2. the press's lock rules, on the server tick after that step, copied from ui/EntityCheckLock and calling its own
+//      helpers with its own arguments: no InteractionLock template, no DynamicInteractionLock or a destroyed one: no lock
+//      rule; a required item never used refuses (the game pays it on acceptance; an open pays nothing); the buff lock
+//      (the player's BuffContainer), the permission (PlayerPermissions with the server's BasicPlayerInfos), the daytime
+//      lock (the Daytime singleton), the toggle lock (ServerToggleState on and not extinguished), the water lock
+//      (DynamicIsInWaterCheck missing or set).
+//   3. the screen: the sequence the press would play (the offer's override or default; unlocked with no item pending,
+//      the lock's successfulAttempt through GuidToSeq) looked up in the server's ActionSequenceRegistry, every track's
+//      events walked as the client's actor_client_play and the event walker do; the kind's screen must be the only one
+//      its OpenHudScreen events name (22, 28, 12).
+// done() runs on the server tick thread, never inside the game's step; a fault of the game's code Kiln calls turns it
+// off for the session (open checks end NOT_CONFIRMED).
+#include "ui_entity_check.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <iterator>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace kiln::entitycheck {
+namespace {
+
+constexpr const char* kFeature = "ui.entity_check";
+// The builds the hooks' sites, the candidate test's layout and the press's rules were measured on (both carry the same
+// server-world code; a client runs it when it hosts).
+constexpr const char* kMeasuredServer = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
+constexpr const char* kMeasuredClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+constexpr const char* kQueryLabel = "ui.entity_check/QueryHook";
+constexpr const char* kGeometryLabel = "ui.entity_check/Geometry";
+// ui_entity_check_sigdb_test.py checks every value below against the exe bytes.
+constexpr int64_t kBlock = -0x60;  // the query update's iterator block, rbp-relative (pinned in the patterns)
+constexpr uint32_t kTrackStride = 0x48, kEventStride = 12;  // a sequence's tracks; a track's events
+constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the OpenHudScreen event; its screen byte
+constexpr uint8_t kSparkOut = 0x1e, kRefusedOut = 6;                  // the candidate test's refusals
+constexpr int64_t kBuffEnable = 0x64, kDaytimeEnable = 0xa0;          // the helpers' own enable flags (their bodies)
+constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;                 // bounds of the walk (data is never trusted)
+constexpr uint8_t kHudChest = 22, kHudFactory = 28, kHudAltar = 12;
+
+struct Measured {
+    const char* name;
+    int64_t value;
+};
+constexpr Measured kFields[] = {{"ui/entity_check.player", 0xf90},        {"ui/entity_check.perm", 0xf88},
+                                {"ui/entity_check.offer_offered", 0x2d},  {"ui/entity_check.offer_override", 0xc},
+                                {"ui/entity_check.offer_default", 0x8},   {"ui/entity_check.lock_item", 0x10},
+                                {"ui/entity_check.dyn_used", 0x1},        {"ui/entity_check.lock_permission", 0x14},
+                                {"ui/entity_check.toggle_extinguished", 0x10}, {"ui/entity_check.lock_water", 0x19},
+                                {"ui/entity_check.lock_success", 0xe0},   {"ui/entity_check.seq_tracks", 0x10},
+                                {"ui/entity_check.seq_count", 0x14}};
+constexpr Measured kClientFields[] = {{"ui/entity_check.open_hud", 0x30f29e01},
+                                      {"ui/entity_check.open_hud_screen", 0x60}};
+
+struct Layout {
+    uintptr_t hook = 0, candidate = 0, geometry = 0, refusal = 0, buff = 0, toggle = 0, daytime = 0, perms = 0, guid = 0,
+              sequence = 0;
+    int64_t f[std::size(kFields)] = {};
+    int64_t player() const { return f[0]; }
+    int64_t perm() const { return f[1]; }
+    int64_t offered() const { return f[2]; }
+    int64_t override_seq() const { return f[3]; }
+    int64_t default_seq() const { return f[4]; }
+    int64_t item() const { return f[5]; }
+    int64_t used() const { return f[6]; }
+    int64_t permission() const { return f[7]; }
+    int64_t extinguished() const { return f[8]; }
+    int64_t water() const { return f[9]; }
+    int64_t success() const { return f[10]; }
+    int64_t tracks() const { return f[11]; }
+    int64_t count() const { return f[12]; }
+};
+Layout g_l;  // written before the hooks are published
+
+constexpr uint32_t fnv(std::string_view s) {
+    uint32_t h = 0x811c9dc5u;
+    for (char c : s) h = (h ^ static_cast<uint8_t>(c)) * 0x1000193u;
+    return h;
+}
+// The components' type hashes: FNV-1a 32 of "keen::ecs::<name>", the names the press's access lists give.
+constexpr uint32_t kOffer = fnv("keen::ecs::InteractionOfferRuntime"), kLock = fnv("keen::ecs::InteractionLock"),
+                   kDynLock = fnv("keen::ecs::DynamicInteractionLock"), kBuffs = fnv("keen::ecs::BuffContainer"),
+                   kToggle = fnv("keen::ecs::ServerToggleState"), kWater = fnv("keen::ecs::DynamicIsInWaterCheck");
+static_assert(kLock == 0xfba1f222u && kOffer == 0x78ee0f23u && kDynLock == 0x7cd057a3u);
+
+struct Check {
+    uint64_t id = 0;
+    KilnOwner owner = 0;
+    KilnUiEntityCheckDoneFn done = nullptr;
+    void* user = nullptr;
+    uint32_t player = 0, target = 0, kind = 0;
+    uint32_t steps = 0;
+    bool queried = false, passed = false, spark = false;
+};
+struct Ended {
+    KilnOwner owner = 0;
+    KilnUiEntityCheckDoneFn done = nullptr;
+    void* user = nullptr;
+    uint64_t id = 0;
+    uint32_t why = 0;
+    std::string reason;
+};
+struct State {
+    std::mutex mu;  // everything below; never held while game code or a done callback runs
+    std::deque<Check> pending;
+    std::vector<Ended> ended;  // delivered at the next server tick (never inside the game's step)
+    uint64_t next_id = 0;
+    int ready = 0;  // 0: not decided, 1: on, -1: off for the session (reason)
+    std::string reason;
+};
+State* g = new State;  // never destroyed: the game's step may run while the process ends
+
+std::mutex g_install_mu;
+bool g_tick = false, g_install_requested = false;
+std::atomic<bool> g_on{false};      // both hooks are in
+std::atomic<bool> g_waiting{false};  // a check waits for its player's query (the query hook's early out)
+thread_local bool t_kiln = false, t_passed = false;  // Kiln's own call of the candidate test runs on this thread
+
+void logf(int level, const char* fmt, ...) {
+    if (!env().log) return;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    env().log(level, buf);
+}
+
+template <class T>
+bool rd(uintptr_t at, T* out) {
+    return at && env().read && env().read(out, at, sizeof(T));
+}
+
+void refresh_waiting_locked() {
+    g_waiting.store(std::any_of(g->pending.begin(), g->pending.end(), [](const Check& c) { return !c.queried; }),
+                    std::memory_order_release);
+}
+
+// Off for the session (lock not held): every open check ends NOT_CONFIRMED with the reason, delivered at the next
+// server tick (off may come from inside the game's step: a fault in the query hook).
+void off(const std::string& why) {
+    bool first = false;
+    {
+        std::lock_guard lk(g->mu);
+        g_on.store(false, std::memory_order_release);
+        first = g->ready >= 0;
+        g->ready = -1;
+        g->reason = why;
+        for (const Check& c : g->pending)
+            g->ended.push_back({c.owner, c.done, c.user, c.id, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                                "the server's check is off: " + why});
+        g->pending.clear();
+        refresh_waiting_locked();
+    }
+    if (first) logf(KILN_LOG_ERROR, "ui.entity_check: the server's check before entity screens is off: %s", why.c_str());
+}
+
+bool refuse(const std::string& why) {
+    {
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return false;
+        g->ready = -1;
+        g->reason = why;
+    }
+    logf(KILN_LOG_WARN, "ui.entity_check: the server's check before entity screens is not available: %s", why.c_str());
+    return false;
+}
+
+uint8_t hud_of(uint32_t kind) {
+    return kind == KILN_UI_ENTITY_SCREEN_STORAGE_CHEST ? kHudChest
+           : kind == KILN_UI_ENTITY_SCREEN_FACTORY     ? kHudFactory
+           : kind == KILN_UI_ENTITY_SCREEN_FLAME_ALTAR ? kHudAltar
+                                                       : 0;
+}
+
+// ---- the game's query update (the server world's step; any of its threads) ----
+
+}  // namespace
+
+void KILN_CALL on_geometry(KilnRegisters* r, void*) {
+    if (!t_kiln) return;  // the game's own candidates go on into their geometry
+    t_passed = true;      // every rule before this instruction passed
+    r->rip = g_l.refusal;  // resume at the rules' refusal exit: the test returns through its own epilogue
+}
+
+void KILN_CALL on_query(KilnRegisters* r, void*) {
+    if (!g_on.load(std::memory_order_acquire) || !g_waiting.load(std::memory_order_acquire) || t_kiln) return;
+    uint32_t player = 0;
+    uint8_t perm = 0;
+    if (!rd(r->rbp + static_cast<uintptr_t>(g_l.player()), &player) ||
+        !rd(r->rbp + static_cast<uintptr_t>(g_l.perm()), &perm) || !player)
+        return;
+    std::vector<std::pair<uint64_t, uint32_t>> todo;  // (id, target) of this player's checks
+    {
+        std::lock_guard lk(g->mu);
+        for (const Check& c : g->pending)
+            if (!c.queried && c.player == player) todo.emplace_back(c.id, c.target);
+    }
+    for (const auto& [id, target] : todo) {
+        uint8_t out[0x20] = {};
+        t_kiln = true;
+        t_passed = false;
+        bool ok = false;
+        try {
+            ok = env().call_candidate &&
+                 env().call_candidate(g_l.candidate, out, r->rbp + static_cast<uintptr_t>(kBlock), target, perm);
+        } catch (...) {
+            ok = false;
+        }
+        const bool passed = t_passed;
+        t_kiln = t_passed = false;
+        if (!ok) {
+            off("the game's interaction test faulted inside Kiln's call");
+            return;
+        }
+        std::lock_guard lk(g->mu);
+        for (Check& c : g->pending)
+            if (c.id == id) {
+                c.queried = true;
+                c.passed = passed;
+                c.spark = !passed && out[0] == kSparkOut;  // kRefusedOut (6), or any other code: a rule's refusal
+            }
+        refresh_waiting_locked();
+    }
+}
+
+namespace {
+
+// ---- the decision, on the server tick after the step ----
+
+struct Verdict {
+    uint32_t why = KILN_UI_ENTITY_SCREEN_WHY_NONE;
+    std::string reason;
+};
+Verdict no(uint32_t why, std::string reason) { return {why, std::move(reason)}; }
+
+// The OpenHudScreen screens of every track of the sequence `res` (false: unreadable data).
+bool screens_of(uintptr_t res, std::vector<uint8_t>* out) {
+    int32_t rel = 0;
+    uint32_t count = 0;
+    if (!rd(res + static_cast<uintptr_t>(g_l.tracks()), &rel) || !rd(res + static_cast<uintptr_t>(g_l.count()), &count))
+        return false;
+    if (!rel || !count) return true;
+    const uintptr_t tracks = res + static_cast<uintptr_t>(g_l.tracks()) + static_cast<intptr_t>(rel);
+    for (uint32_t k = 0; k < std::min(count, kTracksMax); ++k) {
+        const uintptr_t track = tracks + static_cast<uintptr_t>(k) * kTrackStride;
+        int32_t erel = 0;
+        uint32_t n = 0;
+        if (!rd(track, &erel) || !rd(track + 4, &n)) return false;
+        if (!erel || !n) continue;
+        const uintptr_t events = track + static_cast<intptr_t>(erel);
+        for (uint32_t j = 0; j < std::min(n, kEventsMax); ++j) {
+            const uintptr_t ev = events + static_cast<uintptr_t>(j) * kEventStride;
+            uint32_t type = 0;
+            int32_t prel = 0;
+            uint8_t screen = 0;
+            if (!rd(ev, &type)) return false;
+            if (type != kOpenHudType) continue;
+            if (!rd(ev + 4, &prel) || !prel) return false;
+            if (!rd(ev + 4 + static_cast<intptr_t>(prel) + kOpenHudScreen, &screen)) return false;
+            out->push_back(screen);
+        }
+    }
+    return true;
+}
+
+Verdict decide(const Check& c, uintptr_t world) {
+    CheckEnv& e = env();
+    auto comp = [&](uint32_t hash, uint32_t entity) { return e.component ? e.component(world, hash, entity) : 0; };
+    auto u8at = [](uintptr_t at) {
+        uint8_t v = 0;
+        return rd(at, &v) ? v : uint8_t{0};
+    };
+    // the press runs only for an offered target
+    const uintptr_t offer = comp(kOffer, c.target);
+    if (!offer) return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity offers no interaction (not in the server's world, or none)");
+    if (!u8at(offer + static_cast<uintptr_t>(g_l.offered())))
+        return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity offers no interaction now");
+    // the press's lock rules
+    const uintptr_t lock = e.template_component ? e.template_component(world, kLock, c.target) : 0;
+    const uintptr_t dyn = comp(kDynLock, c.target);
+    const bool rules = lock && dyn && !u8at(dyn);
+    uint32_t item = 0;
+    uint8_t used = 0;
+    if (rules) {
+        rd(lock + static_cast<uintptr_t>(g_l.item()), &item);
+        used = u8at(dyn + static_cast<uintptr_t>(g_l.used()));
+        if (item && !used)
+            return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED,
+                      "the entity's lock needs an item the player has not used on it yet (the game takes it when the "
+                      "player opens the lock; a screen Kiln opens takes nothing)");
+        bool locked = false;
+        const uintptr_t buffs = comp(kBuffs, c.player);
+        if (buffs) {
+            if (!e.call_bool || !e.call_bool(g_l.buff, lock, buffs, &locked)) return no(0xFFFF, "the buff lock test");
+        } else {
+            locked = u8at(lock + kBuffEnable) != 0;  // no container to test a buff lock against
+        }
+        if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's buff lock refuses the player");
+        const uint8_t req = u8at(lock + static_cast<uintptr_t>(g_l.permission()));
+        if (req) {
+            uint8_t perm = 0;
+            const uintptr_t infos = e.singleton ? e.singleton(world, "BasicPlayerInfos") : 0;
+            if (infos && (!e.call_permissions || !e.call_permissions(g_l.perms, c.player, infos, &perm)))
+                return no(0xFFFF, "the permission test");
+            if ((perm & req) != req)
+                return no(KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION,
+                          "the player's user group lacks the permission the entity's lock requires");
+        }
+        const uintptr_t day = e.singleton ? e.singleton(world, "g38_daytime::Daytime") : 0;
+        if (day) {
+            if (!e.call_bool || !e.call_bool(g_l.daytime, lock, day, &locked)) return no(0xFFFF, "the daytime lock test");
+        } else {
+            locked = u8at(lock + kDaytimeEnable) != 0;
+        }
+        if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's daytime lock refuses now");
+        const uintptr_t st = comp(kToggle, c.target);
+        const bool on = st && u8at(st) && !u8at(st + static_cast<uintptr_t>(g_l.extinguished()));
+        if (!e.call_bool || !e.call_bool(g_l.toggle, lock, on ? 1 : 0, &locked)) return no(0xFFFF, "the toggle lock test");
+        if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's toggle lock refuses now");
+        if (u8at(lock + static_cast<uintptr_t>(g_l.water()))) {
+            const uintptr_t w = comp(kWater, c.target);
+            if (!w || u8at(w)) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's water lock refuses now");
+        }
+    }
+    // the sequence the press would play, and the screens it opens
+    uint32_t seq = 0;
+    rd(offer + static_cast<uintptr_t>(g_l.override_seq()), &seq);
+    if (!seq) rd(offer + static_cast<uintptr_t>(g_l.default_seq()), &seq);
+    if (rules && (!item || !used)) {
+        uint8_t guid[16] = {};
+        const uintptr_t at = lock + static_cast<uintptr_t>(g_l.success());
+        if (e.read && e.read(guid, at, sizeof guid) && std::any_of(std::begin(guid), std::end(guid), [](uint8_t b) { return b; })) {
+            if (!e.call_guid_to_seq || !e.call_guid_to_seq(g_l.guid, at, &seq)) return no(0xFFFF, "GuidToSeq");
+        }
+    }
+    const uintptr_t registry = e.singleton ? e.singleton(world, "ActionSequenceRegistry") : 0;
+    uintptr_t res = 0;
+    if (seq && registry && (!e.call_sequence || !e.call_sequence(g_l.sequence, seq, registry, &res)))
+        return no(0xFFFF, "the sequence lookup");
+    if (!res) return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity's interaction plays no sequence the server knows");
+    std::vector<uint8_t> screens;
+    if (!screens_of(res, &screens))
+        return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "the interaction's sequence could not be read");
+    const uint8_t want = hud_of(c.kind);
+    if (screens.empty()) return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "the entity's interaction opens no screen");
+    for (uint8_t s : screens)
+        if (s != want) {
+            char text[128];
+            std::snprintf(text, sizeof text, "the entity's interaction opens another screen (%u, not %u)", s, want);
+            return no(c.kind == KILN_UI_ENTITY_SCREEN_FLAME_ALTAR ? KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR
+                                                                   : KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED,
+                      text);
+        }
+    // the game's target selection, from its own test
+    if (!c.passed)
+        return no(KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                  c.spark ? "the player flies the building spark: the game offers no interaction then"
+                          : "the game's interaction checks refuse this entity for the player (a knowledge lock, an NPC's "
+                            "dialogue condition, a verb, its collider or a permission rule)");
+    return {};
+}
+
+void install_on_tick();
+
+}  // namespace
+
+// The server tick after a step: the decisions, the bounded waits, every end once.
+void on_server_tick(void*) {
+    install_on_tick();
+    std::vector<Check> ready;
+    std::vector<Ended> out;
+    {
+        std::lock_guard lk(g->mu);
+        out.swap(g->ended);  // ends from an off (also after it: its checks are the last)
+        for (auto it = g->pending.begin(); g->ready >= 0 && it != g->pending.end();) {
+            if (it->queried) {
+                ready.push_back(*it);
+                it = g->pending.erase(it);
+            } else if (g_on.load(std::memory_order_acquire) && ++it->steps >= KILN_UI_ENTITY_CHECK_STEPS) {
+                out.push_back({it->owner, it->done, it->user, it->id, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                               "the game did not run the player's interaction checks in the wait (no such player in the "
+                               "server's world, a teleport, or no step)"});
+                it = g->pending.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        refresh_waiting_locked();
+    }
+    const uintptr_t world = env().world ? env().world() : 0;
+    for (const Check& c : ready) {
+        if (!g_on.load(std::memory_order_acquire)) {  // a fault below turned it off: Kiln calls the game no more
+            out.push_back({c.owner, c.done, c.user, c.id, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                           "the server's check faulted: off for this session"});
+            continue;
+        }
+        Verdict v = world ? decide(c, world) : no(KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "no server world now");
+        if (v.why == 0xFFFF) {
+            off("the game's " + v.reason + " faulted inside Kiln's call");
+            out.push_back({c.owner, c.done, c.user, c.id, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                           "the server's check faulted: off for this session"});
+            continue;
+        }
+        out.push_back({c.owner, c.done, c.user, c.id, v.why, v.reason});
+    }
+    {
+        std::lock_guard lk(g->mu);  // an off above queued the other open checks' ends
+        for (Ended& e : g->ended) out.push_back(std::move(e));
+        g->ended.clear();
+    }
+    for (const Ended& e : out) {
+        if (env().owner_alive && !env().owner_alive(e.owner)) continue;  // revoked since: no call
+        if (env().call_done && env().call_done(e.done, e.id, e.why, e.reason.c_str(), e.user)) continue;
+        logf(KILN_LOG_WARN, "ui.entity_check: a done callback faulted (check %llu)", static_cast<unsigned long long>(e.id));
+    }
+}
+
+namespace {
+
+// ---- the hooks, once, on the server tick ----
+
+bool ensure(std::string* why) {
+    if (g_on.load(std::memory_order_acquire)) return true;
+    std::lock_guard ik(g_install_mu);
+    {
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return *why = g->reason, false;
+        if (g->ready > 0 && g_on.load(std::memory_order_acquire)) return true;
+    }
+    if (g_install_requested) return true;
+    const bool client = env().client_side && env().client_side();
+    if (!env().image_is || !env().image_is(client ? kMeasuredClient : kMeasuredServer))
+        return *why = "the server's check is measured on server build 26430253 and client build 26430625 only; this "
+                      "game is another build",
+               refuse(*why);
+    if (!env().feature_open || !env().feature_open(kFeature))
+        return *why = "the sigdb feature ui.entity_check did not resolve on this game build", refuse(*why);
+    if (!env().component || !env().template_component)
+        return *why = "the core's GetComponent or GetTemplateComponent did not resolve on this game build", refuse(*why);
+    Layout l;
+    const std::pair<const char*, uintptr_t*> syms[] = {
+        {"ui/EntityCheckQueryHook", &l.hook},     {"ui/EntityCheckCandidate", &l.candidate},
+        {"ui/EntityCheckGeometry", &l.geometry},  {"ui/EntityCheckRefusal", &l.refusal},
+        {"ui/EntityCheckBuffLock", &l.buff},      {"ui/EntityCheckToggleLock", &l.toggle},
+        {"ui/EntityCheckDaytimeLock", &l.daytime}, {"ui/EntityCheckPermissions", &l.perms},
+        {"ui/EntityCheckGuidToSeq", &l.guid},     {"ui/EntityCheckSequence", &l.sequence}};
+    for (const auto& [name, out] : syms)
+        if (!env().symbol || !env().symbol(name, out) || !*out)
+            return *why = std::string(name) + " did not resolve", refuse(*why);
+    // each helper Kiln calls (and the exit it resumes at) is the one the game's own code calls
+    const std::pair<const char*, uintptr_t> twins[] = {
+        {"ui/EntityCheckBuffLockCall", l.buff},       {"ui/EntityCheckToggleLockCall", l.toggle},
+        {"ui/EntityCheckDaytimeLockCall", l.daytime}, {"ui/EntityCheckPermissionsCall", l.perms},
+        {"ui/EntityCheckGuidToSeqCall", l.guid},      {"ui/EntityCheckCandidateCallee", l.candidate},
+        {"ui/EntityCheckGeometryExit", l.refusal}};
+    for (const auto& [name, want] : twins) {
+        uintptr_t got = 0;
+        if (!env().symbol || !env().symbol(name, &got) || got != want)
+            return *why = std::string(name) + " is not the function Kiln would call", refuse(*why);
+    }
+    for (size_t i = 0; i < std::size(kFields); ++i) {
+        if (!env().constant || !env().constant(kFields[i].name, &l.f[i]))
+            return *why = std::string(kFields[i].name) + " did not resolve", refuse(*why);
+        if (l.f[i] != kFields[i].value) {
+            char text[160];
+            std::snprintf(text, sizeof text, "%s is %#llx, not the measured %#llx", kFields[i].name,
+                          static_cast<unsigned long long>(l.f[i]), static_cast<unsigned long long>(kFields[i].value));
+            return *why = text, refuse(*why);
+        }
+    }
+    if (client)  // the client's own evidence of the screen a sequence opens
+        for (const Measured& m : kClientFields) {
+            int64_t v = 0;
+            if (!env().constant || !env().constant(m.name, &v) || v != m.value)
+                return *why = std::string(m.name) + " is not the measured value", refuse(*why);
+        }
+    if (!g_tick) {
+        if (!env().subscribe_tick || !env().subscribe_tick(&on_server_tick, nullptr))
+            return *why = "no server tick for the server's check", refuse(*why);
+        g_tick = true;
+    }
+    g_l = l;
+    g_install_requested = true;
+    return true;
+}
+
+void install_on_tick() {
+    std::lock_guard ik(g_install_mu);
+    if (!g_install_requested) return;
+    g_install_requested = false;
+    {
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return;
+    }
+    // The geometry hook first: once the query hook asks, Kiln's call must already stop before the geometry.
+    if (!env().hook_mid || env().hook_mid(g_l.geometry, kGeometryLabel, &on_geometry) != KILN_OK ||
+        env().hook_mid(g_l.hook, kQueryLabel, &on_query) != KILN_OK) {
+        off("kiln.hooks refused a hook in the game's interaction query (kiln.log says why)");
+        return;
+    }
+    {
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return;
+        g->ready = 1;
+        g->reason.clear();
+        g_on.store(true, std::memory_order_release);
+    }
+    logf(KILN_LOG_INFO, "ui.entity_check: kiln-core hooks the game's interaction query (the server's yes or no before a "
+                        "client opens a chest, factory or altar screen)");
+}
+
+void copy_reason(char (&out)[KILN_UI_ENTITY_SCREENS_REASON], std::string_view why) {
+    size_t n = std::min(why.size(), sizeof out - 1);
+    while (n > 0 && n < why.size() && (static_cast<unsigned char>(why[n]) & 0xC0) == 0x80) --n;
+    if (n) std::memcpy(out, why.data(), n);
+    out[n] = 0;
+}
+
+KilnResult KILN_CALL status(KilnUiEntityCheckStatus* out) {
+    if (!out || out->size < sizeof(KilnUiEntityCheckStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        std::string why;
+        const bool on = ensure(&why);
+        std::lock_guard lk(g->mu);
+        out->available = on && g->ready >= 0 ? 1 : 0;
+        out->pending = static_cast<uint32_t>(g->pending.size());
+        out->reserved = 0;
+        copy_reason(out->reason, out->available ? std::string_view() : std::string_view(why.empty() ? g->reason : why));
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+KilnResult KILN_CALL check(KilnOwner owner, KilnEntity player, KilnEntity target, uint32_t screen,
+                           KilnUiEntityCheckDoneFn done, void* user, uint64_t* id) {
+    if (!id) return KILN_ERR_INVALID_ARGUMENT;
+    *id = 0;
+    if (!owner || !player || !target || !screen || !done) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        if (!env().owner_alive || !env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        if (!hud_of(screen)) return KILN_ERR_UNAVAILABLE;
+        std::string why;
+        if (!ensure(&why)) return KILN_ERR_UNAVAILABLE;
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return KILN_ERR_UNAVAILABLE;
+        if (g->pending.size() >= KILN_UI_ENTITY_CHECK_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        Check c;
+        c.id = ++g->next_id;
+        c.owner = owner;
+        c.done = done;
+        c.user = user;
+        c.player = player;
+        c.target = target;
+        c.kind = screen;
+        g->pending.push_back(c);
+        refresh_waiting_locked();
+        *id = c.id;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+const KilnUiEntityCheckApi g_api = {{sizeof(KilnUiEntityCheckApi), KILN_UI_ENTITY_CHECK_VERSION}, &status, &check};
+
+}  // namespace
+
+CheckEnv& env() {
+    static CheckEnv e;
+    return e;
+}
+
+const KilnUiEntityCheckApi* table() { return &g_api; }
+
+void owner_retired(KilnOwner owner) {
+    std::lock_guard lk(g->mu);
+    std::erase_if(g->pending, [owner](const Check& c) { return c.owner == owner; });
+    refresh_waiting_locked();
+}
+
+void reset_for_tests() {
+    std::lock_guard ik(g_install_mu);
+    delete g;
+    g = new State;
+    g_tick = g_install_requested = false;
+    g_on.store(false);
+    g_waiting.store(false);
+    g_l = Layout{};
+    t_kiln = t_passed = false;
+}
+
+}  // namespace kiln::entitycheck

@@ -157,6 +157,10 @@ struct Env {
     // A request's done callback under a structured-exception guard: false = it faulted.
     bool (*call_entity_screen_done)(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScreenResult* result,
                                     void* user) = nullptr;
+    // v2 (0.2.0-dev.32.3): the link's question to the server under a structured-exception guard, *sent its answer;
+    // false = it faulted.
+    bool (*call_entity_screen_ask)(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen, void* user,
+                                   uint32_t* sent) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -172,8 +176,8 @@ const KilnUiConfirmApi* confirm_table();
 void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)
 void confirm_owner_retired(KilnOwner owner);  // its questions go without a call
 void confirm_reset_for_tests();
-// kiln.ui.entityscreens v1 (ui_native_entity_screens.cpp, 0.2.0-dev.32.2): a game screen about an entity for the local
-// player (an NPC's or a station's crafting screen)
+// kiln.ui.entityscreens v2 (ui_native_entity_screens.cpp, v1 0.2.0-dev.32.2, v2 0.2.0-dev.32.3): a game screen about an
+// entity for the local player (an NPC's or a station's crafting screen; a chest, factory or altar after the server's yes)
 const KilnUiEntityScreensApi* entity_screens_table();
 void entity_screens_boot();                         // init: the row off where it cannot be (a build not measured)
 void entity_screens_owner_retired(KilnOwner owner);  // its requests go without a call

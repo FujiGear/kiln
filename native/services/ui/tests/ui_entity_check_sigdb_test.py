@@ -564,22 +564,33 @@ def cases(client, server):
             logic = ROOT / "native/core/src/services/ui_entity_check.cpp"
             if not src.is_file():
                 self.skipTest("kiln.ui.entitycheck is not in this tree yet (step 1: anchors only)")
-            source = src.read_text(encoding="utf-8")
+            text = logic.read_text(encoding="utf-8")
+            source = src.read_text(encoding="utf-8") + text
             self.assertEqual(sorted(set(re.findall(r'"([0-9a-f]{64})"', source))), sorted({CSHA, SSHA}))
             named = set(re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source))
+            calls = {"ui/EntityCheckBuffLockCall", "ui/EntityCheckToggleLockCall", "ui/EntityCheckDaytimeLockCall",
+                     "ui/EntityCheckPermissionsCall", "ui/EntityCheckGuidToSeqCall", "ui/EntityCheckCandidateCallee",
+                     "ui/EntityCheckGeometryExit"}
             self.assertEqual(named, {"ui/EntityCheckQueryHook", "ui/EntityCheckCandidate", "ui/EntityCheckGeometry",
                                      "ui/EntityCheckRefusal", "ui/EntityCheckBuffLock", "ui/EntityCheckToggleLock",
                                      "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions", "ui/EntityCheckGuidToSeq",
-                                     "ui/EntityCheckSequence"} | set(CONSTANTS) | set(CLIENT_CONSTANTS))
+                                     "ui/EntityCheckSequence"} | calls | set(CONSTANTS) | set(CLIENT_CONSTANTS))
+            self.assertTrue(calls <= set(CAPTURED))
             for name, value in re.findall(r'\{"(ui/entity_check\.[a-z_]+)", (0x[0-9a-f]+)\}', source):
                 with self.subTest(constant=name):
                     self.assertEqual(int(value, 16), {**CONSTANTS, **CLIENT_CONSTANTS}[name])
-            text = logic.read_text(encoding="utf-8")
+            self.assertEqual(len(re.findall(r'\{"(ui/entity_check\.[a-z_]+)", (0x[0-9a-f]+)\}', source)),
+                             len(CONSTANTS) + len(CLIENT_CONSTANTS))
             for k, v in (("kBlock", BLOCK), ("kTrackStride", 0x48), ("kEventStride", 12), ("kOpenHudType", 0x30F29E01),
-                         ("kOpenHudScreen", 0x60), ("kSparkOut", 0x1E), ("kRefusedOut", 6)):
+                         ("kOpenHudScreen", 0x60), ("kSparkOut", 0x1E), ("kRefusedOut", 6), ("kBuffEnable", 0x64),
+                         ("kDaytimeEnable", 0xA0)):
                 m = re.search(rf"\b{k} = (-?0x[0-9a-fA-F]+|-?\d+)", text)
                 self.assertTrue(m, k)
                 self.assertEqual(int(m.group(1), 0), v, k)
+            for name in COMPONENTS:
+                self.assertIn(f'"keen::ecs::{name}"', text)
+            for label in ("ui.entity_check/QueryHook", "ui.entity_check/Geometry"):
+                self.assertIn(f'"{label}"', text)
             header = (ROOT / "native/core/abi/services/kiln_ui_entity_check.h").read_text(encoding="utf-8")
             self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header), "the public header carries no game address")
 
