@@ -1114,11 +1114,16 @@ fn flush_early_log_to(d: &kiln_manage::paths::DataDirs) {
 fn append_log(d: &kiln_manage::paths::DataDirs, lines: &[String]) {
     let p = d.logs().join("launcher.log");
     let _ = std::fs::create_dir_all(d.logs());
+    // one write of whole lines: another launcher on the same folder appends to the same file (identical starts share
+    // it, and a start waiting for another launcher writes beside it), and an append in one write is not split by theirs
+    let mut text = String::with_capacity(lines.iter().map(|l| l.len() + 1).sum());
+    for l in lines {
+        text.push_str(l);
+        text.push('\n');
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
         use std::io::Write;
-        for l in lines {
-            let _ = writeln!(f, "{l}");
-        }
+        let _ = f.write_all(text.as_bytes());
     }
 }
 
