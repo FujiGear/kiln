@@ -31,6 +31,14 @@ public sealed class EntityNearestMatchTests
     /// <summary>A loaded save: one record per (template, x, tag), in this order.</summary>
     private static EntityTable Loaded(params (Guid template, double x, string tag)[] records)
     {
+        var t = Absorbed(records);
+        t.StartMatching();
+        return t;
+    }
+
+    /// <summary>A loaded save whose 10-minute matching window is not running (as after it ended): no timed pass.</summary>
+    private static EntityTable Absorbed(params (Guid template, double x, string tag)[] records)
+    {
         var list = new JsonArray();
         foreach (var (template, x, tag) in records)
             list.Add(new JsonObject
@@ -42,7 +50,6 @@ public sealed class EntityNearestMatchTests
         var t = new EntityTable();
         // Through text, like a sidecar read from disk.
         t.Absorb("test", JsonNode.Parse(new JsonObject { ["entities"] = list }.ToJsonString())!.AsObject());
-        t.StartMatching();
         return t;
     }
 
@@ -143,5 +150,234 @@ public sealed class EntityNearestMatchTests
         Assert.Equal("c1", Tag(t.Find(chests[1])));
         Assert.Equal("c0", Tag(t.Find(chests[2])));
         Assert.Equal(0, t.UnresolvedCount);
+    }
+
+    // ---- review of 33-saves-nearest ----
+
+    [Theory]
+    [InlineData(true, 10u, 11u)]
+    [InlineData(false, 10u, 11u)]
+    [InlineData(true, 11u, 10u)]
+    [InlineData(false, 11u, 10u)]
+    public void ARecordAsNearToTwoBareChestsGoesToTheSameOneWhicheverIsReadFirstAndWhateverTheirIds(bool leftFirst, uint left, uint right)
+    {
+        // Equal distances: the first read took it (and the timed pass chose by entity id, which changes every run).
+        var read = Loaded((Chest, 0, "mid"));
+        var l = Place(left, Chest, -0.3);
+        var r = Place(right, Chest, 0.3);
+        if (leftFirst) Assert.Equal("mid", Tag(read.FindOrMatch(l)));
+        Assert.Null(read.FindOrMatch(r));
+        Assert.Equal("mid", Tag(read.FindOrMatch(l)));
+
+        var timed = Loaded((Chest, 0, "mid"));
+        timed.Tick();
+        Assert.Equal("mid", Tag(timed.Find(l)));
+        Assert.Null(timed.Find(r));
+    }
+
+    [Fact]
+    public void ANeighbourWithItsOwnExactRecordDoesNotHoldBackAStrayRecordFromABareChest()
+    {
+        // The stray record (0.2) is nearer to the neighbour (0.3), but the neighbour has its own record exactly on it:
+        // the timed pass gives the stray to the bare chest, and so must a read of the bare chest made first.
+        var t = Loaded((Chest, 0.2, "stray"), (Chest, 0.3, "b"));
+        var bare = Place(10, Chest, 0);
+        var b = Place(11, Chest, 0.3);
+        Assert.Equal("stray", Tag(t.FindOrMatch(bare)));
+        Assert.Equal("b", Tag(t.FindOrMatch(b)));
+
+        var timed = Loaded((Chest, 0.2, "stray"), (Chest, 0.3, "b"));
+        timed.Tick();
+        Assert.Equal("stray", Tag(timed.Find(bare)));
+        Assert.Equal("b", Tag(timed.Find(b)));
+    }
+
+    [Fact]
+    public void AReadNeverSkipsToAFartherRecordThanTheTimedPassWouldGive()
+    {
+        // The chest at 0.4 is read first. Its nearest record (0.1) is nearer to the chest at 0, but that chest takes its own
+        // record (exactly on it). Skipping the 0.1 record because a nearer chest exists handed the read chest the 0.75 one,
+        // the timed pass hands it the 0.1 one: the read order decided which data the chest kept.
+        var t = Loaded((Chest, 0, "own"), (Chest, 0.1, "near"), (Chest, 0.75, "far"));
+        var owner = Place(10, Chest, 0);
+        var read = Place(11, Chest, 0.4);
+        Assert.Equal("near", Tag(t.FindOrMatch(read)));
+        Assert.Equal("own", Tag(t.FindOrMatch(owner)));
+
+        var timed = Loaded((Chest, 0, "own"), (Chest, 0.1, "near"), (Chest, 0.75, "far"));
+        timed.Tick();
+        Assert.Equal("near", Tag(timed.Find(read)));
+        Assert.Equal("own", Tag(timed.Find(owner)));
+        Assert.Equal(1, timed.UnresolvedCount);  // "far" waits
+    }
+
+    [Fact]
+    public void ANearerBareChestKeepsAStrayRecordWhenEachIsTheOthersNearest()
+    {
+        // The stray at 0.1 and the bare chest at 0 are each other's nearest: theirs. The chest at 0.4 takes the next one.
+        var t = Loaded((Chest, 0.1, "near"), (Chest, 0.75, "far"));
+        var o = Place(10, Chest, 0);
+        var e = Place(11, Chest, 0.4);
+        Assert.Equal("far", Tag(t.FindOrMatch(e)));
+        Assert.Equal("near", Tag(t.FindOrMatch(o)));
+    }
+
+    [Theory]
+    [InlineData(0, 1, 2)]
+    [InlineData(2, 1, 0)]
+    [InlineData(1, 2, 0)]
+    public void AReadWorksOutARecordThatDependsOnTheNeighboursLikeTheTimedPass(int first, int second, int third)
+    {
+        // p (-0.15) and o (0) both want w (-0.1); o's next one is u (0.1), which e (0.45) wants too: who gets u depends
+        // on p and o. The timed pass gives p w, o u, e f; reads in any order give the same.
+        (Guid, double, string)[] save = [(Chest, -0.1, "w"), (Chest, 0.1, "u"), (Chest, 0.85, "f")];
+        var chests = new[] { Place(10, Chest, -0.15), Place(11, Chest, 0), Place(12, Chest, 0.45) };
+        string[] expected = ["w", "u", "f"];
+
+        var timed = Loaded(save);
+        timed.Tick();
+        for (var i = 0; i < 3; i++) Assert.Equal(expected[i], Tag(timed.Find(chests[i])));
+
+        var reads = Loaded(save);
+        foreach (var i in new[] { first, second, third }) Assert.Equal(expected[i], Tag(reads.FindOrMatch(chests[i])));
+    }
+
+    [Fact]
+    public void AnExplicitAttachTakesTheRecordTheTimedPassWouldGive()
+    {
+        // Skipping each record a nearer chest could take and taking the next one gives f here, rightly (p takes w, o takes
+        // u). With o's own record exactly at 0, o takes that one and u is e's: then it must not give e f.
+        var t = Loaded((Chest, -0.1, "w"), (Chest, 0.1, "u"), (Chest, 0.85, "f"));
+        Place(10, Chest, -0.15);
+        Place(11, Chest, 0);
+        var e = Place(12, Chest, 0.45);
+        Assert.Equal("f", Tag(t.Attach(e)));
+
+        var owned = Loaded((Chest, 0, "own"), (Chest, 0.1, "u"), (Chest, 0.75, "f"));
+        TestWorld.World.Clear();
+        Place(11, Chest, 0);
+        var e2 = Place(12, Chest, 0.4);
+        Assert.Equal("u", Tag(owned.Attach(e2)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadOfAHugeTangleOfStrayRecordsLeavesItToATimedPassEvenAfterTheWindow(bool inWindow)
+    {
+        // 40 bare chests 0.3 m apart with 40 stray records between them: one neighbourhood of 80, past the 64 a read works
+        // out. The read waits (null) and asks for a timed pass, which runs on the next tick even after the 10-minute window.
+        var save = Enumerable.Range(0, 40).Select(i => (Chest, i * 0.3 + 0.12, $"s{i}")).ToArray();
+        var t = inWindow ? Loaded(save) : Absorbed(save);
+        var chests = Enumerable.Range(0, 40).Select(i => Place((uint)(100 + i), Chest, i * 0.3)).ToArray();
+        if (!inWindow)
+        {
+            t.Tick();
+            Assert.Equal(40, t.UnresolvedCount);  // no window: no pass by itself
+        }
+        Assert.Null(t.FindOrMatch(chests[20]));
+        Assert.Null(t.FindOrMatch(chests[21]));   // a pass is due: no second working out meanwhile
+        Assert.Equal(40, t.UnresolvedCount);
+        t.Tick();
+        Assert.Equal(0, t.UnresolvedCount);
+        for (var i = 0; i < 40; i++) Assert.Equal($"s{i}", Tag(t.Find(chests[i])));
+    }
+
+    [Fact]
+    public void AnExplicitAttachInAHugeTangleRunsThePassInsteadOfStartingANewRecord()
+    {
+        // Past the read's 64, an attach cannot wait for the timed pass: a new record now would keep the chest from its
+        // saved one for the whole session (no window running here, as after the 10 minutes).
+        var t = Absorbed(Enumerable.Range(0, 40).Select(i => (Chest, i * 0.3 + 0.12, $"s{i}")).ToArray());
+        var chests = Enumerable.Range(0, 40).Select(i => Place((uint)(100 + i), Chest, i * 0.3)).ToArray();
+        Assert.Equal("s21", Tag(t.Attach(chests[21])));
+        Assert.Equal(0, t.UnresolvedCount);
+        Assert.Equal(40, t.LiveCount);
+        Assert.Equal("s20", Tag(t.Find(chests[20])));
+    }
+
+    [Fact]
+    public void ANearerEntityOfAnotherKindHoldsNothingBack()
+    {
+        var t = Loaded((Chest, 0.3, "chest"));
+        var chest = Place(10, Chest, 0);
+        Place(11, Barrel, 0.3);
+        Assert.Equal("chest", Tag(t.FindOrMatch(chest)));
+    }
+
+    [Fact]
+    public void ACreatureStillTakesItsNearestRecordWhenAnotherIsNearerToIt()
+    {
+        // Creatures wander: the one nearer to the saved place now is no better a guess (unchanged by this fix).
+        var wolf = Guid.Parse("00000004-0000-0000-0000-000000000004");
+        TestWorld.Templates[wolf] = new(1, 9, "Wolf");
+        var t = Loaded((wolf, 0, "w0"), (wolf, 10, "w10"));
+        var far = Place(10, wolf, 3);
+        Place(11, wolf, 1);
+        Assert.Equal("w0", Tag(t.FindOrMatch(far)));
+    }
+
+    [Fact]
+    public void ALookupThatFailsDuringTheTimedPassLosesNoRecord()
+    {
+        var t = Loaded((Chest, 0, "a"), (Chest, 0.3, "b"));
+        var a = Place(10, Chest, 0);
+        Place(11, Chest, 0.3);
+        TestWorld.InspectResult = 5;  // kiln.spawn cannot tell right now
+        Assert.Throws<InvalidOperationException>(t.Tick);
+        Assert.Equal(2, t.UnresolvedCount);
+        Assert.Equal(0, t.LiveCount);
+        TestWorld.InspectResult = 0;
+        Assert.Equal("a", Tag(t.FindOrMatch(a)));
+    }
+
+    [Fact]
+    public void TimedPassMatchesAThousandChestsInOneGo()
+    {
+        var rng = new Random(7);
+        var slots = Enumerable.Range(0, 1000).ToArray();
+        var t = Loaded(slots.OrderBy(_ => rng.Next()).Select(i => (Chest, i * 0.3, $"c{i}")).ToArray());
+        var chests = slots.ToDictionary(i => i, i => Place((uint)(5000 - i), Chest, i * 0.3));
+        t.Tick();
+        Assert.Equal(0, t.UnresolvedCount);
+        Assert.Equal(1000, t.LiveCount);
+        foreach (var (i, chest) in chests) Assert.Equal($"c{i}", Tag(t.Find(chest)));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void ReadsInAnyOrderEndWhereTheTimedPassEnds(int seed)
+    {
+        // Chests and saved records on a 0.1 m line (records with no chest on their spot are strays): reads in any order,
+        // then the timed pass, give every chest what the timed pass alone gives it, whatever the file order and entity ids.
+        var rng = new Random(seed);
+        var chestSlots = Enumerable.Range(0, 40).Where(_ => rng.NextDouble() < 0.5).ToArray();
+        var recordSlots = Enumerable.Range(0, 40).Where(_ => rng.NextDouble() < 0.5).ToArray();
+
+        Dictionary<int, string?> Run(int[] fileOrder, Func<int, uint> idOf, int[]? reads)
+        {
+            TestWorld.World.Clear();
+            var t = Loaded(fileOrder.Select(s => (Chest, s * 0.1, $"r{s}")).ToArray());
+            var chests = chestSlots.ToDictionary(s => s, s => Place(idOf(s), Chest, s * 0.1));
+            foreach (var s in reads ?? []) t.FindOrMatch(chests[s]);
+            t.Tick();
+            return chestSlots.ToDictionary(s => s, s => Tag(t.Find(chests[s])));
+        }
+
+        var expected = Run(recordSlots, s => (uint)(100 + s), null);
+        for (var round = 0; round < 6; round++)
+        {
+            var reads = chestSlots.OrderBy(_ => rng.Next()).ToArray();
+            var fileOrder = recordSlots.OrderBy(_ => rng.Next()).ToArray();
+            Assert.Equal(expected, Run(fileOrder, s => (uint)(1000 - s), reads));
+            Assert.Equal(expected, Run(fileOrder, s => (uint)(1000 - s), null));
+        }
     }
 }
