@@ -31,6 +31,7 @@
 #include <cstring>
 
 #include "creative.h"
+#include "game_bits.h"
 #include "flight_math.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handlers' register view
@@ -84,10 +85,10 @@ struct Layout {
     int64_t spring_rows = 0;       // the rows' offset in Locomotion (velocityDefault)
 } L;
 
-// keen::actor::StateFlag and PlayerInputType bits
+// keen::actor::StateFlag bits (unchanged in 27054986)
 constexpr uint8_t kGrounded = 0, kDead = 7, kClimbing = 34, kAttached = 36, kHangGliding = 37, kFloating = 43,
                   kUnderWater = 44;
-constexpr int kJump = 32, kSprint = 53, kSneak = 55;
+// PlayerInputType Jump, Sprint and Sneak: this build's numbers (game_bits.h, kiln_rules_bits::g_input)
 constexpr uint32_t kFlies = KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_NOCLIP;  // the rule flags that fly the character
 
 struct Stats {
@@ -320,7 +321,9 @@ bool mover_pre(uint8_t* it) {
     // PlayerInput's held bits are the keys as held (the client's digital input, before the game's own toggle logic for
     // sneak and walk; docs/re/rules.md 8.1): sneak sinks while it is held, whatever the sneak toggle setting.
     const uint64_t held = *reinterpret_cast<const uint64_t*>(input + L.input_mask + 8);
-    dyn[1] = flight_math::climb((held >> kJump) & 1, (held >> kSneak) & 1, (held >> kSprint) & 1);
+    const kiln_rules_bits::Input& ib = kiln_rules_bits::g_input;
+    dyn[1] = flight_math::climb(kiln_rules_bits::held(held, ib.jump), kiln_rules_bits::held(held, ib.sneak),
+                                kiln_rules_bits::held(held, ib.sprint));
     return true;
 }
 

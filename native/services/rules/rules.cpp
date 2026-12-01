@@ -52,6 +52,7 @@
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
 #ifndef KILN_RULES_HOST_TEST
 #include "creative.h"
+#include "game_bits.h"
 #include "kiln_call_site.hpp"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handlers' register view
@@ -388,7 +389,7 @@ void hk_zone(safetyhook::Context& c) {
 
 // ============================================================================================= gliding =========
 
-constexpr int kSprint = 53;           // PlayerInputType.Sprint: a held bit of PlayerInput's digital input
+// PlayerInputType.Sprint, a held bit of PlayerInput's digital input: this build's number (game_bits.h)
 constexpr uint16_t kAbortTrigger = 24;  // ActorInput trigger ExternalAbortAndOverride (the glide was aborted)
 
 uint32_t local_player() {
@@ -495,7 +496,7 @@ void glide_post(uint8_t* it, const GlidePre& g) {
         std::memcpy(st.heading, F, sizeof st.heading);
         st.dt = static_cast<float>(dt);
         const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);
-        st.boost = (held >> kSprint) & 1;
+        st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);
         kiln_glide::Params pr;
         pr.thrust = s.glide_thrust;
         pr.max_speed = s.glide_max_speed;
@@ -520,7 +521,7 @@ void glide_post(uint8_t* it, const GlidePre& g) {
         }
         st.dt = static_cast<float>(dt);
         const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);
-        st.boost = (held >> kSprint) & 1;
+        st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);
         kiln_glide::Params pr;
         pr.thrust = s.glide_thrust;
         pr.max_speed = s.glide_max_speed;
@@ -1629,12 +1630,30 @@ extern "C" KILN_EXPORT void KILN_CALL kiln_rules_exact_history(ExactHistoryFn pr
     g_exact_history.store(predicate, std::memory_order_release);
 }
 
+// After every service loaded (kiln.types loads after kiln.rules), before the game runs: the build's PlayerInputType and
+// CursorFlag numbers (game_bits.h). Until this ran, and for a name the build lacks, a held bit reads as not held and a
+// waiver clears nothing; each missing name is said once.
+void KILN_CALL on_ready(void*) {
+    std::string missing;
+    const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    kiln_rules_bits::resolve(types, &missing);
+    const auto& i = kiln_rules_bits::g_input;
+    if (!types)
+        LOGW("kiln.types is not loaded: no glider boost or flight input bits and no build-cursor waivers (the game's own "
+             "behaviour stands)");
+    else if (!missing.empty())
+        LOGW("this game build's reflection has no %s: what needs it stays off (the rest works)", missing.c_str());
+    LOGI("game enums from this build: PlayerInputType Jump %d, Sprint %d, Sneak %d; CursorFlag InsideWater 0x%x, no "
+         "permission 0x%x", i.jump, i.sprint, i.sneak, kiln_rules_bits::g_cursor.in_water, kiln_rules_bits::g_cursor.no_permission);
+}
+
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
     info->id = KilnStr{kName, std::strlen(kName)};
     info->version = KilnStr{"1", 1};
+    info->on_ready = &on_ready;
     install();
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);

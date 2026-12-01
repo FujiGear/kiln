@@ -5,6 +5,8 @@
 #include "rules.cpp"
 #include "flight.cpp"
 #include "noclip.cpp"
+#include "fake_game_types.h"
+#include "game_bits.h"
 
 #include <cstdlib>
 
@@ -75,6 +77,9 @@ KilnRulesNoClip state_of(uint32_t e) {
 }  // namespace
 
 int main() {
+    // server 26430253 / client 26430625's keen::ecs::PlayerInputType bits (Jump 32), as kiln.rules' on_ready resolves them
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
     namespace f = kiln_rules_flight;
     namespace n = kiln_rules_noclip;
     f::g_entity_of = &entity;

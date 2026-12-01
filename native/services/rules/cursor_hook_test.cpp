@@ -5,6 +5,8 @@
 #define KILN_RULES_HOST_TEST
 #include "rules.cpp"
 #include "cursor.cpp"
+#include "fake_game_types.h"
+#include "game_bits.h"
 
 #include <cstdlib>
 #include <string>
@@ -170,6 +172,14 @@ int main() {
     c.rbx = reinterpret_cast<uintptr_t>(&flags);
     c.rsi = reinterpret_cast<uintptr_t>(cctx);
     using namespace kiln_rules_cursor;
+    // server 26430253 / client 26430625's keen::ecs::CursorFlag bits, as on_ready resolves them from kiln.types
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
+    const kiln_rules_bits::Cursor& cb = kiln_rules_bits::g_cursor;
+    const uint32_t kOutsideZone = cb.outside_zone, kInFog = cb.in_fog, kLenientInhibitor = cb.lenient,
+                   kStrictInhibitor = cb.strict, kEnemies = cb.enemies, kMissingMaterials = cb.missing_materials,
+                   kNoPermission = cb.no_permission, kTooFar = cb.too_far, kOccupied = cb.occupied,
+                   kSurfaceNormal = cb.surface_normal, kVoxelMaterial = cb.voxel_material, kInWater = cb.in_water;
     const uint32_t all = kOutsideZone | kInFog | kLenientInhibitor | kStrictInhibitor | kEnemies | kMissingMaterials |
                          kNoPermission | (1u << 8) | 1u;
     rule = kDefault;
@@ -223,6 +233,33 @@ int main() {
     flags = more;
     hk_stored(c);
     check(flags == more, "without those rules the five refusals stand");
+
+    // Server 27054986 renumbered keen::ecs::CursorFlag (NoPermission split into NoPermissionItem 14 and
+    // NoPermissionMaterial 15, CursorInsideWater 17 -> 18): the waivers take the bits from the build's reflection.
+    fake_types::use(fake_types::kNew);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
+    rule = kDefault;
+    rule.flags = KILN_RULES_IGNORE_WATER;
+    flags = (1u << 17) | (1u << 18);
+    hk_stored(c);
+    check(flags == (1u << 17), "27054986: water clears CursorInsideWater (bit 18), not MaxTameAnimalCountReached (17)");
+    rule.flags = KILN_RULES_IGNORE_BASE_PERMISSIONS;
+    flags = (1u << 14) | (1u << 15) | (1u << 16);
+    hk_stored(c);
+    check(flags == (1u << 16), "27054986: base permissions clear NoPermissionItem and NoPermissionMaterial, not DisableCursor");
+    std::string gone;
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), &gone);
+    check(gone.empty() && kiln_rules_bits::g_cursor.in_water == 1u << 17 && kiln_rules_bits::g_cursor.no_permission == 1u << 14,
+          "26430253 / client 26430625: CursorInsideWater 17, NoPermission 14, every name found");
+    kiln_rules_bits::resolve(nullptr, &gone);
+    rule.flags = KILN_RULES_IGNORE_WATER | KILN_RULES_BUILD_OUTSIDE_BASES;
+    flags = (1u << 17) | (1u << 1);
+    hk_stored(c);
+    check(flags == ((1u << 17) | (1u << 1)) && gone.find("CursorFlag.CursorInsideWater") != std::string::npos,
+          "without kiln.types no waiver clears anything, and the missing names are listed");
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
 
     // The later sites: their own features and hook bits, beside rules/CursorFlagsStored's.
     installed.clear();

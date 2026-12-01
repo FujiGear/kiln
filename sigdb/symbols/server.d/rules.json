@@ -50,13 +50,7 @@
       "comment": "kiln.rules' waivers of the refusals a player's game reports (cursor.cpp; EMBER #12, 0.2.0-dev.32.2): in the server world's cursor program (server_cursor_no_prediction on the server exe, its hosted copy on the client exe) after both rules/CursorFlags calls, the game ORs bits 0, 10 (InvalidSurfaceNormal), 15 and 8 (AreaOccupied) of the client's ClientCursorInput.primaryFlags / secondaryFlags into ServerCursor.primaryFlags / secondaryFlags (rax: the ServerCursor). The hook is on the instruction after the last OR (`mov rcx, [rbp+disp]`, 7 bytes, reached by both the OR and its jae); the cursor context is rbp + rules/cursor.cctx (the second call's rdx). The patterns' rel32 is rules/CursorFlags itself",
       "find": [
         { "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 },
-        { "comment": "server 27054986: the same program, the copied bits are 0, 10, 16 and 8 there (keen::ecs::CursorFlag renumbered: DisableCursor 15 -> 16); the waivers stay off on it through @rules/CursorFlag.bits", "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 }
-      ]
-    },
-    "@rules/CursorFlag.bits": {
-      "comment": "the bit numbers of keen::ecs::CursorFlag that kiln_rules_cursor's waivers use (creative.h: CursorOutsideBuildingZone 1 .. NoPermission 14, CursorInsideWater 17), pinned where the server cursor program copies the reported bits 10, 15 (DisableCursor) and 8 into ServerCursor.secondaryFlags. Server 27054986 renumbered the enum (NoPermission split into NoPermissionItem 14 and NoPermissionMaterial 15, DisableCursor 16, CursorInsideWater 18; its reflection, typedump): this does not match there, so rules.cursor, rules.cursor_occupied and rules.cursor_reported stay off on that build until the waivers take their bits from the build",
-      "find": [
-        { "pattern": "0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 48 85 C9 74 ?? 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 83 B8 5C 08 00 00 00" }
+        { "comment": "server 27054986: the same program, the copied bits are 0, 10, 16 and 8 there (keen::ecs::CursorFlag renumbered: DisableCursor 15 -> 16; kiln.rules takes the waivers' bits from the build's reflection, game_bits.h)", "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 }
       ]
     },
     "rules/ShroudDrain": {
@@ -346,15 +340,15 @@
       "constants": ["storage.kind"]
     },
     "rules.cursor": {
-      "symbols": ["rules/CursorFlags", "@rules/CursorFlag.bits", "rules/CursorFlagsStored", "rules/CurrentEntityId", "items/JobStorage"],
+      "symbols": ["rules/CursorFlags", "rules/CursorFlagsStored", "rules/CurrentEntityId", "items/JobStorage"],
       "constants": ["rules/cursor.actor", "storage.kind"]
     },
     "rules.cursor_occupied": {
-      "symbols": ["rules/CursorFlags", "@rules/CursorFlag.bits", "rules/CursorFlagsOccupied", "rules/CurrentEntityId", "items/JobStorage"],
+      "symbols": ["rules/CursorFlags", "rules/CursorFlagsOccupied", "rules/CurrentEntityId", "items/JobStorage"],
       "constants": ["rules/cursor.actor", "storage.kind"]
     },
     "rules.cursor_reported": {
-      "symbols": ["rules/CursorFlags", "@rules/CursorFlag.bits", "rules/CursorReported", "rules/CurrentEntityId", "items/JobStorage"],
+      "symbols": ["rules/CursorFlags", "rules/CursorReported", "rules/CurrentEntityId", "items/JobStorage"],
       "constants": ["rules/cursor.actor", "rules/cursor.cctx", "rules/cursor.primary", "rules/cursor.secondary", "storage.kind"]
     },
     "rules.shroud": {

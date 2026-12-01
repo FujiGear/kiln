@@ -38,6 +38,7 @@
 #include <string>
 
 #include "creative.h"
+#include "game_bits.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handler's register view
 
@@ -95,19 +96,20 @@ bool guarded_reported(uint8_t* cursor, void* cctx) {
 }  // namespace
 
 uint32_t waived(const KilnRulesPlayer& s) {
+    const kiln_rules_bits::Cursor& b = kiln_rules_bits::g_cursor;  // this build's CursorFlag bits (game_bits.h)
     const uint32_t f = s.flags;
     uint32_t m = 0;
-    if (f & KILN_RULES_BUILD_OUTSIDE_BASES) m |= kOutsideZone;
-    if (f & KILN_RULES_IGNORE_NO_BUILD_ZONES) m |= kLenientInhibitor | kStrictInhibitor;
-    if (f & KILN_RULES_IGNORE_ENEMIES) m |= kEnemies;
-    if (f & KILN_RULES_IGNORE_SHROUD) m |= kInFog;
-    if (f & KILN_RULES_IGNORE_BASE_PERMISSIONS) m |= kNoPermission;
-    if (s.build_cost == 0.0f) m |= kMissingMaterials;
-    if (f & KILN_RULES_IGNORE_TOO_FAR) m |= kTooFar;
-    if (f & KILN_RULES_IGNORE_OCCUPIED) m |= kOccupied;
-    if (f & KILN_RULES_IGNORE_SURFACE_ANGLE) m |= kSurfaceNormal;
-    if (f & KILN_RULES_IGNORE_TERRAIN_MATERIAL) m |= kVoxelMaterial;
-    if (f & KILN_RULES_IGNORE_WATER) m |= kInWater;
+    if (f & KILN_RULES_BUILD_OUTSIDE_BASES) m |= b.outside_zone;
+    if (f & KILN_RULES_IGNORE_NO_BUILD_ZONES) m |= b.lenient | b.strict;
+    if (f & KILN_RULES_IGNORE_ENEMIES) m |= b.enemies;
+    if (f & KILN_RULES_IGNORE_SHROUD) m |= b.in_fog;
+    if (f & KILN_RULES_IGNORE_BASE_PERMISSIONS) m |= b.no_permission;
+    if (s.build_cost == 0.0f) m |= b.missing_materials;
+    if (f & KILN_RULES_IGNORE_TOO_FAR) m |= b.too_far;
+    if (f & KILN_RULES_IGNORE_OCCUPIED) m |= b.occupied;
+    if (f & KILN_RULES_IGNORE_SURFACE_ANGLE) m |= b.surface_normal;
+    if (f & KILN_RULES_IGNORE_TERRAIN_MATERIAL) m |= b.voxel_material;
+    if (f & KILN_RULES_IGNORE_WATER) m |= b.in_water;
     return m;
 }
 

@@ -5,10 +5,11 @@
   "codeview": "06DBCACD1C1C4DB0A0F2F0EA4CEF1A3E-423",
   "pdb": "enshrouded_server.pdb",
   "steam_build": 27054986,
+  "svn": 1313305,
   "verified": false,
-  "note": "candidate: offline resolve only (tools/sigport/build_record.py), not verified at runtime. Ported from server 26430253 (f0d824be) by tools/sigport/port.py and by hand (dev32/gu-27054986, 2026-12-01): off on this build, each for a game change Kiln code must follow: gems.craft and gems.payers (the gem handler's iterator is 0x100 bytes, its payments use a new helper), queries.path (GetPathQueryResult's out struct: result at +0x22), rules.cursor, rules.cursor_occupied, rules.cursor_reported (keen::ecs::CursorFlag renumbered: @rules/CursorFlag.bits), ui.entity_check (its service is measured on f0d824be only)",
+  "note": "candidate: offline resolve only (tools/sigport/build_record.py), not verified at runtime. Ported from server 26430253 (f0d824be) by tools/sigport/port.py and by hand (dev32/gu-27054986, 2026-12-01): off on this build, each for a game change Kiln code must follow: gems.craft and gems.payers (the gem handler's iterator is 0x100 bytes, its payments use a new helper), queries.path (GetPathQueryResult's out struct: result at +0x22), ui.entity_check (its service is measured on f0d824be only)",
   "declared": {
-    "symbols": 917,
+    "symbols": 916,
     "constants": 960,
     "features": 242
   },
@@ -181,9 +182,9 @@
     "rules.consume_buff": true,
     "rules.costs": true,
     "rules.craft": true,
-    "rules.cursor": false,
-    "rules.cursor_occupied": false,
-    "rules.cursor_reported": false,
+    "rules.cursor": true,
+    "rules.cursor_occupied": true,
+    "rules.cursor_reported": true,
     "rules.dig": true,
     "rules.flight": true,
     "rules.fly": true,
@@ -3947,7 +3948,6 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@rules/CursorFlag.bits": "unresolved",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
         "@rules/FlightMover.dynloco": "static",
@@ -4053,9 +4053,9 @@
         "rules.consume_buff": "static",
         "rules.costs": "static",
         "rules.craft": "static",
-        "rules.cursor": "unresolved",
-        "rules.cursor_occupied": "unresolved",
-        "rules.cursor_reported": "unresolved",
+        "rules.cursor": "static",
+        "rules.cursor_occupied": "static",
+        "rules.cursor_reported": "static",
         "rules.dig": "static",
         "rules.flight": "static",
         "rules.fly": "static",
@@ -4069,11 +4069,7 @@
         "rules.zone": "static"
       },
       "unresolved": {
-        "@rules/CursorFlag.bits": "no match",
-        "@rules/Input.stick": "no match",
-        "rules.cursor": "needs @rules/CursorFlag.bits",
-        "rules.cursor_occupied": "needs @rules/CursorFlag.bits",
-        "rules.cursor_reported": "needs @rules/CursorFlag.bits"
+        "@rules/Input.stick": "no match"
       }
     },
     "saves": {
@@ -4726,6 +4722,5 @@
         "world.write": "static"
       }
     }
-  },
-  "svn": 1313305
+  }
 }
