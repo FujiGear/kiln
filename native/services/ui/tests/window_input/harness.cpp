@@ -2304,6 +2304,60 @@ void pad_back_in_menu() {
     kui::g_menu_open = false;
 }
 
+// The A that chose the pause menu's Mods entry, still held as Kiln's menu opens, chooses nothing in it: ImGui gets no A
+// until it is let go and pressed again (input.cpp g_pad_head). In play the game reads the pad as it is, Guide included.
+// Runs last: input_replay takes what the overlay's queue holds.
+void pad_a_that_opened_menu() {
+    HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
+    auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
+    const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
+    check(set && ex, "pad A: the test's xinput1_4.dll is still loaded (pad_back_in_menu)");
+    if (!set || !ex) return;
+    ImGui::CreateContext();
+    ImGui::GetIO().DisplaySize = ImVec2(1920, 1080);
+    check(ImGui_ImplWin32_Init(g_win), "pad A: ImGui's Win32 backend on the test window");
+    kui::input_replay();
+    imgui_events_taken();
+    auto a_presses = [] {
+        int n = 0;
+        for (const ImGuiInputEvent& e : ImGui::GetCurrentContext()->InputEventsQueue)
+            n += e.Type == ImGuiInputEventType_Key && e.Key.Key == ImGuiKey_GamepadFaceDown && e.Key.Down;
+        return n;
+    };
+    auto poll = [&] {
+        XPad p{};
+        return ex(0, &p) == ERROR_SUCCESS ? static_cast<int>(p.buttons) : -1;
+    };
+    constexpr WORD kA = 0x1000, kGuide = 0x0400;
+    kui::g_menu_open = false;
+    set(0);
+    poll();
+    set(kA | kGuide);
+    const int play = poll();
+    check(play == (kA | kGuide), "pad A: in play the game reads A and Guide as they are (read 0x%x)", play);
+    set(kA);
+    poll();
+    kui::g_menu_open = true;  // the Mods entry opened Kiln's menu; A is still held
+    check(poll() == 0, "pad A: menu open, A still held: the game reads an idle pad");
+    kui::input_replay();
+    check(a_presses() == 0, "pad A: the A that opened Kiln's menu chooses nothing in it (%d presses)", a_presses());
+    imgui_events_taken();
+    set(0);
+    poll();
+    kui::input_replay();
+    set(kA);
+    poll();
+    kui::input_replay();
+    check(a_presses() == 1, "pad A: let go and pressed again in the menu, it is Kiln's (%d presses)", a_presses());
+    imgui_events_taken();
+    set(0);
+    poll();
+    kui::g_menu_open = false;
+    kui::input_replay();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+}
+
 // With raw keyboard input seen, a key whose first raw record never came (Proton): its WM_KEYDOWN reaches the game, then the
 // raw record of its auto-repeat is a new press to Kiln, which an owner takes. The game saw the key go down, so it must get
 // the WM_KEYUP too (the stuck-press guard: the claim is leaked), and the owner hears the release marked leaked (review 31.13).
@@ -2441,6 +2495,7 @@ int main() {
     mouse_key_names();
     replay_screen_opens();
     mod_sent_key_in_text_field();
+    pad_a_that_opened_menu();
 
     std::printf("%s: %d checks, %d failed\n", g_fails ? "FAIL" : "PASS", g_checks, g_fails);
     return g_fails ? 1 : 0;
