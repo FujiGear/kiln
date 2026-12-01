@@ -664,6 +664,96 @@ public sealed class ConflictsModelTests
         Assert.Equal("Health", rec.Title);
     }
 
+    // HadToRegister's report (32.3): the hosted ShroudForge journal hit its time limit, so its unnamed bucket sits on every field
+    // of the entry as an archive row (the value from before Kiln), under one mod's old patch. The native registry and the
+    // launcher count no conflict: the page neither
+    private const string ArchiveReport = """
+    {
+      "format": 1,
+      "fields": [
+        { "registry": "balance", "id": "game:balance", "field": "altarsPerFlameLevel", "displayName": "Balance", "result": [1, 2],
+          "winner": "more-flame-altars/altars", "base": { "origin": "archive", "value": [1] },
+          "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": [1] },
+                       { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/altars", "value": [1, 2] } ] },
+        { "registry": "items", "id": "game:wood_logs", "field": "maxStack", "displayName": "Wood Logs", "result": 500,
+          "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": 100 },
+                       { "kind": "registry", "mod": "big-stacks", "value": 200 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 500 } ] },
+        { "registry": "items", "id": "game:stone", "field": "maxStack", "displayName": "Stone", "result": 300, "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "kiln-eml:unattributed", "named": "entry", "value": 100 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 300 } ] },
+        { "registry": "items", "id": "game:sand", "field": "maxStack", "displayName": "Sand", "result": 250, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "replay.sf.Big_Sand", "standIn": true, "value": 150 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 250 } ] }
+      ],
+      "conflicts": [ { "field": "items[game:stone].maxStack", "kind": "exclusive", "text": "stack-plus over kiln-eml:unattributed" } ]
+    }
+    """;
+
+    private static string? MoreNames(string id) => id == "more-flame-altars" ? "More Flame Altars" : Names(id);
+
+    [Fact]
+    public void TheValueFromBeforeKilnIsNoSecondMod()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        Assert.DoesNotContain(r, x => x.Raw == "balance[game:balance].altarsPerFlameLevel");
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:sand].maxStack");  // a replayed package's stand-in value neither
+        Assert.All(r, x => Assert.DoesNotContain("Unattributed", x.ModsLine, StringComparison.Ordinal));
+        // HTR's row alone: no record, and the rail's number is 0
+        var htr = ConflictsModel.Read("""
+            { "format": 1, "fields": [ { "registry": "balance", "id": "game:balance", "field": "altarsPerFlameLevel", "displayName": "Balance",
+              "result": [1, 2], "winner": "more-flame-altars/altars",
+              "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": [1] },
+                           { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/altars", "value": [1, 2] } ] } ],
+              "conflicts": [] }
+            """, MoreNames)!;
+        Assert.Empty(htr);
+        var page = new PageConflicts();
+        page.SetForTests(htr);
+        Assert.Equal(0, page.Badge);
+    }
+
+    [Fact]
+    public void ARealOverlapStillShowsWithTheValueFromBeforeKilnLabelled()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        var rec = Assert.Single(r, x => x.Raw == "items[game:wood_logs].maxStack");
+        Assert.Equal(3, rec.Changes.Count);
+        Assert.Equal(2, rec.ModChanges);
+        Assert.Equal(["Big Stacks", "Stack Plus"], rec.Mods);
+        Assert.Equal("Stack Plus  ·  Big Stacks", rec.ModsLine);
+        Assert.Equal("Stack Plus", rec.Winner?.Who);
+        var before = rec.Changes[0];
+        Assert.True(before.BeforeKiln);
+        Assert.False(before.Effective);
+        Assert.Equal("A ShroudForge mod's start-up pass (Kiln could not tell which one)", before.Who);
+        Assert.Equal("100", before.Value);
+        Assert.All(rec.Changes.Skip(1), c => Assert.False(c.BeforeKiln));
+        Assert.Equal("Value from before Kiln", KilnText.T("conflictspage.before_kiln"));
+        Assert.Contains(r, x => x.Title == "Wood Logs · Max stack");
+    }
+
+    [Fact]
+    public void ANativeConflictLineListsTheRecordEvenWithOneMod()
+    {
+        var rec = Assert.Single(ConflictsModel.Read(ArchiveReport, MoreNames)!, x => x.Raw == "items[game:stone].maxStack");
+        Assert.Equal(["Stack Plus"], rec.Mods);
+        Assert.Equal("An EML mod's start-up pass (Kiln could not tell which one)", rec.Changes[0].Who);
+        Assert.True(rec.Changes[0].BeforeKiln);
+        Assert.NotEmpty(rec.Detail);
+    }
+
+    [Fact]
+    public void AnUnnamedStartUpPassReadsAsASentence()
+    {
+        Assert.Equal("A ShroudForge mod's start-up pass (Kiln could not tell which one)", ConflictsModel.Name("shroudforge-hosted:unattributed", Names));
+        Assert.Equal("An EML mod's start-up pass (Kiln could not tell which one)", ConflictsModel.Name("kiln-eml:unattributed", Names));
+        Assert.Equal("A start-up pass of a mod for EMF (Kiln could not tell which one)", ConflictsModel.Name("emf:unattributed", Names));
+        Assert.Equal("Loot tweaks (ShroudForge)", ConflictsModel.Name("shroudforge-hosted:Loot_Tweaks", Names));
+        Assert.DoesNotContain("nattributed", ConflictsModel.Name("kiln-other-hosted:unattributed", Names), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NotAReportIsNull() => Assert.Null(ConflictsModel.Read("not json", Names));
 

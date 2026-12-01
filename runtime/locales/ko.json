@@ -1251,5 +1251,13 @@
       "upscale_why": "{upscaler}이(가) 실행되지 않음: {why}",
       "upscale_restart": "{upscaler}을(를) 쓰려면 게임 재시작"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 이전의 값",
+    "unattributed": {
+      "shroudforge": "ShroudForge 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
+      "eml": "EML 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
+      "other": "{loader} 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)"
+    }
   }
 }

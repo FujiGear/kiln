@@ -1259,5 +1259,13 @@
       "upscale_why": "{upscaler} non è in funzione: {why}",
       "upscale_restart": "Riavvia il gioco per usare {upscaler}"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Valore di prima di Kiln",
+    "unattributed": {
+      "shroudforge": "Il passaggio all'avvio di una mod ShroudForge (Kiln non è riuscito a capire quale)",
+      "eml": "Il passaggio all'avvio di una mod EML (Kiln non è riuscito a capire quale)",
+      "other": "Il passaggio all'avvio di una mod {loader} (Kiln non è riuscito a capire quale)"
+    }
   }
 }

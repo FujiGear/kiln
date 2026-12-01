@@ -289,7 +289,7 @@ internal sealed class PageConflicts : IKilnPage
         }
         var y = d.InfoTop(r, "icons.genericIcons.protectionShield", KilnText.T("conflictspage.history"), rec.Title);
         var line = rec.Live ? KilnText.Plural("conflictspage.holders", rec.Changes.Count, ("area", rec.Area))
-            : KilnText.Plural("conflictspage.changes", rec.Changes.Count, ("area", rec.Area));
+            : KilnText.Plural("conflictspage.changes", rec.ModChanges, ("area", rec.Area));
         y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
         y = d.Divider(x0, x1, y, KilnText.T(rec.Live ? "conflictspage.holding" : "conflictspage.order"));
         // the raw view: the record's place (and the registry's sentence) over the button
@@ -343,7 +343,8 @@ internal sealed class PageConflicts : IKilnPage
             if (c.Effective) d.Badge(tx + d.Measure(KilnText.T("conflictspage.effective_badge"), GameTextStyle.UiSecondary, 17).W + d.U(36),
                 iy + ch / 2 + d.U(2), KilnText.T("conflictspage.effective_badge"), UiTone.Ok);
             else
-                d.Text(tx, iy, KilnText.T(rec.Live ? "conflictspage.holds" : i == rec.Changes.Count - 1 && rec.Winner is null ? "conflictspage.last" : "conflictspage.earlier")
+                d.Text(tx, iy, KilnText.T(rec.Live ? "conflictspage.holds" : c.BeforeKiln ? "conflictspage.before_kiln"
+                        : i == rec.Changes.Count - 1 && rec.Winner is null ? "conflictspage.last" : "conflictspage.earlier")
                     .ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
             iy += ch + d.U(c.Effective ? 11 : 8);
             d.Text(tx, iy, d.Fit(c.Who, GameTextStyle.UiListName, 27, x1 - tx), GameTextStyle.UiListName, 27);

@@ -1251,5 +1251,13 @@
       "upscale_why": "{upscaler} 未生效（{why}）",
       "upscale_restart": "重启游戏后可使用 {upscaler}"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 之前的值",
+    "unattributed": {
+      "shroudforge": "某个 ShroudForge 模组的启动时处理（Kiln 无法确定是哪一个）",
+      "eml": "某个 EML 模组的启动时处理（Kiln 无法确定是哪一个）",
+      "other": "某个 {loader} 模组的启动时处理（Kiln 无法确定是哪一个）"
+    }
   }
 }
