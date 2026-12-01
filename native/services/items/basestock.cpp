@@ -429,10 +429,26 @@ void overlay(void* sys, void* storage) {
     }
 }
 
+// A stopped feature must leave no active hook links. Keep the guard (and the rebuild that clears its marks) until every
+// world's unsafe tail has gone through the game's next rebuild, or that world stopped. Revoking a RawHook keeps its
+// continuation valid, including when this is called by the link itself (kiln_hook.hpp).
+void retire_unused_hooks() {
+    if ((!g_off.load() && !g_guard_off.load()) || g_marks_any.load(std::memory_order_acquire)) return;
+    std::lock_guard il(g_install_mu);
+    if (g_marks_any.load(std::memory_order_acquire)) return;
+    if (g_off.load()) {
+        h_rebuild.revoke();
+        g_hooks_on.store(false);
+    }
+    if (g_off.load() || g_guard_off.load()) {
+        h_deposit.revoke();
+        g_guard_on.store(false);
+    }
+}
 void __fastcall hk_rebuild(void* sys, void* storage) {
     h_rebuild.original<RebuildFn>()(sys, storage);
-    if (!g_armed.load(std::memory_order_acquire) && !g_marks_any.load(std::memory_order_acquire)) return;
-    overlay(sys, storage);
+    if (g_armed.load(std::memory_order_acquire) || g_marks_any.load(std::memory_order_acquire)) overlay(sys, storage);
+    retire_unused_hooks();
 }
 
 // ---- the area deposit's guard ----
@@ -664,6 +680,7 @@ void fault_pre() {
 // Each world's Pre, on that world's thread.
 void world_pre(int kind, uintptr_t world) {
     fault_pre();
+    retire_unused_hooks();
     if (!g_feat || g_off.load()) return;
     bool want_hooks = false;
     {
@@ -786,13 +803,16 @@ void world_pre(int kind, uintptr_t world) {
 }
 
 void world_closed(int kind) {
-    std::lock_guard lock(g_mu);
-    World& w = g_worlds[kind];
-    const char* label = w.label;
-    w = World{};
-    w.label = label;
-    marks_changed();
-    armed_changed();
+    {
+        std::lock_guard lock(g_mu);
+        World& w = g_worlds[kind];
+        const char* label = w.label;
+        w = World{};
+        w.label = label;
+        marks_changed();
+        armed_changed();
+    }
+    retire_unused_hooks();
 }
 
 void KILN_CALL client_pre(const KilnTickInfo* tick, void*) {

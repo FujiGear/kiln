@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+// Production overlay hook lifecycle on the host, with a fake kiln.hooks table. No game or Wine; C++ exceptions model
+// the guarded calls, not Windows SEH. The unused PE loader needs these declarations but never reads an image here.
+#include <cstdint>
+struct IMAGE_DOS_HEADER { uint16_t e_magic; int32_t e_lfanew; };
+struct IMAGE_DATA_DIRECTORY { uint32_t VirtualAddress, Size; };
+struct IMAGE_NT_HEADERS64 {
+    uint32_t Signature;
+    struct { uint16_t Magic; uint32_t NumberOfRvaAndSizes, SizeOfImage; IMAGE_DATA_DIRECTORY DataDirectory[16]; } OptionalHeader;
+};
+constexpr uint16_t IMAGE_DOS_SIGNATURE = 0x5a4d, IMAGE_NT_OPTIONAL_HDR64_MAGIC = 0x20b;
+constexpr uint32_t IMAGE_NT_SIGNATURE = 0x4550, IMAGE_DIRECTORY_ENTRY_EXCEPTION = 3;
+inline void* GetModuleHandleW(const wchar_t*) { return nullptr; }
+inline unsigned long GetExceptionCode() { return 0; }
+#define EXCEPTION_EXECUTE_HANDLER 1
+#include "../basestock.cpp"
+
+namespace kitems {
+void items_log(int32_t, const char*, ...) {}
+uintptr_t items_server_world() { return 0; }
+namespace {
+int passed = 0, failed = 0, rebuilt = 0;
+#define CHECK(x) ((x) ? ++passed : (++failed, std::printf("FAIL line %d: %s\n", __LINE__, #x)))
+KilnApi fake_api{};
+KilnHooksApi fake_hooks{};
+std::vector<KilnHandle> revoked;
+bool refuse_rebuild = false;
+void original_rebuild(void*, void*) { ++rebuilt; }
+KilnResult KILN_CALL raw(KilnOwner, uintptr_t, const KilnHookOrder*, void*, void** original, KilnHandle* handle) {
+    if (refuse_rebuild) return KILN_ERR_UNAVAILABLE;
+    *original = reinterpret_cast<void*>(&original_rebuild);
+    *handle = 101;
+    return KILN_OK;
+}
+KilnResult KILN_CALL mid(KilnOwner, uintptr_t, const KilnHookOrder*, KilnMidFn, void*, KilnHandle* handle) {
+    *handle = 102;
+    return KILN_OK;
+}
+KilnResult KILN_CALL revoke(KilnHandle h) { revoked.push_back(h); return KILN_OK; }
+KilnResult KILN_CALL state(uintptr_t, size_t, uint32_t* out, uint64_t* generation) {
+    *out = KILN_CODE_ORIGINAL;
+    *generation = 1;
+    return KILN_OK;
+}
+const void* KILN_CALL service(KilnStr name, uint32_t) {
+    return std::string(name.ptr, name.len) == KILN_HOOKS_SERVICE ? &fake_hooks : nullptr;
+}
+void reset() {
+    h_rebuild.revoke();
+    h_deposit.revoke();
+    revoked.clear();
+    rebuilt = 0;
+    refuse_rebuild = false;
+    g_worlds[0] = World{};
+    g_worlds[1] = World{};
+    g_values.clear();
+    g_remote.clear();
+    g_feat = g_guard_feat = true;
+    g_off.store(false);
+    g_guard_off.store(false);
+    g_guard_said.store(false);
+    g_hooks_on.store(false);
+    g_guard_on.store(false);
+    g_armed.store(false);
+    g_marks_any.store(false);
+    g_status.store(KILN_BASESTOCK_READY);
+    L.rebuild = 0x1000; L.add = 0x2000; L.stock_fn = 0x3000; L.deposit_ret = 0x4000;
+    L.rebuild_size = L.add_size = L.stock_size = 0x200;
+    L.view = 0x60; L.view_count = 0x68;
+}
+void tracked_world(int kind, uintptr_t storage) {
+    auto& w = g_worlds[kind];
+    w.world = w.storage = storage;
+    w.nmarks = 1;
+    w.marks[0] = Mark{storage + 0x100, 1, 2};
+    marks_changed();
+}
+void stand_down_retires_after_both_rebuilds() {
+    reset();
+    CHECK(install() && h_rebuild && h_deposit);
+    tracked_world(0, 0x5000);
+    tracked_world(1, 0x6000);
+    stand_down("test foreign code", "test stand-down");
+    CHECK(g_status.load() == KILN_BASESTOCK_STOOD_DOWN && h_rebuild && h_deposit);
+    hk_rebuild(nullptr, reinterpret_cast<void*>(0x5000));
+    CHECK(rebuilt == 1 && g_worlds[0].nmarks == 0 && g_worlds[1].nmarks == 1);
+    CHECK(h_deposit && revoked.empty());  // the other world still has unsafe entries
+    hk_rebuild(nullptr, reinterpret_cast<void*>(0x6000));
+    CHECK(rebuilt == 2 && !g_marks_any.load());
+    CHECK(!h_rebuild && !h_deposit && !g_hooks_on.load() && !g_guard_on.load());
+    CHECK(revoked.size() == 2);
+}
+void stopped_world_retires_without_another_frame() {
+    reset();
+    CHECK(install());
+    tracked_world(0, 0x5000);
+    stand_down("test fault", "test fault");
+    world_closed(0);
+    CHECK(!g_marks_any.load() && !h_rebuild && !h_deposit);
+}
+void guard_only_failure_retires_only_the_guard() {
+    reset();
+    CHECK(install());
+    tracked_world(0, 0x5000);
+    guard_off("test guard failure");
+    CHECK(h_rebuild && h_deposit);  // the current frame still needs its cut
+    hk_rebuild(nullptr, reinterpret_cast<void*>(0x5000));
+    CHECK(h_rebuild && !h_deposit && g_hooks_on.load() && !g_guard_on.load());
+    CHECK(g_status.load() == KILN_BASESTOCK_REMOVALS_ONLY && revoked == std::vector<KilnHandle>{102});
+}
+void stand_down_without_tails_retires_at_pre() {
+    reset();
+    CHECK(install());
+    stand_down("test fault before appending", "test fault");
+    world_pre(0, 0);
+    CHECK(!h_rebuild && !h_deposit);
+}
+void refused_rebuild_leaves_no_guard() {
+    reset();
+    refuse_rebuild = true;
+    CHECK(!install());
+    CHECK(!h_rebuild && !h_deposit && !g_hooks_on.load() && !g_guard_on.load());
+    CHECK(g_status.load() == KILN_BASESTOCK_STOOD_DOWN && revoked == std::vector<KilnHandle>{102});
+}
+void guard_keeps_the_right_prefix() {
+    reset();
+    tracked_world(0, 0x5000);
+    tracked_world(1, 0x6000);
+    uint8_t frame[0x80] = {};
+    wr<uint64_t>(frame, L.view, 0x6100);
+    wr<uint64_t>(frame, L.view_count, 2);
+    KilnRegisters r{};
+    r.rbp = reinterpret_cast<uintptr_t>(frame);
+    hk_deposit(r);
+    CHECK(rd<uint64_t>(frame, L.view_count) == 1);
+    CHECK(rd<uint64_t>(frame, L.view) == 0x6100);
+}
+}  // namespace
+}  // namespace kitems
+int main() {
+    using namespace kitems;
+    fake_hooks.header = {sizeof fake_hooks, 2};
+    fake_hooks.raw_detour = &raw;
+    fake_hooks.mid2 = &mid;
+    fake_hooks.revoke = &revoke;
+    fake_hooks.code_state = &state;
+    fake_api.size = sizeof fake_api;
+    fake_api.service = &service;
+    g_api = &fake_api;
+    guard_keeps_the_right_prefix();
+    stand_down_retires_after_both_rebuilds();
+    stopped_world_retires_without_another_frame();
+    guard_only_failure_retires_only_the_guard();
+    stand_down_without_tails_retires_at_pre();
+    refused_rebuild_leaves_no_guard();
+    h_rebuild.revoke();
+    h_deposit.revoke();
+    std::printf("basestock-runtime-test: %d passed, %d failed\n", passed, failed);
+    return failed ? 1 : 0;
+}

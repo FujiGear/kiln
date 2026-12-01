@@ -1502,6 +1502,10 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   templates made crafting stock make no entry (kiln.internal.basestock's status `REMOVALS_ONLY` with the reason; the storage
   binder refuses such an edit per entry), and the pass never adds without the guard's hook in. A fault in the pass stands
   everything down; a fault in the guard leaves removals only. The marks the guard reads stay until that world's next rebuild.
+  Once every world's added tail has been rebuilt away or its world stopped, the disabled feature's hook links are revoked
+  (both links in stand-down, only the guard in removals-only mode). Until then the guard must stay active for those tails;
+  kiln.hooks retains the physical detours and continuations, as for every revoked link. The host
+  `tests/basestock_runtime_test.cpp` exercises this cleanup across both worlds and a stop without another frame.
 - **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,
   `@stations/RebuildBaseStock.calls`, `stations/AreaDepositStockRet` (constants `stations/deposit.view` 0x60,
   `stations/deposit.view_count` 0x68), `@stations/TemplateComponentMap` (`stations/registry.tpl_components` 0x30). The new
