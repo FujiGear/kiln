@@ -486,6 +486,14 @@ Ghidra 12.1.2 decompiles of the current exes; the game's reflection (`tools/kfc 
   - "IsUnlocked(skilltest_deep_a) is true now, and skilltest_deep_b (linked from it) is reachable";
   - "the game's PointsSpent adds the shadow table: 0 -> 6";
   - "the game's respec ... clears the shadow table too".
+- Per build (kiln#175, 12-01): player_skilltree's input handler reads `[PlayerInput+0x188]` (versionData) against
+  `[ServerConsumedPlayerInput+0x58]`, then `+0x185` (reset), `+0x184` (unlearn) and `+0x180` (skillId) before its
+  unlearn/unlock calls, byte for byte the same on server 26430253 (`0xd47c0`) / 27054986 (`0xd64d0`) and client 26430625
+  (`0x2e8820`) / 27054636 / 27063612 (`0x2eb950`); sigdb `skills/input.unlock` captures the `+0x180`. The reflection agrees
+  on all five: `PlayerInput` 1472 -> 1480 B on the 12-01 builds because `ClientCursorInput` grew 168 -> 176
+  (`selectObjectAction` 24 -> 32), after `unlockSkillAction` (+0x178 in `ClientPlayerInputData`, which grew 952 -> 960).
+  `PlayerState` grew 96 -> 104 (`processedActionbarSelectionVersion`); `UnlockedSkillNodes` 2316, `PlayerSkillsUi` 136,
+  `PerkContainerNew` 2 and `SlotSelection` 216 did not change. **[refl] [dis]**
 
 **Why not grow the components:**
 - PlayerSkillsUi and UnlockedSkillNodes are fixed-size reflected components, replicated (the network serializer
