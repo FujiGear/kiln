@@ -81,10 +81,16 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 
 ## kiln.json per side
 ```json
-{ "policy": "verified-only", "clr": true, "plugins": true, "log_level": "info",
-  "client": { "policy": "any" } }
+{ "policy": "ask", "clr": true, "plugins": true, "log_level": "info",
+  "server": { "policy": "verified-only" } }
 ```
 A `"server"` or `"client"` section overrides the top-level keys on that side (`config.cpp: apply_side`).
+
+On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. The dedicated
+server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
+unverified builds with Kiln idle. An unchanged kiln.json from an older bundle uses the new default. Set a
+side-specific policy to explicitly opt out on that side. Verification and record holds still come from sigdb.
+
 `"preview"`: lifts the client gate ([services/caps.md](services/caps.md#the-client-gate-dev28)) for capabilities that
 are held until their game test (the list is empty in 0.2.0-dev.29): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.

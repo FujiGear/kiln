@@ -40,7 +40,7 @@ std::recursive_mutex g_mutex;
 std::vector<Mod*> g_order[4];std::vector<Mod> g_mods;
 bool g_defer_worker=false,g_defer_ready=false,thread_failure=false,g_verified=true,external=false,channel_failure=false;
 namespace fs=std::filesystem;
-struct Config {bool plugins=true,policy_any=false;} cfg;
+struct Config {bool plugins=true; bool policy_any() const { return false; }} cfg;
 const Config& config(){return cfg;}
 struct Paths {fs::path plugins,game;} test_paths;
 const Paths& paths(){return test_paths;}

@@ -14,14 +14,14 @@
 #   <server>/kiln/compat-rules.json Kiln's shipped compat rules (native/core/compat-rules.json), replaced every deploy
 #   <server>/kiln/locales/          Kiln's own in-game texts (runtime/locales/*.json), replaced every deploy
 # The server must be stopped first; this script does not restart it.
-#   tools/deploy-server.sh <server dir> [--policy any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]
+#   tools/deploy-server.sh <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]
 # --cooked local|warn|any: what kiln.assets does with a mod's cooked file (assets/cooked) no cook of this server made (a
 # receipt in kiln/state/cook-receipts: kiln cook <mod> --game <server>; docs/kiln/modding/cooking.md): refuse it, load it
 # with a warning (Kiln's default), or load it. Without --cooked the server's kiln.json keeps what it says.
 # KILN_OUT (default <repo>/native/build) holds all build output; parallel builds each use their own.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-server=${1:?usage: $0 <server dir> [--policy any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
+server=${1:?usage: $0 <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
 shift
 policy="" cooked="" samples=0 build=1 loader_samples=0
 while (($#)); do
@@ -109,13 +109,13 @@ path, given = sys.argv[1:]
 try:
     cfg = json.load(open(path))
 except FileNotFoundError:
-    cfg = {}  # this deploy writes it: the policy given, else verified-only
+    cfg = {}  # this deploy writes it: the policy given, else ask
 except (OSError, ValueError):
     cfg = None
 if not isinstance(cfg, dict):
     print("unreadable")
 else:
-    top = given or cfg.get("policy") or "verified-only"
+    top = given or cfg.get("policy") or "ask"
     server = cfg.get("server")
     print(server["policy"] if isinstance(server, dict) and isinstance(server.get("policy"), str) else top)
 PY
@@ -206,9 +206,9 @@ cfg["policy"] = policy
 json.dump(cfg, open(path, "w"), indent=2)
 PY
 elif [[ -n $policy ]]; then
-  printf '{\n  "policy": "%s",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' "$policy" > "$k/kiln.json"
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "%s"\n}\n' "$policy" > "$k/kiln.json"
 elif [[ ! -f $k/kiln.json ]]; then
-  printf '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' > "$k/kiln.json"
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask"\n}\n' > "$k/kiln.json"
 fi
 if [[ -n $cooked ]]; then
   python3 - "$k/kiln.json" "$cooked" <<'PY'  # "cooked": change only that key, keep other edits

@@ -58,6 +58,7 @@
     },
     "policy": {
       "enum": [
+        "ask",
         "verified-only",
         "any"
       ]

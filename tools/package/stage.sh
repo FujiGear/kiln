@@ -268,7 +268,7 @@ rsync -a --exclude='kiln-labbot.*' --include='*.dll' --include='*.pdb' --exclude
   || miss "could not stage native services from $bin/services"
 rsync -a --include='Kiln.*' --include='game/***' --exclude='*' "$out/host/" "$k/host/"
 rsync -a "$dotnet_root/" "$k/dotnet/"
-printf '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' > "$k/kiln.json"
+printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask"\n}\n' > "$k/kiln.json"
 # Kiln's shipped compat rules (dev.29): not config, every update replaces them; the player's own go in <configDir>
 install -m 644 "$repo/native/core/compat-rules.json" "$k/compat-rules.json"
 # Kiln's own in-game texts (runtime/locales/<language>.json, docs/kiln/translating-game.md): every update replaces them

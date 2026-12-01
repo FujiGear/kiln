@@ -1296,7 +1296,7 @@ void decide(bool hooks, const std::string& safe_idle) {
         g_test_refuse.clear();
         g_test_fault.clear();
         if (deferred && !config().boot_test_fault.empty()) {
-            if (!config().policy_any) {
+            if (!config().policy_any()) {
                 KLOG_W("boot: kiln.json boot.testFault is ignored: it is a lab switch and needs policy \"any\"");
             } else {
                 for (const auto& [mod, c] : config().boot_test_fault) {
@@ -1311,7 +1311,7 @@ void decide(bool hooks, const std::string& safe_idle) {
             }
         }
         if (deferred && !config().boot_test_refuse.empty()) {
-            if (!config().policy_any) {
+            if (!config().policy_any()) {
                 KLOG_W("boot: kiln.json boot.testRefuse is ignored: it is a lab switch and needs policy \"any\"");
             } else {
                 for (const auto& [mod, c] : config().boot_test_refuse) {

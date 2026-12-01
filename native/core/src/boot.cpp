@@ -5,12 +5,14 @@
 //   in-core services, service DLLs + plugins, native mods "boot", native "world" armed, .NET host, chain DLLs named in
 //   chain.ini [late], state/boot.json, state/hooks.json.
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
 
 #include "api.h"
+#include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
 #include "compat.h"
@@ -74,6 +76,8 @@ void unload_abandon() noexcept;
 namespace {
 
 bool g_booted = false;
+PrepareChainFn g_prepare_chain = nullptr;
+const KilnBootInfo* g_proxy_boot_info = nullptr;
 KilnBootInfo g_boot_info{};
 uint32_t g_proxy_info_size = 0;  // what the proxy sent (g_boot_info.size is always this core's own size)
 
@@ -132,6 +136,33 @@ void log_proxy() {
                     e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
                     detail ? ")" : "");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
+    }
+}
+
+void start_proxy_chain(bool allowed) {
+    if (g_prepare_chain) {
+        g_prepare_chain(allowed, config().native_policy != NativePolicy::Never);
+        take_boot_info(g_proxy_boot_info);
+    } else if (!allowed && g_boot_info.chain_count) {
+        KLOG_W("This Kiln proxy can load chained DLLs before the game version check. Update dinput8.dll with kiln-core.dll.");
+    }
+    log_proxy();
+}
+
+bool ask_unverified_build(const std::string& sha256) {
+    const auto text = to_wide("This game version is not verified by Kiln yet (build " + sha256.substr(0, 8) +
+                              "). Saves may not be safe and things may not work right. Continue with mods anyway?");
+    return MessageBoxW(nullptr, text.c_str(), L"Kiln",
+                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
+}
+
+void warn_unverified_build(uint32_t side, const std::string& sha256) {
+    const std::string text = "This game version is not verified by Kiln yet (build " + sha256 +
+                             "). Saves may not be safe and things may not work right. Continuing with mods.";
+    log::write_unfiltered(KILN_LOG_WARN, "kiln", text);
+    if (side == KILN_SIDE_SERVER) {
+        std::fprintf(stderr, "[Kiln WARN] %s\n", text.c_str());
+        std::fflush(stderr);
     }
 }
 
@@ -269,7 +300,7 @@ void write_boot_json(const BootFacts& f) {
         {"bootMs", static_cast<double>(static_cast<int64_t>((now_ms() - f.started_ms) * 10)) / 10.0},
         {"side", side_name(image().side)},
         {"exe", {{"name", u8(paths().exe.filename())}, {"sha256", image().sha256}, {"verified", f.verified}}},
-        {"policy", config().policy_any ? "any" : "verified-only"},
+        {"policy", build_policy_name(config().policy)},
         {"hooks", f.hooks},
         {"safeIdle", f.hooks ? json(nullptr) : json(f.safe_idle)},
         {"playOnce", {{"mode", play_once_name(g_boot_info.play_once)},
@@ -615,7 +646,6 @@ void boot() {
     const std::string kiln_build = std::string(kVersion) + KILN_BUILD;
     log::start();
     KLOG_I("Kiln %.*s%s starting (pid %lu)", static_cast<int>(kVersion.size()), kVersion.data(), KILN_BUILD, GetCurrentProcessId());
-    log_proxy();
     staged_boot();  // before kiln.json, the profile and every mod: kiln/mods/<folder> is the new version from here on
     load_config();
     profile::load();
@@ -628,9 +658,9 @@ void boot() {
         KLOG_E("cannot parse the game image; staying idle");
         f.safe_idle = "the game image cannot be parsed";
         f.errors.push_back(f.safe_idle);
-        // kiln.launch: frozen in safe idle too (backend none, this reason), before the chain's [late] DLLs load
+        start_proxy_chain(false);
+        // kiln.launch: frozen in safe idle too (backend none, with this reason).
         launch::freeze_at_boot(std::string_view(side_by_name()) == "server" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT, false, f.safe_idle);
-        native_mods::run_late();  // the player's chain DLLs named in chain.ini [late] still load
         check_entry_patch(f);
         write_boot_json(f);
         caps::core_rows(false, false, f.safe_idle);
@@ -647,36 +677,37 @@ void boot() {
     std::string note;
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
-    // The record's holds (docs/kiln/sigport.md "Holds"), under every policy, verified or not: capability rows are held
-    // from here on, before any native mod, early plugin or service reads one; feature holds join after the resolve.
+    const bool ask = config().policy == BuildPolicy::Ask;
+    const bool allow_mods = verified || config().policy == BuildPolicy::Any ||
+                            (ask && (side == KILN_SIDE_SERVER || ask_unverified_build(image().sha256)));
+    if (!verified && allow_mods) {
+        allow_unverified_session();
+        warn_unverified_build(side, image().sha256);
+    } else if (!allow_mods) {
+        f.safe_idle = "build " + image().sha256 + " is not verified (" + note + ") and " +
+                      (ask ? "the player declined to continue with mods" : "policy is verified-only");
+        KLOG_W("safe idle: %s; the game runs without mods", f.safe_idle.c_str());
+    }
+
+    // Capability holds precede native DLLs and early plugins. Feature holds join after resolution.
     const std::vector<BuildHold> holds = build_holds(side, image().sha256);
     gate_holds(holds, {});
-    // Native mods: discovered and resolved now; phase early runs before anything is hooked (also in safe idle).
+    start_proxy_chain(allow_mods);
     progress_state::step("native-early");
-    compat::apply_early();  // rules that switch a listed mod off: before anything reads the profile
-    // kiln.launch (launch.h): the ShroudForge backend of this start, decided from the profile as compat's rules left it
-    // and frozen before any native mod, early plugin or service runs. A safe idle known now (an unverified build under
-    // policy verified-only, the same text as below) gives backend none. The record carries this `verified` too, so the
-    // early plugins have the answer build_info gives only from the plugin step on.
-    launch::freeze_at_boot(side, verified,
-                           verified || config().policy_any
-                               ? std::string()
-                               : "build " + image().sha256 + " is not verified (" + note + ") and policy is verified-only");
-    native_mods::discover(verified);
-    // Another loader that looks for game functions by their bytes on its own thread (shroudlink's client addon) gets to
-    // finish looking before Kiln hooks anything and before the early native mods start: a hook over a prologue, Kiln's
-    // or an early native mod's (Auto Doors 1.1.0 hooks the text function at rva 0xaff9f0 that the addon's native UI
-    // scans for), would hide that function from it.
-    // Native policy defaults to always, including safe idle on an unverified build. The scanner gate must too.
-    progress_state::step("native-early", "Waiting for other loaders' code scans");
-    foreign::wait_for_scanners(g_boot_info.addon_log_size);
-    progress_state::step("native-early", "Loading early native mods");
-    native_mods::run_early();
-    // kiln.hooks for early plugins that hook game code (kiln-shroudforge's native runtime does it while it initialises);
-    // taken away again below when this start is safe idle.
-    const bool early_hooks = (verified || config().policy_any) && hooks::serve_early();
-    progress_state::step("early-plugins");
-    early_plugins::run();  // kiln/plugins/kiln-*.dll exporting kiln_plugin_early (EML's pre-game patching)
+    compat::apply_early();  // rules that switch a listed mod off: before discovery
+    launch::freeze_at_boot(side, verified, f.safe_idle);
+    bool early_hooks = false;
+    if (allow_mods) {
+        native_mods::discover(verified);
+        // Let other loaders finish scanning the game's code before Kiln or an early native mod hooks it.
+        progress_state::step("native-early", "Waiting for other loaders' code scans");
+        foreign::wait_for_scanners(g_boot_info.addon_log_size);
+        progress_state::step("native-early", "Loading early native mods");
+        native_mods::run_early();
+        early_hooks = hooks::serve_early();
+        progress_state::step("early-plugins");
+        early_plugins::run();
+    }
 
     progress_state::step("signatures");
     const auto definitions = paths().sigdb / to_wide(std::string(side_name(side)) + ".json");  // + <side>.d/*.json
@@ -686,17 +717,13 @@ void boot() {
         sigdb::write_report(paths().logs / L"sigdb-report.json");
     }
 
-    bool hooks = resolved && (verified || config().policy_any);
+    const bool hooks = resolved && allow_mods;
     if (!resolved) {
         KLOG_W("safe idle: no symbol definitions (%s)", to_utf8(definitions.wstring()).c_str());
-        f.safe_idle = "no symbol definitions for this side (" + u8(definitions.filename()) + ")";
-    } else if (!verified && !config().policy_any) {
-        KLOG_W("safe idle: build %s is not verified (%s) and policy is verified-only; the game runs vanilla",
-               image().sha256.c_str(), note.c_str());
-        f.safe_idle = "build " + image().sha256 + " is not verified (" + note + ") and policy is verified-only";
-    } else {
-        KLOG_I("build %s: %s%s%s", image().sha256.c_str(), verified ? "verified" : "UNVERIFIED",
-               verified ? "" : " (policy any)", side == KILN_SIDE_CLIENT ? " [client]" : "");
+        if (f.safe_idle.empty()) f.safe_idle = "no symbol definitions for this side (" + u8(definitions.filename()) + ")";
+    } else if (hooks) {
+        KLOG_I("build %s: %s%s", image().sha256.c_str(), verified ? "verified" : "UNVERIFIED (policy any)",
+               side == KILN_SIDE_CLIENT ? " [client]" : "");
     }
 
     progress_state::step("services");
@@ -726,18 +753,20 @@ void boot() {
     boot_svc::stop_writer(&stop_state, nullptr);
     if (hooks) load_plugins();  // kiln/services/*.dll, then plugins (profile-aware), then on_ready
     else progress_state::step("plugins");
-    native_mods::plugins_ready();
+    if (allow_mods) native_mods::plugins_ready();
     if (hooks) boot_svc::bound();  // every on_ready ran: the collectors are registered
     if (hooks) arm_unload();    // on_unload at the process's exit call
     for (const auto& p : plugin_records())
         if (std::string_view(p.status) == "failed") f.errors.push_back("plugin " + p.file + ": " + p.error);
     g_facts.publish(f);
     progress_state::step("native");
-    native_mods::run_boot();
-    native_mods::arm_world(hooks);
+    if (allow_mods) {
+        native_mods::run_boot();
+        native_mods::arm_world(hooks);
+    }
     const auto native = native_mods::summary();
     if (native.failed) f.errors.push_back(std::to_string(native.failed) + " native mod(s) failed (state/native.json)");
-    if (config().clr) {
+    if (allow_mods && config().clr) {
         progress_state::step("dotnet", {}, "Kiln.Host");
         f.clr_tried = true;
         g_facts.publish(f);  // a boot generation's prepare (inside clr::boot) may stop the start
@@ -750,7 +779,7 @@ void boot() {
     // without its mods' content. The commit sits before chain.ini [late] DLLs and before the game's entry point.
     if (!boot_svc::after_clr(f.clr_started, &hold_boot, &f)) return;  // the exit adapter returned (host tests only)
     debug_descriptor::start(f.clr_started);  // kiln.json "developer_debugging": the descriptor and the control pipe
-    native_mods::run_late();  // chain DLLs named in kiln/chain.ini [late]: after everything Kiln hosts hooked
+    if (allow_mods) native_mods::run_late();  // [late] chain DLLs follow Kiln hooks
     check_entry_patch(f);
     write_boot_json(f);
     g_facts.publish(f);  // the facts boot ended with: a later stop or late hold writes from these
@@ -791,9 +820,11 @@ const KilnBootInfo& boot_info() { return g_boot_info; }
 
 }  // namespace kiln
 
-extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot(const KilnBootInfo* info) {
+extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootInfo* info, PrepareChainFn prepare) {
     if (kiln::g_booted) return KILN_OK;
     kiln::g_booted = true;
+    kiln::g_prepare_chain = prepare;
+    kiln::g_proxy_boot_info = info;
     kiln::take_boot_info(info);
     try {
         kiln::boot();
@@ -809,6 +840,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot(const KilnBootInfo* info) 
         return KILN_ERR_INTERNAL;
     }
     return KILN_OK;
+}
+
+extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot(const KilnBootInfo* info) {
+    return kiln_boot_with_chain(info, nullptr);
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
