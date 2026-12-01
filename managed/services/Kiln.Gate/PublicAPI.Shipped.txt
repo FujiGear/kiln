@@ -11,6 +11,7 @@
 [KILNX032]Kiln.CreatureState.Relations
 [KILNX032]Kiln.CreatureState.Resist
 [KILNX032]Kiln.FrameState
+[KILNX032]Kiln.FrameState.Ai
 [KILNX032]Kiln.FrameState.Transform
 [KILNX032]Kiln.FrameState.Transform.Position
 [KILNX032]Kiln.FrameState.Transform.Scale
@@ -257,6 +258,7 @@
 [KILNX032]Kiln.LocalSurfaces
 [KILNX032]Kiln.LocalTexts
 [KILNX032]Kiln.LocalUi
+[KILNX032]Kiln.PersonalPins
 [KILNX032]Kiln.PetState
 [KILNX032]Kiln.PetState.Taming
 [KILNX032]Kiln.PlayerAnimation
@@ -284,6 +286,7 @@
 [KILNX032]const Kiln.LocalSurfaces.Name = "localSurfaces" -> string!
 [KILNX032]const Kiln.LocalTexts.Name = "localTexts" -> string!
 [KILNX032]const Kiln.LocalUi.Name = "localUi" -> string!
+[KILNX032]const Kiln.PersonalPins.Name = "personalPins" -> string!
 [KILNX032]const Kiln.PetState.Name = "petState" -> string!
 [KILNX032]const Kiln.PlayerAnimation.Name = "playerAnimation" -> string!
 [KILNX032]const Kiln.PlayerCamera.Name = "playerCamera" -> string!
@@ -407,6 +410,7 @@
 [KILNX032]static Kiln.LocalUi.CloseDetails(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalUi.GemForge(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalUi.Provider(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PersonalPins.Remove(Kiln.GateKey key, string! id) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Command(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Dismiss(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Release(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
@@ -462,7 +466,12 @@
 [KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreOccupied -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreSurfaceAngle -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTerrainMaterial -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTooFar -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreWater -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.KeepConsumables -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.Noclip -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CharacterState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
@@ -517,6 +526,7 @@
 [KILNX032]static readonly Kiln.CreatureState.Scale -> Kiln.GateField<double>!
 [KILNX032]static readonly Kiln.CreatureState.SpeedFactor -> Kiln.GateField<double>!
 [KILNX032]static readonly Kiln.CreatureState.XpFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Ai.Target -> Kiln.GateField<Kiln.EntityId>!
 [KILNX032]static readonly Kiln.FrameState.ProgramSlots -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.FrameState.Transform.Position.X -> Kiln.GateField<double>!
 [KILNX032]static readonly Kiln.FrameState.Transform.Position.Y -> Kiln.GateField<double>!
@@ -571,6 +581,7 @@
 [KILNX032]static readonly Kiln.LocalTexts.Texts -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.LocalUi.DetailsOpen -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.LocalUi.Providers -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PersonalPins.Count -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.PetState.Downed -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.PetState.Health -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.PetState.HealthMax -> Kiln.GateField<int>!
