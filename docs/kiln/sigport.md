@@ -537,6 +537,62 @@ mark, dry run"); `port --mark` wrote the record, and a plain start under `verifi
 strategies, the gate booted the candidate definitions (197/197 symbols, 319/319 constants, GREEN), and kilnctl left it
 for a human (NEXT.txt + symbols.patch).
 
+## Game values come from the build
+A port only carries what sigdb and kiln.types know. A number written into Kiln's code does not move with the game: after
+the 12-01 update, `kDynamicAggroSize = 0xb20` (the game's DynamicAggro became 0xaf0 bytes), the exact-SHA build lists of
+the entity check and the terrain hooks, SET's tested link stamps, ItemInfo offsets and PlayerInputType/CursorFlag
+numbers all broke, several of them silently. The rule since then (owner, 12-01): **every game value comes from the
+running build**.
+
+| The value | Where it comes from |
+|---|---|
+| A struct field's offset, a struct's size | kiln.types by name. Native: `kiln::game_enum::field(t, "keen::ItemInfo", "itemLevelRange", &offset, &size)` and `type_size(t, "keen::ecs::RuntimePickupItem")` (`native/core/abi/kiln_game_enum.hpp`, from `on_ready` on). Managed: `GameTypes.Find("keen::ItemInfo")?.Field("flags")`. A field the reflection does not describe: a sigdb constant (next row) |
+| An offset or size only the code knows (a frame slot, a field the reflection lacks) | A sigdb constant, captured per build from the instruction that uses it: a typed hole in the symbol's pattern (`0F B6 53 {tools/cost.cell:d8}`), declared under `constants` and listed by its feature; read with `api->constant(text("tools/cost.cell"), &v)`. sigport ports it ("6. Constants" above) |
+| An enum number or a flag bit | kiln.types by name: `kiln::game_enum::value(t, "keen::ecs::PlayerInputType", "Sprint")` (-1: not on this build), `bit(t, "keen::ecs::CursorFlag", "NoPermissionItem")` |
+| "Only on the builds we measured" (an exact-SHA or link-stamp list) | The build record: the feature's level, or a hold with its reason (`sigdb/builds/README.md`). A list in the code has to be edited for every game update, and says nothing to the capability table |
+| A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported |
+
+When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
+only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
+
+### The lint (`tools/gate/game_values.py`, check stage `values`)
+`tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
+services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers
+and generated files are out of scope. It flags displacements (`p + 0x104`, `info[0x104]`, `rd32(d + 8)`,
+`rd<uint32_t>(info, 0x674)`, `.add(0xa0)`), layout constants and game-struct size checks (`kDynamicAggroSize = 0xb20`,
+`static_assert(sizeof(WorldTransform) == 56)`), enum numbers next to a game enum's name (the names come from the
+reflection dumps in `sigdb/types/`; an enum body or a constant list over several lines counts by its first line and the
+comment above it, and a block of constants with no blank line between them by the comments above all of them),
+SHA-256s, link stamps and Steam build ids in code, and byte patterns: four or more byte literals in a row, or a pattern
+string like `"48 8B ?? 05"`. Comments and message strings are not scanned. Any hex constant counts as a layout value
+unless its name says it is a limit, version or magic number, or it has 8 or more digits (a hash): Kiln's own flags read
+better as `1u << n`, which counts only under a game enum's name. `python3 -I tools/gate/game_values.py --list` shows every hit and its standing; `--json <file>` writes them.
+
+A new value **fails the stage** (owner, 12-01). For an emergency hotfix, `KILN_GAME_VALUES_WARN=1 tools/check.sh` (or
+`game_values.py --warn`) prints the findings and passes; the next patch sources or exempts them.
+
+### Exempting a value
+Only when it is not a game value, or a reviewed one that stays. Two ways, both reviewed like code:
+- **In the code**, a trailing `// kiln-game-value: <source or reason>`, or a comment line of its own right above the
+  statement. It covers that one statement: a declaration or call over several lines up to its `;` (so a whole byte
+  array), an enum up to its closing brace, one row of a table, and of `if (...) {` only that line, not the block:
+  ```cpp
+  if (offset != 0x28) return false;  // kiln-game-value: sigdb tools/cost.cell (the build's capture, checked here)
+  // kiln-game-value: not a game value: the rel32 jmp Kiln writes into its own trampoline
+  constexpr uint8_t kJmp[] = {0xe9, 0x00, 0x00, 0x00, 0x00};
+  ```
+  The text starts with `sigdb <name>`, `kiln.types <Type.field or Enum.Name>`, `record <field>` (checked against that
+  source), `not a game value: <why>`, or `kept: <why and who reviewed it>`.
+- **In `tools/gate/game_values.tsv`**, one row per file, kind and literal: `path<TAB>kind<TAB>literal<TAB>count<TAB>reason`,
+  the literal as `--list` prints it, the count how many times it may appear in that file (one more fails). The reason
+  starts with `pending <proposed source>`, `not a game value: ...` or `kept: ...`. `path<TAB>*<TAB>*<TAB>*<TAB>not a
+  game value: ...` exempts a whole file (an embedded image). The file was seeded with the 12-01 inventory, so the stage
+  passed on the 0.2.0-dev.32.7 head; its `pending` rows are the values still to move, each with its proposed source and
+  its item in the inventory (`GV-NNNN`).
+  When a value moves, delete its row or lower its count: a row found fewer times than its count is listed as stale (the
+  stage shows it without failing), and its spare count would let a new use of the same literal in that file pass. Rows
+  are keyed by file, not line, so moving code inside a file changes nothing; renaming a file means renaming its rows.
+
 ## Limits
 - Static evidence only. The gate's tests are the runtime check, and they cover what they cover.
 - A fixed constant nothing captures cannot be ported. Prefer typed holes over `"value"`.
