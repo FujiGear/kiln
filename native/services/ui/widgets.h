@@ -79,6 +79,22 @@ Env env();
 float px(const Env& e, float units);
 uint32_t color(const Env& e, int token);
 
+// The style an ImGui child or pop-up window takes at its Begin (its padding, borders, rounding, scrollbar size, padding,
+// grab and colours, the pop-up's and tooltip's background), from the tokens at the widgets' scale: the same values as the
+// token look's (theme_make_style), pushed around a widget's own container so it looks the same inside any look (an older
+// mod's classic window, the token look, Kiln's ember look, a mod's theme). The caller pushes its own overrides after it
+// and pops them first; the destructor pops these. Render thread, inside a frame.
+class ContainerStyle {
+public:
+    explicit ContainerStyle(const Env& e);
+    ~ContainerStyle();
+    ContainerStyle(const ContainerStyle&) = delete;
+    ContainerStyle& operator=(const ContainerStyle&) = delete;
+
+private:
+    int vars_ = 0, cols_ = 0;
+};
+
 // A widget's item: its id, its rectangle (control only; the error message goes under it), what input did to it, its
 // animation and look. begin() places it (at the cursor, or place()'s rectangle) and runs ImGui's button behaviour on
 // it; end() draws the shared decorations (focus outline, error edge and message, pressed line) and records the state.

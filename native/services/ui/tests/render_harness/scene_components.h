@@ -558,3 +558,130 @@ void scene_hints() {
     kui::g_harness_input = kui::wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
     ImGui::End();
 }
+
+// kiln.ui.widgets' own containers in any look: a framed panel whose contents overflow (its scrollbar), a scroll list in it and
+// an open drop-down whose 60 choices are cut (its pop-up's scrollbar), drawn over the same world in the frame's base look (the
+// classic one, as an older mod's window has it), the token look, the classic game look pushed, Kiln's ember look and a mod's
+// theme with a wide, round, tan scrollbar and its own borders. The widgets set every style value their child and pop-up
+// windows take from the tokens (widgets.h ContainerStyle): every picture is the same, pixel for pixel. The host window draws
+// nothing of its own (no decoration, no background).
+template <class Req>
+void widgets_look_check(Req&& req) {
+    const KilnUiWidgetsApi* w = W();
+    KilnUiThemeDef def{};
+    def.size = sizeof def;
+    def.base = KILN_UI_STYLE_GAME;
+    def.background = -1;
+    def.rounding = 12;
+    def.var_mask = 1u << KILN_UI_VAR_SCROLLBAR_SIZE;
+    def.vars[KILN_UI_VAR_SCROLLBAR_SIZE][0] = 30;
+    def.color_mask = (1ull << KILN_UI_COLOR_SCROLLBAR_GRAB) | (1ull << KILN_UI_COLOR_SCROLLBAR_BG) | (1ull << KILN_UI_COLOR_POPUP_BG) |
+                     (1ull << KILN_UI_COLOR_BORDER);
+    def.colors[KILN_UI_COLOR_SCROLLBAR_GRAB] = 0xc8a46eff;
+    def.colors[KILN_UI_COLOR_SCROLLBAR_BG] = 0x5a4632ff;
+    def.colors[KILN_UI_COLOR_POPUP_BG] = 0x203040ff;
+    def.colors[KILN_UI_COLOR_BORDER] = 0xff0000ff;
+    KilnHandle theme = 0;
+    const bool have_theme = kui::theme_create(1, &def, &theme) == KILN_OK;
+    std::vector<std::string> names;
+    for (int i = 0; i < 60; ++i) names.push_back("Choice " + std::to_string(i + 1));
+    std::vector<KilnStr> choices;
+    for (const auto& n : names) choices.push_back(ks(n.c_str()));
+    static const char* const kLook[] = {"the frame's base (classic) look", "the token look", "the classic game look",
+                                        "Kiln's ember look", "a mod's theme"};
+    std::vector<std::vector<uint8_t>> pics;
+    for (int look = 0; look < 5; ++look) {
+        if (look == 4 && !have_theme) break;
+        int32_t index = 3;
+        render([&] {
+            const float s = S();
+            if (look == 1) kui::style_push(KILN_UI_STYLE_GAME);
+            else if (look == 2) kui::style_push_classic(KILN_UI_STYLE_GAME);
+            else if (look == 3) kui::style_push(KILN_UI_STYLE_KILN);
+            else if (look == 4) kui::theme_push(theme);
+            ImGui::SetNextWindowPos(ImVec2(0, 0));
+            ImGui::SetNextWindowSize(ImVec2(kui::g_w, kui::g_h));
+            ImGui::Begin("looks.host", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
+                                                    ImGuiWindowFlags_NoBringToFrontOnFocus);
+            const float x = 120 * s, y = 100 * s;
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            if (w->panel_begin(ks("looks.panel"), KILN_UI_PANEL_FRAMED, 620, 520)) {
+                const ImVec2 o = ImGui::GetCursorScreenPos();
+                KilnUiListState ls{};
+                ls.size = sizeof ls;
+                w->place(o.x, o.y, o.x + 480 * s, o.y + 300 * s);
+                if (w->list_begin(ks("looks.list"), 30, 56, &ls)) {
+                    for (int32_t r = ls.first; r >= 0 && r <= ls.last; ++r) {
+                        const std::string t = "Row " + std::to_string(r + 1);
+                        KilnUiRow row{};
+                        row.size = sizeof row;
+                        row.title = ks(t.c_str());
+                        row.subtitle = ks("A second line");
+                        w->list_row(KilnStr{}, &row, 0);
+                    }
+                    w->list_end(&ls);
+                }
+                ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + 1400 * s));  // past the panel's bottom: it scrolls
+                ImGui::Dummy(ImVec2(10 * s, 10 * s));
+                w->panel_end();
+            }
+            const ImGuiID popup = ImHashStr("##choices", 0, ImGui::GetID("looks.drop"));
+            if (!ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None)) ImGui::OpenPopupEx(popup, ImGuiPopupFlags_None);
+            w->place(900 * s, 700 * s, 1260 * s, 747 * s);
+            w->dropdown(ks("looks.drop"), KilnStr{}, &index, choices.data(), static_cast<uint32_t>(choices.size()), 0, KilnStr{});
+            ImGui::End();
+            if (look > 0) kui::style_pop();
+        });
+        pics.push_back(g_pic.px);
+        if (look == 0) {  // the scrollbars the check is about are there: the panel's, and the cut drop-down's
+            bool panel_bar = false, popup_bar = false;
+            for (ImGuiWindow* win : GImGui->Windows) {
+                if (!win->WasActive) continue;
+                if ((win->Flags & ImGuiWindowFlags_ChildWindow) && std::strstr(win->Name, "/looks.panel_")) panel_bar |= win->ScrollbarY;  // the list inside has none
+                if ((win->Flags & ImGuiWindowFlags_Popup) && win->ParentWindow && std::strcmp(win->ParentWindow->Name, "looks.host") == 0)
+                    popup_bar |= win->ScrollbarY;
+            }
+            char b[160];
+            std::snprintf(b, sizeof b, "the look check's panel and open drop-down both scroll (panel %d, drop-down %d)", panel_bar, popup_bar);
+            req(panel_bar && popup_bar, b);
+        }
+    }
+    ImGui::ClosePopupsOverWindow(nullptr, false);
+    // a page that places its last widgets inside the panel's bottom padding (the Mods detail's actions, 24 units from the frame
+    // in a 32-unit padding) does not make the panel scroll: no scrollbar, nothing hidden; past the panel's edge it scrolls
+    bool fits_bar = true, past_bar = false;
+    for (int round = 0; round < 2; ++round) {
+        for (int f = 0; f < 4; ++f) {
+            frame([&] {
+                const float s = S();
+                ImGui::SetNextWindowPos(ImVec2(0, 0));
+                ImGui::SetNextWindowSize(ImVec2(kui::g_w, kui::g_h));
+                ImGui::Begin("looks.pad", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+                const float x = 120 * s, y = 100 * s, h = 500 * s;
+                ImGui::SetCursorScreenPos(ImVec2(x, y));
+                if (w->panel_begin(ks(round ? "looks.pad.past" : "looks.pad.fits"), KILN_UI_PANEL_FRAMED, 600, 500)) {
+                    const float bottom = round ? y + h + 40 * s : y + h - 24 * s;  // the last widget's bottom
+                    w->place(x + 32 * s, bottom - 47 * s, x + 200 * s, bottom);
+                    w->button(ks("act"), ks("Act"), KILN_UI_BUTTON_PRIMARY, 0, 0, KilnStr{});
+                    ImGui::SetCursorScreenPos(ImVec2(x + 32 * s, bottom - 47 * s));
+                    ImGui::Dummy(ImVec2(168 * s, 47 * s));  // as a page laid out by the cursor (SetCursor, then the widget)
+                    ImGuiWindow* pw = ImGui::GetCurrentWindow();
+                    w->panel_end();
+                    (round ? past_bar : fits_bar) = pw->ScrollbarY;
+                }
+                ImGui::End();
+            });
+        }
+    }
+    req(!fits_bar, "a panel whose last widget ends inside its bottom padding does not scroll (no scrollbar)");
+    req(past_bar, "a panel whose contents pass its edge scrolls");
+    for (size_t k = 1; k < pics.size(); ++k) {
+        size_t diff = 0;
+        for (size_t i = 0; i < pics[0].size() && i < pics[k].size(); ++i) diff += pics[0][i] != pics[k][i];
+        char what[200];
+        std::snprintf(what, sizeof what, "widgets' panel, list and open drop-down look the same in %s as in %s (%zu bytes differ)", kLook[k],
+                      kLook[0], diff);
+        req(diff == 0 && pics[k].size() == pics[0].size(), what);
+    }
+    req(pics.size() == 5, "a mod's theme to draw them in");
+}
