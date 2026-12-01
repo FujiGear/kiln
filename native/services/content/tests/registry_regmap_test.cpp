@@ -712,6 +712,20 @@ int main(int argc, char** argv) {
             }
             std::printf("regmap client 27054636: %d rows as on 5d9ef2f1, %d differ\n", same, differ);
             CHECK(differ == 1 && nc.build.rows.size() == client_rows.size());
+            // client hotfix 27063612 (20f1d447, the same game build): mirrored from the same server record; every row and reason
+            // as on 27054636 (the two client exes give the same reflection)
+            map::RegMap nh;
+            std::vector<std::string> e4;
+            CHECK(map::load_dir(argv[1], "client", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", &nh, &e4));
+            for (const std::string& e : e4) std::printf("  regmap client 27063612: %s\n", e.c_str());
+            CHECK(e4.empty());
+            CHECK(nh.has_build && nh.build.verified && nh.build.side == "client" && nh.build.game_build == "1313305");
+            CHECK(nh.build.regmap_digest == nh.common_digest);
+            CHECK(nh.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1313305") != std::string::npos);
+            CHECK(nh.mapping("items", "toolWear", &why) == Mapping::Mapped);
+            CHECK(nh.build.rows == nc.build.rows);
+            std::printf("regmap client 27063612: %zu rows, the same as 27054636's: %s\n", nh.build.rows.size(),
+                        nh.build.rows == nc.build.rows ? "yes" : "no");
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }

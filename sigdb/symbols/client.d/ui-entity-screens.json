@@ -36,7 +36,7 @@
       ]
     },
     "ui/EntityScreenEvent": {
-      "comment": "Update +0x5bf (0x2b89ef): OpenHudScreenEvent {playerEntityId +8, interactionHostId +12, screen +16} for the iterated player: play.target = the host, then the HUD screen setter (play, screen byte). No workshop clear on this path. The call (to the setter's 0x1221d00) is pinned, not captured: the setter resolves only by its own body, so a changed setter refuses.",
+      "comment": "Update +0x5bf (0x2b89ef): OpenHudScreenEvent {playerEntityId +8, interactionHostId +12, screen +16} for the iterated player: play.target = the host, then the HUD screen setter (play, screen byte). No workshop clear on this path. The call (to the setter's 0x1221d00) is pinned, not captured: the setter resolves only by its own body, so a changed setter refuses. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -53,11 +53,19 @@
           },
           "offset": 39,
           "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 20 54 F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 39,
+          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 00 5F F9 00"
         }
       ]
     },
     "ui/EntityScreenMerge": {
-      "comment": "Update +0x5f2 (0x2b8a22): the merge after the screen-event loop (its loop exit at +0x5ea and the empty-stream je at +0x512 both land here), before the entity store (+0x75a) and the target's workshop read (+0x14d7). rsi = the play data (no write to rsi since +0x158). kiln.ui.entityscreens' mid hook (reads rsi, changes no register): two position-independent 7-byte instructions; a 5-byte jump covers the first, a 14-byte jump both; no branch lands inside. Installed on the post-frame UI tick (the update runs on the main thread in the client world's step).",
+      "comment": "Update +0x5f2 (0x2b8a22): the merge after the screen-event loop (its loop exit at +0x5ea and the empty-stream je at +0x512 both land here), before the entity store (+0x75a) and the target's workshop read (+0x14d7). rsi = the play data (no write to rsi since +0x158). kiln.ui.entityscreens' mid hook (reads rsi, changes no register): two position-independent 7-byte instructions; a 5-byte jump covers the first, a 14-byte jump both; no branch lands inside. Installed on the post-frame UI tick (the update runs on the main thread in the client world's step). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -74,6 +82,14 @@
           },
           "offset": 16,
           "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 E8 66 F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 16,
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 C8 71 F9 00"
         }
       ]
     },
@@ -153,7 +169,7 @@
       ]
     },
     "ui/EntityScreenSwitch": {
-      "comment": "Dispatcher +0xcab (0xbe947b): switch on HUD screen - 2 (cases 0..0x2c; byte map 0xbea0d8, targets 0xbea0b4): 25 -> StationCase (+0xd9f), 27 -> NpcCase (+0xcd4), 28 FactoryCrafting -> default. The static test decodes the tables.",
+      "comment": "Dispatcher +0xcab (0xbe947b): switch on HUD screen - 2 (cases 0..0x2c; byte map 0xbea0d8, targets 0xbea0b4): 25 -> StationCase (+0xd9f), 27 -> NpcCase (+0xcd4), 28 FactoryCrafting -> default. The static test decodes the tables. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved -0x60; the rip displacement and both switch-table addresses moved with it, the tables' bytes identical, every target -0x60).",
       "find": [
         {
           "scope": {
@@ -168,6 +184,13 @@
             "size": 6372
           },
           "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 8B C3 40 FF 48 98 0F B6 84 02 CC 4A BF 00 8B 8C 82 A8 4A BF 00 48 03 CA FF E1"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 EB C3 40 FF 48 98 0F B6 84 02 6C 4A BF 00 8B 8C 82 48 4A BF 00 48 03 CA FF E1"
         }
       ]
     },

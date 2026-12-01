@@ -39,6 +39,7 @@ from sigdb_check import Resolver, parse  # noqa: E402
 FEATURE = "ui.entity_screens"
 SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"    # client 26430625
 SHA2 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"   # client 27054636 (0.2.0-dev.32.6)
+SHA3 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"   # client 27063612 (hotfix: 27054636's code moved)
 SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",  # 26430253
            "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"}  # 27054986
 UNSCOPED = {"ui/EntityScreenUpdate", "ui/EntityScreenSetter", "ui/EntityScreenDispatch"}
@@ -59,6 +60,8 @@ DISPATCH_NAMES = {"ui/EntityScreenSwitch", "ui/EntityScreenNpcCase", "ui/EntityS
 # Per measured client. Client 27054636's player-UI update, dispatcher and setter are the same logic at other offsets:
 # play.entity moved +0x18 -> +0x20 (captured), the NPC case tests the workshop with a cmp, the setter first sends
 # screens 29..37 and 48 through a new test (the screens Kiln asks for never), the target maintenance clears on one path.
+# Client 27063612 is 27054636's code at other addresses (same offsets and values; its own strategy where a displacement
+# moved).
 BUILDS = {
     SHA: build(0x2B8430, 0xBE87D0, 0x1221D00, 0xA5,
                {"ui/EntityScreenAccepted": 0x4B2, "ui/EntityScreenEvent": 0x5BF, "ui/EntityScreenMerge": 0x5F2,
@@ -125,6 +128,38 @@ BUILDS = {
                 station_case=dict(target_je=0x23, workshop=("mov", "edx, dword ptr [rax + 0x2e48]", 0x25), workshop_je=0x2D,
                                   play=0x19, cmp=0x1D, craft_mark="byte ptr [rbp + 0x1178], 1", craft_size=0x24),
                 psu=(0xC71445, 0xC715C4), play_state_ui=0xC706E0),
+    SHA3: build(0x2BB1F0, 0xBF2F00, 0x12516C0, 0xD9,
+                {"ui/EntityScreenAccepted": 0x4B5, "ui/EntityScreenEvent": 0x5C2, "ui/EntityScreenMerge": 0x5F5,
+                 "ui/EntityScreenEntity": 0x767, "ui/EntityScreenHydrate": 0x1535, "ui/EntityScreenKeep": 0x2680,
+                 "ui/EntityScreenSwitch": 0xD02, "ui/EntityScreenNpcCase": 0xD2B, "ui/EntityScreenNpcCraft": 0xE0C,
+                 "ui/EntityScreenClose": 0xE2A, "ui/EntityScreenStationCase": 0xE43, "ui/EntityScreenStationCraft": 0xEB6},
+                {"ui/EntityScreenIterEntity": 0x9C6090, "ui/EntityScreenComponent": 0x9C5BF0,
+                 "ui/EntityScreenClosesTarget": 0x12515D0, "ui/EntityScreenExists": 0x9AFCA0,
+                 "ui/EntityScreenUiApp": 0x287C4C8, "ui/EntityScreenCraftingMenu": 0xB89D20,
+                 "ui/EntityScreenToggle": 0xD8DB90},
+                {"ui/entity_screens.target": 0x2C50, "ui/entity_screens.workshop": 0x2E48, "ui/entity_screens.hud": 0x1CD8,
+                 "ui/entity_screens.entity": 0x20, "ui/entity_screens.workshop_id": 0xC},
+                strategy=2, merge_insns=(("mov", "rdx, qword ptr [rbp + 0x1a8]"), ("lea", "rcx, [rsi + 0x1e60]")),
+                merge_call="0x12529c0", merge_before="r14d, byte ptr [rbp + 0x2d608]", jump_table=(0x2C1C54, 0x2C08F8),
+                jumps_to_merge=0x515, rsi_load=(0x158, "rsi, qword ptr [rbp + 0x228]"), event_rcx=0x5B9,
+                r9_zero=0x4A1, event_movzx=0x5C8, event_call=0x5CB,
+                stores=["0x4b5", "0x4bb", "0x5c2", "0x1538", "0x26bb"],
+                iterator=(0x705, "rdi, qword ptr [rbp + 0x2d600]"), iter_calls=(0x49C, 0x5A5), gate=(0x1355, 0x193E),
+                hydrate_load="r8, qword ptr [rbp + 0x2b0]", event_lea=(0x579, 0x584, 0x58B),
+                component_checks=((0x6, "test", "r8, r8"), (0xB, "test", "rdx, rdx"), (0xE, "je", 0x68)),
+                keep=dict(cmp30=0xC, call_closes=0x11, call_exists=0x30, clears=((0x3B, "ebx"),),
+                          zero=(0x2BD870 + 0x39,), zero_reg="ebx, ebx", capture=0x1A),
+                closes_map=0x1251604, exists_size=0x6E, exists_callee="0x9bb450",
+                setter_rets=(0xB0, 0xD8), setter_stores=["byte ptr [r9 + 0x1cd8]", "byte ptr [r9 + 0x1cd9]"],
+                setter_head=((0x38, "movzx", "r10d, byte ptr [r9 + 0x1cd8]"), (0x40, "cmp", "dl, r10b"),
+                             (0x49, "cmp", "dl, 2"), (0xA9, "mov", "byte ptr [r9 + 0x1cd8], dl")),
+                setter_gate=dict(table=(0xE4, 0xDC), normal=0x38, gated=0x2A, tested=set(range(29, 38)) | {48}),
+                switch_table=(0xBF4A48, 0xBF4A6C), default=0xF8F, edi_zero=0xA3,
+                npc_case=dict(target_je=0x54, workshop=("cmp", "dword ptr [rax + 0x2e48], edi", 0x5A), workshop_je=0x60,
+                              play=0x4A, cmp=0x4E, craft_mark="byte ptr [rbp + 0x1178], 1", craft_size=0x19),
+                station_case=dict(target_je=0x23, workshop=("mov", "edx, dword ptr [rax + 0x2e48]", 0x25), workshop_je=0x2D,
+                                  play=0x19, cmp=0x1D, craft_mark="byte ptr [rbp + 0x1178], 1", craft_size=0x24),
+                psu=(0xC712D5, 0xC71454), play_state_ui=0xC70570),
 }
 
 
@@ -224,7 +259,7 @@ def cases(client, server):
         # ---- resolution ----
 
         def test_pinned_images(self):
-            self.assertIn(self.sha, BUILDS, "the client exe is client 26430625 or 27054636")
+            self.assertIn(self.sha, BUILDS, "the client exe is client 26430625, 27054636 or 27063612")
             with server.open("rb") as stream:
                 self.assertIn(hashlib.file_digest(stream, "sha256").hexdigest(), SERVERS)
             self.assertFalse(self.tree.problems, self.tree.problems)
@@ -241,8 +276,8 @@ def cases(client, server):
                     self.assertEqual(result["rva"], want)
             for name, want in NAMES.items():
                 finds = self.doc["symbols"][name]["find"]
-                # one strategy common to both clients, or one per code shape (26430625, 27054636)
-                self.assertIn(len(finds), (1, 2), name)
+                # one strategy common to the clients, or one per code shape (26430625, 27054636, 27063612)
+                self.assertIn(len(finds), (1, 2, 3), name)
                 mine = self.own(name)
                 for k, spec in enumerate(finds):
                     with self.subTest(pattern=name, strategy=k):
@@ -275,7 +310,7 @@ def cases(client, server):
         def test_measured_build_qualification(self):
             gate = self.doc["features"][FEATURE]["qualification"]
             self.assertEqual((gate.get("side"), gate.get("level")), ("client", "static"))
-            self.assertEqual([b["exe_sha256"] for b in gate["builds"]], [SHA, SHA2])
+            self.assertEqual([b["exe_sha256"] for b in gate["builds"]], [SHA, SHA2, SHA3])
             for b in gate["builds"]:
                 with self.subTest(build=b["steam_build"]):
                     self.assertEqual(b["constants"], BUILDS[b["exe_sha256"]]["constants"])
