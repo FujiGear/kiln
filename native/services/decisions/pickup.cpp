@@ -153,6 +153,8 @@ void ready() {
         return not_in("events.pickup is held by the core's gate list (\"preview\" in kiln.json lifts it)", KILN_CAP_REASON_POLICY,
                       KILN_LOG_INFO);
     if (!api->feature(ks("events.pickup"))) return not_in("feature events.pickup did not resolve on this game build", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
+    if (std::string layout_why; !pickup::measured_layout(kiln::game_enum::types(api), &layout_why))
+        return not_in(layout_why.c_str(), KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
     if (!host::world_layout_known())
         return not_in("the world layout constants world.storage, storage.kind and items/storage.next_id did not resolve: the hook could not tell the server world "
                       "from a hosting client's client and prediction worlds",

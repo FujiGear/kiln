@@ -35,12 +35,35 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
+#include "kiln_game_enum.hpp"
 #include "metadata.h"
 #include "queue.h"
 
 namespace kiln::decisions::pickup {
+
+// The drop layout the producer is measured on (server 26430253 / client 26430625): events/PickupInRange's source slice
+// holds the drop's keen::ecs::PickupItem, 28 bytes, itemId u32 +0 and pickupAmount u16 +0x1a (what pickup.cpp reads).
+// Checked against the running build's reflection: server 27054986 moved the item into PickupItemData /
+// DynamicRuntimePickupItem (PickupItem there: 20 bytes, no itemId) and rewrote the helper, so the producer stays out
+// there (events.pickup lowered with the reason) until it is measured on that build.
+constexpr uint32_t kMeasuredItemAmount = 0x1a, kMeasuredItemSize = 28;
+inline bool measured_layout(const KilnTypesApi* t, std::string* why) {
+    if (!t) return why && (*why = "kiln.types is not loaded: the drop layout cannot be checked", true), false;
+    uint64_t id_at = 0, amount_at = 0;
+    uint32_t id_size = 0, amount_size = 0;
+    const bool ok = kiln::game_enum::type_size(t, "keen::ecs::PickupItem") == kMeasuredItemSize &&
+                    kiln::game_enum::field(t, "keen::ecs::PickupItem", "itemId", &id_at, &id_size) && id_at == 0 && id_size == 4 &&
+                    kiln::game_enum::field(t, "keen::ecs::PickupItem", "pickupAmount", &amount_at, &amount_size) &&
+                    amount_at == kMeasuredItemAmount && amount_size == 2;
+    if (!ok && why)
+        *why = "this game build's keen::ecs::PickupItem is not the layout the walk-over producer is measured on (28 bytes, itemId "
+               "+0, pickupAmount +0x1a; server 27054986 moved the item into DynamicRuntimePickupItem and rewrote the walk-over "
+               "helper): events/PickupInRange needs measuring on this build";
+    return ok;
+}
 
 enum class Visit { Pass, Refuse };
 enum class State : uint8_t { Open, Pending, Suppressed, Released };  // Released: reopen() only (the reset of a spent pass)

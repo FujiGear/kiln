@@ -9,6 +9,7 @@
 
 #include "../pickup_core.h"
 #include "fake_worlds.h"
+#include "fake_pickup_types.h"
 
 using namespace kiln::decisions;
 
@@ -373,7 +374,24 @@ static void test_permit_is_one_shot() {
     CHECK(x.visit(v, b) == pickup::Visit::Refuse && b.counters().filed == 5);
 }
 
+// The walk-over producer reads the drop's keen::ecs::PickupItem the way server 26430253 / client 26430625 lay it out
+// (itemId +0, pickupAmount u16 +0x1a, 28 bytes) behind events/PickupInRange's source slice. Server 27054986 moved the item
+// into PickupItemData / DynamicRuntimePickupItem (PickupItem: 20 bytes, no itemId) and rewrote the helper: the producer
+// checks the build's reflection and stays out until it is measured there.
+static void measured_layout_per_build() {
+    std::string why;
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+    CHECK(pickup::measured_layout(fake_pickup_types::types(), &why));
+    fake_pickup_types::g_build = &fake_pickup_types::kNew;
+    why.clear();
+    CHECK(!pickup::measured_layout(fake_pickup_types::types(), &why) && why.find("PickupItem") != std::string::npos);
+    why.clear();
+    CHECK(!pickup::measured_layout(nullptr, &why) && why.find("kiln.types") != std::string::npos);
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+}
+
 int main() {
+    measured_layout_per_build();
     test_reset_after_answer_before_next_visit();
     test_request_and_states();
     test_keys_never_cross();
