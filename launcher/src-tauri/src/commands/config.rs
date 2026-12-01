@@ -215,7 +215,10 @@ fn kiln_doc(path: &std::path::Path) -> Result<ConfigDocument, Error> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(Error::from(e).with_detail(path.display().to_string())),
     };
-    let values = if text.trim().is_empty() { serde_json::json!({}) } else { kiln_manage::jsonc::parse(&text)? };
+    let mut values = if text.trim().is_empty() { serde_json::json!({}) } else { kiln_manage::jsonc::parse(&text)? };
+    if config::legacy_build_policy_default(&text) {
+        values["policy"] = serde_json::json!("ask");
+    }
     let schema = kiln_snapshot();
     let errors = config::validate(&schema, &values);
     Ok(ConfigDocument { file: "kiln.json".into(), text, values, schema: Some(schema), errors })
@@ -225,7 +228,14 @@ pub fn kiln_set(path: &std::path::Path, key: &str, value: Option<&serde_json::Va
     let schema = kiln_snapshot();
     let entry = schema.entries.iter().find(|e| e.path == key).ok_or_else(|| Error::invalid(format!("kiln.json has no setting {key}")))?;
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let text = if text.trim().is_empty() { "{\n}\n".to_string() } else { text };
+    let text = if text.trim().is_empty() {
+        "{\n}\n".to_string()
+    } else if config::legacy_build_policy_default(&text) {
+        // An unrelated edit must not turn the old bundled default into an explicit opt-out.
+        kiln_manage::jsonc::remove_value(&text, &kiln_manage::jsonc::split_path("policy"))?
+    } else {
+        text
+    };
     let segs = kiln_manage::jsonc::split_path(key);
     let next = match value {
         Some(v) => {
@@ -267,6 +277,25 @@ pub async fn config_kiln_reset(game_id: String, path: String) -> Result<ConfigDo
 mod setting_line_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn unchanged_legacy_template_stays_ask_until_explicitly_changed() {
+        let dir = std::env::temp_dir().join(format!("kiln-launcher-build-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("kiln.json");
+        let legacy = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
+        std::fs::write(&file, legacy).unwrap();
+        assert_eq!(kiln_doc(&file).unwrap().values["policy"], "ask");
+        kiln_set(&file, "clr", Some(&json!(false))).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(config::build_policy(&text, "client"), config::BuildPolicy::Ask);
+
+        std::fs::write(&file, legacy).unwrap();
+        kiln_set(&file, "policy", Some(&json!("verified-only"))).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(config::build_policy(&text, "client"), config::BuildPolicy::VerifiedOnly);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_changed_setting_leaves_a_line_and_a_mods_value_is_never_in_it() {

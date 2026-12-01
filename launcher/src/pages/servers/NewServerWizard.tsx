@@ -82,7 +82,7 @@ export const useWizard = create<WizardStore>((set) => ({
 }));
 
 const fresh = (servers: ServerInstanceX[], kiln: boolean): Form => ({
-  spec: { id: "", name: "", dir: "", port: freePort(servers), reflinkFrom: null, policy: "verified-only", skipSteamcmd: false },
+  spec: { id: "", name: "", dir: "", port: freePort(servers), reflinkFrom: null, policy: "ask", skipSteamcmd: false },
   idTyped: false, copy: "", other: "", kiln, start: false,
 });
 
@@ -219,8 +219,8 @@ export function NewServerWizard({ open, onClose, servers, bundles }: { open: boo
             </div>
           </Field>
           <Field label={t("servers.list.policy")} htmlFor="wiz-policy">
-            <Select id="wiz-policy" value={spec.policy ?? "verified-only"} onChange={(policy) => setSpec({ policy })}
-              options={[{ value: "verified-only", label: t("servers.list.policyVerified") }, { value: "any", label: t("servers.list.policyAny") }]} />
+            <Select id="wiz-policy" value={spec.policy ?? "ask"} onChange={(policy) => setSpec({ policy })}
+              options={[{ value: "ask", label: t("servers.list.policyAsk") }, { value: "verified-only", label: t("servers.list.policyVerified") }, { value: "any", label: t("servers.list.policyAny") }]} />
           </Field>
           <div className="full k-stack" style={{ gap: 10 }}>
             <Toggle checked={!!newest && f.kiln} disabled={!newest} onChange={(kiln) => set({ kiln })}

@@ -48,19 +48,27 @@ function Body({ p, round }: { p: Preflight; round: number }) {
   );
 }
 
+function BuildWarning({ build }: { build: string }) {
+  const t = useT();
+  return <p data-testid="unverified-build-warning">{t("gameStart.unknownBuild", { hash: build })} {t("gameStart.continueUnverified")}</p>;
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
   const no = () => ask.answer(false);
+  const unverified = ask.kind === "unverified-build";
+  const title = t(unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
+  const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
   return (
-    <Modal key={ask.id} open title={t("sfBackend.startWarning.title")} onClose={no} width={600}
+    <Modal key={ask.id} open title={title} onClose={no} width={600}
       footer={<>
         <Button data-autofocus onClick={no} data-testid="sfi-warning-cancel">{t("common.cancel")}</Button>
-        <Button variant="danger" onClick={() => ask.answer(true)} data-testid="sfi-warning-continue">{t("sfBackend.startWarning.continue")}</Button>
+        <Button variant="danger" onClick={() => ask.answer(true)} data-testid="sfi-warning-continue">{continueLabel}</Button>
       </>}>
-      <Body p={ask.preflight} round={ask.round} />
+      {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Modal>
   );
 }
@@ -71,13 +79,16 @@ export function DeckSfiWarningHost() {
   const ask = useStartWarningHost();
   if (!ask) return null;
   const no = () => ask.answer(false);
+  const unverified = ask.kind === "unverified-build";
+  const title = t(unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
+  const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
   return (
-    <Dialog key={ask.id} name="sfi-warning" title={t("sfBackend.startWarning.title")} onClose={no} backLabel={t("common.cancel")} wide
+    <Dialog key={ask.id} name="sfi-warning" title={title} onClose={no} backLabel={t("common.cancel")} wide
       buttons={<>
         <DeckButton autoFocus onClick={no}>{t("common.cancel")}</DeckButton>
-        <DeckButton danger onClick={() => ask.answer(true)}>{t("sfBackend.startWarning.continue")}</DeckButton>
+        <DeckButton danger onClick={() => ask.answer(true)}>{continueLabel}</DeckButton>
       </>}>
-      <Body p={ask.preflight} round={ask.round} />
+      {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Dialog>
   );
 }

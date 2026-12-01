@@ -424,11 +424,14 @@ export interface StartSetup {
   command: DirectCommand | null;
 }
 /** Whether Kiln knows the build of the game's exe (sigdb's build records by sha256). */
+export type BuildPolicy = "ask" | "verified-only" | "any";
+
 export interface BuildCheck {
   sha256: string;
   short: string;
   known: boolean;
   from: "game" | "bundle";
+  policy?: BuildPolicy;
 }
 export interface NewerKilnMod {
   id: string;
@@ -996,7 +999,7 @@ export interface BootJson {
   bootMs?: number;
   side: RunSide;
   exe?: { name?: string; sha256?: string; verified?: boolean };
-  policy?: "verified-only" | "any";
+  policy?: BuildPolicy;
   hooks: boolean;
   safeIdle?: string | null;
   playOnce?: { mode: string; nonce: string | null };

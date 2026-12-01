@@ -1035,7 +1035,7 @@ function kilnFile(gameId: string): MockFile {
   gameOf(gameId);
   return (kilnJson[gameId] ??= {
     text: '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
-    values: { policy: "verified-only", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
+    values: { policy: "ask", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
     mod: "kiln", kind: "other", modified: "2026-11-03T23:00:00Z",
   });
 }
@@ -2192,7 +2192,7 @@ const handlers: Record<string, Handler> = {
       reject("already_exists", resume && half.inst.dir !== spec.dir ? `a server '${spec.id}' exists in ${half.inst.dir}; trying again finishes one in the same folder only`
         : `a server '${spec.id}' exists`);
     const inst: ServerInstance = { id: spec.id, name: spec.name.trim(), kind: "local", dir: spec.dir, port: spec.port, queryPort: spec.port + 1, wine: "ge:GE-Proton10-3",
-      policy: spec.policy ?? "verified-only", source: "kilnctl", remote: null, runner: "kilnctl" };
+      policy: spec.policy ?? "ask", source: "kilnctl", remote: null, runner: "kilnctl" };
     const running: ServerStatus = { ...runningServer, id: spec.id, pid: null, uptimeS: 0, players: 0, kiln: null, installed: null };
     const basePid = 7000 + mockServers.size * 100;
     if (!half) mockServers.set(spec.id, { inst, status: { ...stopped(running), installed: null }, running: { ...running, pid: basePid }, startSeq: 0, maxPlayers: 16, basePid, world: inst.name });

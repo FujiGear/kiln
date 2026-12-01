@@ -139,15 +139,21 @@ pub fn checks(inst: &Instance, exe_sha: Option<&str>, out: &mut Vec<Check>) {
             problems.push(format!("kiln/{f} missing"));
         }
     }
-    let mut policy = None;
-    if let Ok(v) = json_file(&k.join("kiln.json")) {
-        match v.get("policy").and_then(|p| p.as_str()) {
-            Some(p @ ("verified-only" | "any")) => policy = Some(p.to_string()),
-            None => policy = Some("verified-only".into()),
-            Some(p) => problems.push(format!("kiln/kiln.json: unknown policy {p:?}")),
+    let mut policy = Policy::Ask;
+    if let Ok(text) = std::fs::read_to_string(k.join("kiln.json")) {
+        match kiln_manage::jsonc::parse(&text) {
+            Ok(v) => {
+                policy = kiln_manage::config::build_policy(&text, "server");
+                for p in [v.get("policy"), v["server"].get("policy")].into_iter().flatten() {
+                    if p.as_str().and_then(Policy::parse).is_none() {
+                        problems.push(format!("kiln/kiln.json: unknown policy {p}"));
+                    }
+                }
+            }
+            Err(_) => problems.push("kiln/kiln.json is not valid JSON".into()),
         }
     } else if k.join("kiln.json").exists() {
-        problems.push("kiln/kiln.json is not valid JSON".into());
+        problems.push("kiln/kiln.json is unreadable".into());
     }
     if k.join("sigdb/server.json").exists() {
         match json_file(&k.join("sigdb/server.json")) {
@@ -185,12 +191,12 @@ pub fn checks(inst: &Instance, exe_sha: Option<&str>, out: &mut Vec<Check>) {
     let plugins = std::fs::read_dir(k.join("plugins")).into_iter().flatten().flatten().count();
     let services = std::fs::read_dir(k.join("services")).into_iter().flatten().flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "dll")).count();
-    let policy = policy.unwrap_or_else(|| "verified-only".into());
+    let policy_name = policy.as_str();
     out.push(Check::ok("kiln", format!(
-        "deployed: dinput8.dll, kiln-core.dll, sigdb, host, dotnet; {services} service(s), {plugins} plugin(s), {mods} mod(s); policy {policy}")));
-    if policy != inst.kiln.policy.as_str() {
+        "deployed: dinput8.dll, kiln-core.dll, sigdb, host, dotnet; {services} service(s), {plugins} plugin(s), {mods} mod(s); policy {policy_name}")));
+    if policy != inst.kiln.policy {
         out.push(Check::warn("kiln", format!(
-            "kiln/kiln.json has policy {policy}, the instance says {} (kilnctl deploy sets it)", inst.kiln.policy.as_str())));
+            "kiln/kiln.json has policy {policy_name}, the instance says {} (kilnctl deploy sets it)", inst.kiln.policy.as_str())));
     }
     let bin = inst.kiln.build.join("cmake/bin");
     let stale: Vec<&str> = [(proxy.clone(), bin.join("dinput8.dll"), "dinput8.dll"),
@@ -206,11 +212,9 @@ pub fn checks(inst: &Instance, exe_sha: Option<&str>, out: &mut Vec<Check>) {
     }
     if let Some(sha) = exe_sha {
         let short = &sha[..12];
-        match (verified(inst, sha), policy.as_str()) {
-            (Some(true), _) => out.push(Check::ok("kiln", format!("build {short}… verified"))),
-            (_, "any") => out.push(Check::ok("kiln", format!("build {short}… unverified; policy any installs hooks anyway"))),
-            _ => out.push(Check::warn("kiln", format!(
-                "build {short}… has no verified record: Kiln boots but stays idle (policy verified-only)"))),
+        match verified(inst, sha) {
+            Some(true) => out.push(Check::ok("kiln", format!("build {short}… verified"))),
+            _ => out.push(Check::warn("kiln", format!("build {short}…: {}", policy_note(policy, Some(false))))),
         }
     }
 }
@@ -290,7 +294,8 @@ pub fn sigdb_check(inst: &Instance, exe: &Path) -> Result<SigdbReport> {
 pub fn policy_note(policy: Policy, verified: Option<bool>) -> &'static str {
     match (verified, policy) {
         (Some(true), _) => "verified record present: Kiln installs its hooks",
-        (_, Policy::Any) => "no verified record; policy any: Kiln installs its hooks anyway",
+        (_, Policy::Ask | Policy::Any) =>
+            "the game version is unverified. Saves may not be safe and things may not work right. Kiln warns and continues with mods.",
         (_, Policy::VerifiedOnly) => {
             "no verified record: with policy verified-only Kiln boots but stays idle on this build until someone \
              tests it in a lab and adds kiln/sigdb/builds/server/<sha256>.json with \"verified\": true"

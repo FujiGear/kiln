@@ -28,6 +28,7 @@ export interface SchemaFormProps {
   /** Field labels by path, for a card whose key names do not read as words ("graphics.fpsCap": "Frame cap"); an entry
    *  without one is named from its key. */
   labels?: Record<string, string>;
+  optionLabels?: Record<string, Record<string, string>>;
   /** A long comment shows its first clause, with More for the rest (Settings: one line of help per row). */
   clamp?: boolean;
 }
@@ -101,7 +102,7 @@ const label = (path: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-export function SchemaForm({ schema, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, clamp }: SchemaFormProps) {
+export function SchemaForm({ schema, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, clamp }: SchemaFormProps) {
   const t = useT();
   const groups = useMemo(() => {
     const secs = [...(schema.sections ?? [])].sort((a, b) => b.path.length - a.path.length);
@@ -130,7 +131,7 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
           )}
           {g.entries.map((e) => (
             <EntryRow key={e.path} entry={e} value={getPath(values, e.path)} onChange={onChange} onReset={onReset} disabled={disabled}
-              error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} clamp={clamp} />
+              error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} optionLabels={optionLabels?.[e.path]} clamp={clamp} />
           ))}
         </div>
       ))}
@@ -148,10 +149,11 @@ interface RowProps {
   disabled?: boolean;
   /** The field's label (SchemaFormProps.labels); else from its key. */
   name?: string;
+  optionLabels?: Record<string, string>;
   clamp?: boolean;
 }
 
-function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled, name: given, clamp }: RowProps) {
+function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled, name: given, optionLabels, clamp }: RowProps) {
   const t = useT();
   const name = given ?? label(e.path);
   const v = value === undefined ? e.default : value;
@@ -183,7 +185,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
         <span className="k-sform-key">{e.path}</span>
       </div>
       <div className="k-sform-control">
-        <Control id={id} entry={e} value={v} set={set} disabled={disabled} invalid={!!shownError} />
+        <Control id={id} entry={e} value={v} set={set} disabled={disabled} invalid={!!shownError} optionLabels={optionLabels} />
         {shownError && <span className="k-error-text">{shownError}</span>}
         {changed && (
           <span className="k-sform-default">
@@ -281,7 +283,7 @@ function fmt(v: Json): string {
   return JSON.stringify(v);
 }
 
-function Control({ id, entry: e, value, set, disabled, invalid }: { id: string; entry: SnapshotEntry; value: Json; set: (v: Json) => void; disabled?: boolean; invalid?: boolean }): ReactNode {
+function Control({ id, entry: e, value, set, disabled, invalid, optionLabels }: { id: string; entry: SnapshotEntry; value: Json; set: (v: Json) => void; disabled?: boolean; invalid?: boolean; optionLabels?: Record<string, string> }): ReactNode {
   const ty = e.type;
   if (ty === "bool") return <Toggle id={id} checked={value === true} onChange={set} disabled={disabled} aria-label={e.path} />;
   if (ty === "int" || ty === "float") {
@@ -294,7 +296,8 @@ function Control({ id, entry: e, value, set, disabled, invalid }: { id: string; 
   if (ty === "enum") {
     const opts = e.options ?? [];
     const cur = typeof value === "string" ? value : "";
-    return <Select id={id} value={cur} options={opts.includes(cur) ? opts : [cur, ...opts]} onChange={set} disabled={disabled} invalid={invalid} />;
+    const choices = (opts.includes(cur) ? opts : [cur, ...opts]).map((value) => ({ value, label: optionLabels?.[value] ?? value }));
+    return <Select id={id} value={cur} options={choices} onChange={set} disabled={disabled} invalid={invalid} />;
   }
   if (ty === "duration") return <CommitText id={id} value={typeof value === "string" ? value : String(value ?? "")} onCommit={set} disabled={disabled} invalid={invalid} placeholder="5m" mono />;
   if (ty.startsWith("list<")) return <ListEdit id={id} inner={ty.slice(5, -1)} value={Array.isArray(value) ? value : []} onCommit={set} disabled={disabled} />;

@@ -20,7 +20,7 @@ for themselves, so two ShroudForge backends never both start.
 | Release hold | `native/core/gates/sfi.json` (the held rows), `native/core/src/sfi_release_policy.{h,cpp}` (the `kiln-sfi.sf18` veto, a row held on one side only); [below](#the-held-row-and-the-kiln-sfisf18-veto) |
 | Internal | `native/core/src/launch_internal.h` (`kiln.internal.launch` v1: the ShroudForge-dialect owner, for Kiln's own services); `api.cpp` `load_one` designates it |
 | File | `kiln/state/launch.json` (the same record for the launcher and kiln-manage; nothing in the process reads it) |
-| Boot | `native/core/src/boot.cpp`: frozen after compat's early rules, before the native mods are discovered; in the safe idle of an image that cannot be parsed, before the chain's `[late]` DLLs |
+| Boot | `native/core/src/boot.cpp`: frozen after compat's early rules, before the native mods are discovered; an unreadable image or a declined unverified start skips the chain |
 | Rust | `crates/sfi/kiln-abi` (`services::kiln_launch`, generated); `crates/sfi/kiln-sfi/src/lib.rs` `read_launch`, `read_build_verified`, `Boundary::native_permission`, `Boundary::native_run`; `crates/sfi/kiln-sfi/src/native_manager/arming.rs` (when the native loader is armed); `crates/sfi/sfi-policy/src/native_selection.rs` `NativePermission`; `gpl/kiln-eml/kiln-eml/src/plugin.rs` `read_launch` and `kiln_mode.rs` (kiln-eml under `kiln`) |
 | kiln-manage | `crates/kiln-manage/src/sfi_backend.rs`: the kiln.json setting read and written as the core decides it (the launcher's side; no idle class); `sfi_plan.rs` (feature `sfi-scan`): the launch-plan producer; `sfi_inspection.rs`: kiln-eml's read-only archive inspector as the producer runs it |
 | Tests | `native/core/tests/test-launch.sh` (the decision table, the record and a 192-byte reader of it, readers and designations racing under TSan, the boot order cut out of boot.cpp with `build_verified` as the early plugins read it, the designation in `load_one`, native.policy and `build_verified` in `launch_boot.cpp`, the state file), `test-service-access.sh` (every view resolves `kiln.launch`, only the services' view `kiln.internal.launch`; nobody publishes either), `test-launch-wine.sh` (launch.json replaced atomically on the Windows code path under Wine, once per boot), `test-abi-headers.sh` (its layout as C and C++) |
@@ -51,7 +51,7 @@ The first rule that applies decides:
 
 | Rule | Backend | Reason code |
 |---|---|---|
-| A safe idle known at boot (the image cannot be parsed, an unverified build under policy verified-only), an invalid profile, play-once no-mods, kiln.json `"plugins": false` | none | idle class: `SAFE_IDLE`, `PROFILE_INVALID`, `NO_MODS`, `PLUGINS_OFF` |
+| A safe idle known at boot (the image cannot be parsed, an unverified build declined by the player or refused by policy verified-only), an invalid profile, play-once no-mods, kiln.json `"plugins": false` | none | idle class: `SAFE_IDLE`, `PROFILE_INVALID`, `NO_MODS`, `PLUGINS_OFF` |
 | kiln.json `"shroudforge": {"backend": ...}` that is not `"hosted"`, `"installed"` or `"kiln"` | none | `SETTING_INVALID` |
 | `"backend": "hosted"` or `"installed"`; without it the older `"useInstalled": true` (installed); with neither, hosted | hosted / installed | `SETTING`, `USE_INSTALLED`, `HOSTED_DEFAULT` |
 | ... and `KILN_SHROUDFORGE_RUNTIME` is set (1 to 15 characters): `installed` is installed, any other value hosted, as kiln-shroudforge reads it | hosted / installed | `ENV_RUNTIME` |
@@ -89,7 +89,7 @@ Kiln's plugin step on (`set_runtime_state`; the early plugins get 0 there). It i
 is 0 for backend none whatever the boot answered (the safe idle of an image that cannot be parsed never asks).
 
 Under backend `kiln` the policy gates ShroudForge package DLLs exactly as it gates native mods (`native_mods.cpp`):
-- **Refused** when the policy is `never`, or `verified-only` while this game build is not verified.
+- **Refused** when the effective native policy is `never`. Allowed unverified sessions use `always` in place of `verified-only`.
   kiln-sfi's early phase takes `verified` from the record's `build_verified` (never from `build_info` there); a value
   other than 0 or 1 counts as not verified. Its plugin step reads `build_info().verified` again: when that differs from
   the record, the interpreter is refused this start (sfi.json `refused`, code `verified-disagrees`, one loud warning),

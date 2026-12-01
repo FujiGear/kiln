@@ -13,6 +13,51 @@ use std::path::{Path, PathBuf};
 pub const SCHEMA_DIR: &str = ".schema";
 pub const NATIVE_STATE: &str = "native.json";
 
+/// The top-level or per-side game build policy in kiln.json.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BuildPolicy {
+    #[default]
+    Ask,
+    VerifiedOnly,
+    Any,
+}
+
+impl BuildPolicy {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ask" => Some(Self::Ask),
+            "verified-only" => Some(Self::VerifiedOnly),
+            "any" => Some(Self::Any),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::VerifiedOnly => "verified-only",
+            Self::Any => "any",
+        }
+    }
+}
+
+/// Match the unchanged legacy bundle template that the core treats as the new default.
+pub fn legacy_build_policy_default(text: &str) -> bool {
+    const TEMPLATE: &str = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
+    text == TEMPLATE || (text.contains("\r\n") && text.replace("\r\n", "\n") == TEMPLATE)
+}
+
+/// The configured build policy before the runtime makes its decision for this start.
+pub fn build_policy(text: &str, side: &str) -> BuildPolicy {
+    if legacy_build_policy_default(text) {
+        return BuildPolicy::Ask;
+    }
+    let Ok(doc) = jsonc::parse(text) else { return BuildPolicy::Ask };
+    let parse = |section: &serde_json::Value| section["policy"].as_str().and_then(BuildPolicy::parse);
+    doc.get(side).and_then(parse).or_else(|| parse(&doc)).unwrap_or_default()
+}
+
 /// Which config folder (Tauri commands): `{"profile": id}` | `{"server": id}` | `{"game": id}` (kiln/config).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
