@@ -383,8 +383,9 @@ pub(crate) mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     // Round 3 (review of a07c2624, medium): after the emptied stage passed its last check, it is moved away and a foreign
-    // EMPTY directory takes its path. Only the held directory is ever removed (on Windows through its own handle, the
-    // rename being refused meanwhile; elsewhere it is kept): the foreign directory survives, in prune as in Drop.
+    // EMPTY directory takes its path. Only the held directory is ever removed (on Windows the rename is refused while it
+    // is held, and the removal deletes the path's directory only when it is the held one; elsewhere it is kept): the
+    // foreign directory survives, in prune as in Drop.
     #[test]
     fn a_stage_replaced_before_its_removal_is_never_removed() {
         let root = std::env::temp_dir().join(format!("kiln-race-removal-{}", uuid::Uuid::new_v4()));

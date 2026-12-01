@@ -556,7 +556,8 @@ impl HeldDir {
     }
     /// Delete the held (empty) directory, and only it: its path may name another directory by now.
     /// Windows: the hold has no DELETE access (GitHub #171), so it is let go and the path opened again for deletion, not
-    /// sharing deletion (from there on it cannot be renamed or swapped), and not following a link put there. Only when
+    /// sharing deletion (from there on it cannot be renamed or swapped), and not following a link put there (Wine follows
+    /// a link made on the Linux side anyway: the identity check still lets only the held directory go). Only when
     /// that open is the held directory (its identity) is it marked delete-on-close and closed. It fails, keeping the
     /// directory, when it is not empty, when another handle has it without sharing deletion, or when the path names
     /// another directory now. Returns false where no handle-based removal exists (non-Windows host builds): the directory
@@ -1007,8 +1008,9 @@ impl Drop for PatchWriter {
             let unchanged = if held.is_some() { target.check_root(&self.game) } else { target.check_directories(&self.game, &self.stage, None) };
             if unchanged.is_err() { return; }
         }
-        // The held stage is this run's own directory wherever its path points now: it is cleaned through the handle, so
-        // a directory swapped in at the path is never touched (a hand-made test stage without one goes by its path).
+        // The held stage is this run's own directory wherever its path points now: it is emptied through the handle and
+        // removed only while its path still names it (HeldDir::remove), so a directory swapped in at the path is never
+        // touched (a hand-made test stage without one goes by its path).
         if let Some(name) = self.stage.file_name().and_then(|n| n.to_str()) { crate::cleanup::finish_stage(&self.game, name, held); }
     }
 }
