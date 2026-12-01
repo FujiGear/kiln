@@ -1,0 +1,300 @@
+{
+  "format": 1,
+  "area": "queries",
+  "capabilities": {
+    "kiln.queries": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "world.lifecycle"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a game path query created on the ECS command buffer from a request record Kiln fills at captured offsets (queries.path)",
+          "via": [
+            "queries/PathQueryDefaults",
+            "queries/CreatePathQuery",
+            "queries/DestroyPathQuery"
+          ],
+          "constants": [
+            "queries/query.start",
+            "queries/query.target",
+            "queries/query.target_type",
+            "queries/query.max_iterations",
+            "queries/query.moves",
+            "queries/query.start_search_v",
+            "queries/query.target_search_v",
+            "queries/query.space_h",
+            "queries/query.space_v"
+          ],
+          "literals": [
+            "native/services/queries/path.cpp:29 kQuerySize 0x110",
+            "native/services/queries/path_core.h:30 audited query layout {0x10,0x1c,0x48,0x54,0xbb,0x36,0xf4,0xfc,0x100,0x104}"
+          ],
+          "at": "native/services/queries/path.cpp:133-153"
+        }
+      ],
+      "api": [
+        "KilnQueriesApi"
+      ],
+      "evidence": [
+        "native/services/queries/queries.cpp:418-443",
+        "native/services/queries/path.cpp:133-153"
+      ],
+      "confidence": "checked",
+      "note": "The table's ray and origin members only read; its path members create and destroy game path queries (queries.path, class 4). No hooks. Without world.lifecycle the service does not register. Its rows (queries.voxel_ray, queries.path, queries.overlap_origins and the managed compositions) depend on it, not the reverse; its class is that of queries.path."
+    },
+    "queries.ground": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries",
+          "queries.voxel_ray"
+        ]
+      },
+      "api": [
+        "Queries.GroundBelow"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:37",
+        "managed/services/Kiln.Queries/Queries.cs:38-42",
+        "native/services/queries/queries.cpp:93"
+      ],
+      "confidence": "checked",
+      "note": "A downward voxel ray; nothing beyond queries.voxel_ray. Reported by Kiln.Queries (ServiceCaps.Static); kiln.queries lowers it with the ray. ServerOnly in the API."
+    },
+    "queries.line_of_sight": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries",
+          "queries.voxel_ray",
+          "kiln.world"
+        ],
+        "features": [
+          "world.entities"
+        ]
+      },
+      "api": [
+        "Queries.VoxelLineOfSight",
+        "NpcPerception"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:38",
+        "managed/services/Kiln.Queries/Queries.cs:52-59",
+        "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
+      ],
+      "confidence": "checked",
+      "note": "A voxel ray between two entities' positions read through kiln.world; read only."
+    },
+    "queries.overlap_origins": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries",
+          "kiln.world"
+        ],
+        "features": [
+          "world.entities",
+          "world.find"
+        ]
+      },
+      "api": [
+        "Queries.EntitiesInSphere",
+        "Queries.EntitiesInBox"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:40",
+        "native/services/queries/queries.cpp:292-316",
+        "native/services/queries/queries.cpp:401-404"
+      ],
+      "confidence": "checked",
+      "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
+    },
+    "queries.path": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "world.programs",
+          "world.read_other",
+          "world.names.singletons"
+        ],
+        "capabilities": [
+          "kiln.world",
+          "queries.voxel_ray"
+        ],
+        "literals": [
+          "native/services/queries/path.cpp:29 kResultSize 0x28 (GetPathQueryResult's out record must fit)",
+          "native/services/queries/path_core.h:45 result record: count at +8, counter >= 0x20, counter width 2 or 4",
+          "native/services/queries/path.cpp:166 points pointer at out+0",
+          "native/services/queries/path_core.h:53 RawPoint 16 bytes",
+          "native/services/queries/path.cpp:117 job realm 0 only",
+          "native/services/queries/path.cpp:172 PathfindingResult 1 = found"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a path query request record (anchor, endpoints, target type, iterations, moves, search distances, free space) filled at captured offsets after the game's defaults, then created on the program's ECS command buffer",
+          "via": [
+            "queries/PathQueryDefaults",
+            "queries/CreatePathQuery"
+          ],
+          "constants": [
+            "queries/query.start",
+            "queries/query.target",
+            "queries/query.target_type",
+            "queries/query.max_iterations",
+            "queries/query.moves",
+            "queries/query.start_search_v",
+            "queries/query.target_search_v",
+            "queries/query.space_h",
+            "queries/query.space_v",
+            "queries/job.realm"
+          ],
+          "literals": [
+            "native/services/queries/path.cpp:29 kQuerySize 0x110",
+            "native/services/queries/path_core.h:30 audited query layout {0x10,0x1c,0x48,0x54,0xbb,0x36,0xf4,0xfc,0x100,0x104}",
+            "native/services/queries/path.cpp:138 anchor u32 at +0",
+            "native/services/queries/path.cpp:141 target type 2 = UseClosestTargetNodeAsFallback",
+            "native/services/queries/path.cpp:143 moves 1 = walk only",
+            "native/services/queries/path.cpp:144 start/target vertical search 4"
+          ],
+          "at": "native/services/queries/path.cpp:133-153"
+        },
+        {
+          "what": "the game's path query destroyed through the command buffer after its result is read (or its owner is gone)",
+          "via": [
+            "queries/DestroyPathQuery",
+            "queries/GetPathQueryResult"
+          ],
+          "constants": [
+            "queries/pathresult.count",
+            "queries/pathresult.counter",
+            "queries/pathresult.result"
+          ],
+          "at": "native/services/queries/path.cpp:179-186"
+        }
+      ],
+      "api": [
+        "Queries.RequestPath",
+        "Queries.FindPath",
+        "Queries.CancelPath"
+      ],
+      "evidence": [
+        "native/services/queries/path.cpp:223-257",
+        "native/services/queries/path.cpp:270-285",
+        "native/services/queries/path.cpp:133-186",
+        "native/services/queries/path_core.h:27-51",
+        "native/services/queries/seh.cpp:44-66"
+      ],
+      "confidence": "checked",
+      "note": "At cb12eff7 the result byte is NOT read at a fixed out[0x24]: it comes from the sigdb constant queries/pathresult.result (server 27054986 moved it to +0x22), validated by path_result_layout; what stays compiled in is the record shape (count +8, counter >= 0x20, width 2/4, buffer 0x28) and the audited query layout array, which refuses any other capture. The program runs through kiln.world (singletons ecs::PathGridSystem, ecs::VoxelGrid, ecs::ColliderSystem; other-read CurrentTransform, SpawnTime). No hooks."
+    },
+    "queries.reachability": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Queries",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries",
+          "queries.path"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the same game path query as queries.path (request record at captured offsets, created and destroyed on the command buffer); only the answer is reduced to arrives or not",
+          "via": [
+            "queries/PathQueryDefaults",
+            "queries/CreatePathQuery",
+            "queries/DestroyPathQuery"
+          ],
+          "constants": [
+            "queries/query.start",
+            "queries/query.target",
+            "queries/query.target_type",
+            "queries/query.max_iterations",
+            "queries/query.moves"
+          ],
+          "literals": [
+            "native/services/queries/path.cpp:29 kQuerySize 0x110",
+            "native/services/queries/path_core.h:30 audited query layout {0x10,0x1c,0x48,0x54,0xbb,0x36,0xf4,0xfc,0x100,0x104}"
+          ],
+          "at": "native/services/queries/path.cpp:133-153"
+        }
+      ],
+      "api": [
+        "Queries.CanReach"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:39",
+        "managed/services/Kiln.Queries/Paths.cs:50-61",
+        "native/services/queries/path.cpp:57-60"
+      ],
+      "confidence": "checked"
+    },
+    "queries.voxel_ray": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "literals": [
+          "native/services/queries/ray.h:13 kRayMinLengthBits 0x1e3ce508 (compared with the sigdb constant and the game's bytes)",
+          "native/services/queries/queries.cpp:236 VoxelRay options {realm,0,1,1}",
+          "native/services/queries/ray.h:65 hit record flags at +0x12/+0x13/+0x14",
+          "native/services/queries/ray.h:70 hit material +0x0c, voxel +0x10",
+          "native/services/queries/ray.h:14 kHitBytes 32"
+        ]
+      },
+      "api": [
+        "Queries.RaycastVoxels"
+      ],
+      "evidence": [
+        "native/services/queries/queries.cpp:106-125",
+        "native/services/queries/queries.cpp:236-241",
+        "native/services/queries/ray.h:13-14",
+        "native/services/queries/ray.h:64-75",
+        "native/services/queries/seh.cpp:24-26"
+      ],
+      "confidence": "checked",
+      "note": "Calls the game's VoxelRay, which reads the voxel grid and fills Kiln's own 32-byte hit buffer; the grid box is read through the captured grid constants. The hit record offsets and the options bytes are compiled in."
+    }
+  }
+}

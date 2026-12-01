@@ -1,0 +1,847 @@
+{
+  "format": 1,
+  "area": "build",
+  "capabilities": {
+    "build.base_limits": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Build",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.base_rules",
+          "kiln.world"
+        ],
+        "literals": [
+          "managed/services/Kiln.Build/BaseLimits.cs:77 NetworkServerProgress read as six ushort fields (Pack 2): Level, WaterSources, Altars, ..."
+        ]
+      },
+      "api": [
+        "Build.BaseLimits"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Build/Build.cs:56-57",
+        "managed/services/Kiln.Build/BaseLimits.cs:64-94"
+      ],
+      "confidence": "checked",
+      "note": "reads kiln.base_rules' state JSON and the world's NetworkServerProgress component through World.TryRead with a compiled C# struct; writes nothing"
+    },
+    "build.block_damage": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.settings"
+        ]
+      },
+      "writes": [
+        {
+          "what": "adds building-block damage (crack state) in the server's ServerVoxelDamageSystem through the game's own function",
+          "via": [
+            "build/VoxelDamageAdd"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:68"
+        }
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:180-181",
+        "native/services/build/block_runtime.cpp:85-96",
+        "native/services/build/block_runtime.cpp:112-122",
+        "native/services/build/block_engine_win.cpp:57-69"
+      ],
+      "confidence": "checked",
+      "note": "build/BlockKernel (declared) is not called by Kiln; VoxelDamageGet only reads. The store is the ServerVoxelDamageSystem singleton by name; the add path also needs kiln.settings' miningDamageFactor"
+    },
+    "build.block_info": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        }
+      ],
+      "api": [
+        "Build.BlockAt"
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:202",
+        "native/services/build/block_runtime.cpp:97-125",
+        "native/services/build/block_runtime.cpp:211-217",
+        "native/services/build/block_ops.cpp:42-48",
+        "managed/services/Kiln.Build/Blocks.cs:251-252"
+      ],
+      "confidence": "checked",
+      "note": "the row is on with build.read alone (a read); class 4 because block_at also fills provenance through build.block_provenance when that is on, and that path releases a game lock through compiled offsets"
+    },
+    "build.block_metadata": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 3,
+      "inputs": {
+        "literals": [
+          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
+        ]
+      },
+      "writes": [
+        {
+          "what": "hardness and health read here decide which building/terrain cells break_box turns to air (a read that picks the write)",
+          "via": [
+            "build/BuildingConfigFind",
+            "tools/TerrainConfigLookup"
+          ],
+          "constants": [
+            "build/block_config.hardness",
+            "build/block_config.health"
+          ],
+          "literals": [
+            "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+            "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
+          ],
+          "at": "native/services/build/block_ops.cpp:203"
+        }
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:168-170",
+        "native/services/build/block_runtime.cpp:72-76",
+        "native/services/build/block_runtime.cpp:204",
+        "native/services/build/block_engine_win.cpp:70-82",
+        "native/services/build/block_ops.cpp:175",
+        "native/services/build/block_ops.cpp:203"
+      ],
+      "confidence": "checked",
+      "note": "the lookups only read (TerraformingEfficiencyRegistry singleton by name); block_config.item and loot_rate are declared but not read"
+    },
+    "build.block_provenance": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "writes": [
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        },
+        {
+          "what": "baked-world provenance decides which terrain cells break_box may remove (player-placed vs generated)",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode"
+          ],
+          "constants": [
+            "build/base_column.ready",
+            "build/base_column.uniform",
+            "build/base_column.material",
+            "build/base_column.fill",
+            "build/base_column.compressed",
+            "build/base_column.end",
+            "build/base_column.size",
+            "build/base_column.seek"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:24 ready at +0x90, data at +0x20; uniform +0x80, material +0x68, fill +0x70, compressed +0x50, end +0x60, size +0x88 (block_engine_win.cpp:27-32)"
+          ],
+          "at": "native/services/build/block_ops.cpp:207"
+        }
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:171-179",
+        "native/services/build/block_runtime.cpp:29-49",
+        "native/services/build/block_runtime.cpp:205",
+        "native/services/build/block_engine_win.cpp:12-56"
+      ],
+      "confidence": "checked",
+      "note": "the code uses the compiled offsets directly; the sigdb constants only gate it (each must equal the compiled value)"
+    },
+    "build.box_fill_air": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "evidence": [
+        "sigdb/symbols/server.d/build-terrain.json:142"
+      ],
+      "confidence": "guess",
+      "note": "no consumer in Kiln's sources at cb12eff7: build/VoxelBoxFillAir is only named in sigdb and native/services/build/tests/terrain_sigdb_test.py:26 (EMF parity, docs/kiln/emf-parity.md:304). Declared symbols are the game's box-fill writer and store commit, so a future consumer writes; class 3 until one exists"
+    },
+    "build.break_building": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read",
+          "build.write",
+          "build.block_metadata",
+          "build.zones"
+        ],
+        "literals": [
+          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
+        ]
+      },
+      "writes": [
+        {
+          "what": "break_box writes the chosen building cells to air through kiln.build's guarded exact-cell writer",
+          "via": [
+            "build/VoxelWrite"
+          ],
+          "constants": [
+            "build/grid.interface",
+            "build/wrapper.world",
+            "build/voxel.level",
+            "build/voxel.write_level"
+          ],
+          "literals": [
+            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
+            "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
+          ],
+          "at": "native/services/build/block_ops.cpp:250"
+        },
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        }
+      ],
+      "api": [
+        "Build.BreakBox"
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:206",
+        "native/services/build/block_runtime.cpp:225-235",
+        "native/services/build/block_ops.cpp:123-128",
+        "native/services/build/block_ops.cpp:250",
+        "managed/services/Kiln.Build/Blocks.cs:289-290"
+      ],
+      "confidence": "checked",
+      "note": "the provenance lock write applies when build.block_provenance is on (break_box needs it unless BREAK_WORLD without TERRAIN)"
+    },
+    "build.break_damage": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "build.block_damage",
+          "build.break_building",
+          "kiln.settings"
+        ]
+      },
+      "writes": [
+        {
+          "what": "break_box adds crack damage to building cells through the game's damage store instead of removing them at once",
+          "via": [
+            "build/VoxelDamageAdd"
+          ],
+          "at": "native/services/build/block_ops.cpp:239"
+        }
+      ],
+      "api": [
+        "Build.BreakBox"
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:207",
+        "native/services/build/block_runtime.cpp:112-122",
+        "native/services/build/block_engine_win.cpp:63-69",
+        "native/services/build/block_ops.cpp:239"
+      ],
+      "confidence": "checked"
+    },
+    "build.break_drops": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/services/build/block_runtime.cpp:208",
+        "native/plugins/emf/src/api_terrain.cpp:61"
+      ],
+      "confidence": "checked",
+      "note": "always reported unavailable (qualified is the literal false): no drop/spawn path exists"
+    },
+    "build.break_terrain": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read",
+          "build.write",
+          "build.block_metadata",
+          "build.block_provenance",
+          "build.zones"
+        ],
+        "literals": [
+          "native/services/build/block_runtime.cpp:170 block_config.hardness == 0x14 and block_config.health == 0x1c",
+          "native/services/build/block_engine_win.cpp:72 hardness read at +0x14 (u8), health at +0x1c (i32)"
+        ]
+      },
+      "writes": [
+        {
+          "what": "break_box writes the chosen terrain cells (provenance-qualified) to air through kiln.build's guarded writer",
+          "via": [
+            "build/VoxelWrite"
+          ],
+          "constants": [
+            "build/grid.interface",
+            "build/wrapper.world",
+            "build/voxel.level",
+            "build/voxel.write_level"
+          ],
+          "literals": [
+            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
+            "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
+          ],
+          "at": "native/services/build/block_ops.cpp:250"
+        },
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        }
+      ],
+      "api": [
+        "Build.BreakBox"
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:209",
+        "native/services/build/block_ops.cpp:124-128",
+        "native/services/build/block_ops.cpp:207",
+        "native/plugins/emf/src/api_terrain.cpp:58"
+      ],
+      "confidence": "checked"
+    },
+    "build.find_wall": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        }
+      ],
+      "api": [
+        "Build.FindWall"
+      ],
+      "evidence": [
+        "native/services/build/block_runtime.cpp:203",
+        "native/services/build/block_runtime.cpp:218-224",
+        "native/services/build/block_ops.cpp:68",
+        "native/services/build/block_ops.cpp:86",
+        "managed/services/Kiln.Build/Blocks.cs:265-266"
+      ],
+      "confidence": "checked",
+      "note": "a voxel ray read; class 4 only for the provenance lock release, taken with FIND_PLAYER_TERRAIN when build.block_provenance is on"
+    },
+    "build.items": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/build/build.cpp:584 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
+        ]
+      },
+      "evidence": [
+        "native/services/build/build.cpp:581-586",
+        "native/services/build/props.cpp:137-148",
+        "native/services/build/seh.cpp:52-60"
+      ],
+      "confidence": "checked",
+      "note": "ItemFind + reads at the item offsets (g38_items::ItemRegistry singleton by name); the template it yields feeds kiln.build's prop spawn (class 4 on kiln.build)"
+    },
+    "build.persist": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.write",
+          "world.lifecycle"
+        ],
+        "literals": [
+          "native/services/build/build.cpp:593 build/region.size == 0x30"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/SaveRegions",
+          "mode": "steer",
+          "at": "native/services/build/regions.cpp:830"
+        }
+      ],
+      "writes": [
+        {
+          "what": "appends Kiln save boxes {BaseId 'KILNBILD', float3 min, float3 max} to the game's save-region array after its own entries (grown with the array's own grow callback), so the world save keeps Kiln's voxel edits",
+          "via": [
+            "build/SaveRegions"
+          ],
+          "constants": [
+            "build/region.size"
+          ],
+          "literals": [
+            "native/services/build/regions.cpp:60 kEntry = 0x30",
+            "native/services/build/regions.cpp:637 min at +0x10, max at +0x20 (regions.cpp:638)",
+            "native/services/build/regions.cpp:615 GameArray {data, count, capacity, grow}"
+          ],
+          "at": "native/services/build/regions.cpp:623-640"
+        }
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:591-594",
+        "native/services/build/regions.cpp:786-810",
+        "native/services/build/regions.cpp:813-837",
+        "native/services/build/regions.cpp:615-640"
+      ],
+      "confidence": "checked",
+      "note": "build/bzs.bases_data is declared but not read by kiln.build"
+    },
+    "build.persist_callers": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "build/RetSaveRegionsWorldSave",
+          "build/RetSaveRegionsBaseZones",
+          "build/RetSaveRegionsBaseQuery"
+        ],
+        "capabilities": [
+          "build.persist"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/SaveRegions",
+          "mode": "steer",
+          "at": "native/services/build/regions.cpp:830"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the three return sites decide which caller's region list gets Kiln's boxes (only the world save, or every caller when its site does not resolve): a read that picks build.persist's layout write",
+          "via": [
+            "build/SaveRegions"
+          ],
+          "constants": [
+            "build/region.size"
+          ],
+          "literals": [
+            "native/services/build/regions.cpp:60 kEntry = 0x30"
+          ],
+          "at": "native/services/build/regions.cpp:800-802"
+        }
+      ],
+      "evidence": [
+        "native/services/build/regions.cpp:308-343",
+        "native/services/build/regions.cpp:824-829"
+      ],
+      "confidence": "checked"
+    },
+    "build.read": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "build/world.global_task",
+          "build/world.resources"
+        ],
+        "literals": [
+          "native/services/build/build.cpp:566 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
+          "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7]: wrapper [0], read [1], ready [3]",
+          "native/services/build/voxel.cpp:76 level entry read as uint32_t[4] {tile x, tile z, tiles x, tiles z}"
+        ]
+      },
+      "evidence": [
+        "native/services/build/build.cpp:552-569",
+        "native/services/build/voxel.cpp:40-95"
+      ],
+      "confidence": "checked",
+      "note": "reads the voxel grid through the game's own read/ready functions (checked equal to sigdb's); ecs::VoxelGrid singleton by name. world.global_task / world.resources are optional (task-thread geometry)"
+    },
+    "build.voxel_grid_tasks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read",
+          "kiln.world",
+          "kiln.engine",
+          "kiln.internal.engine"
+        ],
+        "engineProfile": [
+          "ecsWriteLayout"
+        ]
+      },
+      "writes": [
+        {
+          "what": "takes and releases the engine's ECS write gate (kiln.internal.engine) to copy the voxel grid's geometry from a task thread between frames",
+          "constants": [
+            "build/grid.interface",
+            "build/wrapper.world",
+            "build/world.origin",
+            "build/world.levels",
+            "build/level.stride"
+          ],
+          "literals": [
+            "native/services/engine/profiles.g.h:1255 ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
+          ],
+          "at": "native/services/build/voxel_tasks.cpp:121"
+        }
+      ],
+      "api": [
+        "kiln.build grid_for_session"
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:433-465",
+        "native/services/build/voxel_tasks.cpp:41-56",
+        "native/services/build/voxel_tasks.cpp:110-134"
+      ],
+      "confidence": "checked",
+      "note": "reported unavailable unless kiln.engine has an exact profile with write.enabled; the grid itself is only read"
+    },
+    "build.write": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "commits whole 8x8x8 voxel blocks into the server world's voxel store (saved and replicated by the game) through the engine's block writer; the VoxelWorld it writes into is found through the build.read offsets",
+          "via": [
+            "build/VoxelWrite"
+          ],
+          "constants": [
+            "build/grid.interface",
+            "build/wrapper.world",
+            "build/voxel.level",
+            "build/voxel.write_level"
+          ],
+          "literals": [
+            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
+            "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
+          ],
+          "at": "native/services/build/voxel.cpp:416"
+        }
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:571-580",
+        "native/services/build/voxel.cpp:242-409",
+        "native/services/build/voxel.cpp:412-420",
+        "native/services/build/seh.cpp:33-41"
+      ],
+      "confidence": "checked",
+      "note": "store.layer and store.lock are resolved but not used by the write; build/StoreCommit is reached inside VoxelWrite, not called"
+    },
+    "build.zones": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 3,
+      "inputs": {
+        "constants": [
+          "build/zone.abandoned"
+        ],
+        "literals": [
+          "native/services/build/build.cpp:589 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the base list read here refuses kiln.build voxel writes and props that touch a player base (no KILN_BUILD_F_IN_BASES): a read that gates writes",
+          "constants": [
+            "build/bzs.bases",
+            "build/zone.stride",
+            "build/zone.entity"
+          ],
+          "literals": [
+            "native/services/build/policy.cpp:8 entry {i64 min[3], i64 max[3], BaseId, u32 entity, ...} min/max at +0/+0x18"
+          ],
+          "at": "native/services/build/voxel.cpp:335"
+        }
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:587-590",
+        "native/services/build/policy.cpp:23-48"
+      ],
+      "confidence": "checked",
+      "note": "BuildZoneSystem singleton by name; build/BuildZoneAppend (declared) is not called"
+    },
+    "kiln.build": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "SpawnWrapper",
+          "GetEntityTransform"
+        ],
+        "capabilities": [
+          "build.read",
+          "kiln.spawn",
+          "kiln.world",
+          "kiln.gameplay"
+        ]
+      },
+      "writes": [
+        {
+          "what": "commits whole 8x8x8 voxel blocks into the server world's voxel store (saved and replicated by the game) through the engine's block writer; the VoxelWorld it writes into is found through the build.read offsets",
+          "via": [
+            "build/VoxelWrite"
+          ],
+          "constants": [
+            "build/grid.interface",
+            "build/wrapper.world",
+            "build/voxel.level",
+            "build/voxel.write_level"
+          ],
+          "literals": [
+            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
+            "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
+          ],
+          "at": "native/services/build/voxel.cpp:416"
+        },
+        {
+          "what": "places props: SpawnWrapper with the building helper's components (CurrentTransform, DisableRandomLootOnDestroy, UsedItem); removal through kiln.spawn",
+          "via": [
+            "SpawnWrapper"
+          ],
+          "constants": [
+            "build/item.placed_entity",
+            "build/item.material_id",
+            "build/item.material_ref"
+          ],
+          "literals": [
+            "native/services/build/props.cpp:20 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
+            "native/services/build/props.cpp:24 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+          ],
+          "at": "native/services/build/props.cpp:227"
+        },
+        {
+          "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
+          "via": [
+            "build/BaseColumnAcquire",
+            "build/BaseColumnSeekBrick",
+            "build/BaseBrickDecode",
+            "build/BaseColumnRelease"
+          ],
+          "constants": [
+            "build/base_column.lock",
+            "build/base_column.lock_mode",
+            "build/base_column.handle_size",
+            "build/base_column.loader",
+            "build/base_column.id",
+            "build/base_column.data"
+          ],
+          "literals": [
+            "native/services/build/block_engine_win.cpp:15 handle size 0xa0",
+            "native/services/build/block_engine_win.cpp:22 voxel level 6 passed to BaseColumnAcquire",
+            "native/services/build/block_engine_win.cpp:49 lock at +0, lock mode at +8 (the release writes the lock word)",
+            "native/services/build/block_runtime.cpp:175 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
+          ],
+          "at": "native/services/build/block_engine_win.cpp:44-53"
+        }
+      ],
+      "api": [
+        "Build"
+      ],
+      "evidence": [
+        "native/services/build/build.cpp:496-525",
+        "native/services/build/build.cpp:620-640",
+        "native/services/build/props.cpp:159-250",
+        "native/core/abi/services/kiln_build.h:48"
+      ],
+      "confidence": "checked",
+      "note": "registered only when build.read resolves (server); persist hook, voxel writes, prop spawns, break_box and the task-thread gate all hang off this table"
+    }
+  }
+}

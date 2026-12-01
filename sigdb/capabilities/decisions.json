@@ -1,0 +1,376 @@
+{
+  "format": 1,
+  "area": "decisions",
+  "capabilities": {
+    "decisions.native_guards": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "events.death"
+        ],
+        "symbols": [
+          "world/CurrentEntityId",
+          "combat/ActorStateTest"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "items/storage.next_id"
+        ],
+        "capabilities": [
+          "kiln.combat",
+          "kiln.world",
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "events/DeathBoundary",
+          "mode": "steer",
+          "at": "native/services/decisions/death.cpp:185"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a held or guarded lethal visit skips the rest of DeathProgram for that entity (mid-hook sets RIP to events/DeathNextEntity)",
+          "via": [
+            "events/DeathBoundary",
+            "combat/DeathProgram",
+            "combat/ActorStateTest",
+            "world/CurrentEntityId"
+          ],
+          "literals": [
+            "native/services/decisions/death.cpp:36 ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp:37 [rsp+0x48] at the boundary = the declared slot's Actor"
+          ],
+          "at": "native/services/decisions/death.cpp:104"
+        }
+      ],
+      "api": [
+        "kiln.decisions set_death_guard (native: kiln.pets, kiln.combat's villager backstop)"
+      ],
+      "evidence": [
+        "native/services/decisions/decisions.cpp:589-596",
+        "native/services/decisions/death.cpp:255-281",
+        "native/services/creature_control/pets_service.cpp:183"
+      ],
+      "confidence": "checked",
+      "note": "The native guard seam rides the death hook: a guard's skip is the same RIP change. Reported from the death producer's state."
+    },
+    "events.build.pieces": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/services/decisions/decisions.cpp:608"
+      ],
+      "confidence": "checked",
+      "note": "Always reported unavailable (player build pieces are not cancelable in this build); nothing reads, writes or hooks the game for it."
+    },
+    "events.build.terraform": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/services/decisions/decisions.cpp:610"
+      ],
+      "confidence": "checked",
+      "note": "Always reported unavailable (managed terraform cancel is not part of V1); nothing reads, writes or hooks the game for it."
+    },
+    "events.component_writes.exact": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/services/decisions/decisions.cpp:612"
+      ],
+      "confidence": "checked",
+      "note": "Always reported unavailable (reserved: no feed of every component store is promised); nothing reads, writes or hooks the game for it."
+    },
+    "events.death": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 3,
+      "inputs": {
+        "symbols": [
+          "world/CurrentEntityId",
+          "combat/ActorStateTest"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "items/storage.next_id"
+        ],
+        "capabilities": [
+          "kiln.combat",
+          "kiln.world",
+          "kiln.hooks",
+          "kiln.window_clock"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "events/DeathBoundary",
+          "mode": "steer",
+          "at": "native/services/decisions/death.cpp:185"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a held or guarded lethal visit skips the rest of DeathProgram for that entity (mid-hook sets RIP to events/DeathNextEntity)",
+          "via": [
+            "events/DeathBoundary",
+            "combat/DeathProgram",
+            "combat/ActorStateTest",
+            "world/CurrentEntityId"
+          ],
+          "literals": [
+            "native/services/decisions/death.cpp:36 ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp:37 [rsp+0x48] at the boundary = the declared slot's Actor"
+          ],
+          "at": "native/services/decisions/death.cpp:104"
+        },
+        {
+          "what": "a canceled death keeps the entity alive: kiln.combat's health setter writes the survival health",
+          "at": "native/services/decisions/death.cpp:130"
+        }
+      ],
+      "api": [
+        "EntityDyingEvent",
+        "EntityDyingEvent.SurvivalHealth"
+      ],
+      "evidence": [
+        "native/services/decisions/death.cpp:145-179",
+        "native/services/decisions/death.cpp:102-111",
+        "native/services/decisions/death.cpp:181-213"
+      ],
+      "confidence": "checked",
+      "note": "Mid-hook at events/DeathBoundary (EAX health, RSI context, RBX Health: register contract fixed by the code bytes). Steering only; the health write is kiln.combat's. The literals sit on the skip decision. events/DeathNextEntity (the skip target) is a rel32 capture inside events/DeathBoundary's pattern with no symbol entry, so it is not in via."
+    },
+    "events.pickup": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "world/CurrentEntityId",
+          "GetTemplateComponent"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "items/storage.next_id"
+        ],
+        "layouts": [
+          "keen::ecs::PickupItem.itemId",
+          "keen::ecs::PickupItem.pickupAmount",
+          "keen::ecs::DynamicRuntimePickupItem.data",
+          "keen::ecs::RuntimePickupItem.data",
+          "keen::ecs::RuntimePickupItem@size"
+        ],
+        "capabilities": [
+          "kiln.world",
+          "kiln.players",
+          "kiln.hooks",
+          "kiln.types",
+          "kiln.window_clock"
+        ],
+        "literals": [
+          "native/services/decisions/pickup.cpp:40 DynamicIsPlayerInRange +4 = receiver (window samples)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "events/PickupInRange",
+          "mode": "steer",
+          "at": "native/services/decisions/pickup.cpp:195"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a refused walk-over pickup returns the helper's own 'nothing added' result without running it: 8 bytes written to the caller's Result8, RAX = out, return to the caller",
+          "constants": [
+            "events/pickup.receiver_arg",
+            "events/pickup.feedback_arg",
+            "events/pickup.source_item",
+            "events/pickup.item_amount"
+          ],
+          "layouts": [
+            "keen::ecs::PickupItem.itemId",
+            "keen::ecs::PickupItem.pickupAmount",
+            "keen::ecs::DynamicRuntimePickupItem.data",
+            "keen::ecs::RuntimePickupItem.data"
+          ],
+          "literals": [
+            "native/services/decisions/pickup.cpp:39 Result8 error = 0x15 ('nothing added')",
+            "native/services/decisions/pickup.cpp:97 Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
+          ],
+          "at": "native/services/decisions/pickup.cpp:97"
+        }
+      ],
+      "api": [
+        "ItemPickingUpEvent",
+        "Decisions.ReevaluatePickup"
+      ],
+      "evidence": [
+        "native/services/decisions/pickup.cpp:149-189",
+        "native/services/decisions/pickup.cpp:90-112",
+        "native/services/decisions/pickup_core.h:116-160"
+      ],
+      "confidence": "checked",
+      "note": "The drop's item fields are checked by name against reflection (pickup_core.h drop_layout); the itemId/pickupAmount of the 27054986 path are read from the type DynamicRuntimePickupItem.data names at run time (PickupItemData), not listed by name here. events/PickupInRange (the hooked helper) is a capture of @events/RangePickupCall with no symbol entry in sigdb, so the hook is a site and the write has no via a port can prove by name."
+    },
+    "kiln.component_changes": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.component_changes",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "events.component_net"
+        ],
+        "capabilities": [
+          "kiln.world",
+          "kiln.window_clock",
+          "kiln.players",
+          "kiln.combat",
+          "kiln.items"
+        ]
+      },
+      "api": [
+        "ComponentChanges.Watch"
+      ],
+      "evidence": [
+        "native/services/decisions/component_changes.cpp:7-10",
+        "native/services/decisions/component_changes.cpp:416-441"
+      ],
+      "confidence": "checked",
+      "note": "No hook of its own: reads components through kiln.world at the window calls; Kiln's writers report their own writes (record_write)."
+    },
+    "kiln.decisions": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.decisions",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "events.death",
+          "events.pickup",
+          "tick.wait_jobs"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "items/storage.next_id"
+        ],
+        "capabilities": [
+          "kiln.world",
+          "kiln.window_clock",
+          "kiln.players",
+          "kiln.combat",
+          "kiln.gate",
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "events/DeathBoundary",
+          "mode": "steer",
+          "at": "native/services/decisions/death.cpp:185"
+        },
+        {
+          "symbol": "events/PickupInRange",
+          "mode": "steer",
+          "at": "native/services/decisions/pickup.cpp:195"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a held or guarded lethal visit skips the rest of DeathProgram for that entity (mid-hook sets RIP to events/DeathNextEntity)",
+          "via": [
+            "events/DeathBoundary",
+            "combat/DeathProgram",
+            "combat/ActorStateTest",
+            "world/CurrentEntityId"
+          ],
+          "literals": [
+            "native/services/decisions/death.cpp:36 ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp:37 [rsp+0x48] at the boundary = the declared slot's Actor"
+          ],
+          "at": "native/services/decisions/death.cpp:104"
+        },
+        {
+          "what": "a canceled death keeps the entity alive: kiln.combat's health setter writes the survival health",
+          "at": "native/services/decisions/death.cpp:130"
+        },
+        {
+          "what": "a refused walk-over pickup returns the helper's own 'nothing added' result without running it: 8 bytes written to the caller's Result8, RAX = out, return to the caller",
+          "constants": [
+            "events/pickup.receiver_arg",
+            "events/pickup.feedback_arg",
+            "events/pickup.source_item",
+            "events/pickup.item_amount"
+          ],
+          "layouts": [
+            "keen::ecs::PickupItem.itemId",
+            "keen::ecs::PickupItem.pickupAmount",
+            "keen::ecs::DynamicRuntimePickupItem.data",
+            "keen::ecs::RuntimePickupItem.data"
+          ],
+          "literals": [
+            "native/services/decisions/pickup.cpp:39 Result8 error = 0x15 ('nothing added')",
+            "native/services/decisions/pickup.cpp:97 Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
+          ],
+          "at": "native/services/decisions/pickup.cpp:97"
+        }
+      ],
+      "api": [
+        "Decisions",
+        "Decisions.ReevaluatePickup",
+        "EntityDyingEvent",
+        "ItemPickingUpEvent"
+      ],
+      "evidence": [
+        "native/services/decisions/decisions.cpp:495-519",
+        "native/services/decisions/decisions.cpp:560-614"
+      ],
+      "confidence": "checked",
+      "note": "The table carries both producers (death: steer; walk-over pickup: an 8-byte result write with compiled-in values)."
+    }
+  }
+}

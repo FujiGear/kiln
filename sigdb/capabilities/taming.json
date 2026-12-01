@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "area": "taming",
+  "capabilities": {
+    "kiln.taming": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln.Taming's service: drives the game's taming (NativeTaming) and Kiln's own tame records",
+          "at": "managed/services/Kiln.Taming/Taming.cs:71"
+        }
+      ],
+      "api": [
+        "Taming"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:40-42",
+        "managed/services/Kiln.Taming/Taming.cs:71-73"
+      ],
+      "confidence": "guess",
+      "note": "reported available always; its parts are the other taming rows"
+    },
+    "pets.records": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 1,
+      "game": false,
+      "api": [
+        "Pets.Records"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:37"
+      ],
+      "confidence": "guess",
+      "note": "tame records are Kiln data"
+    },
+    "taming.native_bait": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.taming"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a bait placed that the game senses (PlaceBait); the row is held off on every build (policy: not proven)",
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:236"
+        }
+      ],
+      "api": [
+        "NativeTaming.PlaceBait"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/NativeTaming.cs:233-245",
+        "managed/services/Kiln.Taming/TamingStartup.cs:48"
+      ],
+      "confidence": "checked"
+    },
+    "taming.native_observe": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.taming"
+        ]
+      },
+      "api": [
+        "NativeTamingProgressEvent.By",
+        "NativeTamingState.TamedBy"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/NativeTaming.cs:238-241",
+        "managed/services/Kiln.Taming/TamingStartup.cs:60-63"
+      ],
+      "confidence": "checked",
+      "note": "reads who made a taming step (sigdb taming.native_flow)"
+    },
+    "taming.progress.client": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "api": [
+        "TamingView"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:55-56"
+      ],
+      "confidence": "checked",
+      "note": "the client's view of taming progress over kiln:taming"
+    },
+    "taming.progress.server": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Taming",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "api": [
+        "TamingView"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:52-54"
+      ],
+      "confidence": "checked",
+      "note": "sends taming progress over the kiln:taming channel (Kiln data)"
+    }
+  }
+}

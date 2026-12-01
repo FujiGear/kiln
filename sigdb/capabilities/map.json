@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "area": "map",
+  "capabilities": {
+    "map.actions": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
+      "writes": [
+        {
+          "what": "actions run from the map menu (teleport and others)",
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:15"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Map/MapCapabilities.cs:15"
+      ],
+      "confidence": "guess",
+      "note": "actions run from the map menu (teleport and others)"
+    },
+    "map.clicks": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Map/MapCapabilities.cs:13"
+      ],
+      "confidence": "guess",
+      "note": "clicks on the game's map read"
+    },
+    "map.menu": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the map's right-click menu (a generic API)",
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:14"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Map/MapCapabilities.cs:14"
+      ],
+      "confidence": "guess",
+      "note": "the map's right-click menu (a generic API)"
+    }
+  }
+}

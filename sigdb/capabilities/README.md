@@ -1,0 +1,76 @@
+# Capability dependencies and safety classes
+
+Every capability row (`kiln/state/capabilities.json`, [docs/kiln/services/caps.md](../../docs/kiln/services/caps.md))
+says here what it rests on in the game and how far it reaches into it. This is the data the core will need to decide
+each row from the proof levels of its inputs after a game update, instead of from the one `verified` bit of the build
+record (design: option C of the modular gates study, 2026-12-01). **Nothing reads this yet:** the core, the launcher and
+the gate ignore it. `tools/capdeps/capdeps.py` checks it, as a warning stage of `tools/check.sh`.
+
+One file per producing area: `<area>.json` holds the rows whose state that area's code decides (`items.json`: kiln-items
+and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format: `schema/capability-deps.schema.json`.
+`not-rows.json` lists row-shaped string literals that are not rows (the checker's coverage scan finds them).
+
+```json
+"items.fuel": {
+  "kind": "sigdb-feature", "sides": ["server"], "producer": "kiln.items", "class": 4,
+  "inputs":  { "capabilities": ["kiln.items"] },
+  "writes":  [ { "what": "a container's water amount", "via": ["items/InventoryAddItems"],
+                 "constants": ["items/item.flags"], "at": "native/services/items/fuel.cpp:120" } ],
+  "api": ["Items.Fuel"], "evidence": ["sigdb/symbols/server.d/items.json:446", "native/services/items/fuel.cpp:120"],
+  "confidence": "checked"
+}
+```
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `kind` | `sigdb-feature` (its own sigdb declaration is an input, implied), `core`, `service` (`kiln.<service>`: the table is here), `service-row`, `managed-row`, `boot-row`, `family` (rows made from data at run time: `registry.<registry>.*`, `eml.*`, `sig/*`; `pattern` says which) |
+| `sides` | `server`, `client`; a `sigdb-feature` names every side whose sigdb declares it (the client's sigdb includes the shared `server.d` files, `tools/sigport/sides.py`) |
+| `producer` | the service, plugin or `core` whose code decides the row |
+| `class` | the safety class, below |
+| `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it, so it is always on: such a row names no game input, write or hook on a sigdb symbol (the checker refuses one) |
+| `inputs` | what the row rests on beyond a feature's own declaration: sigdb `features`, `symbols`, `constants`; kiln.types `enums` and `layouts` by name (`keen::ecs::PlayerInputType.Sprint`, `keen::ItemInfo.itemLevelRange`, `keen::ecs::DynamicAggro@size`); `regmap` rows (`items` or `items.maxStack`); `engineProfile` sections (`ecsWriteLayout`); other `capabilities`; `literals` a read relies on (`"<file>:<line> <value>"`, as in `writes`) |
+| `hooks` | each detour: the sigdb `symbol` (or a `site` sigdb does not name), `mode` `observe` or `steer`, `at` file:line |
+| `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `literals` (`"<file>:<line> <value>"`: a game value compiled into Kiln with no per-build source), `at` |
+| `api` | C# members (or native table functions) that depend on the row |
+| `evidence` | `file:line` a reviewer opens to check the entry |
+| `confidence` | `checked` (read in the code at the evidence) or `guess` (the `note` says what is open) |
+
+## Safety classes
+
+The class follows the data flow, not the call. Unknown means 3.
+
+1. **Read**: reads game memory, or calls a game function that only reads, and reports it. A call that blocks on or registers
+   with the game (`WaitWorldJobs`, `AddLogListener`) is no read, and neither is taking a game lock word.
+2. **Observe hook**: detours game code without changing arguments, results or control flow; it only records. A link that
+   writes game memory after the original (markers.client_map_steps) is no observer.
+3. **Write or steering hook**, or a read that chooses a write path (ShroudLink's `plain()` deciding which `give()` runs is
+   a write; ui.entity_screens.view_item's item-used byte deciding whether a locked screen opens). A read whose value a
+   write row also uses stays a read when that write row lists it as an input (chat.players under chat.send).
+4. **Layout-dependent write**: a write through a struct offset or size (ItemInfo +4, DynamicAggro's size).
+
+A service row (`kiln.<service>`) carries the highest class of what its table does: an available table lets every caller
+in. A family carries the highest class of its rows.
+
+## What a port can then prove (the owner's rule, 12-01)
+
+On a build with no lab gate, a row is on once the automatic port proves its inputs:
+
+| Class | On when |
+|---|---|
+| 1, 2 | every sigdb name resolves and the captures agree (L1), for hooks also byte-identical code (L2) |
+| 3, 4 | every `writes[].via` and hooked symbol is byte-identical minus relocations, every layout and enum name it lists (`writes` or `inputs`) checks against the build's reflection, and no literal is left: `writes[].literals` and, in a write row, `inputs.literals` too (the values its writes or its choice of them rest on) |
+| any | only a `checked` row: a `guess` row's class is not known (unknown means 3; kiln.markers.lab was a guessed read that spawns entities), so a port alone never turns it on; never a row with a `site` hook (no sigdb name to prove); off when an input is unresolved or half-ported, or a capability it needs is off; a hold in the record forces it off |
+
+So `writes` must name every layout and enum a write depends on: a missing one is a write the port would let through
+unproven. A `literals` entry blocks the automatic path until the value moves to sigdb or kiln.types. A read's
+`inputs.literals` do not block it (the read reports wrong data on a build where the value moved).
+
+## Check
+
+```sh
+python3 -I tools/capdeps/capdeps.py                    # errors exit 1; warnings (rows with no entry) exit 0
+python3 -I tools/capdeps/capdeps.py --caps-json <a lab's state/capabilities.json>   # rows a real run wrote
+python3 -I -m unittest discover -s tools/capdeps -p 'test_*.py'
+```

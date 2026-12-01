@@ -1,0 +1,654 @@
+{
+  "format": 1,
+  "area": "players",
+  "capabilities": {
+    "abilities.buff_list": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "PlayerStates.Buffs"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Players/PlayerStates.cs:680",
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:26"
+      ],
+      "confidence": "guess",
+      "note": "a player's buff list read; not walked into the native read"
+    },
+    "kiln.internal.players.gate": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "the Gate's playerState binder (gate_players.cpp) applies player-state edits",
+          "at": "native/services/players/kiln_players_gate_internal.h:4"
+        }
+      ],
+      "evidence": [
+        "native/services/players/kiln_players_gate_internal.h:1-27"
+      ],
+      "confidence": "guess",
+      "note": "gate_players.cpp's writes were not traced; default class 3"
+    },
+    "kiln.internal.progression": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.progression"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln-internal entry into kiln.progression's writes",
+          "via": [
+            "players/AttrFind"
+          ],
+          "constants": [
+            "players/attr.level"
+          ],
+          "at": "native/services/players/progression.cpp:1021-1045"
+        }
+      ],
+      "evidence": [
+        "native/services/players/progression_internal.h:1-12"
+      ],
+      "confidence": "guess",
+      "note": "internal table (build-stamp checked); its members were not read"
+    },
+    "kiln.jump": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.jump",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "players.jump_type"
+        ]
+      },
+      "writes": [
+        {
+          "what": "players.jump_type: the chooser's candidate byte",
+          "via": [
+            "players/JumpTypeChosen"
+          ],
+          "at": "native/services/players/jump.cpp:11-12"
+        }
+      ],
+      "api": [
+        "JumpSelection"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_jump.h:27",
+        "native/services/players/jump.cpp:131-160"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.players": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "players.records",
+          "players.admin",
+          "players.singleton_map"
+        ]
+      },
+      "api": [
+        "Players"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_players.h:34",
+        "native/services/players/players.cpp:873-900"
+      ],
+      "confidence": "guess",
+      "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
+    },
+    "kiln.playerstate": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "players.reflection"
+        ],
+        "capabilities": [
+          "players.action_cancel",
+          "players.client_action_hold"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: cancel an action (ActionReset), trigger a sequence (abilities/TriggerSequence), hold client actions (DeliverEvents)",
+          "via": [
+            "players/ActionReset",
+            "abilities/TriggerSequence",
+            "gameplay/DeliverEvents"
+          ],
+          "at": "native/services/players/playerstate.cpp:1089-1113"
+        }
+      ],
+      "api": [
+        "PlayerStates",
+        "PlayerAim"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_playerstate.h:19",
+        "native/services/players/playerstate.cpp:1426-1440",
+        "native/services/players/playerstate.cpp:1113"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.progression": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.progression",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "players.progression"
+        ]
+      },
+      "writes": [
+        {
+          "what": "players.progression: XP/level writes (see the feature rows)",
+          "via": [
+            "players/AttrFind",
+            "players/AttrRecompute"
+          ],
+          "constants": [
+            "players/attr.level",
+            "players/attr.xp"
+          ],
+          "at": "native/services/players/progression.cpp:1021-1045"
+        }
+      ],
+      "api": [
+        "Progression"
+      ],
+      "evidence": [
+        "native/services/players/kiln_progression.h:41",
+        "native/services/players/progression.cpp:1786-1830"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_cancel": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 3,
+      "writes": [
+        {
+          "what": "a player's current action reset through the game's ActionReset",
+          "via": [
+            "players/ActionReset"
+          ],
+          "at": "native/services/players/playerstate.cpp:1089"
+        }
+      ],
+      "api": [
+        "PlayerStates.CancelAction"
+      ],
+      "evidence": [
+        "native/services/players/playerstate.cpp:1429",
+        "native/services/players/playerstate.cpp:499",
+        "native/services/players/playerstate.cpp:1089"
+      ],
+      "confidence": "checked"
+    },
+    "players.admin": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "players.singleton_map"
+        ]
+      },
+      "api": [
+        "Players.IsAdmin"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:889-892",
+        "native/services/players/players.cpp:345"
+      ],
+      "confidence": "checked",
+      "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check)"
+    },
+    "players.aim": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "PlayerAim"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Players/PlayerAim.cs:24",
+        "managed/services/Kiln.Players/PlayerAim.cs:59-68"
+      ],
+      "confidence": "guess",
+      "note": "reads a player's aim through kiln.playerstate's registry binding; the binding's reads were not walked"
+    },
+    "players.bans": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Players",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "writes": [
+        {
+          "what": "banned or kicked players disconnected (Kiln's ban list enforced through Kiln.Network)",
+          "at": "managed/services/Kiln.Players/PlayerAdmin.cs:194-206"
+        }
+      ],
+      "api": [
+        "PlayerAdmin.Ban",
+        "PlayerAdmin.Kick"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Players/PlayerAdmin.cs:1-5",
+        "managed/services/Kiln.Players/PlayerAdmin.cs:194-206"
+      ],
+      "confidence": "checked",
+      "note": "the list is Kiln data; enforcing it disconnects a player (a game effect)"
+    },
+    "players.jump_selection": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Players",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.jump"
+        ]
+      },
+      "writes": [
+        {
+          "what": "players.jump_type's candidate byte (managed listeners)",
+          "via": [
+            "players/JumpTypeChosen"
+          ],
+          "at": "native/services/players/jump.cpp:11-12"
+        }
+      ],
+      "api": [
+        "JumpSelection"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Players/PlayersCapabilities.cs:23-24"
+      ],
+      "confidence": "checked"
+    },
+    "players.jump_type": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.jump",
+      "class": 3,
+      "inputs": {
+        "symbols": [
+          "world/CurrentEntityId",
+          "items/JobStorage"
+        ],
+        "constants": [
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "players/JumpTypeChosen",
+          "mode": "steer",
+          "at": "native/services/players/jump.cpp:160"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the jump chooser's caller-owned candidate byte at result+8 changed by listeners",
+          "via": [
+            "players/JumpTypeChosen",
+            "players/JumpTypeChooser"
+          ],
+          "literals": [
+            "native/services/players/jump.cpp:11 result+8 the candidate byte (registers rbx=result, rdi=context pinned by the pattern)"
+          ],
+          "at": "native/services/players/jump.cpp:11-12"
+        }
+      ],
+      "api": [
+        "JumpSelection"
+      ],
+      "evidence": [
+        "native/services/players/jump.cpp:1-13",
+        "native/services/players/jump.cpp:131-160"
+      ],
+      "confidence": "checked"
+    },
+    "players.positions": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.players"
+        ]
+      },
+      "api": [
+        "Players.PositionOf"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Players/PlayersCapabilities.cs:19-21"
+      ],
+      "confidence": "checked",
+      "note": "session row: positions are read in a running server world"
+    },
+    "players.progression": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Experience and Level attributes written by Kiln's program kiln_players_progression through kiln.world's write slots, then the game's recompute",
+          "via": [
+            "players/AttrFind",
+            "players/AttrRecompute",
+            "players/AttrRecomputeNeed",
+            "players/XpForLevel",
+            "players/LevelCap"
+          ],
+          "constants": [
+            "players/attr.level",
+            "players/attr.xp",
+            "players/attr.pending",
+            "players/attr.need"
+          ],
+          "at": "native/services/players/progression.cpp:1021-1045"
+        }
+      ],
+      "api": [
+        "Progression.AddXp",
+        "Progression.SetLevel"
+      ],
+      "evidence": [
+        "native/services/players/progression.cpp:1786-1790",
+        "native/services/players/progression.cpp:1021-1045",
+        "native/services/players/progression.cpp:735-780"
+      ],
+      "confidence": "checked"
+    },
+    "players.progression_events": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "players.progression"
+        ]
+      },
+      "writes": [
+        {
+          "what": "XPGainedEvent records emitted into the job's event buffer",
+          "via": [
+            "players/EmitEvent",
+            "players/JobEventBuffer",
+            "players/JobProgramId"
+          ],
+          "constants": [
+            "players/event.xp_gained",
+            "players/event.xp_gained_size"
+          ],
+          "at": "native/services/players/progression.cpp:314"
+        }
+      ],
+      "api": [
+        "Progression"
+      ],
+      "evidence": [
+        "native/services/players/progression.cpp:1809-1812",
+        "native/services/players/progression.cpp:314"
+      ],
+      "confidence": "checked"
+    },
+    "players.records": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "players/server.world",
+          "players/rec.peer"
+        ]
+      },
+      "api": [
+        "Players.List",
+        "Players.Get"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:873-888",
+        "native/services/players/players.cpp:214-218"
+      ],
+      "confidence": "checked",
+      "note": "reads the server's player records (copied, every read offset checked inside the copy and the stride); players/RegisterSingleton is detoured only to note the singleton (calls on, result unchanged: see players.singleton_map)"
+    },
+    "players.reflection": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates"
+      ],
+      "evidence": [
+        "native/services/players/playerstate.cpp:1409-1424"
+      ],
+      "confidence": "checked",
+      "note": "the game's type reflection read to name player-state fields"
+    },
+    "players.sequence_names": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates"
+      ],
+      "evidence": [
+        "native/services/players/playerstate.cpp:1430",
+        "native/services/players/playerstate.cpp:1005"
+      ],
+      "confidence": "checked",
+      "note": "SubSequence called to name an action sequence (a read)"
+    },
+    "players.singleton_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "players/RegisterSingleton",
+          "mode": "observe",
+          "at": "native/services/players/players.cpp:970"
+        }
+      ],
+      "api": [
+        "Players"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:214-218",
+        "native/services/players/players.cpp:893-897",
+        "native/services/players/players.cpp:968-972"
+      ],
+      "confidence": "checked",
+      "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
+    },
+    "players.skill_knowledge": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "players.skills"
+        ]
+      },
+      "writes": [
+        {
+          "what": "skill-point knowledge ops queued through the game's KnowledgeQueuePush (blocks walked by the captured layout)",
+          "via": [
+            "players/KnowledgeQueuePush",
+            "players/KnowledgeIndex",
+            "players/KnowledgePlayerContext"
+          ],
+          "constants": [
+            "players/know.system",
+            "players/know.single",
+            "players/know.blocks",
+            "players/know.block_valid",
+            "players/know.data",
+            "players/know.skill_points",
+            "players/know.block_stride"
+          ],
+          "at": "native/services/players/progression.cpp:305"
+        }
+      ],
+      "api": [
+        "Progression.SkillPoints"
+      ],
+      "evidence": [
+        "native/services/players/progression.cpp:1796-1808",
+        "native/services/players/progression.cpp:305"
+      ],
+      "confidence": "checked"
+    },
+    "players.skills": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "players.progression"
+        ]
+      },
+      "writes": [
+        {
+          "what": "skill tree nodes unlocked or locked through the game's SkillNodeSet, then its UI rebuild",
+          "via": [
+            "players/SkillNodeSet",
+            "players/SkillUiRebuild",
+            "players/SkillNodeById",
+            "players/SkillReachable"
+          ],
+          "at": "native/services/players/progression.cpp:248"
+        }
+      ],
+      "api": [
+        "Progression.Skills"
+      ],
+      "evidence": [
+        "native/services/players/progression.cpp:1791-1795",
+        "native/services/players/progression.cpp:248"
+      ],
+      "confidence": "checked"
+    }
+  }
+}

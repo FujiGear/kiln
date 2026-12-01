@@ -1,0 +1,683 @@
+{
+  "format": 1,
+  "area": "repl",
+  "capabilities": {
+    "kiln.repl": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.repl",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "repl.observe",
+          "repl.client",
+          "repl.loopback"
+        ],
+        "capabilities": [
+          "kiln.caps"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the lab functions of the table drive the game's replication for fake machines (repl.loopback)",
+          "via": [
+            "repl/Prepare",
+            "net/RelevanceStep",
+            "repl/SendCallback"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:102 kCtxNewList 0x8dba0",
+            "native/services/repl/layout.h:49 Batch.sent at +0x14"
+          ],
+          "at": "native/services/repl/loopback.cpp:304-352"
+        }
+      ],
+      "api": [
+        "KilnReplApi",
+        "Replication"
+      ],
+      "evidence": [
+        "native/services/repl/repl.cpp:316-319",
+        "native/services/repl/repl.cpp:547-599"
+      ],
+      "confidence": "checked",
+      "note": "stats, watches and capture are observe-only (repl.observe, repl.client); the table also carries the loopback lab functions (class 4)"
+    },
+    "kiln.repl.lab": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.repl",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "repl.loopback"
+        ]
+      },
+      "writes": [
+        {
+          "what": "lab_payload / lab_hook_cost run on the loopback harness (fake machines in the game's replication)",
+          "via": [
+            "repl/Prepare",
+            "net/RelevanceStep",
+            "repl/SendCallback"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:102 kCtxNewList 0x8dba0"
+          ],
+          "at": "native/services/repl/loopback.cpp:304-352"
+        }
+      ],
+      "api": [
+        "KilnReplLabApi"
+      ],
+      "evidence": [
+        "native/services/repl/repl.cpp:321",
+        "native/services/repl/repl.cpp:593-595"
+      ],
+      "confidence": "guess",
+      "note": "the table's two functions were not read line by line; class follows the harness it runs on (repl.loopback)"
+    },
+    "kiln.repl.net": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.repl",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "repl.filter",
+          "repl.touch",
+          "repl.schema",
+          "repl.messages.server",
+          "repl.messages.client"
+        ],
+        "capabilities": [
+          "kiln.net",
+          "kiln.world",
+          "kiln.hooks"
+        ],
+        "constants": [
+          "net/channel",
+          "net/gs.sockets",
+          "net/sockets.machines",
+          "net/machine.stride",
+          "net/machine.sockets",
+          "net/gs.records",
+          "net/rec.stride",
+          "net/rec.count",
+          "net/rec.peer"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "repl/Snapshot",
+          "mode": "steer",
+          "at": "native/services/repl/filter.cpp:396"
+        },
+        {
+          "symbol": "net/SessionAlloc",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:347"
+        },
+        {
+          "symbol": "net/SessionCommit",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:348"
+        }
+      ],
+      "writes": [
+        {
+          "what": "snapshot filters and the item remap (repl.filter, repl.itemremap)",
+          "via": [
+            "repl/Snapshot"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+          ],
+          "at": "native/services/repl/filter.cpp:253"
+        },
+        {
+          "what": "message hooks: received messages dropped/rewritten (repl.messages.*); sent messages rewritten in place or dropped (SessionAbort instead of the commit)",
+          "via": [
+            "net/SessionAlloc",
+            "net/SessionCommit",
+            "@net.abort_call"
+          ],
+          "literals": [
+            "native/services/repl/messages.cpp:429 dispatch read-result stack offsets -0x68/-0x60",
+            "native/services/repl/messages.cpp:439 client dispatch stack offsets -0x18/-0x10"
+          ],
+          "at": "native/services/repl/messages.cpp:167-200"
+        },
+        {
+          "what": "inject: a message allocated, copied and committed on a server peer's machine socket",
+          "via": [
+            "net/SessionAlloc",
+            "net/SessionCommit",
+            "@net.abort_call"
+          ],
+          "constants": [
+            "net/gs.sockets",
+            "net/sockets.machines",
+            "net/machine.stride",
+            "net/machine.sockets",
+            "net/channel"
+          ],
+          "literals": [
+            "native/services/repl/messages.cpp:399 AllocRes.size written before SessionCommit (kiln.repl's own AllocRes copy)"
+          ],
+          "at": "native/services/repl/messages.cpp:384-406"
+        },
+        {
+          "what": "touch through kiln.world's write_other (repl.touch)",
+          "via": [
+            "repl/MarkReplication"
+          ],
+          "at": "native/services/repl/touch.cpp:48"
+        }
+      ],
+      "api": [
+        "KilnReplNetApi",
+        "Replication.Filter",
+        "Replication.Touch",
+        "Replication.RemapItems",
+        "Replication.OnMessage",
+        "Replication.Inject",
+        "Replication.Extension"
+      ],
+      "evidence": [
+        "native/services/repl/net.cpp:34-55",
+        "native/services/repl/messages.cpp:411-458",
+        "native/services/repl/filter.cpp:533-543"
+      ],
+      "confidence": "checked"
+    },
+    "repl.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.repl",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ],
+        "literals": [
+          "native/services/repl/layout.h:121 kRegDescriptors 0x08",
+          "native/services/repl/layout.h:122 kRegCount 0x10",
+          "native/services/repl/layout.h:123 kRegSizes 0xe8",
+          "native/services/repl/layout.h:124 kRegCodecs 0x118",
+          "native/services/repl/layout.h:125 kRegReplicated 0x190 (fallback of world/registry.replicated)",
+          "native/services/repl/layout.h:126 kRegVersioned 0x1e0",
+          "native/services/repl/layout.h:127 kDescStride 0x100",
+          "native/services/repl/layout.h:130 kDescHash 0x20",
+          "native/services/repl/layout.h:131 kDescUsage 0xb0",
+          "native/services/repl/layout.h:132 kCodecStride 0x28",
+          "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+          "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+          "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "repl/ClientStore",
+          "mode": "observe",
+          "at": "native/services/repl/client.cpp:315"
+        },
+        {
+          "symbol": "repl/Decode",
+          "mode": "observe",
+          "at": "native/services/repl/client.cpp:324"
+        }
+      ],
+      "api": [
+        "Replication.WatchReceived",
+        "KilnReplApi.watch"
+      ],
+      "evidence": [
+        "native/services/repl/client.cpp:158-209",
+        "native/services/repl/client.cpp:378-382",
+        "native/services/repl/client.cpp:310-327"
+      ],
+      "confidence": "checked",
+      "note": "ClientStore and Decode detours call the original and copy what was decoded into Kiln's ring; repl/Decode is the client's through its overlay's base (client.d extends server.d/dev28-11-replication-observe.json)"
+    },
+    "repl.filter": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.repl.net",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "repl.observe"
+        ],
+        "symbols": [
+          "GetComponent"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "repl/Snapshot",
+          "mode": "steer",
+          "at": "native/services/repl/filter.cpp:396"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a per-player snapshot's component bytes rewritten by mod filters after the original returns (the delta the client gets is coded from them)",
+          "via": [
+            "repl/Snapshot",
+            "repl/StateIndex"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)",
+            "native/services/repl/layout.h:123 kRegSizes 0xe8 (component sizes)"
+          ],
+          "at": "native/services/repl/filter.cpp:253"
+        },
+        {
+          "what": "the item remap's stores of item ids at component sites (repl.itemremap), last step of the same hook",
+          "via": [
+            "repl/Snapshot",
+            "repl/StateIndex"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+          ],
+          "at": "native/services/repl/remap.cpp:121"
+        }
+      ],
+      "api": [
+        "KilnReplNetApi.filter_add",
+        "KilnReplNetApi.filter_set_peers",
+        "Replication.Filter"
+      ],
+      "evidence": [
+        "native/services/repl/filter.cpp:1-20",
+        "native/services/repl/filter.cpp:300-308",
+        "native/services/repl/filter.cpp:230-255",
+        "native/services/repl/filter.cpp:533-543",
+        "native/services/repl/wire.h:125-150"
+      ],
+      "confidence": "checked"
+    },
+    "repl.loopback": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.repl",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ],
+        "constants": [
+          "world.storage"
+        ],
+        "literals": [
+          "native/services/repl/loopback.cpp:746 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
+          "native/services/repl/layout.h:108 kObjActive 0x0",
+          "native/services/repl/layout.h:118 kStoragePlayersMask 0x7ddc0a"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "repl/Prepare",
+          "mode": "steer",
+          "at": "native/services/repl/loopback.cpp:653"
+        },
+        {
+          "symbol": "repl/ResetMachine",
+          "mode": "steer",
+          "at": "native/services/repl/loopback.cpp:654"
+        },
+        {
+          "symbol": "repl/RelevanceDriver",
+          "mode": "steer",
+          "at": "native/services/repl/loopback.cpp:655"
+        },
+        {
+          "symbol": "net/RelevanceStep",
+          "mode": "steer",
+          "at": "native/services/repl/loopback.cpp:656"
+        },
+        {
+          "symbol": "repl/SendCallback",
+          "mode": "steer",
+          "at": "native/services/repl/loopback.cpp:657"
+        },
+        {
+          "symbol": "repl/EntityWriter",
+          "mode": "observe",
+          "at": "native/services/repl/loopback.cpp:658"
+        },
+        {
+          "symbol": "repl/DeltaWriter",
+          "mode": "observe",
+          "at": "native/services/repl/loopback.cpp:659"
+        }
+      ],
+      "writes": [
+        {
+          "what": "fake machines activated: Prepare's item list gets an item per fake",
+          "via": [
+            "repl/Prepare"
+          ],
+          "literals": [
+            "native/services/repl/loopback.cpp:55 kFakeMax 0x2000 per-message maximum",
+            "native/services/repl/layout.h:15 Item12 layout (machine, slot, pad, max4, ...)"
+          ],
+          "at": "native/services/repl/loopback.cpp:219-245"
+        },
+        {
+          "what": "forced entities appended to a fake context's newly-relevant list",
+          "via": [
+            "net/RelevanceStep"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:102 kCtxNewList 0x8dba0",
+            "native/services/repl/layout.h:103 kCtxNewCount 0x92ba0",
+            "native/services/repl/layout.h:104 kCtxNewEntry 0x14",
+            "native/services/repl/layout.h:105 kCtxNewMax 1000"
+          ],
+          "at": "native/services/repl/loopback.cpp:304-312"
+        },
+        {
+          "what": "a fake batch's messages recorded as sent and batch->sent set without a socket; game AckProcess/AckReceive run for fakes",
+          "via": [
+            "repl/SendCallback",
+            "repl/RecordSent",
+            "repl/AckProcess",
+            "repl/AckReceive"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:49 Batch.sent at +0x14"
+          ],
+          "at": "native/services/repl/loopback.cpp:345-352"
+        },
+        {
+          "what": "ResetMachine skipped for a fake (returns early)",
+          "via": [
+            "repl/ResetMachine"
+          ],
+          "at": "native/services/repl/loopback.cpp:253"
+        }
+      ],
+      "api": [
+        "KilnReplApi.lab_add_fakes",
+        "KilnReplApi.lab_force_relevant",
+        "KilnReplLabApi.lab_payload",
+        "ReplicationLab"
+      ],
+      "evidence": [
+        "native/services/repl/loopback.cpp:1-22",
+        "native/services/repl/loopback.cpp:725-768",
+        "native/services/repl/loopback.cpp:640-665"
+      ],
+      "confidence": "checked",
+      "note": "lab servers only (kiln.json policy any and kiln.net's lab port); repl.loopback's row is lowered to policy elsewhere"
+    },
+    "repl.messages.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.repl.net",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "site": "repl.messages.client machine and player dispatch sites (mid2)",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:319"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a received game message dropped (rip := the loop's free site) or rewritten in place with a smaller size written back to the read result",
+          "via": [
+            "repl/ClientMachineDispatch",
+            "repl/ClientPlayerDispatch"
+          ],
+          "literals": [
+            "native/services/repl/messages.cpp:439 read-result stack offsets of the dispatch site (-0x18 data, -0x10 size)",
+            "native/services/repl/msgcore.h:243 kRxJumpRoom 12 (protected byte past the site)"
+          ],
+          "at": "native/services/repl/messages.cpp:252"
+        }
+      ],
+      "api": [
+        "KilnReplNetApi.message_hook",
+        "Replication.OnMessage"
+      ],
+      "evidence": [
+        "native/services/repl/messages.cpp:1-17",
+        "native/services/repl/messages.cpp:435-443",
+        "native/services/repl/messages.cpp:236-254",
+        "native/services/repl/msgcore.h:225-230"
+      ],
+      "confidence": "checked"
+    },
+    "repl.messages.server": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.repl.net",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "site": "repl.messages.server machine and player dispatch sites (mid2)",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:319"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a received game message dropped (rip := the loop's free site) or rewritten in place with a smaller size written back to the read result",
+          "via": [
+            "repl/ServerMachineDispatch",
+            "repl/ServerPlayerDispatch"
+          ],
+          "literals": [
+            "native/services/repl/messages.cpp:429 read-result stack offsets of the dispatch site (-0x68 data, -0x60 size)",
+            "native/services/repl/msgcore.h:243 kRxJumpRoom 12 (protected byte past the site)"
+          ],
+          "at": "native/services/repl/messages.cpp:252"
+        }
+      ],
+      "api": [
+        "KilnReplNetApi.message_hook",
+        "Replication.OnMessage"
+      ],
+      "evidence": [
+        "native/services/repl/messages.cpp:1-17",
+        "native/services/repl/messages.cpp:425-433",
+        "native/services/repl/messages.cpp:236-254",
+        "native/services/repl/msgcore.h:225-230"
+      ],
+      "confidence": "checked"
+    },
+    "repl.observe": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.repl",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "net/gs.machines",
+          "world.storage"
+        ],
+        "literals": [
+          "native/services/repl/layout.h:85 kWriterWorld 0x08",
+          "native/services/repl/layout.h:86 kWriterEntry 0x18",
+          "native/services/repl/layout.h:87 kWriterCtx 0x20",
+          "native/services/repl/layout.h:89 kWriterTick 0x38",
+          "native/services/repl/layout.h:90 kWriterSeq 0x3c",
+          "native/services/repl/layout.h:101 kCtxUnchanged 0x8db78",
+          "native/services/repl/layout.h:112 kMachineSlotStride 8",
+          "native/services/repl/layout.h:49 Batch layout (machine +0x10, sent +0x14, size 24)",
+          "native/services/repl/layout.h:121 kRegDescriptors 0x08",
+          "native/services/repl/layout.h:122 kRegCount 0x10",
+          "native/services/repl/layout.h:123 kRegSizes 0xe8",
+          "native/services/repl/layout.h:124 kRegCodecs 0x118",
+          "native/services/repl/layout.h:125 kRegReplicated 0x190 (fallback of world/registry.replicated)",
+          "native/services/repl/layout.h:126 kRegVersioned 0x1e0",
+          "native/services/repl/layout.h:127 kDescStride 0x100",
+          "native/services/repl/layout.h:130 kDescHash 0x20",
+          "native/services/repl/layout.h:131 kDescUsage 0xb0",
+          "native/services/repl/layout.h:132 kCodecStride 0x28",
+          "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+          "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+          "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "repl/SendStep",
+          "mode": "observe",
+          "at": "native/services/repl/repl.cpp:562"
+        },
+        {
+          "symbol": "repl/SendCallback",
+          "mode": "observe",
+          "at": "native/services/repl/stats.cpp:208"
+        },
+        {
+          "symbol": "repl/EntityWriter",
+          "mode": "observe",
+          "at": "native/services/repl/stats.cpp:208"
+        },
+        {
+          "symbol": "repl/AckReceive",
+          "mode": "observe",
+          "at": "native/services/repl/stats.cpp:208"
+        },
+        {
+          "symbol": "repl/EcsReset",
+          "mode": "observe",
+          "at": "native/services/repl/stats.cpp:208"
+        },
+        {
+          "symbol": "repl/DeltaWriter",
+          "mode": "observe",
+          "at": "native/services/repl/watch.cpp:694"
+        }
+      ],
+      "api": [
+        "KilnReplApi.stats_enable",
+        "KilnReplApi.peer_stats",
+        "KilnReplApi.watch",
+        "KilnReplApi.capture",
+        "Replication.Stats",
+        "Replication.Watch"
+      ],
+      "evidence": [
+        "native/services/repl/repl.cpp:477-485",
+        "native/services/repl/repl.cpp:104-107",
+        "native/services/repl/repl.cpp:159-200",
+        "native/services/repl/stats.cpp:118-200",
+        "native/services/repl/watch.cpp:187-192",
+        "native/services/repl/layout.h:80-149"
+      ],
+      "confidence": "checked",
+      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through compiled-in WriterArgs, context and registry offsets: layout.h)"
+    },
+    "repl.schema": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.repl.net",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/repl/schema.cpp:25 the game's BitCursor (0x30 bytes)",
+          "native/services/repl/schema.cpp:85 schema records 0x28 bytes apart in the exe's data"
+        ]
+      },
+      "api": [
+        "KilnReplNetApi.schema_find",
+        "KilnReplNetApi.schema_decode",
+        "KilnReplNetApi.schema_encode",
+        "Replication.Decode",
+        "Replication.Encode"
+      ],
+      "evidence": [
+        "native/services/repl/schema.cpp:1-10",
+        "native/services/repl/schema.cpp:178-182"
+      ],
+      "confidence": "checked",
+      "note": "calls the game's own codec over Kiln's buffers and reads schema records; what gets injected afterwards is repl.messages"
+    },
+    "repl.touch": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.repl.net",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "writes": [
+        {
+          "what": "an entity's replication version moved (and its save mark) by kiln.world's write_other on a carrier component (CurrentTransform, ItemState, Inventory, NetworkServerProgress), no byte changed",
+          "via": [
+            "repl/MarkReplication"
+          ],
+          "at": "native/services/repl/touch.cpp:48"
+        }
+      ],
+      "api": [
+        "KilnReplNetApi.touch",
+        "Replication.Touch"
+      ],
+      "evidence": [
+        "native/services/repl/touch.cpp:1-12",
+        "native/services/repl/touch.cpp:64-95",
+        "native/services/repl/touch.cpp:36-50"
+      ],
+      "confidence": "checked",
+      "note": "repl/MarkReplication is reached through the game's WriteOther -> WriteMark inside kiln.world's program, not called by kiln.repl directly"
+    }
+  }
+}

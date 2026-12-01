@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "area": "characters",
+  "capabilities": {
+    "characters.id": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "players/rec.account",
+          "players/rec.stride",
+          "players/rec.count"
+        ],
+        "capabilities": [
+          "kiln.players"
+        ],
+        "literals": [
+          "native/services/characters/characters.cpp:98 player slot = record handle & 0x3F"
+        ]
+      },
+      "api": [
+        "kiln.characters.by_handle",
+        "kiln.characters.by_slot"
+      ],
+      "evidence": [
+        "native/services/characters/characters.cpp:190-192",
+        "native/services/characters/characters.cpp:72-111"
+      ],
+      "confidence": "checked",
+      "note": "kiln.items' items.storage also reads characters/rec.character (storage.cpp:1840); that use is under items.storage."
+    },
+    "kiln.characters": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.characters",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "characters.id"
+        ],
+        "capabilities": [
+          "kiln.players"
+        ],
+        "literals": [
+          "native/services/characters/characters.cpp:98 player slot = record handle & 0x3F"
+        ]
+      },
+      "api": [
+        "Player.CharacterId",
+        "PlayerCharacters",
+        "kiln.characters.by_handle",
+        "kiln.characters.by_slot"
+      ],
+      "evidence": [
+        "native/services/characters/characters.cpp:180-207",
+        "native/services/characters/characters.cpp:72-111"
+      ],
+      "confidence": "checked",
+      "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."
+    }
+  }
+}

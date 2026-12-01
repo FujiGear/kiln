@@ -1,0 +1,365 @@
+{
+  "format": 1,
+  "area": "camera",
+  "capabilities": {
+    "camera.local": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_pose"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see camera.local_*",
+          "at": "managed/services/Kiln.Camera/Camera.cs:90"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Camera/Camera.cs:90",
+        "managed/services/Kiln.Camera/CameraCapabilities.cs:15"
+      ],
+      "confidence": "guess",
+      "note": "the managed local camera API over the local rows"
+    },
+    "camera.local_fov": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "camera/RenderFovSelected",
+          "mode": "steer",
+          "at": "native/services/camera/local.cpp:339"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/camera/local.cpp:342"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local camera's field of view written into the selected visual request",
+          "via": [
+            "camera/RenderFovSelected",
+            "camera/VisualFrameReady"
+          ],
+          "at": "native/services/camera/local.cpp:339"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/local.cpp:321-345",
+        "native/services/camera/camera.cpp:355-360"
+      ],
+      "confidence": "checked",
+      "note": "the local camera's field of view written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.local_pose": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "camera/RenderFovSelected",
+          "mode": "steer",
+          "at": "native/services/camera/local.cpp:339"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/camera/local.cpp:342"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local camera's position and rotation written into the selected visual request",
+          "via": [
+            "camera/RenderFovSelected",
+            "camera/VisualFrameReady"
+          ],
+          "at": "native/services/camera/local.cpp:339"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/local.cpp:321-345",
+        "native/services/camera/camera.cpp:355-360"
+      ],
+      "confidence": "checked",
+      "note": "the local camera's position and rotation written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.local_profile": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "camera/RenderFovSelected",
+          "mode": "steer",
+          "at": "native/services/camera/local.cpp:339"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/camera/local.cpp:342"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local camera's profile (distance, offsets) written into the selected visual request",
+          "via": [
+            "camera/RenderFovSelected",
+            "camera/VisualFrameReady"
+          ],
+          "at": "native/services/camera/local.cpp:339"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/local.cpp:321-345",
+        "native/services/camera/camera.cpp:355-360"
+      ],
+      "confidence": "checked",
+      "note": "the local camera's profile (distance, offsets) written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.local_shake": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "camera/RenderFovSelected",
+          "mode": "steer",
+          "at": "native/services/camera/local.cpp:339"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/camera/local.cpp:342"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local camera's shake written into the selected visual request",
+          "via": [
+            "camera/RenderFovSelected",
+            "camera/VisualFrameReady"
+          ],
+          "at": "native/services/camera/local.cpp:339"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/local.cpp:321-345",
+        "native/services/camera/camera.cpp:355-360"
+      ],
+      "confidence": "checked",
+      "note": "the local camera's shake written at RenderFovSelected, 'the one place a visual request is written'; confirmed by the frame capture"
+    },
+    "camera.remote": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.server_mode"
+        ]
+      },
+      "writes": [
+        {
+          "what": "remote camera requests applied on the owner's client",
+          "at": "native/services/camera/camera.cpp:361-362"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:361-362"
+      ],
+      "confidence": "guess",
+      "note": "a client's camera driven from the server through Kiln's bridge (channel)"
+    },
+    "camera.rendered_snapshot": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/camera/local.cpp:342"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/local.cpp:321-345"
+      ],
+      "confidence": "checked",
+      "note": "the camera as it was drawn, captured at VisualFrameReady (a read of the frame)"
+    },
+    "camera.resource_profile": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "writes": [
+        {
+          "what": "a resource camera profile applied",
+          "at": "native/services/camera/camera.cpp:367"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:367"
+      ],
+      "confidence": "guess",
+      "note": "camera profiles from the game's resources applied; not walked"
+    },
+    "camera.server": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "camera.server_mode"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see camera.server_mode",
+          "layouts": [
+            "keen::ecs::NetworkCameraControl@size"
+          ],
+          "at": "managed/services/Kiln.Camera/Camera.cs:74"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Camera/Camera.cs:74",
+        "managed/services/Kiln.Camera/CameraCapabilities.cs:13"
+      ],
+      "confidence": "guess",
+      "note": "the managed server camera API over camera.server_mode"
+    },
+    "camera.server_mode": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the player's NetworkCameraControl component written through kiln.world's write program",
+          "layouts": [
+            "keen::ecs::NetworkCameraControl@size"
+          ],
+          "at": "native/services/camera/camera.cpp:344-350"
+        }
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp:344-356"
+      ],
+      "confidence": "guess",
+      "note": "a player's camera mode set from the server through kiln.world's write of NetworkCameraControl"
+    },
+    "camera.service": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.camera"
+        ]
+      },
+      "evidence": [
+        "native/services/camera/camera.cpp:333"
+      ],
+      "confidence": "checked",
+      "note": "kiln.camera's table is up (always available)"
+    },
+    "kiln.camera": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "camera.local_pose",
+          "camera.server_mode"
+        ]
+      },
+      "writes": [
+        {
+          "what": "camera.server_mode's NetworkCameraControl write; local visual requests",
+          "layouts": [
+            "keen::ecs::NetworkCameraControl@size"
+          ],
+          "at": "native/services/camera/camera.cpp:344-350"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_camera.h:39",
+        "native/services/camera/camera.cpp:104"
+      ],
+      "confidence": "guess",
+      "note": "local camera writes and the server's camera mode (see the rows)"
+    }
+  }
+}

@@ -1,0 +1,2448 @@
+{
+  "format": 1,
+  "area": "content",
+  "capabilities": {
+    "build.base_rules": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "mods.boot.resource_patches"
+        ]
+      },
+      "writes": [
+        {
+          "what": "every mod's base rules composed into one raise-only change of the game's balancing table (Flame Altar count, build zone size)",
+          "at": "native/services/content/gamedata_bootpatch.cpp:84"
+        }
+      ],
+      "api": [
+        "Build.BaseRules"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_bootpatch.cpp:83-86",
+        "native/core/abi/services/kiln_base_rules.h:1-12"
+      ],
+      "confidence": "guess",
+      "note": "written as resource patches of the BalancingTable (fields by name); not walked into baserules.hpp"
+    },
+    "content.drops": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/DefaultInventoryAcquire",
+          "mode": "observe",
+          "at": "native/services/content/content.cpp:1317"
+        }
+      ],
+      "writes": [
+        {
+          "what": "drop tables noted at acquire are patched by the store (old packs' drop rules, new items' stacks, the registry's layers)",
+          "via": [
+            "content/DefaultInventoryAcquire"
+          ],
+          "at": "native/services/content/content.cpp:560-571"
+        }
+      ],
+      "api": [
+        "Content.Drops"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:573-581",
+        "native/services/content/content.cpp:1297",
+        "native/services/content/content.cpp:1316-1322"
+      ],
+      "confidence": "checked",
+      "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
+    },
+    "content.game_texts": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.types",
+          "content.text"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Content/ContentGameTexts.cs:100-105"
+      ],
+      "confidence": "checked",
+      "note": "the game's texts read (wrong-side on a dedicated server)"
+    },
+    "content.gear": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "typed gear values (Content.Gear, the data packs' gear section) written as kiln.content field edits; gearRules as boot resource patches",
+          "at": "managed/services/Kiln.Content/GearStats.cs:120"
+        }
+      ],
+      "api": [
+        "Content.Gear"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/ContentCapabilities.cs:23-26",
+        "managed/services/Kiln.Content/GearStats.cs:110-165"
+      ],
+      "confidence": "guess",
+      "note": "off only without kiln.content; writes are kiln.content's set_field (by reflected name)"
+    },
+    "content.items": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a data pack's or mod's item field edits written into the game's ItemInfo records found through the item map (store layers over the resident bytes)",
+          "via": [],
+          "constants": [
+            "content/items.map",
+            "content/hmap.keys",
+            "content/hmap.values"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content.Items",
+        "ContentEntry.Set"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1275-1279",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "checked",
+      "note": "the item hash map is read through the hmap.* layout; every field written is found by name in the game's reflection (content.reflection), so a port proves the layout by name; the map itself is located by sigdb constants"
+    },
+    "content.level_guard": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "layouts": [
+          "keen::ItemInfo.itemLevelRange"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the item-level clamp's cmova ecx,eax patched to cmova ecx,ecx so existing item levels above the item's max are kept",
+          "via": [
+            "content/LevelClamp"
+          ],
+          "constants": [
+            "content/clamp.min_level",
+            "content/clamp.max_level"
+          ],
+          "layouts": [
+            "keen::ItemInfo.itemLevelRange"
+          ],
+          "literals": [
+            "native/services/content/store.cpp:1407 opcode bytes 0xC8 / 0xC9"
+          ],
+          "at": "native/services/content/store.cpp:1407"
+        }
+      ],
+      "api": [
+        "Content.LevelGuard"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1305-1315",
+        "native/services/content/store.cpp:1400-1415"
+      ],
+      "confidence": "checked",
+      "note": "the captured clamp offsets must equal ItemInfo.itemLevelRange read by name (reflected_level_range)"
+    },
+    "content.loca": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LocaLookup",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5767"
+        },
+        {
+          "symbol": "content/LocaRecord",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5768"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the game's text lookup answers Kiln's texts for new content ids (the result record filled by Kiln)",
+          "via": [
+            "content/LocaLookup",
+            "content/LocaRecord"
+          ],
+          "constants": [
+            "content/loca.special"
+          ],
+          "at": "native/services/content/newcontent.cpp:4295"
+        }
+      ],
+      "api": [
+        "Content.Text"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5744-5748",
+        "native/services/content/newcontent.cpp:5765-5769",
+        "native/services/content/newcontent.cpp:4274",
+        "native/services/content/newcontent.cpp:4295"
+      ],
+      "confidence": "checked"
+    },
+    "content.loca_language": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "content.loca"
+        ]
+      },
+      "api": [
+        "Content.Text"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5749-5751"
+      ],
+      "confidence": "checked",
+      "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
+    },
+    "content.loot": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "random-loot table edits written into the loot registry's records through the generic store",
+          "constants": [
+            "content/lootgen.lootreg",
+            "content/lootreg.values",
+            "content/lootreg.keys"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content.Loot"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1288-1296",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "guess",
+      "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
+    },
+    "content.loot_new": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "content.loot"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LootItems",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5797"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the random-loot candidate getter's result: new items added to the span the game rolls from",
+          "via": [
+            "content/LootItems"
+          ],
+          "constants": [
+            "content/lootreg.data",
+            "content/loot.items"
+          ],
+          "literals": [
+            "native/services/content/newcontent.cpp:5792 loot.items must be 0x14"
+          ],
+          "at": "native/services/content/newcontent.cpp:2294"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5789-5798",
+        "native/services/content/newcontent.cpp:2294"
+      ],
+      "confidence": "checked"
+    },
+    "content.loot_roll": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.loot",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/JobStorage"
+        ],
+        "constants": [
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LootContextBuilt",
+          "mode": "steer",
+          "at": "native/services/content/loot_roll.cpp:168"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a new random-loot context's level/offset/range edited by kiln.loot listeners inside the interaction program",
+          "via": [
+            "content/LootContextBuilt"
+          ],
+          "constants": [
+            "content/loot.context.rbp_disp8",
+            "content/loot.accepted_host.rsp",
+            "content/loot.level.base",
+            "content/loot.level.offset",
+            "content/loot.level.range_min",
+            "content/loot.level.range_max"
+          ],
+          "at": "native/services/content/loot_roll.cpp:69-71"
+        }
+      ],
+      "api": [
+        "LootRoll"
+      ],
+      "evidence": [
+        "native/services/content/loot_roll.cpp:57-71",
+        "native/services/content/loot_roll.cpp:126-172"
+      ],
+      "confidence": "checked"
+    },
+    "content.new": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.items",
+          "content.reflection"
+        ],
+        "symbols": [
+          "RegisterSingleton"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "RegisterSingleton",
+          "mode": "observe",
+          "at": "native/services/content/newcontent.cpp:5641"
+        },
+        {
+          "symbol": "content/ItemRegistryUpdate",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5642"
+        },
+        {
+          "symbol": "content/ItemRegistryFind",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:3960"
+        }
+      ],
+      "writes": [
+        {
+          "what": "new item and recipe definitions registered into the game's registries (items map, recipe workshop lists) at registry load; unknown item ids answered with a placeholder record",
+          "via": [
+            "content/ItemRegistryUpdate",
+            "content/ItemRegistryFind",
+            "content/RecipeFind"
+          ],
+          "constants": [
+            "content/items.map2",
+            "content/recipes.workshops",
+            "content/recipes.ws_stride",
+            "content/recipes.ws_count",
+            "content/recipes.ws_max"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/newcontent.cpp:4203"
+        }
+      ],
+      "api": [
+        "NewContent.Define",
+        "Content.Define"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5634-5645",
+        "native/services/content/newcontent.cpp:5734-5738",
+        "native/services/content/newcontent.cpp:3960-3968",
+        "native/services/content/newcontent.cpp:4203"
+      ],
+      "confidence": "checked"
+    },
+    "content.ready": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "api": [
+        "Content.Ready"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/ContentCapabilities.cs:28-30",
+        "managed/services/Kiln.Content/Content.cs:64"
+      ],
+      "confidence": "checked",
+      "note": "session row: the registries are loaded and the data packs applied (a status read)"
+    },
+    "content.recipe_menu": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ],
+        "symbols": [
+          "content/UiApp"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/CraftMenuCategories",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5781"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the crafting menu's tab/set lists returned with Kiln's station-menu layouts (recipes moved, tabs added)",
+          "via": [
+            "content/CraftMenuCategories"
+          ],
+          "constants": [
+            "content/ui.app_config",
+            "content/ui.menu_workshops",
+            "content/ui.menu_category_stride",
+            "content/ui.menu_category_subs",
+            "content/ui.menu_sub_stride",
+            "content/ui.menu_sub_recipes"
+          ],
+          "literals": [
+            "native/services/content/menulayout.h:133-134 FbUiCraftingRecipeGroup 0x38 / FbUiCraftingRecipeSet 0x28 strides and BlobArray headers +0x30 / +0x20, checked against the reflection before drawing"
+          ],
+          "at": "native/services/content/newcontent.cpp:3758"
+        }
+      ],
+      "api": [
+        "CraftMenu",
+        "StationMenus"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5754-5758",
+        "native/services/content/newcontent.cpp:5780-5784",
+        "native/services/content/newcontent.cpp:3758",
+        "native/services/content/newcontent.cpp:5684-5720"
+      ],
+      "confidence": "checked",
+      "note": "nc_menu_render compares the reflected tab and set sizes with what Kiln knows before stationmenus.render says available"
+    },
+    "content.recipe_ui": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/RecipeAll",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5786"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the crafting UI's all-recipes span answered with new recipes included",
+          "via": [
+            "content/RecipeAll"
+          ],
+          "constants": [
+            "content/recipes.all_array",
+            "content/recipes.resource"
+          ],
+          "at": "native/services/content/newcontent.cpp:4525"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5762-5764",
+        "native/services/content/newcontent.cpp:5785-5787",
+        "native/services/content/newcontent.cpp:4525"
+      ],
+      "confidence": "checked"
+    },
+    "content.recipe_ui_refresh": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "writes": [
+        {
+          "what": "the UI play data's two recipe version words set to 0xFFFFFFFF so the crafting UI rebuilds its lists",
+          "constants": [
+            "content/ui.version_a",
+            "content/ui.version_b"
+          ],
+          "literals": [
+            "native/services/content/newcontent.cpp:2135 singleton name G38UiPlayData"
+          ],
+          "at": "native/services/content/newcontent.cpp:2135"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5760-5761",
+        "native/services/content/newcontent.cpp:2135",
+        "native/services/content/newcontent.cpp:3835-3836"
+      ],
+      "confidence": "checked"
+    },
+    "content.recipes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "recipe field and ingredient-list edits written into the game's recipe records (set_recipe_stacks builds new list headers)",
+          "constants": [
+            "content/recipes.map",
+            "content/recipes.resource",
+            "content/recipes.values"
+          ],
+          "layouts": [
+            "keen::RecipeData@size"
+          ],
+          "at": "native/services/content/store.cpp:1247-1320"
+        }
+      ],
+      "api": [
+        "Content.Recipes"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1280-1287",
+        "native/services/content/store.cpp:1247-1320"
+      ],
+      "confidence": "guess",
+      "note": "the recipe map members must sit at the item map's distances (checked); the recipe record type name (keen::RecipeData) is not confirmed against the reflection catalog here"
+    },
+    "content.references": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "reference fields (GUIDs, perk slots) of items set through kiln.content table v4 (SetRef)",
+          "layouts": [
+            "keen::ItemInfo.perkReferences"
+          ],
+          "at": "managed/services/Kiln.Content/Content.cs:807-822"
+        }
+      ],
+      "api": [
+        "ContentEntry.SetRef",
+        "ContentEntry.SetPerks",
+        "ContentEntry.SetRefJson"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/ContentCapabilities.cs:20-21",
+        "managed/services/Kiln.Content/Content.cs:800-822"
+      ],
+      "confidence": "checked"
+    },
+    "content.reflection": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "api": [
+        "Content.Reflection"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1267-1274"
+      ],
+      "confidence": "checked",
+      "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
+    },
+    "content.stack_guard": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "writes": [
+        {
+          "what": "the game's stack clamp code byte patched (jbe 0x76 -> jmp 0xEB) so stacks above an item's max stack size are no longer cut",
+          "via": [
+            "content/StackClamp"
+          ],
+          "constants": [
+            "content/clamp.max_stack"
+          ],
+          "literals": [
+            "native/services/content/content.cpp:1301 clamp.max_stack must be 0x14",
+            "native/services/content/store.cpp:1387 opcode bytes 0x76 / 0xEB"
+          ],
+          "at": "native/services/content/store.cpp:1387"
+        }
+      ],
+      "api": [
+        "Content.StackGuard"
+      ],
+      "evidence": [
+        "native/services/content/content.cpp:1298-1304",
+        "native/services/content/store.cpp:1381-1396"
+      ],
+      "confidence": "checked"
+    },
+    "content.text": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.loca"
+        ]
+      },
+      "api": [
+        "Content.Text"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:4316-4335",
+        "native/services/content/newcontent.cpp:5770-5774"
+      ],
+      "confidence": "checked",
+      "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
+    },
+    "content.ui_texture": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/UiTextureGet",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5777"
+        }
+      ],
+      "writes": [
+        {
+          "what": "item icon lookups for new items answered with Kiln's textures",
+          "via": [
+            "content/UiTextureGet"
+          ],
+          "at": "native/services/content/newcontent.cpp:4487"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5752",
+        "native/services/content/newcontent.cpp:5776-5778",
+        "native/services/content/newcontent.cpp:4487"
+      ],
+      "confidence": "checked"
+    },
+    "content.voxel_materials": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.game_texts"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Content/ContentVoxelMaterials.cs:500-504"
+      ],
+      "confidence": "guess",
+      "note": "voxel material names read (the game's texts except English, which Kiln ships)"
+    },
+    "gamedata.balance_resident": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "api": [
+        "GameData.Balance"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_res.cpp:313-325"
+      ],
+      "confidence": "checked",
+      "note": "reads the BalancingRegistry singleton's resident table pointer; writes to the balancing table go through registry.balance.* and mods.boot.resource_patches"
+    },
+    "gamedata.buff_budget": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "api": [
+        "GameDataRegistry.GetBudget"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_api.cpp:484-489"
+      ],
+      "confidence": "checked",
+      "note": "reported available with the table; answers how many buff clones fit (a read)"
+    },
+    "gamedata.buff_lookup": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "api": [
+        "GameDataRegistry.GetBuff"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1936-1938",
+        "native/services/content/gamedata_clones.cpp:1462-1487",
+        "native/services/players/playerstate.cpp:995-1001",
+        "native/services/players/playerstate.cpp:1428"
+      ],
+      "confidence": "checked",
+      "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
+    },
+    "gamedata.buff_registration": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata",
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "result-bearing buff definitions registered as template clones (see gamedata.template_clones)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "gamedata/tmpl.array",
+            "gamedata/tarr.cap",
+            "gamedata/tarr.count"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone, DefinitionRegistrationOptions)",
+        "GameDataRegistry.GetRegistration"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_api.cpp:484-489",
+        "native/services/content/gamedata_clones.cpp:1214-1222"
+      ],
+      "confidence": "checked"
+    },
+    "gamedata.expanded_buff_room": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the 4,096-clone buff room reserved in the game's buff collection",
+          "via": [
+            "gamedata/GetBuffType"
+          ],
+          "constants": [
+            "gamedata/buffreg.collection"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1218"
+        }
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1214-1225"
+      ],
+      "confidence": "guess",
+      "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
+    },
+    "gamedata.template_clones": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "writes": [
+        {
+          "what": "cloned templates registered with the game's RegisterTemplateInfo into the template array (grown in place within its capacity)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "world.storage",
+            "gamedata/tmpl.array",
+            "gamedata/tarr.cap",
+            "gamedata/tarr.count"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_clones.cpp:1925-1935"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.base_rules": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "build.base_rules"
+        ]
+      },
+      "api": [
+        "BaseLimits"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_base_rules.h:1-12",
+        "native/core/abi/services/kiln_base_rules.h:44"
+      ],
+      "confidence": "checked",
+      "note": "the read side of the base rules; the balancing-table write is build.base_rules (mods.boot.resource_patches)"
+    },
+    "kiln.content": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: field edits of items/recipes/loot/drops through the store (offsets by name from the game's reflection), the stack and level guards' code bytes (see the feature rows)",
+          "via": [
+            "content/StackClamp",
+            "content/LevelClamp"
+          ],
+          "constants": [
+            "content/items.map",
+            "content/recipes.map"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_content.h:68",
+        "native/services/content/content.cpp:1266-1330",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "checked",
+      "note": "highest class of its table: content.items/recipes/loot field writes"
+    },
+    "kiln.gamedata": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: template clones and buff registrations (see gamedata.template_clones, gamedata.buff_registration)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "gamedata/tmpl.array"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameData",
+        "GameDataRegistry"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_gamedata.h:50",
+        "native/services/content/gamedata_api.cpp:480"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.internal.registry": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the host side of the registry stage (set_mode, run at resources-ready over the live bytes)",
+          "at": "native/services/content/include/kiln_registry_host.h:30-35"
+        }
+      ],
+      "api": [
+        "RegistryHost"
+      ],
+      "evidence": [
+        "native/services/content/include/kiln_registry_host.h:30-35",
+        "native/core/src/api.cpp:347"
+      ],
+      "confidence": "guess",
+      "note": "internal table the managed host drives; its writes are kiln.registry's"
+    },
+    "kiln.loot": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.loot",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.loot_roll"
+        ]
+      },
+      "writes": [
+        {
+          "what": "listeners' edits of a new random-loot context (see content.loot_roll)",
+          "via": [
+            "content/LootContextBuilt"
+          ],
+          "constants": [
+            "content/loot.level.base"
+          ],
+          "at": "native/services/content/loot_roll.cpp:69-71"
+        }
+      ],
+      "api": [
+        "LootRoll"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_loot.h:1-12",
+        "native/services/content/loot_roll.cpp:96-122"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.registry": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.registry",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ],
+        "regmap": [
+          "items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' registry edits (one data stage per start) written by the registry families' backends into the game's records, each field per the build's regmap record",
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/core/abi/services/kiln_registry.h:1-12"
+        }
+      ],
+      "api": [
+        "Registry",
+        "RegistryNative"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_registry.h:1-12",
+        "native/core/abi/services/kiln_registry.h:75"
+      ],
+      "confidence": "guess",
+      "note": "the per-field detail is in the registry.<registry>.* families; regmap gates every field (a build without a verified regmap record refuses every field)"
+    },
+    "kiln.registry.declared": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.registry.declared",
+      "class": 1,
+      "game": false,
+      "api": [
+        "RegistryDeclared"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_registry_declared.h:1-12",
+        "native/services/content/registry/declared_table.cpp:33"
+      ],
+      "confidence": "guess",
+      "note": "registries mods declare themselves (Kiln data); a declared registry's binder may still touch the game (e.g. stationMenus feeds the crafting-menu hook), which is that binder's row"
+    },
+    "kiln.registry.live": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.registry.live",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ],
+        "regmap": [
+          "items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "owner-scoped live registry changes written and reverted against Kiln's last bytes",
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/core/abi/services/kiln_registry_live.h:1-12"
+        }
+      ],
+      "api": [
+        "RegistryLive"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_registry_live.h:1-12",
+        "native/core/abi/services/kiln_registry_live.h:63"
+      ],
+      "confidence": "guess",
+      "note": "same backends as kiln.registry; not walked past the header"
+    },
+    "kiln.registry.view": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.registry.view",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ]
+      },
+      "api": [
+        "RegistryReads",
+        "RegistryViews"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_registry_view.h:1-12"
+      ],
+      "confidence": "checked",
+      "note": "read-only views; writes go through kiln.registry / kiln.registry.live only (the header says so)"
+    },
+    "mods.boot": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "RegisterSingleton",
+          "mode": "observe",
+          "at": "native/services/content/newcontent.cpp:5641"
+        },
+        {
+          "symbol": "content/ItemRegistryUpdate",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5642"
+        },
+        {
+          "symbol": "assets/ResourceInit",
+          "mode": "steer",
+          "at": "native/services/quests/native_pack.cpp:1320"
+        }
+      ],
+      "writes": [
+        {
+          "what": "mods' OnBoot stage runs inside the game's registry and resource init (definitions and resource patches applied before the game reads them)",
+          "via": [
+            "content/ItemRegistryUpdate",
+            "assets/ResourceInit"
+          ],
+          "at": "native/core/src/services/boot_service.cpp:1275-1276"
+        }
+      ],
+      "api": [
+        "Mod.OnBoot",
+        "BootPhase"
+      ],
+      "evidence": [
+        "native/core/src/services/boot_service.cpp:1275-1276",
+        "native/core/src/services/boot_service.cpp:1402",
+        "native/services/content/newcontent.cpp:5636-5645",
+        "native/services/quests/native_pack.cpp:1308-1320"
+      ],
+      "confidence": "guess",
+      "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"
+    },
+    "mods.boot.resource_patches": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.assets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "data packs' boot resource patches: field writes, list appends, components added or removed in loaded resources (up to 4096 changes per generation, 64 MiB per resource)",
+          "literals": [
+            "native/services/content/gamedata_bootpatch.cpp:87-88 4096 changes / 64 MiB caps (Kiln's, not game values)"
+          ],
+          "at": "native/services/content/gamedata_bootpatch.cpp:83"
+        }
+      ],
+      "api": [
+        "Mod.OnBoot",
+        "GearRules"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_bootpatch.cpp:75-90"
+      ],
+      "confidence": "guess",
+      "note": "fields are found by name in the reflection; the caps literals are Kiln limits, kept only so the write is listed"
+    },
+    "registry.abilities.*": {
+      "kind": "family",
+      "pattern": "registry.abilities*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "abilities"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' abilities values written into the game's keen::actor::ActorSequenceResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::actor::ActorSequenceResource.subSequences",
+            "keen::actor::ActorSequenceResource.time",
+            "keen::actor::ActorSequenceResource.duration",
+            "keen::actor::ActorSequenceResource.uprightImpulse",
+            "keen::actor::ActorSequenceResource.orientedImpulse",
+            "keen::actor::ActorSequenceResource.ignoreCostMask",
+            "keen::actor::ActorSequenceResource.impactValues"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/abilities.json:1-445",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.arsenals.*": {
+      "kind": "family",
+      "pattern": "registry.arsenals*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "arsenals"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' arsenals values written into the game's keen::enemy::EnemyArsenalRegistryResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::enemy::EnemyArsenalRegistryResource.attacks",
+            "keen::enemy::EnemyArsenalRegistryResource.description"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/arsenals.json:1-68",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.balance.*": {
+      "kind": "family",
+      "pattern": "registry.balance*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "balance"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' balance values written into the game's keen::BalancingTable by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::BalancingTable.experienceNeedPerLevel",
+            "keen::BalancingTable.killToLevelUPStart",
+            "keen::BalancingTable.killToLevelUPEnd",
+            "keen::BalancingTable.playerLevelMax",
+            "keen::BalancingTable.xpSeedEnemy",
+            "keen::BalancingTable.xpNeededFromKnowledge",
+            "keen::BalancingTable.playerLevelCap",
+            "keen::BalancingTable.skillPointsPerLevel",
+            "keen::BalancingTable.altarsPerFlameLevel",
+            "keen::BalancingTable.waterSourcesPerFlameLevel",
+            "keen::BalancingTable.buildzoneSizesPerAltarLevel",
+            "keen::BalancingTable.x",
+            "keen::BalancingTable.y",
+            "keen::BalancingTable.z",
+            "keen::BalancingTable.playerBaseFogResistance",
+            "keen::BalancingTable.playerFogResistancePerFlameLevel",
+            "keen::BalancingTable.durabilityStart",
+            "keen::BalancingTable.durabilityGrowth",
+            "keen::BalancingTable.perkUpgradeCostSeed",
+            "keen::BalancingTable.perkCostCreep",
+            "keen::BalancingTable.perkCostFactorWeaponsShield",
+            "keen::BalancingTable.perkCostFactorArmor",
+            "keen::BalancingTable.perkCostFactorRings",
+            "keen::BalancingTable.advancedPerkCostNominator",
+            "keen::BalancingTable.advancedPerkCostStartLevel",
+            "keen::BalancingTable.rarityDurabilityMod",
+            "keen::BalancingTable.gemSlotProbability",
+            "keen::BalancingTable.trashStart",
+            "keen::BalancingTable.trashEnd",
+            "keen::BalancingTable.gemCrafting",
+            "keen::BalancingTable.fishingDifficultySettings"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/balance.json:1-686",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.buffs.*": {
+      "kind": "family",
+      "pattern": "registry.buffs*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "buffs"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' buffs values written into the game's keen::BuffTypeCollectionResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::BuffTypeCollectionResource.defaultLifeTime",
+            "keen::BuffTypeCollectionResource.applyType",
+            "keen::BuffTypeCollectionResource.impactValues",
+            "keen::BuffTypeCollectionResource.impact"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/buffs.json:1-104",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.creatures.*": {
+      "kind": "family",
+      "pattern": "registry.creatures*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "creatures"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' creatures values written into the game's keen::ecs::TemplateResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::TemplateResource.DamageMod",
+            "keen::ecs::TemplateResource.EnemyScaling",
+            "keen::ecs::TemplateResource.Faction",
+            "keen::ecs::TemplateResource.Wildlife",
+            "keen::ecs::TemplateResource.Level",
+            "keen::ecs::TemplateResource.RandomLoot",
+            "keen::ecs::TemplateResource.RandomLootSlotCount",
+            "keen::ecs::TemplateResource.DamageSusceptibility",
+            "keen::ecs::TemplateResource.ScaleComponent",
+            "keen::ecs::TemplateResource.Enemy01BehaviorState",
+            "keen::ecs::TemplateResource.Movement",
+            "keen::ecs::TemplateResource.ExperienceSource"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/creatures.json:1-454",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.difficulty.*": {
+      "kind": "family",
+      "pattern": "registry.difficulty*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "difficulty"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' difficulty values written into the game's keen::GameSettingsPresetsResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::GameSettingsPresetsResource.minValues",
+            "keen::GameSettingsPresetsResource.maxValues"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/difficulty.json:1-525",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.difficultyPresets.*": {
+      "kind": "family",
+      "pattern": "registry.difficultyPresets*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "difficultyPresets"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' difficultyPresets values written into the game's keen::GameSettingsPresetsResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::GameSettingsPresetsResource.settings"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/difficultyPresets.json:1-411",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.difficultyUi.*": {
+      "kind": "family",
+      "pattern": "registry.difficultyUi*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "difficultyUi"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' difficultyUi values written into the game's keen::FbUiBundle by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::FbUiBundle.difficultySettings"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/difficultyUi.json:1-336",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.drops.*": {
+      "kind": "family",
+      "pattern": "registry.drops*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "drops"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' drops values written into the game's keen::ecs::DefaultInventoryResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::DefaultInventoryResource.rootGroup",
+            "keen::ecs::DefaultInventoryResource.countMin",
+            "keen::ecs::DefaultInventoryResource.countMax",
+            "keen::ecs::DefaultInventoryResource.spawnProbability",
+            "keen::ecs::DefaultInventoryResource.weight"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/drops.json:1-62",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.fog.*": {
+      "kind": "family",
+      "pattern": "registry.fog*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "fog"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' fog values written into the game's keen::VolumetricFog3Resource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::VolumetricFog3Resource.materials",
+            "keen::VolumetricFog3Resource.rainExtinction",
+            "keen::VolumetricFog3Resource.snowExtinction",
+            "keen::VolumetricFog3Resource.blizzardExtinction",
+            "keen::VolumetricFog3Resource.dangerousBarrierFogMaterial",
+            "keen::VolumetricFog3Resource.deadlyBarrierFogMaterial",
+            "keen::VolumetricFog3Resource.heightFogMaterial"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/fog.json:1-187",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.impacts.*": {
+      "kind": "family",
+      "pattern": "registry.impacts*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "impacts"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' impacts values written into the game's keen::ecs::TemplateResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::TemplateResource.LifeTime",
+            "keen::ecs::TemplateResource.ImpactConfiguration",
+            "keen::ecs::TemplateResource.ColliderResourceComponent",
+            "keen::ecs::TemplateResource.StaticGravityModifier"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/impacts.json:1-77",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.intro.*": {
+      "kind": "family",
+      "pattern": "registry.intro*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "intro"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' intro values written into the game's keen::FbUiBundle by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::FbUiBundle.preGame"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/intro.json:1-53",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.items.*": {
+      "kind": "family",
+      "pattern": "registry.items*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "items"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' items values written into the game's keen::ItemInfo by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ItemInfo.maxStackSize",
+            "keen::ItemInfo.rarity",
+            "keen::ItemInfo.generateRarity",
+            "keen::ItemInfo.itemLevelRange",
+            "keen::ItemInfo.gemSlotOverride",
+            "keen::ItemInfo.perkReferences",
+            "keen::ItemInfo.perkIds",
+            "keen::ItemInfo.damageSetup",
+            "keen::ItemInfo.blockSetup",
+            "keen::ItemInfo.impactValues",
+            "keen::ItemInfo.fuelSetup",
+            "keen::ItemInfo.comfortSetup",
+            "keen::ItemInfo.armorSetup",
+            "keen::ItemInfo.equipment"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/items.json:1-884",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.limits.*": {
+      "kind": "family",
+      "pattern": "registry.limits*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "regmap": [
+          "limits"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' limits values written into the game's hooks by each row's member paths (backends: hook); each field row is decided by the build's regmap record",
+          "layouts": []
+        }
+      ],
+      "evidence": [
+        "regmap/common/limits.json:1-30",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "guess",
+      "note": "the registry's values are Kiln hooks, not game resource members (entries kind \"hooks\"); which hook steers what is not traced here"
+    },
+    "registry.loot.*": {
+      "kind": "family",
+      "pattern": "registry.loot*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "loot"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' loot values written into the game's keen::LootableItemsResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::LootableItemsResource.stackSizeMin",
+            "keen::LootableItemsResource.stackSizeMax",
+            "keen::LootableItemsResource.stackSizeScalable",
+            "keen::LootableItemsResource.stackSizeMaxScaled",
+            "keen::LootableItemsResource.rarities",
+            "keen::LootableItemsResource.useUiRarity",
+            "keen::LootableItemsResource.uiRarity"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/loot.json:1-84",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.lootRules.*": {
+      "kind": "family",
+      "pattern": "registry.lootRules*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "lootRules"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' lootRules values written into the game's keen::LootableItemsResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::LootableItemsResource.globalRarityDropRates"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/lootRules.json:1-57",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.mapMarkerLooks.*": {
+      "kind": "family",
+      "pattern": "registry.mapMarkerLooks*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "mapMarkerLooks"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' mapMarkerLooks values written into the game's keen::MapMarkerRegistryResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::MapMarkerRegistryResource.isFastTravelDestination"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/mapMarkerLooks.json:1-24",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.mapZoom.*": {
+      "kind": "family",
+      "pattern": "registry.mapZoom*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "mapZoom"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' mapZoom values written into the game's keen::FbUiBundle by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::FbUiBundle.menu",
+            "keen::FbUiBundle.zoomScale"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/mapZoom.json:1-33",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.materials.*": {
+      "kind": "family",
+      "pattern": "registry.materials*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "materials"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' materials values written into the game's keen::TerraformingEfficiencyRegistryResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::TerraformingEfficiencyRegistryResource.hardness",
+            "keen::TerraformingEfficiencyRegistryResource.healthPoints",
+            "keen::TerraformingEfficiencyRegistryResource.damageSusceptibility",
+            "keen::TerraformingEfficiencyRegistryResource.blocksPerLootItemExchangeRate"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/materials.json:1-72",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.movement.*": {
+      "kind": "family",
+      "pattern": "registry.movement*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "movement"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' movement values written into the game's keen::ecs::TemplateResource by each row's member paths (backends: boot, live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::TemplateResource.MovementColliderConfig",
+            "keen::ecs::TemplateResource.FallDamage",
+            "keen::ecs::TemplateResource.FogOfWarDiscovery",
+            "keen::ecs::TemplateResource.SlopeConfig",
+            "keen::ecs::TemplateResource.Locomotion"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/movement.json:1-162",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.perks.*": {
+      "kind": "family",
+      "pattern": "registry.perks*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "perks"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' perks values written into the game's keen::Perk by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::Perk.perkArmorSetup",
+            "keen::Perk.damageModifier",
+            "keen::Perk.impactValues"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/perks.json:1-259",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.randomLoot.*": {
+      "kind": "family",
+      "pattern": "registry.randomLoot*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "randomLoot"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' randomLoot values written into the game's keen::DefaultLootLabelCollectionResource, keen::SceneRandomLootResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::DefaultLootLabelCollectionResource.modifier",
+            "keen::SceneRandomLootResource.modifier"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/randomLoot.json:1-213",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.recipes.*": {
+      "kind": "family",
+      "pattern": "registry.recipes*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "recipes"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' recipes values written into the game's keen::RecipeRegistryResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::RecipeRegistryResource.input",
+            "keen::RecipeRegistryResource.itemStack",
+            "keen::RecipeRegistryResource.inputItemCategory",
+            "keen::RecipeRegistryResource.output",
+            "keen::RecipeRegistryResource.item",
+            "keen::RecipeRegistryResource.itemRef",
+            "keen::RecipeRegistryResource.count",
+            "keen::RecipeRegistryResource.craftingDuration",
+            "keen::RecipeRegistryResource.knowledgeRequirement"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/recipes.json:1-114",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.skills.*": {
+      "kind": "family",
+      "pattern": "registry.skills*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "skills"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' skills values written into the game's keen::SkillTreeResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::SkillTreeResource.costs",
+            "keen::SkillTreeResource.configValues",
+            "keen::SkillTreeResource.incomingLinks",
+            "keen::SkillTreeResource.outgoingLinks"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/skills.json:1-102",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.spawns.*": {
+      "kind": "family",
+      "pattern": "registry.spawns*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "spawns"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' spawns values written into the game's keen::ecs::TemplateResource by each row's member paths (backends: live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::TemplateResource.RandomSpawner"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/spawns.json:1-106",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.stations.*": {
+      "kind": "family",
+      "pattern": "registry.stations*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "regmap": [
+          "stations"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "evidence": [
+        "regmap/common/stations.json:1-35",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "every row of regmap/common/stations.json has backend \"none\" on this tree: nothing is written into the game, the rows only report. one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.storage.*": {
+      "kind": "family",
+      "pattern": "registry.storage*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "storage"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' storage values written into the game's keen::ecs::TemplateResource by each row's member paths (backends: boot, live); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::ecs::TemplateResource.InventoryCraftingStock"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/storage.json:1-57",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.terrainMaterials.*": {
+      "kind": "family",
+      "pattern": "registry.terrainMaterials*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "terrainMaterials"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' terrainMaterials values written into the game's keen::TerraformingEfficiencyRegistryResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::TerraformingEfficiencyRegistryResource.hardness",
+            "keen::TerraformingEfficiencyRegistryResource.healthPoints",
+            "keen::TerraformingEfficiencyRegistryResource.damageSusceptibility",
+            "keen::TerraformingEfficiencyRegistryResource.terrainPerLootItemExchangeRate"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/terrainMaterials.json:1-72",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.world.*": {
+      "kind": "family",
+      "pattern": "registry.world*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "regmap": [
+          "world"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' world values written into the game's keen::SceneResource by each row's member paths (backends: boot); each field row is decided by the build's regmap record",
+          "layouts": [
+            "keen::SceneResource.noBuildZones",
+            "keen::SceneResource.worldBoxMin",
+            "keen::SceneResource.worldBoxMax",
+            "keen::SceneResource.resetPlayersOutOfBounds",
+            "keen::SceneResource.areaMin",
+            "keen::SceneResource.areaMax"
+          ]
+        }
+      ],
+      "evidence": [
+        "regmap/common/world.json:1-142",
+        "native/services/content/registry/regmap.cpp:494-501"
+      ],
+      "confidence": "checked",
+      "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "stationmenus.render": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.recipe_menu"
+        ]
+      },
+      "writes": [
+        {
+          "what": "station menu layouts drawn by the crafting-menu hook (see content.recipe_menu)",
+          "via": [
+            "content/CraftMenuCategories"
+          ],
+          "constants": [
+            "content/ui.menu_category_stride",
+            "content/ui.menu_sub_stride"
+          ],
+          "at": "native/services/content/newcontent.cpp:3758"
+        }
+      ],
+      "api": [
+        "StationMenus"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/StationMenuCaps.cs:16-26",
+        "native/services/content/newcontent.cpp:5684-5720"
+      ],
+      "confidence": "checked",
+      "note": "game client only (a dedicated server reports WrongSide); the client side only"
+    },
+    "stationmenus.store": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "game": false,
+      "api": [
+        "StationMenus"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/StationMenuCaps.cs:13-15",
+        "native/services/content/stationmenus_registry.cpp:1-3"
+      ],
+      "confidence": "checked",
+      "note": "kiln.stationmenus' store of menu layouts: Kiln data, no game memory (the declared registry kiln:stationMenus)"
+    },
+    "stationmenus.sync.v1": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "api": [
+        "StationMenus"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/StationMenuCaps.cs:27-33"
+      ],
+      "confidence": "checked",
+      "note": "the kiln:station-menu channel is open (and on a server kiln.net can hold joining Kiln clients); moves Kiln data only"
+    }
+  }
+}

@@ -47,6 +47,10 @@
 #           reviewed exemption ("// kiln-game-value: <source or reason>", or a row of tools/gate/game_values.tsv, which holds
 #           the 12-01 inventory). A new one fails here (owner 12-01); KILN_GAME_VALUES_WARN=1 downgrades the stage to a
 #           warning for an emergency hotfix (docs/kiln/sigport.md, "Game values come from the build")
+#   capdeps tools/capdeps/capdeps.py and its tests (a second): the capability dependency manifest (sigdb/capabilities/,
+#           its README): every entry's class, inputs, hooks and writes are well formed and name real sigdb, regmap, engine
+#           profile and capability names, with no capability cycle, and every row the code declares has an entry. WARN
+#           only: its findings never fail the check (nothing enforces the manifest yet)
 #   build   every managed project with a PublicAPI.Shipped.txt (found by that file, so gate 1, the PublicApiAnalyzers
 #           record, runs), Kiln.Host and the unit test projects: one Release build of one generated solution
 #           ($KILN_OUT/check/check.slnx), so each project is built once
@@ -250,6 +254,23 @@ case $rc in
 esac
 # a row allowing more uses than the code has would let a new one in unseen: shown, not blocking
 ((rc <= 1)) && grep -E '^game-values: stale allowlist row' "$work/values.log" | head -20
+# capdeps (warn only)
+t=$SECONDS
+python3 -I "$repo/tools/capdeps/capdeps.py" >"$work/capdeps.log" 2>&1
+rc=$?
+python3 -I -m unittest discover -s "$repo/tools/capdeps" -p 'test_*.py' >"$work/capdeps-tests.log" 2>&1
+trc=$?
+capdeps_tests=$(grep -oE '^Ran [0-9]+ tests' "$work/capdeps-tests.log" | sed 's/^Ran //')
+if ((rc == 0 && trc == 0)) && ! grep -q '^capdeps: WARN' "$work/capdeps.log"; then
+  result capdeps OK $((SECONDS - t)) "$(tail -1 "$work/capdeps.log" | sed 's/^capdeps: OK: //'); tests: ${capdeps_tests:-none}"
+else
+  result capdeps WARN $((SECONDS - t)) "the capability manifest (sigdb/capabilities; not enforced, the check goes on):"
+  grep -E '^capdeps: ERROR' "$work/capdeps.log" | head -20
+  grep -E '^capdeps: WARN' "$work/capdeps.log" | head -10
+  ((rc == 0 || rc == 1)) || tail -5 "$work/capdeps.log"
+  ((trc == 0)) || grep -E -A8 '^(FAIL|ERROR):' "$work/capdeps-tests.log" | head -30
+  tail -1 "$work/capdeps.log"
+fi
 
 # build
 t=$SECONDS

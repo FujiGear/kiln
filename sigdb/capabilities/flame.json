@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "area": "flame",
+  "capabilities": {
+    "kiln.flame": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.flame",
+      "class": 3,
+      "writes": [
+        {
+          "what": "flame rules applied",
+          "at": "native/plugins/flame/include/kiln_flame.h:5-14"
+        }
+      ],
+      "evidence": [
+        "native/plugins/flame/include/kiln_flame.h:5-14",
+        "managed/services/Kiln.Rules/CreativeFlame.cs:20"
+      ],
+      "confidence": "guess",
+      "note": "the flame plugin (creative flame rules)"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "area": "questmark",
+  "capabilities": {
+    "kiln.questmark": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.questmark",
+      "class": 3,
+      "writes": [
+        {
+          "what": "a quest marker shown on an NPC",
+          "at": "native/services/questmark/kiln_questmark.h:16"
+        }
+      ],
+      "evidence": [
+        "native/services/questmark/kiln_questmark.h:16"
+      ],
+      "confidence": "guess",
+      "note": "quest markers placed on NPCs"
+    }
+  }
+}

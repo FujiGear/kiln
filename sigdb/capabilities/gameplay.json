@@ -1,0 +1,1236 @@
+{
+  "format": 1,
+  "area": "gameplay",
+  "capabilities": {
+    "events.build": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "evidence": [
+        "sigdb/symbols/server.d/dev28-07-cancelable-events.json:177",
+        "native/services/gameplay/hooks.cpp:405",
+        "native/services/gameplay/hooks.cpp:417"
+      ],
+      "note": "No code asks feature(\"events.build\") (grep of native/ and managed/ at cb12eff7): it is a declaration of chapter 07's build events. Its symbols are the ones kiln.gameplay hooks to steer (gameplay.build, gameplay.terraform: return false / the impact error result) and kiln.rules detours TerraformImpact, so 3 by what its symbols are used for; the row itself gates nothing today."
+    },
+    "gameplay.altar_actions": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay.protect",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "refuses a Flame Altar action: stores PlayerInput's altar version into ServerConsumedPlayerInput's consumed field, as if inventory_actions had run it",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.altar",
+            "gameplay/pi.altar.version",
+            "gameplay/pi.altar.base",
+            "gameplay/pi.altar.type"
+          ],
+          "at": "native/services/gameplay/protect.cpp:417"
+        }
+      ],
+      "api": [
+        "AltarActionEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/protect.cpp:612-615",
+        "native/services/gameplay/protect.cpp:403-417",
+        "native/services/gameplay/protect_core.h:177"
+      ],
+      "confidence": "checked"
+    },
+    "gameplay.build": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/PlaceBlueprint",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:405"
+        },
+        {
+          "symbol": "gameplay/PlaceProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:407"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:409"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock2",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:411"
+        },
+        {
+          "symbol": "gameplay/PickUpProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:413"
+        }
+      ],
+      "writes": [
+        {
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "via": [
+            "gameplay/PlaceBlueprint",
+            "gameplay/PlaceProp"
+          ],
+          "constants": [
+            "gameplay/op.player"
+          ],
+          "literals": [
+            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:95"
+        }
+      ],
+      "api": [
+        "BuildEvent",
+        "Gameplay.Protect"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:519-524",
+        "native/services/gameplay/hooks.cpp:80-154",
+        "native/services/gameplay/hooks.cpp:405-414"
+      ],
+      "confidence": "checked",
+      "note": "DismantleBlock, DismantleBlock2 and PickUpProp have no symbol entry in sigdb (only the feature's list and the @gameplay/Dismantle.calls capture name them), so they are hook sites here and not in via: a port cannot prove them by name yet. Steering hook only: the refusal is a return value, no game memory is written. The PlaceProp position read at desc+0x10 is a compiled-in offset on the steer path (listed in the write's literals)."
+    },
+    "gameplay.build_hooks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/PlaceBlueprint",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:405"
+        },
+        {
+          "symbol": "gameplay/PlaceProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:407"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:409"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock2",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:411"
+        },
+        {
+          "symbol": "gameplay/PickUpProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:413"
+        }
+      ],
+      "writes": [
+        {
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "via": [
+            "gameplay/PlaceBlueprint",
+            "gameplay/PlaceProp"
+          ],
+          "constants": [
+            "gameplay/op.player"
+          ],
+          "literals": [
+            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:95"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.build"
+        ],
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "api": [
+        "Gameplay.Protect",
+        "BuildEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:32-43",
+        "native/services/gameplay/hooks.cpp:405-414",
+        "managed/services/Kiln.Gameplay/Gameplay.cs:305"
+      ],
+      "confidence": "checked",
+      "note": "The session row of the build hook group (state of the on-demand install)."
+    },
+    "gameplay.container_ops": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay.protect",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "refuses a sort, area deposit or storage upgrade: stores PlayerInput's action version into ServerConsumedPlayerInput's consumed field",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.sort",
+            "gameplay/scpi.deposit",
+            "gameplay/scpi.upgrade",
+            "gameplay/pi.sort.version",
+            "gameplay/pi.sort.target",
+            "gameplay/pi.deposit.version",
+            "gameplay/pi.deposit.target",
+            "gameplay/pi.deposit.enable",
+            "gameplay/pi.upgrade.version",
+            "gameplay/pi.upgrade.storage"
+          ],
+          "at": "native/services/gameplay/protect.cpp:384"
+        }
+      ],
+      "api": [
+        "ContainerActionEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/protect.cpp:605-611",
+        "native/services/gameplay/protect.cpp:392-401",
+        "native/services/gameplay/protect.cpp:384"
+      ],
+      "confidence": "checked"
+    },
+    "gameplay.craft": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "gameplay/CraftRecipe",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:415"
+        }
+      ],
+      "inputs": {
+        "literals": [
+          "native/services/gameplay/hooks.cpp:232 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp:235 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+        ]
+      },
+      "api": [
+        "ItemCraftedEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:510",
+        "native/services/gameplay/hooks.cpp:284-307",
+        "native/services/gameplay/hooks.cpp:415"
+      ],
+      "confidence": "checked",
+      "note": "The detour calls the original with the same arguments and returns its result. Around the call it tells kiln-items (kiln_stations_set_craft_context, hooks.cpp:249-260) which station crafts, so kiln.stations' crafting sources exclude it: Kiln state only, kiln.items' payment rows carry that write."
+    },
+    "gameplay.craft_hooks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "gameplay/CraftRecipe",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:415"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.craft",
+          "gameplay.craft_phase"
+        ],
+        "capabilities": [
+          "kiln.hooks"
+        ],
+        "literals": [
+          "native/services/gameplay/hooks.cpp:232 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp:235 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+        ]
+      },
+      "api": [
+        "ItemCraftedEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:32-43",
+        "native/services/gameplay/hooks.cpp:284-307",
+        "managed/services/Kiln.Gameplay/Gameplay.cs:634"
+      ],
+      "confidence": "checked",
+      "note": "Session row of the craft hook group: an observe detour (see gameplay.craft for the kiln-items station context it sets)."
+    },
+    "gameplay.craft_phase": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "gameplay/CraftRecipe",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:415"
+        }
+      ],
+      "api": [
+        "ItemCraftedEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:511-518",
+        "native/services/gameplay/craft_phase.h:31-39"
+      ],
+      "confidence": "checked",
+      "note": "Reads the craft context's flags byte (craft.flags_frame - craft.ctx_frame) to report an automated station's cycle once; decides only whether an event is posted."
+    },
+    "gameplay.discard": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ],
+        "literals": [
+          "native/services/gameplay/intercept.cpp:477 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots, read for the event)"
+        ]
+      },
+      "writes": [
+        {
+          "what": "cancels a Destroy or Trash of a stack: stores PlayerInput's version into ServerConsumedPlayerInput's consumed field, as if inventory_actions had run it",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.transfer",
+            "gameplay/scpi.item",
+            "gameplay/pi.transfer.version",
+            "gameplay/pi.transfer.type",
+            "gameplay/pi.transfer.slot",
+            "gameplay/pi.item.version",
+            "gameplay/pi.item.type",
+            "gameplay/pi.item.slot"
+          ],
+          "literals": [
+            "native/services/gameplay/intercept.cpp:457 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2 (pick the action to cancel)"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:484"
+        }
+      ],
+      "api": [
+        "ItemTossEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:531-537",
+        "native/services/gameplay/intercept.cpp:457-517"
+      ],
+      "confidence": "checked"
+    },
+    "gameplay.entities": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "spawn/CreateEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:188"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:190"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/entities.cpp:240"
+        }
+      ],
+      "inputs": {
+        "capabilities": [
+          "kiln.spawn"
+        ],
+        "literals": [
+          "native/services/gameplay/entities.cpp:36 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp:34 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+        ]
+      },
+      "api": [
+        "EntityJoinLevelEvent",
+        "EntityLeaveLevelEvent",
+        "Gameplay.WatchEntities"
+      ],
+      "evidence": [
+        "native/services/gameplay/entities.cpp:164-193",
+        "native/services/gameplay/entities.cpp:139-156",
+        "native/services/gameplay/entities.cpp:236-242"
+      ],
+      "confidence": "checked",
+      "note": "The detours only record (they call the original unchanged); the row is 3 because a canceled join destroys the entity in Post through kiln.spawn."
+    },
+    "gameplay.entities_hooks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "spawn/CreateEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:188"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:190"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/entities.cpp:240"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.entities"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.spawn"
+        ],
+        "literals": [
+          "native/services/gameplay/entities.cpp:36 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp:34 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+        ]
+      },
+      "api": [
+        "Gameplay.WatchEntities",
+        "EntityJoinLevelEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:32-43",
+        "native/services/gameplay/entities.cpp:188-191",
+        "native/services/gameplay/entities.cpp:236-242",
+        "managed/services/Kiln.Gameplay/Gameplay.cs:446"
+      ],
+      "confidence": "checked",
+      "note": "Session row of the entity hook group."
+    },
+    "gameplay.entity_events": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "spawn/CreateEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:188"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:190"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/entities.cpp:240"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.entities"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.spawn"
+        ],
+        "literals": [
+          "native/services/gameplay/entities.cpp:36 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp:34 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+        ]
+      },
+      "api": [
+        "Gameplay.EntityEventsAvailable",
+        "Gameplay.WatchEntities"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:40-42",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:22",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:67"
+      ],
+      "confidence": "checked",
+      "note": "Static alias of the entity hook group (available while resolved, unavailable when the group is refused); managed reports it only with an old native table."
+    },
+    "gameplay.objects": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay.protect"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/PickUpProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:141"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a protected object refuses item moves, container actions and altar actions by storing the action version into ServerConsumedPlayerInput",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.transfer",
+            "gameplay/scpi.sort",
+            "gameplay/scpi.deposit",
+            "gameplay/scpi.upgrade",
+            "gameplay/scpi.altar"
+          ],
+          "at": "native/services/gameplay/protect_core.h:177"
+        },
+        {
+          "what": "a protected object refuses a craft (station field zeroed) or an interaction/loot (record rewritten to DeclinedInteraction) in the pending-event buffer",
+          "constants": [
+            "gameplay/storage.pending",
+            "gameplay/buffer.used",
+            "gameplay/record.size"
+          ],
+          "literals": [
+            "native/services/gameplay/intercept.cpp:102 CraftRecipeEvent record +8+0xC station = 0",
+            "native/services/gameplay/intercept.cpp:62 DeclinedInteraction record {hash; ...; guest +8, host +0xC, offer +0x10}"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:102"
+        },
+        {
+          "what": "a protected prop refuses its pick-up (PickUpProp returns false without running)",
+          "at": "native/services/gameplay/hooks.cpp:141"
+        }
+      ],
+      "api": [
+        "Gameplay.ProtectObject",
+        "Gameplay.ProtectedObjects"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:100",
+        "native/services/gameplay/protect.cpp:543-559",
+        "native/services/gameplay/hooks.cpp:141-151",
+        "native/services/gameplay/intercept.cpp:96-104"
+      ],
+      "confidence": "checked",
+      "note": "Reported from kiln.gameplay.protect's status (Objects); the object checks run inside kiln.gameplay's intercept, build hooks and protect_pre."
+    },
+    "gameplay.objects.client": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:84-85"
+      ],
+      "confidence": "checked",
+      "note": "Always reported unavailable (the client prompt is not built); touches nothing."
+    },
+    "gameplay.queues": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/gameplay/intercept.cpp:236 event queue = 0x48-byte entries: +0x14 stride, +0x18 count, +0x30 pages, +0x40 first page; 0x800-byte pages (read)"
+        ]
+      },
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:496-500",
+        "native/services/gameplay/intercept.cpp:219-258",
+        "native/services/gameplay/intercept.cpp:264-282"
+      ],
+      "confidence": "checked",
+      "note": "Only the DeclinedInteraction delivery check reads it (a diagnostic log line, at most 20 times); nothing is written or steered."
+    },
+    "gameplay.recipes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 1,
+      "api": [
+        "Gameplay.Recipe",
+        "Gameplay.WorkshopRecipes"
+      ],
+      "evidence": [
+        "native/services/gameplay/recipes.cpp:100-136"
+      ],
+      "confidence": "checked",
+      "note": "Calls the game's RecipeFind and reads the recipe registry (gameplay/recipes.*) under SEH."
+    },
+    "gameplay.spawn": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/QueueSpawn",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:419"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn",
+            "gameplay/RandomSpawnerSpawnRet"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:349"
+        },
+        {
+          "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:361"
+        },
+        {
+          "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:459"
+        }
+      ],
+      "inputs": {
+        "capabilities": [
+          "kiln.spawn"
+        ]
+      },
+      "api": [
+        "NaturalSpawnEvent",
+        "Gameplay.ReplaceNaturalSpawns",
+        "Gameplay.Protect"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:529-530",
+        "native/services/gameplay/hooks.cpp:341-371",
+        "native/services/gameplay/hooks.cpp:458-459"
+      ],
+      "confidence": "checked"
+    },
+    "gameplay.spawn_hooks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/QueueSpawn",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:419"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn",
+            "gameplay/RandomSpawnerSpawnRet"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:349"
+        },
+        {
+          "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:361"
+        },
+        {
+          "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:459"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.spawn"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.spawn"
+        ]
+      },
+      "api": [
+        "NaturalSpawnEvent",
+        "Gameplay.Protect"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:32-43",
+        "native/services/gameplay/hooks.cpp:341-371",
+        "managed/services/Kiln.Gameplay/Gameplay.cs:290"
+      ],
+      "confidence": "checked",
+      "note": "Session row of the natural-spawn hook group."
+    },
+    "gameplay.spawn_replace": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/QueueSpawn",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:419"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn",
+            "gameplay/RandomSpawnerSpawnRet"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:349"
+        },
+        {
+          "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:361"
+        },
+        {
+          "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:459"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.spawn"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.spawn"
+        ]
+      },
+      "api": [
+        "Gameplay.ReplaceNaturalSpawns"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:40-42",
+        "native/services/gameplay/hooks.cpp:377-394",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:70-74"
+      ],
+      "confidence": "checked",
+      "note": "Static alias of the spawn hook group."
+    },
+    "gameplay.terraform_hooks": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "gameplay/TerraformImpact",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:417"
+        }
+      ],
+      "writes": [
+        {
+          "what": "refuses a terraforming impact inside a denying zone: writes the impact's own missing-argument result into the caller's result struct and returns without running the function",
+          "via": [
+            "gameplay/TerraformImpact"
+          ],
+          "constants": [
+            "gameplay/impact.arg_offset",
+            "gameplay/impact.arg_base",
+            "gameplay/impact.arg_stride"
+          ],
+          "literals": [
+            "native/services/gameplay/hooks.cpp:206 result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp:207 result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp:208 result +8 = u8 0"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:206"
+        }
+      ],
+      "inputs": {
+        "features": [
+          "gameplay.terraform"
+        ],
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "api": [
+        "Gameplay.Protect",
+        "BuildEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/demand_hooks.cpp:32-43",
+        "native/services/gameplay/hooks.cpp:189-220",
+        "managed/services/Kiln.Gameplay/Gameplay.cs:290"
+      ],
+      "confidence": "checked",
+      "note": "Session row of the terraform hook group. Class 4: a denial writes the impact result struct at compiled-in offsets (+0 code 0x18, +4, +8)."
+    },
+    "gameplay.transfer": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.gameplay.protect",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "refuses an item move or a Destroy of another inventory's stack: stores PlayerInput's transfer version into ServerConsumedPlayerInput's consumed field",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.transfer",
+            "gameplay/pi.transfer.version",
+            "gameplay/pi.transfer.source",
+            "gameplay/pi.transfer.target",
+            "gameplay/pi.transfer.slot",
+            "gameplay/pi.transfer.to_slot",
+            "gameplay/pi.transfer.type",
+            "gameplay/pi.transfer.amount",
+            "gameplay/pi.transfer.flags"
+          ],
+          "literals": [
+            "native/services/gameplay/protect_core.h:196 InventoryActionType::Destroy = 4 (picks the destroy path)",
+            "native/services/gameplay/protect_core.h:197 TransferItemToInventoryFlags Gift 0x01, RefillStacks 0x02, MoveAll 0x04, ToActionbar 0x08, ToBackpack 0x10 (pick the path)"
+          ],
+          "at": "native/services/gameplay/protect.cpp:359"
+        }
+      ],
+      "api": [
+        "ContainerTransferEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/protect.cpp:599-604",
+        "native/services/gameplay/protect.cpp:296-367",
+        "native/services/gameplay/protect_core.h:196-210"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.gameplay": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gameplay",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent",
+          "GetEntityTransform"
+        ],
+        "constants": [
+          "world.storage",
+          "gameplay/teleport.applied",
+          "gameplay/teleport.find_ground",
+          "gameplay/teleport.target_entity"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.spawn",
+          "kiln.world",
+          "kiln.players",
+          "kiln.gate"
+        ],
+        "literals": [
+          "native/services/gameplay/internal.h:104 pending-event record sizes CraftRecipeEvent 0x38, AcceptOffered 0x18, Loot 0x80, Pickup 0x30 (which records are read)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/PlaceBlueprint",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:405"
+        },
+        {
+          "symbol": "gameplay/PlaceProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:407"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:409"
+        },
+        {
+          "symbol": "gameplay/DismantleBlock2",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:411"
+        },
+        {
+          "symbol": "gameplay/PickUpProp",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:413"
+        },
+        {
+          "symbol": "gameplay/TerraformImpact",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:417"
+        },
+        {
+          "symbol": "gameplay/CraftRecipe",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:415"
+        },
+        {
+          "symbol": "gameplay/QueueSpawn",
+          "mode": "steer",
+          "at": "native/services/gameplay/hooks.cpp:419"
+        },
+        {
+          "symbol": "spawn/CreateEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:188"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/gameplay/entities.cpp:190"
+        }
+      ],
+      "writes": [
+        {
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "via": [
+            "gameplay/PlaceBlueprint",
+            "gameplay/PlaceProp"
+          ],
+          "constants": [
+            "gameplay/op.player"
+          ],
+          "literals": [
+            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:95"
+        },
+        {
+          "what": "refuses a terraforming impact inside a denying zone: writes the impact's own missing-argument result into the caller's result struct and returns without running the function",
+          "via": [
+            "gameplay/TerraformImpact"
+          ],
+          "constants": [
+            "gameplay/impact.arg_offset",
+            "gameplay/impact.arg_base",
+            "gameplay/impact.arg_stride"
+          ],
+          "literals": [
+            "native/services/gameplay/hooks.cpp:206 result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp:207 result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp:208 result +8 = u8 0"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:206"
+        },
+        {
+          "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn",
+            "gameplay/RandomSpawnerSpawnRet"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:349"
+        },
+        {
+          "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
+          "via": [
+            "gameplay/QueueSpawn"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:361"
+        },
+        {
+          "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/hooks.cpp:459"
+        },
+        {
+          "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/gameplay/entities.cpp:240"
+        },
+        {
+          "what": "a canceled craft request zeroes the station of its pending CraftRecipeEvent record; a canceled interaction or loot rewrites its record into DeclinedInteraction",
+          "constants": [
+            "gameplay/storage.pending",
+            "gameplay/storage.pending_count",
+            "gameplay/buffer.used",
+            "gameplay/buffer.stride",
+            "gameplay/record.size",
+            "world.storage"
+          ],
+          "literals": [
+            "native/services/gameplay/intercept.cpp:102 CraftRecipeEvent record +8+0xC station = 0",
+            "native/services/gameplay/intercept.cpp:62 DeclinedInteraction record: hash at +0, guest/host/offer at +8/+0xC/+0x10"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:102"
+        },
+        {
+          "what": "a canceled teleport marks the Teleport component applied; a retarget overwrites its position",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/teleport.applied",
+            "gameplay/teleport.target_entity"
+          ],
+          "literals": [
+            "native/services/gameplay/intercept.cpp:410 Teleport +0 = target position (3 x i64 fixed point)"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:402"
+        },
+        {
+          "what": "inject: emits CraftRecipeEvent / AcceptOfferedInteractionEvent / LootInteractionEvent records through the game's emitter from kiln.gameplay's own program",
+          "via": [
+            "gameplay/EmitEvent"
+          ],
+          "literals": [
+            "native/services/gameplay/program.cpp:90 event record +0x8 actor, +0xC target, +0x10 id, +0x14 amount",
+            "native/services/gameplay/program.cpp:98 LootInteractionEvent +0x14 lootAll, +0x78 bypassInteraction"
+          ],
+          "at": "native/services/gameplay/program.cpp:90"
+        },
+        {
+          "what": "component_change: adds or removes an interaction offer's run-time components through kiln.world's queue",
+          "at": "native/services/gameplay/program.cpp:114"
+        },
+        {
+          "what": "discards: consumed-input store (see gameplay.discard)",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.transfer",
+            "gameplay/scpi.item"
+          ],
+          "literals": [
+            "native/services/gameplay/intercept.cpp:457 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:484"
+        }
+      ],
+      "api": [
+        "Gameplay",
+        "Gameplay.Inject",
+        "Gameplay.Protect",
+        "Gameplay.ReplaceNaturalSpawns",
+        "Gameplay.WatchTeleports"
+      ],
+      "evidence": [
+        "native/services/gameplay/gameplay.cpp:348-367",
+        "native/services/gameplay/gameplay.cpp:466-540",
+        "native/services/gameplay/intercept.cpp:96-104",
+        "native/services/gameplay/intercept.cpp:400-411",
+        "native/services/gameplay/program.cpp:85-99"
+      ],
+      "confidence": "checked",
+      "note": "The table lets every caller in: subscribe (cancels steer the hooks and the pending-event walk), zones, inject, watch (teleports), component_change, spawn_replace. The sigdb features it serves (gameplay.build, .craft, .terraform, ...) are not inputs: the table registers when any of them resolves, and gameplay.terraform (rules.json) names kiln.gameplay as its input. inject also calls gameplay/JobProgramId and gameplay/JobEventBuffer, which have no symbol entry in sigdb. Highest class: compiled-in record offsets on the intercept, teleport, inject and terraform write paths."
+    },
+    "kiln.gameplay.protect": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.gameplay.protect",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gameplay.transfer",
+          "gameplay.container_ops",
+          "gameplay.altar_actions",
+          "gameplay.kinds"
+        ],
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ],
+        "capabilities": [
+          "kiln.players",
+          "kiln.spawn",
+          "items.transfer"
+        ],
+        "literals": [
+          "native/services/gameplay/protect_core.h:21 ComfortCategory.Bed = 1 (host kind)",
+          "native/services/gameplay/protect_core.h:22 InventoryFlags isPlayer 0x01, isNpc 0x02 (host kind)"
+        ]
+      },
+      "writes": [
+        {
+          "what": "refuses item moves, container actions and altar actions: stores the action version into ServerConsumedPlayerInput's consumed field",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/scpi.transfer",
+            "gameplay/scpi.sort",
+            "gameplay/scpi.deposit",
+            "gameplay/scpi.upgrade",
+            "gameplay/scpi.altar"
+          ],
+          "literals": [
+            "native/services/gameplay/protect_core.h:196 InventoryActionType::Destroy = 4",
+            "native/services/gameplay/protect_core.h:197 TransferItemToInventoryFlags bits"
+          ],
+          "at": "native/services/gameplay/protect_core.h:177"
+        },
+        {
+          "what": "refuses the game's area deposit into a protected container through kiln.items' transfer handler (host->cancel inside the game's quick stack)",
+          "at": "native/services/gameplay/protect.cpp:151"
+        }
+      ],
+      "api": [
+        "Gameplay.ProtectObject",
+        "Gameplay.KindOf",
+        "ProtectionZone.Kinds",
+        "ContainerTransferEvent",
+        "ContainerActionEvent",
+        "AltarActionEvent"
+      ],
+      "evidence": [
+        "native/services/gameplay/protect.cpp:575-631",
+        "native/services/gameplay/protect.cpp:137-154",
+        "native/services/gameplay/protect_core.h:162-177"
+      ],
+      "confidence": "checked"
+    }
+  }
+}

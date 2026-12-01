@@ -1,0 +1,1048 @@
+{
+  "format": 1,
+  "area": "ui",
+  "capabilities": {
+    "chat.ui.completion": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "chat.ui.input"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the chat field's text completed through EditSetText",
+          "via": [
+            "chatui/EditSetText",
+            "chatui/TextInputState"
+          ],
+          "at": "native/services/ui/chat_input_probe.cpp:1077"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_input_probe.cpp:746",
+        "native/services/ui/chat_input_probe.cpp:1076-1077"
+      ],
+      "confidence": "guess",
+      "note": "command completion writes the chat field's text"
+    },
+    "chat.ui.input": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "chatui/TextInputProcess",
+          "mode": "steer",
+          "at": "native/services/ui/chat_input_probe.cpp:1101"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the chat line's text set through EditSetText",
+          "via": [
+            "chatui/TextInputProcess",
+            "chatui/EditSetText"
+          ],
+          "at": "native/services/ui/chat_input_probe.cpp:1077"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_input_probe.cpp:1059",
+        "native/services/ui/chat_input_probe.cpp:1070-1077",
+        "native/services/ui/chat_input_probe.cpp:1101"
+      ],
+      "confidence": "guess",
+      "note": "the chat input's text processing hooked (commands, completion)"
+    },
+    "kiln.craftmenu": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.craftmenu",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.recipe_menu"
+        ]
+      },
+      "writes": [
+        {
+          "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
+          "at": "native/core/abi/services/kiln_ui.h:1487"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:1487"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
+    },
+    "kiln.ui": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.main_menu"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives",
+          "at": "native/core/abi/services/kiln_ui.h:49"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:49"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives"
+    },
+    "kiln.ui.ammo": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.ammo",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.ammo.list"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see ui.ammo.list",
+          "literals": [
+            "native/core/abi/services/kiln_ui_ammo.h:14 KUA_CAPACITY 64 (Kiln's own bound)"
+          ],
+          "at": "native/core/abi/services/kiln_ui_ammo.h:12"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_ammo.h:12"
+      ],
+      "confidence": "guess",
+      "note": "the ammo list (ui.ammo.list / ui.ammo.pick)"
+    },
+    "kiln.ui.blocks": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln.Blocks' UI blocks drawn in game windows",
+          "at": "native/core/abi/services/kiln_ui_blocks.h:32"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_blocks.h:32"
+      ],
+      "confidence": "guess",
+      "note": "Kiln.Blocks' UI blocks drawn in game windows"
+    },
+    "kiln.ui.chest": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.chest",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the chest window's Kiln parts",
+          "at": "native/core/abi/services/kiln_ui_chest.h:15"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_chest.h:15"
+      ],
+      "confidence": "guess",
+      "note": "the chest window's Kiln parts"
+    },
+    "kiln.ui.chrome": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.chrome",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/abi/services/kiln_ui_chrome.h:31"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's own window chrome (its overlay)"
+    },
+    "kiln.ui.confirm": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.confirm",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.confirm"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's confirmation dialog for mods' questions (ui.confirm)",
+          "at": "native/core/abi/services/kiln_ui_confirm.h:32"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_confirm.h:32"
+      ],
+      "confidence": "checked",
+      "note": "the game's confirmation dialog for mods' questions (ui.confirm)"
+    },
+    "kiln.ui.entitycheck": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.entitycheck",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.entity_check"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the server's check before an entity screen opens (ui.entity_check)",
+          "at": "native/core/abi/services/kiln_ui_entity_check.h:36"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_entity_check.h:36"
+      ],
+      "confidence": "checked",
+      "note": "the server's check before an entity screen opens (ui.entity_check)"
+    },
+    "kiln.ui.entityscreens": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.entityscreens",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.entity_screens"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see ui.entity_screens",
+          "via": [
+            "ui/EntityScreenMerge",
+            "ui/EntityScreenSetter"
+          ],
+          "constants": [
+            "ui/entity_screens.workshop",
+            "ui/entity_screens.target"
+          ],
+          "at": "native/core/abi/services/kiln_ui_entity_screens.h:52"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_entity_screens.h:52"
+      ],
+      "confidence": "checked",
+      "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"
+    },
+    "kiln.ui.hudline": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.hudline",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a HUD line drawn in the game's HUD (notices)",
+          "at": "native/core/abi/services/kiln_ui_hudline.h:29"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_hudline.h:29"
+      ],
+      "confidence": "guess",
+      "note": "a HUD line drawn in the game's HUD (notices)"
+    },
+    "kiln.ui.input": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.input",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
+          "at": "native/core/abi/services/kiln_ui_input.h:55"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_input.h:55"
+      ],
+      "confidence": "guess",
+      "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
+    },
+    "kiln.ui.inventory": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.inventory",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "inventory UI parts Kiln adds",
+          "at": "native/core/abi/services/kiln_ui_inventory.h:62"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_inventory.h:62"
+      ],
+      "confidence": "guess",
+      "note": "inventory UI parts Kiln adds"
+    },
+    "kiln.ui.item_detail": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.item_detail",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.item_detail"
+        ]
+      },
+      "writes": [
+        {
+          "what": "item detail lines added to the game's tooltip",
+          "at": "native/core/abi/services/kiln_ui_item_detail.h:17"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_item_detail.h:17"
+      ],
+      "confidence": "guess",
+      "note": "item detail lines added to the game's tooltip"
+    },
+    "kiln.ui.slots": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.slots",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "slot overlays in the game's inventory UI",
+          "at": "native/core/abi/services/kiln_ui_slots.h:9"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_slots.h:9"
+      ],
+      "confidence": "guess",
+      "note": "slot overlays in the game's inventory UI"
+    },
+    "kiln.ui.snapshot": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.snapshot",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/core/abi/services/kiln_ui_snapshot.h:75"
+      ],
+      "confidence": "guess",
+      "note": "a snapshot of world facts for the UI (reads)"
+    },
+    "kiln.ui.theme": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.theme",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/abi/services/kiln_ui_theme.h:36"
+      ],
+      "confidence": "guess",
+      "note": "Kiln UI's theme (Kiln data)"
+    },
+    "kiln.ui.tick": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.tick",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:1456"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
+    },
+    "kiln.ui.tints": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.tints",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "tints of the game's UI elements",
+          "at": "native/core/abi/services/kiln_ui_tints.h:16"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_tints.h:16"
+      ],
+      "confidence": "guess",
+      "note": "tints of the game's UI elements"
+    },
+    "kiln.ui.values": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.values",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.values.held"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see ui.values.held",
+          "via": [
+            "ui/PlayerUiUpdate"
+          ],
+          "constants": [
+            "ui/play.heldFuel",
+            "ui/play.heldFuelMax"
+          ],
+          "at": "native/core/abi/services/kiln_ui_values.h:73"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_values.h:73"
+      ],
+      "confidence": "guess",
+      "note": "values in the game's HUD (held fuel and others: ui.values.held)"
+    },
+    "kiln.ui.widgets": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.widgets",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/core/abi/services/kiln_ui_widgets.h:33"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's widgets in its own overlay"
+    },
+    "render.camera": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "render/client.CameraWritten",
+          "mode": "observe",
+          "at": "native/services/ui/render.cpp:379"
+        }
+      ],
+      "api": [
+        "Render.WorldToScreen"
+      ],
+      "evidence": [
+        "native/services/ui/render.cpp:367-382"
+      ],
+      "confidence": "checked",
+      "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
+    },
+    "render.draw": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
+    },
+    "ui.ammo.cursor": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.ammo.list"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the ammo list's selection and reveal driven by Kiln",
+          "at": "native/services/tools/ammo_runtime.inl:430-440"
+        }
+      ],
+      "evidence": [
+        "native/services/tools/ammo_runtime.inl:430-440",
+        "sigdb/symbols/client.d/tools-presentation.json:213-230"
+      ],
+      "confidence": "guess",
+      "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
+    },
+    "ui.ammo.reveal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.ammo.list"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the ammo list's selection and reveal driven by Kiln",
+          "at": "native/services/tools/ammo_runtime.inl:430-440"
+        }
+      ],
+      "evidence": [
+        "native/services/tools/ammo_runtime.inl:430-440",
+        "sigdb/symbols/client.d/tools-presentation.json:213-230"
+      ],
+      "confidence": "guess",
+      "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
+    },
+    "ui.ammo.trace": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.ammo.list"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the ammo list's selection and reveal driven by Kiln",
+          "at": "native/services/tools/ammo_runtime.inl:430-440"
+        }
+      ],
+      "evidence": [
+        "native/services/tools/ammo_runtime.inl:430-440",
+        "sigdb/symbols/client.d/tools-presentation.json:213-230"
+      ],
+      "confidence": "guess",
+      "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
+    },
+    "ui.character_preview": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.character_preview_backend"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see ui.character_preview_backend",
+          "at": "native/services/ui/character_preview.cpp:615"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/character_preview.cpp:615",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:136"
+      ],
+      "confidence": "guess",
+      "note": "the managed preview row over kiln.preview"
+    },
+    "ui.character_preview_backend": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "preview/RecordHook",
+          "mode": "steer",
+          "at": "native/services/ui/character_preview.cpp:787"
+        },
+        {
+          "symbol": "preview/TeardownHook",
+          "mode": "steer",
+          "at": "native/services/ui/character_preview.cpp:780"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a preview scene created, updated and rendered into Kiln's image through the game's preview functions",
+          "via": [
+            "preview/Factory",
+            "preview/Update",
+            "preview/Render",
+            "preview/ImageAllocate",
+            "preview/Destroy"
+          ],
+          "at": "native/services/ui/character_preview.cpp:697-702"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/character_preview.cpp:174-176",
+        "native/services/ui/character_preview.cpp:697-702",
+        "native/services/ui/character_preview.cpp:780-787"
+      ],
+      "confidence": "guess",
+      "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
+    },
+    "ui.crafting": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "ui/CraftingMenu",
+          "mode": "steer",
+          "at": "native/services/ui/game.cpp:633"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's parts in the game's crafting menu",
+          "via": [
+            "ui/CraftingMenu"
+          ],
+          "at": "native/services/ui/game.cpp:633"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/game.cpp:611",
+        "native/services/ui/game.cpp:633"
+      ],
+      "confidence": "guess",
+      "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
+    },
+    "ui.draw": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
+    },
+    "ui.error_popup": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/popups.cpp:129"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/popups.cpp:129"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.language": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "content/loca.language"
+        ]
+      },
+      "api": [
+        "Ui.Language"
+      ],
+      "evidence": [
+        "native/services/ui/game.cpp:596"
+      ],
+      "confidence": "checked",
+      "note": "the UI's current language read from the loca pool"
+    },
+    "ui.main_menu": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "ui/MainMenuEntry",
+          "mode": "steer",
+          "at": "native/services/ui/game.cpp:621"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a Kiln entry in the game's main menu",
+          "via": [
+            "ui/MainMenuEntry",
+            "ui/MainMenuSettingsA",
+            "ui/MainMenuSettingsB"
+          ],
+          "at": "native/services/ui/game.cpp:621"
+        }
+      ],
+      "api": [
+        "PageTools"
+      ],
+      "evidence": [
+        "native/services/ui/game.cpp:597-598",
+        "native/services/ui/game.cpp:621"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
+    },
+    "ui.menu_footer": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/menu_footer.cpp:428"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/menu_footer.cpp:428"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.menu_page": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/menu_page.cpp:244"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/menu_page.cpp:244"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.menu_page_sound": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/menu_page.cpp:268"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/menu_page.cpp:268"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.menu_scroll": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/menu_scroll.cpp:159"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/menu_scroll.cpp:159"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.popups": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "game UI built or driven by Kiln inside the UI frame",
+          "at": "native/services/ui/popups.cpp:117"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/popups.cpp:117"
+      ],
+      "confidence": "guess",
+      "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.text_styles": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs:97-99"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's text styles (Kiln data)"
+    },
+    "ui.windows": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:202-206"
+      ],
+      "confidence": "guess",
+      "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
+    },
+    "ui.world_outline": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "writes": [
+        {
+          "what": "the entity's highlight state written",
+          "at": "native/services/ui/outline.cpp:527"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp:129",
+        "native/services/ui/outline.cpp:527"
+      ],
+      "confidence": "guess",
+      "note": "an entity's model outlined with the game's highlight (kiln.render v2)"
+    },
+    "ui.world_outline.through_walls": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see ui.world_outline",
+          "at": "managed/services/Kiln.Ui/UiWorldOutline.cs:235"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/UiWorldOutline.cs:235"
+      ],
+      "confidence": "guess",
+      "note": "outline drawn through walls (a variant of ui.world_outline)"
+    },
+    "upscale.swap": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "writes": [
+        {
+          "what": "the game's FSR 3 dispatch replaced by Kiln's upscaler in the recorded pass",
+          "via": [
+            "upscale/client.PassRecord",
+            "upscale/client.Fsr3Dispatch",
+            "upscale/client.CmdExecute",
+            "upscale/client.FlushBarriers",
+            "upscale/client.CmdChunkAlloc",
+            "upscale/client.Fsr3Create"
+          ],
+          "constants": [
+            "upscale/client.ctx.writer",
+            "upscale/client.writer.chunk",
+            "upscale/client.tex.view",
+            "upscale/client.tex.image",
+            "upscale/client.tex.width"
+          ],
+          "at": "native/services/ui/upscale.cpp:1054"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/upscale.cpp:1050-1058"
+      ],
+      "confidence": "checked",
+      "note": "Kiln's upscaler swapped into the game's FSR 3 pass (record and dispatch sites)"
+    }
+  }
+}

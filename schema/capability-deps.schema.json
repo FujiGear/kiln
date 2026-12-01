@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capability-deps.schema.json",
+  "title": "Capability dependency manifest (sigdb/capabilities/<area>.json), format 1",
+  "description": "What each capability row (kiln/state/capabilities.json, docs/kiln/services/caps.md) rests on in the game, and how far it may reach into it (its safety class). One file per producing area. Kiln-internal: no mod reads it, and nothing in the core enforces it yet (sigdb/capabilities/README.md). Checked by tools/capdeps/capdeps.py.",
+  "type": "object",
+  "required": [
+    "format",
+    "area",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "area": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$",
+      "description": "The file's stem: the service (native/services/<area>, native/plugins/<area>, a managed service) or core whose code decides the rows."
+    },
+    "comment": {
+      "type": "string"
+    },
+    "capabilities": {
+      "type": "object",
+      "description": "Row name -> entry. A family's name holds a '*' and its pattern says which rows it stands for.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9._/*-]{1,96}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "fileLine": {
+      "type": "string",
+      "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)?$",
+      "description": "A repository path and a line (or a range) a reviewer opens."
+    },
+    "typeMember": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][\\w:<>, ]*(\\.[A-Za-z_]\\w*|@size)$",
+      "description": "A kiln.types name: \"<qualified type>.<member>\" (a field or an enum value), or \"<qualified type>@size\"."
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "kind",
+        "sides",
+        "producer",
+        "class",
+        "confidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "sigdb-feature",
+            "core",
+            "service",
+            "service-row",
+            "managed-row",
+            "boot-row",
+            "family"
+          ],
+          "description": "sigdb-feature: a feature of sigdb/symbols (its own declaration is an input, implied). core: a row caps.cpp or the core reports. service: kiln.<service>, the service's table is here. service-row: a row a native service or plugin reports. managed-row: a row a managed service reports (Capabilities.Report). boot-row: a row kiln.boot reports. family: rows made at run time from data (registry.<registry>.<field>, eml.*, sig/<fragment>/<Name>)."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "family only: fnmatch pattern over row names."
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "server",
+              "client"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "producer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The service (kiln.<name>), plugin or \"core\" whose code decides the row."
+        },
+        "class": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "description": "1 read: reads game memory or calls a game function that only reads. 2 observe hook: a detour that never changes arguments, results or control flow. 3 write or steering hook, or a read that chooses a write path (ShroudLink's plain() choosing give()). 4 layout-dependent write: a write through a struct offset or size. Unknown means 3."
+        },
+        "game": {
+          "type": "boolean",
+          "description": "false: the row reads, writes and hooks nothing of the game (kiln.log, kiln.caps): no proof level applies to it. Default true."
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Everything of the game the row rests on, beyond a sigdb feature's own declaration.",
+          "properties": {
+            "features": {
+              "$ref": "#/$defs/names",
+              "description": "sigdb features (sigdb/symbols/<side>.json, <side>.d/*.json)."
+            },
+            "symbols": {
+              "$ref": "#/$defs/names",
+              "description": "sigdb symbols the code looks up by name outside its features."
+            },
+            "constants": {
+              "$ref": "#/$defs/names",
+              "description": "sigdb constants the code looks up by name outside its features."
+            },
+            "enums": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typeMember"
+              },
+              "description": "Enum values read by name through kiln.types (kiln_game_enum.hpp)."
+            },
+            "layouts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typeMember"
+              },
+              "description": "Type members or sizes read by name through kiln.types or checked against the game's reflection."
+            },
+            "regmap": {
+              "$ref": "#/$defs/names",
+              "description": "regmap rows: <registry> or <registry>.<field> (regmap/common)."
+            },
+            "engineProfile": {
+              "$ref": "#/$defs/names",
+              "description": "Top-level sections of the build's engine profile (sigdb/engine/<side>/<build>.json)."
+            },
+            "capabilities": {
+              "$ref": "#/$defs/names",
+              "description": "Other rows this one needs. No cycles (sigdb's \"requires\" edges count)."
+            },
+            "literals": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
+              },
+              "description": "\"<file>:<line> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved. In a class 3/4 row these block the automatic path like writes[].literals: its writes or its choice of them rest on them."
+            }
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "description": "Every detour or mid-function hook the row installs.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "symbol"
+                ]
+              },
+              {
+                "required": [
+                  "site"
+                ]
+              }
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "description": "The sigdb symbol hooked."
+              },
+              "site": {
+                "type": "string",
+                "description": "A target sigdb does not name (an engine profile address, a Vulkan entry point, a mod's DLL). No port can prove it: a row with a site hook is never turned on by an automatic port (a game: false row aside)."
+              },
+              "mode": {
+                "enum": [
+                  "observe",
+                  "steer"
+                ],
+                "description": "observe: records only. steer: changes arguments, results or control flow."
+              },
+              "at": {
+                "$ref": "#/$defs/fileLine"
+              }
+            }
+          }
+        },
+        "writes": {
+          "type": "array",
+          "description": "Every write path, with exactly what it relies on, so that an automatic port can prove it: the code it runs through (byte-identical minus relocations), each layout and enum checked by name against reflection. A write with literals can never be proven automatically.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "what"
+            ],
+            "properties": {
+              "what": {
+                "type": "string",
+                "description": "What is written, in a sentence."
+              },
+              "via": {
+                "$ref": "#/$defs/names",
+                "description": "sigdb symbols the write calls or detours: their code must be byte-identical (minus relocations) for an automatic proof."
+              },
+              "constants": {
+                "$ref": "#/$defs/names",
+                "description": "sigdb constants (captured offsets, sizes, strides) the write goes through."
+              },
+              "layouts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/typeMember"
+                },
+                "description": "Reflected members and sizes the write goes through, by name."
+              },
+              "enums": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/typeMember"
+                },
+                "description": "Enum values the write uses, by name."
+              },
+              "literals": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
+                },
+                "description": "\"<file>:<line> <value>\": a game offset, size, enum number or build list compiled into Kiln, with no per-build source."
+              },
+              "at": {
+                "$ref": "#/$defs/fileLine"
+              }
+            }
+          }
+        },
+        "api": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "C# members or native table functions that depend on the row."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileLine"
+          },
+          "description": "Where a reviewer checks the entry."
+        },
+        "confidence": {
+          "enum": [
+            "checked",
+            "guess"
+          ],
+          "description": "checked: read in the code at the evidence lines. guess: not fully traced; the note says what is open. A guess row's class is not known (unknown means 3): no automatic port turns it on (sigdb/capabilities/README.md)."
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "confidence": {
+                "const": "guess"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "note"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "confidence": {
+                "const": "checked"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "evidence"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "family"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pattern"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
