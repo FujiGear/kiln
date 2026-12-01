@@ -6376,7 +6376,7 @@
       "pickItem": "Scegli oggetto",
       "notFound": "Non sono stati trovati oggetti in questo inventario e l'editor non può sapere con certezza dove si trovi in questo salvataggio. Se il gioco mostra oggetti qui, non è stato possibile leggerli: non si può aggiungere nulla. Inviarci una copia di questo salvataggio aiuta a risolvere il problema.",
       "modItem": "Oggetto di una mod, lasciato intatto",
-      "hiddenModItem": "{place} contiene un oggetto nascosto di un'altra mod (id {id}); Kiln lo lascia intatto.",
+      "hiddenModItem": "{place} contiene un oggetto che Kiln non conosce ancora (id {id}); Kiln lo lascia intatto.",
       "place": {
         "backpack": "Casella {n} dello zaino",
         "swap": "Casella {n} della barra di scambio",
@@ -6539,7 +6539,7 @@
       },
       "unknownItem": "Oggetto sconosciuto (0x{h})",
       "errors": {
-        "unknownItems": "Oggetti sconosciuti in questo salvataggio (una mod rimossa?): sola lettura",
+        "unknownItems": "Oggetti che Kiln non conosce ancora in questo salvataggio (da una versione più recente del gioco, un DLC o una mod non installata): sola lettura",
         "levelXp": "Livello o XP non validi",
         "skill": "Abilità non valida",
         "item": "Oggetto sconosciuto: {id}",

@@ -275,10 +275,11 @@ overrides of that vanilla item. Status: `modded.current` compares a fingerprint 
 of the exports, packs, `assets.json`, PNGs, the art's build) with the one recorded in `modded/source.json`.
 
 Saves: the editor finds a character's lists by known item ids, so the overlay is merged before a save is read. A
-stack nobody defines any more (its mod gone, no definition anywhere) cannot be told from noise by the strict read; the
-editor then reads again accepting any id: such stacks show as **"Unknown item (0x…)"**, a read-only note appears, and
-saving refuses unknown ids (it never writes blindly). A new character wearing fewer than four pieces is now read too
-(the editor's equipment search accepts a shorter list when nothing else fits; byte-identical round trips checked).
+stack no table knows (an item of a newer game version or DLC than Kiln's lists, or of a mod that is not installed)
+cannot be told from noise by the strict read; the editor then reads again accepting any id: such stacks show as
+**"Unknown item (0x…)"**, a read-only note appears, and saving refuses unknown ids (it never writes blindly). A new
+character wearing fewer than four pieces is now read too (the editor's equipment search accepts a shorter list when
+nothing else fits; byte-identical round trips checked).
 
 Checked (on Xvfb, scratch data dir, the sample mods in its library, the lab's runtime export):
 - the lab (server, this Kiln.Content) wrote 28 definitions; **newcontent-test 24 PASS / 0 FAIL, kitbash-test 24 PASS /

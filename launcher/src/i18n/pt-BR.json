@@ -6376,7 +6376,7 @@
       "pickItem": "Escolher item",
       "notFound": "Nenhum item foi encontrado neste inventário, e o editor não sabe com certeza onde ele fica neste save. Se o jogo mostra itens aqui, eles não puderam ser lidos: nada pode ser adicionado. Uma cópia deste save enviada para nós ajuda a corrigir isso.",
       "modItem": "Item de mod, mantido intacto",
-      "hiddenModItem": "{place} guarda um item oculto de outro mod (id {id}); o Kiln o mantém intacto.",
+      "hiddenModItem": "{place} guarda um item que o Kiln ainda não conhece (id {id}); o Kiln o mantém intacto.",
       "place": {
         "backpack": "Espaço {n} da mochila",
         "swap": "Espaço {n} da barra de troca",
@@ -6539,7 +6539,7 @@
       },
       "unknownItem": "Item desconhecido (0x{h})",
       "errors": {
-        "unknownItems": "Itens desconhecidos neste save (um mod que saiu?): somente leitura",
+        "unknownItems": "Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura",
         "levelXp": "Nível ou XP inválido",
         "skill": "Habilidade inválida",
         "item": "Item desconhecido: {id}",

@@ -57,17 +57,17 @@ async function load(path, includeStorage = false) {
   const save = await sv2c.parse(bytes, decompress, ['character_data', 'player_character', 'player_knowledge']);
   const pc = save.blocks.find((b) => b.name === 'player_character');
   let character = null, error = null;
-  // Kiln: a save that holds items nobody defines any more (a mod that is gone) is read again accepting any item id
-  // (shared/character.mjs readCharacter); those stacks show as "Unknown item (0x…)". A character the editor cannot
-  // write whole stays read-only, with the reason: a mod's own data in the block (Belt Lantern's lantern record), items
-  // no table knows, or an inventory whose place in the save is a guess. Writing would put an empty inventory over the
-  // real one, or break the mod's record (player report 2026-11-20)
+  // Kiln: a save that holds items no table knows (from a newer game version or DLC than Kiln's lists, or a mod that is
+  // not installed) is read again accepting any item id (shared/character.mjs readCharacter); those stacks show as
+  // "Unknown item (0x…)". A character the editor cannot write whole stays read-only, with the reason: a mod's own data
+  // in the block (Belt Lantern's lantern record), items no table knows, or an inventory whose place in the save is a
+  // guess. Writing would put an empty inventory over the real one, or break the mod's record (player report 2026-11-20)
   const mods = [...new Set([...modDataIn(pc.payload), ...(pc.raw ? modDataIn(pc.raw) : [])])];
   try {
     const r = readCharacter(pc.payload, isItem, isSkill, ehEquipavel);
     character = r.character;
     if (mods.length) error = t('Este save guarda dados de um mod que o editor não sabe gravar ({mods}): somente leitura', { mods: mods.join(', ') });
-    else if (r.unknownItems) error = t('Itens desconhecidos neste save (mod removido?): somente leitura');
+    else if (r.unknownItems) error = t('Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura');
     else if (character._invUnsure) error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
   } catch (e) { error = e.message; }
   let knowledge = null;

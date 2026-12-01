@@ -6672,7 +6672,7 @@
       "pickItem": "Wybierz przedmiot",
       "notFound": "W tym ekwipunku nie znaleziono przedmiotów, a edytor nie wie na pewno, gdzie leży on w tym zapisie. Jeśli gra pokazuje tu przedmioty, nie udało się ich odczytać: nie można niczego dodać. Kopia tego zapisu przesłana do nas pomoże to naprawić.",
       "modItem": "Przedmiot moda, pozostawiony bez zmian",
-      "hiddenModItem": "{place} zawiera ukryty przedmiot innego moda (id {id}); Kiln zostawia go bez zmian.",
+      "hiddenModItem": "{place} zawiera przedmiot, którego Kiln jeszcze nie zna (id {id}); Kiln zostawia go bez zmian.",
       "place": {
         "backpack": "Miejsce {n} w plecaku",
         "swap": "Miejsce {n} na pasku zamiany",
@@ -6845,7 +6845,7 @@
       },
       "unknownItem": "Nieznany przedmiot (0x{h})",
       "errors": {
-        "unknownItems": "Nieznane przedmioty w tym zapisie (usunięty mod?): tylko do odczytu",
+        "unknownItems": "Przedmioty w tym zapisie, których Kiln jeszcze nie zna (z nowszej wersji gry, DLC lub niezainstalowanego moda): tylko do odczytu",
         "levelXp": "Nieprawidłowy poziom lub PD",
         "skill": "Nieprawidłowa umiejętność",
         "item": "Nieznany przedmiot: {id}",

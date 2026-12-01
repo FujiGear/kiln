@@ -6712,7 +6712,7 @@
       "pickItem": "选择物品",
       "notFound": "编辑器未读到物品，也无法确认物品栏在存档中的位置，因此不能添加物品。若游戏中能看到物品，可将此存档的副本发给 Kiln 团队协助排查。",
       "modItem": "模组物品，保持不变",
-      "hiddenModItem": "{place}存放着另一个模组的隐藏物品（ID {id}）；Kiln 会原样保留它。",
+      "hiddenModItem": "{place}存放着 Kiln 尚不认识的物品（ID {id}）；Kiln 会原样保留它。",
       "place": {
         "backpack": "背包第 {n} 格",
         "swap": "备用动作栏第 {n} 格",
@@ -6870,7 +6870,7 @@
       },
       "unknownItem": "未知物品（0x{h}）",
       "errors": {
-        "unknownItems": "此存档含有未知物品（可能来自已移除的模组）：只读",
+        "unknownItems": "此存档含有 Kiln 尚不认识的物品（可能来自更新的游戏版本、DLC 或未安装的模组）：只读",
         "levelXp": "等级或经验无效",
         "skill": "技能无效",
         "item": "未知物品：{id}",
