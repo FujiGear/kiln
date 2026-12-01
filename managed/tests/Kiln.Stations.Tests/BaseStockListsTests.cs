@@ -5,6 +5,9 @@
 // (kiln.stations set_base_stock_lists), which applies them to its own world's bases after its own rebuild; a hosting player's
 // own world follows the server world in process (nothing is sent to it). The overlay itself is native
 // (native/services/items/tests/basestock_test.cpp: client_lists, the client's own pass on a fake bases system).
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -132,6 +135,69 @@ public sealed class BaseStockListsTests : IDisposable
         var before = applied.Count;
         Assert.True(BaseStockNet.ClientApply(m));
         Assert.Equal(before, applied.Count);
+    }
+
+    // The real host starts services in the menu (Kiln.Host Entry.UiTick), before Client.IsHosting can be true.
+    // Use the existing table pointers rather than a role-only test hook, so Attach follows the actual support check.
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct MenuClientTable
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<uint*, int> State;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int MenuState(uint* state)
+    {
+        state[1] = 1;  // game client
+        state[2] = 0;  // menu, not hosting yet
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int EmptyLists(byte* a, uint ac, uint* an, byte* r, uint rc, uint* rn)
+    {
+        *an = *rn = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int SetLists(byte* a, uint an, byte* r, uint rn) => 0;
+
+    [Fact]
+    public unsafe void Attaching_in_the_client_menu_keeps_the_pump_ready_for_a_later_hosted_world()
+    {
+        using var h = new KilnHarness();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var clientField = typeof(Client).GetField("_table", flags)!;
+        var oldClient = clientField.GetValue(null);
+        var attachedField = typeof(BaseStockNet).GetField("_attached", flags)!;
+        var channelField = typeof(BaseStockNet).GetField("_channel", flags)!;
+        var oldAttached = attachedField.GetValue(null);
+        var oldChannel = channelField.GetValue(null);
+        var station = (StationsNative.Table*)Pointer.Unbox(typeof(CraftingCore).GetProperty("Table", flags)!.GetValue(null)!);
+        var oldLists = station->BaseStockLists;
+        var oldSet = station->SetBaseStockLists;
+        var menu = new MenuClientTable { Size = (uint)sizeof(MenuClientTable), Version = 1, State = &MenuState };
+        try
+        {
+            clientField.SetValue(null, Pointer.Box(&menu, clientField.FieldType));
+            station->BaseStockLists = &EmptyLists;
+            station->SetBaseStockLists = &SetLists;
+            attachedField.SetValue(null, false);
+            Assert.True(Client.IsClient && !Client.IsHosting && CraftingCore.HasBaseStock);
+            h.Run(() => BaseStockNet.Attach(Network.Channel("tests:base-stock-menu", required: false)));
+            Assert.NotNull(typeof(BaseStockNet).GetField("_tick", flags)!.GetValue(null));
+        }
+        finally
+        {
+            BaseStockNet.ResetForTests();
+            station->BaseStockLists = oldLists;
+            station->SetBaseStockLists = oldSet;
+            clientField.SetValue(null, oldClient);
+            attachedField.SetValue(null, oldAttached);
+            channelField.SetValue(null, oldChannel);
+        }
     }
 
     [Fact]

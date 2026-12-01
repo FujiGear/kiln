@@ -93,9 +93,9 @@ internal static class BaseStockNet
             static (m, _) => ClientApply(m), NetDirection.ToClient);
         try
         {
-            // the server side (a dedicated server, a hosting player's game): the lists follow the overlay; a joined client's game
-            // has no server world, and its kiln.stations answers empty lists
-            if (CraftingCore.HasBaseStock && (!Client.IsClient || Client.IsHosting)) EnsureTick();
+            // Services start in the menu, before a client hosts. Register now so a later server world has its pump too;
+            // without a server world (menu or joined client), kiln.stations answers empty lists and nothing is sent.
+            if (CraftingCore.HasBaseStock) EnsureTick();
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or TypeInitializationException)
         {
