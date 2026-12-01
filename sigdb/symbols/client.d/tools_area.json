@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/tools_area.json",
+  "comment": "sigport: client overlay of server.d/tools_area.json",
+  "symbols": {
+    "tools/BuildAreaAccessCall": {
+      "find": [
+        {"scope": {"symbol": "gameplay/TerraformImpact", "size": 4096}, "pattern": "49 8B 8D {tools/area.access_zones:d32} 48 8D 55 60 E8 {tools/BuildAreaIntersects:rel32} 4D"},
+        {"scope": {"symbol": "gameplay/TerraformImpact", "size": 4096}, "pattern": "49 8B 8D {tools/area.access_zones:d32} 48 8D 55 60 E8 {tools/BuildAreaIntersects:rel32} 4D"}
+      ]
+    }
+  }
+}
