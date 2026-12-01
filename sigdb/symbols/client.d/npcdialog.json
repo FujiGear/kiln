@@ -89,6 +89,20 @@
             "size": 500
           },
           "pattern": "48 69 7B {npcdialog/list.count:d8} {npcdialog/topic.stride:d32} 0F B6 44 24 20 48 8D 54 24 24 48 03 3B 48 8D 4F {npcdialog/topic.entry:d8} 88 07 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 89 87 {npcdialog/topic.ptr:d32} 48 FF 43 08"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "C6 44 24 ?? 00 8B 06 48 8D 56 {npcdialog/entry.texts:d8} 0F B6 BA ?? ?? ?? ?? 89 44 24 ?? 44 8B C7 8B 46 {npcdialog/entry.label:d8} 49 C1 E0 02"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "8D 96 8C 00 00 00 40 88 7D ?? 0F B6 BA 00 02 00 00 48 8D 4D ?? 44 8B C7 49 C1 E0 04 E8 ?? ?? ?? ?? 0F B6 86 {npcdialog/entry.hint:d32} 48 8B 53 08"
         }
       ]
     },
@@ -107,6 +121,13 @@
             "size": 200
           },
           "pattern": "4C 8B 00 4D 85 C0 75 04 33 FF EB 04 49 8B 78 38 48 83 C1 {npcdialog/win.entry:d8} E8"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/SayLine",
+            "size": 200
+          },
+          "pattern": "8B 44 8E {npcdialog/entry.texts:d8} 48 03 C9 89 83 {npcdialog/win.line:d32} 8B 1E"
         }
       ]
     },
@@ -214,23 +235,23 @@
     },
     "npcdialog/entry.line": {
       "value": 0,
-      "comment": "line entry: its line id (u32): a topic's id is Kiln's"
+      "comment": "line entry: its line id (u32): a topic's id is Kiln's; 0, no displacement to capture: SayLine reads it as mov ebx, [rsi] right after the picked body text (mov eax, [rsi + rcx*4 + texts]), which @npcdialog/SayLine.fields holds literally (BuildTopics' option copy too: mov eax, [rsi])"
     },
     "npcdialog/entry.label": {
-      "value": 4,
-      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4)"
+      "min_votes": 1,
+      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4); captured from BuildTopics' option copy (mov eax, [rsi + label])"
     },
     "npcdialog/entry.texts": {
-      "value": 8,
-      "comment": "line entry: body texts (u32 LocaTagIds, up to 32)"
+      "min_votes": 1,
+      "comment": "line entry: body texts (u32 LocaTagIds, up to 32); captured from BuildTopics' option copy (lea rdx, [rsi + texts])"
     },
     "npcdialog/entry.vo_n": {
       "value": 652,
-      "comment": "line entry: the number of voice-overs (u8), 0x28c"
+      "comment": "line entry: the number of voice-overs (u8), 0x28c; BuildTopics' option copy reads it as lea rdx, [rsi + 0x8c] (the voice-overs) then movzx edi, byte [rdx + 0x200], both held literally by @npcdialog/BuildTopics.fields (no single displacement to capture)"
     },
     "npcdialog/entry.hint": {
-      "value": 656,
-      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294)"
+      "min_votes": 1,
+      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294); captured from BuildTopics' option copy (movzx eax, byte [rsi + hint])"
     },
     "npcdialog/win.entry": {
       "min_votes": 1,

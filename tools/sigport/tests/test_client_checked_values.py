@@ -40,6 +40,18 @@ FEATURES = (
 PINNED = {
     # 40: lea rax, [rdx + rdx*4]; lea r12, [rax*8], the only place the game's menu reader holds a subcategory's size
     "content/ui.menu_sub_stride": "@content/CraftMenu.layout",
+    # 0xa0: the append's index*5 << 5 (lea rcx, [rax + rax*4]; shl rcx, 5)
+    "markers/entry.size": "@markers/EntryStride",
+    # 12: the channel whose mode byte the channel table sets at +0x19 (2 * 12 + 1); the mode itself is captured there
+    "net/channel": "@net.channel_modes",
+    # 15: r15 holds the GameServer across the SyncSockets call (mov r15, rcx before it)
+    "net/after_sync.gs_register": "net/SyncReturn",
+    # 32: the machine table index scaling (and r8d, 0x7f; shl r8, 5)
+    "net/machine.stride": "@net.machine_lookup",
+    # 0: mov ebx, [rsi], SayLine's read of the shown entry's line id
+    "npcdialog/entry.line": "@npcdialog/SayLine.fields",
+    # 0x28c: lea rdx, [rsi + 0x8c]; movzx edi, byte [rdx + 0x200], BuildTopics' copy of an option's voice-over count
+    "npcdialog/entry.vo_n": "@npcdialog/BuildTopics.fields",
 }
 
 
