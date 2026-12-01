@@ -31,6 +31,7 @@
 
 #include "kiln_api.h"
 #include "kiln_boot_collector.hpp"
+#include "kiln_game_enum.hpp"
 #include "kiln_skills.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_assets.h"
@@ -38,6 +39,7 @@
 #include "services/kiln_world.h"
 #include "shadow.h"
 #include "client_view.h"
+#include "game_request.h"
 #include "tree.h"
 
 namespace fs = std::filesystem;
@@ -1232,39 +1234,54 @@ KilnResult KILN_CALL t_is_unlocked(KilnEntity e, uint32_t node, int32_t* u, int3
     return shadow::t_is_unlocked(e, node, u, r);
 }
 
-// PlayerInput (1472 B) +0x08 fromClient (ClientPlayerInputData) +0x178 unlockSkillAction {skillId +0, unlearnSkill +4,
-// resetAllSkills +5, versionData +8} (reflection, svn 1287369; sigdb skills/input.unlock).
-int64_t g_input_unlock = 0x180;
-bool write_input(uint8_t* in, uint32_t op, uint32_t node) {
+// Where game_request reads and writes (game_request.h): resolved from the build's reflection (kiln.types) in on_ready, and
+// again at a request while kiln.types had not answered yet. sigdb's skills/input.unlock (the game's input handler's own
+// read of skillId, captured per build) must agree with it. kiln#175: the PlayerInput size 1472 compiled in here refused
+// every request on server 27054986 / client 27054636 / 27063612 (1480 B there; the action did not move).
+std::mutex g_req_mu;
+std::shared_ptr<const request::Layout> g_req;
+bool g_handler_captured = false;
+int64_t g_handler_unlock = 0;
+std::shared_ptr<const request::Layout> request_layout() {
+    std::lock_guard lock(g_req_mu);
+    if (!g_req || !g_req->types) {
+        auto L = std::make_shared<request::Layout>(request::resolve(kiln::game_enum::types(g_api)));
+        if (L->input_why.empty()) L->input_why = request::check_handler(L->input, g_handler_captured, g_handler_unlock);
+        g_req = std::move(L);
+    }
+    return g_req;
+}
+// A request refused for its part's layout: said once per op, so GameTree.GameRequest's false has a reason in kiln.log.
+std::atomic<uint32_t> g_req_told{0};
+KilnResult refuse_request(uint32_t op, const std::string& why) {
+    if (!(g_req_told.fetch_or(1u << op) & (1u << op)))
+        SW("GameTree.GameRequest op %u is off on this build: %s", op, why.c_str());
+    return KILN_ERR_UNAVAILABLE;
+}
+bool write_input(uint8_t* in, const request::Input& L, uint32_t op, uint32_t node) {
     __try {
-        std::memcpy(in + g_input_unlock, &node, 4);
-        in[g_input_unlock + 4] = op == 1;
-        in[g_input_unlock + 5] = op == 2;
-        uint32_t ver;
-        std::memcpy(&ver, in + g_input_unlock + 8, 4);
-        ++ver;
-        std::memcpy(in + g_input_unlock + 8, &ver, 4);
+        request::write_unlock(in, L, op, node);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
-bool set_initialized(uint8_t* u) {
+bool set_initialized(uint8_t* u, const request::Unlocked& L) {
     __try {
-        u[0] = 1;
+        u[L.initialized] = 1;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
-bool put_in_list(uint8_t* u, uint32_t node, uint32_t level) {
+bool put_in_list(uint8_t* u, const request::Unlocked& L, uint32_t node, uint32_t level) {
     __try {
-        for (int i = 0; i < 256; ++i) {
+        for (uint32_t i = 0; i < L.slots; ++i) {
             uint32_t id;
-            std::memcpy(&id, u + kU_Ids + i * 4, 4);
+            std::memcpy(&id, u + L.ids + i * sizeof id, sizeof id);
             if (id != 0 && id != node) continue;
-            std::memcpy(u + kU_Ids + i * 4, &node, 4);
-            u[kU_Levels + i] = static_cast<uint8_t>(level << 5);
+            std::memcpy(u + L.ids + i * sizeof id, &node, sizeof node);
+            u[L.levels + i] = static_cast<uint8_t>(level << 5);
             return true;
         }
         return false;
@@ -1272,37 +1289,37 @@ bool put_in_list(uint8_t* u, uint32_t node, uint32_t level) {
         return false;
     }
 }
-int shadow_ids_in_list(uint8_t* u, int* slots, uint32_t* ids, uint8_t* levels) {
+int shadow_ids_in_list(uint8_t* u, const request::Unlocked& L, int* slots, uint32_t* ids, uint8_t* levels) {
     __try {
         int n = 0;
-        for (int i = 0; i < 256; ++i) {
+        for (uint32_t i = 0; i < L.slots; ++i) {
             uint32_t id;
-            std::memcpy(&id, u + kU_Ids + i * 4, 4);
+            std::memcpy(&id, u + L.ids + i * sizeof id, sizeof id);
             if (!id || !shadow::is_shadow(id)) continue;
-            slots[n] = i, ids[n] = id, levels[n] = u[kU_Levels + i], ++n;
+            slots[n] = static_cast<int>(i), ids[n] = id, levels[n] = u[L.levels + i], ++n;
         }
         return n;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
 }
-bool clear_list_slots(uint8_t* u, const int* slots, int n) {
+bool clear_list_slots(uint8_t* u, const request::Unlocked& L, const int* slots, int n) {
     __try {
         for (int k = 0; k < n; ++k) {
-            std::memset(u + kU_Ids + slots[k] * 4, 0, 4);
-            u[kU_Levels + slots[k]] = 0;
+            std::memset(u + L.ids + slots[k] * sizeof(uint32_t), 0, sizeof(uint32_t));
+            u[L.levels + slots[k]] = 0;
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
-bool login_guard_lab(uint8_t* u) {
-    int slots[256];
-    uint32_t ids[256];
-    uint8_t levels[256];
-    const int n = shadow_ids_in_list(u, slots, ids, levels);
-    if (n < 0 || !clear_list_slots(u, slots, n)) return false;
+bool login_guard_lab(uint8_t* u, const request::Unlocked& L) {
+    std::vector<int> slots(L.slots);
+    std::vector<uint32_t> ids(L.slots);
+    std::vector<uint8_t> levels(L.slots);
+    const int n = shadow_ids_in_list(u, L, slots.data(), ids.data(), levels.data());
+    if (n < 0 || !clear_list_slots(u, L, slots.data(), n)) return false;
     for (int k = 0; k < n; ++k) shadow::migrate(u, ids[k], levels[k]);
     return true;
 }
@@ -1323,24 +1340,25 @@ bool lab_ops_on() {
     return false;
 }
 
-// Which inventory slot a player entity's equipment slot is (keen::ecs::EquipmentSlotData: 20 InventorySlotId { entity, slot } at the start of SlotSelection).
-// A player-template entity spawned for a test has none set, a join sets them. So it only runs on a player entity whose slots this has written or are all
-// empty: never on a joined player.
+// Which inventory slot a player entity's equipment slot is (keen::ecs::SlotSelection.equipment: one InventorySlotId
+// { entityId, slotIndex } per slot, 20 on every build so far; game_request.h reads the layout from the build).
+// A player-template entity spawned for a test has none set, a join sets them. So it only runs on a player entity whose
+// slots this has written or are all empty: never on a joined player.
 std::set<KilnEntity> g_lab_equipped;
-KilnResult lab_equip(KilnEntity e, uint32_t slot, uint32_t node) {
-    if (slot >= 20) return KILN_ERR_INVALID_ARGUMENT;
+KilnResult lab_equip(KilnEntity e, const request::Equip& L, uint32_t slot, uint32_t node) {
+    if (slot >= L.count) return KILN_ERR_INVALID_ARGUMENT;
     uint32_t sz = 0;
-    if (!W->component(e, W->component_hash(kstr("PlayerState")), &sz) || sz != 96) return KILN_ERR_NOT_FOUND;
+    if (!W->component(e, W->component_hash(kstr("PlayerState")), &sz) || sz != L.player_state) return KILN_ERR_NOT_FOUND;
     auto* c = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("SlotSelection")), &sz)));
-    if (!c || sz != 216) return KILN_ERR_NOT_FOUND;
+    if (!c || sz != L.size) return KILN_ERR_NOT_FOUND;
     if (!g_lab_equipped.count(e))
-        for (uint32_t i = 0; i < 160; ++i)
-            if (c[i]) return KILN_ERR_INVALID_ARGUMENT;
-    uint8_t* at = c + slot * 8;
-    const uint32_t entity = node & 0xffffff;
+        for (uint32_t i = 0; i < L.bytes; ++i)
+            if (c[L.at + i]) return KILN_ERR_INVALID_ARGUMENT;
+    uint8_t* at = c + L.at + slot * L.stride;
+    const uint32_t entity = node & 0xffffff;  // the API's packing: the inventory's entity, the slot's index in the top byte
     bool ok = true;
-    for (int i = 0; i < 4; ++i) ok = ok && poke_byte(at + i, static_cast<uint8_t>(entity >> (i * 8)));
-    ok = ok && poke_byte(at + 4, static_cast<uint8_t>(node >> 24));
+    for (uint32_t i = 0; i < sizeof entity; ++i) ok = ok && poke_byte(at + L.entity + i, static_cast<uint8_t>(entity >> (i * 8)));
+    ok = ok && poke_byte(at + L.index, static_cast<uint8_t>(node >> 24));
     if (ok) g_lab_equipped.insert(e);
     return ok ? KILN_OK : KILN_ERR_INTERNAL;
 }
@@ -1350,37 +1368,40 @@ KilnResult KILN_CALL t_game_request(KilnEntity e, uint32_t op_and_level, uint32_
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!W) return KILN_ERR_UNAVAILABLE;
     if (op >= 3 && !lab_ops_on()) return KILN_ERR_UNAVAILABLE;
-    if (op == 8) return lab_equip(e, level, node);
+    const auto R = request_layout();
     uint32_t sz = 0;
-    if (op == 6) {
-        // lab: a node in the entity's list as a character's save holds it (a tree from a run with another mod list)
-        auto* u = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("UnlockedSkillNodes")), &sz)));
-        if (!u || sz != kUnlocked) return KILN_ERR_NOT_FOUND;
-        return put_in_list(u, node, level) ? KILN_OK : KILN_ERR_INTERNAL;
+    if (op == 8) {
+        if (!R->equip_why.empty()) return refuse_request(op, R->equip_why);
+        return lab_equip(e, R->equip, level, node);
     }
-    if (op == 7) {
-        // lab: what the login guard does with a shadow id it finds in a character's save, at the moment the game's check runs
+    if (op == 3 || op == 6 || op == 7) {
+        // 3: the join check waits for the player's skill-point knowledge, which a player-template entity never gets
+        // 6 (lab): a node in the entity's list as a character's save holds it (a tree from a run with another mod list)
+        // 7 (lab): what the login guard does with a shadow id it finds in a character's save, at the moment the game's check runs
+        if (!R->unlocked_why.empty()) return refuse_request(op, R->unlocked_why);
         auto* u = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("UnlockedSkillNodes")), &sz)));
-        if (!u || sz != kUnlocked) return KILN_ERR_NOT_FOUND;
-        return login_guard_lab(u) ? KILN_OK : KILN_ERR_INTERNAL;
+        if (!u || sz != R->unlocked.size) return KILN_ERR_NOT_FOUND;
+        const bool ok = op == 3 ? set_initialized(u, R->unlocked) : op == 6 ? put_in_list(u, R->unlocked, node, level) : login_guard_lab(u, R->unlocked);
+        return ok ? KILN_OK : KILN_ERR_INTERNAL;
     }
     if (op == 4 || op == 5) {
         // lab: an item's unlocked enhancements (the game's upgrade pays for them), a player entity's selected hotbar slot
-        const char* comp = op == 4 ? "PerkContainerNew" : "SlotSelection";
-        const size_t at = op == 4 ? 1 : 0xc0, need = op == 4 ? 2 : 216;
-        auto* c = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr(comp)), &sz)));
-        if (!c || sz != need) return KILN_ERR_NOT_FOUND;
-        return poke_byte(c + at, static_cast<uint8_t>(node)) ? KILN_OK : KILN_ERR_INTERNAL;
+        const std::string& why = op == 4 ? R->perks_why : R->hotbar_why;
+        if (!why.empty()) return refuse_request(op, why);
+        const request::Byte& b = op == 4 ? R->perks : R->hotbar;
+        auto* c = const_cast<uint8_t*>(static_cast<const uint8_t*>(
+            W->component(e, W->component_hash(kstr(op == 4 ? "PerkContainerNew" : "SlotSelection")), &sz)));
+        if (!c || sz != b.size) return KILN_ERR_NOT_FOUND;
+        return poke_byte(c + b.at, static_cast<uint8_t>(node)) ? KILN_OK : KILN_ERR_INTERNAL;
     }
-    if (op == 3) {
-        // the join check waits for the player's skill-point knowledge, which a player-template entity never gets
-        auto* u = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("UnlockedSkillNodes")), &sz)));
-        if (!u || sz != kUnlocked) return KILN_ERR_NOT_FOUND;
-        return set_initialized(u) ? KILN_OK : KILN_ERR_INTERNAL;
-    }
+    // 0-2: PlayerInput.fromClient.unlockSkillAction, as the player's client sends it
+    if (!R->input_why.empty()) return refuse_request(op, R->input_why);
     auto* in = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("PlayerInput")), &sz)));
-    if (!in || sz != 1472) return KILN_ERR_NOT_FOUND;
-    return write_input(in, op, node) ? KILN_OK : KILN_ERR_INTERNAL;
+    if (!in) return KILN_ERR_NOT_FOUND;
+    if (sz != R->input.size)
+        return refuse_request(op, "entity " + std::to_string(e) + "'s PlayerInput is " + std::to_string(sz) +
+                                      " bytes, this build's reflection says " + std::to_string(R->input.size));
+    return write_input(in, R->input, op, node) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
 KilnResult KILN_CALL t_cost_set(uint32_t w, KilnEntity e, float f) { return shadow::t_cost_set(w, e, f); }
@@ -1550,6 +1571,20 @@ void KILN_CALL on_ready(void*) {
        "definition(s) at boot",
        g_load_on ? "on" : "OFF", g_guard_on ? "on" : "OFF", g_fns_on ? "on" : "OFF", g_set_texts ? "on" : "off (like-node texts)",
        shadow::level() == 2 ? "on (+ screen)" : shadow::level() == 1 ? "on" : ("OFF: " + shadow::why_off()).c_str(), n);
+    const auto R = request_layout();
+    if (R->input_why.empty())
+        SI("game requests (GameTree.GameRequest unlock/unlearn/reset): PlayerInput %u B, unlockSkillAction skillId +0x%x, "
+           "unlearnSkill +0x%x, resetAllSkills +0x%x, version +0x%x (this build's reflection%s)",
+           R->input.size, R->input.skill_id, R->input.unlearn, R->input.reset_all, R->input.version,
+           g_handler_captured ? "; the game's input handler reads skillId there too" : "; the input handler's read not captured");
+    else
+        SW("game requests (GameTree.GameRequest unlock/unlearn/reset) are off on this build: %s", R->input_why.c_str());
+    const std::pair<const char*, const std::string*> lab[] = {{"UnlockedSkillNodes (ops 3, 6, 7)", &R->unlocked_why},
+                                                               {"PerkContainerNew (op 4)", &R->perks_why},
+                                                               {"hotbar slot (op 5)", &R->hotbar_why},
+                                                               {"equipment slots (op 8)", &R->equip_why}};
+    for (const auto& [what, why] : lab)
+        if (!why->empty()) SI("test-only game request %s is off on this build: %s", what, why->c_str());
 }
 
 }  // namespace
@@ -1572,7 +1607,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (cst("skills/login.tree", &v)) L.login_tree = v;
     if (cst("skills/login.unlocked", &v)) L.login_unlocked = v;
     if (cst("skills/login.ui", &v)) L.login_ui = v;
-    if (cst("skills/input.unlock", &v)) g_input_unlock = v;
+    if (cst("skills/input.unlock", &v)) g_handler_captured = true, g_handler_unlock = v;  // checked against the reflection
     const bool fns = api->feature(kstr("skills.functions")) && sym("skills/NodeById", &G.node_by_id) &&
                      sym("skills/NodeSet", &G.node_set) && sym("skills/Reachable", &G.reachable) &&
                      sym("skills/UiRebuild", &G.ui_rebuild) && sym("skills/TreeConnected", &G.connected) &&

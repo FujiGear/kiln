@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.skills (kiln-skills.dll): the game's skill tree. TreeLoad (server 0x96ea80 / client 0xec6be0 on svn 1287369) is the per-world loader of g38_skilltree::SkillTree: once the tree's data pointer (+skills/tree.data) is 0 it asks the resource service for the SkillTreeResource and fills the node map (+0x48), link map (+0xa0), id -> index map (+0xf8), the id list by index (+0x150) and the root list (+0x178). Kiln serves the expanded resource (kiln.assets override) right before the original runs, so the game builds every map itself. LoginCheck (0xe00b0 / 0x2f4110) is player_skilltree's check of a player's UnlockedSkillNodes when its initialized flag is 0 (each join): SkillUiRebuild fails on an id the tree does not know, and a failed check makes the game reset the whole tree (free respec); Kiln strips only the unknown ids first. The other symbols are the game's own skill functions, used for diagnostics (simulate) and the strip. Evidence: docs/re/abilities.md section 4 (\"Expanding the skill tree\"). Shadow table (nodes past the game's caps: index >= 256 or no level byte left, docs/kiln/services/skills.md): IsUnlocked (0x94c480 / 0xea5230: id -> index -> mask bit; 50 call sites in 23 functions on the server, 53 in 25 on the client, every IsSkillUnlocked native and item-sequence requiredSkill check), NodeSet, Reachable, PointsSpent and Reset (0xb9a00 / 0x2ce370: the respec, also the login reset) are hooked; the client overlay adds the skill-tree screen's per-frame update.",
+  "comment": "kiln.skills (kiln-skills.dll): the game's skill tree. TreeLoad (server 0x96ea80 / client 0xec6be0 on svn 1287369) is the per-world loader of g38_skilltree::SkillTree: once the tree's data pointer (+skills/tree.data) is 0 it asks the resource service for the SkillTreeResource and fills the node map (+0x48), link map (+0xa0), id -> index map (+0xf8), the id list by index (+0x150) and the root list (+0x178). Kiln serves the expanded resource (kiln.assets override) right before the original runs, so the game builds every map itself. LoginCheck (0xe00b0 / 0x2f4110) is player_skilltree's check of a player's UnlockedSkillNodes when its initialized flag is 0 (each join): SkillUiRebuild fails on an id the tree does not know, and a failed check makes the game reset the whole tree (free respec); Kiln strips only the unknown ids first. The other symbols are the game's own skill functions, used for diagnostics (simulate) and the strip. Evidence: docs/re/abilities.md section 4 (\"Expanding the skill tree\"). Shadow table (nodes past the game's caps: index >= 256 or no level byte left, docs/kiln/services/skills.md): IsUnlocked (0x94c480 / 0xea5230: id -> index -> mask bit; 50 call sites in 23 functions on the server, 53 in 25 on the client, every IsSkillUnlocked native and item-sequence requiredSkill check), NodeSet, Reachable, PointsSpent and Reset (0xb9a00 / 0x2ce370: the respec, also the login reset) are hooked; the client overlay adds the skill-tree screen's per-frame update. skills/input.unlock is where player_skilltree's input handler reads PlayerInput.fromClient.unlockSkillAction.skillId (mov edx,[rdx+disp] before its unlearn/unlock calls; +0x180 on server 26430253 / 27054986 and client 26430625 / 27054636 / 27063612, kiln#175): game_request writes where the build's reflection (kiln.types) puts the field and refuses when this capture disagrees.",
   "symbols": {
     "skills/TreeLoad": {
       "find": [
@@ -49,6 +49,9 @@
         },
         {
           "pattern": "48 8B 96 ?? 00 00 00 4C 8B CB 41 8B 0F 41 B0 01 E8 {skills/NodeSet:rel32} 84 C0"
+        },
+        {
+          "pattern": "80 BA ?? ?? 00 00 00 48 8D 4C 24 ?? 8B 92 {skills/input.unlock:d32} 74 ?? E8 ?? ?? ?? ?? EB ?? E8"
         }
       ]
     },
@@ -99,7 +102,7 @@
       "value": 56
     },
     "skills/input.unlock": {
-      "value": 384
+      "min_votes": 1
     }
   },
   "features": {

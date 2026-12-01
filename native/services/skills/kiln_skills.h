@@ -218,7 +218,9 @@ typedef struct KilnSkillsApi {
      * Lab tests of a tree that changed under a character: op 6 | level << 8 writes `node` into UnlockedSkillNodes as a character's
      * save holds it; op 7 does to the list what the login guard does with the shadow ids it finds there.
      * Op 8 | slot << 8 says which inventory slot an equipment slot is (node: the inventory's entity, the slot's index in the top byte), on a player entity with none set.
-     * Ops 3 and up answer KILN_ERR_UNAVAILABLE unless <kiln>/data/skills/lab-ops exists. */
+     * Ops 3 and up answer KILN_ERR_UNAVAILABLE unless <kiln>/data/skills/lab-ops exists.
+     * Every size and offset comes from the running build's reflection (kiln.types; game_request.h): an op whose part the
+     * build does not describe answers KILN_ERR_UNAVAILABLE and kiln.log says why once. */
     KilnResult(KILN_CALL* game_request)(KilnEntity entity, uint32_t op, uint32_t node);
     /* ---- for code that calls the game's skill functions on its own copy of a player's components (kiln.progression).
      * A scratch copy has an address the shadow hooks don't know, so they would treat it as nobody's.
