@@ -41,8 +41,8 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 
 The class follows the data flow, not the call. Unknown means 3.
 
-1. **Read**: reads game memory, or calls a game function that only reads, and reports it. A call that waits, registers or
-   allocates in the game (`WaitWorldJobs`, `AddLogListener`) is no read, and neither is taking a game lock word.
+1. **Read**: reads game memory, or calls a game function that only reads, and reports it. A call that blocks on or registers
+   with the game (`WaitWorldJobs`, `AddLogListener`) is no read, and neither is taking a game lock word.
 2. **Observe hook**: detours game code without changing arguments, results or control flow; it only records. A link that
    writes game memory after the original (markers.client_map_steps) is no observer.
 3. **Write or steering hook**, or a read that chooses a write path (ShroudLink's `plain()` deciding which `give()` runs is
