@@ -126,13 +126,23 @@
         "server"
       ],
       "producer": "core",
-      "class": 1,
+      "class": 3,
+      "writes": [
+        {
+          "what": "Kiln's listener added to the game's log listener list (AddLogListener(fn, user), once at boot, never removed): every game log line then calls Kiln's game_listener, which only copies it into kiln.log",
+          "via": [
+            "AddLogListener"
+          ],
+          "at": "native/core/src/log.cpp:220-225"
+        }
+      ],
       "evidence": [
-        "native/core/src/boot.cpp:751",
-        "native/core/src/api.cpp:172"
+        "native/core/src/boot.cpp:749-753",
+        "native/core/src/log.cpp:220-225",
+        "native/core/src/api.cpp:171-174"
       ],
       "confidence": "checked",
-      "note": "the game's log mirrored into kiln.log through AddLogListener (Kiln registers a listener; no game state changes)"
+      "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."
     },
     "log.write": {
       "kind": "sigdb-feature",
@@ -175,12 +185,47 @@
         "server"
       ],
       "producer": "core",
-      "class": 1,
-      "evidence": [
-        "native/core/src/tick.cpp:770-780"
+      "class": 3,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ],
+        "capabilities": [
+          "tick"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's WaitWorldJobs (mov rcx,[world+world.jobs]; jmp WaitTaskGroup) called inside the SimStep detour after the step, before the window services and Post subscribers: the world's thread waits, with no time limit, until the world's task queue drained",
+          "via": [
+            "WaitWorldJobs",
+            "SimStep"
+          ],
+          "constants": [
+            "world.storage",
+            "world.jobs"
+          ],
+          "at": "native/core/src/tick.cpp:518-520"
+        },
+        {
+          "what": "the same wait in the WorldDestroy detour before a server or client world's STOPPING (world.lifecycle installs that detour)",
+          "via": [
+            "WaitWorldJobs",
+            "WorldDestroy"
+          ],
+          "at": "native/core/src/tick.cpp:725-731"
+        }
       ],
-      "confidence": "guess",
-      "note": "the tick's Post waits for the world's jobs (a timing guarantee; no game state written)"
+      "evidence": [
+        "native/core/src/tick.cpp:773-777",
+        "native/core/src/tick.cpp:513-530",
+        "native/core/src/tick.cpp:719-734",
+        "sigdb/symbols/server.json:38-47",
+        "native/services/saves/saves.cpp:1071-1072",
+        "native/services/decisions/decisions.cpp:563"
+      ],
+      "confidence": "checked",
+      "note": "Not a read: Kiln calls the game's task-group wait at points where the game itself does not (each step's Post, a world's stop), so the step's control flow changes and a task that never finishes would hang the world's thread there (the watchdog only logs). kiln.saves calls the same function, kiln.window_clock's windows and kiln.decisions need it."
     },
     "tools.brush_families": {
       "kind": "sigdb-feature",
