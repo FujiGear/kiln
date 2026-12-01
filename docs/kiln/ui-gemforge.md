@@ -50,8 +50,9 @@ old generations. A selection change in either grid or a later menu action discar
 Closing the selector, an absent GEMS draw, capability loss, a newer completed frame without a matching capture, or an
 age over 1000 ms makes the current result unavailable. Saved snapshots remain historical values.
 
-This feature initially supports only measured client build 26430625
-(SHA-256 `5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77`). It needs `ui.screens` and Kiln's immutable
+This feature runs on a client build with a verified build record, whose definitions measure every place it reads
+(the play data's local entity and models, a model's socket list, the selection and the list header): client builds
+26430625 and, since 0.2.0-dev.32.7, 27054636 (where the local entity moved from play + 0x18 to + 0x20). It needs `ui.screens` and Kiln's immutable
 item catalog to distinguish loose gems from weapon carriers. Hooks install on first read or subscription. Unsupported
 signatures, layouts, call edges or hook contracts leave the feature off. An unreadable or incoherent list disables
 only this inspection feature for the process and records a reason in `kiln.caps` and `kiln/state/capabilities.json`.

@@ -3014,6 +3014,18 @@ void write_layout_validation() {
 // The held pair and the pide's stack slot are the build's captures: another place for the pair is taken as the build's
 // (shape checked), a pide slot out of an 8-bit rsp displacement's range, or none, is refused.
 void moved_layout() {
+    // Client 27054636 moved the HUD pairs by 8 (health 0x580, stamina 0x58c, mana 0x5a4) and the iterated entity to
+    // +0x20: the captures are the layout (u32 pairs, shape checked), nothing compiled in refuses them.
+    prime_update();
+    for (const auto& [k, v] : std::map<std::string, int64_t>{{"ui/play.health", 0x580}, {"ui/play.healthMax", 0x584},
+                                                           {"ui/play.stamina", 0x58c}, {"ui/play.staminaMax", 0x590},
+                                                           {"ui/play.mana", 0x5a4}, {"ui/play.manaMax", 0x5a8},
+                                                           {"ui/play.localEntity", 0x20}})
+        fake::constants[k] = v;
+    auto hud = reg_record();
+    CHECK(T()->subscribe(fake::owner("mod:hud-27054636"), KUI_HEALTH, 0, &pass, nullptr, &hud) == KILN_OK && hud.ok &&
+              fake::raws.size() == 1 && fake::mids.size() == 1,
+          "layout: client 27054636's HUD pairs (+8) install (%zu raw, %zu mid)", fake::raws.size(), fake::mids.size());
     prime_update();
     fake::constants["ui/play.heldFuel"] = 0x2e48;
     fake::constants["ui/play.heldFuelMax"] = 0x2e4c;

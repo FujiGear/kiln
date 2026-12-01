@@ -614,10 +614,17 @@ void wire() {
     e.now_ms = [] { return kiln::now_ms(); };
     e.tick_ms = []() -> uint64_t { return GetTickCount64(); };
     e.client_side = [] { return image().side == KILN_SIDE_CLIENT; };
-    // 05a's fixed private fields and mid-hook register contracts were derived only on this image.
-    // A matching code pattern alone cannot prove those layouts on another executable, even with policy=any.
+    // The family's private UI layouts are the build's own: every offset, size and stride it reads is a sigdb capture in
+    // the game's code or a value a pattern of the feature pins (tools/sigport/tests/test_client_checked_values.py), and
+    // each kind's installer checks the shape of what it got. The mid-hook register contracts are the sites' patterns.
+    // What qualifies a build is its verified record (sigdb/builds, KilnBuildInfo.verified: those definitions were
+    // checked on that exe), whose holds keep off whatever was not (docs/kiln/sigport.md "Holds": a held feature's row
+    // is unavailable, so its kind never installs). A matching pattern alone, as under policy any on a build without a
+    // verified record, never qualifies a build. Until 0.2.0-dev.32.7 this was client 26430625's sha256 alone.
     e.layout_supported = [] {
-        return image().sha256 == "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+        KilnBuildInfo b{};
+        b.size = sizeof b;
+        return api()->build_info(&b) == KILN_OK && b.verified != 0;
     };
     e.row_available = &row_available;
     e.row_off = &row_off;
