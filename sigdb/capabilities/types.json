@@ -10,12 +10,6 @@
       ],
       "producer": "kiln.types",
       "class": 4,
-      "inputs": {
-        "capabilities": [
-          "types.events",
-          "types.systems"
-        ]
-      },
       "writes": [
         {
           "what": "event_post / event_post_by: an ECS event appended to a world's event stream (types.events' write)",
@@ -48,7 +42,7 @@
         "native/services/types/types.cpp:866-871"
       ],
       "confidence": "checked",
-      "note": "The table is not only the reflection by name (types, fields, enums: reads): it also has system_set_enabled and system_hook (steering through types.systems' ProgramRunner detour) and event_post / event_post_by (writes into the game's event streams through compiled-in stream offsets, types.events). A service row carries its table's highest class: 4. The type table itself is read through compiled-in TypeMetadata offsets (native/services/types/scan.h:67-72)."
+      "note": "The table is not only the reflection by name (types, fields, enums: reads): it also has system_set_enabled and system_hook (steering through types.systems' ProgramRunner detour) and event_post / event_post_by (writes into the game's event streams through compiled-in stream offsets, types.events). A service row carries its table's highest class: 4. Each write member checks its own feature row in code (g_events_ok: types.events; g_systems_ok: types.systems), so those rows are not inputs of the table (it registers without them); a reflection-only row split from this table would let the rows that only read reflection rest on a read. The type table itself is read through compiled-in TypeMetadata offsets (native/services/types/scan.h:67-72)."
     },
     "types.events": {
       "kind": "sigdb-feature",
