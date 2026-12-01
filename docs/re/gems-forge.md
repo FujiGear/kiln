@@ -1,4 +1,4 @@
-# The Shroud Forge's gem actions (server 26430253, exe `f0d824be…`; client 26430625, exe `5d9ef2f1…`) **[dis] [refl] [rt]**
+# The Shroud Forge's gem actions (server 26430253, exe `f0d824be…`; client 26430625, exe `5d9ef2f1…`; server 27054986, exe `d6037fd6…`: its own section) **[dis] [refl] [rt]**
 
 Also: two inventories in one action, payers and the return, and the client's GEMS grid for offered chest gems (GitHub
 issue 61, sections below).
@@ -124,9 +124,10 @@ picks what a chest pays in; the client's material counts only when the player pa
 acts only while `t_in_code` and the route are set on that thread; both are cleared after the handler call, also when it
 faulted.
 
-**Does the forge pay from base storage?** No. The three payments call removeItems with the player as the owner (it walks
-the owner's InventorySetup links, docs/re/items.md 4), not `InventoryPay` / `BaseStockForPlayer` as crafting does. The
-client's price test (below) counts only the player's Generic views.
+**Does the forge pay from base storage?** Not on server 26430253 / client 26430625: the three payments call removeItems
+with the player as the owner (it walks the owner's InventorySetup links, docs/re/items.md 4), not `InventoryPay` /
+`BaseStockForPlayer` as crafting does. The client's price test (below) counts only the player's Generic views. Server
+27054986 does (section "Server 27054986" below).
 
 ## The client's GEMS grid, selection and request (client 26430625) **[dis]**
 Evidence for `ui.gemforge.sources` (0.2.0-dev.29.15), continuing the snapshot's (`docs/kiln/ui-gemforge.md`; the #42
@@ -157,6 +158,41 @@ research report `/mnt/Dongus/kiln-wave/dev29/out/gemforge/REPORT.md`):
   model found nothing; mid hooks at `0xd243dc` / `0xd246cc` that set esi to what the offer's payer group holds (plus the
   player's own count for "player first"). Patterns in `sigdb/symbols/client.d/gemforge.json`; at install each site's
   bytes are compared with the instructions above. Static only: never run in a real client before release.
+
+## Server 27054986 (exe `d6037fd6…`, 2026-12-01) **[dis] [refl]**
+The game update changed the handler (`0x1474a0`) in two ways Kiln follows; the request, the template, the costs, the
+action switch and the Unslot move are as above (sigdb `gems-forge.json`: one strategy per build shape where the code
+differs, kiln-items' layout per build).
+
+- **The iterator** is `0x100` bytes (`equipment_actions`' update steps it by `0x100`; `gems/iter.size`). Its declaration
+  (program catalog, `tools/typegen/catalog.py dump` of the exe) adds `CurrentTransform` to `read` and
+  `PlayerBasesSystemServer` to `sys_read` (after `BalancingRegistry`), so every slot after the context moved: `[1]`
+  CurrentTransform, `[2]` PlayerInput (`+0x10`), `[3..8]` Equipment, `[9..14]` ServerConsumedPlayerInput (`+0x48`),
+  `[15]` BalancingRegistry, `[16]` PlayerBasesSystemServer, `[17..19]` ItemRegistry, RecipeRegistry, AttributeRegistry,
+  `[20]` KnowledgeTriggerQueue, `[21]` ShroudForge (`+0xa8`, `gems/iter.forge_tpl`), `[22..29]` the eight other writes,
+  `[30]`/`[31]` GemCraftingEvent, InventoryFull. kiln-items finds each by name in the declaration (kiln.world's view of the
+  program: the engine's own layout of its live descriptor) and checks the size and the ShroudForge offset against the
+  bytes; the 26430253 declaration keeps the measured table above.
+- **The setup block** now carries flags `0x204` (stock mode 2 at `+1`), `PlayerBasesSystemServer` at `+0xd8` and the
+  player's position at `+0xe0` (CurrentTransform's three fixed-point coordinates times a scale, `+0xec` set), as
+  `player_crafting`'s does (docs/re/stations.md 10.1): the forge's price can now come from base storage.
+- **The payments**: each branch (Slot `0x147d3c`, Unslot `0x147c43`, Upgrade `0x147af1`) calls one helper,
+  `gems/PayLines` (`0x149360`: out, iterator, tx, item, count), instead of `gems/PayMaterial`. The helper returns at once for
+  a count of 0 (Unslot's cost is still `xor eax,eax; ret`); otherwise it builds one 24-byte cost line at `rsp+0x40`
+  (item `+0x10` = `rsp+0x50`, count `+0x14` = `rsp+0x54`) and calls **`rules/InventoryPay(tx, {line, 1}, owner = the
+  player (world/CurrentEntityId), 1, no item override)` at `0x1493ec`**, answering error `0x16` unless it returned 0; the
+  handler rolls back on that byte (Upgrade commits right after, as before). InventoryPay in stock mode 2 pays the owner,
+  then the Magic chests `stations/BaseStockForPlayer` lists for the owner and the transaction's position, behind the
+  owner's CanAccessInventories right (`0x20bd30`'s permission test passes players 1..1023 only). So **the game's own forge
+  payment now takes from base storage too** (a player in a base, with the right), and a container owner pays alone.
+  Recycle reads the essence item through a new `0x146ff0(out, iterator, forge)` (the template's `upgradeMaterial` GUID
+  hashed), then pays nothing, as before.
+- **What Kiln does there**: gems.payers' mid hook sits on that one InventoryPay call (`gems/PaySlot`, `PayUnslot` and
+  `PayUpgrade` all name it on this build; the call's target tells the two shapes apart). For a routed code action it takes
+  from the first payers itself (removeItems on the same transaction) and points `r8` at the last payer, writing the rest
+  into the line's count. For the game's own payment of a code action Kiln no longer refuses on the bag's count (the game
+  decides; a refusal of a player short in the bag is `NotEnough`), and a done action reports the price (the bag and the
+  base, one transaction). Recycle's give (`0x147a12`) and the Unslot move (`0x147c96`) are the same calls as before.
 
 ## Lab
 `mods/tests/gems-forge-test` (lab `gems-g3`, a copy of the gems-g1 world, server 26430253, no client): a spawned

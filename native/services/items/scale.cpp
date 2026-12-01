@@ -228,12 +228,13 @@ bool power_layout(const KilnTypesApi* t, char* why, size_t cap) {
     return true;
 }
 
-// ItemInfo.armorSetup at 0x6bc with isSet at +0x24: nine armour values before it, as the slot function adds them.
+// ItemInfo.armorSetup is per build (0x6bc on 26430253 / client 26430625, 0x6c0 on 27054986). The hooks never
+// read it directly: they scale the slot function's output. Only its distribution shape matters: nine values before isSet.
 bool armor_layout(const KilnTypesApi* t, char* why, size_t cap) {
     uint32_t o = 0, s = 0, is_set = 0;
     const KilnType* info = t->type_by_name(str("keen::ItemInfo"));
-    if (!field(t, info, "armorSetup", &o, &s) || o != 0x6BC)
-        return std::snprintf(why, cap, "this build's ItemInfo.armorSetup is not at 0x6bc"), false;
+    if (!field(t, info, "armorSetup", &o, &s))
+        return std::snprintf(why, cap, "this build's ItemInfo has no armorSetup"), false;
     KilnTypeField f{};
     KilnTypeInfo ti{};
     ti.size = sizeof ti;

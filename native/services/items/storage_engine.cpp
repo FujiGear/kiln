@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (player storage: restore item entities and holder slots through the game's inventory)
 // Game-memory adapters. Structural calls require the no-jobs Post gate; inventory writes use program accessors.
 #include "storage_engine.h"
+#include "xfer.h"
 #include <windows.h>
 namespace kitems::storage {
 EngineStorage S;
@@ -387,7 +389,13 @@ bool insert_record(const Access& a, const Holder& h, const KilnStorageRecord& in
     uint32_t pide = 0;
     if (flags & 2) {
         uint8_t template_guid[16]{};
-        if (!copy(template_guid, static_cast<const uint8_t*>(info) + 0x54c, sizeof template_guid) ||
+        // The same per-build capture createPide's spawn hook uses (+0x54c on 26430253, +0x550 on 27054986).
+        const auto* host = items_api();
+        constexpr char name[] = "items/item.pid_entity";
+        int64_t pid_entity = 0;
+        if (!host || !host->constant || host->constant(KilnStr{name, sizeof name - 1}, &pid_entity) != KILN_OK ||
+            pid_entity <= 0 || static_cast<uint64_t>(pid_entity) > 0x1000 - sizeof template_guid ||
+            !copy(template_guid, static_cast<const uint8_t*>(info) + pid_entity, sizeof template_guid) ||
             std::all_of(std::begin(template_guid), std::end(template_guid), [](uint8_t b) { return b == 0; })) {
             *reason = KIS_QUARANTINE_REBUILD;
             return false;

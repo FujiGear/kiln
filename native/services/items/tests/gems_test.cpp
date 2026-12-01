@@ -4,7 +4,9 @@
 // snapshot before and after says an action did, the prechecks, and a free or replaced cost around the game's action.
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "../gems_logic.h"
@@ -134,16 +136,75 @@ std::vector<std::vector<std::string>> game_lists() {
     return l;
 }
 
+// equipment_actions as server 27054986 declares it (tools/typegen/catalog.py on d6037fd6...: CurrentTransform read and
+// PlayerBasesSystemServer, a singleton read, are new), descriptor order
+std::vector<std::vector<std::string>> game_lists_27054986() {
+    auto l = game_lists();
+    l[2] = {"CurrentTransform", "PlayerInput"};
+    l[6] = {"BalancingRegistry", "PlayerBasesSystemServer", "g38_items::ItemRegistry", "g38_items::RecipeRegistry",
+            "impact::AttributeRegistry"};
+    return l;
+}
+
+// The engine's iterator layout (native/services/world/layout.h, what kiln.world's foreign views compute): [0] ctx, TPL,
+// READ, WRITE (6 qwords each) by type index, singletons read then write in descriptor order, OTHER_TPL, OTHER_READ,
+// OTHER_WRITE by type index, EVENTS_IN by type index, EVENTS_OUT in descriptor order. `index` gives a component's type
+// index (names absent: by name). Returns the slot of every name (-1: not declared) and the iterator's bytes.
+struct FakeEngine {
+    std::map<std::string, int> index;
+    std::map<std::pair<int, std::string>, int> slot;
+    uint32_t bytes = 0;
+    explicit FakeEngine(const std::vector<std::vector<std::string>>& l, std::map<std::string, int> idx = {}) : index(std::move(idx)) {
+        int at = 1;
+        auto group = [&](std::initializer_list<int> ids, int stride, bool sort) {
+            std::vector<std::pair<int, std::string>> items;
+            for (int id : ids)
+                if (static_cast<size_t>(id) < l.size())
+                    for (const std::string& n : l[static_cast<size_t>(id)]) items.push_back({id, n});
+            if (sort)
+                std::stable_sort(items.begin(), items.end(), [&](const auto& a, const auto& b) { return key(a.second) < key(b.second); });
+            for (const auto& it : items) {
+                slot[it] = at;
+                at += stride;
+            }
+        };
+        group({0, 1}, 1, true);
+        group({2, 3}, 1, true);
+        group({4, 5}, 6, true);
+        group({6, 7}, 1, false);
+        group({8}, 1, true);
+        group({9}, 1, true);
+        group({10}, 1, true);
+        group({14}, 1, true);
+        group({15}, 1, false);
+        bytes = static_cast<uint32_t>(at) * 8;
+    }
+    std::string key(const std::string& n) const {
+        auto i = index.find(n);
+        char b[16];
+        std::snprintf(b, sizeof b, "%08d", i == index.end() ? 99999999 : i->second);
+        return i == index.end() ? std::string("~") + n : std::string(b);
+    }
+    int operator()(int list, const std::string& name) const {
+        auto i = slot.find({list, name});
+        return i == slot.end() ? -1 : i->second;
+    }
+};
+
 void layout() {
     char why[160] = "";
-    check(I_COUNT == 30 && kIterBytes == 0xf0, "layout: the handler's iterator is 30 qwords (0xf0, sigdb gems/iter.size)");
-    check(I_CONSUMED == 0x40 / 8 && I_BALANCING == 0x70 / 8 && I_RECIPES == 0x80 / 8 && I_ATTRIBUTES == 0x88 / 8 &&
-              I_FORGE_TPL == 0x98 / 8 && I_INVENTORY == 0xa0 / 8 && I_LEVEL == 0xc0 / 8 && I_GEMSLOT == 0xd8 / 8 &&
-              I_EV_GEM == 0xe0 / 8,
-          "layout: the slots the handler reads (+0x40 consumed, +0x70 balancing, +0x80 recipes, +0x88 attributes, +0x98 "
-          "forge, +0xa0 Inventory, +0xc0 Level, +0xd8 WeaponGemSlot, +0xe0 GemCraftingEvent)");
+    // server 26430253 / client 26430625 (docs/re/gems-forge.md): the layout the handler was measured with
+    const Layout m = layout_26430253();
+    check(m.qwords == 30 && m.bytes() == 0xf0, "layout 26430253: the handler's iterator is 30 qwords (0xf0, sigdb gems/iter.size)");
+    check(m.slot[R_INPUT] == 1 && m.slot[R_EQUIPMENT] == 2 && m.slot[R_CONSUMED] == 0x40 / 8 && m.slot[R_BALANCING] == 0x70 / 8 &&
+              m.slot[R_ITEMS] == 0x78 / 8 && m.slot[R_RECIPES] == 0x80 / 8 && m.slot[R_ATTRIBUTES] == 0x88 / 8 &&
+              m.slot[R_KNOWLEDGE] == 0x90 / 8 && m.slot[R_FORGE_TPL] == 0x98 / 8 && m.slot[R_INVENTORY] == 0xa0 / 8 &&
+              m.slot[R_SETUP] == 0xb0 / 8 && m.slot[R_LEVEL] == 0xc0 / 8 && m.slot[R_GEMSLOT] == 0xd8 / 8 &&
+              m.slot[R_EV_GEM] == 0xe0 / 8 && m.slot[R_EV_FULL] == 0xe8 / 8 && m.slot[R_TRANSFORM] == -1 && m.slot[R_BASES] == -1,
+          "layout 26430253: the slots the handler reads (+0x08 input, +0x40 consumed, +0x70 balancing, +0x98 forge, +0xa0 "
+          "Inventory, +0xc0 Level, +0xd8 WeaponGemSlot, +0xe0 GemCraftingEvent)");
     auto l = game_lists();
-    check(lists_match(l, why, sizeof why), "layout: equipment_actions' declaration on 26430253 matches");
+    check(lists_match(l, why, sizeof why), "layout: equipment_actions' declaration on 26430253 matches the measured layout");
     auto q = l;
     for (auto& s : q[10]) s = "keen::ecs::" + s;
     check(lists_match(q, why, sizeof why), "layout: names with keen::ecs:: are the same names");
@@ -152,16 +213,76 @@ void layout() {
     check(lists_match(q, why, sizeof why), "layout: other-write order does not matter (iterator order is by type index)");
     q = l;
     std::swap(q[6][1], q[6][2]);
-    check(!lists_match(q, why, sizeof why), "layout: singleton order matters (descriptor order)");
+    check(!lists_match(q, why, sizeof why), "layout: singleton order matters to the measured layout (descriptor order)");
+    q = l;
+    std::swap(q[15][0], q[15][1]);
+    check(!lists_match(q, why, sizeof why), "layout: event sender order matters to the measured layout (descriptor order)");
+    FakeEngine reordered_events(q);
+    Layout event_layout;
+    check(make_layout(q, reordered_events.bytes, reordered_events, &event_layout, why, sizeof why) &&
+              event_layout.slot[R_EV_GEM] == m.slot[R_EV_FULL] && event_layout.slot[R_EV_FULL] == m.slot[R_EV_GEM],
+          "layout: reordered event senders are mapped by name instead of using the old table");
     q = l;
     q[10].push_back("Fuel");
-    check(!lists_match(q, why, sizeof why) && std::strstr(why, "list 10"), "layout: one more other-write accessor shifts the events: refused");
-    q = l;
+    check(!lists_match(q, why, sizeof why) && std::strstr(why, "list 10"), "layout: one more other-write accessor is not the measured layout");
+    q = game_lists_27054986();
+    check(!lists_match(q, why, sizeof why), "layout: 27054986's declaration is not the measured 26430253 one");
+
+    // the layout from the declaration and the engine's slots (kiln.world's foreign view), per build
+    Layout a;
+    FakeEngine e26(l);
+    check(e26.bytes == 0xf0, "engine 26430253: 0xf0 bytes (what equipment_actions' update steps its iterator by)");
+    check(make_layout(l, e26.bytes, e26, &a, why, sizeof why) && std::memcmp(a.slot, m.slot, sizeof a.slot) == 0 && a.qwords == 30,
+          "layout 26430253 from the declaration: exactly the measured layout");
+    const auto n = game_lists_27054986();
+    FakeEngine e27(n, {{"CurrentTransform", 10}, {"PlayerInput", 20}, {"Equipment", 30}, {"ServerConsumedPlayerInput", 40}});
+    Layout b;
+    const bool built = make_layout(n, e27.bytes, e27, &b, why, sizeof why);
+    std::printf("     (27054986: %s)\n", built ? "built" : why);
+    // server 27054986 (0x1474a0): rbx = [rcx+0x10] PlayerInput, [r12+0x48] consumed, [r12+0x08] CurrentTransform (the
+    // setup's position), [r12+0x18] Equipment, [r12+0x78] Balancing, [r12+0x80] PlayerBasesSystemServer (setup +0xd8),
+    // [r12+0x88] ItemRegistry, [r12+0x90] RecipeRegistry, [r12+0x98] AttributeRegistry, [r12+0xa0] KnowledgeTriggerQueue,
+    // [r12+0xa8] ShroudForge, [r12+0xb0..0xe8] the eight other writes, [r12+0xf0] GemCraftingEvent, [r12+0xf8] InventoryFull
+    check(built && b.qwords == 32 && b.bytes() == 0x100 && b.slot[R_TRANSFORM] == 1 && b.slot[R_INPUT] == 2 && b.slot[R_EQUIPMENT] == 3 &&
+              b.slot[R_CONSUMED] == 0x48 / 8 && b.slot[R_BALANCING] == 0x78 / 8 && b.slot[R_BASES] == 0x80 / 8 &&
+              b.slot[R_ITEMS] == 0x88 / 8 && b.slot[R_RECIPES] == 0x90 / 8 && b.slot[R_ATTRIBUTES] == 0x98 / 8 &&
+              b.slot[R_KNOWLEDGE] == 0xa0 / 8 && b.slot[R_FORGE_TPL] == 0xa8 / 8 && b.slot[R_INVENTORY] == 0xb0 / 8 &&
+              b.slot[R_EMPTY] == 0xb8 / 8 && b.slot[R_SETUP] == 0xc0 / 8 && b.slot[R_ITEMSTATE] == 0xc8 / 8 &&
+              b.slot[R_LEVEL] == 0xd0 / 8 && b.slot[R_OWNER] == 0xd8 / 8 && b.slot[R_SLOTSEL] == 0xe0 / 8 &&
+              b.slot[R_GEMSLOT] == 0xe8 / 8 && b.slot[R_EV_GEM] == 0xf0 / 8 && b.slot[R_EV_FULL] == 0xf8 / 8,
+          "layout 27054986 from the declaration: 0x100 bytes, the slots the handler's code reads (+0x10 input, +0x48 consumed, "
+          "+0xa8 forge, +0xd0 Level, +0xe8 WeaponGemSlot, +0xf0 GemCraftingEvent)");
+    q = n;
+    for (auto& s : q[2]) s = "keen::ecs::" + s;
+    FakeEngine eq(q, {{"keen::ecs::CurrentTransform", 10}, {"keen::ecs::PlayerInput", 20}, {"Equipment", 30}, {"ServerConsumedPlayerInput", 40}});
+    Layout c;
+    check(make_layout(q, eq.bytes, eq, &c, why, sizeof why) && c.slot[R_INPUT] == 2 && c.slot[R_TRANSFORM] == 1,
+          "layout: qualified names (keen::ecs::) are the same names, looked up as stored");
+    q = n;
+    q[10].push_back("Fuel");
+    FakeEngine ef(q);
+    check(!make_layout(q, ef.bytes, ef, &c, why, sizeof why) && std::strstr(why, "Fuel"),
+          "layout: a name Kiln does not hand the handler (one more other-write accessor) is refused, named");
+    q = n;
     q[15].pop_back();
-    check(!lists_match(q, why, sizeof why), "layout: a missing event sender is refused");
-    q = l;
+    FakeEngine ee(q);
+    check(!make_layout(q, ee.bytes, ee, &c, why, sizeof why) && std::strstr(why, "InventoryFull"), "layout: a missing event sender is refused, named");
+    q = n;
     q[3] = {"Actor"};
-    check(!lists_match(q, why, sizeof why), "layout: an optional read shifts every slot: refused");
+    FakeEngine eo(q);
+    check(!make_layout(q, eo.bytes, eo, &c, why, sizeof why), "layout: an optional read Kiln does not know is refused");
+    q = n;
+    q[2] = {"PlayerInput"};
+    FakeEngine et(q);
+    check(make_layout(q, et.bytes, et, &c, why, sizeof why) && c.slot[R_TRANSFORM] == -1 && c.slot[R_INPUT] == 1 && c.qwords == 31,
+          "layout: CurrentTransform and PlayerBasesSystemServer are optional (26430253 has neither)");
+    check(!make_layout(n, e27.bytes + 8, e27, &c, why, sizeof why), "layout: an iterator bigger than the names fill is refused (a qword Kiln would not fill)");
+    check(!make_layout(n, e27.bytes - 8, e27, &c, why, sizeof why), "layout: an iterator smaller than the names need is refused");
+    auto overlap = [&](int list, const std::string& name) { return name == "InventoryFull" ? e27(15, "GemCraftingEvent") : e27(list, name); };
+    check(!make_layout(n, e27.bytes, overlap, &c, why, sizeof why), "layout: two names on one qword are refused");
+    auto none = [&](int list, const std::string& name) { return name == "ShroudForge" ? -1 : e27(list, name); };
+    check(!make_layout(n, e27.bytes, none, &c, why, sizeof why), "layout: a name the engine's view has no slot for is refused");
+    check(!make_layout(n, kMaxIterQwords * 8 + 8, e27, &c, why, sizeof why), "layout: an iterator over Kiln's buffer is refused");
 }
 
 KilnGemCraft info(uint32_t player, uint32_t version) {
@@ -264,29 +385,104 @@ void gifts() {
 }
 
 void setup_block() {
-    uint64_t h[I_COUNT];
-    for (int i = 0; i < I_COUNT; ++i) h[i] = 0x1000u + static_cast<uint64_t>(i);
-    alignas(16) uint8_t s[0xF0];
-    std::memset(s, 0xCC, sizeof s);
-    handler_setup(h, 2542, 0xC8, s);
-    auto q = [&](int off) {
-        uint64_t v;
-        std::memcpy(&v, s + off, 8);
-        return v;
+    for (int build = 0; build < 2; ++build) {
+        Layout L = layout_26430253();
+        if (build == 1) {
+            const auto n = game_lists_27054986();
+            FakeEngine e27(n, {{"CurrentTransform", 10}, {"PlayerInput", 20}, {"Equipment", 30}, {"ServerConsumedPlayerInput", 40}});
+            char why[160] = "";
+            check(make_layout(n, e27.bytes, e27, &L, why, sizeof why), "setup 27054986: layout");
+        }
+        const char* b = build ? " (27054986)" : " (26430253)";
+        uint64_t h[kMaxIterQwords];
+        for (uint32_t i = 0; i < kMaxIterQwords; ++i) h[i] = 0x1000u + i;
+        alignas(16) uint8_t s[0xF0];
+        std::memset(s, 0xCC, sizeof s);
+        handler_setup(L, h, 2542, 0xC8, s);
+        auto q = [&](int off) {
+            uint64_t v;
+            std::memcpy(&v, s + off, 8);
+            return v;
+        };
+        auto at = [&](Role r) { return h[L.slot[r]]; };
+        uint32_t op = 0;
+        std::memcpy(&op, s + 0xC8, 4);
+        std::string w;
+        // server 0x144c1c..0x144d03 / client 0x3858ec..0x3859d3: the block the gem handler hands InventoryTxInit (27054986's
+        // own block also sets stock mode 2, PlayerBasesSystemServer and the player's position, for its base-storage payment;
+        // the forgeless return pays nothing, so it keeps stock mode 0)
+        w = std::string("setup: flags 4 (InventoryFull to the operator), stock mode 0") + b;
+        check(s[0] == 4 && s[1] == 0, w.c_str());
+        w = std::string("setup: ctx, ItemRegistry, BalancingRegistry; no AttributeRegistry (as the handler)") + b;
+        check(q(0x08) == h[0] && q(0x10) == at(R_ITEMS) && q(0x18) == at(R_BALANCING) && q(0x20) == 0, w.c_str());
+        w = std::string("setup: the seven inventory accessors at the handler's offsets") + b;
+        check(q(0x28) == at(R_SETUP) && q(0x30) == at(R_INVENTORY) && q(0x38) == at(R_SLOTSEL) && q(0x40) == at(R_ITEMSTATE) &&
+                  q(0x48) == at(R_OWNER) && q(0x50) == at(R_SETUP) && q(0x58) == at(R_EMPTY), w.c_str());
+        w = std::string("setup: WeaponGemSlot at +0x60: a socket {carrier, 0} is a slot of the transaction") + b;
+        check(q(0x60) == at(R_GEMSLOT), w.c_str());
+        w = std::string("setup: no NetworkFuel, no Fuel, no PickupEvent, the InventoryFull sender, no knowledge queue") + b;
+        check(q(0x68) == 0 && q(0x70) == 0 && q(0xA0) == 0 && q(0xA8) == at(R_EV_FULL) && q(0xC0) == 0, w.c_str());
+        w = std::string("setup: the player as the operator, the rest zero (no bases, no position)") + b;
+        check(op == 2542 && q(0xD0) == 0 && q(0xD8) == 0 && q(0xE0) == 0 && q(0xE8) == 0, w.c_str());
+    }
+}
+
+// The handler's payment, per build: server 26430253 / client 26430625 call gems/PayMaterial in each branch; server
+// 27054986 calls one helper (0x149360) that pays a one-line list through rules/InventoryPay (0x1493ec).
+void payment_sites() {
+    uint8_t code[16] = {};
+    auto call = [&](uintptr_t at, uintptr_t to) {
+        code[0] = 0xE8;
+        const int32_t rel = static_cast<int32_t>(static_cast<int64_t>(to) - static_cast<int64_t>(at + 5));
+        std::memcpy(code + 1, &rel, 4);
     };
-    uint32_t op = 0;
-    std::memcpy(&op, s + 0xC8, 4);
-    // server 0x144c1c..0x144d03 / client 0x3858ec..0x3859d3: the block the gem handler hands InventoryTxInit
-    check(s[0] == 4 && s[1] == 0, "setup: flags 4 (InventoryFull to the operator), stock mode 0");
-    check(q(0x08) == h[I_CTX] && q(0x10) == h[I_ITEMS] && q(0x18) == h[I_BALANCING] && q(0x20) == 0,
-          "setup: ctx, ItemRegistry, BalancingRegistry; no AttributeRegistry (as the handler)");
-    check(q(0x28) == h[I_SETUP] && q(0x30) == h[I_INVENTORY] && q(0x38) == h[I_SLOTSEL] && q(0x40) == h[I_ITEMSTATE] &&
-              q(0x48) == h[I_OWNER] && q(0x50) == h[I_SETUP] && q(0x58) == h[I_EMPTY],
-          "setup: the seven inventory accessors at the handler's offsets");
-    check(q(0x60) == h[I_GEMSLOT], "setup: WeaponGemSlot at +0x60: a socket {carrier, 0} is a slot of the transaction");
-    check(q(0x68) == 0 && q(0x70) == 0 && q(0xA0) == 0 && q(0xA8) == h[I_EV_FULL] && q(0xC0) == 0,
-          "setup: no NetworkFuel, no Fuel, no PickupEvent, the InventoryFull sender, no knowledge queue");
-    check(op == 2542 && q(0xD0) == 0 && q(0xE8) == 0, "setup: the player as the operator, the rest zero");
+    call(0x14544b, 0x1b0d60);
+    check(pay_kind(code, 0x14544b, 0x1b0d60, 0x199c80) == PayKind::Material, "pay site: 26430253's Slot payment calls gems/PayMaterial");
+    call(0x1493ec, 0x19d000);
+    check(pay_kind(code, 0x1493ec, 0x1b3fa0, 0x19d000) == PayKind::Lines, "pay site: 27054986's helper calls rules/InventoryPay");
+    check(pay_kind(code, 0x1493ec, 0x1b3fa0, 0) == PayKind::None, "pay site: InventoryPay not resolved: no kind");
+    call(0x1493ec, 0x123456);
+    check(pay_kind(code, 0x1493ec, 0x1b3fa0, 0x19d000) == PayKind::None, "pay site: a call elsewhere (another detour) is no pay site");
+    code[0] = 0xE9;
+    check(pay_kind(code, 0x1493ec, 0x1b3fa0, 0x19d000) == PayKind::None, "pay site: not a call");
+    check(pay_kind(nullptr, 0x1493ec, 0x1b3fa0, 0x19d000) == PayKind::None, "pay site: no bytes");
+
+    // the helper's one cost line at the InventoryPay call: rdx = {lines, count}, r9 = 1 (multiplier), [rsp+0x20] = 0
+    alignas(8) uint8_t line[kLineBytes] = {};
+    const uint32_t item = 0x2f00a1, count = 27;
+    std::memcpy(line + kLineItem, &item, 4);
+    std::memcpy(line + kLineCount, &count, 4);
+    uint64_t span[2] = {reinterpret_cast<uint64_t>(line), 1};
+    PayLine pl;
+    check(pay_line(span, 1, 0, &pl) && pl.item == item && pl.count == count && pl.line == line,
+          "pay line: the helper's one line (item +0x10, count +0x14)");
+    check(!pay_line(span, 2, 0, &pl), "pay line: another multiplier is not the helper's call");
+    check(!pay_line(span, 1, 0x55, &pl), "pay line: an item override is not the helper's call");
+    span[1] = 2;
+    check(!pay_line(span, 1, 0, &pl), "pay line: two lines are not the helper's call");
+    span[1] = 1;
+    span[0] = 0;
+    check(!pay_line(span, 1, 0, &pl), "pay line: no lines");
+    check(!pay_line(nullptr, 1, 0, &pl), "pay line: no span");
+    span[0] = reinterpret_cast<uint64_t>(line);
+    check(pay_line(span, 1, 0, &pl), "pay line: read again");
+    set_line_count(pl, 31);
+    uint32_t now = 0;
+    std::memcpy(&now, line + kLineCount, 4);
+    check(now == 31 && pay_line(span, 1, 0, &pl) && pl.count == 31, "pay line: the count Kiln leaves the game's call");
+}
+
+// What Kiln counts and reports for the game's own payment where the handler also pays from the base's Magic chests (27054986:
+// the transaction's stock mode 2, behind CanAccessInventories): the player's own count no longer decides.
+void base_payment() {
+    check(own_payment_have(false, 12) == 12, "own payment: where the game takes from the player alone, the player's count decides");
+    check(own_payment_have(true, 12) == UINT32_MAX, "own payment: where the game also takes from the base, Kiln lets the game decide");
+    check(own_paid(false, true, 5, 27) == 5, "paid: measured in the player's inventories where the game pays from them alone");
+    check(own_paid(true, true, 5, 27) == 27, "paid: the game's price where it also pays from the base (one transaction, done = paid)");
+    check(own_paid(true, false, 5, 27) == 0, "paid: nothing for an action the game refused");
+    check(refused_status(true, 3, 27) == KILN_GEM_NOT_ENOUGH, "refused: short in the player's bag where the base pays too: not enough");
+    check(refused_status(true, 30, 27) == KILN_GEM_REFUSED, "refused: the player had enough: another of the game's checks");
+    check(refused_status(false, 3, 27) == KILN_GEM_REFUSED, "refused: where only the player pays, Kiln's precheck said not enough first");
 }
 
 void judging() {
@@ -716,6 +912,8 @@ int main() {
     costs();
     gifts();
     setup_block();
+    payment_sites();
+    base_payment();
     backpack_room();
     holders_and_payers();
     sources();

@@ -67,17 +67,25 @@ inline bool request_valid(const KilnGemRequest& r) {
     }
 }
 
-// ---- the handler's iterator: equipment_actions' unpacked iterator (0xf0 bytes), as the handler reads it ----
+// ---- the handler's iterator: equipment_actions' unpacked iterator, as the handler reads it, per build ----
+// The engine lays an iterator out from the program's declaration (native/services/world/layout.h; kiln.world's foreign
+// views compute it from the live descriptor): [0] ctx | READ (by type index) | WRITE (6 qwords each, by type index) |
+// singletons read, then written (descriptor order) | OTHER_TPL | OTHER_WRITE (by type index) | EVENTS_OUT (descriptor
+// order). Server 26430253 and client 26430625 (30 qwords, 0xf0):
 // [0] ctx | [1] PlayerInput | [2..7] Equipment write record | [8..13] ServerConsumedPlayerInput write record |
 // [14..17] BalancingRegistry, ItemRegistry, RecipeRegistry, AttributeRegistry | [18] KnowledgeTriggerQueue |
 // [19] ShroudForge template accessor | [20..27] Inventory, InventoryEmptyState, InventorySetup, ItemState, Level,
-// OwnerRelationship, SlotSelection, WeaponGemSlot | [28] GemCraftingEvent sender | [29] InventoryFull sender
-enum Slot : int {
-    I_CTX = 0, I_INPUT = 1, I_EQUIPMENT = 2, I_CONSUMED = 8, I_BALANCING = 14, I_ITEMS = 15, I_RECIPES = 16,
-    I_ATTRIBUTES = 17, I_KNOWLEDGE = 18, I_FORGE_TPL = 19, I_INVENTORY = 20, I_EMPTY = 21, I_SETUP = 22, I_ITEMSTATE = 23,
-    I_LEVEL = 24, I_OWNER = 25, I_SLOTSEL = 26, I_GEMSLOT = 27, I_EV_GEM = 28, I_EV_FULL = 29, I_COUNT = 30,
+// OwnerRelationship, SlotSelection, WeaponGemSlot | [28] GemCraftingEvent sender | [29] InventoryFull sender.
+// Server 27054986 (32 qwords, 0x100) also declares CurrentTransform (a read: [1], before PlayerInput) and
+// PlayerBasesSystemServer (a singleton read after BalancingRegistry): its handler hands both to its transaction, which
+// then pays from the player's bag and the Magic chests of the base the player stands in (stock mode 2). Every slot after
+// [0] moved, so Kiln finds each one by name (make_layout).
+enum Role : int {
+    R_INPUT, R_TRANSFORM, R_EQUIPMENT, R_CONSUMED, R_BALANCING, R_BASES, R_ITEMS, R_RECIPES, R_ATTRIBUTES, R_KNOWLEDGE,
+    R_FORGE_TPL, R_INVENTORY, R_EMPTY, R_SETUP, R_ITEMSTATE, R_LEVEL, R_OWNER, R_SLOTSEL, R_GEMSLOT, R_EV_GEM, R_EV_FULL,
+    R_COUNT,
 };
-constexpr uint32_t kIterBytes = I_COUNT * 8;
+constexpr uint32_t kMaxIterQwords = 64;  // Kiln's buffers for the handler's iterator (0x200 bytes)
 constexpr uint32_t kWriteRecordQwords = 6;
 constexpr uint32_t kWriteTrackerQword = 5;  // record +0x28: the tracker (0: the write is not marked)
 
@@ -85,8 +93,112 @@ constexpr uint32_t kWriteTrackerQword = 5;  // record +0x28: the tracker (0: the
 inline const char* const kOtherWrite[8] = {"Inventory", "InventoryEmptyState", "InventorySetup", "ItemState",
                                            "Level", "OwnerRelationship", "SlotSelection", "WeaponGemSlot"};
 
-// equipment_actions' declaration, list by list (KILN_GAME_LIST_* order), as the iterator above needs it. `sorted`: the
-// list's iterator order is by type index, so only the set matters.
+// Every name Kiln hands the gem handler (KILN_GAME_LIST_* list, name without "keen::ecs::"). Optional: the declaration
+// may lack it (26430253 has no CurrentTransform and no PlayerBasesSystemServer).
+struct RoleDef {
+    int list;
+    const char* name;
+    bool required;
+};
+inline const RoleDef& role_def(int r) {
+    static const RoleDef k[R_COUNT] = {
+        {2, "PlayerInput", true}, {2, "CurrentTransform", false}, {4, "Equipment", true}, {4, "ServerConsumedPlayerInput", true},
+        {6, "BalancingRegistry", true}, {6, "PlayerBasesSystemServer", false}, {6, "g38_items::ItemRegistry", true},
+        {6, "g38_items::RecipeRegistry", true}, {6, "impact::AttributeRegistry", true}, {7, "KnowledgeTriggerQueue", true},
+        {8, "ShroudForge", true}, {10, kOtherWrite[0], true}, {10, kOtherWrite[1], true}, {10, kOtherWrite[2], true},
+        {10, kOtherWrite[3], true}, {10, kOtherWrite[4], true}, {10, kOtherWrite[5], true}, {10, kOtherWrite[6], true},
+        {10, kOtherWrite[7], true}, {15, "GemCraftingEvent", true}, {15, "InventoryFull", true},
+    };
+    return k[r];
+}
+inline uint32_t role_qwords(int r) { return role_def(r).list == 4 ? kWriteRecordQwords : 1; }
+
+// Where each name sits in the handler's iterator of this build.
+struct Layout {
+    uint32_t qwords = 0;   // the iterator's size (what equipment_actions' update steps it by: sigdb gems/iter.size)
+    int slot[R_COUNT];     // qword index; -1: the declaration does not name it (optional roles only)
+    Layout() {
+        for (int& s : slot) s = -1;
+    }
+    uint32_t bytes() const { return qwords * 8; }
+};
+
+inline std::string strip_ecs(std::string s) {
+    static const char p[] = "keen::ecs::";
+    if (s.compare(0, sizeof p - 1, p) == 0) s.erase(0, sizeof p - 1);
+    return s;
+}
+
+// The handler's layout from equipment_actions' declaration (`lists`: each KILN_GAME_LIST_* list's names as stored, in
+// descriptor order) and the engine's slots for it (`slot_of(list, name as stored)`: the qword, -1 none; kiln.world's
+// foreign_slot) over an iterator of `iter_bytes`. Every name the declaration lists in a list that takes a slot must be
+// one Kiln hands the handler (a code action builds the handler's whole iterator from its own program's), every name the
+// handler needs must be there, and the names must fill the iterator exactly, each qword once. False with why[].
+template <class SlotOf>
+bool make_layout(const std::vector<std::vector<std::string>>& lists, uint32_t iter_bytes, SlotOf&& slot_of, Layout* out,
+                 char* why, size_t cap) {
+    Layout L;
+    if (iter_bytes == 0 || iter_bytes % 8 != 0 || iter_bytes / 8 > kMaxIterQwords)
+        return std::snprintf(why, cap, "equipment_actions' iterator is %u bytes (Kiln handles whole qwords up to %u)", iter_bytes,
+                             kMaxIterQwords * 8), false;
+    L.qwords = iter_bytes / 8;
+    static const int kSlotLists[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15};  // with, without, any_of take no slot
+    for (int list : kSlotLists) {
+        if (static_cast<size_t>(list) >= lists.size()) continue;
+        for (const std::string& stored : lists[static_cast<size_t>(list)]) {
+            const std::string n = strip_ecs(stored);
+            int r = 0;
+            while (r < R_COUNT && !(role_def(r).list == list && n == role_def(r).name)) ++r;
+            if (r == R_COUNT)
+                return std::snprintf(why, cap, "equipment_actions' list %d names %s, which Kiln does not hand the gem handler", list,
+                                     n.c_str()), false;
+            if (L.slot[r] != -1)
+                return std::snprintf(why, cap, "equipment_actions' list %d names %s twice", list, n.c_str()), false;
+            const int s = slot_of(list, stored);
+            if (s < 1 || static_cast<uint32_t>(s) + role_qwords(r) > L.qwords)
+                return std::snprintf(why, cap, "%s has no place in equipment_actions' %u-byte iterator (slot %d)", n.c_str(), iter_bytes, s),
+                       false;
+            L.slot[r] = s;
+        }
+    }
+    for (int r = 0; r < R_COUNT; ++r)
+        if (role_def(r).required && L.slot[r] < 0)
+            return std::snprintf(why, cap, "equipment_actions' declaration lacks %s (list %d)", role_def(r).name, role_def(r).list), false;
+    std::vector<uint8_t> used(L.qwords, 0);
+    used[0] = 1;  // the program context
+    for (int r = 0; r < R_COUNT; ++r)
+        for (uint32_t k = 0; L.slot[r] >= 0 && k < role_qwords(r); ++k) {
+            uint8_t& u = used[static_cast<size_t>(L.slot[r]) + k];
+            if (u) return std::snprintf(why, cap, "%s shares a qword of equipment_actions' iterator with another name", role_def(r).name), false;
+            u = 1;
+        }
+    for (uint32_t q = 0; q < L.qwords; ++q)
+        if (!used[q])
+            return std::snprintf(why, cap, "qword %u of equipment_actions' %u-byte iterator holds nothing Kiln hands the handler", q,
+                                 iter_bytes), false;
+    *out = L;
+    return true;
+}
+
+// The layout measured on server 26430253 and client 26430625 (docs/re/gems-forge.md), for the declaration lists_match
+// accepts: what Kiln uses there when kiln.world cannot compute the program's view.
+inline Layout layout_26430253() {
+    Layout L;
+    L.qwords = 30;
+    L.slot[R_INPUT] = 1;
+    L.slot[R_EQUIPMENT] = 2;
+    L.slot[R_CONSUMED] = 8;
+    const Role sing[5] = {R_BALANCING, R_ITEMS, R_RECIPES, R_ATTRIBUTES, R_KNOWLEDGE};
+    for (int i = 0; i < 5; ++i) L.slot[sing[i]] = 14 + i;
+    L.slot[R_FORGE_TPL] = 19;
+    for (int i = 0; i < 8; ++i) L.slot[R_INVENTORY + i] = 20 + i;
+    L.slot[R_EV_GEM] = 28;
+    L.slot[R_EV_FULL] = 29;
+    return L;
+}
+
+// equipment_actions' declaration on server 26430253 / client 26430625, list by list (KILN_GAME_LIST_* order), as the
+// measured layout needs it. `sorted`: the list's iterator order is by type index, so only the set matters.
 struct ListWant {
     int list;
     std::vector<std::string> names;
@@ -103,25 +215,20 @@ inline std::vector<ListWant> expected_lists() {
         {10, {kOtherWrite[0], kOtherWrite[1], kOtherWrite[2], kOtherWrite[3], kOtherWrite[4], kOtherWrite[5], kOtherWrite[6],
               kOtherWrite[7]}, true},
         {14, {}, true},
-        {15, {"GemCraftingEvent", "InventoryFull"}, true},
+        {15, {"GemCraftingEvent", "InventoryFull"}, false},
     };
 }
 
-// The declaration read from the game's directory (each list's names in descriptor order; "keen::ecs::" stripped) matches
-// what the handler's iterator layout assumes. False with why[] otherwise.
+// The declaration read from the game's directory (each list's names in descriptor order; "keen::ecs::" stripped) is the
+// one layout_26430253() was measured for. False with why[] otherwise.
 inline bool lists_match(const std::vector<std::vector<std::string>>& lists, char* why, size_t cap) {
-    auto strip = [](std::string s) {
-        static const char p[] = "keen::ecs::";
-        if (s.compare(0, sizeof p - 1, p) == 0) s.erase(0, sizeof p - 1);
-        return s;
-    };
     for (const ListWant& w : expected_lists()) {
         if (w.list < 0 || static_cast<size_t>(w.list) >= lists.size()) {
             std::snprintf(why, cap, "equipment_actions' list %d is missing", w.list);
             return false;
         }
         std::vector<std::string> got;
-        for (const std::string& n : lists[static_cast<size_t>(w.list)]) got.push_back(strip(n));
+        for (const std::string& n : lists[static_cast<size_t>(w.list)]) got.push_back(strip_ecs(n));
         std::vector<std::string> want = w.names;
         if (w.sorted) {
             std::sort(got.begin(), got.end());
@@ -130,8 +237,7 @@ inline bool lists_match(const std::vector<std::vector<std::string>>& lists, char
         if (got != want) {
             std::string g;
             for (const std::string& n : got) g += (g.empty() ? "" : ",") + n;
-            std::snprintf(why, cap, "equipment_actions' list %d is [%s], not the one Kiln builds the handler's iterator for",
-                          w.list, g.c_str());
+            std::snprintf(why, cap, "equipment_actions' list %d is [%s], not the one the measured layout is for", w.list, g.c_str());
             return false;
         }
     }
@@ -447,24 +553,27 @@ inline uint32_t gift_left(uint32_t give, uint32_t before, uint32_t after) {
 // Server 0x144c1c..0x144d03, client 0x3858ec..0x3859d3 (docs/re/gems-forge.md): flags 4 (InventoryFull to the
 // operator), the iterator's context, ItemRegistry, BalancingRegistry (no AttributeRegistry), the seven inventory
 // accessors, WeaponGemSlot at +0x60 (so a socket {carrier, 0} is a slot of the transaction), the InventoryFull sender, the
-// player as operator; everything else zero. `h` is the handler's iterator (I_* layout), `operator_off` the setup's
-// operator offset (sigdb items/setup.operator, 0xC8).
-inline void handler_setup(const uint64_t* h, uint32_t player, uint32_t operator_off, uint8_t* s) {
+// player as operator; everything else zero. Server 27054986's handler also sets stock mode 2 (+1), PlayerBasesSystemServer
+// (+0xd8) and the player's position (+0xe0) for its payment from the base's chests; the return pays nothing, so it keeps
+// stock mode 0 and leaves those zero. `h` is the handler's iterator (layout `L`), `operator_off` the setup's operator
+// offset (sigdb items/setup.operator, 0xC8).
+inline void handler_setup(const Layout& L, const uint64_t* h, uint32_t player, uint32_t operator_off, uint8_t* s) {
     std::memset(s, 0, 0xF0);
     s[0x00] = 0x04;
     auto put = [s](int off, uint64_t v) { std::memcpy(s + off, &v, 8); };
-    put(0x08, h[I_CTX]);
-    put(0x10, h[I_ITEMS]);
-    put(0x18, h[I_BALANCING]);
-    put(0x28, h[I_SETUP]);
-    put(0x30, h[I_INVENTORY]);
-    put(0x38, h[I_SLOTSEL]);
-    put(0x40, h[I_ITEMSTATE]);
-    put(0x48, h[I_OWNER]);
-    put(0x50, h[I_SETUP]);
-    put(0x58, h[I_EMPTY]);
-    put(0x60, h[I_GEMSLOT]);
-    put(0xA8, h[I_EV_FULL]);
+    auto at = [&](Role r) { return L.slot[r] >= 0 ? h[L.slot[r]] : 0; };
+    put(0x08, h[0]);
+    put(0x10, at(R_ITEMS));
+    put(0x18, at(R_BALANCING));
+    put(0x28, at(R_SETUP));
+    put(0x30, at(R_INVENTORY));
+    put(0x38, at(R_SLOTSEL));
+    put(0x40, at(R_ITEMSTATE));
+    put(0x48, at(R_OWNER));
+    put(0x50, at(R_SETUP));
+    put(0x58, at(R_EMPTY));
+    put(0x60, at(R_GEMSLOT));
+    put(0xA8, at(R_EV_FULL));
     if (operator_off + 4 <= 0xF0) std::memcpy(s + operator_off, &player, 4);
 }
 
@@ -511,6 +620,58 @@ inline uint64_t payers_have(const std::vector<std::pair<uint32_t, uint32_t>>& pa
     uint64_t n = 0;
     for (const auto& pr : payers) n += pr.second;
     return n;
+}
+
+// ---- the handler's payment call, per build (gems.payers' mid hook sits on it) ----
+// Server 26430253 / client 26430625: each branch calls gems/PayMaterial (removeItems: out rcx, tx rdx, owner r8d, item
+// r9d, count [rsp+0x20]) and the handler tests its {error, missing}. Server 27054986: each branch calls one helper
+// (gems/PayLines 0x149360: out, iterator, tx, item, count), which pays a one-line list through rules/InventoryPay(tx rcx,
+// {lines, count} rdx, owner r8d = the player, multiplier r9d = 1, item override [rsp+0x20] = 0) at 0x1493ec and answers
+// error 0x16 unless it returned 0 (the handler then rolls back). A cost line is 24 bytes, item +0x10, count +0x14
+// (docs/re/stations.md 10.1). The transaction's stock mode 2 takes the line from the owner, then from the Magic chests
+// BaseStockForPlayer finds for the owner, which only a player in game passes: a container owner pays alone.
+enum class PayKind : uint8_t { None, Material, Lines };
+inline PayKind pay_kind(const uint8_t* site, uintptr_t at, uintptr_t pay_material, uintptr_t inventory_pay) {
+    if (!site || site[0] != 0xE8) return PayKind::None;
+    int32_t rel = 0;
+    std::memcpy(&rel, site + 1, 4);
+    const uintptr_t to = at + 5 + static_cast<uintptr_t>(static_cast<intptr_t>(rel));
+    if (pay_material && to == pay_material) return PayKind::Material;
+    if (inventory_pay && to == inventory_pay) return PayKind::Lines;
+    return PayKind::None;
+}
+constexpr uint32_t kLineBytes = 0x18, kLineItem = 0x10, kLineCount = 0x14;
+struct PayLine {
+    uint8_t* line = nullptr;
+    uint32_t item = 0, count = 0;
+};
+// The one cost line at the helper's InventoryPay call (rdx = `span` {lines, count}, r9 = `multiplier`, [rsp+0x20] =
+// `override_item`). False: not that shape (another caller, or the call changed): Kiln leaves it alone.
+inline bool pay_line(const uint64_t* span, uint64_t multiplier, uint64_t override_item, PayLine* out) {
+    *out = PayLine{};
+    if (!span || span[1] != 1 || !span[0] || static_cast<uint32_t>(multiplier) != 1 || override_item != 0) return false;
+    out->line = reinterpret_cast<uint8_t*>(span[0]);
+    std::memcpy(&out->item, out->line + kLineItem, 4);
+    std::memcpy(&out->count, out->line + kLineCount, 4);
+    return true;
+}
+inline void set_line_count(const PayLine& l, uint32_t count) {
+    if (l.line) std::memcpy(l.line + kLineCount, &count, 4);
+}
+
+// ---- the game's own payment where the handler also pays from the base (server 27054986) ----
+// Where the handler declares PlayerBasesSystemServer it pays its price from the player's bag and then from the Magic
+// chests of the base the player stands in (stock mode 2, behind CanAccessInventories), one transaction: all of it or
+// nothing. Kiln's view counts only the player's inventories, so for the game's own payment (no route, no free or
+// replaced cost) it lets the game decide, reports the price for an action that happened, and calls a refusal of a
+// player short in the bag "not enough". Where the game pays from the player alone (26430253) nothing changes.
+inline uint32_t own_payment_have(bool base_pays, uint32_t player_have) { return base_pays ? UINT32_MAX : player_have; }
+inline uint32_t own_paid(bool base_pays, bool done, uint32_t measured, uint32_t price) {
+    if (!base_pays) return measured;
+    return done ? price : 0;
+}
+inline int32_t refused_status(bool base_pays, uint32_t player_have, uint32_t price) {
+    return base_pays && player_have < price ? KILN_GEM_NOT_ENOUGH : KILN_GEM_REFUSED;
 }
 
 // ---- gem sources: offers of one gem in a container to one player, found again by the player's request ----
