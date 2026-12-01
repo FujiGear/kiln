@@ -17,6 +17,9 @@ thread_local! { static AFTER_STAGE_VALIDATED: std::cell::Cell<Option<fn(&Path)>>
 // kiln-eml: between the two copies of a restore (load.rs), for the tests that look at what is held meanwhile
 #[cfg(test)]
 thread_local! { pub(crate) static DURING_RESTORE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
+// kiln-eml: in HeldDir::remove on Windows, between letting the hold go and opening the path again (its path)
+#[cfg(all(test, windows))]
+thread_local! { static HOLD_RELEASED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
 
 pub fn regular(path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
@@ -457,8 +460,11 @@ impl FileIdentity {
 
 /// kiln-eml: a directory held open while Kiln works inside it, so its path keeps naming exactly this directory.
 /// - Windows (the real target, Wine included): the handle is opened WITHOUT FILE_SHARE_DELETE, so the directory cannot
-///   be renamed, moved or deleted while it is held; `path()` is its own path. The handle itself has DELETE access, so
-///   `remove` deletes exactly this directory through it.
+///   be renamed, moved or deleted while it is held; `path()` is its own path. The handle has no DELETE access itself
+///   (GitHub #171, 0.2.0-dev.32.4): for a rename into a folder Windows 10 opens that folder for FILE_WRITE_DATA, sharing
+///   only READ | WRITE, which a holder with DELETE access refuses (os error 32), so every staging copy into the stage
+///   failed there (Windows 11 25H2 and Wine let it through). `remove` deletes the directory at the path only when it is
+///   the one held.
 /// - Linux (host tests and kiln-eml-run only; the plugin never runs natively here): `path()` is /proc/self/fd/<fd>, which
 ///   reaches the held directory wherever it was moved, so a replacement at the old path is never enumerated or touched.
 /// - other unix: the path itself (best available; not a Kiln target).
@@ -474,9 +480,9 @@ impl HeldDir {
         options.read(true);
         #[cfg(windows)] {
             use std::os::windows::fs::OpenOptionsExt;
-            // GENERIC_READ | DELETE (list and identify it, and delete it through this handle only); FILE_FLAG_BACKUP_SEMANTICS
-            // (a directory); share READ | WRITE, deliberately not DELETE
-            options.access_mode(0x8000_0000 | 0x0001_0000).custom_flags(0x02000000).share_mode(0x1 | 0x2);
+            // GENERIC_READ (list and identify it; no DELETE access, GitHub #171); FILE_FLAG_BACKUP_SEMANTICS (a directory);
+            // share READ | WRITE (a rename into it opens it for writing), deliberately not DELETE
+            options.access_mode(0x8000_0000).custom_flags(0x02000000).share_mode(0x1 | 0x2);
         }
         let file = options.open(path)?;
         if !file.metadata()?.is_dir() { return Err(io::Error::other("not a directory")); }
@@ -493,33 +499,46 @@ impl HeldDir {
     pub(crate) fn path(&self) -> &Path { &self.path }
     /// The held directory's children, as paths below `path()`, listed through the hold and never by opening the
     /// directory's path again. Windows: a new handle opened RELATIVE to the held one (an empty name: the held directory
-    /// itself, wherever it is), sharing everything, enumerated and closed. `fs::read_dir` cannot be used there: Wine's
-    /// FindFirstFileExW (Wine 11.0, GE-Proton11's) opens the directory sharing only READ | WRITE, which this hold's
-    /// DELETE access refuses with a sharing violation (Windows proper and Wine 11.20 share DELETE there). A fresh handle
-    /// per listing, because Wine keeps a listing per open directory and a restarted scan of the hold itself shows what
-    /// was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
+    /// itself, wherever it is), sharing everything, enumerated and closed. (Until 0.2.0-dev.32.4 the hold had DELETE
+    /// access, which refused `fs::read_dir` under Wine 11.0: its FindFirstFileExW shares only READ | WRITE.) A fresh
+    /// handle per listing, because Wine keeps a listing per open directory and a restarted scan of the hold itself shows
+    /// what was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
     pub(crate) fn children(&self) -> io::Result<Vec<PathBuf>> {
         #[cfg(windows)]
         { Ok(list_through(&self.file)?.into_iter().map(|name| self.path.join(name)).collect()) }
         #[cfg(not(windows))]
         { fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect() }
     }
-    /// Delete the held (empty) directory through this handle, never by path: a path may name another directory by now.
-    /// Windows marks this handle's directory delete-on-close and closes it (fails, keeping it, when it is not empty).
-    /// Returns false where no handle-based removal exists (non-Windows host builds): the directory is kept.
+    /// Delete the held (empty) directory, and only it: its path may name another directory by now.
+    /// Windows: the hold has no DELETE access (GitHub #171), so it is let go and the path opened again for deletion, not
+    /// sharing deletion (from there on it cannot be renamed or swapped), and not following a link put there. Only when
+    /// that open is the held directory (its identity) is it marked delete-on-close and closed. It fails, keeping the
+    /// directory, when it is not empty, when another handle has it without sharing deletion, or when the path names
+    /// another directory now. Returns false where no handle-based removal exists (non-Windows host builds): the directory
+    /// is kept.
     pub(crate) fn remove(self) -> io::Result<bool> {
         #[cfg(windows)] {
-            use std::os::windows::io::AsRawHandle;
+            use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
             #[link(name = "kernel32")]
             unsafe extern "system" {
                 fn SetFileInformationByHandle(handle: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
             }
+            let held = self.identity()?;
+            drop(self.file);
+            #[cfg(test)]
+            HOLD_RELEASED.with(|hook| { if let Some(hook) = hook.take() { hook(&self.path); } });
+            // DELETE | FILE_READ_ATTRIBUTES; share READ | WRITE; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+            let file = OpenOptions::new().access_mode(0x0001_0000 | 0x80).share_mode(0x1 | 0x2)
+                .custom_flags(0x0200_0000 | 0x0020_0000).open(&self.path)?;
+            if FileIdentity::of(&file)? != held {
+                return Err(io::Error::other("the stage's path names another directory now; that one is kept"));
+            }
             // FileDispositionInfo (4): FILE_DISPOSITION_INFO { BOOLEAN DeleteFile }. Only this handle's directory, at close.
             let delete: u8 = 1;
-            if unsafe { SetFileInformationByHandle(self.file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1) } == 0 {
+            if unsafe { SetFileInformationByHandle(file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            drop(self.file);
+            drop(file);
             Ok(true)
         }
         #[cfg(not(windows))]
@@ -1488,10 +1507,10 @@ pub(crate) mod tests {
     /// failed with "another program has enshrouded.kfc.bak open" (os error 32), six tries in a row, at every start. The
     /// staging copy into the stage create_writer holds ends in a rename of its temp into that folder, and for a rename
     /// Windows opens the target's folder: FILE_WRITE_DATA | SYNCHRONIZE, sharing READ | WRITE (Windows 10; Windows 11
-    /// 25H2, kiln-win1, shares DELETE there too, so a rename alone does not show it there). The hold's DELETE access
-    /// refused that open. The open is made here as Windows 10 makes it: the hold must let it through, and still refuse a
-    /// rename of the stage itself. Then the real path on this Windows, no stand-ins: the staging copy into a held stage,
-    /// create_writer and a publication through its hold, the stage removed after it.
+    /// 25H2, kiln-win1, shares DELETE there too, so a rename alone does not show it there). The hold had DELETE access,
+    /// which refused that open. The open is made here as Windows 10 makes it: the hold must let it through, and still
+    /// refuse a rename of the stage itself. Then the real path on this Windows, no stand-ins: the staging copy into a
+    /// held stage, create_writer and a publication through its hold, the stage removed after it.
     #[cfg(windows)]
     #[test]
     fn a_held_stage_lets_windows_open_it_for_a_rename_into_it() {
@@ -1524,6 +1543,26 @@ pub(crate) mod tests {
         assert!(crate::ownership::owns_output(&game, "g").unwrap());
         assert!(!stage.exists(), "the stage is removed after the publication");
         fs::remove_dir_all(game).unwrap();
+    }
+
+    /// GitHub #171: the hold has no DELETE access, so `remove` lets it go and opens the path again; a directory put at the
+    /// path in between (the held one moved away) is not the held one and is never removed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_stage_swapped_while_its_removal_lets_go_is_never_removed() {
+        let root = std::env::temp_dir().join(format!("kiln-held-swap-{}", uuid::Uuid::new_v4()));
+        let stage = root.join(format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&stage).unwrap();
+        let held = HeldDir::open(&stage).unwrap();
+        HOLD_RELEASED.with(|hook| hook.set(Some(|path| {
+            fs::rename(path, format!("{}-moved", path.display())).unwrap();
+            fs::create_dir(path).unwrap();
+        })));
+        let e = held.remove().unwrap_err();
+        assert!(e.to_string().contains("names another directory"), "{e}");
+        assert!(stage.is_dir(), "the directory swapped in at the stage's path was removed");
+        assert!(PathBuf::from(format!("{}-moved", stage.display())).is_dir(), "the moved stage itself is kept, unheld");
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn killed_resource_temp_has_durable_cleanup_proof_before_any_copy() {
