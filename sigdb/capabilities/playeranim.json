@@ -10,12 +10,18 @@
       ],
       "producer": "kiln.playeranim",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "a player's animation state set",
+          "at": "native/services/playeranim/playeranim.cpp:394"
+        }
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_caps.h:17",
-        "native/services/playeranim/playeranim.cpp:351"
-      ]
+        "native/services/playeranim/playeranim.cpp:351",
+        "native/services/playeranim/playeranim.cpp:394"
+      ],
+      "confidence": "guess",
+      "note": "players' animation states played by Kiln"
     },
     "anim.villager_states": {
       "kind": "service-row",
@@ -24,12 +30,17 @@
       ],
       "producer": "kiln.playeranim",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "a villager's animation state set",
+          "at": "native/services/playeranim/playeranim.cpp:97"
+        }
+      ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:97",
-        "managed/services/Kiln.PlayerAnim/PlayerAnimStates.cs:176"
-      ]
+        "native/services/playeranim/playeranim.cpp:97"
+      ],
+      "confidence": "guess",
+      "note": "villagers' animation states played by Kiln"
     },
     "kiln.playeranim": {
       "kind": "service",
@@ -39,11 +50,22 @@
       ],
       "producer": "kiln.playeranim",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "anim.player_states"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see anim.player_states",
+          "at": "native/services/playeranim/playeranim.cpp:394"
+        }
+      ],
       "evidence": [
         "native/core/abi/services/kiln_playeranim.h:39"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "animation states (see the rows)"
     }
   }
 }

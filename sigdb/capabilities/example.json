@@ -9,12 +9,13 @@
         "server"
       ],
       "producer": "kiln.example",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "game": false,
       "evidence": [
         "native/core/abi/services/kiln_example.h:10"
-      ]
+      ],
+      "confidence": "checked",
+      "note": "the example service: touches nothing of the game"
     }
   }
 }

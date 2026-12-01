@@ -9,11 +9,22 @@
       ],
       "producer": "managed",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
+      "writes": [
+        {
+          "what": "actions run from the map menu (teleport and others)",
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:15"
+        }
+      ],
       "evidence": [
         "managed/services/Kiln.Map/MapCapabilities.cs:15"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "actions run from the map menu (teleport and others)"
     },
     "map.clicks": {
       "kind": "managed-row",
@@ -21,12 +32,17 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
       "evidence": [
         "managed/services/Kiln.Map/MapCapabilities.cs:13"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "clicks on the game's map read"
     },
     "map.menu": {
       "kind": "managed-row",
@@ -35,11 +51,22 @@
       ],
       "producer": "managed",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.markers.map"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the map's right-click menu (a generic API)",
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs:14"
+        }
+      ],
       "evidence": [
         "managed/services/Kiln.Map/MapCapabilities.cs:14"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "the map's right-click menu (a generic API)"
     }
   }
 }

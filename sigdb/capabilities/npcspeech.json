@@ -5,15 +5,30 @@
     "kiln.npcspeech": {
       "kind": "service",
       "sides": [
+        "client",
         "server"
       ],
       "producer": "kiln.npcspeech",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "npcspeech.bubble"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see npcspeech.bubble",
+          "via": [
+            "npcspeech/BubbleDraw"
+          ],
+          "at": "native/services/npcspeech/npcspeech.cpp:158-159"
+        }
+      ],
       "evidence": [
         "native/core/abi/services/kiln_npcspeech.h:21"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "NPC speech overrides (see the rows); registered on both sides, the bubble hooks run on a client"
     },
     "npcspeech.bubble": {
       "kind": "sigdb-feature",
@@ -22,11 +37,35 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "npcspeech/NpcBubble",
+          "mode": "steer",
+          "at": "native/services/npcspeech/npcspeech.cpp:159"
+        },
+        {
+          "symbol": "npcspeech/BubbleDraw",
+          "mode": "steer",
+          "at": "native/services/npcspeech/npcspeech.cpp:158"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the bubble's loca tag and show flag replaced",
+          "via": [
+            "npcspeech/NpcBubble",
+            "npcspeech/BubbleDraw"
+          ],
+          "at": "native/services/npcspeech/npcspeech.cpp:158-159"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/npcspeech.json:61"
-      ]
+        "native/services/npcspeech/npcspeech.cpp:1-12",
+        "native/services/npcspeech/npcspeech.cpp:84-85",
+        "native/services/npcspeech/npcspeech.cpp:158-159"
+      ],
+      "confidence": "checked",
+      "note": "an NPC's bubble line swapped, hidden or shown inside the game's bubble call"
     },
     "npcspeech.close": {
       "kind": "sigdb-feature",
@@ -35,11 +74,27 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "npcdialog/DialogWindow",
+          "mode": "steer",
+          "at": "native/services/npcspeech/npcspeech.cpp:506"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the dialogue window closed by Kiln",
+          "via": [
+            "npcdialog/DialogWindow"
+          ],
+          "at": "native/services/npcspeech/npcspeech.cpp:506"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/npcdialog.json:328"
-      ]
+        "native/services/npcspeech/npcspeech.cpp:506"
+      ],
+      "confidence": "checked",
+      "note": "the dialogue window closed by Kiln"
     },
     "npcspeech.menu_line": {
       "kind": "sigdb-feature",
@@ -48,11 +103,27 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "npcdialog/DialogUpdate",
+          "mode": "steer",
+          "at": "native/services/npcspeech/npcspeech.cpp:491"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a Kiln line in the dialogue menu",
+          "via": [
+            "npcdialog/DialogUpdate"
+          ],
+          "at": "native/services/npcspeech/npcspeech.cpp:491"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/npcdialog.json:281"
-      ]
+        "native/services/npcspeech/npcspeech.cpp:491"
+      ],
+      "confidence": "checked",
+      "note": "a Kiln line in the dialogue menu"
     },
     "npcspeech.topics": {
       "kind": "sigdb-feature",
@@ -61,11 +132,27 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "npcdialog/BuildTopics",
+          "mode": "steer",
+          "at": "native/services/npcspeech/npcspeech.cpp:464"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln topics added to the dialogue",
+          "via": [
+            "npcdialog/BuildTopics"
+          ],
+          "at": "native/services/npcspeech/npcspeech.cpp:464"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/npcdialog.json:298"
-      ]
+        "native/services/npcspeech/npcspeech.cpp:464"
+      ],
+      "confidence": "checked",
+      "note": "Kiln topics added to the dialogue"
     },
     "npcspeech.voice": {
       "kind": "sigdb-feature",
@@ -74,11 +161,23 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "npcspeech.bubble"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the record's greeting voice-overs muted and put back",
+          "at": "native/services/npcspeech/npcspeech.cpp:92"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/npcspeech.json:66"
-      ]
+        "native/services/npcspeech/npcspeech.cpp:92",
+        "native/services/npcspeech/npcspeech.cpp:8-10"
+      ],
+      "confidence": "checked",
+      "note": "greeting voice-overs muted while an override is on"
     }
   }
 }

@@ -9,11 +9,25 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "audio.voiceover"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a narration line queued",
+          "via": [
+            "audio/VoiceoverUpdate"
+          ],
+          "at": "native/services/audio/game.cpp:287"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/audio.json:252"
-      ]
+        "native/services/audio/game.cpp:278-297"
+      ],
+      "confidence": "guess",
+      "note": "narration on the lore queue"
     },
     "audio.play": {
       "kind": "sigdb-feature",
@@ -22,11 +36,32 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "audio/SoundScenesInit",
+          "mode": "steer",
+          "at": "native/services/audio/game.cpp:258"
+        },
+        {
+          "symbol": "audio/SoundStart",
+          "mode": "steer",
+          "at": "native/services/audio/game.cpp:266"
+        }
+      ],
+      "writes": [
+        {
+          "what": "sounds started",
+          "via": [
+            "audio/SoundStart"
+          ],
+          "at": "native/services/audio/game.cpp:266"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/audio.json:218"
-      ]
+        "native/services/audio/game.cpp:242-266"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's sounds started through the game's sound scenes"
     },
     "audio.relay": {
       "kind": "managed-row",
@@ -35,12 +70,17 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
       "evidence": [
         "managed/services/Kiln.Audio/AudioCapabilities.cs:13"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "sound requests relayed over Kiln's channel"
     },
     "audio.voiceover": {
       "kind": "sigdb-feature",
@@ -49,11 +89,27 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "audio/VoiceoverUpdate",
+          "mode": "steer",
+          "at": "native/services/audio/game.cpp:297"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a voice-over queued",
+          "via": [
+            "audio/VoiceoverUpdate"
+          ],
+          "at": "native/services/audio/game.cpp:297"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/audio.json:230"
-      ]
+        "native/services/audio/game.cpp:278-297"
+      ],
+      "confidence": "guess",
+      "note": "voice-overs played on the dialogue channel"
     },
     "kiln.audio": {
       "kind": "service",
@@ -63,11 +119,25 @@
       ],
       "producer": "kiln.audio",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "audio.play"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see audio.play",
+          "via": [
+            "audio/SoundStart"
+          ],
+          "at": "native/services/audio/game.cpp:266"
+        }
+      ],
       "evidence": [
         "native/core/abi/services/kiln_audio.h:33"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "sounds and voice-overs (see the rows)"
     }
   }
 }

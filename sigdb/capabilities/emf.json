@@ -9,11 +9,21 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "an entity's attribute added through AttrAdd",
+          "via": [
+            "combat/AttrAdd",
+            "combat/AttrFind"
+          ],
+          "at": "native/services/abilities/abilities.cpp:3402-3406"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/abilities.json:131"
-      ]
+        "native/services/abilities/abilities.cpp:3402-3406"
+      ],
+      "confidence": "checked",
+      "note": "attributes read and added through the game's AttrFind/AttrAdd"
     },
     "creatures.commands": {
       "kind": "sigdb-feature",
@@ -22,11 +32,17 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "an NPC commanded (go home, reset, follow)",
+          "at": "native/services/creatures/creatures.cpp:129-135"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/creatures.json:422"
-      ]
+        "native/services/creatures/creatures.cpp:129-135"
+      ],
+      "confidence": "guess",
+      "note": "NPC commands issued through the game's command functions"
     },
     "events.component_net": {
       "kind": "sigdb-feature",
@@ -36,12 +52,18 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "a component change canceled before it replicates",
+          "at": "native/services/decisions/component_changes.cpp:391-424"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/dev28-07-cancelable-events.json:200",
-        "sigdb/symbols/client.d/dev28-07-cancelable-events.json:200"
-      ]
+        "native/services/decisions/component_changes.cpp:170",
+        "native/services/decisions/component_changes.cpp:391-424"
+      ],
+      "confidence": "guess",
+      "note": "replicated component changes seen and cancelable (dev28-07 cancelable events)"
     },
     "gameplay.emit": {
       "kind": "sigdb-feature",
@@ -49,12 +71,18 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "writes": [
+        {
+          "what": "an event record emitted into the per-job buffer",
+          "at": "native/services/gameplay/gameplay.cpp:501"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gameplay.json:379"
-      ]
+        "native/services/gameplay/gameplay.cpp:498-504"
+      ],
+      "confidence": "guess",
+      "note": "ECS events emitted into the job's event buffer"
     },
     "log.mirror": {
       "kind": "sigdb-feature",
@@ -63,13 +91,13 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
       "evidence": [
-        "sigdb/symbols/server.json:226",
-        "sigdb/symbols/client.json:238"
-      ]
+        "native/core/src/boot.cpp:751",
+        "native/core/src/api.cpp:172"
+      ],
+      "confidence": "checked",
+      "note": "the game's log mirrored into kiln.log through AddLogListener (Kiln registers a listener; no game state changes)"
     },
     "log.write": {
       "kind": "sigdb-feature",
@@ -78,13 +106,13 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
       "evidence": [
         "sigdb/symbols/server.json:231",
         "sigdb/symbols/client.json:243"
-      ]
+      ],
+      "confidence": "checked",
+      "note": "the game's log write function, named for EMF; no Kiln code calls it"
     },
     "spawn.create": {
       "kind": "sigdb-feature",
@@ -93,11 +121,17 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "an entity created",
+          "at": "native/services/spawn/spawn.cpp:1361"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/spawn.json:125"
-      ]
+        "native/services/spawn/spawn.cpp:1361"
+      ],
+      "confidence": "checked",
+      "note": "entities spawned through the game's create path"
     },
     "tick.wait_jobs": {
       "kind": "sigdb-feature",
@@ -106,13 +140,12 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
       "evidence": [
-        "sigdb/symbols/server.json:218",
-        "sigdb/symbols/client.json:230"
-      ]
+        "native/core/src/tick.cpp:770-780"
+      ],
+      "confidence": "guess",
+      "note": "the tick's Post waits for the world's jobs (a timing guarantee; no game state written)"
     },
     "tools.brush_families": {
       "kind": "sigdb-feature",
@@ -121,11 +154,17 @@
       ],
       "producer": "kiln.tools",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "the tools UI's brush families extended",
+          "at": "native/services/tools/hooks/presentation.cpp:287-296"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/tools-presentation.json:174"
-      ]
+        "native/services/tools/hooks/presentation.cpp:287-296"
+      ],
+      "confidence": "guess",
+      "note": "brush families shown in the tools' presentation"
     },
     "world.entities": {
       "kind": "sigdb-feature",
@@ -133,12 +172,13 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:498"
-      ]
+        "native/services/world/world.cpp:69",
+        "native/services/queries/queries.cpp:292"
+      ],
+      "confidence": "checked",
+      "note": "entities iterated (IterNext, CurrentEntityId): reads"
     }
   }
 }

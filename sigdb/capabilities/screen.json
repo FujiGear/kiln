@@ -10,11 +10,23 @@
       ],
       "producer": "kiln.screen",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a screen effect over the game's picture",
+          "at": "native/core/abi/services/kiln_screen.h:23"
+        }
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_screen.h:23"
-      ]
+        "native/core/abi/services/kiln_screen.h:23",
+        "native/services/ui/ui.cpp:204"
+      ],
+      "confidence": "guess",
+      "note": "screen effects (backdrop dim and blur, fades) drawn over the game"
     }
   }
 }

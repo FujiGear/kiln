@@ -9,12 +9,12 @@
         "server"
       ],
       "producer": "kiln.types",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
       "evidence": [
         "native/core/abi/services/kiln_types.h:27"
-      ]
+      ],
+      "confidence": "checked",
+      "note": "the game's reflection by name (types, fields, enums): reads"
     },
     "types.events": {
       "kind": "sigdb-feature",
@@ -22,12 +22,17 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ]
+      },
       "evidence": [
-        "sigdb/symbols/server.d/types.json:23"
-      ]
+        "native/services/types/types.cpp:965-970"
+      ],
+      "confidence": "guess",
+      "note": "the ECS event streams and map read from the world's storage"
     },
     "types.impact_names": {
       "kind": "service-row",
@@ -36,13 +41,17 @@
         "server"
       ],
       "producer": "kiln.types",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.types"
+        ]
+      },
       "evidence": [
-        "native/services/types/types.cpp:55",
-        "managed/Kiln.Api/Services/GameTypes.cs:332"
-      ]
+        "native/services/types/types.cpp:55"
+      ],
+      "confidence": "guess",
+      "note": "impact names read"
     },
     "types.systems": {
       "kind": "sigdb-feature",
@@ -51,11 +60,27 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "types/ProgramRunner",
+          "mode": "steer",
+          "at": "native/services/types/types.cpp:948"
+        }
+      ],
+      "writes": [
+        {
+          "what": "programs run inside Kiln's wraps (before/after runs)",
+          "via": [
+            "types/ProgramRunner"
+          ],
+          "at": "native/services/types/types.cpp:948"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/types.json:22"
-      ]
+        "native/services/types/types.cpp:940-950"
+      ],
+      "confidence": "guess",
+      "note": "the game's program runner detoured for kiln.world wraps (never installed when SET is loaded)"
     }
   }
 }

@@ -8,13 +8,18 @@
         "client"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
       "evidence": [
         "native/plugins/set/src/plugin.cpp:435",
         "managed/services/Kiln.Ui/SetTools.cs:24"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "SET's tools page in Kiln's UI"
     }
   }
 }

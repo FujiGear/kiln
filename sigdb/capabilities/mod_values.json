@@ -8,13 +8,13 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:10",
-        "managed/services/Kiln.ModValues/ModValues.cs:41"
-      ]
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:10"
+      ],
+      "confidence": "guess",
+      "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
     },
     "stats.own": {
       "kind": "managed-row",
@@ -22,13 +22,13 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:12",
-        "managed/services/Kiln.ModValues/ModValues.cs:57"
-      ]
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:12"
+      ],
+      "confidence": "guess",
+      "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
     },
     "stats.sync": {
       "kind": "managed-row",
@@ -36,13 +36,13 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "game": false,
       "evidence": [
-        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:14",
-        "managed/services/Kiln.ModValues/ModValues.cs:127"
-      ]
+        "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:14"
+      ],
+      "confidence": "guess",
+      "note": "mods' per-character values (Kiln data; sync over Kiln's channel)"
     },
     "stats.ui": {
       "kind": "managed-row",
@@ -51,11 +51,22 @@
       ],
       "producer": "managed",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mod values drawn in the game's UI",
+          "at": "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:16"
+        }
+      ],
       "evidence": [
         "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:16"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "mod values shown in the game's UI"
     }
   }
 }

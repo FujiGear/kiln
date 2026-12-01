@@ -9,11 +9,17 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "item volume hooks (typed hooks)",
+          "at": "sigdb/symbols/server.d/dev28-06b-typed-hooks.json:83"
+        }
+      ],
       "evidence": [
         "sigdb/symbols/server.d/dev28-06b-typed-hooks.json:83"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "typed hook sites for item volumes (dev28 06b); no Kiln code names the row"
     }
   }
 }

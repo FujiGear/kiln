@@ -10,12 +10,18 @@
       ],
       "producer": "kiln.vfx",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "blocks' VFX registered",
+          "at": "native/services/vfx/boot.cpp:878"
+        }
+      ],
       "evidence": [
         "native/services/vfx/boot.cpp:878",
         "native/services/vfx/boot.cpp:1690"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "blocks' VFX registered into the game's VFX resources at boot"
     },
     "caps.vfx.expansion_sites": {
       "kind": "sigdb-feature",
@@ -23,12 +29,21 @@
         "client"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "writes": [
+        {
+          "what": "the VFX capacity raised",
+          "at": "sigdb/symbols/client.d/dev29-17a-vfx-cap.json:110",
+          "literals": [
+            "sigdb/symbols/client.d/dev29-17a-vfx-cap.json:110 expansion sites (see the fragment)"
+          ]
+        }
+      ],
       "evidence": [
         "sigdb/symbols/client.d/dev29-17a-vfx-cap.json:110"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "sites of the VFX capacity expansion (dev29 17a); no Kiln code names the feature row"
     },
     "kiln.vfx": {
       "kind": "service",
@@ -38,11 +53,25 @@
       ],
       "producer": "kiln.vfx",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "vfx.play"
+        ]
+      },
+      "writes": [
+        {
+          "what": "see vfx.play",
+          "via": [
+            "vfx/CreateInstance"
+          ],
+          "at": "native/services/vfx/game.cpp:591-615"
+        }
+      ],
       "evidence": [
         "native/core/abi/services/kiln_vfx.h:36"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "VFX play, registration and budget (see the rows)"
     },
     "screen.relay": {
       "kind": "managed-row",
@@ -51,12 +80,17 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
       "evidence": [
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:18"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "screen effects relayed over Kiln's channel"
     },
     "vfx.budget": {
       "kind": "managed-row",
@@ -65,13 +99,19 @@
         "server"
       ],
       "producer": "kiln.vfx",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/vfx/game.cpp:566-567 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+        ]
+      },
       "evidence": [
         "native/services/vfx/boot.cpp:877",
-        "native/services/vfx/boot.cpp:1689"
-      ]
+        "native/services/vfx/boot.cpp:1689",
+        "native/services/vfx/game.cpp:566-568"
+      ],
+      "confidence": "guess",
+      "note": "the VFX resource budget read (count limit and state byte)"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
@@ -80,11 +120,39 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "vfx/CreateInstance",
+          "mode": "steer",
+          "at": "native/services/vfx/game.cpp:583"
+        }
+      ],
+      "writes": [
+        {
+          "what": "VfxCreateInstance refused (handle 0) for a GUID the VFX map does not have, so VfxResolve never aborts the game",
+          "via": [
+            "vfx/CreateInstance",
+            "vfx/Resolve"
+          ],
+          "constants": [
+            "vfx/scene.sys",
+            "vfx/map.bits",
+            "vfx/map.cap",
+            "vfx/map.count",
+            "vfx/map.keys"
+          ],
+          "at": "native/services/vfx/game.cpp:341-354"
+        }
+      ],
+      "api": [
+        "Vfx.Play"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:154"
-      ]
+        "native/services/vfx/game.cpp:341-354",
+        "native/services/vfx/game.cpp:552-588"
+      ],
+      "confidence": "checked",
+      "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
     },
     "vfx.play": {
       "kind": "sigdb-feature",
@@ -93,11 +161,35 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "vfx/FxStart",
+          "mode": "steer",
+          "at": "native/services/vfx/game.cpp:614"
+        },
+        {
+          "symbol": "vfx/FxUpdate",
+          "mode": "steer",
+          "at": "native/services/vfx/game.cpp:615"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's VFX instances created and driven",
+          "via": [
+            "vfx/CreateInstance",
+            "vfx/FxStart",
+            "vfx/FxUpdate"
+          ],
+          "at": "native/services/vfx/game.cpp:591-615"
+        }
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:167"
-      ]
+        "native/services/vfx/game.cpp:591",
+        "native/services/vfx/game.cpp:614-615"
+      ],
+      "confidence": "guess",
+      "note": "VFX instances created and their start/update driven by Kiln"
     },
     "vfx.relay": {
       "kind": "managed-row",
@@ -106,12 +198,17 @@
         "server"
       ],
       "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
       "evidence": [
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:14"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "VFX requests relayed over Kiln's channel"
     }
   }
 }
