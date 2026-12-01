@@ -1,4 +1,40 @@
 {
+  "commands": {
+    "mods": "Mods",
+    "all": "Tous",
+    "search": "Rechercher des commandes",
+    "refresh": "Actualiser",
+    "retry": "Réessayer",
+    "truncated": "La liste des commandes du serveur a été raccourcie pour tenir. Certaines commandes ou certains détails peuvent manquer.",
+    "aliases": "Alias",
+    "usage": "Utilisation",
+    "copy": "Copier",
+    "copied": "Utilisation copiée.",
+    "copy_failed": "Impossible de copier l'utilisation.",
+    "use": "Utiliser",
+    "open_chat": "Ouvrez le chat pour l'utiliser",
+    "use_disabled": "Utiliser nécessite la complétion du chat activée et le préfixe de commande / sur le serveur.",
+    "arguments": "Arguments",
+    "choice": "Choix",
+    "optional": "Facultatif",
+    "greedy": "Texte jusqu'à la fin de la ligne",
+    "default": "Par défaut : {value}",
+    "count": {
+      "one": "{count} commande",
+      "other": "{count} commandes"
+    },
+    "detail": {
+      "caption": "Détails de la commande",
+      "pick": "Les commandes que ce serveur vous permet d'utiliser. Choisissez-en une pour voir comment la taper et ce que signifient ses parties."
+    },
+    "empty": {
+      "world": "Rejoignez ou hébergez un monde pour parcourir ses commandes.",
+      "unsupported": "Ce serveur ne partage pas sa liste de commandes ; /help fonctionne toujours",
+      "waiting": "En attente de la liste des commandes du serveur…",
+      "answer": "Aucune réponse du serveur. Réessayez.",
+      "matches": "Aucune commande ne correspond à cette sélection."
+    }
+  },
   "chat": {
     "completion": {
       "title": "Suggestions de commandes",
@@ -25,7 +61,8 @@
       "network": "Réseau",
       "keys": "Touches",
       "overlay": "Overlay",
-      "graphics": "Graphismes"
+      "graphics": "Graphismes",
+      "commands": "Commandes"
     },
     "shroudlink": {
       "open": "Menus shroudlink",
@@ -39,6 +76,11 @@
       "choose": "Choisir",
       "search": "Rechercher",
       "gamepad": "Manette : LB / RB sections, A choisir, B retour"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "Commandes"
     }
   },
   "mods": {

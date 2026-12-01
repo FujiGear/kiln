@@ -35,5 +35,7 @@
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- NpcBodies' tests script the boot build's body rows (NpcBodyRows) -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
+    <!-- kiln:commands (Kiln.Chat's command index) over the engine's loopback: a dedicated server's players, an older server -->
+    <InternalsVisibleTo Include="Kiln.Api.Tests" />
   </ItemGroup>
 </Project>

@@ -85,8 +85,10 @@ public sealed class MenuSectionTests : IDisposable
     public void WithNoSectionTheRailIsTheSix()
     {
         KilnShell.SyncMenuSections();
-        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Conflicts, ShellSection.Tools],
-            KilnShell.Nav.Order);
+        // Commands (after Server) is on the rail only in a world (PageCommands.Listed): not in the main menu
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
+            ShellSection.Tools], KilnShell.Nav.Order);
+        Assert.False(KilnShell.Nav.IsListed(ShellSection.Commands));
         for (var i = ShellNav.Count; i < ShellNav.Capacity; i++) Assert.False(KilnShell.Nav.IsListed((ShellSection)i));
     }
 
@@ -105,7 +107,8 @@ public sealed class MenuSectionTests : IDisposable
         third.Dispose();                                           // a refused section's handle does nothing
         Assert.Equal(2, MenuSections.Of("lantern-keeper").Count);
         KilnShell.SyncMenuSections();
-        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Conflicts,
+        // (Commands keeps its place after Server, on the rail in a world only)
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
             SlotOf("lantern-keeper", "overview"), SlotOf("lantern-keeper", "map"), ShellSection.Tools], KilnShell.Nav.Order);
         Assert.Equal("Lantern map", KilnShell.SectionName(SlotOf("lantern-keeper", "map")));
     }
@@ -158,7 +161,7 @@ public sealed class MenuSectionTests : IDisposable
         using var c = UiApi.AddMenuSection("mod-c", Section("C"));
         Assert.Equal(["B", "A", "C"], MenuSections.All.Select(e => e.Title));
         KilnShell.SyncMenuSections();
-        Assert.Equal(SlotOf("mod-b"), KilnShell.Nav.Order[5]);
+        Assert.Equal(SlotOf("mod-b"), KilnShell.Nav.Order[6]);  // after Kiln's own up to Conflicts (Commands included)
     }
 
     [Fact]
@@ -505,26 +508,30 @@ public sealed class MenuSectionTests : IDisposable
 
 public sealed class RailFitTests
 {
+    // Kiln's own rows on the main menu's rail (plate 01); in a world Commands makes them seven
+    private const int Six = 6;
+
     [Fact]
     public void WithoutModsSectionsTheRailFitsAsBefore()
     {
-        Assert.Equal(ShellLayout.RailFit(804, ShellNav.Count, true), ShellLayout.RailFit(804, ShellNav.Count, true, mods: false));
-        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count, true));
-        Assert.False(ShellLayout.RailScrolls(444, ShellNav.Count, true, mods: false));  // the six squeeze, never scroll
+        Assert.Equal(ShellLayout.RailFit(804, Six, true), ShellLayout.RailFit(804, Six, true, mods: false));
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, Six, true));
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, Six + 1, true));  // in a world, with Commands
+        Assert.False(ShellLayout.RailScrolls(444, Six, true, mods: false));  // the six squeeze, never scroll
     }
 
     [Fact]
     public void TheModsCaptionAndRowsFitThenSqueezeThenScroll()
     {
         // 1080p: the six + the Mods caption + two rows fit at full height (the profile gives way)
-        Assert.Equal((1f, false), ShellLayout.RailFit(804, ShellNav.Count + 2, true, mods: true));
-        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count + 1, true, mods: true));
+        Assert.Equal((1f, false), ShellLayout.RailFit(804, Six + 2, true, mods: true));
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, Six + 1, true, mods: true));
         // five rows: squeezed a little
-        var (k, _) = ShellLayout.RailFit(804, ShellNav.Count + 5, true, mods: true);
+        var (k, _) = ShellLayout.RailFit(804, Six + 5, true, mods: true);
         Assert.InRange(k, ShellLayout.RailMinFit, 0.99f);
-        Assert.False(ShellLayout.RailScrolls(804, ShellNav.Count + 5, true, mods: true));
+        Assert.False(ShellLayout.RailScrolls(804, Six + 5, true, mods: true));
         // sixteen: the rows stop at RailMinFit and the rail scrolls
-        Assert.Equal(ShellLayout.RailMinFit, ShellLayout.RailFit(804, ShellNav.Count + 16, true, mods: true).Rows);
-        Assert.True(ShellLayout.RailScrolls(804, ShellNav.Count + 16, true, mods: true));
+        Assert.Equal(ShellLayout.RailMinFit, ShellLayout.RailFit(804, Six + 16, true, mods: true).Rows);
+        Assert.True(ShellLayout.RailScrolls(804, Six + 16, true, mods: true));
     }
 }

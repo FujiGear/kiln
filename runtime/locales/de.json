@@ -1,4 +1,40 @@
 {
+  "commands": {
+    "mods": "Mods",
+    "all": "Alle",
+    "search": "Befehle suchen",
+    "refresh": "Aktualisieren",
+    "retry": "Erneut versuchen",
+    "truncated": "Die Befehlsliste des Servers wurde gekürzt, damit sie passt. Einige Befehle oder Angaben können fehlen.",
+    "aliases": "Aliasse",
+    "usage": "Verwendung",
+    "copy": "Kopieren",
+    "copied": "Verwendung kopiert.",
+    "copy_failed": "Die Verwendung konnte nicht kopiert werden.",
+    "use": "Verwenden",
+    "open_chat": "Öffne den Chat, um ihn zu verwenden",
+    "use_disabled": "Verwenden braucht eingeschaltete Chat-Vervollständigung und das Befehlspräfix / auf dem Server.",
+    "arguments": "Argumente",
+    "choice": "Auswahl",
+    "optional": "Optional",
+    "greedy": "Text bis zum Zeilenende",
+    "default": "Standard: {value}",
+    "count": {
+      "one": "{count} Befehl",
+      "other": "{count} Befehle"
+    },
+    "detail": {
+      "caption": "Befehlsdetails",
+      "pick": "Die Befehle, die dieser Server dich verwenden lässt. Wähle einen, um zu sehen, wie er geschrieben wird und was seine Teile bedeuten."
+    },
+    "empty": {
+      "world": "Tritt einer Welt bei oder hoste eine, um ihre Befehle anzusehen.",
+      "unsupported": "Dieser Server teilt seine Befehlsliste nicht; /help funktioniert trotzdem",
+      "waiting": "Warte auf die Befehlsliste des Servers…",
+      "answer": "Keine Antwort vom Server. Versuche es erneut.",
+      "matches": "Keine Befehle passen zu dieser Auswahl."
+    }
+  },
   "chat": {
     "completion": {
       "title": "Befehlsvorschläge",
@@ -25,7 +61,8 @@
       "network": "Netzwerk",
       "keys": "Tasten",
       "overlay": "Overlay",
-      "graphics": "Grafik"
+      "graphics": "Grafik",
+      "commands": "Befehle"
     },
     "shroudlink": {
       "open": "shroudlink-Menüs",
@@ -39,6 +76,11 @@
       "choose": "Wählen",
       "search": "Suchen",
       "gamepad": "Gamepad: LB / RB Bereiche, A wählen, B zurück"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "Befehle"
     }
   },
   "mods": {

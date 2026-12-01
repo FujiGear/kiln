@@ -109,8 +109,10 @@ internal static unsafe class PlatesSystemPages
         if (!_bound)
         {
             _bound = true;
-            // the plate shows only its own owners: the preview's sample bindings (Program.cs Samples) go for this process
-            foreach (var id in (string[])["frost-edge.wheel", "better-waypoints.place", "quick-stack.all", "glider-tweaks.boost"])
+            // the plate shows only its own owners: the preview's sample bindings (Program.cs Samples) go for this process, and of
+            // Kiln's own only the menu's key stays, as on the plate (the command browser's unbound "kiln.commands", PR #169, is
+            // Kiln's as the developer windows' are, which the preview does not load either)
+            foreach (var id in (string[])["frost-edge.wheel", "better-waypoints.place", "quick-stack.all", "glider-tweaks.boost", "kiln.commands"])
                 KeyBindings.Find(id)?.Dispose();
             KeyBindings.Register("flame-altars.ledger", "F6", null, "Open altar ledger", "Flame Altars");
             KeyBindings.Register("flame-altars.pin", "Pad:X", null, "Pin nearest altar", "Flame Altars");

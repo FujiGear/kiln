@@ -6,7 +6,8 @@
 //
 // What it draws, in UI units at UiGameLook.Scale (the game's pixels per unit times the player's Kiln size):
 //  - the header (112, full width): Kiln's mark and KILN, a gold thread with diamonds, the connection on the right;
-//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, Server, Conflicts; Mods / the
+//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, Server, Commands (in a world
+//    only: PageCommands.Listed), Conflicts; Mods / the
 //    sections mods added (Ui.AddMenuSection, UiMenuSections.cs; the caption only with one); Developer / Tools; the active
 //    profile at its foot;
 //  - the page's work area (IKilnPage; today's page for a section no page lane has replaced yet, ShellLegacyPages.cs);
@@ -142,6 +143,7 @@ internal static partial class KilnShell
     static partial void ServerPage(ref IKilnPage? page);
     static partial void ConflictsPage(ref IKilnPage? page);
     static partial void ToolsPage(ref IKilnPage? page);
+    static partial void CommandsPage(ref IKilnPage? page);  // PR #169's command browser (PageCommands.cs)
     // lane C5: the confirmation drawn inside the shell (PLAN.md 5.2)
     static partial void ShellModal(ref IShellModal? modal);
 
@@ -265,14 +267,15 @@ internal static partial class KilnShell
         lock (PagesLock)
         {
             if (_pages is { } made) return made;
-            IKilnPage? mods = null, settings = null, keys = null, server = null, conflicts = null, tools = null;
+            IKilnPage? mods = null, settings = null, keys = null, server = null, conflicts = null, tools = null, commands = null;
             ModsPage(ref mods);
             SettingsPage(ref settings);
             KeysPage(ref keys);
             ServerPage(ref server);
             ConflictsPage(ref conflicts);
             ToolsPage(ref tools);
-            IKilnPage?[] pages = [mods, settings, keys, server, conflicts, tools];
+            CommandsPage(ref commands);
+            IKilnPage?[] pages = [mods, settings, keys, server, conflicts, tools, commands];
             Volatile.Write(ref _pages, pages);
             return pages;
         }
@@ -315,6 +318,20 @@ internal static partial class KilnShell
         Volatile.Write(ref _modSlots, slots);
         Nav.SetModSections(order, reset);
     }
+
+    /// <summary>Puts Commands on the rail while the game is in a world (<see cref="PageCommands.Listed"/>; a server's commands mean
+    /// nothing in the main menu, whose rail stays the six) and takes it off again; the shell shows Mods when it goes while
+    /// shown. Render thread, at each frame's start (tests call it).</summary>
+    internal static void SyncListed()
+    {
+        bool listed;
+        try { listed = PageCommands.Listed(); }
+        catch (Exception) { listed = false; }  // Kiln.Client not started (an early main menu)
+        if (listed != Nav.IsListed(ShellSection.Commands)) Nav.SetListed(ShellSection.Commands, listed);
+    }
+
+    /// <summary>The shell is open on <paramref name="s"/>. Closing motion draws it but must not request data. Render thread.</summary>
+    internal static bool Shows(ShellSection s) => Nav.IsOpen && Nav.Section == s;
 
     /// <summary>The shell's modal layer (lane C5), or null.</summary>
     internal static IShellModal? Modal
@@ -363,6 +380,7 @@ internal static partial class KilnShell
         _shown = null;
         MenuSections.ResetForTests();
         SyncMenuSections();
+        Nav.SetListed(ShellSection.Commands, false);  // the main menu's rail
         SetForTests(open: true, section: ShellSection.Mods);
         SetForTests(open: false);
         Motion.Stop();
@@ -421,6 +439,7 @@ internal static partial class KilnShell
         var now = Clock.Elapsed.TotalMilliseconds;
         _t = UiGameLook.Tokens;
         SyncMenuSections();  // the mods' sections on the rail, before an open or a request names one
+        SyncListed();  // Commands: on the rail in a world
         if (!_started)
         {
             _started = true;
@@ -924,16 +943,17 @@ internal static partial class KilnShell
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
     // The game's icons the shell draws (its configuration's fields: the reference pack's INDEX.md, the mock's ui.js): the
-    // rail's six in ShellSection order, then the header's connection and world, the profile's.
+    // rail's sections in ShellSection order (Commands: the game's chat-text bubble), then the header's connection and world,
+    // the profile's.
     private static readonly string[] IconPaths =
     [
         "icons.crafting.essentials", "icons.genericIcons.settings", "icons.genericIcons.edit", "icons.genericIcons.dedicatedServer",
-        "icons.genericIcons.protectionShield", "icons.journal.questIconBlacksmith",
+        "icons.genericIcons.protectionShield", "icons.journal.questIconBlacksmith", "icons.genericIcons.textEnabled",
         "icons.genericIcons.networkGood", "icons.baseInfo.iconFlameAltar", "icons.genericIcons.privateGame",
     ];
 
-    private const int IconNetwork = 6, IconWorld = 7, IconProfile = 8;
-    private static readonly bool[] IconSaid = new bool[9];
+    private const int IconNetwork = ShellNav.Count, IconWorld = ShellNav.Count + 1, IconProfile = ShellNav.Count + 2;
+    private static readonly bool[] IconSaid = new bool[ShellNav.Count + 3];
 
     /// <summary>The game's icon <paramref name="icon"/> (<see cref="IconPaths"/>), a white mask tinted. Where this game build
     /// has no such field or it does not load, a glyph Kiln draws stands in (never a blank), and kiln.log names the field once.
@@ -988,6 +1008,12 @@ internal static partial class KilnShell
             case (int)ShellSection.Conflicts:  // a shield-like square with its rim
                 ui.DrawRect(UiLayer.Window, x + 5 * u, y + 4 * u, x + 21 * u, y + 20 * u, tint, 4 * u, t);
                 Diamond(ui, cx, y + 20 * u, 8 * u, tint);
+                return;
+            case (int)ShellSection.Commands:  // a chat bubble with two lines of text
+                ui.DrawRect(UiLayer.Window, x + 3 * u, y + 4 * u, x + 23 * u, y + 18 * u, tint, 3 * u, t);
+                ui.DrawRect(UiLayer.Window, x + 6 * u, y + 18 * u, x + 6 * u + t, y + 23 * u, tint);
+                ui.DrawRect(UiLayer.Window, x + 8 * u, y + 9 * u, x + 18 * u, y + 9 * u + t, tint);
+                ui.DrawRect(UiLayer.Window, x + 8 * u, y + 13 * u, x + 15 * u, y + 13 * u + t, tint);
                 return;
             default:  // Tools, the profile: a square with a diamond inside
                 ui.DrawRect(UiLayer.Window, x + 4 * u, y + 4 * u, x + 22 * u, y + 22 * u, tint, 2 * u, t);
@@ -1171,7 +1197,10 @@ internal static partial class KilnShell
     // ---- rail ----
 
     private static readonly string[] RailIds =
-        ["##kiln.shell.mods", "##kiln.shell.settings", "##kiln.shell.keys", "##kiln.shell.server", "##kiln.shell.conflicts", "##kiln.shell.tools"];
+    [
+        "##kiln.shell.mods", "##kiln.shell.settings", "##kiln.shell.keys", "##kiln.shell.server", "##kiln.shell.conflicts", "##kiln.shell.tools",
+        "##kiln.shell.commands",
+    ];
 
     internal static string SectionName(ShellSection s) => s switch
     {
@@ -1181,6 +1210,7 @@ internal static partial class KilnShell
         ShellSection.Keys => KilnText.T("shell.sections.keys"),
         ShellSection.Server => KilnText.T("shell.sections.server"),
         ShellSection.Conflicts => KilnText.T("shell.sections.conflicts"),
+        ShellSection.Commands => KilnText.T("shell.sections.commands"),
         _ => KilnText.T("shell.sections.tools"),
     };
 
@@ -1265,7 +1295,7 @@ internal static partial class KilnShell
     }
 
     // The rail's captions and rows from `top` (screen pixels; inside the scrolling region its scroll is taken off already):
-    // Game menu, Kiln's own sections up to Conflicts, the Mods caption and the mods' sections (when any is listed), the
+    // Game menu, Kiln's own sections up to Conflicts (Commands among them in a world), the Mods caption and the mods' sections (when any is listed), the
     // Developer caption and Tools. Returns the hovered and the focused row's section (-1: none).
     private static (int Hover, int Focus) RailRows(UiDraw ui, float x0, float x1, float top, float v, float s, bool interactive,
         double now, bool scrolled)

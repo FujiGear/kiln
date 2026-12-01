@@ -35,6 +35,27 @@ public sealed class SectionTests
     }
 
     [Fact]
+    public void CommandsWaitsOffTheRailUntilListedThenStepsAfterServer()
+    {
+        var n = Opened();
+        Assert.False(n.IsListed(ShellSection.Commands));  // the main menu's rail: the six
+        Assert.False(n.Go(ShellSection.Commands));
+        n.SetListed(ShellSection.Commands, true);  // in a world (KilnShell lists it)
+        Assert.True(n.Go(ShellSection.Server));
+        Assert.True(n.Step(1));
+        Assert.Equal(ShellSection.Commands, n.Section);
+        Assert.True(n.Step(1));
+        Assert.Equal(ShellSection.Conflicts, n.Section);
+        // a mod's section goes after Conflicts; Commands keeps its place and its listing
+        n.SetModSections([(ShellSection)ShellNav.Count], []);
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts,
+            (ShellSection)ShellNav.Count, ShellSection.Tools], n.Order);
+        Assert.True(n.IsListed(ShellSection.Commands));
+        n.SetModSections([], [(ShellSection)ShellNav.Count]);
+        Assert.True(n.IsListed(ShellSection.Commands));
+    }
+
+    [Fact]
     public void AnUnlistedSectionIsSkippedAndModsCannotBeUnlisted()
     {
         var n = Opened();

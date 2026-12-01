@@ -1,4 +1,42 @@
 {
+  "commands": {
+    "mods": "Mody",
+    "all": "Wszystkie",
+    "search": "Szukaj poleceń",
+    "refresh": "Odśwież",
+    "retry": "Spróbuj ponownie",
+    "truncated": "Lista poleceń serwera została skrócona, żeby się zmieściła. Może brakować niektórych poleceń lub szczegółów.",
+    "aliases": "Aliasy",
+    "usage": "Użycie",
+    "copy": "Kopiuj",
+    "copied": "Skopiowano użycie.",
+    "copy_failed": "Nie udało się skopiować użycia.",
+    "use": "Użyj",
+    "open_chat": "Otwórz czat, żeby go użyć",
+    "use_disabled": "Użyj wymaga włączonego uzupełniania czatu i prefiksu poleceń / na serwerze.",
+    "arguments": "Argumenty",
+    "choice": "Wybór",
+    "optional": "Opcjonalny",
+    "greedy": "Tekst do końca wiersza",
+    "default": "Domyślnie: {value}",
+    "count": {
+      "one": "{count} polecenie",
+      "few": "{count} polecenia",
+      "many": "{count} poleceń",
+      "other": "{count} polecenia"
+    },
+    "detail": {
+      "caption": "Szczegóły polecenia",
+      "pick": "Polecenia, których ten serwer pozwala ci używać. Wybierz jedno, żeby zobaczyć, jak je wpisać i co znaczą jego części."
+    },
+    "empty": {
+      "world": "Dołącz do świata albo go hostuj, żeby przejrzeć jego polecenia.",
+      "unsupported": "Ten serwer nie udostępnia listy poleceń; /help nadal działa",
+      "waiting": "Czekam na listę poleceń serwera…",
+      "answer": "Brak odpowiedzi od serwera. Spróbuj ponownie.",
+      "matches": "Żadne polecenie nie pasuje do tego wyboru."
+    }
+  },
   "chat": {
     "completion": {
       "title": "Podpowiedzi poleceń",
@@ -25,7 +63,8 @@
       "network": "Sieć",
       "keys": "Klawisze",
       "overlay": "Nakładka",
-      "graphics": "Grafika"
+      "graphics": "Grafika",
+      "commands": "Polecenia"
     },
     "shroudlink": {
       "open": "Menu shroudlink",
@@ -39,6 +78,11 @@
       "choose": "Wybierz",
       "search": "Szukaj",
       "gamepad": "Gamepad: LB / RB sekcje, A wybór, B wstecz"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "Polecenia"
     }
   },
   "mods": {
