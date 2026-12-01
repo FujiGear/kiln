@@ -2540,10 +2540,13 @@ catch (KilnUnavailableException e)
   screen is the server's, as for a screen the player opened himself, and `kiln.gameplay.protect` refuses the actions it
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
-  `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server build 26430253 and client
-  build 26430625 (hosting) only. Evidence: `docs/re/game-ui.md` "Entity screens v2".
+  `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
+  27054986 (since 0.2.0-dev.32.4) and client build 26430625 (hosting) only; on any other build every question is
+  answered `NotConfirmed` with the reason, so nothing opens. Evidence: `docs/re/game-ui.md` "Entity screens v2"
+  (section 6: 27054986).
 
-Not verified in a real game yet (static analysis of client 26430625 and server 26430253, and host tests only):
+Not verified in a real game yet (static analysis of client 26430625 and servers 26430253 and 27054986, and host tests
+only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
 - a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
   host, near and far; the server's answer time;
