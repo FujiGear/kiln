@@ -555,6 +555,14 @@ int main(int argc, char** argv) {
             // and the six movement rows no game code reads (five slide values, slope.steepFloor)
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
             // game code reads them: difficultyUi's durability and worldRefreshTime, ...)
+            // 0.2.0-dev.32.2 (abilities costs): four cost kinds no entry on this game build carries, so the lab has nothing to round-trip;
+            // they stay off with that reason until a build has an ability that pays them (named here so a NEW unproven row still fails)
+            for (const char* field : {"costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility", "costs[].stamina"}) {
+                const bool ok = one.mapping("abilities", field, &why) == Mapping::Unproven && why.find("no lab round trip") != std::string::npos;
+                if (!ok) std::printf("  %s: abilities.%s: %s\n", side, field, why.c_str());
+                CHECK(ok);
+            }
+            constexpr int kCostsUnprovenByData = 4;
             int local_unproven = 0;
             for (const gen::Field& f : gen::kFields) {
                 const auto r = one.registries.find(f.registry);
@@ -562,7 +570,8 @@ int main(int argc, char** argv) {
                 const auto row = r->second.rows.find(f.path);
                 if (row != r->second.rows.end() && row->second.state == map::RowState::Unproven) ++local_unproven;
             }
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - local_unproven - unavailable && unproven == 12 + local_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - kCostsUnprovenByData - local_unproven - unavailable &&
+                  unproven == 12 + kCostsUnprovenByData + local_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
