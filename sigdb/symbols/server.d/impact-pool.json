@@ -65,6 +65,10 @@
       "find": [
         {
           "pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 48 83 EC 28 4C 8B C9 8B C2 48 8B 89 B0 00 00 00 25 FF FF FF 00 44 8B C0 49 D3 E8 49 8B 89 C0 00 00 00 48 23 C8 4D 3B 81 90 00 00 00 73 ?? 49 8B 81 88 00 00 00 49 C1 E0 06 49 3B 4C 00 10 73 ?? 4D 8B 44 00 08 48 C1 E1 09 4C 03 C1 C1 EA 18 41 8B 00 0F BA F0 1F 3B C2 75 ?? 48 89 5C 24 20 49 8D 40 08 33 DB 4D 85 C0 48 0F 45 D8 48 85 DB 74 ?? F6 83 F2 01 00 00 80 75 ?? 49 8D 89 {impact/sys.pending:d32} 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 80 8B F2 01 00 00 80"
+        },
+        {
+          "comment": "server 27054986: the same lookup; ShutdownScheduled (0x80 at +0x1f2) is set before the push onto the pending list, and a failed push logs",
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 53 48 83 EC 40 48 8B D9 8B C2 48 8B 89 B0 00 00 00 25 FF FF FF 00 44 8B C0 49 D3 E8 48 8B 8B C0 00 00 00 48 23 C8 4C 3B 83 90 00 00 00 0F 83 ?? ?? ?? ?? 48 8B 83 88 00 00 00 49 C1 E0 06 49 3B 4C 00 10 0F 83 ?? ?? ?? ?? 4D 8B 44 00 08 48 C1 E1 09 4C 03 C1 C1 EA 18 41 8B 00 0F BA F0 1F 3B C2 75 ?? 33 C9 49 8D 40 08 4D 85 C0 48 0F 45 C8 48 85 C9 74 ?? 0F B6 81 F2 01 00 00 84 C0 78 ?? 0C 80 48 8D 54 24 58 88 81 F2 01 00 00 48 8D 8B {impact/sys.pending:d32} E8"
         }
       ]
     },
@@ -79,6 +83,23 @@
       "find": [
         {
           "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 10 01 00 00 33 FF 48 8B F1 48 39 BB {impact/sys.pending_count:d32} 0F 86 ?? ?? ?? ?? 0F 1F 84 00 00 00 00 00 48 8B 83 {impact/sys.pending:d32} 8B 0C B8"
+        },
+        {
+          "comment": "server 27054986: the drain was rewritten (a flag at +0x1d0 shrinks the list first); the list it walks is impact/DrainEndsList",
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 20 48 8B A9 10 01 00 00 45 33 E4 48 8B 5C 24 50 4C 8B F9 44 38 A5 D0 01 00 00"
+        }
+      ]
+    },
+    "impact/DrainEndsList": {
+      "comment": "DrainEnds' walk of the pending list (ids at +0xe8, count at +0xf0): one strategy per build shape, server 26430253 and client 26430625, then server 27054986",
+      "find": [
+        {
+          "scope": { "symbol": "impact/DrainEnds", "size": 1024 },
+          "pattern": "48 39 BB {impact/sys.pending_count:d32} 0F 86 ?? ?? ?? ?? 0F 1F 84 00 00 00 00 00 48 8B 83 {impact/sys.pending:d32} 8B 0C B8"
+        },
+        {
+          "scope": { "symbol": "impact/DrainEnds", "size": 1024 },
+          "pattern": "44 39 A5 {impact/sys.pending_count:d32} 0F 86 ?? ?? ?? ?? 0F 1F 44 00 00 48 8B 85 {impact/sys.pending:d32} 8B CF 8B 14 88"
         }
       ]
     }
