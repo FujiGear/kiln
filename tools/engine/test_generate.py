@@ -581,8 +581,8 @@ class EngineCalls(unittest.TestCase):
         (tmp / 'check.cpp').write_text(
             '#include "profiles.g.h"\n'
             'using namespace kiln::engine;\n'
-            'constexpr const CallRecipes& c = generated::kProfiles[1].layout.calls;\n'
-            'static_assert(generated::kProfiles[1].layout.dedicated_server);\n'
+            'constexpr const CallRecipes& c = generated::kProfiles[%d].layout.calls;\n'
+            'static_assert(generated::kProfiles[%d].layout.dedicated_server);\n' % ((list(PROFILES).index(FIRST['server']),) * 2) +
             'static_assert(c.recipe[0].id == 0 && c.recipe[1].id == 0 && c.recipe[3].id == 0 && c.recipe[7].id == 0);\n'
             'static_assert(c.recipe[2].id == static_cast<std::uint32_t>(CallRecipeId::ImpactSameEntity));\n'
             'static_assert(c.recipe[2].arg_count == 2 && c.recipe[2].arg_bytes[0] == 64 && c.recipe[2].arg_bytes[7] == 0);\n'

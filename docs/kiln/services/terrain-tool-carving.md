@@ -21,7 +21,12 @@ unrestricted dig. Vanilla tools and Add actions do not use this removal filter.
 The hooks install only on a verified build record of a qualified exe: client 26430625, server 26430253 and, since
 0.2.0-dev.32.4, server 27054986 (re-qualified statically: the kernel and the dispatch are the same code but for
 addresses, `RemoveBuildingVoxels` differs only in its operation's own offsets, which the hook never reads; the in-game
-check below is still to be done on that build). A client of 27054986 is not qualified yet.
+check below is still to be done on that build). Client 27054636 (the same game build) compares the same way, statically:
+the kernel and the dispatch are the same code but for addresses, `RemoveBuildingVoxels` differs only in its operation's
+own offsets (-0x10), the three guarded entries are byte-equal and the report constants equal. Its gate stays closed: a
+client's carve policy comes with the tool presentation's client hooks, which do not qualify on that client yet (their
+sigdb names and checked bytes moved), and the exact-build list is not extended (owner, 2026-12-01: a game build's
+qualification belongs in its build record, not in a list in the code).
 
 ## Check a tool in the game
 
