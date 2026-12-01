@@ -1,7 +1,10 @@
 #nullable enable
 Kiln.EntityScreenKind
+Kiln.EntityScreenKind.Factory = 4 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.FlameAltar = 5 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.NpcCrafting = 1 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.StationCrafting = 2 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.StorageChest = 3 -> Kiln.EntityScreenKind
 Kiln.EntityScreenOpenResult
 Kiln.EntityScreenOpenResult.<Clone>$() -> Kiln.EntityScreenOpenResult!
 Kiln.EntityScreenOpenResult.Deconstruct(out Kiln.EntityId Target, out Kiln.EntityScreenKind Screen, out Kiln.EntityScreenRefusal Refusal, out string! Message) -> void
@@ -21,12 +24,20 @@ Kiln.EntityScreenOpenResult.Target.init -> void
 Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Busy = 9 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.HudHidden = 3 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.Locked = 14 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoInventory = 10 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoPermission = 13 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoUpdate = 4 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoWorkshop = 6 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.None = 0 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotAnAltar = 12 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotConfirmed = 17 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotInStationBase = 11 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotInWorld = 1 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotOffered = 15 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotSeen = 8 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Replaced = 7 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.ServerMissing = 16 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.TargetGone = 5 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.WorldChanged = 2 -> Kiln.EntityScreenRefusal
 Kiln.GameScreen.CoversWorld.get -> bool

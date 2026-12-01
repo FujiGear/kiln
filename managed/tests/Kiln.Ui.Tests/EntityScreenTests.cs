@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d) over a fake kiln.ui.entityscreens v1 table: the result mapping (opened,
+// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d) over a fake kiln.ui.entityscreens table: the result mapping (opened,
 // every refusal, Kiln's own bound as a result), the argument checks, cancellation (and a result that arrived first),
 // unload (also during the native request and while the result waits for its dispatcher), the unavailable paths and
-// where the task completes (Client.Post in a world, Kiln.Ui's UI dispatcher out of one).
+// where the task completes (Client.Post in a world, Kiln.Ui's UI dispatcher out of one). Since 0.2.0-dev.32.3: the v2
+// kinds and refusals, and kiln:ui.entityscreens' transport (UiEntityScreensNet) over a fake kiln.ui.entitycheck table:
+// the link's question (a joined client sends it only to a server with the channel, a host checks in process), the
+// server's check and its answer to the asker, the answer handed to kiln-core.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -23,16 +26,20 @@ internal static unsafe class FakeEntityScreens
     public static Action? BeforeRequestReturns;
     public static readonly List<(ulong Owner, uint Target, uint Screen, ulong Id, nint Done, nint User)> Requests = [];
     public static readonly List<(ulong Owner, ulong Id)> Cancels = [];
+    public static readonly List<nint> Links = [];
+    public static readonly List<(ulong Id, uint Why, string Reason)> Answers = [];
 
     public static void Install()
     {
         Table = (UiEntityScreens.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiEntityScreens.Table));
-        *Table = new() { Header = new() { Size = (uint)sizeof(UiEntityScreens.Table), Version = 1 }, GetStatus = &Status,
-            Request = &Request, Cancel = &Cancel };
+        *Table = new() { Header = new() { Size = (uint)sizeof(UiEntityScreens.Table), Version = 2 }, GetStatus = &Status,
+            Request = &Request, Cancel = &Cancel, Link = &Link, Answer = &Answer };
         FakeUi.FakeUiTable.Other[UiEntityScreens.Service] = (nint)Table;
         (RequestRc, CancelRc, Available, Screens, Reason, NextId) = (0, 0, 1, (1u << 1) | (1u << 2), "", 70);
         Requests.Clear();
         Cancels.Clear();
+        Links.Clear();
+        Answers.Clear();
         BeforeRequestReturns = null;
     }
 
@@ -75,6 +82,20 @@ internal static unsafe class FakeEntityScreens
         return CancelRc;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Link(delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint> ask, void* user)
+    {
+        Links.Add((nint)ask);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Answer(ulong id, uint why, byte* reason)
+    {
+        Answers.Add((id, why, reason == null ? "<null>" : Marshal.PtrToStringUTF8((nint)reason) ?? ""));
+        return 0;
+    }
+
     /// <summary>kiln-core's done() for a request (the last by default), as its UI tick calls it.</summary>
     public static void Deliver(uint status, uint why = 0, string reason = "", int index = -1)
     {
@@ -105,12 +126,16 @@ public sealed class EntityScreenTests : IDisposable
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
         FakeEntityScreens.Install();
+        FakeEntityCheck.Install();
         UiEntityScreens.ResetForTests();
+        UiEntityScreensNet.ResetForTests();
         UiKeyDispatch.ResetForTests();
     }
 
     public void Dispose()
     {
+        UiEntityScreensNet.ResetForTests();
+        FakeEntityCheck.Free();
         UiEntityScreens.ResetForTests();
         UiKeyDispatch.ResetForTests();
         Backend.Current = _previous;
@@ -132,8 +157,10 @@ public sealed class EntityScreenTests : IDisposable
     [Fact]
     public void AbiLayoutsMatchTheNativeHeader()
     {
-        Assert.Equal((208, 224, 32), (Unsafe.SizeOf<UiEntityScreens.NativeStatus>(), Unsafe.SizeOf<UiEntityScreens.Result>(),
+        Assert.Equal((208, 224, 48), (Unsafe.SizeOf<UiEntityScreens.NativeStatus>(), Unsafe.SizeOf<UiEntityScreens.Result>(),
             Unsafe.SizeOf<UiEntityScreens.Table>()));
+        Assert.Equal((32, 40, 32), (Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Link)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Answer)).ToInt32(), UiEntityScreens.V1Size));
         Assert.Equal((8, 12, 16), (Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Screens)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Pending)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Reason)).ToInt32()));
@@ -146,8 +173,19 @@ public sealed class EntityScreenTests : IDisposable
             Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Request)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Cancel)).ToInt32()));
         // the kinds and the refusals are the header's numbers
-        Assert.Equal((1, 2), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting));
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
+        Assert.Equal((1, 2, 3, 4, 5), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting,
+            (int)EntityScreenKind.StorageChest, (int)EntityScreenKind.Factory, (int)EntityScreenKind.FlameAltar));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+            Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
+        Assert.Equal((10, 11, 12, 13, 14, 15, 16, 17), ((int)EntityScreenRefusal.NoInventory, (int)EntityScreenRefusal.NotInStationBase,
+            (int)EntityScreenRefusal.NotAnAltar, (int)EntityScreenRefusal.NoPermission, (int)EntityScreenRefusal.Locked,
+            (int)EntityScreenRefusal.NotOffered, (int)EntityScreenRefusal.ServerMissing, (int)EntityScreenRefusal.NotConfirmed));
+        // kiln.ui.entitycheck's layouts (native/core/abi/services/kiln_ui_entity_check.h)
+        Assert.Equal((208, 16, 24, 8, 16), (Unsafe.SizeOf<UiEntityScreensNet.CheckStatus>(),
+            Marshal.OffsetOf<UiEntityScreensNet.CheckStatus>(nameof(UiEntityScreensNet.CheckStatus.Reason)).ToInt32(),
+            Unsafe.SizeOf<UiEntityScreensNet.CheckTable>(),
+            Marshal.OffsetOf<UiEntityScreensNet.CheckTable>(nameof(UiEntityScreensNet.CheckTable.Status)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreensNet.CheckTable>(nameof(UiEntityScreensNet.CheckTable.Check)).ToInt32()));
     }
 
     [Fact]
@@ -206,10 +244,10 @@ public sealed class EntityScreenTests : IDisposable
     {
         Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreen(EntityId.None, EntityScreenKind.NpcCrafting, Ct); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)0, Ct); });
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)3, Ct); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)6, Ct); });
         Assert.Empty(Requests);
-        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)3));
-        Assert.Contains("not an EntityScreenKind", Ui.EntityScreenUnavailableReason((EntityScreenKind)3));
+        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)6));
+        Assert.Contains("not an EntityScreenKind", Ui.EntityScreenUnavailableReason((EntityScreenKind)6));
     }
 
     [Fact]
@@ -414,5 +452,217 @@ public sealed class EntityScreenTests : IDisposable
         Assert.Equal("StationCrafting of 600: not opened (TargetGone): gone",
             new EntityScreenOpenResult(Station, EntityScreenKind.StationCrafting, EntityScreenRefusal.TargetGone, "gone").ToString());
         Assert.Equal("TargetGone", new EntityScreenOpenResult(Station, EntityScreenKind.StationCrafting, EntityScreenRefusal.TargetGone, "").Reason);
+    }
+    // ---- v2 (0.2.0-dev.32.3): chests, factories and altars, after the server's yes ----
+
+    [Fact]
+    public async Task V2KindsAndTheServersRefusalsAreResults()
+    {
+        FakeEntityScreens.Screens = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5);
+        foreach (var kind in new[] { EntityScreenKind.StorageChest, EntityScreenKind.Factory, EntityScreenKind.FlameAltar })
+            Assert.True(Ui.CanOpenEntityScreen(kind), kind.ToString());
+        var mod = Mod("screens-v2", 77);
+        try
+        {
+            var cases = new (uint Why, EntityScreenRefusal Refusal)[]
+            {
+                (16, EntityScreenRefusal.ServerMissing), (17, EntityScreenRefusal.NotConfirmed), (14, EntityScreenRefusal.Locked),
+                (13, EntityScreenRefusal.NoPermission), (15, EntityScreenRefusal.NotOffered), (12, EntityScreenRefusal.NotAnAltar),
+                (11, EntityScreenRefusal.NotInStationBase), (10, EntityScreenRefusal.NoInventory), (18, EntityScreenRefusal.NotSeen),
+            };
+            foreach (var (why, refusal) in cases)
+            {
+                var task = As(mod, () => Ui.OpenEntityScreen(new EntityId(800), EntityScreenKind.StorageChest, Ct));
+                Assert.Equal(3u, Requests[^1].Screen);
+                FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, why, "the server's words");
+                UiKeyDispatch.Drain();
+                var r = await task;
+                Assert.Equal((refusal, "the server's words"), (r.Refusal, r.Reason));
+            }
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public void V2KindsNeedAKilnCoreThatOpensThem()
+    {
+        FakeEntityScreens.Screens = (1u << 1) | (1u << 2);  // a 0.2.0-dev.32.2 kiln-core: v1's kinds only
+        Assert.False(Ui.CanOpenEntityScreen(EntityScreenKind.StorageChest));
+        Assert.Contains("does not open StorageChest", Ui.EntityScreenUnavailableReason(EntityScreenKind.StorageChest));
+        unsafe
+        {
+            FakeEntityScreens.Table->Header.Size = (uint)UiEntityScreens.V1Size;  // no link, no answer
+            Assert.True(UiEntityScreens.T != null);
+            Assert.True(UiEntityScreens.T2 == null);
+            Assert.False(UiEntityScreensNet.Link());
+        }
+    }
+
+    [Fact]
+    public void TheLinkIsSetOnceAndAsksOnlyAServerWithTheChannel()
+    {
+        Assert.True(UiEntityScreensNet.Link());
+        Assert.True(UiEntityScreensNet.Link());
+        Assert.Single(FakeEntityScreens.Links);
+        Assert.NotEqual(0, FakeEntityScreens.Links[0]);
+        var sent = new List<EntityScreenAsk>();
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.SendToServer = m => { sent.Add(m); return true; };
+        UiEntityScreensNet.ServerHasChannel = static () => false;  // vanilla, or a Kiln older than 0.2.0-dev.32.3
+        Assert.False(UiEntityScreensNet.Ask(41, 800, 3));
+        Assert.Empty(sent);
+        UiEntityScreensNet.ServerHasChannel = static () => true;
+        Assert.True(UiEntityScreensNet.Ask(42, 800, 3));
+        Assert.Equal(new EntityScreenAsk(42, 800, 3), Assert.Single(sent));
+        UiEntityScreensNet.SendToServer = static _ => false;  // the send refused: no server to ask
+        Assert.False(UiEntityScreensNet.Ask(43, 800, 3));
+        Assert.Equal(0, FakeEntityCheck.Checks.Count);
+    }
+
+    [Fact]
+    public void AHostChecksInProcessAndAnswersKilnCore()
+    {
+        var answers = new List<(ulong, uint, string)>();
+        UiEntityScreensNet.IsHosting = static () => true;
+        UiEntityScreensNet.LocalPlayer = static () => new EntityId(1);
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        Assert.True(UiEntityScreensNet.Ask(7, 800, 5));
+        var c = Assert.Single(FakeEntityCheck.Checks);
+        Assert.Equal((1u, 800u, 5u), (c.Player, c.Target, c.Screen));
+        Assert.Empty(answers);  // decided on the server tick
+        FakeEntityCheck.Decide(0, 0, "");
+        Assert.Equal((7ul, 0u, ""), Assert.Single(answers));
+        Assert.Equal(0, UiEntityScreensNet.WaitingCount);
+        // the host's check not available here: an answer at once, NOT_CONFIRMED with its words (not SERVER_MISSING)
+        FakeEntityCheck.CheckRc = UiEntityScreens.ErrUnavailable;
+        FakeEntityCheck.Reason = "measured on another build";
+        Assert.True(UiEntityScreensNet.Ask(8, 800, 3));
+        Assert.Equal(8ul, answers[^1].Item1);
+        Assert.Equal(17u, answers[^1].Item2);
+        Assert.Contains("measured on another build", answers[^1].Item3);
+        // a server answer arriving on a host is not handed on (the host answers itself)
+        var count = FakeEntityScreens.Answers.Count;
+        UiEntityScreensNet.OnAnswer(new EntityScreenAnswer(9, 0, ""));
+        Assert.Equal(count, FakeEntityScreens.Answers.Count);
+    }
+
+    [Fact]
+    public void TheServerChecksThePlayerAndAnswersTheAsker()
+    {
+        var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance, null, [3u], null)!;
+        var replies = new List<(NetPeer, EntityScreenAnswer)>();
+        UiEntityScreensNet.SendToClient = (p, m) => { replies.Add((p, m)); return true; };
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(55, 900, 4));
+        var c = Assert.Single(FakeEntityCheck.Checks);
+        Assert.Equal((3u, 900u, 4u), (c.Player, c.Target, c.Screen));
+        Assert.Empty(replies);
+        FakeEntityCheck.Decide(0, 14, "the entity's water lock refuses now");
+        var (to, answer) = Assert.Single(replies);
+        Assert.Same(peer, to);
+        Assert.Equal(new EntityScreenAnswer(55, 14, "the entity's water lock refuses now"), answer);
+        // refusals before a check: an unknown player, a v1 kind, no native check, busy
+        UiEntityScreensNet.OnServerAsk(peer, EntityId.None, new EntityScreenAsk(56, 900, 3));
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(57, 900, 1));
+        FakeEntityCheck.CheckRc = UiEntityScreens.BufferTooSmall;
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(58, 900, 3));
+        Assert.Equal(new ulong[] { 55, 56, 57, 58 }, replies.Select(r => r.Item2.Id));
+        Assert.All(replies.Skip(1), r => Assert.Equal(17u, r.Item2.Why));
+        Assert.Contains("too many", replies[^1].Item2.Reason);
+        FakeEntityCheck.Free();
+        UiEntityScreensNet.ResetForTests();
+        UiEntityScreensNet.SendToClient = (p, m) => { replies.Add((p, m)); return true; };
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(59, 900, 3));
+        Assert.Equal((59ul, 17u), (replies[^1].Item2.Id, replies[^1].Item2.Why));
+        Assert.Contains("no kiln.ui.entitycheck", replies[^1].Item2.Reason);
+        FakeEntityCheck.Install();
+        // a long reason is cut to what kiln-core's field holds, on a whole character
+        var reason = new string('é', 200);
+        UiEntityScreensNet.ResetForTests();
+        UiEntityScreensNet.SendToClient = (p, m) => { replies.Add((p, m)); return true; };
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(60, 900, 3));
+        FakeEntityCheck.Decide(^1, 17, reason);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(replies[^1].Item2.Reason) <= UiEntityScreensNet.ReasonBytes);
+        Assert.StartsWith("éé", replies[^1].Item2.Reason);
+    }
+
+    [Fact]
+    public void AnAnswerFromTheServerReachesKilnCore()
+    {
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.OnAnswer(new EntityScreenAnswer(12, 0, ""));
+        UiEntityScreensNet.OnAnswer(new EntityScreenAnswer(13, 15, "opens another screen (21, not 22)"));
+        Assert.Equal(new[] { (12ul, 0u, ""), (13ul, 15u, "opens another screen (21, not 22)") }, FakeEntityScreens.Answers);
+    }
+
+    [Fact]
+    public void TheMessagesRoundTrip()
+    {
+        var w = new NetWriter();
+        EntityScreenAsk.Encode(new EntityScreenAsk(ulong.MaxValue, 0xabcdef, 5), w);
+        var r = new NetReader(w.ToArray());
+        Assert.Equal(new EntityScreenAsk(ulong.MaxValue, 0xabcdef, 5), EntityScreenAsk.Decode(ref r));
+        w = new NetWriter();
+        EntityScreenAnswer.Encode(new EntityScreenAnswer(3, 17, "no"), w);
+        r = new NetReader(w.ToArray());
+        Assert.Equal(new EntityScreenAnswer(3, 17, "no"), EntityScreenAnswer.Decode(ref r));
+    }
+}
+
+/// <summary>The fake kiln.ui.entitycheck table: checks recorded, kiln-core's done() called by the test.</summary>
+internal static unsafe class FakeEntityCheck
+{
+    public static UiEntityScreensNet.CheckTable* Table;
+    public static int CheckRc;
+    public static string Reason = "";
+    public static readonly List<(ulong Owner, uint Player, uint Target, uint Screen, nint Done, nint User)> Checks = [];
+
+    public static void Install()
+    {
+        Table = (UiEntityScreensNet.CheckTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiEntityScreensNet.CheckTable));
+        *Table = new() { Header = new() { Size = (uint)sizeof(UiEntityScreensNet.CheckTable), Version = 1 }, Status = &Status, Check = &Check };
+        FakeUi.FakeUiTable.Other[UiEntityScreensNet.CheckService] = (nint)Table;
+        (CheckRc, Reason) = (0, "");
+        Checks.Clear();
+    }
+
+    public static void Free()
+    {
+        if (Table == null) return;
+        FakeUi.FakeUiTable.Other.Remove(UiEntityScreensNet.CheckService);
+        NativeMemory.Free(Table);
+        Table = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status(UiEntityScreensNet.CheckStatus* s)
+    {
+        s->Available = CheckRc == 0 ? 1u : 0u;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Reason);
+        var n = Math.Min(bytes.Length, UiEntityScreens.ReasonBytes - 1);
+        for (var i = 0; i < n; i++) s->Reason[i] = bytes[i];
+        s->Reason[n] = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Check(ulong owner, uint player, uint target, uint screen,
+        delegate* unmanaged[Cdecl]<ulong, uint, byte*, void*, void> done, void* user, ulong* id)
+    {
+        *id = 0;
+        if (CheckRc != 0) return CheckRc;
+        Checks.Add((owner, player, target, screen, (nint)done, (nint)user));
+        *id = (ulong)Checks.Count;
+        return 0;
+    }
+
+    /// <summary>kiln-core's decision of a check (the server tick), as its done() delivers it.</summary>
+    public static void Decide(Index index, uint why, string reason)
+    {
+        var c = Checks[index];
+        var bytes = System.Text.Encoding.UTF8.GetBytes(reason + "\0");
+        fixed (byte* p = bytes)
+            ((delegate* unmanaged[Cdecl]<ulong, uint, byte*, void*, void>)c.Done)((ulong)(index.GetOffset(Checks.Count) + 1), why, p,
+                (void*)c.User);
     }
 }
