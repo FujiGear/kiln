@@ -174,17 +174,19 @@ export function ChangedKeys({ c }: { c: LiveConfig }) {
 }
 
 /** One "Live settings file" block: where the file the game reads is, how it differs from the package's, and the reset.
- *  `blocked`: why the files cannot be changed now (the game runs, the profile is not the game's), or null. */
-export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChanged }: {
+ *  `blocked`: why the files cannot be changed now (the game runs, the profile is not the game's), or null. `onFailed`:
+ *  a reset or undo failed; the files may still have changed (the player's copy kept before a write that failed), so
+ *  the window reads them again. */
+export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChanged, onFailed }: {
   c: LiveConfig; kind: ModKind; id: string; profileId: ProfileId; gameId: string | null; blocked: string | null;
-  onChanged: (r: EngineConfigChanged) => void;
+  onChanged: (r: EngineConfigChanged) => void; onFailed?: () => void;
 }) {
   const t = useT();
   const [ask, setAsk] = useState(false);
   const restore = useMutation({
     mutationFn: (kept: string) => api.engineConfigRestore(kind, id, profileId, gameId!, c.file, kept),
     onSuccess: (r) => { onChanged(r); toast.ok(t("engineSettings.live.restored", { file: c.file })); },
-    onError: (e) => toast.error(e, t("engineSettings.live.restoreFailed")),
+    onError: (e) => { onFailed?.(); toast.error(e, t("engineSettings.live.restoreFailed")); },
   });
   const reset = useMutation({
     mutationFn: (own: boolean) => api.engineConfigDefault(kind, id, profileId, gameId!, c.file, own),
@@ -196,7 +198,7 @@ export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChan
       toast.ok(t("engineSettings.live.usingDefault", { file: c.file }), t("engineSettings.live.usingDefaultHint", { file: c.file }),
         kept ? { actions: [{ label: t("engineSettings.live.undo"), onClick: () => restore.mutate(kept) }], ms: 15_000 } : {});
     },
-    onError: (e) => { setAsk(false); toast.error(e, t("engineSettings.live.resetFailed")); },
+    onError: (e) => { setAsk(false); onFailed?.(); toast.error(e, t("engineSettings.live.resetFailed")); },
   });
   const busy = reset.isPending || restore.isPending;
   const canReset = c.owner !== "library" && !!c.library && c.differs;
@@ -303,7 +305,7 @@ export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModK
         </div>
       ))}
       {configs.map((c) => <LiveConfigCard key={c.file} c={c} kind={kind} id={id} profileId={profileId} gameId={gameId} blocked={configBlocked}
-        onChanged={(r) => qc.setQueryData(key, r.settings)} />)}
+        onChanged={(r) => qc.setQueryData(key, r.settings)} onFailed={() => void qc.invalidateQueries({ queryKey: key })} />)}
     </div>
   );
 }
