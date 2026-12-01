@@ -1,3 +1,3 @@
 {"sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "side": "server", "record": 2, "verified": true,
- "note": "fixture: a hold of the capability row itself",
- "holds": [{"feature": "gate.ai_target", "reason": "Gate ai.target writes and holds are off until kiln.world's codec reads DynamicAggro per build"}]}
+ "note": "fixture: a hold of the capability row itself ({capability, reason})",
+ "holds": [{"capability": "gate.ai_target", "reason": "Gate ai.target writes and holds are off until kiln.world's codec reads DynamicAggro per build"}]}

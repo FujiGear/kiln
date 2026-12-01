@@ -86,7 +86,7 @@ pub fn mask(s: &str) -> String {
 /// What the build record says is off on purpose.
 #[derive(Debug, Clone, Default)]
 pub struct Explanations {
-    /// `holds: [{feature, reason}]` (lane gc-holds); a bare string is taken as a feature without a reason
+    /// `holds: [{feature, reason} | {capability, reason}]` (lane gc-holds), as (name, reason)
     pub holds: Vec<(String, String)>,
     /// features the record has off (`false`, or the words off / held)
     pub off: Vec<String>,
@@ -97,11 +97,14 @@ impl Explanations {
     pub fn from_record(record: &Value) -> Self {
         let mut e = Explanations::default();
         for h in record.get("holds").and_then(Value::as_array).into_iter().flatten() {
-            let (f, why) = match h {
-                Value::String(f) => (f.as_str(), ""),
-                Value::Object(_) => (h.get("feature").and_then(Value::as_str).unwrap_or(""), h.get("reason").and_then(Value::as_str).unwrap_or("")),
+            // {feature, reason} names a sigdb feature, {capability, reason} a capability row (gc-holds' format: exactly
+            // one of the two); matched alike. Any other shape explains nothing.
+            let (f, c) = (h.get("feature").and_then(Value::as_str), h.get("capability").and_then(Value::as_str));
+            let f = match (f, c) {
+                (Some(f), None) | (None, Some(f)) => f,
                 _ => continue,
             };
+            let why = h.get("reason").and_then(Value::as_str).unwrap_or("");
             if !f.trim().is_empty() {
                 e.holds.push((f.trim().to_string(), why.trim().to_string()));
             }
@@ -246,10 +249,21 @@ pub struct Sweep {
     pub unexplained: usize,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
-    /// kiln.log lines saying OFF that only the new build's gate printed (digits masked; info: services that switch a part
-    /// off without a capability row of its own, as kiln.content's level guard and kiln.items' options did on 12-01)
+    /// kiln.log lines saying OFF that only the new build's gate printed (digits masked): services that switch a part off
+    /// while its row still says available, as kiln.content's level guard and kiln.items' options did on 12-01. Each fails
+    /// unless the record explains it (the rows' matching); lines both builds print are not listed. Until rows come from the
+    /// check that gates their code (option C part a).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub log_off: Vec<String>,
+    pub log_off: Vec<LogOff>,
+}
+
+/// One kiln.log OFF line only the new build printed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogOff {
+    pub line: String,
+    /// None: unexplained, and the gate is red
+    pub explained_by: Option<String>,
 }
 
 impl Sweep {
@@ -261,13 +275,31 @@ impl Sweep {
         self.changes.iter().filter(|c| c.blocking())
     }
 
+    /// The new build's OFF lines the baseline's log did not have, each with the record's word for it (`unexplained` counts
+    /// the unexplained ones too).
+    pub fn add_log_off(&mut self, base: &[String], new: &[String], record: &Value) {
+        let ex = Explanations::from_record(record);
+        for line in new_log_off(base, new) {
+            let explained_by = ex.explain("", &line);
+            self.unexplained += usize::from(explained_by.is_none());
+            self.log_off.push(LogOff { line, explained_by });
+        }
+    }
+
     /// The gate's red reason, or None.
     pub fn reason(&self) -> Option<String> {
+        let mut out = Vec::new();
         let names: Vec<String> = self.blocking().map(|c| format!("{} ({})", c.name, c.kind.word())).collect();
-        (!names.is_empty()).then(|| {
-            format!("capabilities: {} row(s) changed against the baseline and the build record does not say why (a hold or a \
-                     feature off): {}", names.len(), names.join(", "))
-        })
+        if !names.is_empty() {
+            out.push(format!("capabilities: {} row(s) changed against the baseline and the build record does not say why (a hold \
+                              or a feature off): {}", names.len(), names.join(", ")));
+        }
+        let lines: Vec<&str> = self.log_off.iter().filter(|l| l.explained_by.is_none()).map(|l| l.line.as_str()).collect();
+        if !lines.is_empty() {
+            out.push(format!("kiln.log: {} OFF line(s) only on this build and the build record does not say why: {}", lines.len(),
+                lines.join(" | ")));
+        }
+        (!out.is_empty()).then(|| out.join("; "))
     }
 
     /// The report's text: every change, the unexplained first.
@@ -277,9 +309,9 @@ impl Sweep {
             out.push(format!("capabilities: not compared: {}", self.note));
             return out;
         }
-        let explained = self.changes.len() - self.unexplained;
+        let explained = self.changes.len() + self.log_off.len() - self.unexplained;
         out.push(format!(
-            "capabilities: {} rows vs {} on the baseline {}: {} unexplained, {} explained",
+            "capabilities: {} rows vs {} on the baseline {}: {} unexplained, {} explained (rows and kiln.log OFF lines)",
             self.rows, self.baseline_rows, &self.baseline_sha256[..12.min(self.baseline_sha256.len())], self.unexplained, explained
         ));
         if !self.note.is_empty() {
@@ -288,11 +320,14 @@ impl Sweep {
         for c in self.changes.iter().filter(|c| c.blocking()) {
             out.push(format!("  FAIL {}", c.line()));
         }
+        for l in self.log_off.iter().filter(|l| l.explained_by.is_none()) {
+            out.push(format!("  FAIL kiln.log, only on this build: {}", l.line));
+        }
         for c in self.changes.iter().filter(|c| !c.blocking()) {
             out.push(format!("  info {}", c.line()));
         }
-        for l in &self.log_off {
-            out.push(format!("  info kiln.log, only on this build: {l}"));
+        for l in self.log_off.iter().filter(|l| l.explained_by.is_some()) {
+            out.push(format!("  info kiln.log, only on this build: {}; {}", l.line, l.explained_by.as_deref().unwrap_or("")));
         }
         out
     }
@@ -483,13 +518,15 @@ mod tests {
 
     #[test]
     fn the_record_is_read_defensively() {
-        for r in [json!(null), json!({}), json!({"holds": null}), json!({"holds": "x"}), json!({"holds": [1, {"reason": "r"}, {"feature": ""}, {"feature": 3}]}),
+        for r in [json!(null), json!({}), json!({"holds": null}), json!({"holds": "x"}), json!({"holds": [1, "x.y", {"reason": "r"}, {"feature": ""}, {"feature": 3}, {"feature": "a", "capability": "b"}]}),
                   json!({"features": []}), json!({"features": {"x": true, "y": "static"}})] {
             let e = Explanations::from_record(&r);
             assert!(e.holds.is_empty() && e.off.is_empty(), "{r}: {e:?}");
         }
-        let e = Explanations::from_record(&json!({"holds": ["tools.actions", {"feature": "gems.craft"}], "features": {"a.b": false, "c": "off"}}));
-        assert_eq!(e.holds, vec![("tools.actions".to_string(), String::new()), ("gems.craft".to_string(), String::new())]);
+        let e = Explanations::from_record(&json!({"holds": [{"feature": "tools.actions"}, {"feature": "gems.craft"}, {"capability": "gate.ai_target", "reason": "r"}],
+                                                  "features": {"a.b": false, "c": "off"}}));
+        assert_eq!(e.holds, vec![("tools.actions".to_string(), String::new()), ("gems.craft".to_string(), String::new()),
+                                 ("gate.ai_target".to_string(), "r".to_string())]);
         assert_eq!(e.off, vec!["a.b".to_string(), "c".to_string()]);
         assert!(e.explain("tools.actions.add", "").is_some(), "a parent feature covers its rows");
         assert!(e.explain("gems.sources", "needs gems.craft: symbol @gems/GemAction.calls").is_some(), "a row that needs it");
@@ -525,5 +562,19 @@ mod tests {
         assert_eq!(only.len(), 3, "{only:?}");
         assert!(only[0].starts_with("[service:kiln-content.dll] resolved: items on (map +0x#)") && only[0].ends_with("level guard OFF"), "{only:?}");
         assert!(only.iter().any(|l| l.ends_with("OFF (items.pide_options)")) && only.iter().any(|l| l.ends_with("OFF (gems.sockets)")));
+        // each fails unless the record explains it; a capability-row hold matches like a feature hold
+        let mut s = Sweep { compared: true, ..Default::default() };
+        s.add_log_off(&o, &n, &json!({"holds": [{"capability": "items.pide_options", "reason": "wait for the ItemInfo port"}],
+                                      "features": {"gems.sockets": false}}));
+        assert_eq!(s.unexplained, 1, "{:?}", s.log_off);
+        let red = s.reason().unwrap();
+        assert!(red.starts_with("kiln.log: 1 OFF line(s)") && red.contains("level guard OFF") && !red.contains("pide"), "{red}");
+        let text = s.lines().join("\n");
+        assert!(text.contains("FAIL kiln.log, only on this build: [service:kiln-content.dll]"), "{text}");
+        assert!(text.contains("OFF (items.pide_options); held in the build record (items.pide_options: wait for the ItemInfo port)"), "{text}");
+        assert!(text.contains("OFF (gems.sockets); off in the build record (gems.sockets)"), "{text}");
+        let mut none = Sweep { compared: true, ..Default::default() };
+        none.add_log_off(&o, &o, &Value::Null);
+        assert!(none.log_off.is_empty() && none.reason().is_none(), "lines on both builds are not listed");
     }
 }

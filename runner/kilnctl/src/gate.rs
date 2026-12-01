@@ -135,7 +135,7 @@ pub fn capability_sweep(sha: &str, base: Option<Result<capsweep::Snapshot, Strin
         return (capsweep::Sweep::not_compared(why.clone()), Some(why));
     }
     let mut s = capsweep::sweep(&base, &new, record);
-    s.log_off = capsweep::new_log_off(base_off, new_off);
+    s.add_log_off(base_off, new_off, record);
     let why = s.reason();
     (s, why)
 }
@@ -652,8 +652,11 @@ mod tests {
         let (_, why) = capability_sweep(&sha, caps("f", on), caps(&"e".repeat(64), on), &null, &[], &[]);
         assert!(why.unwrap().contains("another exe (eeeeeeeeeeee)"), "a stale table is no evidence");
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &null, &[], &["[service:x] level guard OFF".into()]);
-        assert!(why.unwrap().contains("content.level_guard (off)"));
-        assert_eq!(s.log_off, vec!["[service:x] level guard OFF".to_string()]);
+        let why = why.unwrap();
+        assert!(why.contains("content.level_guard (off)") && why.contains("kiln.log: 1 OFF line(s)"), "{why}");
+        assert_eq!(s.log_off[0].line, "[service:x] level guard OFF");
+        let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, on), &null, &["[service:x] level guard OFF".into()], &["[service:x] level guard OFF".into()]);
+        assert!(why.is_none() && s.log_off.is_empty(), "a line both builds print is no change");
         let rec = serde_json::json!({"holds": [{"feature": "content.level_guard", "reason": "waits for the ItemInfo port"}]});
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &rec, &[], &[]);
         assert!(why.is_none() && s.compared && s.changes.len() == 1, "{s:?}");

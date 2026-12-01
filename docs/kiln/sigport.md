@@ -488,14 +488,16 @@ also compares the copy's `kiln/state/capabilities.json` ([caps.md](services/caps
   new build has and that is not available.
 - **What explains a change.** A change is explained when the new build's record (the copy's
   `kiln/sigdb/builds/server/<sha>.json`, the candidate record in a port) says why. That is either a `holds` entry
-  (`[{"feature", "reason"}]`) or a feature set to `false` in `features`. The entry must name one of:
+  (`{"feature": NAME, "reason": ...}` for a sigdb feature, `{"capability": NAME, "reason": ...}` for a capability row;
+  exactly one of the two) or a feature set to `false` in `features`. The entry must name one of:
   - the row itself;
   - a parent of the row (`tools.actions` covers `tools.actions.add`);
   - a name the row's new reason gives (`needs gems.craft: ...`).
 
   A hold also counts when the row's reason quotes the hold's reason. The gate reads both fields defensively: if they
-  are absent or have another shape, they explain nothing.
-- **The verdict.** Any unexplained change turns the gate RED, and the reason lists each such row with its kind. Explained
+  are absent or have another shape (an entry with both keys or neither), they explain nothing.
+- **The verdict.** Any unexplained change, row or kiln.log line (below), turns the gate RED, and the reason lists each
+  one (rows with their kind). Explained
   changes appear as info. The gate is also red when a baseline table exists but the copy wrote none, or wrote one for
   another exe. If there is no baseline table (a baseline recorded before this check), the report says so and nothing is
   compared. Record the baseline again on a verified build.
@@ -503,10 +505,13 @@ also compares the copy's `kiln/state/capabilities.json` ([caps.md](services/caps
   and new state, `reason`, `reasonText`, `source` and `explainedBy` (null when unexplained). The `off`, `lowered` and
   `missing` changes are the build's off list for the notes, and a hold's reason is the player-facing text.
   `<sha12>-<time>.capabilities.txt` has the same comparison as text, unexplained rows first, and the gate prints it.
-- **kiln.log, as info.** The report also lists kiln.log lines from Kiln and its services (not mods) that say `OFF` and
-  that only the new build printed (digits masked). On 12-01 this is where the level guard and kiln.items' options showed:
-  their capability rows still said available. These lines never turn the gate red. A row that says available while its
-  service is off can only be caught once the row is decided by the same check that gates the code.
+- **kiln.log OFF lines.** The gate also compares kiln.log lines from Kiln and its services (not mods) that say `OFF`
+  (digits masked). On 12-01 this is where the level guard and kiln.items' options showed: their capability rows still
+  said available. A line only the new build printed turns the gate RED unless the record explains it, matched as for
+  rows: a hold or an off feature whose name the line gives (`OFF (items.pide_options)`), or a hold whose reason it
+  quotes. A line without such a name (`level guard OFF`) needs the record changed or the service fixed. Lines both
+  builds print are not listed. JSON: `capabilities.logOff`, each `line` and `explainedBy`. This check stays until
+  every row is decided by the same check that gates its code.
 
 Verified in a lab: baseline on 1285601;
 `update --dry-run --old <1273043 exe>` (port 122/122 + 314/314, no definition change, gate GREEN in 1:42, "ready to
