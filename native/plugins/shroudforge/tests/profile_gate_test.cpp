@@ -102,11 +102,18 @@ int main() {
         p = good; p["image"]["timestamp"] = "1796200000";
         CHECK(!only("string-timestamp", p));
         // an approved execution profile counts as ShroudForge selects it exactly
-        p = good; p["schemaVersion"] = 1; p["kfcFormat"] = 4; p["provenance"] = {{"status", "approved"}};
-        p["ecsLayout"] = json::object(); p["hooks"] = json::object();
+        p = good; p["schemaVersion"] = 1; p["kfcFormat"] = 4;
+        p["provenance"] = {{"status", "approved"}, {"runtimeLayoutValidated", true}, {"componentMappingsValidated", true},
+                           {"functionSemanticsValidated", true}, {"executableSha256", kShaNext}, {"unresolvedComponentCount", 0}};
+        p["ecsLayout"] = json::object(); p["hooks"] = json::object(); p["components"] = json::array();
         CHECK(only("execution", p));
         p.erase("hooks");
         CHECK(!only("execution-no-hooks", p));
+        // The bundled 1024233/1076226 profiles use SF's legacy execution format: KFC3, components, no provenance.
+        // select_game_profile.cpp accepts them for their exact image; the host must not switch them off.
+        p = good; p["schemaVersion"] = 1; p["kfcFormat"] = 3; p.erase("provenance");
+        p["ecsLayout"] = json::object(); p["hooks"] = json::object(); p["components"] = json::array();
+        CHECK(only("legacy-execution", p));
     }
     {
         const auto dir = root / "case-files";
