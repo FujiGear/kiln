@@ -7,6 +7,7 @@
 // - its own words, by step and by error code, never the backend's message (it may name a process or a file: that goes
 //   to launcher.log, src-tauri/src/commands/snapshot.rs);
 // - focus on each step's main button, at every step change;
+// - a launcher that is closing is not "a program Kiln cannot tell" for a moment (steadyHolders);
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
 import { Button, Modal } from "../ui";
@@ -38,6 +39,25 @@ export function peerErrorKey(action: PeerAction, e: unknown): string {
     case "end": return code === "refused" || code === "unsupported" ? "cannotEnd" : "shell.alreadyRunning.errEndFailed";
     default: return "shell.alreadyRunning.errUnreachable";
   }
+}
+
+/** How long a launcher that seems to have gone keeps its place on the screen: a little more than one retry. A launcher
+ *  drops its presence at its exit, a moment before the system lets its lock go: Windows and macOS then name no holder
+ *  ("Kiln cannot tell which program it is"), Linux an older launcher, for that moment. A holder still unnamed after the
+ *  next retry is shown as it is. */
+export const HOLD_GONE_MS = AUTO_RETRY_MS + 1500;
+
+/** The holders the screen shows, and since when the backend names fewer of them than it shows. */
+export interface SteadyHolders { shown: api.LauncherHolder[] | undefined; since: number | null }
+
+/** The next holders to show for the backend's `next` at `now`: the same, unless they say less about a launcher the
+ *  screen named (none any more, or the same one without its presence), for up to {@link HOLD_GONE_MS}. */
+export function steadyHolders(prev: SteadyHolders, next: api.LauncherHolder[] | undefined, now: number): SteadyHolders {
+  const [was, is] = [prev.shown?.[0], next?.[0]];
+  const less = !!was && (!is || (is.pid === was.pid && was.answers && !is.answers));
+  if (!less) return prev.shown === next && prev.since === null ? prev : { shown: next, since: null };
+  const since = prev.since ?? now;
+  return now - since >= HOLD_GONE_MS ? { shown: next, since: null } : { shown: prev.shown, since };
 }
 
 export function peerTitle(t: TFunction, holders: api.LauncherHolder[] | undefined): string {
@@ -106,7 +126,9 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
   const [step, setStep] = useState<PeerStep>("ask");
   // a key of the screen's own words (peerErrorKey), translated when shown
   const [error, setError] = useState<string | null>(null);
-  const holders = status.holders;
+  const [steady, setSteady] = useState<SteadyHolders>({ shown: status.holders, since: null });
+  useEffect(() => { setSteady((s) => steadyHolders(s, status.holders, Date.now())); }, [status]);
+  const holders = steady.shown;
   const { target, show, close, unknown } = peerChoices(holders);
   // the other launcher may close by itself (its window's own close, the old one after an update's restart): the start
   // goes on without a click. Quietly, every few seconds, while nothing else is asked of it.

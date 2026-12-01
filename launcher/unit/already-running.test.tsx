@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LauncherHolder } from "../src/api/commands";
 import { t } from "../src/i18n";
-import { AlreadyRunningBody, AlreadyRunningFooter, peerChoices, peerErrorKey, peerTitle, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
+import { AlreadyRunningBody, AlreadyRunningFooter, HOLD_GONE_MS, peerChoices, peerErrorKey, peerTitle, steadyHolders, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
 import en from "../src/i18n/en.json";
 import { flatten } from "../src/i18n/format";
 import { readdirSync, readFileSync } from "node:fs";
@@ -131,4 +131,24 @@ test("each step's main button carries the focus mark", () => {
   expect(focused(screen([]))).toEqual(["Try again"]);
   expect(focused(screen([newer], "stillRunning"))).toEqual(["Close it and continue"]);
   expect(focused(screen([newer], "notShown"))).toEqual(["Close it and continue"]);
+});
+
+test("a launcher that is closing is not shown as an unknown program for a moment", () => {
+  const start = { shown: [newer], since: null };
+  // Windows / macOS: its presence went at its exit, its lock not yet
+  const a = steadyHolders(start, [], 1000);
+  expect(a.shown).toEqual([newer]);
+  expect(steadyHolders(a, [], 1000 + HOLD_GONE_MS - 1).shown).toEqual([newer]);
+  // still unnamed after one more retry: a real unknown holder, shown as it is
+  expect(steadyHolders(a, [], 1000 + HOLD_GONE_MS).shown).toEqual([]);
+  // back with a presence: shown at once, the wait forgotten
+  expect(steadyHolders(a, [newer], 2000)).toEqual({ shown: [newer], since: null });
+  // Linux: the same pid without its presence is not "an older launcher" for that moment either
+  const linux = steadyHolders(start, [{ ...newer, version: null, answers: false }], 1000);
+  expect(linux.shown).toEqual([newer]);
+  // an unknown holder from the start, and an older launcher from the start, show at once
+  expect(steadyHolders({ shown: [], since: null }, [], 0).shown).toEqual([]);
+  expect(steadyHolders({ shown: undefined, since: null }, [older], 0).shown).toEqual([older]);
+  // another launcher in its place is no loss: shown at once
+  expect(steadyHolders(start, [{ ...older, pid: 77 }], 0).shown).toEqual([{ ...older, pid: 77 }]);
 });
