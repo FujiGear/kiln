@@ -1278,6 +1278,7 @@
   },
   "conflictspage": {
     "before_kiln": "Значение до Kiln",
+    "unnamed_key": "Безымянная запись в {map}",
     "unattributed": {
       "shroudforge": "Проход при запуске мода ShroudForge (Kiln не смог определить, какого)",
       "eml": "Проход при запуске мода EML (Kiln не смог определить, какого)",

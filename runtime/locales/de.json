@@ -1264,6 +1264,7 @@
   },
   "conflictspage": {
     "before_kiln": "Wert von vor Kiln",
+    "unnamed_key": "Unbenannter Eintrag von {map}",
     "unattributed": {
       "shroudforge": "Der Startdurchlauf einer ShroudForge-Mod (Kiln konnte nicht erkennen, welche)",
       "eml": "Der Startdurchlauf einer EML-Mod (Kiln konnte nicht erkennen, welche)",

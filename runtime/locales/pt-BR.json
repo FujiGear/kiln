@@ -1262,6 +1262,7 @@
   },
   "conflictspage": {
     "before_kiln": "Valor de antes do Kiln",
+    "unnamed_key": "Entrada sem nome de {map}",
     "unattributed": {
       "shroudforge": "A passagem na inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
       "eml": "A passagem na inicialização de um mod do EML (o Kiln não conseguiu saber qual)",

@@ -134,7 +134,8 @@ internal static class ConflictsModel
         Func<string, string?> modName)
     {
         if (f.ValueKind != JsonValueKind.Object) return null;
-        // the raw tier (an Advanced member path, a raw map key) names no player-facing field
+        // an Advanced member path (the raw tier) names no player-facing field; a raw map key's own chain ("rawMap", dev.32 R2d)
+        // is listed with its key in words (FieldWords), the key itself only in the raw-ID view (Raw)
         if (f.TryGetProperty("raw", out var raw) && raw.ValueKind == JsonValueKind.True) return null;
         if (Str(f, "registry") is not { Length: > 0 } registry || Str(f, "id") is not { Length: > 0 } id || Str(f, "field") is not { Length: > 0 } field)
             return null;
@@ -287,9 +288,11 @@ internal static class ConflictsModel
     }
 
     /// <summary>A field path in words: "altarsPerFlameLevel" -> "Altars per flame level"; "entries[3].chance" -> "Entries 4 ·
-    /// chance".</summary>
+    /// chance"; a raw map key (registry.json "rawMap", dev.32 R2d: "configs.0x765574f2") -> "Unnamed entry of Configs" (the key
+    /// is no name: the raw-ID view has it).</summary>
     public static string FieldWords(string field)
     {
+        if (KeyMap(field) is { } map) return KilnText.T("conflictspage.unnamed_key", ("map", FieldWords(map)));
         var parts = field.Split('.', StringSplitOptions.RemoveEmptyEntries);
         var words = new List<string>(parts.Length);
         foreach (var p in parts)
@@ -308,6 +311,17 @@ internal static class ConflictsModel
             words.Add(index is null ? w : w + " " + index);
         }
         return string.Join(" · ", words);
+    }
+
+    // a raw map key's field ("configs.0x765574f2", report.cpp is_map_key: the map's path, a dot, "0x" and 8 hex digits): the
+    // map's path, else null. Any key reads so, also on a row without "rawMap" (an older report, a live row)
+    private static string? KeyMap(string field)
+    {
+        var dot = field.LastIndexOf('.');
+        if (dot <= 0 || field.Length - dot - 1 != 10 || field[dot + 1] != '0' || (field[dot + 2] | 0x20) != 'x') return null;
+        for (var i = dot + 3; i < field.Length; i++)
+            if (!char.IsAsciiHexDigit(field[i])) return null;
+        return field[..dot];
     }
 
     /// <summary>A report value in words: a number, a word, On / Off, a short list, or how many values a long one has.</summary>

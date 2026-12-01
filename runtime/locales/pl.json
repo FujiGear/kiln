@@ -1278,6 +1278,7 @@
   },
   "conflictspage": {
     "before_kiln": "Wartość sprzed Kiln",
+    "unnamed_key": "Nienazwany wpis w {map}",
     "unattributed": {
       "shroudforge": "Przebieg przy uruchomieniu moda ShroudForge (Kiln nie mógł ustalić którego)",
       "eml": "Przebieg przy uruchomieniu moda EML (Kiln nie mógł ustalić którego)",

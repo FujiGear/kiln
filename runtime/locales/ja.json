@@ -1254,6 +1254,7 @@
   },
   "conflictspage": {
     "before_kiln": "Kiln 導入前の値",
+    "unnamed_key": "{map} の名前のない項目",
     "unattributed": {
       "shroudforge": "ShroudForge モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
       "eml": "EML モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
