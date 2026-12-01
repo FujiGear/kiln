@@ -17,6 +17,9 @@ thread_local! { static AFTER_STAGE_VALIDATED: std::cell::Cell<Option<fn(&Path)>>
 // kiln-eml: between the two copies of a restore (load.rs), for the tests that look at what is held meanwhile
 #[cfg(test)]
 thread_local! { pub(crate) static DURING_RESTORE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
+// kiln-eml: in HeldDir::remove on Windows, between letting the hold go and opening the path again (its path)
+#[cfg(all(test, windows))]
+thread_local! { static HOLD_RELEASED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
 
 pub fn regular(path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
@@ -185,14 +188,42 @@ fn in_use_code(e: &io::Error) -> Option<i32> {
 #[derive(Debug)]
 pub struct InUse {
     /// The file another program has open: the source of the copy or rename, or the target a copy's temp goes over
-    /// ([`replace_retrying`]) (its name only; the paths are in kiln.log). In a copy, a temp of Kiln's own that a scanner
-    /// opened right after it was written shows as the source too.
+    /// ([`replace_retrying`]) (its name only; the paths are in kiln.log). With `into`, the source of a copy that was made
+    /// and only its move into place was refused.
     pub file: String,
+    /// GitHub #171: the folder a copy of `file` was moved into when that move was what stayed refused ([`MoveRefused`]):
+    /// the folder or the new copy was in use, not `file`.
+    pub into: Option<String>,
     source: io::Error,
 }
 impl std::fmt::Display for InUse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "another program has {} open (the game still closing, an antivirus or a backup); try again in a moment", self.file)
+        match &self.into {
+            None => write!(f, "another program has {} open (the game still closing, an antivirus or a backup); try again in a moment", self.file),
+            Some(folder) => write!(f, "the copy of {} could not be moved into {folder}: the folder or the copy was in use (an antivirus, \
+                                       a backup or a file indexer); try again in a moment", self.file),
+        }
+    }
+}
+
+/// kiln-eml (GitHub #171): the rename of a copy's temp into place, refused with a sharing or lock violation (the system's
+/// error inside). The copy had read its source whole by then: what was in use is the folder the copy goes into (Kiln's
+/// own stage hold on Windows 10 until 0.2.0-dev.32.4) or the temp itself (a scanner that opened it). The copy's tries
+/// ([`retry_held`]) say so instead of naming the source.
+#[derive(Debug)]
+struct MoveRefused(io::Error);
+impl std::fmt::Display for MoveRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) }
+}
+impl std::error::Error for MoveRefused {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.0) }
+}
+/// `error` without a [`MoveRefused`] around it, and whether it had one.
+fn move_refused(error: io::Error) -> (io::Error, bool) {
+    if !error.get_ref().is_some_and(|e| e.is::<MoveRefused>()) { return (error, false); }
+    match error.into_inner().map(|e| e.downcast::<MoveRefused>()) {
+        Some(Ok(refused)) => (refused.0, true),
+        _ => unreachable!("a MoveRefused was checked above"),
     }
 }
 impl std::error::Error for InUse {
@@ -250,8 +281,9 @@ pub(crate) fn rename_retrying(src: &Path, dst: &Path) -> io::Result<()> {
 /// pauses of [`IN_USE_WAITS`] while another program holds the target, then [`InUse`] naming it. Windows refuses a rename
 /// over a file another program has open as access denied (5), which is also the answer to a real permission problem (a
 /// read-only file, an ACL): a 5 counts only when [`target_held`] says the target is held, everything else fails at once
-/// with the system's words. A sharing violation (32) on the rename is the temp's own (a scanner that opened it): it goes
-/// to the copy's own tries ([`copy_retrying`]), which start the copy again.
+/// with the system's words. A sharing violation (32) on the rename is the temp's own (a scanner that opened it) or the
+/// folder's (GitHub #171): it goes to the copy's own tries ([`copy_retrying`]), which start the copy again and name the
+/// move, not the source ([`MoveRefused`]).
 fn replace_retrying(tmp: &Path, dst: &Path) -> io::Result<()> {
     let mut tries = 0usize;
     retry_held(dst, tmp, dst, || {
@@ -285,26 +317,36 @@ fn retry_in_use(src: &Path, dst: &Path, step: impl FnMut() -> io::Result<()>, pa
 }
 
 /// The tries of [`retry_in_use`]: `step` again after each pause while `code_of` says its error is a file another program
-/// holds (`held`, named in the logs and the [`InUse`] message), then [`InUse`]; any other error returns at once.
+/// holds (`held`, named in the logs and the [`InUse`] message), then [`InUse`]; any other error returns at once. A copy's
+/// move into place that was refused ([`MoveRefused`]) is said as that: the copy of `held` into `dst`'s folder.
 fn retry_held(held: &Path, src: &Path, dst: &Path, mut step: impl FnMut() -> io::Result<()>, code_of: impl Fn(&io::Error) -> Option<i32>,
               mut pause: impl FnMut(Duration)) -> io::Result<()> {
     let name = |p: &Path| p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let folder = || dst.parent().map_or_else(String::new, name);
+    let what = |moved: bool| if moved { format!("Moving the copy of {} into {}", name(held), folder()) } else { name(held) };
     let mut waited = Duration::ZERO;
+    let mut moved = false;
     for n in 0..=IN_USE_WAITS.len() {
-        let error = match step() {
+        let failed = match step() {
             Ok(()) => {
                 if n > 0 {
-                    tracing::info!("{} was in use by another program; it went through on try {} of {}, after {:.1} s",
-                        name(held), n + 1, IN_USE_WAITS.len() + 1, waited.as_secs_f64());
+                    let held_up = if moved { "was refused at first" } else { "was in use by another program" };
+                    tracing::info!("{} {held_up}; it went through on try {} of {}, after {:.1} s",
+                        what(moved), n + 1, IN_USE_WAITS.len() + 1, waited.as_secs_f64());
                 }
                 return Ok(());
             }
             Err(e) => e,
         };
+        let (error, was_moved) = move_refused(failed);
+        moved = was_moved;
         let Some(code) = code_of(&error) else { return Err(error) };
         match IN_USE_WAITS.get(n) {
             Some(&next) => {
-                if n == 0 {
+                if n == 0 && moved {
+                    tracing::info!("{} was refused (os error {code}): the folder or the copy is in use; trying again for up to {:.1} s",
+                        what(true), IN_USE_WAITS.iter().sum::<Duration>().as_secs_f64());
+                } else if n == 0 {
                     tracing::info!("{} is in use by another program (os error {code}); trying again for up to {:.1} s",
                         name(held), IN_USE_WAITS.iter().sum::<Duration>().as_secs_f64());
                 }
@@ -312,9 +354,11 @@ fn retry_held(held: &Path, src: &Path, dst: &Path, mut step: impl FnMut() -> io:
                 waited += next;
             }
             None => {
-                tracing::warn!("{} stayed in use by another program through {} tries over {:.1} s (os error {code}: {error}); \
-                                {} to {} was not done", name(held), n + 1, waited.as_secs_f64(), src.display(), dst.display());
-                return Err(io::Error::new(io::ErrorKind::ResourceBusy, InUse { file: name(held), source: error }));
+                let why = if moved { "stayed refused (the folder or the copy in use)" } else { "stayed in use by another program" };
+                tracing::warn!("{} {why} through {} tries over {:.1} s (os error {code}: {error}); {} to {} was not done",
+                    what(moved), n + 1, waited.as_secs_f64(), src.display(), dst.display());
+                let into = moved.then(folder);
+                return Err(io::Error::new(io::ErrorKind::ResourceBusy, InUse { file: name(held), into, source: error }));
             }
         }
     }
@@ -336,8 +380,12 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
         drop(f);
         failpoint!("temp.written", dst);
         // kiln-eml (0.2.0-dev.31.25 review): a target another program holds (a restore over the live enshrouded.kfc of a
-        // game still closing) is waited for as a held source is; a real permission problem fails at once
-        replace_retrying(&tmp, dst)?;
+        // game still closing) is waited for as a held source is; a real permission problem fails at once. A sharing or
+        // lock violation of the move itself is the folder's or the temp's, not the source's (GitHub #171): MoveRefused.
+        replace_retrying(&tmp, dst).map_err(|e| match in_use_code(&e) {
+            Some(_) => io::Error::new(io::ErrorKind::ResourceBusy, MoveRefused(e)),
+            None => e,
+        })?;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
@@ -457,8 +505,11 @@ impl FileIdentity {
 
 /// kiln-eml: a directory held open while Kiln works inside it, so its path keeps naming exactly this directory.
 /// - Windows (the real target, Wine included): the handle is opened WITHOUT FILE_SHARE_DELETE, so the directory cannot
-///   be renamed, moved or deleted while it is held; `path()` is its own path. The handle itself has DELETE access, so
-///   `remove` deletes exactly this directory through it.
+///   be renamed, moved or deleted while it is held; `path()` is its own path. The handle has no DELETE access itself
+///   (GitHub #171, 0.2.0-dev.32.4): for a rename into a folder Windows 10 opens that folder for FILE_WRITE_DATA, sharing
+///   only READ | WRITE, which a holder with DELETE access refuses (os error 32), so every staging copy into the stage
+///   failed there (Windows 11 25H2 and Wine let it through). `remove` deletes the directory at the path only when it is
+///   the one held.
 /// - Linux (host tests and kiln-eml-run only; the plugin never runs natively here): `path()` is /proc/self/fd/<fd>, which
 ///   reaches the held directory wherever it was moved, so a replacement at the old path is never enumerated or touched.
 /// - other unix: the path itself (best available; not a Kiln target).
@@ -474,9 +525,9 @@ impl HeldDir {
         options.read(true);
         #[cfg(windows)] {
             use std::os::windows::fs::OpenOptionsExt;
-            // GENERIC_READ | DELETE (list and identify it, and delete it through this handle only); FILE_FLAG_BACKUP_SEMANTICS
-            // (a directory); share READ | WRITE, deliberately not DELETE
-            options.access_mode(0x8000_0000 | 0x0001_0000).custom_flags(0x02000000).share_mode(0x1 | 0x2);
+            // GENERIC_READ (list and identify it; no DELETE access, GitHub #171); FILE_FLAG_BACKUP_SEMANTICS (a directory);
+            // share READ | WRITE (a rename into it opens it for writing), deliberately not DELETE
+            options.access_mode(0x8000_0000).custom_flags(0x02000000).share_mode(0x1 | 0x2);
         }
         let file = options.open(path)?;
         if !file.metadata()?.is_dir() { return Err(io::Error::other("not a directory")); }
@@ -493,33 +544,47 @@ impl HeldDir {
     pub(crate) fn path(&self) -> &Path { &self.path }
     /// The held directory's children, as paths below `path()`, listed through the hold and never by opening the
     /// directory's path again. Windows: a new handle opened RELATIVE to the held one (an empty name: the held directory
-    /// itself, wherever it is), sharing everything, enumerated and closed. `fs::read_dir` cannot be used there: Wine's
-    /// FindFirstFileExW (Wine 11.0, GE-Proton11's) opens the directory sharing only READ | WRITE, which this hold's
-    /// DELETE access refuses with a sharing violation (Windows proper and Wine 11.20 share DELETE there). A fresh handle
-    /// per listing, because Wine keeps a listing per open directory and a restarted scan of the hold itself shows what
-    /// was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
+    /// itself, wherever it is), sharing everything, enumerated and closed. (Until 0.2.0-dev.32.4 the hold had DELETE
+    /// access, which refused `fs::read_dir` under Wine 11.0: its FindFirstFileExW shares only READ | WRITE.) A fresh
+    /// handle per listing, because Wine keeps a listing per open directory and a restarted scan of the hold itself shows
+    /// what was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
     pub(crate) fn children(&self) -> io::Result<Vec<PathBuf>> {
         #[cfg(windows)]
         { Ok(list_through(&self.file)?.into_iter().map(|name| self.path.join(name)).collect()) }
         #[cfg(not(windows))]
         { fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect() }
     }
-    /// Delete the held (empty) directory through this handle, never by path: a path may name another directory by now.
-    /// Windows marks this handle's directory delete-on-close and closes it (fails, keeping it, when it is not empty).
-    /// Returns false where no handle-based removal exists (non-Windows host builds): the directory is kept.
+    /// Delete the held (empty) directory, and only it: its path may name another directory by now.
+    /// Windows: the hold has no DELETE access (GitHub #171), so it is let go and the path opened again for deletion, not
+    /// sharing deletion (from there on it cannot be renamed or swapped), and not following a link put there (Wine follows
+    /// a link made on the Linux side anyway: the identity check still lets only the held directory go). Only when
+    /// that open is the held directory (its identity) is it marked delete-on-close and closed. It fails, keeping the
+    /// directory, when it is not empty, when another handle has it without sharing deletion, or when the path names
+    /// another directory now. Returns false where no handle-based removal exists (non-Windows host builds): the directory
+    /// is kept.
     pub(crate) fn remove(self) -> io::Result<bool> {
         #[cfg(windows)] {
-            use std::os::windows::io::AsRawHandle;
+            use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
             #[link(name = "kernel32")]
             unsafe extern "system" {
                 fn SetFileInformationByHandle(handle: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
             }
+            let held = self.identity()?;
+            drop(self.file);
+            #[cfg(test)]
+            HOLD_RELEASED.with(|hook| { if let Some(hook) = hook.take() { hook(&self.path); } });
+            // DELETE | FILE_READ_ATTRIBUTES; share READ | WRITE; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+            let file = OpenOptions::new().access_mode(0x0001_0000 | 0x80).share_mode(0x1 | 0x2)
+                .custom_flags(0x0200_0000 | 0x0020_0000).open(&self.path)?;
+            if FileIdentity::of(&file)? != held {
+                return Err(io::Error::other("the stage's path names another directory now; that one is kept"));
+            }
             // FileDispositionInfo (4): FILE_DISPOSITION_INFO { BOOLEAN DeleteFile }. Only this handle's directory, at close.
             let delete: u8 = 1;
-            if unsafe { SetFileInformationByHandle(self.file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1) } == 0 {
+            if unsafe { SetFileInformationByHandle(file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            drop(self.file);
+            drop(file);
             Ok(true)
         }
         #[cfg(not(windows))]
@@ -943,8 +1008,9 @@ impl Drop for PatchWriter {
             let unchanged = if held.is_some() { target.check_root(&self.game) } else { target.check_directories(&self.game, &self.stage, None) };
             if unchanged.is_err() { return; }
         }
-        // The held stage is this run's own directory wherever its path points now: it is cleaned through the handle, so
-        // a directory swapped in at the path is never touched (a hand-made test stage without one goes by its path).
+        // The held stage is this run's own directory wherever its path points now: it is emptied through the handle and
+        // removed only while its path still names it (HeldDir::remove), so a directory swapped in at the path is never
+        // touched (a hand-made test stage without one goes by its path).
         if let Some(name) = self.stage.file_name().and_then(|n| n.to_str()) { crate::cleanup::finish_stage(&self.game, name, held); }
     }
 }
@@ -1481,6 +1547,105 @@ pub(crate) mod tests {
         ro.set_readonly(false);
         fs::set_permissions(&live, ro).unwrap();
         assert_eq!(fs::read(&live).unwrap(), b"patched");
+        fs::remove_dir_all(game).unwrap();
+    }
+
+    /// GitHub #171 (a player on native Windows 10 22H2, build 19045): every EML start that rebuilt the vanilla header
+    /// failed with "another program has enshrouded.kfc.bak open" (os error 32), six tries in a row, at every start. The
+    /// staging copy into the stage create_writer holds ends in a rename of its temp into that folder, and for a rename
+    /// Windows opens the target's folder: FILE_WRITE_DATA | SYNCHRONIZE, sharing READ | WRITE (Windows 10; Windows 11
+    /// 25H2, kiln-win1, shares DELETE there too, so a rename alone does not show it there). The hold had DELETE access,
+    /// which refused that open. The open is made here as Windows 10 makes it: the hold must let it through, and still
+    /// refuse a rename of the stage itself. Then the real path on this Windows, no stand-ins: the staging copy into a
+    /// held stage, create_writer and a publication through its hold, the stage removed after it.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_stage_lets_windows_open_it_for_a_rename_into_it() {
+        use kfc::guid::ContentHash;
+        use std::os::windows::fs::OpenOptionsExt;
+        let game = std::env::temp_dir().join(format!("kiln-held-stage-{}", uuid::Uuid::new_v4()));
+        let stage = game.join(format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&stage).unwrap();
+        let held = HeldDir::open(&stage).unwrap();
+        // FILE_WRITE_DATA | SYNCHRONIZE; FILE_SHARE_READ | WRITE; FILE_FLAG_BACKUP_SEMANTICS
+        let rename_into = OpenOptions::new().access_mode(0x2 | 0x10_0000).share_mode(0x1 | 0x2).custom_flags(0x0200_0000).open(&stage);
+        assert!(rename_into.is_ok(), "Windows 10's open of the held stage for a rename into it: {:?}", rename_into.err());
+        drop(rename_into);
+        let bak = game.join("enshrouded.kfc.bak");
+        fs::write(&bak, vec![7u8; 1 << 20]).unwrap();
+        stage_copy(&bak, &held.path().join(VANILLA_HEADER)).unwrap();
+        assert_eq!(fs::read(stage.join(VANILLA_HEADER)).unwrap().len(), 1 << 20);
+        assert!(fs::rename(&stage, game.join("moved")).is_err(), "a held stage was renamed");
+        drop(held);
+        fs::remove_dir_all(&game).unwrap();
+        let game = twenty_contents("held-171", 0);
+        let dir = camino::Utf8Path::from_path(&game).unwrap();
+        crate::load::create_backup(dir.join("g.kfc")).unwrap();
+        let base = Rc::new(KFCFile::from_path(game.join("g.kfc.bak"), false).unwrap());
+        let mut patch = crate::load::create_writer(dir, "g", &Rc::new(TypeRegistry::default()), &base)
+            .unwrap_or_else(|e| panic!("create_writer: {e:#}"));
+        patch.write_content(&ContentHash::from_data(b"a mod's content"), b"a mod's content").unwrap();
+        let stage = patch.stage.clone();
+        patch.finalize().unwrap();
+        assert!(crate::ownership::owns_output(&game, "g").unwrap());
+        assert!(!stage.exists(), "the stage is removed after the publication");
+        fs::remove_dir_all(game).unwrap();
+    }
+
+    /// GitHub #171: the hold has no DELETE access, so `remove` lets it go and opens the path again; a directory put at the
+    /// path in between (the held one moved away) is not the held one and is never removed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_stage_swapped_while_its_removal_lets_go_is_never_removed() {
+        let root = std::env::temp_dir().join(format!("kiln-held-swap-{}", uuid::Uuid::new_v4()));
+        let stage = root.join(format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&stage).unwrap();
+        let held = HeldDir::open(&stage).unwrap();
+        HOLD_RELEASED.with(|hook| hook.set(Some(|path| {
+            fs::rename(path, format!("{}-moved", path.display())).unwrap();
+            fs::create_dir(path).unwrap();
+        })));
+        let e = held.remove().unwrap_err();
+        assert!(e.to_string().contains("names another directory"), "{e}");
+        assert!(stage.is_dir(), "the directory swapped in at the stage's path was removed");
+        assert!(PathBuf::from(format!("{}-moved", stage.display())).is_dir(), "the moved stage itself is kept, unheld");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// GitHub #171: a copy whose move into place is refused with a sharing violation (the folder or the new copy in use)
+    /// is tried again as a held source is, and said as that move, not as its source in use.
+    #[test]
+    fn a_copy_whose_move_into_place_is_refused_names_the_move_not_its_source() {
+        thread_local! { static MOVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+        let game = game_with_backup("move-refused");
+        let stage = game.join(".kiln-eml-stage-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+        fs::create_dir(&stage).unwrap();
+        WAITED.with(|t| t.set(Duration::ZERO));
+        IN_USE_WAIT.with(|w| w.set(Some(|d| WAITED.with(|t| t.set(t.get() + d)))));
+        // refused twice, then it goes through
+        MOVES.with(|m| m.set(0));
+        IN_USE_REPLACE.with(|r| r.set(Some(|_, _| MOVES.with(|m| { m.set(m.get() + 1); (m.get() < 3).then_some(32) }))));
+        stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join(VANILLA_HEADER)).unwrap();
+        assert_eq!(fs::read(stage.join(VANILLA_HEADER)).unwrap(), b"vanilla header");
+        assert_eq!(WAITED.with(|t| t.get()), IN_USE_WAITS[0] + IN_USE_WAITS[1]);
+        // refused at every try: the copy's six tries, then the move is named, with the system's error inside
+        WAITED.with(|t| t.set(Duration::ZERO));
+        IN_USE_REPLACE.with(|r| r.set(Some(|_, _| Some(32))));
+        let e = stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err();
+        assert_eq!(e.to_string(), "the copy of enshrouded.kfc.bak could not be moved into .kiln-eml-stage-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0: \
+                                   the folder or the copy was in use (an antivirus, a backup or a file indexer); try again in a moment");
+        assert!(!e.to_string().contains("another program has enshrouded.kfc.bak open"));
+        let source = std::error::Error::source(e.get_ref().unwrap()).unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.raw_os_error(), Some(32), "{source}");
+        assert_eq!(WAITED.with(|t| t.get()), IN_USE_WAITS.iter().sum::<Duration>());
+        assert!(in_use(&anyhow::Error::new(e)).is_some_and(|m| m.starts_with("the copy of enshrouded.kfc.bak could not be moved")));
+        assert!(!stage.join("g.kfc").exists());
+        assert!(temps_left(&stage).is_empty(), "{:?}", temps_left(&stage));
+        // a source in use is still said as before
+        IN_USE_REPLACE.with(|r| r.set(None));
+        IN_USE_COPY.with(|c| c.set(Some(|_, _, _| Some(32))));
+        assert_eq!(stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err().to_string(), PLAIN);
+        IN_USE_COPY.with(|c| c.set(None));
         fs::remove_dir_all(game).unwrap();
     }
     #[test]

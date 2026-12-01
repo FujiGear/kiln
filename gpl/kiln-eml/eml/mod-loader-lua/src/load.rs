@@ -112,7 +112,8 @@ pub(crate) fn create_writer_over(
     #[cfg(test)]
     crate::cleanup::test_point(&crate::cleanup::AFTER_STAGE_BOUND, stage.as_std_path());
     // kiln-eml: the writer keeps holding the stage until it is dropped. Every staging copy, the archive writer, the checks,
-    // the publication's moves and the final clean-up reach it through the hold (PatchWriter::at), never by its path: a
+    // the publication's moves and the final clean-up reach it through the hold (PatchWriter::at), never by its path (the
+    // emptied stage's own removal opens the path again and deletes only the held directory: HeldDir::remove): a
     // directory swapped in at the path after binding is never written, published or cleaned.
     let mut patch = crate::transaction::PatchWriter::staged(
         dir.into(), stage.clone().into_std_path_buf(), file_name.into(), target, held,
