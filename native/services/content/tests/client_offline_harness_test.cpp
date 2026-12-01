@@ -76,7 +76,11 @@ json dump() {
             {{"name", "spare"}, {"type", "test::f32"}, {"offset", 20}}})}},
         // recipes.unlock's shape (client-only step 3): a recipe's knowledge requirement, a 12-byte query, inline in the registry
         // resource's recipes array (registries.cpp: "RecipeInfo lives inline in the RecipeRegistryResource's array")
-        {{"name", "test::Knowledge"}, {"kind", 18}, {"size", 12}, {"inner", nullptr}, {"fields", json::array({{{"name", "kind"}, {"type", "test::u32"}, {"offset", 0}},
+        // rel322: its kind an enum whose zero is a name (the game's compareOperator "GreaterThan", type "Extern"): cleared bytes read
+        // as that name, never as "none", and still mean no requirement
+        {{"name", "test::KnowledgeType"}, {"kind", 12}, {"size", 4}, {"inner", nullptr},
+         {"values", json::array({{{"name", "Extern"}, {"value", 0}}, {{"name", "Item"}, {"value", 1}}})}},
+        {{"name", "test::Knowledge"}, {"kind", 18}, {"size", 12}, {"inner", nullptr}, {"fields", json::array({{{"name", "kind"}, {"type", "test::KnowledgeType"}, {"offset", 0}},
             {{"name", "item"}, {"type", "test::u32"}, {"offset", 4}}, {{"name", "level"}, {"type", "test::u32"}, {"offset", 8}}})}},
         {{"name", "test::Recipe"}, {"kind", 18}, {"size", 20}, {"inner", nullptr}, {"fields", json::array({{{"name", "recipeId"}, {"type", "test::u32"}, {"offset", 0}},
             {{"name", "knowledgeRequirement"}, {"type", "test::Knowledge"}, {"offset", 4}}, {{"name", "craftTime"}, {"type", "test::u32"}, {"offset", 16}}})}},
@@ -216,6 +220,9 @@ void proves_a_client_local_live_row_through_its_lifted_conversion(const fs::path
     check(by.count("balance.levelCap") == 0, "the shipped schema's balance rows are shared: nothing of them");
     const json& u = by["recipes.unlock"];
     check(u.value("backend", "") == "live" && u.value("provenance", "") == "client-offline" && !u.contains("error"), "a live sample, provenance client-offline: " + u.dump());
+    // rel322: the model reads the requirement by the binder's own rule (live_conv.h unlock_value on its bytes): the first recipe's
+    // cleared requirement (its kind reads "Extern") is "always" to both, so it gives no evidence and the second recipe is sampled
+    check(u["entry"] == "game:recipe_00000009", "the cleared first recipe reads always in the model as in the binder: " + u.dump());
     check(u["read"] == "game" && u["probe"] == "always" && u["readBack"] == "always" && u["element"].is_null(),
           "the requirement read as game, cleared by the lifted conversion, read back as always: " + u.dump());
     check(u["allowed"] == json::array({json::array({40, 12})}), "the second recipe's knowledge requirement (its 12 bytes at 16 + 20 + 4): " + u.dump());

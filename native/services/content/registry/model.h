@@ -32,7 +32,10 @@ namespace kc::registry::model {
 
 // Bumped whenever the model or its reading of the regmap could give other Kiln values for the same bytes: part of every
 // cache key next to the base digest (P1-PLAN section 6: the digest names the data, not the decoder).
-inline constexpr const char* kDecoderVersion = "kiln-model 1";
+inline constexpr const char* kDecoderVersion = "kiln-model 2";  // 2: rel322, recipes.unlock by the live binder's byte rule
+// rel322: a member path ending with it reads the member's own bytes, a JSON array of byte values (at most liveconv::kMaxBytes), where
+// the source holds bytes (the live bytes, bytes_member); a decoded tree has none. The unlock row reads its requirement so.
+inline constexpr const char* kRawBytes = "#bytes";
 // An impactConfig row's config naming the entry's one whole-number or fractional configuration, the value its tooltip shows
 // (perks.value: its id differs per perk), not one config id (regmap/README.md).
 inline constexpr const char* kShownConfig = "shown";
