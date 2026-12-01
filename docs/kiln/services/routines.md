@@ -164,6 +164,11 @@ the start of the next step and the task completes on that step's Post. What the 
   game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home); his
   enemy brain moves him. His routine is suspended as by any hold. When the fight ends under a Follow's or a HoldAt's hold,
   that hold goes on without the flag. `hold_flags()` says whether this kiln.routines takes it.
+- **A hold that gets him up** (since 0.2.0-dev.32.3, Living Legends #48): a Follow's hold carries
+  `KILN_ROUTINES_HOLD_GET_UP` when `hold_flags()` lists it. A held villager in Sleep is then finished with the game's
+  FinishState at the SleepCheck of the interrupt pass, so the game's FinishTask gets him off the bed (its sequence, the
+  teleport back beside the bed) before the hold stands him. A command he takes meanwhile would cut FinishTask short, so
+  the Follow waits while he is in Sleep or FinishTask. The counters line has `got up`.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

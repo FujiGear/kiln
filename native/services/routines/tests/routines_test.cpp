@@ -425,13 +425,14 @@ struct World {
     }
     // Kiln's hold on the villager (since 0.2.0-dev.31.33): the hold's own plan, always active; skip_worker (since
     // 0.2.0-dev.31.33): a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager)
-    Runtime& hold(Villager& v, bool skip_worker = false, uintptr_t dynamic = 1) {
+    Runtime& hold(Villager& v, bool skip_worker = false, uintptr_t dynamic = 1, uint32_t flags = 0) {
         uint32_t npc;
         std::memcpy(&npc, v.tmpl, 4);
         runtimes.push_back(std::make_unique<Runtime>());
         Bind b{npc, dynamic == 1 ? v.dynamic() : dynamic, hold_plan(), true, runtimes.back().get()};
         b.hold = true;
-        b.skip_worker = skip_worker;
+        b.skip_worker = skip_worker || (flags & KILN_ROUTINES_HOLD_SKIP_WORKER);
+        b.get_up = (flags & KILN_ROUTINES_HOLD_GET_UP) != 0;  // since 0.2.0-dev.32.3
         binds.push_back(b);
         return *runtimes.back();
     }
@@ -1263,6 +1264,62 @@ void test_skip_worker_hold_runs_no_worker() {
     CHECK_EQ(w.engine.stats.stale.load(), 1u);
 }
 
+// ---------------------------------------- since 0.2.0-dev.32.3 (Living Legends #48): a hold that gets him up ----
+
+void test_get_up_hold_finishes_sleep_the_games_way() {
+    // Follow on a villager asleep in his bed: Kiln's GoTo took him out of Sleep where he lay (the bed's sleep slot, where
+    // Sleep's update teleported him: S 0x1f7580) and skipped FinishTask, whose teleport puts him back beside the bed
+    // (ActiveNpcStateSaved.teleportPositionAfterFinishing, S 0x1fc5ef): he stood on the bed. With
+    // KILN_ROUTINES_HOLD_GET_UP the hold finishes his Sleep at the interrupt pass with the game's FinishState, and the
+    // game's own FinishTask follows (its sequence, the bedside, then DecideTask: the hold's Idle).
+    World w;
+    Villager v(7), plain(8), routine(9);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_GET_UP);
+    w.hold(plain);
+    w.bind(routine, wire("t:idle", Kind::Idle, {all_day(Kind::Idle)}));
+    w.pre();
+    for (Villager* x : {&v, &plain, &routine}) {
+        x->state() = native::Sleep;
+        x->trackers(true);
+        x->calls.clear();
+    }
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0);
+    CHECK(v.calls == calls({{'F', 0}, {'S', native::FinishTask}}));
+    CHECK(v.state() == native::FinishTask);
+    CHECK_EQ(w.engine.stats.got_up.load(), 1u);
+    // FinishTask goes on (the game's sequence, then the bedside): no second finish, and the keep-awake answer stays no
+    v.calls.clear();
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && v.calls.empty() && v.state() == native::FinishTask);
+    CHECK_EQ(w.engine.stats.got_up.load(), 1u);
+    // FinishTask ends in DecideTask: the hold stands him in Idle
+    w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+    CHECK(v.state() == native::Idle && v.vanilla == 0);
+    // a hold without the flag, and a routine's villager: their Sleep stays the game's
+    w.run(plain, &interrupt_pass);
+    CHECK(plain.state() == native::Sleep && count(plain.calls, 'F') == 0);
+    w.run(routine, &interrupt_pass);
+    CHECK(routine.state() == native::Sleep && count(routine.calls, 'F') == 0);
+    CHECK_EQ(w.engine.stats.got_up.load(), 1u);
+}
+
+void test_get_up_hold_leaves_other_states_alone() {
+    // awake (Idle, Roam, a walk to bed already taken off by the keep-awake prefix): nothing is finished
+    World w;
+    Villager v(7);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_GET_UP);
+    w.pre();
+    v.trackers(true);
+    for (uint8_t st : {native::Idle, native::Roam, native::FindBed, native::Sitting, native::FinishTask}) {
+        v.state() = st;
+        v.calls.clear();
+        w.run(v, &interrupt_pass);
+        CHECK(t_answer == 0 && count(v.calls, 'F') == 0 && v.state() == st);
+    }
+    CHECK_EQ(w.engine.stats.got_up.load(), 0u);
+}
+
 }  // namespace
 
 // fix-hold-walk (dev.32, INT3g's lab): the counters line while the world runs. A held villager counts owned, sleep checks
@@ -1357,6 +1414,8 @@ int main(int argc, char** argv) {
     test_hold_keeps_awake_from_the_start();
     test_hold_takes_commands_without_suspending();
     test_skip_worker_hold_runs_no_worker();
+    test_get_up_hold_finishes_sleep_the_games_way();
+    test_get_up_hold_leaves_other_states_alone();
     test_counter_log();
     test_threads();
     test_state();
@@ -1808,7 +1867,7 @@ void test_holds_in_the_book() {
     // bad arguments
     CHECK_EQ(s.book.hold(0, 7, 0), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(s.book.hold(1, 0, 0), KILN_ERR_INVALID_ARGUMENT);
-    CHECK_EQ(s.book.hold(1, 7, 2), KILN_ERR_INVALID_ARGUMENT);  // a flag that is not defined
+    CHECK_EQ(s.book.hold(1, 7, 0x80000000u), KILN_ERR_INVALID_ARGUMENT);  // a flag that is not defined
     CHECK_EQ(s.book.release(1, 7), KILN_ERR_NOT_FOUND);
     CHECK(!s.book.held(7));
     // a hold: the villager stands from the next Pre, and no event or completion comes of it
@@ -1887,8 +1946,8 @@ void test_skip_worker_holds_in_the_book() {
     Service s;
     Villager v(7);
     s.where[7] = v.dynamic();
-    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER);
-    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 2u), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP);
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 0x80000000u), KILN_ERR_INVALID_ARGUMENT);
     CHECK(!s.book.held(7));
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
     CHECK_EQ(s.book.hold_flags(7), KILN_ROUTINES_HOLD_SKIP_WORKER);
@@ -1922,7 +1981,30 @@ void test_skip_worker_holds_in_the_book() {
     CHECK(v.threads.size() == 2 && v.vanilla == 1);
 }
 
+void test_get_up_holds_in_the_book() {
+    // since 0.2.0-dev.32.3: KILN_ROUTINES_HOLD_GET_UP reaches the hooks from the next Pre, and holding again without it
+    // takes it away
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
+    CHECK_EQ(s.book.hold_flags(7), KILN_ROUTINES_HOLD_GET_UP);
+    s.pre();
+    v.state() = native::Sleep;
+    s.world.run(v, &interrupt_pass);
+    s.post();
+    CHECK(v.state() == native::FinishTask);
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);
+    s.pre();
+    v.state() = native::Sleep;
+    s.world.run(v, &interrupt_pass);
+    s.post();
+    CHECK(v.state() == native::Sleep);
+    CHECK_EQ(s.world.engine.stats.got_up.load(), 1u);
+}
+
 void test_state() {
+    test_get_up_holds_in_the_book();
     test_holds_in_the_book();
     test_skip_worker_holds_in_the_book();
     test_a_hold_suspends_a_routine();

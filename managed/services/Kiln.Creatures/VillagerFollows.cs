@@ -84,6 +84,9 @@ internal sealed class VillagerFollows
     /// <summary>A target within this of his aim has not moved for the arrival re-aim (a standing player's or creature's
     /// position drifts a little from one look to the next; a GoTo is a new path).</summary>
     internal const double StillMetres = 0.5;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): a follower getting up out of bed (<see cref="GettingUp"/>) is
+    /// waited for at most this long; then the Follow wakes him with its GoTo as before.</summary>
+    internal const long GetUpMs = 8000;
 
     internal sealed class Entry
     {
@@ -104,6 +107,9 @@ internal sealed class VillagerFollows
         public bool ReAim = true;        // aimed again while he walks
         public WorldPosition? Aim;       // the GoTo he walks now (none: standing by)
         public long AimMs;
+        // since 0.2.0-dev.32.3 (Living Legends #48): getting up out of bed since (-1: not), and given up on in this Follow
+        public long UpSinceMs = -1;
+        public bool UpGivenUp;
     }
 
     /// <summary>Villager.FollowWith's options, checked before anything changes.</summary>
@@ -129,6 +135,11 @@ internal sealed class VillagerFollows
     /// is the Follow's first look); true when it sent the villager a GoTo of its own (a sleeper or a busy villager woken).
     /// Null in the tests.</summary>
     internal Func<Villager, WorldPosition, bool, bool>? Wake;
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): the follower is getting up out of bed the game's way (his
+    /// hold has kiln.routines finish his Sleep; FinishTask puts him beside the bed). While it says so (at most
+    /// <see cref="GetUpMs"/>) the Follow sends him nothing: no GoTo, no catch-up. Null in the tests.</summary>
+    internal Func<Villager, bool>? GettingUp;
     private bool _warnedNoWiden;
     // the mods whose unload ends their follows and stays (Follow and Stay alike)
     private readonly HashSet<object> _owners = [];
@@ -159,6 +170,8 @@ internal sealed class VillagerFollows
         f.Start = Math.Max(f.Distance, start ?? f.Distance + 2);
         f.ReAim = reAim;
         f.Aim = null;
+        f.UpSinceMs = -1;
+        f.UpGivenUp = false;
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -322,6 +335,21 @@ internal sealed class VillagerFollows
                 continue;
             }
             var d = me.DistanceTo(to);
+            // since 0.2.0-dev.32.3 (Living Legends #48): asleep in his bed, a GoTo would leave him standing on it; his hold
+            // gets him up the game's way, and a catch-up now would be undone by FinishTask's teleport back to the bedside
+            if (f.Spot is null && !f.UpGivenUp && GettingUp?.Invoke(f.V) == true)
+            {
+                if (f.UpSinceMs < 0) f.UpSinceMs = now;
+                if (now - f.UpSinceMs < GetUpMs)
+                {
+                    f.Aim = null;
+                    f.Looked = true;  // up, he stands in the hold's Idle: nothing of his own to wake him from
+                    Reach(f, me);
+                    continue;
+                }
+                f.UpGivenUp = true;  // the game did not get him up: Wake's GoTo below, as before
+            }
+            else f.UpSinceMs = -1;
             if (f.CatchUp > 0 && d > f.CatchUp)
             {
                 // since 0.2.0-dev.31.34 (Living Legends #34): no catch-up while the target is in the air (a glide, a fall,

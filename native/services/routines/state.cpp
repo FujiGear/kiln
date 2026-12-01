@@ -377,6 +377,7 @@ void Book::pre(uint64_t step, const Resolver& where) {
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
         b.hold = true;
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
+        b.get_up = (h.flags & KILN_ROUTINES_HOLD_GET_UP) != 0;  // since 0.2.0-dev.32.3
         binds.push_back(std::move(b));
     }
     engine_.publish(std::move(binds), step);

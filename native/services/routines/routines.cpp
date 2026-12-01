@@ -363,13 +363,13 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu",
+         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
-         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load());
+         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");

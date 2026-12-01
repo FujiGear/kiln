@@ -18,8 +18,8 @@
 
 namespace kroutines {
 
-// The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags).
-constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER;
+// The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags; GET_UP since 0.2.0-dev.32.3).
+constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP;
 
 struct Completion {
     KilnOwner owner = 0;  // whose call it was: a revoked owner is never called back

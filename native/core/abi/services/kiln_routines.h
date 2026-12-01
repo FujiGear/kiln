@@ -91,6 +91,13 @@
  * the fight). A release ends both. hold_flags says which flags this kiln.routines takes. A villager seen in another
  * world's copy, or at another address than this step's Pre saw, runs the game's worker as before.
  *
+ * Getting up (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, Living Legends #48). With KILN_ROUTINES_HOLD_GET_UP a held
+ * villager in Sleep is taken out of it the game's own way: at the SleepCheck of the interrupt pass (a player near) the
+ * service calls the game's FinishState, so the game's FinishTask follows: its sequence, then the teleport back beside
+ * the bed (ActiveNpcStateSaved.teleportPositionAfterFinishing, kept by Sleep before it put him on the bed), then
+ * DecideTask, where the hold stands him. A command he takes meanwhile (a GoTo) cuts FinishTask short and leaves him
+ * where he is, on the bed: the caller waits while he is in Sleep or FinishTask.
+ *
  * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
  * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
@@ -113,6 +120,7 @@ extern "C" {
 
 /* hold flags (since 0.2.0-dev.31.33; hold_flags says which this kiln.routines takes) */
 #define KILN_ROUTINES_HOLD_SKIP_WORKER 1u /* the game's villager worker does not run for him (see "A hold that skips") */
+#define KILN_ROUTINES_HOLD_GET_UP 2u      /* since 0.2.0-dev.32.3: asleep, he gets up the game's own way (see "Getting up") */
 
 /* KilnRoutineResult.reason_code */
 enum {
@@ -185,8 +193,8 @@ typedef struct KilnRoutinesApi {
     /* ---- since 0.2.0-dev.31.33: holds (see Holds above). A reader checks header.size before these. ---- */
 
     /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
-     * `owner`, the flags become `flags`). flags: 0, or KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33; an older
-     * kiln.routines refuses it). KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
+     * `owner`, the flags become `flags`). flags: 0, or any of KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33)
+     * and KILN_ROUTINES_HOLD_GET_UP (since 0.2.0-dev.32.3); an older kiln.routines refuses a flag it does not take. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
      * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
      * is off or held, or no server world runs. */
     KilnResult(KILN_CALL* hold)(KilnOwner owner, uint32_t npc_id, uint32_t flags);
@@ -196,8 +204,8 @@ typedef struct KilnRoutinesApi {
 
     /* ---- since 0.2.0-dev.31.33. A reader checks header.size before this. ---- */
 
-    /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off. Any
-     * thread. */
+    /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER, and KILN_ROUTINES_HOLD_GET_UP since
+     * 0.2.0-dev.32.3); 0 while routines.decisions is off. Any thread. */
     uint32_t(KILN_CALL* hold_flags)(void);
 } KilnRoutinesApi;
 

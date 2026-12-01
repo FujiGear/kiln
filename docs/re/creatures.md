@@ -1366,6 +1366,23 @@ sends Sleep, Sitting and Interacting to FinishTask, FinishTask to DecideTask. A 
 the next sit, inspect or sleep he finishes teleports him back to that bedside. Not changed by Kiln (no hold sits or
 sleeps); a mod that wakes villagers should know it.
 
+**Why a follower woken in his bed stood on it (0.2.0-dev.32.3, Living Legends #48) [dis].** Sleep's handler (state 8,
+`0x1fdc40`, from the dispatch table at `0x1efb1c`): enter and update set bit `0x800` of a word at `+0xbf8` of the record at
+ctx `+0x210`; update checks the sleep window (`0x1ecf40`) and, outside it, sets NpcCommon's forced-window bit and calls
+FinishState(0) (`0x1fde3e`); inside it, with a bed (NpcCommon.bedId `+0x48`), it keeps where he stands in
+`teleportPositionAfterFinishing` when that is zero (`0x1fe02d`) and teleports him onto the bed's sleep slot (`0x1f7580`:
+the bed entity's transform composed with a slot offset, the Teleport component op or `0x1ed350`). Exit (phase 2,
+`0x1fdcc8`) only rolls new sleep and wake hours (template `+0xa8/+0xac`, `+0xb0/+0xb4` into NpcCommon `+0x50/+0x54`).
+The game's transition table (emulated from `0x1f8807`): Sleep goes to FinishTask on success and failure, FinishTask to
+DecideTask, Roam to Idle, WaitingCloseToPlayer to Roam on success. So a GoTo (SetState(Roam) inside ProcessCommands)
+leaves him where Sleep put him, on the bed, with the bedside still in the field; FinishTask is the game's only way off the
+slot (its update `0x1fc3e0`: the sequence through `0x1ead80` on the ctx `+0x210` record, then the teleport `0x1f7470` to the
+field and the field cleared, then FinishState(0)). Since 0.2.0-dev.32.3 a Follow's hold (KILN_ROUTINES_HOLD_GET_UP) calls
+the game's FinishState for a held villager in Sleep at the interrupt pass's SleepCheck (reached in Sleep: the pass returns
+early only in Start, InsideWater, WaitingCloseToPlayer, AvoidWater or on a water, talk or cursor change), and the Follow
+sends nothing while he is in Sleep or FinishTask. Why he could not walk from the slot (no path from it, or the `0x800`
+pose bit) was not settled statically; FinishTask's teleport takes him off it either way. Not seen in a game yet.
+
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
 AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):

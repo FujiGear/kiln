@@ -22,6 +22,9 @@
 //                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
 //                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
 //                           counts as manual (Kiln's own re-sent GoTo is one of them).
+//   A hold that gets him up (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_GET_UP: Kiln.Creatures' Follow): at the SleepCheck
+//                           of the interrupt pass, a held villager in Sleep is finished with the game's FinishState, so
+//                           the game's FinishTask gets him off the bed (its sequence, the teleport beside the bed).
 //   A hold that skips the worker (since 0.2.0-dev.31.33, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
 //                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
@@ -359,6 +362,16 @@ bool Engine::on_sleep_check(void* ctx) {
     // its first decision. Not chosen yet, the game's own choice, or Sleep: the game decides. A task of the plan: it stays
     // awake until its next decision.
     if (a.slot->hold) {
+        // Since 0.2.0-dev.32.3 (Living Legends #48): a sleeper held with KILN_ROUTINES_HOLD_GET_UP gets up the game's own
+        // way. Sleep's update put him on the bed's sleep slot (S 0x1f7580) after keeping where he stood beside it
+        // (ActiveNpcStateSaved.teleportPositionAfterFinishing, S 0x1fe02d); a GoTo would take him out of Sleep there
+        // (Sleep's exit only rolls new hours, S 0x1fdcc8) and leave him standing on the bed. The game's FinishState
+        // takes Sleep to FinishTask (the transition table, both conditions), whose update ends the sequence, teleports
+        // him beside the bed and clears the field (S 0x1fc5ef), then goes on to DecideTask: the hold's Idle.
+        if (a.slot->get_up && state_of(ctx) == native::Sleep) {
+            stats.got_up.fetch_add(1, std::memory_order_relaxed);
+            game.finish_state(ctx, 0);
+        }
         stats.held_awake.fetch_add(1, std::memory_order_relaxed);
         keep_awake(ctx);
         return false;

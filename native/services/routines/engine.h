@@ -97,6 +97,9 @@ struct Bind {
     // since 0.2.0-dev.31.33: a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager): the game's worker does not
     // run for him at all; another brain moves him
     bool skip_worker = false;
+    // since 0.2.0-dev.32.3 (Living Legends #48): a hold with KILN_ROUTINES_HOLD_GET_UP: asleep, he gets up through the
+    // game's FinishState (hooks.cpp, on_sleep_check)
+    bool get_up = false;
 };
 
 // The plan of every hold: all day the game's own Idle (stand where it is), the fallback Idle. Made once; the hooks
@@ -144,6 +147,8 @@ struct Stats {
     std::atomic<uint64_t> held_decisions{0}, held_awake{0};
     // since 0.2.0-dev.31.33: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
     std::atomic<uint64_t> skipped_workers{0};
+    // since 0.2.0-dev.32.3: held sleepers a KILN_ROUTINES_HOLD_GET_UP hold got up (the game's FinishState out of Sleep)
+    std::atomic<uint64_t> got_up{0};
 };
 
 // The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
@@ -159,11 +164,11 @@ constexpr uint64_t kCounterLogSteps = 600;
 // Anything the hooks did (the world-stop line is written when this is not 0).
 inline uint64_t counters_total(const Stats& s) noexcept {
     return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() +
-           s.manual.load() + s.held_awake.load() + s.skipped_workers.load();
+           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.got_up.load();
 }
 inline uint64_t counters_watched(const Stats& s) noexcept {
     return s.decisions.load() + s.paused.load() + s.resumes.load() + s.nested.load() + s.sleep_repeats.load() + s.manual.load() +
-           s.dropped_intents.load() + s.stale.load();
+           s.dropped_intents.load() + s.stale.load() + s.got_up.load();
 }
 struct CounterLog {
     uint64_t step = 0, sum = 0;

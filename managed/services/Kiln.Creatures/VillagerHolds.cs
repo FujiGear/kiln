@@ -8,7 +8,9 @@
 //    at each of its decisions instead of the game's choice (no roam home, no seat, no bed) and keeps it awake.
 //  - A Follow's first pump sends a GoTo toward the target when the villager is asleep, on its way to bed, sitting or at
 //    work: the game's GoTo takes it out of that state (ProcessCommands takes a GoTo in every state but Start), and the
-//    hold keeps it from going back.
+//    hold keeps it from going back. Since 0.2.0-dev.32.3 (Living Legends #48) a sleeper is the exception when kiln.routines
+//    takes KILN_ROUTINES_HOLD_GET_UP: a GoTo leaves him standing on his bed, so his Follow's hold asks kiln.routines to
+//    finish his Sleep (the game's FinishTask puts him beside the bed) and the Follow waits until he is up.
 //  - Since 0.2.0-dev.31.33 (villager combat): a fight is a hold too, one that skips the villager's worker altogether
 //    (kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER) while his enemy brain moves him. The villager's one hold carries the
 //    flag while a fight holds him, and is held again without it when only a Follow or a spot is left.
@@ -102,6 +104,11 @@ public static partial class Villagers
     internal static void HoldForFollow(Villager v) => Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForFollow);
     internal static void EndFollowHold(EntityId e) => Holds.Drop(e, VillagerHolds.ForFollow);
 
+    // Since 0.2.0-dev.32.3 (Living Legends #48): asleep (or in the FinishTask that gets him up), a follower whose hold gets
+    // him up the game's way waits: a GoTo now would leave him standing on the bed
+    internal static bool GettingUpForFollow(Villager v) =>
+        Holds.GetsUp(v.Entity) && v.State is VillagerState.Sleep or VillagerState.FinishTask;
+
     // A Follow's first look at its villager (the follow pump, once per Follow): asleep, on its way to bed, sitting or at
     // work, it gets a GoTo toward the target at once, whatever the distance. True when one was sent.
     internal static bool WakeForFollow(Villager v, WorldPosition target, bool first)
@@ -122,6 +129,10 @@ internal sealed class VillagerHolds
     public const int ForFight = 4;
     /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
     public const uint SkipWorker = 1;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): kiln.routines' KILN_ROUTINES_HOLD_GET_UP. A Follow's hold asks
+    /// for it when kiln.routines takes it: a sleeper gets up the game's own way (FinishTask, which puts him beside his
+    /// bed), and the Follow sends him nothing meanwhile (<see cref="GetsUp"/>).</summary>
+    public const uint GetUp = 2;
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
     /// <summary>Since 0.2.0-dev.32 (Living Legends #44): a teleport that moves a held villager less than this (the unstuck
@@ -162,6 +173,8 @@ internal sealed class VillagerHolds
     internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
     /// <summary>kiln.routines' hold and release; false when the hold did not take (no service, an older one, off).</summary>
     internal Func<uint, bool> NativeHold = static npc => HoldsNative.Hold(npc);
+    /// <summary>Since 0.2.0-dev.32.3: the hold flags kiln.routines takes (0: none, or an older one).</summary>
+    internal Func<uint> NativeFlags = static () => HoldsNative.Flags();
     /// <summary>kiln.routines' hold with flags (since 0.2.0-dev.31.33); false when it did not take (an older one).</summary>
     internal Func<uint, uint, bool> NativeHoldWith = static (npc, flags) => HoldsNative.Hold(npc, flags);
     internal Action<uint> NativeRelease = static npc => HoldsNative.Release(npc);
@@ -244,9 +257,15 @@ internal sealed class VillagerHolds
     /// <summary>His native hold skips his worker now (a fight holds him).</summary>
     internal bool SkipsWorker(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & SkipWorker) != 0;
 
-    private static uint FlagsFor(int reasons) => (reasons & ForFight) != 0 ? SkipWorker : 0;
+    // the flags of the one hold: a fight skips his worker; a Follow gets a sleeper up the game's way (since 0.2.0-dev.32.3,
+    // when kiln.routines takes it: an older one would refuse the hold for an unknown flag)
+    private uint FlagsFor(int reasons) =>
+        ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? NativeFlags() & GetUp : 0);
 
     private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
+
+    /// <summary>Since 0.2.0-dev.32.3: his native hold gets him up out of bed the game's way (<see cref="GetUp"/>).</summary>
+    internal bool GetsUp(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & GetUp) != 0 && h.Session == Session();
 
     /// <summary>Tests: the bed radius HoldAt's layer writes for the villager now; null without one.</summary>
     internal double? Widened(EntityId e) => _held.TryGetValue(e, out var h) && h.Spot is { Widened: true } s ? s.Radius : null;

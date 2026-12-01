@@ -173,7 +173,10 @@ public static unsafe partial class Villagers
     private const long PollMs = 250, AllPollMs = 1000;
 
     /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
-    internal static VillagerFollows Follows = new(new GameVillagers()) { FollowEnded = EndFollowHold, Wake = WakeForFollow };
+    internal static VillagerFollows Follows = new(new GameVillagers())
+    {
+        FollowEnded = EndFollowHold, Wake = WakeForFollow, GettingUp = GettingUpForFollow,
+    };
 
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];

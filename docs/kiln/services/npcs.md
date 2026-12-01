@@ -873,6 +873,15 @@ work or socializing, sends a GoTo toward the target at once whatever the distanc
 of any state but Start, so **Follow wakes a sleeper**. While following, a villager that falls asleep (a build without
 `villagers.hold`) gets the GoTo again at each look. Ends as before; `Release` ends it too.
 
+**A sleeper in his bed gets up the game's way** (since 0.2.0-dev.32.3; Living Legends #48, Marshall). The GoTo took a
+villager out of his sleep where he lay, on the bed's sleep slot, and skipped the game's own way out of bed: he stood on
+the bed and never followed (from the ground he followed fine). Now his Follow's hold has kiln.routines finish his sleep
+the way the game does when he wakes in the morning: he plays the get-up, the game puts him back where he stood beside
+the bed before he lay down, and then he stands in the hold until the Follow walks him after the target. Kiln sends him
+nothing while he gets up (no GoTo and no catch-up: the game's step back to the bedside would undo a teleport), at most
+8 s; a kiln.routines that cannot do it (older than 0.2.0-dev.32.3) or a villager still in bed after 8 s gets the GoTo as
+before. A sleeper on the ground gets up the same way. `HoldAt` on a sleeper still sends its GoTo at once (unchanged).
+
 **Walking after the target** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45). A follower sets off once the
 target is farther than `distance` + 2 m. While he walks, Kiln looks every half second and aims his GoTo again at where
 the target is now, when it has gone 2 m on from his last aim, or when he has reached his aim (within 3 m, where the
