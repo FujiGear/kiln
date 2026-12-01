@@ -1,7 +1,9 @@
 //! Save slots of a client (Steam userdata/<id>/1203620/remote/*.ksd; under Proton inside the prefix's Steam
-//! folder), automatic backups (before a launch whose mod-set fingerprint changed, before a modpack is applied; keep
-//! 10 per game) in `<data>/profiles/<pid>/save-backups/` or `<data>/backups/saves/<gameId>/` without a profile, and
-//! restore (refused while the game runs). `editor` carries the Save Editor's commands, Linux-aware.
+//! folder), automatic backups (before a launch whose mod-set fingerprint changed or that runs without Kiln's mods, before
+//! a modpack is applied; keep 10 per game) in `<data>/profiles/<pid>/save-backups/` or `<data>/backups/saves/<gameId>/`
+//! without a profile, and restore (refused while the game runs). Every backup also copies Kiln's records of the
+//! worlds ([`kiln_world_dirs`]), so a restore brings a world's Kiln content back with it. `editor` carries the Save
+//! Editor's commands, Linux-aware.
 //!
 //! Where a client's saves are (checked on the Steam build of 2026-11): every Steam root's
 //! `userdata/<steamid>/1203620/remote/` (`character<N>.ksd`, `world<N>.ksd`, `global.ksd`, `user_settings.json`; the
@@ -52,6 +54,23 @@ pub enum BackupReason {
     Restore,
 }
 
+/// (0.2.0-dev.32.8) Why the start a launch backup was made before runs, or may run, without Kiln's mods. A world loaded
+/// then loses the blocks and items Kiln mods added to it: the game has no template for them, drops them at the load and
+/// makes that final at its next save. A launcher start like that always backs up first ([`crate::launch::without_mods`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WithoutMods {
+    /// Play once vanilla: no Kiln.
+    Vanilla,
+    /// Play once without mods: Kiln without any mod.
+    NoMods,
+    /// A game build Kiln has not verified, with the policy `verified-only`: Kiln stays idle.
+    Unverified,
+    /// A game build Kiln has not verified, the policy `ask` and no Continue from the launcher for it: the game asks, and
+    /// its No starts without mods.
+    Ask,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveBackup {
@@ -63,6 +82,10 @@ pub struct SaveBackup {
     pub note: Option<String>,
     pub files: u32,
     pub bytes: u64,
+    /// (0.2.0-dev.32.8) Reason launch: the start it was made before runs without Kiln's mods (or may: [`WithoutMods::Ask`]).
+    /// Left out when not (and in every backup.json of an older launcher).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_mods: Option<WithoutMods>,
 }
 
 /// One folder holding saves: `label` names its sub folder in a backup (`steam-<steamid>`, `local`).
@@ -229,6 +252,54 @@ pub fn save_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
     Ok(save_dirs_in(install, &steam::roots().unwrap_or_default()))
 }
 
+/// (0.2.0-dev.32.8) Kiln's own records of the client's worlds, outside the save files, that a world's Kiln content
+/// depends on: Kiln.Saves' sidecars (`kiln/data/worlds/<world id>/`: every mod's world, player and entity data, by
+/// generation; it keeps the newest 30, so a world file restored after more saves than that would load without them),
+/// the building materials each world ran with (`kiln/data/worldtables/worlds/`), the chunks Kiln's terrain writes keep
+/// (`kiln/data/kiln.build/regions/`) and the terrain mods' witnesses (`kiln/data/kiln.terrain/`). Backed up with the
+/// saves and restored with them, never listed as save slots. A folder that is not there is left out; servers: none
+/// (their backups are the server's own).
+pub fn kiln_world_dirs(install: &GameInstall) -> Vec<SaveDir> {
+    if install.kind != GameKind::Client {
+        return Vec::new();
+    }
+    let data = install.path.join(crate::paths::game::DATA);
+    [("kiln-worlds", data.join("worlds"), true), ("kiln-worldtables", data.join("worldtables").join("worlds"), false),
+     ("kiln-build-regions", data.join("kiln.build").join("regions"), false), ("kiln-terrain", data.join("kiln.terrain"), true)]
+        .into_iter()
+        .filter(|(_, path, _)| path.is_dir())
+        .map(|(label, path, recursive)| SaveDir { label: label.into(), path, steam_id: None, recursive })
+        .collect()
+}
+
+/// `saves` with Kiln's character sidecars (`kiln-characters`, as [`save_dirs_in`] has them) and [`kiln_world_dirs`] added,
+/// each label once: what a backup copies and a restore puts back.
+pub fn with_kiln_world_dirs(install: &GameInstall, saves: &[SaveDir]) -> Vec<SaveDir> {
+    let mut out = saves.to_vec();
+    let characters = install.path.join("kiln").join("data").join("characters");
+    let mut kiln = Vec::new();
+    if install.kind == GameKind::Client && characters.is_dir() {
+        kiln.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: false });
+    }
+    kiln.extend(kiln_world_dirs(install));
+    for d in kiln {
+        if !out.iter().any(|o| o.label == d.label) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// What a backup of this client copies, given the Steam roots: its save folders ([`save_dirs_in`]) and Kiln's world
+/// records ([`kiln_world_dirs`]).
+pub fn backup_dirs_in(install: &GameInstall, roots: &[SteamRoot]) -> Vec<SaveDir> {
+    with_kiln_world_dirs(install, &save_dirs_in(install, roots))
+}
+
+pub fn backup_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
+    Ok(backup_dirs_in(install, &steam::roots().unwrap_or_default()))
+}
+
 /// (relative path, absolute path) of every file in a SaveDir.
 fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
@@ -377,14 +448,24 @@ pub fn backup_from(
     dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], reason: BackupReason, note: Option<&str>,
     fingerprint: Option<&str>,
 ) -> Result<SaveBackup> {
-    let b = backup_unpruned(dirs, install, saves, reason, note, fingerprint)?;
+    let b = backup_unpruned(dirs, install, saves, reason, note, fingerprint, None)?;
+    prune(dirs, install, None)?;
+    Ok(b)
+}
+
+/// (0.2.0-dev.32.8) The backup before a launcher start (reason launch), from explicit folders, with the start's mod-set
+/// fingerprint and, for a start without Kiln's mods, why ([`WithoutMods`]); prunes to KEEP like every automatic backup.
+pub fn backup_before_start(
+    dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], fingerprint: Option<&str>, without_mods: Option<WithoutMods>,
+) -> Result<SaveBackup> {
+    let b = backup_unpruned(dirs, install, saves, BackupReason::Launch, None, fingerprint, without_mods)?;
     prune(dirs, install, None)?;
     Ok(b)
 }
 
 fn backup_unpruned(
     dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], reason: BackupReason, note: Option<&str>,
-    fingerprint: Option<&str>,
+    fingerprint: Option<&str>, without_mods: Option<WithoutMods>,
 ) -> Result<SaveBackup> {
     let now = SystemTime::now();
     let profile = active_profile(dirs, install);
@@ -429,6 +510,7 @@ fn backup_unpruned(
         note: note.map(str::to_string),
         files: entries.len() as u32,
         bytes: entries.iter().map(|e| e.size).sum(),
+        without_mods,
     };
     let m = BackupManifest { format: 1, game_id: install.id.clone(), backup: backup.clone(), entries };
     write_json(&partial.join(BACKUP_JSON), &m)?;
@@ -436,16 +518,16 @@ fn backup_unpruned(
     Ok(backup)
 }
 
-/// Copies every save slot; prunes to KEEP (manual backups are never pruned).
+/// Copies every save slot and Kiln's world records ([`backup_dirs`]); prunes to KEEP (manual backups are never pruned).
 pub fn backup(dirs: &DataDirs, install: &GameInstall, reason: BackupReason, note: Option<&str>) -> Result<SaveBackup> {
-    backup_from(dirs, install, &save_dirs(install)?, reason, note, None)
+    backup_from(dirs, install, &backup_dirs(install)?, reason, note, None)
 }
 
 /// `backup` with the launch's mod-set fingerprint (kms1) recorded.
 pub fn backup_with_fingerprint(
     dirs: &DataDirs, install: &GameInstall, reason: BackupReason, note: Option<&str>, fingerprint: Option<&str>,
 ) -> Result<SaveBackup> {
-    backup_from(dirs, install, &save_dirs(install)?, reason, note, fingerprint)
+    backup_from(dirs, install, &backup_dirs(install)?, reason, note, fingerprint)
 }
 
 fn find_backup(dirs: &DataDirs, install: &GameInstall, id: &str) -> Result<(PathBuf, BackupManifest)> {
@@ -471,7 +553,7 @@ pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], bac
             return Err(Error::new(ErrorCode::HashMismatch, format!("backup {backup_id}: {}/{} is damaged", e.dir, e.rel)));
         }
     }
-    let before = backup_unpruned(dirs, install, saves, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None)?;
+    let before = backup_unpruned(dirs, install, saves, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None, None)?;
     for e in &m.entries {
         let target = match saves.iter().find(|d| d.label == e.dir) {
             Some(d) => e.rel.split('/').fold(d.path.clone(), |p, c| p.join(c)),
@@ -486,9 +568,9 @@ pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], bac
     Ok(())
 }
 
-/// Refuses (GameRunning) while the game runs; backs up the current saves first (reason restore).
+/// Refuses (GameRunning) while the game runs; backs up the current saves and Kiln's world records first (reason restore).
 pub fn restore(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result<()> {
-    restore_to(dirs, install, &save_dirs(install)?, backup_id)
+    restore_to(dirs, install, &backup_dirs(install)?, backup_id)
 }
 
 pub fn delete(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result<()> {
