@@ -57,13 +57,6 @@ constexpr int64_t kBuffEnable = 0x64, kDaytimeEnable = 0xa0;          // the hel
 constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;
 constexpr uint8_t kHudChest = 22, kHudFactory = 28, kHudAltar = 12;
 
-struct Measured {
-    const char* name;
-    int64_t value;
-};
-constexpr Measured kClientFields[] = {{"ui/entity_check.open_hud", 0x30f29e01},
-                                      {"ui/entity_check.open_hud_screen", 0x60}};
-
 // What Kiln reads from sigdb on the running build, in Layout::f's order. ui/entity_check.block is the raw disp8 of the
 // query update's lea rdx,[rbp+block] (sigdb has no signed 8-bit capture): Layout::block() sign-extends it.
 constexpr const char* kFieldNames[] = {
@@ -75,52 +68,12 @@ constexpr const char* kFieldNames[] = {
 constexpr size_t kFieldCount = std::size(kFieldNames);
 
 // The builds the hooks' sites, the candidate test's layout and the press's rules were measured on, by static analysis
-// of each exe (docs/re/game-ui.md "Entity screens v2"), with every value measured there: each value sigdb resolves on
-// the running build must equal its build's. A client runs the same server-world code when it hosts. Server 27054986
-// moved the query update's player slot and iterator block (and the geometry hook to the rules' join, sigdb find[1]).
-struct Build {
-    const char* sha256;
-    bool client;
-    Measured fields[kFieldCount];
-};
-constexpr Build kBuilds[] = {
-    // server 26430253
-    {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", false,
-     {{"ui/entity_check.player", 0xf90}, {"ui/entity_check.perm", 0xf88}, {"ui/entity_check.block", 0xa0},
-      {"ui/entity_check.offer_offered", 0x2d}, {"ui/entity_check.offer_override", 0xc},
-      {"ui/entity_check.offer_default", 0x8}, {"ui/entity_check.lock_item", 0x10}, {"ui/entity_check.dyn_used", 0x1},
-      {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
-      {"ui/entity_check.lock_water", 0x19}, {"ui/entity_check.lock_success", 0xe0}, {"ui/entity_check.seq_tracks", 0x10},
-      {"ui/entity_check.seq_count", 0x14}}},
-    // server 27054986
-    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", false,
-     {{"ui/entity_check.player", 0xf98}, {"ui/entity_check.perm", 0xf88}, {"ui/entity_check.block", 0xe0},
-      {"ui/entity_check.offer_offered", 0x2d}, {"ui/entity_check.offer_override", 0xc},
-      {"ui/entity_check.offer_default", 0x8}, {"ui/entity_check.lock_item", 0x10}, {"ui/entity_check.dyn_used", 0x1},
-      {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
-      {"ui/entity_check.lock_water", 0x19}, {"ui/entity_check.lock_success", 0xe0}, {"ui/entity_check.seq_tracks", 0x10},
-      {"ui/entity_check.seq_count", 0x14}}},
-    // client 26430625 (hosting)
-    {"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", true,
-     {{"ui/entity_check.player", 0xf90}, {"ui/entity_check.perm", 0xf88}, {"ui/entity_check.block", 0xa0},
-      {"ui/entity_check.offer_offered", 0x2d}, {"ui/entity_check.offer_override", 0xc},
-      {"ui/entity_check.offer_default", 0x8}, {"ui/entity_check.lock_item", 0x10}, {"ui/entity_check.dyn_used", 0x1},
-      {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
-      {"ui/entity_check.lock_water", 0x19}, {"ui/entity_check.lock_success", 0xe0}, {"ui/entity_check.seq_tracks", 0x10},
-      {"ui/entity_check.seq_count", 0x14}}},
-};
-constexpr const char* kMeasuredBuilds = "server builds 26430253 and 27054986 and client build 26430625";
-constexpr bool same_name(const char* a, const char* b) {
-    while (*a && *a == *b) ++a, ++b;
-    return *a == *b;
-}
-constexpr bool builds_complete() {
-    for (const Build& b : kBuilds)
-        for (size_t i = 0; i < kFieldCount; ++i)
-            if (!b.fields[i].name || !same_name(b.fields[i].name, kFieldNames[i])) return false;
-    return true;
-}
-static_assert(builds_complete(), "every measured build names every field, in kFieldNames' order");
+// of each exe (docs/re/game-ui.md "Entity screens v2"), are data: the feature's measured-build qualification in sigdb
+// (server.d/ui-entity-check.json; client.d/ui-entity-check.json for a hosting client, with the client's evidence of the
+// screen a sequence opens), each build with every value measured there (sigdb::qualified: the running build must be one
+// of them and each value sigdb resolves must be its own build's, never another's). Matching signatures alone never
+// qualify a build; a new build is one more entry there, measured (ui_entity_check_sigdb_test.py checks the entries
+// against the exes).
 
 struct Layout {
     uintptr_t hook = 0, candidate = 0, geometry = 0, refusal = 0, buff = 0, toggle = 0, daytime = 0, perms = 0, guid = 0,
@@ -506,14 +459,13 @@ bool ensure(std::string* why) {
         if (g->ready > 0 && g_on.load(std::memory_order_acquire)) return true;
     }
     if (g_install_requested) return true;
-    const bool client = env().client_side && env().client_side();
-    const Build* build = nullptr;
-    for (const Build& b : kBuilds)
-        if (b.client == client && env().image_is && env().image_is(b.sha256)) build = &b;
-    if (!build)
-        return *why = std::string("the server's check is measured on ") + kMeasuredBuilds +
-                      " only; this game is another build",
-               refuse(*why);
+    {
+        std::string q;
+        if (!env().qualified || !env().qualified(kFeature, &q))
+            return *why = "the server's check is not measured on this game build: " +
+                          (q.empty() ? std::string("no measured-build qualification") : q),
+                   refuse(*why);
+    }
     if (!env().feature_open || !env().feature_open(kFeature))
         return *why = "the sigdb feature ui.entity_check did not resolve on this game build", refuse(*why);
     if (!env().component || !env().template_component)
@@ -539,23 +491,9 @@ bool ensure(std::string* why) {
         if (!env().symbol || !env().symbol(name, &got) || got != want)
             return *why = std::string(name) + " is not the function Kiln would call", refuse(*why);
     }
-    for (size_t i = 0; i < kFieldCount; ++i) {
+    for (size_t i = 0; i < kFieldCount; ++i)  // each the running build's own measured value (the qualification above)
         if (!env().constant || !env().constant(kFieldNames[i], &l.f[i]))
             return *why = std::string(kFieldNames[i]) + " did not resolve", refuse(*why);
-        if (l.f[i] != build->fields[i].value) {  // each build's own value, never another build's
-            char text[160];
-            std::snprintf(text, sizeof text, "%s is %#llx, not the %#llx measured on this build", kFieldNames[i],
-                          static_cast<unsigned long long>(l.f[i]),
-                          static_cast<unsigned long long>(build->fields[i].value));
-            return *why = text, refuse(*why);
-        }
-    }
-    if (client)  // the client's own evidence of the screen a sequence opens
-        for (const Measured& m : kClientFields) {
-            int64_t v = 0;
-            if (!env().constant || !env().constant(m.name, &v) || v != m.value)
-                return *why = std::string(m.name) + " is not the measured value", refuse(*why);
-        }
     if (!g_tick) {
         if (!env().subscribe_tick || !env().subscribe_tick(&on_server_tick, nullptr))
             return *why = "no server tick for the server's check", refuse(*why);

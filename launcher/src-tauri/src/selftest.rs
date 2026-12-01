@@ -257,13 +257,13 @@ fn resolver_fixtures(_t: &Path) -> R {
 fn kiln_json(t: &Path) -> R {
     let p = t.join("kiln.json");
     fs::write(&p, "{\n  // keep me\n  \"policy\": \"verified-only\",\n  \"log_level\": \"info\"\n}\n").map_err(e)?;
-    let d = crate::commands::config::kiln_set(&p, "log_level", Some(&serde_json::json!("debug"))).map_err(e)?;
+    let d = crate::commands::config::kiln_set(&p, "client", "log_level", Some(&serde_json::json!("debug"))).map_err(e)?;
     ensure(d.values["log_level"] == "debug", format!("log_level = {}", d.values["log_level"]))?;
     ensure(d.text.contains("// keep me"), "the comment was lost")?;
-    let d = crate::commands::config::kiln_set(&p, "mods.fault_limit", Some(&serde_json::json!(7))).map_err(e)?;
+    let d = crate::commands::config::kiln_set(&p, "client", "mods.fault_limit", Some(&serde_json::json!(7))).map_err(e)?;
     ensure(d.values["mods"]["fault_limit"] == 7, "nested key not created")?;
-    ensure(crate::commands::config::kiln_set(&p, "mods.fault_limit", Some(&serde_json::json!(1000))).is_err(), "out-of-range value accepted")?;
-    let d = crate::commands::config::kiln_set(&p, "log_level", None).map_err(e)?;
+    ensure(crate::commands::config::kiln_set(&p, "client", "mods.fault_limit", Some(&serde_json::json!(1000))).is_err(), "out-of-range value accepted")?;
+    let d = crate::commands::config::kiln_set(&p, "client", "log_level", None).map_err(e)?;
     ensure(d.values.get("log_level").is_none(), "reset kept the key")?;
     ensure(d.errors.is_empty(), format!("validation errors {:?}", d.errors))?;
     Ok("set/reset kept comments; range check refused 1000".into())

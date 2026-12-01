@@ -18,6 +18,19 @@ int parse_level(const std::string& s) {
     if (s == "trace") return KILN_LOG_TRACE;
     return KILN_LOG_INFO;
 }
+// Old bundles wrote top-level "verified-only" even when nobody chose it. A side section can opt out.
+void read_policy(const nlohmann::json& sec, const char* where, bool explicit_policy) {
+    const auto it = sec.find("policy");
+    if (it == sec.end()) return;
+    const std::string p = it->is_string() ? it->get<std::string>() : "";
+    if (p == "ask") g_config.policy = BuildPolicy::Ask;
+    else if (p == "verified-only") {
+        g_config.policy = explicit_policy ? BuildPolicy::VerifiedOnly : BuildPolicy::Ask;
+        if (!explicit_policy) KLOG_I("config: the top-level legacy verified-only setting now uses policy ask");
+    } else if (p == "any") g_config.policy = BuildPolicy::Any;
+    else KLOG_W("config: %s policy '%s' is not ask, verified-only or any; ignored", where, p.c_str());
+}
+
 // "native": {"policy": ...}; an unknown value keeps the current one (logged).
 void read_native(const nlohmann::json& sec, const char* where) {
     if (!sec.contains("native") || !sec["native"].is_object()) return;
@@ -112,6 +125,20 @@ void read_tasks(const nlohmann::json& sec, const char* where) {
 
 const Config& config() { return g_config; }
 
+const char* build_policy_name(BuildPolicy p) {
+    switch (p) {
+        case BuildPolicy::Any: return "any";
+        case BuildPolicy::VerifiedOnly: return "verified-only";
+        case BuildPolicy::Ask: return "ask";
+    }
+    return "ask";
+}
+
+void allow_unverified_session() {
+    g_config.unverified_allowed = true;
+    if (g_config.native_policy == NativePolicy::VerifiedOnly) g_config.native_policy = NativePolicy::Always;
+}
+
 const char* native_policy_name(NativePolicy p) {
     return p == NativePolicy::Never ? "never" : p == NativePolicy::VerifiedOnly ? "verified-only" : "always";
 }
@@ -120,13 +147,13 @@ void load_config() {
     const auto file = paths().kiln / L"kiln.json";
     std::ifstream in(file);
     if (!in) {
-        KLOG_I("config: no kiln.json, defaults (policy verified-only)");
+        KLOG_I("config: no kiln.json, defaults (policy ask)");
         return;
     }
     try {
         const auto doc = nlohmann::json::parse(in, nullptr, true, true);
         g_doc = doc;
-        g_config.policy_any = doc.value("policy", "verified-only") == "any";
+        read_policy(doc, "kiln.json", false);
         g_config.clr = doc.value("clr", true);
         g_config.plugins = doc.value("plugins", true);
         g_config.log_level = parse_level(doc.value("log_level", "info"));
@@ -137,7 +164,7 @@ void load_config() {
         read_tasks(doc, "kiln.json");
         read_tooltip_probe(doc, "kiln.json");
         read_debugging(doc, "kiln.json");
-        KLOG_I("config: policy=%s clr=%d plugins=%d native.policy=%s", g_config.policy_any ? "any" : "verified-only",
+        KLOG_I("config: policy=%s clr=%d plugins=%d native.policy=%s", build_policy_name(g_config.policy),
                g_config.clr, g_config.plugins, native_policy_name(g_config.native_policy));
     } catch (const std::exception& e) {
         KLOG_E("config: kiln.json unreadable (%s); using defaults", e.what());
@@ -154,7 +181,7 @@ void apply_side(uint32_t side) {
         read_preview(sec, name);
         read_debugging(sec, name);
         read_tooltip_probe(sec, name);
-        if (sec.contains("policy")) g_config.policy_any = sec.value("policy", "verified-only") == "any";
+        read_policy(sec, name, true);
         g_config.clr = sec.value("clr", g_config.clr);
         g_config.plugins = sec.value("plugins", g_config.plugins);
         if (sec.contains("log_level")) {
@@ -164,7 +191,7 @@ void apply_side(uint32_t side) {
         read_native(sec, name);
         read_tasks(sec, name);
         KLOG_I("config: \"%s\" section: policy=%s clr=%d plugins=%d native.policy=%s", name,
-               g_config.policy_any ? "any" : "verified-only", g_config.clr, g_config.plugins,
+               build_policy_name(g_config.policy), g_config.clr, g_config.plugins,
                native_policy_name(g_config.native_policy));
     } catch (const std::exception& e) {
         KLOG_E("config: kiln.json \"%s\" section partly unreadable (%s); readable values stay", name, e.what());

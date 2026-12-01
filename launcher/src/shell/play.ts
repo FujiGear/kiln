@@ -192,7 +192,6 @@ export function usePlayControl(): PlayControl {
       await beforeStart(gameId, req);
       // the warning before Play: launch_play as the prepare, its dialog, the confirm of that token
       return launchWithPreflight(gameId, req);
-      return api.launchPlay(gameId, req);
     },
     onSuccess: (r, { gameId }) => {
       rememberLaunch(gameId, r.mode);

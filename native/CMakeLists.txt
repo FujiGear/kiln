@@ -115,7 +115,7 @@ target_sources(kiln-core PRIVATE core/src/tasks_model.cpp core/src/tasks.cpp cor
 target_sources(kiln-core PRIVATE core/src/compat.cpp core/src/compat_overlaps.cpp core/src/compat_rules.cpp)  # closed-DLL report and rules
 target_sources(kiln-core PRIVATE core/src/debug_descriptor.cpp)  # developer debugging: descriptor + control pipe (12a)
 target_include_directories(kiln-core PRIVATE core/abi core/src third_party "${KILN_GENERATED_DIR}")
-target_link_libraries(kiln-core PRIVATE kiln-safetyhook bcrypt)
+target_link_libraries(kiln-core PRIVATE kiln-safetyhook bcrypt user32)
 add_dependencies(kiln-core kiln-build-stamp)
 
 # Windows check of a staged runtime (core/tests/sfi_stamp_win.cpp, core/tests/test-sfi-stamp.sh): the core's real

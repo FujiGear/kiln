@@ -225,7 +225,7 @@ pub fn deploy_bundle(inst: &Instance, bundle: &Path, samples: bool) -> Result<()
     }
     // the bundle's kiln.json is installed only when missing; the instance's policy goes in either way (in place)
     let kiln_json = kiln::kiln_dir(inst).join("kiln.json");
-    if let Some(new) = kiln::set_policy(&std::fs::read_to_string(&kiln_json)?, inst.kiln.policy.as_str())? {
+    if let Some(new) = kiln::set_deploy_policy(&std::fs::read_to_string(&kiln_json)?, inst.kiln.policy, inst.kiln.policy_explicit)? {
         std::fs::write(&kiln_json, new)?;
         println!("kiln/kiln.json: policy set to {}", inst.kiln.policy.as_str());
     }
@@ -443,10 +443,9 @@ pub fn status(inst: &Instance) -> Result<i32> {
     }
     let kl = kiln::kiln_dir(inst).join("logs/kiln.log");
     if kiln::is_deployed(inst) {
-        let policy = std::fs::read_to_string(kiln::kiln_dir(inst).join("kiln.json")).ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v.get("policy")?.as_str().map(str::to_string))
-            .unwrap_or_else(|| "verified-only".into());
+        let policy = std::fs::read_to_string(kiln::kiln_dir(inst).join("kiln.json"))
+            .map(|text| kiln_manage::config::build_policy(&text, "server"))
+            .unwrap_or_default().as_str();
         let text = server::read_log(&kl).unwrap_or_default();
         let build = text.lines().rev().find(|l| l.contains("[kiln] build ")).map(|l| l.trim().to_string());
         let booted = if text.contains("boot complete") { "boot complete" } else { "no boot in kiln.log yet" };

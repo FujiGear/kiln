@@ -684,16 +684,17 @@ pub struct BuildCheck {
     pub sha256: String,
     /// The first 12 hex digits (what the player sees).
     pub short: String,
-    /// A verified build record exists: Kiln's hooks run on it. False: Kiln starts with the game but stays idle.
+    /// A verified build record exists for this executable.
     pub known: bool,
     /// Where the records were read: `game` (`kiln/sigdb/builds/<side>/` of the installed runtime) or `bundle` (the
     /// runtime the launcher would install).
     pub from: String,
+    pub policy: crate::config::BuildPolicy,
 }
 
-/// The sentence for a build Kiln does not know (the launcher's i18n `play.unknownBuild.text` says the same).
+/// The warning also shown in the launcher as `gameStart.unknownBuild`.
 pub fn unknown_build_sentence(short: &str) -> String {
-    format!("Kiln doesn't know this game build ({short}). Kiln starts with the game but stays idle: no mods load.")
+    format!("This game version is not verified by Kiln yet (build {short}). Saves may not be safe and things may not work right.")
 }
 
 /// sha256 → whether its build record is verified, from a runtime manifest's `builds` index.
@@ -713,7 +714,11 @@ pub fn known_in_game(game: &Path, side: &str, sha: &str) -> Option<bool> {
     }
     let rec = std::fs::read(dir.join(format!("{}.json", sha.to_ascii_lowercase()))).ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-    Some(rec.and_then(|v| v.get("verified").and_then(|x| x.as_bool())).unwrap_or(false))
+    Some(rec.is_some_and(|v| {
+        v["sha256"].as_str() == Some(sha) &&
+            (v.get("side").is_none() || v["side"].as_str() == Some(side)) &&
+            v["verified"].as_bool() == Some(true)
+    }))
 }
 
 /// The build check of an install: the installed runtime's records when Kiln is in the game, else the `builds` index of
@@ -726,11 +731,14 @@ pub fn build_check(install: &GameInstall, bundle: impl FnOnce() -> Option<PathBu
     };
     let sha = crate::filecache::sha256(&install.path.join(&install.exe)).ok()?.to_ascii_lowercase();
     let short = sha.chars().take(12).collect::<String>();
+    let policy = std::fs::read_to_string(install.path.join("kiln/kiln.json"))
+        .map(|text| crate::config::build_policy(&text, side))
+        .unwrap_or_default();
     if let Some(known) = known_in_game(&install.path, side, &sha) {
-        return Some(BuildCheck { sha256: sha, short, known, from: "game".into() });
+        return Some(BuildCheck { sha256: sha, short, known, from: "game".into(), policy });
     }
     let known = bundle_known(&bundle()?, run_side, &sha)?;
-    Some(BuildCheck { sha256: sha, short, known, from: "bundle".into() })
+    Some(BuildCheck { sha256: sha, short, known, from: "bundle".into(), policy })
 }
 
 #[cfg(feature = "zip")]

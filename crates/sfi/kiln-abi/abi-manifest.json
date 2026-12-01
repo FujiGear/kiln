@@ -5284,7 +5284,7 @@
           "size": 200
         }
       },
-      "sha256": "3b49c0aacae7028197e732e85e4cfcc9ab1d8865c1f77fdb56b334205961156c"
+      "sha256": "077bad62cf53b1b17b95eb901053faf34f724833dbeb66894cf12541e0d58295"
     },
     "native/core/abi/services/kiln_log.h": {
       "function_macros": [],
@@ -10093,7 +10093,7 @@
           "size": 208
         }
       },
-      "sha256": "0661454a79392faeda6a2c755ff8957980fe82c4ecf39bf91d63baeb7dca3d6d"
+      "sha256": "ca41c20e709ba1ff9abec0fa2d2e128526c19c7bf19eea3eb76c487e09085c0e"
     },
     "native/core/abi/services/kiln_ui_entity_screens.h": {
       "function_macros": [],
@@ -10137,7 +10137,7 @@
           "size": 48
         }
       },
-      "sha256": "b2374815540f060a33211fe7ac28f686275fab7063f73041f7eb7cb9c598b010"
+      "sha256": "c60399f7f47065e950e949d34e91e3aa4fe3129c89d0a7572c1788db63b3bd07"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],

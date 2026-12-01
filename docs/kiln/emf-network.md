@@ -9,6 +9,12 @@ extra port and a peer does not need Kiln's network protocol. The server uses `ki
 chat outbox and receive function. Marked lines are consumed before chat commands or the chat display. Hello/welcome
 advertise `0.6.20-kiln` as the implementation and API 48.
 
+The client side runs only on the client images its layout was reviewed on: the qualification of the sigdb feature
+`emf.net_client` (`sigdb/symbols/client.d/emf-net.json`: EMF upstream's three images and, since 0.2.0-dev.32.6, client
+27054636, whose ChatClientSend, ClientOutboxFlush and ChatLogAdd are client 26430625's instructions). The GameClient's
+chat system slot is captured from the game's own ClientOutboxFlush (`emf/gc.chat`, 0xf8). Elsewhere kiln.log says
+"client chat layout is unverified on this image" and remote client messages are off.
+
 The greeting (EMF 0.6.8's timing and text): a server with a mod channel greets each new connection 10 s after it
 appears and once more 35 s later, with a chat line a game without EMF or Kiln shows ("This server runs EMF mods. Get
 EMF to see their windows; you can play without it."). A greeting that reaches a game still loading, before it knows

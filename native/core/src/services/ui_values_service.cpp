@@ -694,6 +694,7 @@ void wire() {
         b.size = sizeof b;
         return api()->build_info(&b) == KILN_OK && b.verified != 0;
     };
+    e.qualified = [](const char* f, std::string* why) { return sigdb::qualified(f, why); };
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }

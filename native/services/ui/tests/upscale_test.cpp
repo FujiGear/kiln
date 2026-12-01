@@ -158,7 +158,7 @@ static void command() {
     CHECK(!is_kiln_cmd(tampered, sizeof tampered, nullptr));
     uint8_t game[32] = {0x20, 0, 0x2c};  // the game's own command 0x2c
     CHECK(!is_kiln_cmd(game, sizeof game, nullptr));
-    CHECK(kCmdType > 0x2e);  // above the game's last type on 26430625
+    CHECK(kCmdType > 0x2e && kCmdType > 0x30);  // above the game's last type on 26430625 (0x2e) and 27054636 (0x30)
     CHECK(chunk_has_room(100, 132) && !chunk_has_room(100, 131) && !chunk_has_room(200, 100));
 }
 

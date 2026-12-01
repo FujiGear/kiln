@@ -238,6 +238,8 @@ pub struct BootJson {
     pub exe: Option<ExeInfo>,
     #[serde(default)]
     pub policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unverified_allowed: Option<bool>,
     pub hooks: bool,
     #[serde(default)]
     pub safe_idle: Option<String>,

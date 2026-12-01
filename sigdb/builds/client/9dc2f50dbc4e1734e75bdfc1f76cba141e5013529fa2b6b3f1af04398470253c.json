@@ -50,9 +50,9 @@
     }
   ],
   "declared": {
-    "symbols": 1534,
-    "constants": 1484,
-    "features": 352
+    "symbols": 1539,
+    "constants": 1485,
+    "features": 355
   },
   "features": {
     "abilities.attributes": true,
@@ -141,6 +141,7 @@
     "creatures.slots": true,
     "creatures.table": true,
     "emf.attributes": true,
+    "emf.net_client": true,
     "events.build": true,
     "events.component_net": true,
     "events.death": true,
@@ -204,13 +205,13 @@
     "log.write": true,
     "map.view": true,
     "map.view.clip": true,
-    "markers.anchors.client": false,
+    "markers.anchors.client": true,
     "markers.anchors.server": true,
     "markers.client_map": true,
     "markers.client_map_steps": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
-    "markers.personal_pins": false,
+    "markers.personal_pins": true,
     "models.chain2.readers": true,
     "models.cloth.readers": true,
     "mods.boot": true,
@@ -218,6 +219,7 @@
     "net.client_guard": false,
     "net.client_ready": true,
     "net.client_take": true,
+    "net.create_game_drops": true,
     "net.disconnect": false,
     "net.gate": true,
     "net.host": true,
@@ -355,12 +357,13 @@
     "ui.chest.buttons": true,
     "ui.confirm": true,
     "ui.crafting": true,
-    "ui.entity_check": false,
-    "ui.entity_screens": false,
+    "ui.entity_check": true,
+    "ui.entity_screens": true,
     "ui.entity_screens.altar": true,
-    "ui.entity_screens.chest": false,
-    "ui.entity_screens.factory": false,
+    "ui.entity_screens.chest": true,
+    "ui.entity_screens.factory": true,
     "ui.entity_screens.view": true,
+    "ui.entity_screens.view_item": true,
     "ui.error_popup": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": false,
@@ -388,7 +391,7 @@
     "ui.values.slot": true,
     "ui.values.tooltip_lines": true,
     "ui.world_outline": true,
-    "upscale.swap": false,
+    "upscale.swap": true,
     "vfx.guard": true,
     "vfx.play": true,
     "weather.sample": true,
@@ -789,6 +792,7 @@
     "net/ClientGameplayReady": "0x873df0",
     "net/ClientMachineRead": "0x87b4c4",
     "net/ClientReceive": "0x87b430",
+    "net/CreateEntityReader": "0x9682d0",
     "net/CreateTemplateCall": "0x96848a",
     "net/MachineLogin": "0xe72bd0",
     "net/ReplicationEnqueue": "0x9d3980",
@@ -839,6 +843,7 @@
     "pins/GenerationTarget": "0xeae6a0",
     "pins/ListHeader": "0xeae690",
     "pins/ListHeaderTarget": "0xeae690",
+    "pins/Publication": "0x3b3a7e",
     "pins/Registry": "0x3af3c0",
     "pins/RegistryTarget": "0x3af3c0",
     "pins/Remove": "0xed01c0",
@@ -1243,6 +1248,7 @@
     "ui/EntityCheckDaytimeLockCall": "0x2a91d0",
     "ui/EntityCheckDaytimeNight": "0xec47a0",
     "ui/EntityCheckDaytimeRange": "0xec2770",
+    "ui/EntityCheckGeometry": "0x2a8694",
     "ui/EntityCheckGeometryExit": "0x2a8b5a",
     "ui/EntityCheckGuidToSeq": "0x225870",
     "ui/EntityCheckGuidToSeqCall": "0x225870",
@@ -1264,12 +1270,16 @@
     "ui/EntityCheckTracks": "0x2a84e3",
     "ui/EntityChestCases": "0xc71473",
     "ui/EntityChestCasesCallee": "0xba7ca0",
+    "ui/EntityChestModels": "0xba7cee",
+    "ui/EntityChestModelsExit": "0xba9987",
     "ui/EntityChestRefusal": "0xba9987",
     "ui/EntityChestToggle": "0xd8dca0",
     "ui/EntityChestWindow": "0xba7ca0",
     "ui/EntityFactoryBase": "0x2c0246",
     "ui/EntityFactoryFind": "0x3c4960",
-    "ui/EntityFactorySilent": "0xba9975",
+    "ui/EntityFactoryRow": "0xba7dab",
+    "ui/EntityFactoryRowExit": "0xba996d",
+    "ui/EntityFactorySilent": "0xba996d",
     "ui/EntityScreenAccepted": "0x2bb6a5",
     "ui/EntityScreenClose": "0xbf3d8a",
     "ui/EntityScreenClosesTarget": "0x1250af0",
@@ -1283,7 +1293,9 @@
     "ui/EntityScreenIterEntity": "0x9c6120",
     "ui/EntityScreenKeep": "0x2bd870",
     "ui/EntityScreenMerge": "0x2bb7e5",
+    "ui/EntityScreenNpcCase": "0xbf3c8b",
     "ui/EntityScreenNpcCraft": "0xbf3d6c",
+    "ui/EntityScreenSetter": "0x1250be0",
     "ui/EntityScreenStationCase": "0xbf3da3",
     "ui/EntityScreenStationCraft": "0xbf3e16",
     "ui/EntityScreenSwitch": "0xbf3c62",
@@ -1373,9 +1385,11 @@
     "ui/XpLineUpdate": "0xdb2600",
     "upscale/client.CmdChunkAlloc": "0xfe8b40",
     "upscale/client.CmdExecute": "0x1045900",
-    "upscale/client.DlssCommandWrite": "0x11c1c9",
+    "upscale/client.DlssCommandWrite": "0x11c378",
     "upscale/client.DlssExecuteTextures": "0x104737d",
-    "upscale/client.DlssResolveCall": "0x11c199",
+    "upscale/client.DlssFlushCall": "0x11c32f",
+    "upscale/client.DlssResolveCall": "0x11c348",
+    "upscale/client.FlushBarriers": "0x49940",
     "upscale/client.Fsr3Create": "0x823e0",
     "upscale/client.Fsr3CreateCall": "0x107567",
     "upscale/client.Fsr3Dispatch": "0x83710",
@@ -1744,6 +1758,7 @@
     "dyes/item.palette_set": "0x748",
     "dyes/ui.palette_count": "0x90b88",
     "dyes/ui.palettes": "0x90b80",
+    "emf/gc.chat": "0xf8",
     "events/pickup.feedback_arg": "0x40",
     "events/pickup.item_amount": "0x6",
     "events/pickup.receiver_arg": "0x38",
@@ -1955,6 +1970,8 @@
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
     "net/client.server_sockets": "0x18",
+    "net/create.entity": "0x3cc0",
+    "net/create.parent": "0x3cd0",
     "net/gc.sockets": "0x180",
     "net/gs.machine_count": "0x11",
     "net/gs.machines": "0x16a0",
@@ -2013,6 +2030,7 @@
     "outline/pal.group1": "0x58",
     "outline/pal.group2": "0x5c",
     "outline/scene.renderer": "0xa0",
+    "pins/client_state.registry": "0x3ed0",
     "pins/node.colour": "0x18",
     "pins/node.name": "0x20",
     "pins/node.name_capacity": "0x80",
@@ -2033,7 +2051,7 @@
     "pins/registry.slot_count": "0x68",
     "pins/registry.slot_stride": "0x6c",
     "pins/registry.tail": "0x88",
-    "pins/ui.registry": "0x4667f0",
+    "pins/ui.registry": "0x469e00",
     "players/attr.level": "0x724bf568",
     "players/attr.need": "0x4723f62",
     "players/attr.pending": "0x1d7dd102",
@@ -2650,8 +2668,17 @@
     "ui/entity_check.seq_count": "0x14",
     "ui/entity_check.seq_tracks": "0x10",
     "ui/entity_check.toggle_extinguished": "0x10",
+    "ui/entity_chest.count": "0x3068",
+    "ui/entity_chest.entity": "0x20",
+    "ui/entity_chest.models": "0x3060",
+    "ui/entity_chest.stride": "0x8f70",
+    "ui/entity_chest.target": "0x2c50",
     "ui/entity_factory.base_valid": "0x844",
+    "ui/entity_factory.row": "0x2cc0",
     "ui/entity_screens.entity": "0x20",
+    "ui/entity_screens.hud": "0x1cd8",
+    "ui/entity_screens.target": "0x2c50",
+    "ui/entity_screens.workshop": "0x2e48",
     "ui/entity_screens.workshop_id": "0xc",
     "ui/footer.text": "0x10",
     "ui/footer.text_bits": "0xe4",
@@ -4138,13 +4165,10 @@
         "markers/special.count": "static"
       },
       "features": {
-        "markers.anchors.client": "unresolved",
+        "markers.anchors.client": "static",
         "markers.anchors.server": "static",
         "markers.client_map": "static",
         "markers.client_map_steps": "static"
-      },
-      "unresolved": {
-        "markers.anchors.client": "needs @net.create_fields, net/create.entity, net/create.parent"
       }
     },
     "dev28-05a-value-providers": {
@@ -4785,11 +4809,16 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@emf/ClientOutboxFlush.chat": "static",
         "emf/ChatClientSend": "static",
         "emf/ClientOutboxFlush": "static"
       },
-      "constants": {},
-      "features": {}
+      "constants": {
+        "emf/gc.chat": "static"
+      },
+      "features": {
+        "emf.net_client": "static"
+      }
     },
     "equip-tooltips": {
       "level": "static",
@@ -5444,7 +5473,9 @@
         "@net.abort_call": "static",
         "@net.channel_modes": "static",
         "@net.client_read": "static",
-        "@net.create_fields": "unresolved",
+        "@net.create_fields": "static",
+        "@net.create_game_drops": "static",
+        "@net.create_guard_shape": "unresolved",
         "@net.machine_lookup": "static",
         "@net.machines": "static",
         "@net.player_state_map": "static",
@@ -5453,6 +5484,7 @@
         "net/ClientGameplayReady": "static",
         "net/ClientMachineRead": "static",
         "net/ClientReceive": "static",
+        "net/CreateEntityReader": "static",
         "net/CreateTemplateCall": "static",
         "net/MachineLogin": "static",
         "net/ReplicationEnqueue": "static",
@@ -5472,8 +5504,8 @@
         "net/channel": "static",
         "net/channel.mode": "static",
         "net/client.server_sockets": "static",
-        "net/create.entity": "unresolved",
-        "net/create.parent": "unresolved",
+        "net/create.entity": "static",
+        "net/create.parent": "static",
         "net/gc.sockets": "static",
         "net/gs.machine_count": "static",
         "net/gs.machines": "static",
@@ -5496,6 +5528,7 @@
         "net.client_guard": "unresolved",
         "net.client_ready": "static",
         "net.client_take": "static",
+        "net.create_game_drops": "static",
         "net.gate": "static",
         "net.host": "static",
         "net.host_take": "static",
@@ -5504,10 +5537,8 @@
         "net.withhold": "static"
       },
       "unresolved": {
-        "@net.create_fields": "no match",
-        "net.client_guard": "needs @net.create_fields, net/create.entity, net/create.parent",
-        "net/create.entity": "not captured: no pattern that captures it matched",
-        "net/create.parent": "not captured: no pattern that captures it matched"
+        "@net.create_guard_shape": "no match",
+        "net.client_guard": "needs @net.create_guard_shape"
       }
     },
     "npcai": {
@@ -5656,20 +5687,21 @@
       "symbols": {
         "@pins/ClientList": "static",
         "@pins/ClientMutations": "static",
-        "@pins/Publication": "unresolved",
+        "@pins/PublishedReader": "static",
         "pins/Create": "static",
         "pins/CreateTarget": "static",
         "pins/Generation": "static",
         "pins/GenerationTarget": "static",
         "pins/ListHeader": "static",
         "pins/ListHeaderTarget": "static",
+        "pins/Publication": "static",
         "pins/Registry": "static",
         "pins/RegistryTarget": "static",
         "pins/Remove": "static",
         "pins/RemoveTarget": "static"
       },
       "constants": {
-        "pins/client_state.registry": "unresolved",
+        "pins/client_state.registry": "static",
         "pins/node.colour": "static",
         "pins/node.name": "static",
         "pins/node.name_capacity": "static",
@@ -5693,12 +5725,7 @@
         "pins/ui.registry": "static"
       },
       "features": {
-        "markers.personal_pins": "unresolved"
-      },
-      "unresolved": {
-        "@pins/Publication": "no match",
-        "markers.personal_pins": "needs @pins/Publication, pins/client_state.registry",
-        "pins/client_state.registry": "no match"
+        "markers.personal_pins": "static"
       }
     },
     "player-jump": {
@@ -7081,7 +7108,7 @@
         "ui/EntityCheckDaytimeLockCall": "static",
         "ui/EntityCheckDaytimeNight": "static",
         "ui/EntityCheckDaytimeRange": "static",
-        "ui/EntityCheckGeometry": "unresolved",
+        "ui/EntityCheckGeometry": "static",
         "ui/EntityCheckGeometryExit": "static",
         "ui/EntityCheckGuidToSeq": "static",
         "ui/EntityCheckGuidToSeqCall": "static",
@@ -7121,11 +7148,7 @@
         "ui/entity_check.toggle_extinguished": "static"
       },
       "features": {
-        "ui.entity_check": "unresolved"
-      },
-      "unresolved": {
-        "ui.entity_check": "needs ui/EntityCheckGeometry",
-        "ui/EntityCheckGeometry": "strategies disagree: ui/EntityCheckGeometry is 0x2a86b8, ui/EntityCheckGeometry.find[1] gives 0x2a8694"
+        "ui.entity_check": "static"
       }
     },
     "ui-entity-screens": {
@@ -7140,15 +7163,15 @@
         "ui/EntityAltarUi": "static",
         "ui/EntityChestCases": "static",
         "ui/EntityChestCasesCallee": "static",
-        "ui/EntityChestModels": "unresolved",
-        "ui/EntityChestModelsExit": "unresolved",
+        "ui/EntityChestModels": "static",
+        "ui/EntityChestModelsExit": "static",
         "ui/EntityChestRefusal": "static",
         "ui/EntityChestToggle": "static",
         "ui/EntityChestWindow": "static",
         "ui/EntityFactoryBase": "static",
         "ui/EntityFactoryFind": "static",
-        "ui/EntityFactoryRow": "unresolved",
-        "ui/EntityFactoryRowExit": "unresolved",
+        "ui/EntityFactoryRow": "static",
+        "ui/EntityFactoryRowExit": "static",
         "ui/EntityFactorySilent": "static",
         "ui/EntityScreenAccepted": "static",
         "ui/EntityScreenClose": "static",
@@ -7163,9 +7186,9 @@
         "ui/EntityScreenIterEntity": "static",
         "ui/EntityScreenKeep": "static",
         "ui/EntityScreenMerge": "static",
-        "ui/EntityScreenNpcCase": "unresolved",
+        "ui/EntityScreenNpcCase": "static",
         "ui/EntityScreenNpcCraft": "static",
-        "ui/EntityScreenSetter": "unresolved",
+        "ui/EntityScreenSetter": "static",
         "ui/EntityScreenStationCase": "static",
         "ui/EntityScreenStationCraft": "static",
         "ui/EntityScreenSwitch": "static",
@@ -7180,45 +7203,26 @@
         "ui/entity_altar.base": "static",
         "ui/entity_altar.hud": "static",
         "ui/entity_altar.level": "static",
-        "ui/entity_chest.count": "unresolved",
-        "ui/entity_chest.entity": "unresolved",
-        "ui/entity_chest.models": "unresolved",
-        "ui/entity_chest.stride": "unresolved",
-        "ui/entity_chest.target": "unresolved",
+        "ui/entity_chest.count": "static",
+        "ui/entity_chest.entity": "static",
+        "ui/entity_chest.models": "static",
+        "ui/entity_chest.stride": "static",
+        "ui/entity_chest.target": "static",
         "ui/entity_factory.base_valid": "static",
-        "ui/entity_factory.row": "unresolved",
+        "ui/entity_factory.row": "static",
         "ui/entity_screens.entity": "static",
-        "ui/entity_screens.hud": "unresolved",
-        "ui/entity_screens.target": "unresolved",
-        "ui/entity_screens.workshop": "unresolved",
+        "ui/entity_screens.hud": "static",
+        "ui/entity_screens.target": "static",
+        "ui/entity_screens.workshop": "static",
         "ui/entity_screens.workshop_id": "static"
       },
       "features": {
-        "ui.entity_screens": "unresolved",
+        "ui.entity_screens": "static",
         "ui.entity_screens.altar": "static",
-        "ui.entity_screens.chest": "unresolved",
-        "ui.entity_screens.factory": "unresolved",
-        "ui.entity_screens.view": "static"
-      },
-      "unresolved": {
-        "ui.entity_screens": "needs ui/EntityScreenSetter, ui/EntityScreenNpcCase, ui/entity_screens.target, ui/entity_screens.workshop, ui/entity_screens.hud",
-        "ui.entity_screens.chest": "needs ui/EntityChestModels, ui/EntityChestModelsExit, ui/entity_chest.target, ui/entity_chest.models, ui/entity_chest.count, ui/entity_chest.stride, ui/entity_chest.entity",
-        "ui.entity_screens.factory": "needs ui/EntityFactoryRow, ui/EntityFactoryRowExit, ui/entity_factory.row",
-        "ui/EntityChestModels": "ui/EntityChestModels.find[0]: 0 matches",
-        "ui/EntityChestModelsExit": "not captured: no pattern that captures it matched",
-        "ui/EntityFactoryRow": "ui/EntityFactoryRow.find[0]: 0 matches",
-        "ui/EntityFactoryRowExit": "not captured: no pattern that captures it matched",
-        "ui/EntityScreenNpcCase": "ui/EntityScreenNpcCase.find[0]: 0 matches",
-        "ui/EntityScreenSetter": "ui/EntityScreenSetter.find[0]: 0 matches",
-        "ui/entity_chest.count": "0 captures, need 2",
-        "ui/entity_chest.entity": "0 captures, need 1",
-        "ui/entity_chest.models": "0 captures, need 2",
-        "ui/entity_chest.stride": "0 captures, need 2",
-        "ui/entity_chest.target": "0 captures, need 1",
-        "ui/entity_factory.row": "2 captures, need 3",
-        "ui/entity_screens.hud": "1 captures, need 4",
-        "ui/entity_screens.target": "6 captures, need 7",
-        "ui/entity_screens.workshop": "3 captures, need 4"
+        "ui.entity_screens.chest": "static",
+        "ui.entity_screens.factory": "static",
+        "ui.entity_screens.view": "static",
+        "ui.entity_screens.view_item": "static"
       }
     },
     "ui-hooks": {
@@ -7272,9 +7276,9 @@
         "upscale/client.CmdExecute": "static",
         "upscale/client.DlssCommandWrite": "static",
         "upscale/client.DlssExecuteTextures": "static",
-        "upscale/client.DlssFlushCall": "unresolved",
+        "upscale/client.DlssFlushCall": "static",
         "upscale/client.DlssResolveCall": "static",
-        "upscale/client.FlushBarriers": "unresolved",
+        "upscale/client.FlushBarriers": "static",
         "upscale/client.Fsr3Create": "static",
         "upscale/client.Fsr3CreateCall": "static",
         "upscale/client.Fsr3Dispatch": "static",
@@ -7308,12 +7312,7 @@
         "upscale/client.writer.chunk": "static"
       },
       "features": {
-        "upscale.swap": "unresolved"
-      },
-      "unresolved": {
-        "upscale.swap": "needs upscale/client.FlushBarriers",
-        "upscale/client.DlssFlushCall": "upscale/client.DlssFlushCall.find[0]: 0 matches",
-        "upscale/client.FlushBarriers": "not captured: no pattern that captures it matched"
+        "upscale.swap": "static"
       }
     },
     "vfx": {

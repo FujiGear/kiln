@@ -20,7 +20,7 @@
  *
  * Inputs to the decision (in this order; the first that applies decides):
  *  1. A start where Kiln runs no plugin, or nothing at all: safe idle known at boot (the game image cannot be parsed,
- *     an unverified build under policy verified-only), play-once no-mods, an invalid profile, kiln.json "plugins":
+ *     an unverified build declined by the player or refused by policy verified-only), play-once no-mods, an invalid profile, kiln.json "plugins":
  *     false. Backend NONE, a reason of the "idle" class.
  *     An error while the core reads its inputs (it never ends Kiln's boot) is idle class too: UNDECIDED.
  *  2. kiln.json "shroudforge": {"backend": "hosted" | "installed" | "kiln"} (game level, not a side section). Without
@@ -44,7 +44,8 @@
  *    had before this table.
  *
  * kiln.json "native": {"policy": ...} as the core read it at the freeze (native_policy, after the first 192 bytes of
- * the record): the value Kiln's native mods follow this start (always, verified-only or never). Under backend KILN it
+ * the record): the effective value Kiln's native mods follow this start (always, verified-only or never). An allowed
+ * unverified session uses always in place of verified-only. Under backend KILN it
  * gates ShroudForge package DLLs too: never, or verified-only on a build that is not verified (build_verified, beside
  * it: the same answer KilnBuildInfo.verified gives from Kiln's plugin step on, here already for the early plugins),
  * loads no package DLL, and every package that would load one is withdrawn whole with every package that depends on
@@ -126,7 +127,7 @@ typedef struct KilnLaunchStatus {
     uint64_t freeze_stamp; /* when the record froze: UTC milliseconds since 1970-01-01 */
     char reason[KILN_LAUNCH_REASON_BYTES]; /* why, UTF-8, NUL-terminated, cut at a character boundary when longer */
     /* appended (200 bytes): */
-    uint32_t native_policy; /* KILN_LAUNCH_NATIVE_POLICY_*: kiln.json native.policy as the core read it at the freeze */
+    uint32_t native_policy; /* KILN_LAUNCH_NATIVE_POLICY_*: effective native policy at the freeze */
     uint32_t build_verified; /* 1: this game build is verified, the answer the boot computed before the freeze (the one
                                 KilnBuildInfo.verified serves from Kiln's plugin step on); 0: not verified, and always 0
                                 for backend NONE */

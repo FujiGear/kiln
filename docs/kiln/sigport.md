@@ -1,8 +1,7 @@
 # sigport: carrying the symbol database across game updates
 
 When Enshrouded updates, functions move, structs grow, and register allocation changes. A pattern in
-`sigdb/symbols/*.json` that no longer matches turns a feature off, and an exe without a verified build record keeps
-Kiln idle (policy `verified-only`). `sigport port` finds every pattern site of the old exe in the new exe, re-derives
+`sigdb/symbols/*.json` that no longer matches turns a feature off, and the default policy asks on an unverified client build. Dedicated servers warn and continue. `sigport port` finds every pattern site of the old exe in the new exe, re-derives
 the typed holes, regenerates patterns, and writes a candidate build record. `kilnctl update` runs it automatically,
 boots a lab copy with the self tests, and marks the build verified only when everything is green.
 
@@ -198,6 +197,23 @@ of a side (the core applies the holds of whichever record matches the running ex
 with neither or both keys, an unknown key, no reason, a name held twice, a feature that is no feature of the side, a
 capability that is no capability name, is a sigdb feature of the side (hold it as `feature:`), or is named nowhere in
 Kiln's code outside tests (`"<name>"`) or docs (`` `<name>` ``), which is how a misspelt row is caught.
+
+## Measured-build qualification
+Since 0.2.0-dev.32.6 a feature whose code Kiln qualifies build by build (matching signatures alone are not enough: a
+security check, a write whose rules were read off one exe) names those builds in its definition, with the values its
+constants were measured at on each:
+
+```json
+"qualification": {"side": "server", "level": "static", "builds": [
+  {"exe_sha256": "<hex>", "steam_build": 27054986, "constants": {"ui/entity_check.player": 3992, "...": 0}}]}
+```
+
+The core's `sigdb::qualified(feature)` is true only on one of those exes and only when each of that entry's constants
+resolved to exactly its value (decimal; another build's value refuses); a missing or malformed qualification qualifies
+nothing (never a load error). A service outside kiln-core asks `KilnApi.feature("qualified/<feature>")`: the feature on,
+not held and qualified (an older core knows no such name and answers off). A new game build is one more entry, measured
+and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is compiled in. The older one-build form
+(`"exe_sha256"` without values) still qualifies its exe.
 
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)

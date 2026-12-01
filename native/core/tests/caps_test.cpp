@@ -1725,6 +1725,50 @@ void gate_holds(const std::vector<kiln::BuildHold>& holds, const std::vector<kil
 }
 std::string held_text(const std::string& reason) { return "game test pending: " + reason + " (held on this game build)"; }
 
+void build_policy_config(const std::filesystem::path& dir) {
+    const auto old = t_paths.kiln;
+    t_paths.kiln = dir / "build-policy-config";
+    std::filesystem::create_directories(t_paths.kiln);
+    const auto file = t_paths.kiln / "kiln.json";
+    const auto read = [&](const char* text, uint32_t side) {
+        kiln::g_config = kiln::Config{};
+        kiln::g_doc = nlohmann::json{};
+        clear_log();
+        if (text) write(file, text);
+        else std::filesystem::remove(file);
+        kiln::load_config();
+        kiln::apply_side(side);
+    };
+    read(nullptr, KILN_SIDE_CLIENT);
+    CHECK(logged("defaults (policy ask)"), "policy: missing config defaults to ask");
+    read("{}", KILN_SIDE_SERVER);
+    CHECK(logged("policy=ask"), "policy: an omitted setting defaults to ask on servers");
+    const char* legacy = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
+    read(legacy, KILN_SIDE_CLIENT);
+    CHECK(logged("policy=ask"), "policy: the unchanged legacy client template is ask");
+    read(legacy, KILN_SIDE_SERVER);
+    CHECK(logged("policy=ask"), "policy: the unchanged legacy server template is ask");
+    read(R"({"server":{"policy":"verified-only"}})", KILN_SIDE_SERVER);
+    CHECK(logged("section: policy=verified-only"), "policy: preserve an explicit server override");
+    read(R"({"policy":"verified-only","log_level":"debug"})", KILN_SIDE_CLIENT);
+    CHECK(logged("policy=ask"), "policy: edits to other settings do not make the legacy default explicit");
+    read("\xef\xbb\xbf{\r\n\"policy\":\"verified-only\",\r\n\"ui\":{\"language\":\"pl\"}\r\n}", KILN_SIDE_CLIENT);
+    CHECK(logged("policy=ask"), "policy: top-level verified-only uses ask after a Windows rewrite with a BOM");
+    read(R"({"policy":"any","client":{"policy":"verified-only"}})", KILN_SIDE_CLIENT);
+    CHECK(logged("section: policy=verified-only"), "policy: preserve a client override");
+    read(R"({"policy":"verified-only","server":{"policy":"ask"}})", KILN_SIDE_SERVER);
+    CHECK(logged("section: policy=ask"), "policy: allow an explicit ask override");
+    read(R"({"native":{"policy":"verified-only"}})", KILN_SIDE_CLIENT);
+    kiln::allow_unverified_session();
+    CHECK(!kiln::config().policy_any() && kiln::config().unverified_allowed && kiln::config().native_policy == kiln::NativePolicy::Always,
+          "policy: native mods use the allowed unverified session");
+    read(R"({"native":{"policy":"never"}})", KILN_SIDE_SERVER);
+    kiln::allow_unverified_session();
+    CHECK(kiln::config().native_policy == kiln::NativePolicy::Never, "policy: an unverified session preserves native never");
+    std::filesystem::remove_all(t_paths.kiln);
+    t_paths.kiln = old;
+}
+
 void record_holds(const std::filesystem::path& dir) {
     namespace gates = kiln::gates;
     Loaded x;
@@ -1949,6 +1993,7 @@ int main(int argc, char** argv) {
     record_holds(dir);
     client_gate_threads();
     client_preview(dir);
+    build_policy_config(dir);
     tasks_config(dir);
     // kiln.net's Steam peer-to-peer messages row
     steam_messages_row(dir);
