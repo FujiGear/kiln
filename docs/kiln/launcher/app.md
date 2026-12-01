@@ -638,6 +638,60 @@ the launcher as before. At the first start after a move the notice says where th
 old folder on purpose and what it could not remove (each with its size), and whether the removal runs or goes on next
 time, until OK (`data_folder_notice_ack`).
 
+**Kiln Launcher is already running (0.2.0-dev.32.7, `src/shell/AlreadyRunning.tsx`, `src-tauri/src/peers.rs`,
+`kiln_manage::launcher_peers`):** a start that needs the data folder alone (another build than the one that ran last, a
+beta, an unfinished restore; an identical second start still shares it) while another launcher holds `data-folder.lock`
+waits in the gate's `elsewhere` phase (`snapshot_status.holders`), whatever the update channel. Up to 0.2.0-dev.32.6 that
+start showed the beta copy's dialog ("The copy from before the beta could not be completed") with Quit only. The screen
+names the other launcher's version when it says it and offers Show it (`launcher_peer_show`: its window comes forward,
+this launcher quits), Close it and continue (`launcher_peer_close`: it is asked to close as its own close button does,
+then the start goes on, `launcher_peer_retry`) and Quit. Each launcher from 32.7 on announces itself (pid and version)
+in a peers folder outside the data folder (`$XDG_RUNTIME_DIR/kiln-launcher/<hash of the data folder>/`, else the temp
+folder) and reads `show`/`quit` requests there twice a second. One that does not answer (an older launcher) may be ended
+after a second confirmation, with SIGTERM, only on Linux and only when the kernel confirms it holds the lock
+(`/proc/locks` and its open files) and runs the `kiln-launcher` program; never by name. Elsewhere the player closes it and
+chooses Try again. The wait is written to `launcher.log` at once (both launchers share the folder then), with the start's
+earlier lines.
+
+- *Which launchers hold the folder* (`launcher_peers::holders`): on Linux, the processes the kernel lists in
+  `/proc/locks` with an `FLOCK` on the very lock file this start holds (its device and inode, from the open file, never
+  what the path names now), each confirmed by one of its open files (`/proc/<pid>/fd`) being that file, then kept only
+  when it runs as the same user (`/proc/<pid>` is owned by this user's uid) and its program (`/proc/<pid>/exe`) is
+  `kiln-launcher`; a start that holds no lock names none. Its version comes from its presence; without one it is "an
+  older launcher" (no Show it, Close it ends it after the confirmation). On Windows and macOS the holders are the
+  launchers with a live presence (their `<pid>.alive` file is locked): they answer requests and none can be ended from
+  here. Show it and Close it act only on a pid that is a holder at that moment, and only while this start waits (phase
+  `elsewhere`; any other time `conflict`).
+- *The pidfd-pinned ending* (`launcher_peers::terminate`): the process is pinned first with `pidfd_open` (Linux 5.3 and
+  later), then the holder, same-user and program checks run again, and SIGTERM goes through `pidfd_send_signal` to the
+  pinned process: a pid that ends and is given to another process after the checks is never signalled. Where
+  `pidfd_open` is not there (a kernel older than 5.3, a sandbox that blocks it) the ending is refused (`unsupported`),
+  as it is for a pid that fails a check (`refused`); the screen then says to close it by hand and choose Try again.
+- *Trusting the peers folder* (`launcher_peers::trusted`): on Unix the peers folder and the two folders above it
+  (`<base>/kiln-launcher/<hash>`) must be real folders, not links, owned by this user and writable by no one else (no
+  group or other write bit). They are made with mode 0700; without `$XDG_RUNTIME_DIR` the base is a folder of the
+  user's own in the temp folder (`kiln-launcher-<uid>`), so a base another user made first in a shared temp folder is
+  refused. A folder that fails the check is never written (no presence, no request: `refused`) and never read: no
+  presence in it counts (Linux still names the lock holders, as older launchers; Windows and macOS name none). Its files are opened without following links (`O_NOFOLLOW`, Windows: the reparse point itself),
+  never a pipe or a device (`O_NONBLOCK`, regular files only), at most 4 KiB; a request older than 10 s is dropped
+  unread. On Windows the folder must only be a folder, not a link.
+- *What the screen says*: only its own words. A failed request shows a line chosen by its error code
+  (`peerErrorKey`: the launcher closed meanwhile, this start no longer waits, could not reach it, could not end it,
+  still in use, could not go on), and the step then offers the Try again those lines ask for; a refused or unsupported
+  ending moves to the "close it yourself" step. The backend's message, which may name a process id or a file, goes to
+  `launcher.log` only (`commands/snapshot.rs`; a retry's usual answer while the other launcher still holds the folder,
+  automatic or Try again, is not repeated there: the wait's own line names the holders once per change). Focus moves at
+  each step to a choice that changes nothing for the other launcher (`firstFocus`): Back on the confirmation to end it,
+  Try again where the step has it, else Show it, else Quit, none while a request runs; never Close it or End it, so a
+  stray Enter or A neither asks it to close nor ends it (the primary look stays on the way on). The controller works on
+  it as on the other start screens (deck.md "The start's own screens").
+- *A launcher that is closing* drops its presence at its exit, a moment before the system lets its lock go: for that
+  moment Windows and macOS name no holder and Linux names an older launcher. The screen keeps showing the launcher it
+  named for up to one more retry (`HOLD_GONE_MS`, 4.5 s) and only then says "Kiln cannot tell which program it is" (or
+  "older launcher"); a holder that is unnamed from the start shows at once. Likewise right after Close it or End it
+  came to "closed": a retry that still finds the folder in use shows no error line, the screen leaves its "closing" step
+  and the next quiet retry goes on.
+
 **The process's data folder (`src-tauri/src/folder.rs`):** found once, the first time anything asks, and kept until
 the process ends. `state::dirs()` refuses while it is held: a broken pointer (the crate's `data_folder` error), another
 launcher's exclusive lock (`busy`), a move of this process (`busy`, until it fails or is canceled), or a committed move
@@ -808,7 +862,7 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   decision and why (default, yours, software mode, an override, the restart, a dead start, the marker with its sentence),
   WebKit's sandbox and the probe of bwrap, when the page started, a web process that ended. Lines from before the beta copy's gate opens (the start's own) go to stderr at
   once and into `launcher.log` when it opens (`flush_early_log`; a start that restarts or quits before that leaves them
-  on stderr only). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
+  on stderr only; a start waiting for another launcher writes them at once, see "Kiln Launcher is already running"). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
   why, the sticky marker's sentence); `app_info.render.dmabuf` has the same for the UI.
 - **Tests**: `cargo test -p kiln-launcher render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
   only: `KILN_LAUNCHER_TEST_WITHHOLD_READY=gpu|software|all` ignores `app_started` in that mode, so the fallback can be

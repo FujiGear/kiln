@@ -965,7 +965,8 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&t);
     }
 
-    const OPEN_COUNT_BROKEN: usize = 7;  // with app_started, the render watchdog's ready call (dev.25 hotfix)
+    const OPEN_COUNT_BROKEN: usize = 8;  // with app_started, the render watchdog's ready call (dev.25 hotfix), and
+    // deck_gamepad, the controller on the start's screens (0.2.0-dev.32.7, src/deck/gatePad.ts)
 
     #[test]
     fn the_folder_is_refused_during_a_move_and_free_again_after_it() {

@@ -41,9 +41,9 @@ pub const UNDOING: &str = "Kiln is removing an unfinished copy of the data folde
 pub const LEAVING: &str = "Kiln is closing.";
 
 /// Commands that answer while the pointer is broken.
-pub const OPEN_WHEN_BROKEN: &[&str] = &["app_info", "app_started", "data_folder_get", "data_folder_use", "data_folder_reset", "data_folder_restart", "deck_quit"];
+pub const OPEN_WHEN_BROKEN: &[&str] = &["app_info", "app_started", "data_folder_get", "data_folder_use", "data_folder_reset", "data_folder_restart", "deck_quit", "deck_gamepad"];
 /// Commands that answer while another launcher moves the folder.
-pub const OPEN_WHEN_ELSEWHERE: &[&str] = &["app_info", "app_started", "data_folder_get", "data_folder_restart", "deck_quit"];
+pub const OPEN_WHEN_ELSEWHERE: &[&str] = &["app_info", "app_started", "data_folder_get", "data_folder_restart", "deck_quit", "deck_gamepad"];
 /// Commands that answer while this process moves the folder, has moved it, or removes an unfinished copy: the task's
 /// own progress and Cancel, the restart, and what does not touch the data folder.
 pub const OPEN_WHEN_MOVING: &[&str] = &[

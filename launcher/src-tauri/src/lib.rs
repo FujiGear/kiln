@@ -42,6 +42,7 @@ pub mod selftest;
 #[cfg(feature = "self-update")]
 pub mod selfupdate;
 pub mod snapshot;
+pub mod peers;
 pub mod state;
 /// (0.2.0-dev.31.31) The launcher as the supervisor of the servers it starts: restarts on Kiln.Admin's marker and after
 /// crashes (kiln_manage::server::supervise), never after a Stop.
@@ -91,6 +92,8 @@ pub fn run() {
             // when that task ends; or not at all (a broken pointer, another launcher's move: the window shows only the
             // dialog, nothing is written)
             commands::data_folder::start(app.handle(), after_folder);
+            // this launcher's presence for the others of its data folder, and their show/quit requests (peers.rs)
+            peers::start(app.handle());
             #[cfg(any(debug_assertions, feature = "dev-eval"))]
             if let Some(dir) = std::env::var_os("KILN_DEV_EVAL_DIR").filter(|d| !d.is_empty()) {
                 dev_eval(app.handle().clone(), dir.into());
@@ -107,6 +110,9 @@ pub fn run() {
         .invoke_handler(gated(tauri::generate_handler![
             commands::snapshot::snapshot_status,
             commands::snapshot::snapshot_continue,
+            commands::snapshot::launcher_peer_show,
+            commands::snapshot::launcher_peer_close,
+            commands::snapshot::launcher_peer_retry,
             commands::app::app_info,
             commands::app::app_settings_get,
             commands::app::app_settings_set,
@@ -448,6 +454,7 @@ pub fn run() {
                 // a clean exit after the page started is no DMA-BUF crash: its start guard goes (render.rs)
                 render::leaving();
                 webproc::leaving();
+                peers::leaving();
                 watch::leaving();
                 commands::admin::close_web_panel_tunnels();
                 leave_for_sure();
@@ -464,7 +471,11 @@ fn after_folder(app: &tauri::AppHandle) {
     let Ok(found) = f.located() else { return };
     let version = app.package_info().version.to_string();
     if let Err(e) = snapshot::startup::start(&found.dirs.root, &version, snapshot_channel(&version), distribution::beta()) {
-        eprintln!("beta copy: {}", e.message);
+        // another launcher holds the folder: startup.rs logged it (into launcher.log at once). Else the beta copy needs
+        // the player: the line waits in memory with the start's others until the gate opens (and is on stderr now)
+        if snapshot::startup::status().phase != "elsewhere" {
+            commands::app::launcher_log("beta copy", &format!("Kiln Launcher {version} (pid {}) waits for the player: {}", std::process::id(), e.message));
+        }
         return;
     }
     after_snapshot(app);

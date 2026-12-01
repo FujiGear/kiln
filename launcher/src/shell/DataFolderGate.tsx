@@ -18,6 +18,7 @@ import { pickFolder, restartLauncher } from "./dataFolder";
 import { brokenTitle, elsewhereTitle, noticeView, undoingCancelLine, undoingTitle } from "./dataFolderText";
 import { dataFolderHold } from "./started";
 import { useT } from "../i18n";
+import { useGatePad } from "../deck/gatePad";
 
 const GATE_WAIT_MS = 5000;
 
@@ -50,6 +51,7 @@ export function DataFolderGate({ children }: { children: ReactNode }) {
  *  task ends the launcher mounts and the notice says what happened. */
 export function Undoing({ folder, onDone }: { folder: DataFolder; onDone: (f: DataFolder) => void }) {
   const t = useT();
+  useGatePad();
   useTaskFeed();
   const [cur, setCur] = useState(folder);
   const [canceling, setCanceling] = useState(false);
@@ -90,6 +92,7 @@ export function Undoing({ folder, onDone }: { folder: DataFolder; onDone: (f: Da
 /** The pointer names a folder that cannot be used. */
 export function BrokenPointer({ folder }: { folder: DataFolder }) {
   const t = useT();
+  useGatePad();
   const [busy, setBusy] = useState<null | "pick" | "fresh">(null);
   const [error, setError] = useState<string | null>(null);
   const [restarting, setRestarting] = useState(false);
@@ -148,6 +151,7 @@ export function BrokenPointer({ folder }: { folder: DataFolder }) {
 /** Another launcher holds the data folder (it is moving it): nothing else mounts; Quit. */
 export function MovingElsewhere() {
   const t = useT();
+  useGatePad();
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="k-df-gate">

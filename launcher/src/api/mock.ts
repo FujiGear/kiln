@@ -72,6 +72,16 @@ const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
+/** `?peer=new|old|windows`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
+ *  running", src/shell/AlreadyRunning.tsx): one that answers requests (0.2.0-dev.32.7 on), an older one the system can
+ *  confirm (Linux: it may be ended after a confirmation), or an older one it cannot (Close it yourself, Try again). */
+const PEER_MODE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("peer") : null;
+const peer = {
+  holds: PEER_MODE !== null,
+  gone: false,
+  holder: PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
+    : { pid: 4242, version: null, answers: false, canEnd: PEER_MODE !== "windows" },
+};
 /** Every URL app_open_url was asked to open (tests: `__kilnMock.opened()`). */
 const openedUrls: string[] = [];
 /** Deterministic IPC delays/failures for browser regressions; each plan is consumed by one call. */
@@ -1417,8 +1427,23 @@ const handlers: Record<string, Handler> = {
     if (addons.some((a) => p.mods.native.some((m) => m.enabled && m.id === a.id && m.hash === a.hash && m.version === a.version))) return null;
     return { mods: p.mods.shroudlink.filter((m) => m.enabled).map((m) => m.id), addons };
   },
-  snapshot_status: () => ({ phase: "ready", reasons: [] }),
+  snapshot_status: () => peer.holds
+    ? { phase: "elsewhere", reasons: ["Another Kiln Launcher uses the data folder. Close it to go on."], canContinue: false, holders: [peer.holder] }
+    : { phase: "ready", reasons: [] },
   snapshot_continue: () => null,
+  launcher_peer_show: () => peer.holder.answers,
+  launcher_peer_close: (a) => {
+    if (!peer.holder.answers && !a.end) return "noAnswer";
+    if (a.end && !peer.holder.canEnd) reject("refused", "Kiln cannot end that launcher on this system. Close it yourself.");
+    peer.gone = true;
+    return "closed";
+  },
+  launcher_peer_retry: () => {
+    if (!peer.holds) reject("conflict", "This start does not wait for another launcher.");
+    if (!peer.gone) return reject("busy", "Another Kiln Launcher uses the data folder. Close it to go on.");
+    peer.holds = false;
+    return null;
+  },
   // app
   app_info: (): AppInfo => ({ version: "0.2.0-dev", kiln: "0.2.0-dev", platform: "linux", arch: "x86_64", dataDir: mockDataDir(), commit: "0f1ffa6", mock: true,
     noWebgl: render.mode === "software", distribution: MOCK_DISTRIBUTION, nexusEnabled: NEXUS_MOCK_ENABLED, render: { ...render }, desktop: { ...desktop }, sandbox: { ...sandbox },
@@ -2876,6 +2901,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
   },
   calls: () => [...commandCalls],
+  /** `?peer=`: the other launcher closes by itself (its own window's close). */
+  peerLeaves: () => { peer.gone = true; },
   /** "Open web panel": Kiln Web Admin on the mock server, the gateways (src/pages/servers/mockServers.ts). */
   webPanel: webPanelMockHooks,
   // Settings' ShroudForge card

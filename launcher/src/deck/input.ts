@@ -6,8 +6,8 @@
 // Native events are ignored while the launcher's window has no focus (the game is in front: its input is its own).
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { isTauri, onKilnEvent } from "../api/commands";
-import type { GamepadEvent, PadButton } from "../api/commands";
+import { deckGamepad, isTauri, onKilnEvent } from "../api/commands";
+import type { GamepadEvent, GamepadStatus, PadButton } from "../api/commands";
 import { candidates, focusEl } from "./focus";
 import { topLayer } from "./layers";
 
@@ -32,6 +32,33 @@ interface PadState {
   last: Press["source"] | null;
 }
 export const usePads = create<PadState>(() => ({ native: {}, browser: [], nativeSeen: false, last: null }));
+
+// ---------------------------------------------------------------- the native reader's switch
+
+/** Who wants the native reader on. Two users hand it over to each other: the start's screens (deck/gatePad.ts) stop it as
+ *  they go, the Deck UI (deck/DeckApp.tsx) starts it as it comes (and React's development mode mounts it twice). The
+ *  backend runs each `deck_gamepad` call as a task of its own, so two calls sent close together may run in either order,
+ *  and a stop that ran after the start would leave the Deck without its controller. So the calls go out one after
+ *  another, and each does what the users want when it runs: a start only while someone wants the reader, a stop only
+ *  when no one does. */
+export function readerSwitch(send: (on: boolean) => Promise<GamepadStatus>) {
+  let users = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  const call = (on: boolean): Promise<GamepadStatus | null> => {
+    const p = queue.then(() => ((users > 0) === on ? send(on) : null));
+    queue = p.catch(() => {});
+    return p;
+  };
+  return {
+    /** One more user. The answer names the controllers; null: no one wanted the reader any more when the call ran. */
+    on: () => { users++; return call(true); },
+    /** One user less: the reader stops when no one is left. */
+    off: () => { users = Math.max(0, users - 1); return call(false); },
+  };
+}
+const reader = readerSwitch(deckGamepad);
+export const nativeReaderOn = reader.on;
+export const nativeReaderOff = reader.off;
 
 // ---------------------------------------------------------------- keyboard
 
