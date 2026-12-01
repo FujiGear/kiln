@@ -86,6 +86,30 @@
           "pattern": "48 8D 6E 40 39 BE {content/loca.language:d32} 75"
         }
       ]
+    },
+    "content/ItemShown": {
+      "comment": "The item view helper (26430625 0xd3e130, 27054636 0xd56800, 27063612 0xd566b0; docs/re/building.md \"In an inventory\"): {item, name tag, description tag, present}* (out, ItemInfo*). It reads ItemInfo.flags (the d32 after 8B 82: +0x5d8 on 26430625, +0x5dc since 27054636) and swaps the item for a tool by the first flag it finds (test al,8: IsBlueprint, the Construction Hammer's id; then al,0x10 / 0x20 / 0x40 and bt 8), present 1; none: present 0. Callers (27063612) 0xc054b7, 0xc1bc06, 0xc30484, 0xd32508 take the item's own name, description and icon when present is 0. Same function as tools/RootIdentity (kiln.tools' family roots, 26430625 only). content.shown_self: a new item swapped to its root base gets present 0 (shown_self.h).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 ?? ?? ?? ?? A8 08 74 07 BB ?? ?? ?? ?? EB ?? A8 10 74 07 BB"
+        }
+      ]
+    },
+    "content/ItemShownTooltip": {
+      "comment": "The item tooltip after its tool lookup (26430625 0xb212d1 in 0xb21000, 27054636 0xb275d1, 27063612 0xb275a1 in 0xb272d0): the three flag branches (IsBlueprint: ItemRegistryFind of the Construction Hammer's id; 0x40; bit 8) meet, store the tool's label text (movups [rdi+disp32], xmm0, the hooked 7 bytes) and then compare: test rsi,rsi (rsi the ItemInfo looked up for the tool, may be null); mov eax,[r14] (r14 the item's ItemInfo); cmp [rsi],eax; je (same id: the item's own name); lea rcx,[rsi+0x48] (the tool's name tag). The pattern pins those registers and the +0 id compare. content.shown_self_tooltip: rsi := r14 for a new item swapped to its root base (shown_self.h).",
+      "find": [
+        {
+          "pattern": "0F 11 87 ?? ?? ?? ?? F2 0F 11 8F ?? ?? ?? ?? 48 85 F6 74 ?? 41 8B 06 39 06 74 ?? 48 8D 4E 48"
+        }
+      ]
+    },
+    "content/ItemShownPresentation": {
+      "comment": "The item presentation constructor tools/MaterialPreview after its tool lookup (26430625 0xb1a5a6 in 0xb1a230, 27054636 0xb209a6, 27063612 0xb20976 in 0xb20600): the flag branches meet, store the tool's label text (movaps / movups [rbp+disp32], xmm0, the hooked 7 bytes: 0F 29 on 26430625, 0F 11 since 27054636) and compare: test rdi,rdi (rdi the ItemInfo looked up for the tool, may be null); mov eax,[rsi] (rsi the item's); cmp [rdi],eax; je; lea rcx,[rdi+0x48]. A different id makes it name the tool (and join the tool's and the item's names). content.shown_self_presentation: rdi := rsi for a new item swapped to its root base (shown_self.h).",
+      "find": [
+        {
+          "pattern": "0F ?? 85 ?? ?? ?? ?? 48 85 FF 74 ?? 8B 06 39 07 74 ?? 48 8D 4F 48"
+        }
+      ]
     }
   },
   "constants": {
@@ -188,6 +212,21 @@
       ],
       "constants": [
         "content/loca.language"
+      ]
+    },
+    "content.shown_self": {
+      "symbols": [
+        "content/ItemShown"
+      ]
+    },
+    "content.shown_self_tooltip": {
+      "symbols": [
+        "content/ItemShownTooltip"
+      ]
+    },
+    "content.shown_self_presentation": {
+      "symbols": [
+        "content/ItemShownPresentation"
       ]
     }
   }

@@ -60,6 +60,7 @@
 #include "services/kiln_gamedata.h"  // KILN_GD_TEMPLATES: an added station's placed form is a template clone
 #include "registry_live.h"
 #include "registry/visibility.h"
+#include "shown_self.h"  // the game's shown-item swap: a copy of a building tool shows as itself (client hooks below)
 #include "refs.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"  // the row content.text
@@ -100,6 +101,9 @@ const KilnAssetsApi* assets_api() {  // also used by refs.cpp
 namespace {
 std::atomic<std::shared_ptr<const registry::Visibility>> g_visibility{std::make_shared<const registry::Visibility>()};
 registry::FilterIo filter_io() { return {&rd, &near_alloc}; }
+// New item id -> its root base (the game item at the end of its BaseOn chain), recorded when a clone is built and read by the
+// client hooks on the game's shown-item swap (shown_self.h, "shown items" below).
+shown::Roots g_shown_roots;
 
 // ============================================================================================= engine ==========
 struct NcEngine {
@@ -116,6 +120,8 @@ struct NcEngine {
     bool loot = false;       // content.loot_new: the random-loot candidate getter (LootItems) is hooked
     uintptr_t loot_items_fn = 0;
     int64_t lootreg_data = 0x38, loot_items = 0x14;
+    // content.shown_self*: the game's shown-item swap (client): the item view helper, the tooltip, the presentation constructor
+    bool shown = false, shown_tooltip = false, shown_presentation = false;
 } N;
 
 // Item / recipe layouts (from reflection, built on first use).
@@ -1358,6 +1364,8 @@ uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, std::
 #endif
     settle_gear(d, p);
     if (!initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.item, why)) return 0;
+    // the game item it copies, through a copied new item to that one's (the game's shown-item swap, shown_self.h)
+    g_shown_roots.set(d.id, shown::root_base(base_id, !game_base, g_shown_roots.root_of(base_id)));
     return reinterpret_cast<uintptr_t>(p);
 }
 
@@ -4312,6 +4320,48 @@ LocaResult* __fastcall hk_loca(LocaResult* out, void* pool, uint32_t id) {
     return g_loca_hook.call<LocaResult*>(out, pool, id);
 }
 
+// ============================================================================================= shown items =====
+// The game's shown-item swap (shown_self.h; docs/re/building.md "In an inventory"): the client names and draws an item with a
+// building-tool flag as the tool the flag stands for, from the tool's id written into the code, in three places. A new item the
+// game would show as its root base (a copy of the Construction Hammer) is shown as itself there. Only the game's UI thread runs
+// these; g_shown_roots is read without a lock.
+kiln::RawHook g_shown_hook;
+kiln::MidHook2 g_shown_tooltip_hook, g_shown_presentation_hook;
+std::atomic<uint64_t> g_shown_fixed{0};  // answers changed (diagnostics: content's status line)
+
+bool shown_read_id(uint64_t p, uint32_t* out) { return rd(static_cast<uintptr_t>(p), out, 4); }
+
+// content/ItemShown (the item view helper, `{item, name tag, description tag, present}* (out, ItemInfo*)`), after the game's
+// answer: a swap of a new item to its root base becomes no swap, and the callers name, describe and draw the item itself.
+void item_shown_after(shown::Identity* out, const uint8_t* item) {
+    if (!out || !item || !out->present || g_shown_roots.empty()) return;
+    uint32_t id = 0;
+    if (!rd(reinterpret_cast<uintptr_t>(item) + L.i_id, &id, 4)) return;
+    if (shown::fix_identity(g_shown_roots, id, out)) g_shown_fixed.fetch_add(1, std::memory_order_relaxed);
+}
+
+shown::Identity* __fastcall hk_item_shown(shown::Identity* out, const uint8_t* item) {
+    shown::Identity* r = g_shown_hook.call<shown::Identity*>(out, item);
+    item_shown_after(r, item);
+    return r;
+}
+
+// content/ItemShownTooltip: the tooltip after its tool lookup, at the store before `test rsi, rsi`: rsi the ItemInfo looked up
+// for the tool (or null), r14 the item's (sigdb's pattern pins both, and the site's own id compare at +0).
+void hk_shown_tooltip(KilnRegisters& r) {
+    const uint64_t to = shown::fix_shown(g_shown_roots, r.rsi, r.r14, &shown_read_id);
+    if (to != r.rsi) g_shown_fixed.fetch_add(1, std::memory_order_relaxed);
+    r.rsi = static_cast<uintptr_t>(to);
+}
+
+// content/ItemShownPresentation: the item presentation constructor (tools/MaterialPreview) after its tool lookup, at the store
+// before `test rdi, rdi`: rdi the ItemInfo looked up for the tool (or null), rsi the item's.
+void hk_shown_presentation(KilnRegisters& r) {
+    const uint64_t to = shown::fix_shown(g_shown_roots, r.rdi, r.rsi, &shown_read_id);
+    if (to != r.rdi) g_shown_fixed.fetch_add(1, std::memory_order_relaxed);
+    r.rdi = static_cast<uintptr_t>(to);
+}
+
 // ============================================================================================= game texts ======
 // text() / text_info(): the game's own text of a loca tag id, in the language the game shows now (the row content.text).
 // The game has one LocaPool (made once at app start, docs/re/content.md section 8.1); the loca hooks above see it on
@@ -5317,7 +5367,8 @@ std::string nc_definitions_json() {
         Fingerprint f;
         f.add(in_world), f.add(listed), f.add(icon), f.add(d->version), f.add(d->orphan), f.add(d->placeholder);
         f.add(d->error), f.add(d->warnings), f.add(d->gear_notes), f.add(d->icon_problem), f.add(d->owner_label), f.add(d->source), f.add(d->mod);
-        f.add(d->icon_guid), f.add(d->base_guid);
+        const uint32_t root = d->kind == KILN_CONTENT_ITEMS ? g_shown_roots.root_of(d->id) : 0;
+        f.add(d->icon_guid), f.add(d->base_guid), f.add(root);
         if (f.h != d->listed_as || d->listed.empty()) {
             char idb[16];
             std::snprintf(idb, sizeof idb, "0x%08x", d->id);
@@ -5347,6 +5398,11 @@ std::string nc_definitions_json() {
                 // item's, or "icon"'s): Kiln.Ui's Ui.ItemImage draws the same (0.2.0-dev.29.15)
                 e["iconGuid"] = guid_text(d->icon_guid);
                 e["baseGuid"] = guid_text(d->base_guid);  // the item it was cloned from (its name when the definition gives none)
+                if (root) {  // the game item at the end of its BaseOn chain: the client hooks on the game's shown-item swap decide by it
+                    char rb[16];
+                    std::snprintf(rb, sizeof rb, "0x%08x", root);
+                    e["rootBase"] = rb;
+                }
                 if (!d->icon_file.empty()) {
                     e["iconFile"] = d->icon_file;
                     if (icon != -2) {
@@ -5776,6 +5832,16 @@ void nc_boot() {
     if (N.uitex) {
         N.uitex = g_uitex_hook.install(g_api, g_owner, N.uitex_fn, reinterpret_cast<void*>(&hk_uitex), "content/UiTextureGet");
     }
+    // the game's shown-item swap (shown_self.h): a new item the game would show as its root base shows as itself; each of the
+    // three places on its own (a build without one names such a copy after its base there only)
+    uintptr_t shown_fn = 0, shown_tip = 0, shown_pres = 0;
+    if (feat("content.shown_self") && sym("content/ItemShown", &shown_fn))
+        N.shown = g_shown_hook.install(g_api, g_owner, shown_fn, reinterpret_cast<void*>(&hk_item_shown), "content/ItemShown");
+    if (feat("content.shown_self_tooltip") && sym("content/ItemShownTooltip", &shown_tip))
+        N.shown_tooltip = g_shown_tooltip_hook.install(g_api, g_owner, shown_tip, &hk_shown_tooltip, "content/ItemShownTooltip");
+    if (feat("content.shown_self_presentation") && sym("content/ItemShownPresentation", &shown_pres))
+        N.shown_presentation =
+            g_shown_presentation_hook.install(g_api, g_owner, shown_pres, &hk_shown_presentation, "content/ItemShownPresentation");
     g_menu_wanted = N.menu;
     if (N.menu) {
         N.menu = g_menu_hook.install(g_api, g_owner, menu_fn, reinterpret_cast<void*>(&hk_menu), "content/CraftMenuCategories");
@@ -5811,6 +5877,9 @@ void nc_boot() {
         load_languages();
     }
     LOGI("new content: random loot of new items %s, drop tables %s", N.loot ? "on" : "off", E.drops ? "on" : "off");
+    if (g_api->side() == KILN_SIDE_CLIENT)
+        LOGI("new content: a copy of a building tool shows as itself in the item view %s, the tooltip %s, the item presentation %s",
+             N.shown ? "on" : "off", N.shown_tooltip ? "on" : "off", N.shown_presentation ? "on" : "off");
     if (N.menu) LOGI("new content: crafting menu lists on (app %p +0x%llx, workshops +0x%llx)", reinterpret_cast<void*>(N.ui_app),
                      (unsigned long long)N.app_config, (unsigned long long)N.menu_ws);
     early_boot();
