@@ -54,12 +54,15 @@ test("a removed mod's config is listed as not installed, read-only, in Mods, Mor
   // the open file is Beastmaster's, a live form
   await expect(dialog.getByRole("switch").first()).toBeEnabled();
   await expect(dialog.getByText("is not installed.")).toHaveCount(0);
-  // the removed mod's file: a hint, and switches and fields that cannot be changed
+  // the removed mod's file: a hint, and switches and fields that cannot be changed. The hint shows at once, the form only
+  // when the file has been read (ConfigEditor's query): a slow read (a loaded runner) is planned here, so that nothing is
+  // counted before the form is there
+  await page.evaluate(() => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock.planCommand("config_read", { delay: 500 }));
   await option(page, "new-items").click();
   await expect(dialog.getByText("new-items is not installed. Its settings are kept for when you add it back.")).toBeVisible();
   await expect(dialog.getByText("changes do nothing until the mod is back")).toBeVisible();
   const switches = dialog.getByRole("switch");
-  expect(await switches.count()).toBeGreaterThan(0);
+  await expect.poll(() => switches.count()).toBeGreaterThan(0);  // the form is there (drawn all at once)
   for (let i = 0; i < (await switches.count()); i++) await expect(switches.nth(i)).toBeDisabled();
   for (const box of await dialog.getByRole("spinbutton").all()) await expect(box).toBeDisabled();
   // the raw file is read-only too
