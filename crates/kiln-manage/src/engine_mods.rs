@@ -4693,15 +4693,19 @@ struct LiveFolder {
     defaults: Option<PathBuf>,
 }
 
-/// The folder the game reads the profile entry `m` of `kind` from in `game`, and whose it is. In order:
-/// - Kiln's copy: a receipt of this kind and id whose folder holds its marker (the profile's version first). Its
-///   defaults are the Library entry of the copy's own version when the Library has it (a copy Kiln kept back because
-///   its files changed is of an older version), else the profile's.
-/// - ShroudForge: the player's folder that serves the entry ([`sf_folder`]; several: none, as [`settings`] says).
-/// - An EML mod a native DLL reads in `<game>/mods/` and XHL plugins: that folder, or the player's own folder of the
-///   same mod under another name ([`game_path_of`]), while it is there.
-/// - Any other EML mod: while an own loader reads a folder (ShroudForge, Kiln's interpreter, EML's own loader), the
-///   player's folder of the same mod there; with none, kiln-eml runs the Library entry, which is then the live file.
+/// The folder the game reads the profile entry `m` of `kind` from in `game`, and whose it is. Only the folder the game
+/// reads NOW counts: a copy of Kiln's in another folder (left in the other route's folder after a route change, or kept
+/// back because its files changed after its own loader went and kiln-eml runs the Library entry) is read by nobody, so
+/// it is never the live one. Kiln's copy there (its receipt and marker name it) has the defaults of the Library entry
+/// of the copy's own version when the Library has it (a copy Kiln kept back because its files changed is of an older
+/// version), else the profile's. By kind:
+/// - ShroudForge: the folder ShroudForge reads for the entry on the game's route ([`sf_folder`]): Kiln's copy, or the
+///   player's folder that serves the entry (several: none, as [`settings`] says).
+/// - An EML mod a native DLL reads in `<game>/mods/` and XHL plugins: Kiln's copy in that folder, else the folder there
+///   or the player's own folder of the same mod under another name ([`game_path_of`]), while it is there.
+/// - Any other EML mod: while an own loader reads a folder (ShroudForge, Kiln's interpreter, EML's own loader), Kiln's
+///   copy there or the player's folder of the same mod there; with none, kiln-eml runs the Library entry, which is then
+///   the live file.
 ///
 /// None: the game reads no copy of the mod yet (not placed: activation places it).
 fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, m: &crate::profile::ProfileMod, game: &Path)
@@ -4710,23 +4714,24 @@ fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind
         kind, id: m.id.clone(), version: version.into(), hash: hash.into() }).ok().filter(|p| p.is_dir());
     let library = lib(&m.version, &m.hash);
     let receipts = placements(game)?;
-    let mut ours: Vec<&Placement> = receipts.iter().filter(|r| r.marker.kind == kind && r.marker.id == m.id
-        && !r.path.is_symlink() && r.path.is_dir() && marker(&r.path).as_ref() == Some(&r.marker)).collect();
-    ours.sort_by_key(|r| !(r.marker.version == m.version && r.marker.hash == m.hash));
-    if let Some(r) = ours.first() {
-        return Ok(Some(LiveFolder { dir: r.path.clone(), owner: ConfigOwner::Kiln, root: game.to_path_buf(),
-            defaults: lib(&r.marker.version, &r.marker.hash).or(library) }));
-    }
+    let kilns = |dir: &Path| receipts.iter().find(|r| same_folder(&r.path, dir) && r.marker.kind == kind && r.marker.id == m.id)
+        .filter(|r| !dir.is_symlink() && dir.is_dir() && marker(dir).as_ref() == Some(&r.marker))
+        .map(|r| LiveFolder { dir: dir.to_path_buf(), owner: ConfigOwner::Kiln, root: game.to_path_buf(),
+            defaults: lib(&r.marker.version, &r.marker.hash).or_else(|| library.clone()) });
     let at = |dir: PathBuf, owner: ConfigOwner| Some(LiveFolder { dir, owner, root: game.to_path_buf(), defaults: library.clone() });
+    let route = crate::sfi_routing::route_of(game);
     Ok(match kind {
-        ModKind::ShroudForge => match sf_folder(game, &m.id, library.as_deref(), false, &crate::sfi_routing::route_of(game))? {
-            SfFolder::At(dir, own) => at(dir, if own { ConfigOwner::Own } else { ConfigOwner::Kiln }),
+        ModKind::ShroudForge => match sf_folder(game, &m.id, library.as_deref(), false, &route)? {
+            SfFolder::At(dir, true) => at(dir, ConfigOwner::Own),
+            SfFolder::At(dir, false) => kilns(&dir).or_else(|| at(dir, ConfigOwner::Kiln)),
             SfFolder::Several(_) | SfFolder::Nowhere => None,
         },
-        ModKind::Eml | ModKind::Xhl if game_folder_of(dirs, kind, m).is_some() => game_path_of(dirs, kind, m, game)
-            .filter(|p| !p.is_symlink() && p.is_dir()).and_then(|p| at(p, ConfigOwner::Own)),
+        ModKind::Eml | ModKind::Xhl if game_folder_of(dirs, kind, m).is_some() => {
+            let folder = game_folder_of(dirs, kind, m).expect("checked");
+            kilns(&game.join(EML_GAME_MODS).join(folder)).or_else(|| game_path_of(dirs, kind, m, game)
+                .filter(|p| !p.is_symlink() && p.is_dir()).and_then(|p| at(p, ConfigOwner::Own)))
+        }
         ModKind::Eml => {
-            let route = crate::sfi_routing::route_of(game);
             let view = crate::own_loaders::ProfileView::of_profile(profile).with_library(dirs, profile);
             let loaders = crate::own_loaders::find_routed(game, Some(&view), &route);
             let root = crate::own_loaders::of_kind(&loaders, ModKind::Eml)
@@ -4738,15 +4743,17 @@ fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind
                     Some(copy) => LiveFolder { dir: copy, owner: ConfigOwner::Library, root: game.to_path_buf(), defaults: Some(dir.clone()) },
                     None => LiveFolder { dir: dir.clone(), owner: ConfigOwner::Library, root: library_root(dir).to_path_buf(), defaults: Some(dir.clone()) },
                 }),
-                (Some(root), Some(src)) => {
+                (Some(root), src) => {
                     let dst = root.join(&m.id);
+                    if let Some(copy) = kilns(&dst) { return Ok(Some(copy)); }
+                    let Some(src) = src else { return Ok(None) };
                     let id = manifest_id_raw(src);
                     let holds = |p: &Path| !p.is_symlink() && p.is_dir() && marker(p).is_none()
                         && id.as_deref().is_some_and(|id| manifest_id_raw(p).is_some_and(|o| o.eq_ignore_ascii_case(id)));
                     if holds(&dst) { at(dst, ConfigOwner::Own) }
                     else { same_mod_elsewhere(&root, kind, src, &dst).and_then(|p| at(p, ConfigOwner::Own)) }
                 }
-                (_, None) => None,
+                (None, None) => None,
             }
         }
         _ => None,

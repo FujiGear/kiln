@@ -1580,3 +1580,30 @@ fn restoring_a_kept_config_keeps_what_the_live_file_held_when_it_is_the_players(
     let c = engine_mods::live_configs(&s.dirs, &p, ModKind::Eml, "speedy", Some(&s.game)).unwrap().remove(0);
     assert_eq!(c.kept.as_deref(), Some("config.txt.kept-2"));
 }
+
+/// A copy of Kiln's the game no longer reads is not the live file. No ShroudForge mod is on any more, so ShroudForge no
+/// longer runs the EML mods and kiln-eml runs the Library entry; Kiln's copy stays in the mods folder only because the
+/// player changed its code ("managed copy changed"). The Live settings file is the Library's (read-only), and "Use the
+/// package's default" writes nothing into the copy nobody reads.
+#[test]
+fn a_kept_back_copy_the_game_no_longer_reads_is_not_the_live_config() {
+    let s = setup("live-config-left");
+    let src = legacy(&s.t.0, "speedy", "1.0.0");
+    put(&src, "config.txt", b"speed=20\n");
+    let m = import(&s.dirs, &src, ModKind::Eml, "speedy");
+    let mut p = s.profile(vec![pm(&m, true)]);
+    engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    let copy = s.game.join("mods/speedy");
+    put(&copy, "config.txt", b"speed=2\n");
+    put(&copy, "src/mod.lua", b"-- mine\nreturn {}");
+    p.mods.shroudforge.clear();
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.iter().any(|r| r.path == copy), "{rep:?}");
+    let c = engine_mods::live_configs(&s.dirs, &p, ModKind::Eml, "speedy", Some(&s.game)).unwrap();
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].owner, engine_mods::ConfigOwner::Library, "{c:?}");
+    assert!(!Path::new(&c[0].live).starts_with(&copy), "{c:?}");
+    let err = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, "speedy", &s.game, "config.txt", true, &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::Refused, "{err:?}");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"speed=2\n");
+}
