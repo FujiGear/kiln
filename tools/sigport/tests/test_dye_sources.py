@@ -24,6 +24,35 @@ BUILDS = {
 }
 
 
+
+class DyeUiLocalPlayer(unittest.TestCase):
+    """The palette's local player comes from sigdb ui/play.localEntity (per build), never a fixed PlayStateUi offset:
+    27054636 moved it from +0x18 to +0x20, and a fixed +0x18 never matched the player's offer (no source rows)."""
+
+    def test_the_feature_needs_the_captured_local_player(self):
+        definitions = json.loads((ROOT / "sigdb/symbols/client.d/dye-sources.json").read_text())
+        self.assertIn("ui/play.localEntity", definitions["features"]["crafting.dye_ui"]["constants"])
+        source = (ROOT / "native/services/items/dyes.cpp").read_text()
+        body = source[source.index("bool ui_player("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("play_local", body)
+        self.assertNotIn("(play),0x18)", body)
+        self.assertIn('"ui/play.localEntity"', source)
+
+    def test_the_local_player_offset_per_build(self):
+        exes = [p for p in os.environ.get("KILN_DYE_CLIENT_EXES", "").split(os.pathsep) if p]
+        if not exes:
+            self.skipTest("set KILN_DYE_CLIENT_EXES to client 26430625 / 27054636 copies")
+        want = {"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": 0x18,
+                "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": 0x20}
+        for exe in exes:
+            sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+            with self.subTest(build=sha[:8]):
+                _, consts, features = Resolver(Image(exe), merged(ROOT / "sigdb/symbols/client.json")).run()
+                self.assertEqual(want[sha], consts["ui/play.localEntity"]["value"])
+                if sha.startswith("9dc2f50d"):
+                    self.assertTrue(features.get("crafting.dye_ui"))
+
 class DyeSignatures(unittest.TestCase):
     def test_reserved_index_is_a_full_wire_byte_on_both_builds(self):
         for side, (env, sha, _) in BUILDS.items():

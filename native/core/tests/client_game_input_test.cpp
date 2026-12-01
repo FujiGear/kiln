@@ -681,6 +681,26 @@ void names_per_build() {
     fake_types::use(fake_types::kOld);
 }
 
+// The input message's step register, per build from client/msg.step_modrm (the ModRM of its `cmp r?d, [slot + 0xc]`):
+// r14d on 26430625 (45 3B 74 24 0C), r12d on 27054636 (45 3B 67 0C). A fixed r14d read a pointer's low half on 27054636,
+// so the guard cleared every Kiln press before the message sent it.
+void test_step_register() {
+    uint32_t reg = 0;
+    check(gi::step_register(0x74, &reg) && reg == 14, "step: 26430625's cmp r14d, [r12 + 0xc] names r14", hex(reg));
+    reg = 0;
+    check(gi::step_register(0x67, &reg) && reg == 12, "step: 27054636's cmp r12d, [r15 + 0xc] names r12", hex(reg));
+    reg = 99;
+    check(!gi::step_register(0xE4, &reg) && reg == 99, "step: a register operand (mod 3) is refused");
+    check(!gi::step_register(0x24, &reg) && !gi::step_register(0xA4, &reg), "step: a no-disp or disp32 form is refused");
+    check(!gi::step_register(-1, &reg) && !gi::step_register(0x174, &reg), "step: a value outside a byte is refused");
+    KilnRegisters r{};
+    r.r8 = 0x1111111100000008ull, r.r9 = 9, r.r10 = 10, r.r11 = 11, r.r12 = 0xdeadbeef0000000cull, r.r13 = 13;
+    r.r14 = 0x00007ff600001234ull, r.r15 = 15;
+    check(gi::step_of(r, 12) == 0xc && gi::step_of(r, 14) == 0x1234 && gi::step_of(r, 8) == 8 && gi::step_of(r, 15) == 15,
+          "step: the low dword of the build's register");
+    check(gi::step_of(r, 7) == 0 && gi::step_of(r, 16) == 0, "step: a register outside r8..r15 reads 0");
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -694,6 +714,7 @@ int main() {
     test_subscribers();
     test_repeat_through_samples();
     test_guard();
+    test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

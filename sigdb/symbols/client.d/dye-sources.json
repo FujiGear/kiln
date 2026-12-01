@@ -75,7 +75,7 @@
   "features": {
     "crafting.dye_ui": {
       "symbols": ["dyes/client.PaletteGrid", "dyes/client.PaletteBuild", "dyes/client.RowCount", "dyes/client.DetailCount", "dyes/client.TintCommand", "@dyes/client.PaletteFields", "@dyes/client.TintCommandSlots", "@dyes/WireRoot", "dyes/WireRoot", "ui/UiApp"],
-      "constants": ["dyes/ui.palettes", "dyes/ui.palette_count"]
+      "constants": ["dyes/ui.palettes", "dyes/ui.palette_count", "ui/play.localEntity"]
     }
   }
 }

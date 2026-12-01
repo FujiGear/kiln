@@ -329,6 +329,28 @@ int64_t elapsed(int64_t now, int64_t start) {
     return static_cast<int64_t>(static_cast<uint64_t>(now) - static_cast<uint64_t>(start));
 }
 
+bool step_register(int64_t modrm, uint32_t* reg) {
+    if (modrm < 0 || modrm > 0xff || (modrm & 0xc0) != 0x40) return false;  // mod 01: [base + disp8]
+    *reg = 8 + ((static_cast<uint32_t>(modrm) >> 3) & 7);                     // REX.R (the pinned 45): r8..r15
+    return true;
+}
+
+uint32_t step_of(const KilnRegisters& r, uint32_t reg) {
+    uintptr_t v = 0;
+    switch (reg) {
+        case 8: v = r.r8; break;
+        case 9: v = r.r9; break;
+        case 10: v = r.r10; break;
+        case 11: v = r.r11; break;
+        case 12: v = r.r12; break;
+        case 13: v = r.r13; break;
+        case 14: v = r.r14; break;
+        case 15: v = r.r15; break;
+        default: return 0;
+    }
+    return static_cast<uint32_t>(v & 0xffffffffu);
+}
+
 uint32_t gate_reason(const GateFacts& f) {
     if (!f.known) return KILN_GAME_INPUT_GATE_UNKNOWN;
     if (!f.playing) return KILN_GAME_INPUT_GATE_NOT_PLAYING;

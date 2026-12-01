@@ -25,7 +25,10 @@ Tags: **[dis]** disassembly, **[refl]** the game's reflection.
   the three `mask` stores at `+0x3a0`: a word written at `0x3af55f` is the word the message copies and the client
   programs read. **[dis]**
 - **The stale press guard sits at `0x3a8a03`**, the message's first instruction after its "step already sent" early
-  return, right before it copies the record: `r13` the record, `edi` the entity, `r14d` the step. **[dis]**
+  return, right before it copies the record: `r13` the record, `edi` the entity, `r14d` the step. **[dis]** Client
+  27054636 keeps the step in `r12d` (`mov r12d, r8d` at `0x3ad26f`; `cmp r12d, [r15 + 0xc]`; the link at `0x3ad2c0`)
+  and `r14` holds the input object, so Kiln reads the register the early return compares, captured per build as
+  `client/msg.step_modrm` (that `cmp`'s ModRM byte), never a fixed one. **[dis]**
 - **The author's two sites match** at their RVAs: site 19's pattern at `0x3af639` (their selected `0x3af649`), site 20's
   at `0x3a89f9` (selected `0x3a8a03`, the same instruction as Kiln's guard). Their register contracts agree with the
   disassembly. **[dis]**

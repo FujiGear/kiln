@@ -51,7 +51,7 @@
   ],
   "declared": {
     "symbols": 1531,
-    "constants": 1474,
+    "constants": 1482,
     "features": 352
   },
   "features": {
@@ -812,7 +812,7 @@
     "npcdialog/SayLine": "0xd99fe0",
     "npcdialog/SetLine": "0xd99f60",
     "npcspeech/BubbleDraw": "0xd25830",
-    "npcspeech/NpcBubble": "0xcdfbb5",
+    "npcspeech/NpcBubble": "0xcdfbb0",
     "npcspeech/PickLines": "0xdb3550",
     "outline/ColorConvert": "0x127560",
     "outline/DynamicModelSet": "0x30cce5",
@@ -1574,6 +1574,7 @@
     "client/input.slot": "0x658",
     "client/input.step": "0xe19a9c",
     "client/input.world": "0x8",
+    "client/msg.step_modrm": "0x67",
     "client/nrw.charge": "0x10",
     "client/nrw.hash": "0x959918c4",
     "client/nrw.item": "0x38",
@@ -1901,9 +1902,16 @@
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
     "limits/altars.table": "0x1b8",
+    "locks/client.row_amount": "0xde",
+    "locks/client.row_item": "0xd8",
+    "locks/client.ui_count": "0x6a8",
+    "locks/client.ui_result": "0x6a0",
     "locks/lock.amount": "0x16",
     "locks/lock.item": "0x10",
     "locks/lock.mask": "0x18",
+    "locks/paid.left": "0x58",
+    "locks/paid.result": "0x50",
+    "locks/paid.tx": "0x1f0",
     "map/centering.scope": "0x60",
     "map/view.cursor": "0x28",
     "map/view.pan": "0x1d0",
@@ -3511,6 +3519,7 @@
       "constants": {
         "client/input.play": "static",
         "client/input.slot": "static",
+        "client/msg.step_modrm": "static",
         "client/nrw.charge": "static",
         "client/nrw.hash": "static",
         "client/nrw.item": "static",
@@ -5364,9 +5373,16 @@
         "locks/client.UiLockCountRet": "static"
       },
       "constants": {
+        "locks/client.row_amount": "static",
+        "locks/client.row_item": "static",
+        "locks/client.ui_count": "static",
+        "locks/client.ui_result": "static",
         "locks/lock.amount": "static",
         "locks/lock.item": "static",
-        "locks/lock.mask": "static"
+        "locks/lock.mask": "static",
+        "locks/paid.left": "static",
+        "locks/paid.result": "static",
+        "locks/paid.tx": "static"
       },
       "features": {
         "items.lock_sources": "static"

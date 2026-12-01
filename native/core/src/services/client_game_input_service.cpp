@@ -7,7 +7,8 @@
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
 //    input, client/InputObserved), which hands each visit of the local player here (set_consumer);
 //  - the stale press guard: one kiln.hooks mid link at client/InputMessageCopy, in the input message right before it
-//    copies the record (r13 = the record, edi = its entity, r14d = the message's step);
+//    copies the record (r13 = the record, edi = its entity, the message's step in the build's register: r14d on
+//    26430625, r12d on 27054636, captured per build as client/msg.step_modrm);
 //  - the gates, from kiln.ui (its screen and status) and the foreground window, at each client world Pre;
 //  - the held item's kind from kiln.items' catalog and the bow's draw from the local player's NetworkRangedWeapon in the
 //    client world (the game's GetComponent).
@@ -60,6 +61,7 @@ constexpr const char* kCap = "client.game_input";
 constexpr const char* kFeature = "client.game_input_sites";
 
 uintptr_t g_message = 0;   // client/InputMessageCopy
+uint32_t g_step_reg = 0;   // the message's step register there (client/msg.step_modrm; gi::step_register)
 void* g_get_component = nullptr;
 gi::Layout g_layout_ready{};
 // keen::ecs::NetworkRangedWeapon (sigdb client.game_input_sites constants)
@@ -136,11 +138,12 @@ void on_visit(uintptr_t record, uintptr_t input, uintptr_t world, KilnEntity ent
     gi::observe({record, input, world, entity, session, version}, kGame);
 }
 
-// At client/InputMessageCopy: r13 = the record the message copies next, edi = its entity, r14d = the message's step.
-// Reads registers only; may clear Kiln's own bits in the record (client_game_input.cpp, message()).
+// At client/InputMessageCopy: r13 = the record the message copies next, edi = its entity, the message's step in the
+// build's step register (read_layout). Reads registers only; may clear Kiln's own bits in the record
+// (client_game_input.cpp, message()).
 void KILN_CALL on_message(KilnRegisters* r, void*) {
-    gi::message(r->r13, static_cast<KilnEntity>(r->rdi & 0xffffffffu), static_cast<uint32_t>(r->r14 & 0xffffffffu),
-                live_client_session(), kGame);
+    gi::message(r->r13, static_cast<KilnEntity>(r->rdi & 0xffffffffu), gi::step_of(*r, g_step_reg), live_client_session(),
+                kGame);
 }
 
 // ---- the gates: kiln.ui's screen and status, and the foreground window, at each client world Pre ----
@@ -273,6 +276,7 @@ const char* read_layout(gi::Layout* l) {
         {"client/nrw.size", 0x40, 0x70, 0},              {"client/nrw.state", 0, 0x6f, 0},
         {"client/nrw.type", 0, 0x6f, 0},                 {"client/nrw.charge", 0, 0x68, 0},
         {"client/nrw.start", 0, 0x68, 0},                {"client/nrw.item", 0, 0x6c, 0},
+        {"client/msg.step_modrm", 0, 0xff, 0},
     };
     for (Want& w : want)
         if (!sigdb::constant(w.name, &w.value) || w.value < w.lo || w.value > w.hi)
@@ -285,6 +289,8 @@ const char* read_layout(gi::Layout* l) {
     layout.step = v(3);
     layout.period = v(4);
     g_rw = {v(5), v(7), v(8), v(9), v(10), v(11), v(6)};
+    if (!gi::step_register(want[12].value, &g_step_reg))
+        return "client.game_input_sites' input message step register (client/msg.step_modrm) is not a [base + disp8] compare";
     if (g_rw.charge + 8 > g_rw.size || g_rw.start + 8 > g_rw.size || g_rw.item + 4 > g_rw.size ||
         g_rw.state >= g_rw.size || g_rw.type >= g_rw.size)
         return "a client.game_input_sites NetworkRangedWeapon offset is outside the component";
