@@ -196,6 +196,8 @@ internal static unsafe class DamageDispatch
             {
                 if (!e.Active || e.Mod is { Alive: false }) continue;
                 ModContext.CurrentMod = e.Mod;
+                var amount = h->Amount;
+                var crit = h->Crit;
                 try
                 {
                     var calc = new DamageCalculation(h);
@@ -203,6 +205,8 @@ internal static unsafe class DamageDispatch
                 }
                 catch (Exception ex)
                 {
+                    h->Amount = amount;
+                    h->Crit = crit;
                     if (Interlocked.Increment(ref e.Faults) <= 3)
                     {
                         var text = $"combat: an OnDamageCalculated handler threw: {ex.GetType().Name}: {ex.Message}";

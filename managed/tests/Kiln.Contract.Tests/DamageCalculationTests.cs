@@ -210,6 +210,7 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         using var bad = Combat.OnDamageCalculated((ref DamageCalculation hit) =>
         {
             hit.Amount = 1;
+            hit.Crit = false;
             throw new InvalidOperationException("boom");
         }, priority: 1);
         using var good = Combat.OnDamageCalculated((ref DamageCalculation hit) => after = hit.Amount);
@@ -217,8 +218,9 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         {
             var h = Blizzard();
             Run(ref h);
+            Assert.Equal(1, h.Crit);
         }
-        Assert.Equal(1, after);  // what the thrower wrote before it threw stays (a handler owns its writes)
+        Assert.Equal(179, after);  // a skipped handler leaves the preceding handler's decision intact
         Assert.Equal(3, Backend.Lines.Count(l => l.Contains("OnDamageCalculated handler threw", StringComparison.Ordinal)));
     }
 
