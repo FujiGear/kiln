@@ -94,6 +94,59 @@ public sealed class ZoneShapeTests : AdminTest
         Assert.False(Ops.PvpZonesAt(new WorldPosition(0, 0, 5)).Safe);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void All_box_effects_use_the_same_closed_corners_as_protection(bool followsBase)
+    {
+        if (followsBase)
+        {
+            _boxes[Altar] = (new WorldPosition(8.55, 18.55, 28.55), new WorldPosition(11.65, 21.65, 31.65));
+            Ops.ZonesAdd(J.O($$"""{"name":"Cell","base":"{{Altar}}","deny":["build"],"pvp":"safe","heal":5,"calm":true}"""), Log);
+        }
+        else
+            Ops.ZonesAdd(J.O("""{"name":"Cell","x":10.1,"y":20.1,"z":30.1,"shape":"box","size":{"x":3.1,"y":3.1,"z":3.1},"deny":["build"],"pvp":"safe","heal":5,"calm":true}"""), Log);
+        var z = Live("Cell");
+        var c = z.Center;
+        WorldPosition[] faces = [z.Min, z.Max, c with { X = z.Min.X }, c with { X = z.Max.X },
+            c with { Y = z.Min.Y }, c with { Y = z.Max.Y }, c with { Z = z.Min.Z }, c with { Z = z.Max.Z }];
+        foreach (var p in faces)
+        {
+            Assert.True(z.Contains(p));
+            Assert.True(Ops.PvpZonesAt(p).Safe, $"PvP face {p}");
+            Assert.Equal((double?)5, Ops.HealAt(p));
+            Assert.True(Ops.CalmAt(p), $"calm face {p}");
+        }
+        WorldPosition[] outside = [c with { X = Math.BitDecrement(z.Min.X) }, c with { X = Math.BitIncrement(z.Max.X) },
+            c with { Y = Math.BitDecrement(z.Min.Y) }, c with { Y = Math.BitIncrement(z.Max.Y) },
+            c with { Z = Math.BitDecrement(z.Min.Z) }, c with { Z = Math.BitIncrement(z.Max.Z) }];
+        foreach (var p in outside)
+        {
+            Assert.False(z.Contains(p));
+            Assert.False(Ops.PvpZonesAt(p).Safe);
+            Assert.Null(Ops.HealAt(p));
+            Assert.False(Ops.CalmAt(p));
+        }
+        // The same holds after the saved corners have been read again.
+        Ops.ReloadZonesForTests(Log);
+        Assert.True(Ops.PvpZonesAt(z.Max).Safe);
+        Assert.Equal((double?)5, Ops.HealAt(z.Max));
+        Assert.True(Ops.CalmAt(z.Max));
+    }
+
+    [Fact]
+    public void Sphere_effects_still_use_the_closed_spherical_distance()
+    {
+        Ops.ZonesAdd(J.O("""{"name":"Ball","x":10,"y":20,"z":30,"radius":5,"pvp":"arena","heal":5,"calm":true}"""), Log);
+        foreach (var p in new[] { new WorldPosition(10, 20, 30), new WorldPosition(13, 24, 30), new WorldPosition(10, 20, 35), new WorldPosition(13.001, 24, 30), new WorldPosition(15, 25, 35) })
+        {
+            var inside = Live("Ball").Contains(p);
+            Assert.Equal(inside, Ops.PvpZonesAt(p).Arena);
+            Assert.Equal(inside ? (double?)5 : null, Ops.HealAt(p));
+            Assert.Equal(inside, Ops.CalmAt(p));
+        }
+    }
+
     [Fact]
     public void Zones_add_refuses_a_size_out_of_range_and_says_how_a_box_is_given()
     {

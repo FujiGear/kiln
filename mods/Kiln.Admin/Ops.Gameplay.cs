@@ -327,12 +327,10 @@ internal static partial class Ops
         return (safe, arena);
     }
 
-    /// <summary>Whether a position lies in a zone (PvP, heal and calm). A box of its own: |dx| &lt;= x/2, |dy| &lt;= y/2,
-    /// |dz| &lt;= z/2 around its centre, its faces inside, as the game's own box test (Kiln.Gameplay) has them.</summary>
-    private static bool Inside(SavedZone s, WorldPosition p) => s.Size is { Length: 3 } sz
-        ? Math.Abs(p.X - s.X) <= sz[0] / 2 && Math.Abs(p.Y - s.Y) <= sz[1] / 2 && Math.Abs(p.Z - s.Z) <= sz[2] / 2
-        : s.Min is { Length: 3 } mn && s.Max is { Length: 3 } mx
-        ? p.X >= mn[0] && p.Y >= mn[1] && p.Z >= mn[2] && p.X < mx[0] && p.Y < mx[1] && p.Z < mx[2]
+    /// <summary>Whether a position lies in a zone (PvP, heal and calm). Every box uses the same closed Min/Max bounds
+    /// sent to Kiln.Gameplay: subtracting the centre again can round a decimal-sized box's face outside.</summary>
+    private static bool Inside(SavedZone s, WorldPosition p) => s.Min is { Length: 3 } mn && s.Max is { Length: 3 } mx
+        ? p.X >= mn[0] && p.Y >= mn[1] && p.Z >= mn[2] && p.X <= mx[0] && p.Y <= mx[1] && p.Z <= mx[2]
         : p.DistanceTo(new WorldPosition(s.X, s.Y, s.Z)) <= s.Radius;
 
     private static ProtectionZone ToZone(SavedZone s)
