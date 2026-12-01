@@ -231,6 +231,9 @@ internal static partial class Ops
             : own is not null ? own.Size!
             : had?.Min is { Length: 3 } mn && had.Max is { Length: 3 } mx ? [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]]
             : throw new AdminError("a box zone needs size {x, y, z} (the full length of each side, 1 to 4000 metres)");
+        // A base's box has no per-side limit; a box of its own must also be readable on the next load.
+        if (!size.All(ValidSide))
+            throw new AdminError($"size must be {{x, y, z}}, each {ZoneSideMin} to {ZoneSideMax} metres (send an explicit size when leaving this base)");
         bool Kept(string key) => had is not null && !req.ContainsKey(key);
         return WithSize(new SavedZone(name, Kept("x") ? had!.X : Number(req, "x"), Kept("y") ? had!.Y : Number(req, "y"),
             Kept("z") ? had!.Z : Number(req, "z"), 1, deny, owners, allowAdmins), size);

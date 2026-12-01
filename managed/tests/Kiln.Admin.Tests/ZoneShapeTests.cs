@@ -245,6 +245,29 @@ public sealed class ZoneShapeTests : AdminTest
         Assert.Equal(new WorldPosition(0, 10, 0), Live("Home").Min);
     }
 
+    [Theory]
+    [InlineData(0.5, 2, 2)]
+    [InlineData(2, 0.5, 2)]
+    [InlineData(2, 2, 0.5)]
+    [InlineData(4001, 2, 2)]
+    [InlineData(2, 4001, 2)]
+    [InlineData(2, 2, 4001)]
+    public void Leaving_a_base_cannot_inherit_a_size_that_would_be_skipped_on_reload(double x, double y, double z)
+    {
+        _boxes[Altar] = (new WorldPosition(0, 0, 0), new WorldPosition(x, y, z));
+        Ops.ZonesAdd(J.O($$"""{"name":"Home","base":"{{Altar}}","deny":["build"]}"""), Log);
+        var before = File.ReadAllBytes(File_);
+        Assert.Contains("size must be", Refused("""{"name":"Home","base":null,"shape":"box"}""", this));
+        Assert.Equal(before, File.ReadAllBytes(File_));
+        Assert.Equal(Altar, Row("Home")["base"]!.GetValue<string>());
+        Assert.Equal(new WorldPosition(x, y, z), Live("Home").Max);
+        // An explicit valid size still lets the admin leave this base, and survives a reload.
+        Ops.ZonesAdd(J.O("""{"name":"Home","base":null,"shape":"box","size":{"x":2,"y":4,"z":6}}"""), Log);
+        Ops.ReloadZonesForTests(Log);
+        Assert.Equal((2.0, 4.0, 6.0), Xyz(Row("Home")["size"]));
+        Assert.Null(Row("Home")["base"]);
+    }
+
     /// <summary>SavedZone as Kiln.Admin 0.2.0-dev.32.2 has it (the file an admin has today).</summary>
     private sealed record SavedZone322(string Name, double X, double Y, double Z, double Radius, string[] Deny, ulong[] Owners, bool AllowAdmins)
     {
