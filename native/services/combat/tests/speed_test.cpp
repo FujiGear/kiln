@@ -3,7 +3,10 @@
 // routes, the clock / graph / bow arithmetic, the four hook bodies over a register block (which runs scale, which are left
 // alone), the graph bindings between a binding and a later evaluation, and a bow draw in progress keeping its durations.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <thread>
@@ -11,8 +14,10 @@
 
 #include <chrono>
 
+#include "../sampler_bind.h"
 #include "../sampler_core.h"
 #include "../speed_core.h"
+#include "../weapon_class.h"
 
 using namespace kc::speed;
 
@@ -107,10 +112,10 @@ static void routes() {
     // the item list: sorted, deduplicated, bad kinds refused
     ItemKinds items;
     CHECK(!items.ready() && items.kind(42) == kNone);
-    const KilnActionItemKind list[] = {{300, KILN_ACTION_TOOL, {}}, {42, KILN_ACTION_MELEE, {}}, {300, KILN_ACTION_TOOL, {}}, {77, KILN_ACTION_BOW, {}}};
+    const KilnActionItemKind list[] = {{300, KILN_ACTION_TOOL, 0, {}}, {42, KILN_ACTION_MELEE, 0, {}}, {300, KILN_ACTION_TOOL, 0, {}}, {77, KILN_ACTION_BOW, 0, {}}};
     CHECK(items.set(list, 4) && items.ready() && items.size() == 3);
     CHECK(items.kind(42) == KILN_ACTION_MELEE && items.kind(77) == KILN_ACTION_BOW && items.kind(300) == KILN_ACTION_TOOL && items.kind(5) == kNone);
-    const KilnActionItemKind bad[] = {{1, 3, {}}};
+    const KilnActionItemKind bad[] = {{1, 3, 0, {}}};
     CHECK(!items.set(bad, 1) && items.size() == 3);
     KilnActionItemKind out[2];
     CHECK(items.copy(out, 2) == 3 && out[0].item == 42 && out[1].item == 77);
@@ -159,7 +164,7 @@ struct World {
         L.server_actor = -0x7C;
         L.client_actor = 0x14;
         L.bow_params = 0x1B0;
-        const KilnActionItemKind list[] = {{0xAA, KILN_ACTION_MELEE, {}}, {0xBB, KILN_ACTION_BOW, {}}, {0xCC, KILN_ACTION_TOOL, {}}};
+        const KilnActionItemKind list[] = {{0xAA, KILN_ACTION_MELEE, 0, {}}, {0xBB, KILN_ACTION_BOW, 0, {}}, {0xCC, KILN_ACTION_TOOL, 0, {}}};
         items.set(list, 3);
     }
     Env env(uint8_t scope, uint8_t program, uint32_t step = 100, uint32_t local = 0) {
@@ -698,6 +703,212 @@ static void cost() {
     CHECK(w.counters.seq == static_cast<uint64_t>(kSteps) * 4);
 }
 
+// ---- kiln#172: the combo timing cykel-far measured, step by step (docs/re/action-speed.md, "Skill speed nodes") ----
+// The game hands a combo link to the next one on the first step whose sequence time reaches the SetActionOportunity's
+// followUpTime (the next link starts at 0); Kiln only scales each step's elapsed time. Heavy Hitter and Swift Blades are
+// not rates: the weapons' own data gives them earlier followUpTimes (the greatsword's 816 / 900 / 1316 ms become 716 /
+// 900 / 1116 ms with Heavy Hitter: its second-link event is listed after the default one, and the game takes the first).
+// These pin Kiln's arithmetic to the measured step counts at 60 steps a second: 182 (no node), 164 (Heavy Hitter), 167
+// (ActionSpeed 1.10: 2.783 s, 43 of 43 combos), 100 (one-handed sword, both ways).
+static uint32_t combo_steps(const std::vector<int64_t>& follow_up_ms, float rate) {
+    World w;
+    bool any = false;
+    const float d[3] = {rate, 1.0f, 1.0f};
+    w.rates.set(d, nullptr, 0, &any);
+    uint32_t steps = 0;
+    for (int64_t f : follow_up_ms) {
+        int64_t t = 0;
+        while (t < f * 1'000'000) {
+            SeqFrame fr(3, kPrimary, 0xAA);
+            fr.elapsed = 16'666'667;  // one step at 60 per second (a 16,666,666 ns step would make 900 ms 55 steps, not 54)
+            seq_clock(fr.r, w.L, w.env(kAuthority, kProgSim, 100 + steps), w.counters);
+            t += fr.elapsed;
+            ++steps;
+        }
+    }
+    return steps;
+}
+
+static void combo_timing() {
+    const std::vector<int64_t> gs = {816, 900, 1316}, gs_heavy_hitter = {716, 900, 1116};
+    const std::vector<int64_t> sword = {550, 550, 800}, sword_swift_blades = {450, 450, 760};
+    CHECK(combo_steps(gs, 1.0f) == 182);              // 3.033 s a combo, 1.011 s an attack
+    CHECK(combo_steps(gs_heavy_hitter, 1.0f) == 164); // the game's node: 2.733 s
+    CHECK(combo_steps(gs, 1.10f) == 167);             // ActionSpeed 1.10: 2.783 s, 0.9278 s an attack
+    CHECK(combo_steps(gs, 1.12f) == 164);             // the uniform multiplier that matches Heavy Hitter on this chain
+    CHECK(combo_steps(sword, 1.0f) == 114);           // 0.633 s an attack
+    CHECK(combo_steps(sword_swift_blades, 1.0f) == 100);
+    CHECK(combo_steps(sword, 1.15f) == 100);          // the same total as Swift Blades (29+29+42 vs 27+27+46)
+}
+
+// ---- weapon classes (since 0.2.0-dev.32.9, kiln#172): a layer per game weapon class on top of the kinds ----
+static void weapon_classes() {
+    constexpr uint8_t kOneHandSword = 3, kGreatSword = 11, kBowClass = 5;  // 1 + keen::WeaponCategoryType (test values)
+    RateTable t;
+    bool any = true;
+    // no class row: every class is 1, and nothing scales
+    CHECK(t.set_classes(nullptr, 0, &any) && !any && !t.scaling());
+    CHECK(t.class_rate(4, kOneHandSword) == 1.0f && t.rate(4, KILN_ACTION_MELEE, kOneHandSword) == 1.0f);
+    // a one-handed-only layer for everyone: scaling, one-handed items at 1.15, a greatsword unchanged
+    const KilnActionClassRate one[] = {{0, kOneHandSword, {}, 1.15f}};
+    CHECK(t.set_classes(one, 1, &any) && any && t.scaling());
+    CHECK(t.rate(4, KILN_ACTION_MELEE, kOneHandSword) == 1.15f);
+    CHECK(t.rate(4, KILN_ACTION_MELEE, kGreatSword) == 1.0f && t.rate(4, KILN_ACTION_MELEE, 0) == 1.0f);
+    CHECK(t.rate(4, KILN_ACTION_MELEE) == 1.0f);  // the kind alone is untouched
+    // with a kind rate: the product, clamped to [0.5, 10]
+    const float d[3] = {2.0f, 1.0f, 1.0f};
+    CHECK(t.set(d, nullptr, 0, &any) && any);
+    CHECK(t.rate(4, KILN_ACTION_MELEE, kOneHandSword) == 2.0f * 1.15f && t.rate(4, KILN_ACTION_MELEE, kGreatSword) == 2.0f);
+    const KilnActionClassRate big[] = {{0, kOneHandSword, {}, 8.0f}};
+    CHECK(t.set_classes(big, 1, &any) && t.rate(4, KILN_ACTION_MELEE, kOneHandSword) == 10.0f);
+    // a player's own row wins over the class's default; other classes keep the default
+    const KilnActionClassRate mixed[] = {{0, kOneHandSword, {}, 1.15f}, {7, kOneHandSword, {}, 1.5f}, {7, kGreatSword, {}, 1.1f}};
+    CHECK(t.set_classes(mixed, 3, &any));
+    CHECK(t.class_rate(7, kOneHandSword) == 1.5f && t.class_rate(7, kGreatSword) == 1.1f && t.class_rate(8, kOneHandSword) == 1.15f);
+    CHECK(t.class_rate(8, kGreatSword) == 1.0f && t.class_rate(7, kBowClass) == 1.0f && t.class_rows() == 3);
+    // the kind layer is untouched by a class table, and the other way round
+    CHECK(t.rate(7, KILN_ACTION_MELEE) == 2.0f);
+    CHECK(t.set(kOnes, nullptr, 0, &any) && any && t.scaling());  // the class layer still scales
+    CHECK(t.class_rate(7, kOneHandSword) == 1.5f);
+    // refusals change nothing
+    const KilnActionClassRate bad_class[] = {{0, 0, {}, 2.0f}}, past[] = {{0, 33, {}, 2.0f}}, npc[] = {{1024, 3, {}, 2.0f}};
+    const KilnActionClassRate nan[] = {{0, 3, {}, std::numeric_limits<float>::quiet_NaN()}}, twice[] = {{5, 3, {}, 2.0f}, {5, 3, {}, 3.0f}};
+    CHECK(!t.set_classes(bad_class, 1, &any) && !t.set_classes(past, 1, &any) && !t.set_classes(npc, 1, &any));
+    CHECK(!t.set_classes(nan, 1, &any) && !t.set_classes(twice, 2, &any) && !t.set_classes(nullptr, 2, &any));
+    CHECK(t.class_rate(7, kOneHandSword) == 1.5f && t.class_rate(9, kOneHandSword) == 1.15f);
+    std::vector<KilnActionClassRate> crowd;
+    for (uint32_t e = 1; e <= RateTable::kSlots + 1; ++e) crowd.push_back({e, kGreatSword, {}, 1.2f});
+    CHECK(!t.set_classes(crowd.data(), static_cast<uint32_t>(crowd.size()), &any));
+    crowd.pop_back();
+    CHECK(t.set_classes(crowd.data(), static_cast<uint32_t>(crowd.size()), &any) && t.class_rate(64, kGreatSword) == 1.2f);
+    CHECK(t.class_rate(65, kGreatSword) == 1.0f && t.class_rate(7, kOneHandSword) == 1.0f);  // 7's own rows went
+    // the melee sampler's gate follows the highest class: above 2.0 only through a class layer
+    CHECK(!t.melee_fast());
+    const KilnActionClassRate fast[] = {{12, kGreatSword, {}, 2.5f}};
+    CHECK(t.set_classes(fast, 1, &any) && t.melee_fast() && t.melee_max(12) == 2.5f && t.melee_max(13) == 1.0f);
+    CHECK(kc::sampler::sampled(t, 12) && !kc::sampler::sampled(t, 13));
+    CHECK(t.set_classes(nullptr, 0, &any) && !any && !t.scaling() && !t.melee_fast());
+
+    // the item list carries each item's class; a bad class is refused
+    ItemKinds items;
+    const KilnActionItemKind list[] = {{0x51, KILN_ACTION_MELEE, kOneHandSword, {}}, {0x52, KILN_ACTION_MELEE, kGreatSword, {}},
+                                       {0x53, KILN_ACTION_BOW, kBowClass, {}}, {0x54, KILN_ACTION_TOOL, 0, {}}};
+    CHECK(items.set(list, 4) && items.klass(0x51) == kOneHandSword && items.klass(0x52) == kGreatSword && items.klass(0x54) == 0);
+    CHECK(items.klass(0x99) == 0 && items.kind(0x52) == KILN_ACTION_MELEE);
+    KilnActionItemKind back[4];
+    CHECK(items.copy(back, 4) == 4 && back[1].item == 0x52 && back[1].weapon_class == kGreatSword);
+    const KilnActionItemKind bad[] = {{0x60, KILN_ACTION_MELEE, 33, {}}};
+    CHECK(!items.set(bad, 1) && items.size() == 4);
+    uint32_t per[KILN_ACTION_CLASSES + 1];
+    items.per_class(per);
+    CHECK(per[kOneHandSword] == 1 && per[kGreatSword] == 1 && per[0] == 1);
+
+    // the class list: ids 1..32 once each, named
+    WeaponClasses classes;
+    CHECK(!classes.ready());
+    KilnActionWeaponClass cl[2] = {};
+    cl[0].id = kGreatSword, cl[0].category = 0x1573ffb0u, std::snprintf(cl[0].name, sizeof cl[0].name, "GreatSword");
+    cl[1].id = kOneHandSword, cl[1].category = 0x53b27f39u, std::snprintf(cl[1].name, sizeof cl[1].name, "OneHandSword");
+    CHECK(classes.set(cl, 2) && classes.ready());
+    KilnActionWeaponClass got[2] = {};
+    CHECK(classes.copy(got, 2, &items) == 2 && got[0].id == kOneHandSword && got[1].id == kGreatSword && got[1].items == 1);
+    CHECK(std::strcmp(got[0].name, "OneHandSword") == 0);
+    KilnActionWeaponClass dup[2] = {cl[0], cl[0]}, unnamed[1] = {};
+    unnamed[0].id = 4;
+    CHECK(!classes.set(dup, 2) && !classes.set(unnamed, 1));
+
+    // the clock: a one-handed-only layer scales the one-handed sword's step and leaves the greatsword's alone
+    World w;
+    w.items.set(list, 4);
+    const KilnActionClassRate layer[] = {{0, kOneHandSword, {}, 1.15f}};
+    CHECK(w.rates.set_classes(layer, 1, &any) && any);
+    {
+        SeqFrame sword(3, kPrimary, 0x51), great(3, kPrimary, 0x52);
+        sword.elapsed = great.elapsed = 16'666'667;
+        seq_clock(sword.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        seq_clock(great.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(sword.elapsed == scale_elapsed(16'666'667, 1.15f) && great.elapsed == 16'666'667);
+        // the graph binds at the rate the clock used for that actor
+        CHECK(w.records.recent(kAuthority, 3, 100) == 1.0f);  // the greatsword ran last
+    }
+    // a bow class layer reaches the bow site through the clock's record of the draw
+    {
+        BowClasses bc;
+        const KilnActionClassRate bows[] = {{0, kBowClass, {}, 2.0f}};
+        CHECK(w.rates.set_classes(bows, 1, &any));
+        w.ranged.put(3, kWeaponBow);
+        SeqFrame draw(3, kPrimary, 0x53);
+        Env e = w.env(kAuthority, kProgSim);
+        e.bow_classes = &bc;
+        seq_clock(draw.r, w.L, e, w.counters);
+        CHECK(bc.get(3) == kBowClass && draw.elapsed == 66'666'666);
+    }
+}
+
+// ---- the game's weapon categories from the item registry resource (weapon_class.h) ----
+static void put_guid(uint8_t* at, uint32_t seed) {
+    for (int i = 0; i < 16; ++i) at[i] = static_cast<uint8_t>(seed * 31 + i * 7 + 1);
+}
+
+static void class_parser() {
+    using namespace kc::wclass;
+    // synthetic: root {u64 pad; BlobArray categories at +0x10}, then 3 entries of 88 bytes
+    RegistryLayout L;
+    L.categories = 0x10;
+    std::vector<uint8_t> b(0x18 + 3 * 88, 0);
+    const int32_t rel = 0x18 - 0x10;
+    const uint32_t n = 3;
+    std::memcpy(b.data() + 0x10, &rel, 4);
+    std::memcpy(b.data() + 0x14, &n, 4);
+    const uint8_t types[3] = {10, 2, 13};
+    for (uint32_t i = 0; i < 3; ++i) {
+        put_guid(b.data() + 0x18 + i * 88, i + 1);
+        b[0x18 + i * 88 + 0x54] = types[i];
+    }
+    std::vector<Category> cats;
+    std::string why;
+    CHECK(parse_categories(b.data(), b.size(), L, &cats, &why) && cats.size() == 3);
+    CHECK(cats[0].type == 10 && cats[0].klass == 11 && cats[0].id == fnv1a(b.data() + 0x18, 16));
+    // an item's reference: its category's class; no reference, or an unknown one: 0
+    std::vector<uint8_t> info(0x100, 0);
+    std::memcpy(info.data() + 0xD0, b.data() + 0x18 + 88, 16);
+    CHECK(class_of_item(info.data(), info.size(), 0xD0, cats) == 3);
+    CHECK(class_of_item(info.data(), info.size(), 0x40, cats) == 0);
+    CHECK(class_of_item(info.data(), 0xD8, 0xD0, cats) == 0);  // the reference is outside the bytes
+    put_guid(info.data() + 0xD0, 99);
+    CHECK(class_of_item(info.data(), info.size(), 0xD0, cats) == 0);
+    // shapes it refuses: outside the buffer, a type past 32 classes, two entries of one type, no GUID
+    auto bad = b;
+    const uint32_t many = 4;
+    std::memcpy(bad.data() + 0x14, &many, 4);
+    CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
+    bad = b, bad[0x18 + 0x54] = 32;
+    CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
+    bad = b, bad[0x18 + 88 + 0x54] = 10;
+    CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
+    bad = b, std::memset(bad.data() + 0x18, 0, 16);
+    CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
+    CHECK(!parse_categories(b.data(), 0x14, L, &cats, &why));
+    // the real resource (keen::ItemRegistryResource of server 27054986, extracted with tools/kfc): KILN_ITEMREG_RESOURCE
+    // names its bytes. Layout = that build's reflection (weaponCategories +0x10; WeaponCategoryResource 88 bytes, guid +0,
+    // weaponCategory.categoryType +0x54).
+    if (const char* path = std::getenv("KILN_ITEMREG_RESOURCE")) {
+        std::ifstream f(path, std::ios::binary);
+        const std::vector<uint8_t> real((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        RegistryLayout R;
+        R.categories = 0x10;
+        CHECK(parse_categories(real.data(), real.size(), R, &cats, &why));
+        CHECK(cats.size() == 16);
+        bool great = false, one = false;
+        for (const auto& c : cats) {
+            great |= c.type == 10 && c.id == 0x1573ffb0u;  // GreatSword: 3d6f5e19-3778-4c11-9565-a85a006fe916
+            one |= c.type == 2 && c.id == 0x53b27f39u;     // OneHandSword: d52db28f-dcba-4319-b4dc-24630fe53cd0
+        }
+        CHECK(great && one);
+        std::printf("speed: the item registry resource has %zu weapon categories\n", cats.size());
+    }
+}
+
 int main() {
     rate_table();
     routes();
@@ -710,6 +921,9 @@ int main() {
     bow_one_and_a_half();
     sampler();
     cost();
+    combo_timing();
+    weapon_classes();
+    class_parser();
     if (g_fail) {
         std::printf("speed: %d check(s) failed\n", g_fail);
         return 1;

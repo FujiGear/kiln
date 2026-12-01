@@ -29,6 +29,13 @@
  * {"meleeSampling": false} switches it off.
  * Capabilities (Kiln.Combat): combat.action_speed (SEQUENCE and GRAPH), combat.bow_timing (BOW),
  * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION).
+ *
+ * Weapon classes (since 0.2.0-dev.32.9, kiln#172; members after set_item_kinds, version stays 1: check header.size):
+ * the game's own weapon classes (keen::ItemRegistryResource.weaponCategories, one per keen::WeaponCategoryType; an item's
+ * class is its ItemInfo.weaponCategoryReference), read from the game's data at run time. A class layer multiplies the
+ * kind's rate for the actions of items of that class: the rate of a classified step is
+ * clamp(rate(kind) x class_rate(class), MIN, MAX). KILN_SPEED_CLASSES says the classes were read here (or arrived from
+ * the server). Evidence: docs/re/action-speed.md, "Weapon classes".
  */
 #ifndef KILN_ACTION_SPEED_H
 #define KILN_ACTION_SPEED_H
@@ -65,7 +72,11 @@ enum {
     KILN_SPEED_PRESENTATION = 1u << 5, /* a game client: the presentation sites resolved (combat.action_speed.client) */
     KILN_SPEED_WRAPS = 1u << 6,        /* kiln.world's program wraps are there (the runs are told apart by them) */
     KILN_SPEED_ITEMS = 1u << 7,        /* the item classification is there (kiln.items' catalog, or the server's list) */
+    KILN_SPEED_CLASSES = 1u << 8,      /* the game's weapon classes were read (or the server's arrived; since 0.2.0-dev.32.9) */
 };
+
+/* Weapon class ids: 1 + the game's keen::WeaponCategoryType value, 1..KILN_ACTION_CLASSES; 0 = no class. */
+#define KILN_ACTION_CLASSES 32u
 
 typedef struct KilnActionRate {
     KilnEntity entity;                /* a player entity, 1..1023 */
@@ -77,8 +88,27 @@ typedef struct KilnActionRate {
 typedef struct KilnActionItemKind {
     uint32_t item;    /* ItemId (FNV-1a-32 of the item's GUID; the same on every side) */
     uint8_t kind;
-    uint8_t reserved[3];
+    uint8_t weapon_class; /* the item's weapon class id (KilnActionWeaponClass.id), 0 = none (since 0.2.0-dev.32.9; was
+                             reserved and 0 before) */
+    uint8_t reserved[2];
 } KilnActionItemKind;
+
+/* One weapon class of the game (since 0.2.0-dev.32.9). */
+typedef struct KilnActionWeaponClass {
+    uint8_t id;           /* 1 + keen::WeaponCategoryType value */
+    uint8_t reserved[3];
+    uint32_t category;    /* the game's WeaponCategoryId (FNV-1a-32 of the category GUID; HitEvent.weaponCategory) */
+    uint32_t items;       /* classified items of this class (0 on a guest until the server's list arrived) */
+    char name[32];        /* the game's keen::WeaponCategoryType name ("GreatSword"), NUL-terminated */
+} KilnActionWeaponClass;
+
+/* One class rate (since 0.2.0-dev.32.9): entity 0 = every player (the class's default), else a player 1..1023. */
+typedef struct KilnActionClassRate {
+    KilnEntity entity;
+    uint8_t weapon_class; /* 1..KILN_ACTION_CLASSES */
+    uint8_t reserved[3];
+    float rate;           /* the effective class multiplier: 1 = no change */
+} KilnActionClassRate;
 
 typedef struct KilnActionSpeedStatus {
     uint32_t size;                    /* set by the caller: sizeof(KilnActionSpeedStatus) */
@@ -112,7 +142,23 @@ typedef struct KilnActionSpeedApi {
     /* A guest: the server's classified items (count <= 8192). Replaces what was set before; ignored where kiln.items'
      * catalog is there (a host or a server classifies by its own). */
     KilnResult(KILN_CALL* set_item_kinds)(const KilnActionItemKind* items, uint32_t count);
+
+    /* ---- weapon classes: appended since 0.2.0-dev.32.9 (version stays 1). Check header.size ---- */
+    /* Replaces the class layer: `count` rows (count <= KILN_ACTION_CLASS_RATES_MAX; entity 0 or 1..1023, class
+     * 1..KILN_ACTION_CLASSES, no (entity, class) twice). Rates are clamped to [MIN, MAX]; NaN or infinity is
+     * KILN_ERR_INVALID_ARGUMENT. A class without a row has rate 1 for that entity, or the entity-0 row's. The first table
+     * with a rate other than 1 installs the links, as set_rates. Same threads as set_rates. */
+    KilnResult(KILN_CALL* set_class_rates)(const KilnActionClassRate* rows, uint32_t count);
+    /* The game's weapon classes known here (read from the game's data, or a guest's from the server): *count = how many;
+     * up to `capacity` copied, in id order. KILN_ERR_UNAVAILABLE until they are known. Any thread. */
+    KilnResult(KILN_CALL* weapon_classes)(KilnActionWeaponClass* out, uint32_t capacity, uint32_t* count);
+    /* A guest: the server's classes (count <= KILN_ACTION_CLASSES; ids 1..32, each once). Ignored where the game's data
+     * was read (a host or a server). */
+    KilnResult(KILN_CALL* set_weapon_classes)(const KilnActionWeaponClass* classes, uint32_t count);
 } KilnActionSpeedApi;
+
+/* set_class_rates' row limit: a default and 64 players for each of the 32 classes. */
+#define KILN_ACTION_CLASS_RATES_MAX (65u * KILN_ACTION_CLASSES)
 
 #ifdef __cplusplus
 }

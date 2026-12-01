@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (kiln.combat.speed's decisions: Kiln's own rates applied inside the game's code paths)
 // kiln.combat.speed's logic without the game (header-only, so tests/speed_test.cpp checks the same code on the host):
-// the rate table, Kiln's routes (which action is Melee, Bow or Tool), the clock, graph and bow arithmetic, the per-run
-// action records and graph bindings, and the bodies of the four mid hooks over a register block. action_speed.cpp binds
+// the rate table (kinds, and since 0.2.0-dev.32.9 the game's weapon classes as a second layer), Kiln's routes (which
+// action is Melee, Bow or Tool), the clock, graph and bow arithmetic, the per-run action records and graph bindings, and
+// the bodies of the four mid hooks over a register block. action_speed.cpp binds
 // them to the game (kiln.hooks links, kiln.world wraps, kiln.items, kiln.client). Evidence: docs/re/action-speed.md.
 #pragma once
 #include <algorithm>
@@ -180,11 +181,9 @@ public:
             s->entity.store(players[i].entity, std::memory_order_release);
         }
         players_ = count;
-        bool fast = d[KILN_ACTION_MELEE] > kSamplingAbove;
-        for (uint32_t i = 0; i < count; ++i) fast |= clamp_rate(players[i].rate[KILN_ACTION_MELEE]) > kSamplingAbove;
-        melee_fast_.store(fast, std::memory_order_release);
-        scaling_.store(scaling, std::memory_order_release);
-        *any = scaling;
+        kinds_scaling_.store(scaling, std::memory_order_release);
+        refresh_locked();
+        *any = scaling_.load(std::memory_order_relaxed);
         return true;
     }
 
@@ -203,11 +202,140 @@ public:
     float default_rate(int kind) const { return from_bits(defaults_[kind].load(std::memory_order_relaxed)); }
     uint32_t players() const { return players_; }
 
+    // ---- the weapon class layer (since 0.2.0-dev.32.9) ----
+
+    // Replaces the class layer (rows: entity 0 = every player, else a player; class 1..kClasses). false: a bad argument
+    // (nothing changes). *any = a rate other than 1 is set now (kinds or classes).
+    bool set_classes(const KilnActionClassRate* rows, uint32_t count, bool* any) {
+        if ((count && !rows) || count > KILN_ACTION_CLASS_RATES_MAX) return false;
+        uint32_t players = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& r = rows[i];
+            if ((r.entity != 0 && !is_player(r.entity)) || r.weapon_class < 1 || r.weapon_class > kClasses || !valid_rate(r.rate))
+                return false;
+            for (uint32_t j = 0; j < i; ++j)
+                if (rows[j].entity == r.entity && rows[j].weapon_class == r.weapon_class) return false;
+            bool seen = r.entity == 0;
+            for (uint32_t j = 0; j < i && !seen; ++j) seen = rows[j].entity == r.entity;
+            if (!seen) ++players;
+        }
+        if (players > kSlots) return false;
+        std::lock_guard lock(mu_);
+        bool scaling = false;
+        float cdef[kClasses + 1];
+        for (auto& v : cdef) v = 1.0f;
+        for (uint32_t i = 0; i < count; ++i)
+            if (rows[i].entity == 0) cdef[rows[i].weapon_class] = clamp_rate(rows[i].rate);
+        for (uint32_t c = 1; c <= kClasses; ++c) {
+            class_defaults_[c].store(bits(cdef[c]), std::memory_order_relaxed);
+            scaling |= cdef[c] != 1.0f;
+        }
+        // entities that keep class rows keep their slot (readers see old or new rates, never another entity's)
+        for (auto& cs : class_slots_) {
+            const uint32_t e = cs.entity.load(std::memory_order_relaxed);
+            if (!e) continue;
+            bool keep = false;
+            for (uint32_t i = 0; i < count && !keep; ++i) keep = rows[i].entity == e;
+            if (!keep) cs.entity.store(0, std::memory_order_release);
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t e = rows[i].entity;
+            if (!e) continue;
+            ClassSlot* cs = class_slot_of(e);
+            if (!cs) {
+                cs = free_class_slot();
+                if (!cs) return false;  // cannot happen: at most kSlots entities, departures were freed above
+                for (auto& m : cs->own) m.store(0, std::memory_order_relaxed);
+            }
+            uint32_t mask = 0;
+            for (uint32_t j = 0; j < count; ++j)
+                if (rows[j].entity == e) {
+                    const float r = clamp_rate(rows[j].rate);
+                    cs->rate[rows[j].weapon_class].store(bits(r), std::memory_order_relaxed);
+                    mask |= 1u << (rows[j].weapon_class - 1);
+                    scaling |= r != 1.0f;
+                }
+            cs->own[0].store(mask, std::memory_order_relaxed);
+            cs->entity.store(e, std::memory_order_release);
+        }
+        classes_scaling_.store(scaling, std::memory_order_release);
+        class_rows_ = count;
+        refresh_locked();
+        *any = scaling_.load(std::memory_order_relaxed);
+        return true;
+    }
+
+    // The class layer's rate for an entity: its own row, else the class's default, else 1. Class 0 (none) is 1.
+    float class_rate(uint32_t entity, uint32_t klass) const {
+        if (klass < 1 || klass > kClasses || !is_player(entity)) return 1.0f;
+        for (const auto& cs : class_slots_)
+            if (cs.entity.load(std::memory_order_acquire) == entity) {
+                if (cs.own[0].load(std::memory_order_relaxed) >> (klass - 1) & 1)
+                    return from_bits(cs.rate[klass].load(std::memory_order_relaxed));
+                break;
+            }
+        return from_bits(class_defaults_[klass].load(std::memory_order_relaxed));
+    }
+
+    // The rate of a classified step: the kind's rate times the item's class rate, clamped to [MIN, MAX].
+    float rate(uint32_t entity, int kind, uint32_t klass) const {
+        const float k = rate(entity, kind);
+        if (!klass) return k;
+        const float c = class_rate(entity, klass);
+        return c == 1.0f ? k : clamp_rate(k * c);
+    }
+
+    // The highest melee rate this player can have now (any class): the melee sampler's per-player gate.
+    float melee_max(uint32_t entity) const {
+        const float k = rate(entity, KILN_ACTION_MELEE);
+        float c = 1.0f;
+        if (classes_scaling_.load(std::memory_order_relaxed))
+            for (uint32_t kl = 1; kl <= kClasses; ++kl) c = std::max(c, class_rate(entity, kl));
+        return c == 1.0f ? k : clamp_rate(k * c);
+    }
+    uint32_t class_rows() const { return class_rows_; }
+    static constexpr uint32_t kClasses = KILN_ACTION_CLASSES;
+
 private:
     struct Slot {
         std::atomic<uint32_t> entity{0};
         std::atomic<uint32_t> rate[kKinds] = {kOneBits, kOneBits, kOneBits};
     };
+    struct ClassSlot {
+        std::atomic<uint32_t> entity{0};
+        std::atomic<uint32_t> own[1] = {0};  // bit c-1: the entity has its own row for class c
+        std::atomic<uint32_t> rate[kClasses + 1];
+        ClassSlot() {
+            for (auto& r : rate) r.store(kOneBits, std::memory_order_relaxed);
+        }
+    };
+    // scaling and melee_fast from both layers (under mu_)
+    void refresh_locked() {
+        scaling_.store(kinds_scaling_.load(std::memory_order_relaxed) || classes_scaling_.load(std::memory_order_relaxed),
+                       std::memory_order_release);
+        float cmax_default = 1.0f;
+        for (uint32_t c = 1; c <= kClasses; ++c) cmax_default = std::max(cmax_default, from_bits(class_defaults_[c].load(std::memory_order_relaxed)));
+        bool fast = clamp_rate(default_rate(KILN_ACTION_MELEE) * cmax_default) > kSamplingAbove;
+        for (const auto& s : slots_) {
+            const uint32_t e = s.entity.load(std::memory_order_relaxed);
+            if (e && melee_max(e) > kSamplingAbove) fast = true;
+        }
+        for (const auto& cs : class_slots_) {
+            const uint32_t e = cs.entity.load(std::memory_order_relaxed);
+            if (e && melee_max(e) > kSamplingAbove) fast = true;
+        }
+        melee_fast_.store(fast, std::memory_order_release);
+    }
+    ClassSlot* class_slot_of(uint32_t e) {
+        for (auto& s : class_slots_)
+            if (s.entity.load(std::memory_order_relaxed) == e) return &s;
+        return nullptr;
+    }
+    ClassSlot* free_class_slot() {
+        for (auto& s : class_slots_)
+            if (!s.entity.load(std::memory_order_relaxed)) return &s;
+        return nullptr;
+    }
     static const KilnActionRate* find(const KilnActionRate* p, uint32_t n, uint32_t e) {
         for (uint32_t i = 0; i < n; ++i)
             if (p[i].entity == e) return &p[i];
@@ -228,7 +356,16 @@ private:
     Slot slots_[kSlots];
     uint32_t players_ = 0;
     std::atomic<bool> scaling_{false};
+    std::atomic<bool> kinds_scaling_{false}, classes_scaling_{false};
     std::atomic<bool> melee_fast_{false};
+    std::atomic<uint32_t> class_defaults_[kClasses + 1] = {};
+    ClassSlot class_slots_[kSlots];
+    uint32_t class_rows_ = 0;
+
+public:
+    RateTable() {
+        for (auto& c : class_defaults_) c.store(kOneBits, std::memory_order_relaxed);
+    }
 };
 
 // ---- per run and entity: the rate of the classified action the sequence hook saw, and when (the graph hook reads it) ----
@@ -337,28 +474,36 @@ private:
 // ---- classified items: an immutable sorted list, swapped whole (old lists are kept until the process ends) ----
 class ItemKinds {
 public:
-    using List = std::vector<std::pair<uint32_t, uint8_t>>;
-    // false: count over the limit or a bad kind (nothing changes)
+    struct Row {
+        uint32_t item;
+        uint8_t kind, klass;  // KILN_ACTION_*, weapon class id (0 = none)
+        bool operator<(const Row& o) const { return item < o.item; }
+    };
+    using List = std::vector<Row>;
+    // false: count over the limit, a bad kind or a bad class (nothing changes)
     bool set(const KilnActionItemKind* items, uint32_t count) {
         if (count > kMax || (count && !items)) return false;
         auto next = std::make_unique<List>();
         next->reserve(count);
         for (uint32_t i = 0; i < count; ++i) {
-            if (items[i].kind >= kKinds || !items[i].item) return false;
-            next->emplace_back(items[i].item, items[i].kind);
+            if (items[i].kind >= kKinds || !items[i].item || items[i].weapon_class > KILN_ACTION_CLASSES) return false;
+            next->push_back(Row{items[i].item, items[i].kind, items[i].weapon_class});
         }
-        std::sort(next->begin(), next->end());
-        next->erase(std::unique(next->begin(), next->end(), [](auto& a, auto& b) { return a.first == b.first; }), next->end());
+        std::stable_sort(next->begin(), next->end());
+        next->erase(std::unique(next->begin(), next->end(), [](const Row& a, const Row& b) { return a.item == b.item; }), next->end());
         std::lock_guard lock(mu_);
         cur_.store(next.get(), std::memory_order_release);
         keep_.push_back(std::move(next));
         return true;
     }
     int kind(uint32_t item) const {
-        const List* l = cur_.load(std::memory_order_acquire);
-        if (!l || !item) return kNone;
-        auto it = std::lower_bound(l->begin(), l->end(), std::make_pair(item, uint8_t{0}));
-        return it != l->end() && it->first == item ? it->second : kNone;
+        const Row* r = find(item);
+        return r ? r->kind : kNone;
+    }
+    // The item's weapon class id (0 = none or not classified).
+    uint8_t klass(uint32_t item) const {
+        const Row* r = find(item);
+        return r ? r->klass : 0;
     }
     uint32_t size() const {
         const List* l = cur_.load(std::memory_order_acquire);
@@ -369,15 +514,83 @@ public:
         const List* l = cur_.load(std::memory_order_acquire);
         if (!l) return 0;
         const uint32_t n = std::min<uint32_t>(cap, static_cast<uint32_t>(l->size()));
-        for (uint32_t i = 0; i < n && out; ++i) out[i] = KilnActionItemKind{(*l)[i].first, (*l)[i].second, {}};
+        for (uint32_t i = 0; i < n && out; ++i) out[i] = KilnActionItemKind{(*l)[i].item, (*l)[i].kind, (*l)[i].klass, {}};
         return static_cast<uint32_t>(l->size());
     }
+    // Items per class id (index 0: no class).
+    void per_class(uint32_t out[KILN_ACTION_CLASSES + 1]) const {
+        for (uint32_t i = 0; i <= KILN_ACTION_CLASSES; ++i) out[i] = 0;
+        if (const List* l = cur_.load(std::memory_order_acquire))
+            for (const Row& r : *l) ++out[r.klass <= KILN_ACTION_CLASSES ? r.klass : 0];
+    }
     static constexpr uint32_t kMax = 8192;
+
+private:
+    const Row* find(uint32_t item) const {
+        const List* l = cur_.load(std::memory_order_acquire);
+        if (!l || !item) return nullptr;
+        auto it = std::lower_bound(l->begin(), l->end(), Row{item, 0, 0});
+        return it != l->end() && it->item == item ? &*it : nullptr;
+    }
+    std::mutex mu_;
+    std::atomic<const List*> cur_{nullptr};
+    std::vector<std::unique_ptr<List>> keep_;
+};
+
+// ---- the game's weapon classes known here (ids 1..32 with the game's names), swapped whole like the item list ----
+class WeaponClasses {
+public:
+    using List = std::vector<KilnActionWeaponClass>;
+    // false: too many, an id outside 1..32 or twice, no name (nothing changes)
+    bool set(const KilnActionWeaponClass* c, uint32_t count) {
+        if (count > KILN_ACTION_CLASSES || (count && !c)) return false;
+        auto next = std::make_unique<List>();
+        for (uint32_t i = 0; i < count; ++i) {
+            if (c[i].id < 1 || c[i].id > KILN_ACTION_CLASSES || !c[i].name[0]) return false;
+            for (uint32_t j = 0; j < i; ++j)
+                if (c[j].id == c[i].id) return false;
+            KilnActionWeaponClass w = c[i];
+            w.name[sizeof w.name - 1] = 0;
+            std::memset(w.reserved, 0, sizeof w.reserved);
+            next->push_back(w);
+        }
+        std::sort(next->begin(), next->end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+        std::lock_guard lock(mu_);
+        cur_.store(next.get(), std::memory_order_release);
+        keep_.push_back(std::move(next));
+        return true;
+    }
+    bool ready() const { return cur_.load(std::memory_order_acquire) != nullptr; }
+    // Copies up to cap (with each class's item count from `items`); returns how many there are.
+    uint32_t copy(KilnActionWeaponClass* out, uint32_t cap, const ItemKinds* items) const {
+        const List* l = cur_.load(std::memory_order_acquire);
+        if (!l) return 0;
+        uint32_t per[KILN_ACTION_CLASSES + 1] = {};
+        if (items) items->per_class(per);
+        const uint32_t n = std::min<uint32_t>(cap, static_cast<uint32_t>(l->size()));
+        for (uint32_t i = 0; i < n && out; ++i) {
+            out[i] = (*l)[i];
+            if (items && items->ready()) out[i].items = per[out[i].id];
+        }
+        return static_cast<uint32_t>(l->size());
+    }
 
 private:
     std::mutex mu_;
     std::atomic<const List*> cur_{nullptr};
     std::vector<std::unique_ptr<List>> keep_;
+};
+
+// ---- per entity: the weapon class of the bow the clock last classified (the bow site has no item of its own) ----
+class BowClasses {
+public:
+    void put(uint32_t e, uint8_t klass) {
+        if (is_player(e)) c_[e].store(klass, std::memory_order_relaxed);
+    }
+    uint8_t get(uint32_t e) const { return is_player(e) ? c_[e].load(std::memory_order_relaxed) : 0; }
+
+private:
+    std::atomic<uint8_t> c_[kPlayerMax + 1] = {};
 };
 
 // ---- the hooks' bodies ----
@@ -402,6 +615,7 @@ struct Env {
     RangedTypes* ranged = nullptr;
     Bindings* bindings = nullptr;
     const ItemKinds* items = nullptr;
+    BowClasses* bow_classes = nullptr;                     // optional (since 0.2.0-dev.32.9)
     uint32_t (*entity_of)(uintptr_t accessor) = nullptr;  // the row's entity (0 when unknown)
     uint32_t local_player = 0;                             // 0 on a dedicated server or without one
     Mark mark{};
@@ -541,7 +755,10 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     const int item_kind = env.items->kind(item);
     const int kind = classify(trigger, item_kind, env.ranged->get(entity));
     if (kind == kNone) c.note_kept(trigger, item_kind, item);
-    const float rate = kind == kNone ? 1.0f : env.rates->rate(entity, kind);
+    // the item's weapon class multiplies the kind's rate (a class layer, since 0.2.0-dev.32.9)
+    const uint8_t klass = kind == kNone ? 0 : env.items->klass(item);
+    if (kind == KILN_ACTION_BOW && env.bow_classes) env.bow_classes->put(entity, klass);
+    const float rate = kind == kNone ? 1.0f : env.rates->rate(entity, kind, klass);
     env.records->put(env.mark.scope, entity, rate, env.mark.step);
     if (rate == 1.0f) return;
     const int64_t before_elapsed = *elapsed;
@@ -599,7 +816,7 @@ inline void bow_timing(KilnRegisters& r, const Layout& L, const Env& env, Counte
     const uint8_t type = p[L.bow_type];
     env.ranged->put(entity, type);
     if (type != kWeaponBow) return;
-    const float rate = env.rates->rate(entity, KILN_ACTION_BOW);
+    const float rate = env.rates->rate(entity, KILN_ACTION_BOW, env.bow_classes ? env.bow_classes->get(entity) : 0);
     if (rate == 1.0f) return;
     int64_t charge = 0, fire = 0;
     std::memcpy(&charge, p + L.bow_charge, 8);
