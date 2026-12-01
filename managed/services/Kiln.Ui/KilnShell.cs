@@ -624,7 +624,7 @@ internal static partial class KilnShell
         var s = L.Scale;
         var section = Nav.Section;
         var page = PageFor(section);
-        Showing(page);  // the page shown last frame is not this one: it is told first
+        Drawing(page, interactive);  // the page shown last frame is not this one: it is told first
         // a confirmation up as the frame starts traps the keys: the page behind it reads no letters (and no section keys or
         // Back: Input), and is told so for the controller buttons it reads itself
         var trapped = ActiveModal() is not null;
@@ -688,6 +688,15 @@ internal static partial class KilnShell
     internal static void Showing(IKilnPage? page)
     {
         if (!ReferenceEquals(page, _shown)) HideShown(page);
+    }
+
+    /// <summary>Body draws <paramref name="page"/> this frame: it is the page shown while the shell is open
+    /// (<paramref name="interactive"/>). The closing motion draws it once more after CloseNow told it Hidden: those frames
+    /// do not show it again, or it would be told a second time when the shell next opens on another section, or turns off,
+    /// without having been shown in between.</summary>
+    internal static void Drawing(IKilnPage page, bool interactive)
+    {
+        if (interactive) Showing(page);
     }
 
     private static void HideShown(IKilnPage? next)
