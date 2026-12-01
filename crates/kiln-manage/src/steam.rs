@@ -67,9 +67,10 @@ pub struct LaunchOptions {
 /// (Steam pauses between chunks, and some updates patch files in place), so the folder can hold files from two builds
 /// until Steam resumes or validates.
 ///
-/// Not counted: UpdateRequired 0x2 alone ([`STATE_UPDATE_REQUIRED`]: an update is queued, nothing is downloaded or
-/// written yet; Steam's own Play applies it first, and Kiln's Play goes through Steam), FullyInstalled 0x4,
-/// Encrypted 0x8, AppRunning 0x40 (the game running is checked through the process list).
+/// Not counted: UpdateRequired 0x2 on a fully installed game ([`STATE_UPDATE_REQUIRED`]: an update is queued, nothing
+/// is downloaded or written yet; Steam applies it before it next starts the game), FullyInstalled 0x4, Encrypted 0x8,
+/// AppRunning 0x40 (the game running is checked through the process list). UpdateRequired without FullyInstalled is
+/// held by [`is_updating`] all the same: Steam does not count those files as whole.
 pub const STATE_UPDATING_MASK: u32 = 0x10
     | 0x20
     | 0x80
@@ -87,20 +88,23 @@ pub const STATE_UPDATING_MASK: u32 = 0x10
     | 0x400000
     | 0x800000;
 
-/// `EAppState` UpdateRequired: Steam knows of a newer build. Alone (no [`STATE_UPDATING_MASK`] bit) it is a queued
-/// update, which holds nothing: Kiln's files are not Steam's files.
+/// `EAppState` UpdateRequired: Steam knows of a newer build. With FullyInstalled and no [`STATE_UPDATING_MASK`] bit it
+/// is a queued update, which holds nothing: Kiln's files are not Steam's files.
 pub const STATE_UPDATE_REQUIRED: u32 = 0x2;
 
 pub const STATE_FULLY_INSTALLED: u32 = 0x4;
 
 /// StateFlags means Steam is changing the game's files right now (an update, validation or download running, started
-/// or paused; locked, missing or corrupt files). A queued update alone is not: see [`is_update_queued`].
+/// or paused; locked, missing or corrupt files), or an update is due on files Steam does not count as fully installed
+/// (UpdateRequired without FullyInstalled, e.g. 2: an install or update that stopped part-way). A queued update on a
+/// fully installed game is not: see [`is_update_queued`].
 pub fn is_updating(state_flags: u32) -> bool {
     state_flags & STATE_UPDATING_MASK != 0
+        || (state_flags & STATE_UPDATE_REQUIRED != 0 && state_flags & STATE_FULLY_INSTALLED == 0)
 }
 
-/// StateFlags means Steam has an update queued for the game and is not changing its files yet (UpdateRequired without
-/// any [`STATE_UPDATING_MASK`] bit, e.g. 6 = UpdateRequired + FullyInstalled). Nothing waits for it.
+/// StateFlags means Steam has an update queued for a fully installed game and is not changing its files yet
+/// (UpdateRequired + FullyInstalled without any [`STATE_UPDATING_MASK`] bit, e.g. 6). Nothing waits for it.
 pub fn is_update_queued(state_flags: u32) -> bool {
     state_flags & STATE_UPDATE_REQUIRED != 0 && !is_updating(state_flags)
 }
@@ -480,7 +484,8 @@ mod tests {
         for (flags, updating, queued) in [
             (4, false, false),              // installed
             (6, false, true),               // installed + update required: queued, nothing downloaded yet (12-01)
-            (2, false, true),               // update required, not fully installed: still only queued
+            (2, true, false),               // update required on files Steam does not count as whole: held
+            (0x42, true, false),            // the same with the game running
             (0x402, true, false),           // 1026: update required + update started
             (0x406, true, false),           // 1030
             (0x100006, true, false),        // downloading

@@ -93,7 +93,8 @@ pub struct GameStatus {
     /// it was started (the launcher, Steam, a shortcut). None while it is not running or when the time is unreadable.
     #[serde(default)]
     pub started: Option<String>,
-    /// Steam is changing the game's files right now (`steam::is_updating`): installs, repairs and Play wait.
+    /// Steam is changing the game's files right now, or an update is due on files it does not count as fully installed
+    /// (`steam::is_updating`): installs, repairs and Play wait.
     pub steam_updating: bool,
     /// Steam only has an update queued (`steam::is_update_queued`): nothing waits; Steam installs it when the game
     /// starts through Steam. Never true together with `steam_updating`.
