@@ -18,7 +18,7 @@ const older: LauncherHolder = { pid: 4242, version: null, answers: false, canEnd
 const olderWindows: LauncherHolder = { pid: 4242, version: null, answers: false, canEnd: false };
 
 const screen = (holders: LauncherHolder[] | undefined, step: PeerStep = "ask", error: string | null = null) =>
-  renderToStaticMarkup(<><AlreadyRunningBody holders={holders} step={step} error={error} /><AlreadyRunningFooter holders={holders} step={step} on={on} /></>);
+  renderToStaticMarkup(<><AlreadyRunningBody holders={holders} step={step} error={error} /><AlreadyRunningFooter holders={holders} step={step} on={on} failed={!!error} /></>);
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(?:<[^>]+>)*([^<]+)</g)].map((m) => m[1]);
 
 test("the title names the other launcher's version when it says it", () => {
@@ -78,6 +78,18 @@ test("while it closes, and when it stays open", () => {
   const notShown = screen([newer], "notShown");
   expect(buttons(notShown)).toEqual(["Quit", "Close it and continue"]);
   expect(screen([newer], "ask", "That launcher no longer holds the data folder.")).toContain('role="alert"');
+});
+
+test("after a failed request the step offers the Try again its line asks for, and focuses it", () => {
+  const focused = (html: string) => [...html.matchAll(/<button[^>]*data-autofocus[^>]*>(?:<[^>]+>)*([^<]+)</g)].map((m) => m[1]);
+  for (const k of ["errUnreachable", "errEndFailed", "errGone"]) {
+    const html = screen([newer], "ask", t(`shell.alreadyRunning.${k}`));
+    expect(buttons(html)).toEqual(["Quit", "Show it", "Try again", "Close it and continue"]);
+    expect(focused(html)).toEqual(["Try again"]);
+  }
+  expect(buttons(screen([older], "ask", t("shell.alreadyRunning.errEndFailed")))).toEqual(["Quit", "Try again", "Close it and continue"]);
+  // no error: no Try again on the first step (the quiet retries run)
+  expect(buttons(screen([newer]))).not.toContain("Try again");
 });
 
 test("no process ids or file names on the screen", () => {

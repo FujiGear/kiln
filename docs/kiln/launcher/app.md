@@ -677,7 +677,8 @@ earlier lines.
   unread. On Windows the folder must only be a folder, not a link.
 - *What the screen says*: only its own words. A failed request shows a line chosen by its error code
   (`peerErrorKey`: the launcher closed meanwhile, this start no longer waits, could not reach it, could not end it,
-  still in use, could not go on); a refused or unsupported ending moves to the "close it yourself" step. The backend's
+  still in use, could not go on), and the step then offers the Try again those lines ask for; a refused or unsupported
+  ending moves to the "close it yourself" step. The backend's
   message, which may name a process id or a file, goes to `launcher.log` only (`commands/snapshot.rs`; the usual "still
   held" answer of the automatic retry is not repeated there). Focus moves at each step to a choice that changes nothing
   for the other launcher (`firstFocus`): Back on the confirmation to end it, Try again where the step has it, else Show

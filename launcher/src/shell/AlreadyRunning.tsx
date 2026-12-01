@@ -94,24 +94,29 @@ export interface AlreadyRunningActions {
   quit: () => void; show: () => void; close: () => void; end: () => void; back: () => void; retry: () => void;
 }
 
+/** Whether a step offers Try again: one that asks the player to close the other launcher by hand, and the first step
+ *  after a failed request (`failed`: its error lines end in "then choose Try again"). */
+export function offersRetry(holders: api.LauncherHolder[] | undefined, step: PeerStep, failed = false): boolean {
+  return peerChoices(holders).unknown || step === "cannotEnd" || step === "stillRunning" || (step === "ask" && failed);
+}
+
 /** The button each step focuses first: one that changes nothing for the other launcher, so a stray Enter or A never asks
  *  it to close or ends it. Back on the confirmation to end it; Try again where the step offers it; else Show it; else
  *  Quit. None while a request runs (Quit is the only button then: focus stays where it is). */
-export function firstFocus(holders: api.LauncherHolder[] | undefined, step: PeerStep): "back" | "retry" | "show" | "quit" | null {
-  const { show, unknown } = peerChoices(holders);
+export function firstFocus(holders: api.LauncherHolder[] | undefined, step: PeerStep, failed = false): "back" | "retry" | "show" | "quit" | null {
   if (step === "confirmEnd") return "back";
   if (step === "closing" || step === "ending") return null;
-  if (unknown || step === "cannotEnd" || step === "stillRunning") return "retry";
-  return show && step === "ask" ? "show" : "quit";
+  if (offersRetry(holders, step, failed)) return "retry";
+  return peerChoices(holders).show && step === "ask" ? "show" : "quit";
 }
 
-export function AlreadyRunningFooter({ holders, step, on }: { holders?: api.LauncherHolder[]; step: PeerStep; on: AlreadyRunningActions }) {
+export function AlreadyRunningFooter({ holders, step, on, failed = false }: { holders?: api.LauncherHolder[]; step: PeerStep; on: AlreadyRunningActions; failed?: boolean }) {
   const t = useT();
   const { show, close, unknown } = peerChoices(holders);
   const busy = step === "closing" || step === "ending";
   // data-autofocus marks the step's first focus (firstFocus): there when the dialog opens and at every step change. The
   // primary look stays on the way on (Close it and continue, End it and continue), the focus does not.
-  const first = firstFocus(holders, step);
+  const first = firstFocus(holders, step, failed);
   const quit = <Button onClick={on.quit} data-autofocus={first === "quit" || undefined}>{t("shell.alreadyRunning.quit")}</Button>;
   if (step === "confirmEnd") return <>
     <Button onClick={on.back} data-autofocus={first === "back" || undefined}>{t("shell.alreadyRunning.back")}</Button>
@@ -124,7 +129,7 @@ export function AlreadyRunningFooter({ holders, step, on }: { holders?: api.Laun
   return <>
     {quit}
     {show && step !== "notShown" && <Button onClick={on.show} disabled={busy} data-autofocus={first === "show" || undefined}>{t("shell.alreadyRunning.show")}</Button>}
-    {step === "stillRunning" && <Button onClick={on.retry} data-autofocus={first === "retry" || undefined}>{t("shell.alreadyRunning.tryAgain")}</Button>}
+    {offersRetry(holders, step, failed) && <Button onClick={on.retry} data-autofocus={first === "retry" || undefined}>{t("shell.alreadyRunning.tryAgain")}</Button>}
     {close && <Button variant="primary" onClick={on.close} loading={busy}>{t("shell.alreadyRunning.close")}</Button>}
   </>;
 }
@@ -158,7 +163,7 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     return () => clearInterval(timer);
   }, [refresh]);
   // focus follows the step (and the buttons a change of holder brings)
-  const buttons = `${step}|${show}|${close}|${unknown}`;
+  const buttons = `${step}|${show}|${close}|${unknown}|${!!error}`;
   useEffect(() => { focusPrimary(); }, [buttons]);
   const fail = (action: PeerAction) => (e: unknown) => {
     const key = peerErrorKey(action, e);
@@ -206,7 +211,7 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
   // the controller: B is Back on the confirmation, nothing elsewhere (the screen cannot be dismissed)
   useGatePad(step === "confirmEnd" ? on.back : undefined);
   return <Modal open locked onClose={() => {}} title={peerTitle(t, holders)}
-    footer={<AlreadyRunningFooter holders={holders} step={step} on={on} />}>
+    footer={<AlreadyRunningFooter holders={holders} step={step} on={on} failed={!!error} />}>
     <AlreadyRunningBody holders={holders} step={step} error={error ? t(error) : null} />
   </Modal>;
 }

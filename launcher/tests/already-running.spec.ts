@@ -90,6 +90,17 @@ test("a launcher that said it closed and still holds the folder for a moment: no
   await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
 });
 
+test("a request that fails: the screen's own line, and the Try again it asks for", async ({ page }) => {
+  await page.goto("/?peer=new#/settings/mods");
+  await expect(dialog(page)).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __kilnMock: Mock }).__kilnMock.planCommand("launcher_peer_show",
+    { error: { code: "io", message: "/run/user/1000/kiln-launcher/0123/4242.req: permission denied" } }));
+  await dialog(page).getByRole("button", { name: "Show it" }).click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Kiln could not reach the other launcher. Close it yourself, then choose Try again.");
+  await expect(dialog(page)).not.toContainText("/run/");
+  await expect(dialog(page).getByRole("button", { name: "Try again" })).toBeFocused();
+});
+
 test("focus follows the step, on a choice that changes nothing for the other launcher, from the keyboard alone", async ({ page }) => {
   await page.goto("/?peer=old#/settings/mods");
   const quit = dialog(page).getByRole("button", { name: "Quit" });
