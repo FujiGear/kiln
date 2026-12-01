@@ -104,7 +104,7 @@
         "server"
       ],
       "producer": "kiln.assets",
-      "class": 1,
+      "class": 4,
       "inputs": {
         "engineProfile": [
           "resourceLayout",
@@ -117,6 +117,16 @@
           "native/services/engine/profiles.g.h:1255 resourceLayout / ownerLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
         ]
       },
+      "writes": [
+        {
+          "what": "on a dedicated server each owner view (kiln.internal.engine ecs_view, resolve_view) takes the engine's thread-registry lock word Shared (CAS increment, then decrement) for its traversal",
+          "literals": [
+            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
+            "native/services/engine/memory_win.cpp:55 0x7fffffff (shared-count bound of the lock word)"
+          ],
+          "at": "native/services/engine/resolve.cpp:130-140"
+        }
+      ],
       "api": [
         "kiln_assets.h loaded_snapshot",
         "kiln_assets.h loaded_list"
@@ -124,10 +134,11 @@
       "evidence": [
         "native/services/assets/loaded_prod.cpp:215-247",
         "native/services/assets/loaded_prod.cpp:380-397",
+        "native/services/assets/loaded.cpp:179-192",
         "native/services/assets/loaded.cpp:194-260"
       ],
       "confidence": "checked",
-      "note": "reads resident resources through kiln.internal.engine's copy and owner view and the exact profile's resource layout; on only with an exact engine profile."
+      "note": "reads resident resources through kiln.internal.engine's copy and owner view and the exact profile's resource layout; on only with an exact engine profile. Class 4 only because the dedicated server's owner view CASes the registry lock word at a profile offset (as world.ecs_read and engine.ecs_read); the resources themselves are only read."
     },
     "assets.loaded_write": {
       "kind": "service-row",
