@@ -11,10 +11,10 @@
 namespace kiln::crosshair {
 namespace {
 
-// The game's result (client_crosshair.h): the offsets the sigdb probes on the trace body pin.
-constexpr size_t kStatus = 0x00, kPosition = 0x08, kNormal = 0x14, kMaterial = 0x60, kMaterialSet = 0x61, kEntity = 0x64,
-                 kDistanceSq = 0x68;
-static_assert(kDistanceSq + 4 <= kResultBytes, "the squared distance is inside the result");
+// The game's result (client_crosshair.h): the offsets the sigdb patterns on the trace body pin on every build shape. The
+// squared distance's offset is a per-build capture (client/crosshair.distance), given through set_distance_offset.
+constexpr size_t kStatus = 0x00, kPosition = 0x08, kNormal = 0x14, kMaterial = 0x60, kMaterialSet = 0x61, kEntity = 0x64;
+constexpr uint32_t kNoDistance = 0xffffffffu;
 constexpr float kMaxCoordinate = 1.0e7f;  // metres: far outside any world, inside float's integer range
 
 // One published sample, copied through atomic words (the seqlock below). Value fields only.
@@ -55,6 +55,7 @@ std::atomic<uint32_t> g_ended{0};
 std::atomic<uint32_t> g_faulted{0};  // the session whose copy faulted (0: none)
 
 std::atomic<uint32_t> g_offset{0};  // client/crosshair.hit once bound; 0: unbound
+std::atomic<uint32_t> g_distance{kNoDistance};  // client/crosshair.distance; kNoDistance: none given
 std::atomic<uint64_t> g_samples{0}, g_skipped{0}, g_faults{0}, g_installs{0};
 
 std::mutex g_install_mu;  // one install at a time
@@ -140,7 +141,7 @@ Ready install_once() {
 
 }  // namespace
 
-void decode(const uint8_t raw[kResultBytes], KilnCrosshairHit* out) {
+void decode(const uint8_t raw[kResultBytes], uint32_t distance_at, KilnCrosshairHit* out) {
     out->flags = 0;
     out->status = raw[kStatus];
     out->entity = 0;
@@ -156,7 +157,8 @@ void decode(const uint8_t raw[kResultBytes], KilnCrosshairHit* out) {
     uint32_t entity = 0;
     std::memcpy(p, raw + kPosition, sizeof p);
     std::memcpy(n, raw + kNormal, sizeof n);
-    std::memcpy(&d2, raw + kDistanceSq, sizeof d2);
+    const bool has_distance = distance_at <= kResultBytes - sizeof d2;
+    if (has_distance) std::memcpy(&d2, raw + distance_at, sizeof d2);
     std::memcpy(&entity, raw + kEntity, sizeof entity);
     if (finite(p[0]) && finite(p[1]) && finite(p[2]) && std::fabs(p[0]) < kMaxCoordinate &&
         std::fabs(p[1]) < kMaxCoordinate && std::fabs(p[2]) < kMaxCoordinate) {
@@ -170,7 +172,7 @@ void decode(const uint8_t raw[kResultBytes], KilnCrosshairHit* out) {
             for (int i = 0; i < 3; ++i) out->normal[i] = n[i];
         }
     }
-    if (finite(d2) && d2 >= 0 && d2 <= kMaxDistance * kMaxDistance) {
+    if (has_distance && finite(d2) && d2 >= 0 && d2 <= kMaxDistance * kMaxDistance) {
         out->flags |= KILN_CROSSHAIR_DISTANCE;
         out->distance = std::sqrt(d2);
     }
@@ -189,6 +191,8 @@ void bind(uint32_t hit_offset) {
     if (before != g_offset.load(std::memory_order_acquire)) changed();
 }
 
+void set_distance_offset(uint32_t distance_at) { g_distance.store(distance_at, std::memory_order_release); }
+
 void observe(uintptr_t frame, const Memory& m) {
     const uint32_t offset = g_offset.load(std::memory_order_acquire);
     if (!offset) return;
@@ -205,7 +209,7 @@ void observe(uintptr_t frame, const Memory& m) {
         return;
     }
     KilnCrosshairHit h{};
-    decode(raw, &h);
+    decode(raw, g_distance.load(std::memory_order_acquire), &h);
     if (!begin_write()) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -333,6 +337,7 @@ void reset_for_tests() {
     g_ended = 0;
     g_faulted = 0;
     g_offset = 0;
+    g_distance = kNoDistance;
     g_samples = g_skipped = g_faults = g_installs = 0;
     g_installer = nullptr;
     g_install_failed = false;

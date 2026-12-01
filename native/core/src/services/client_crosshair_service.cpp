@@ -90,17 +90,19 @@ crosshair::Install install_producer(uint32_t* hit, const char** why) {
 // the reason kiln.caps shows.
 void ready_producer() {
     uintptr_t site = 0;
-    int64_t hit = 0;
+    int64_t hit = 0, distance = -1;
     const char* why = nullptr;
     if (!hooks_enabled()) {
         why = "hooks are off (safe idle)";
     } else if (!sigdb::feature(kFeature) || !sigdb::symbol("client/CrosshairObserved", &site) || !site ||
-               !sigdb::constant("client/crosshair.hit", &hit)) {
+               !sigdb::constant("client/crosshair.hit", &hit) || !sigdb::constant("client/crosshair.distance", &distance)) {
         crosshair::unbound_reason(nullptr);  // the default reason: no verified trace on this build
         KLOG_I("client.crosshair: unavailable: sigdb %s is not resolved on this game build", kFeature);
         return;
     } else if (hit <= 0 || hit >= static_cast<int64_t>(crosshair::kMaxFrameOffset)) {
         why = "sigdb client/crosshair.hit is outside client_cursor's frame";
+    } else if (distance <= 0 || distance > static_cast<int64_t>(crosshair::kResultBytes - sizeof(float))) {
+        why = "sigdb client/crosshair.distance is outside the trace's result";
     } else if (gates::is_held(kCap)) {
         why = "held by the client gate until its guided client checks pass (kiln.json \"preview\" lifts it)";
     }
@@ -111,6 +113,7 @@ void ready_producer() {
     }
     g_site = site;
     g_hit = static_cast<uint32_t>(hit);
+    crosshair::set_distance_offset(static_cast<uint32_t>(distance));
     crosshair::set_installer(&install_producer);
     KLOG_I("client.crosshair: ready on this build (observation +0x%llx); hooked at the first read",
            static_cast<unsigned long long>(site - image().base));
