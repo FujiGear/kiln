@@ -18,9 +18,10 @@
  * it, the check could not run in the wait, or faulted). No game pointer, function, address or game value reaches the
  * caller.
  *
- * Availability: the server or client build Kiln measured this on (server 26430253, client 26430625), every
- * ui.entity_check signature resolved, and the two hooks kiln-core puts in on the server tick after the first check (one
- * in the game's interaction query, one in its candidate test). A check runs in the next server step that queries the
+ * Availability: a server or client build Kiln measured this on (servers 26430253 and 27054986, client 26430625; each
+ * with its own measured values), every ui.entity_check signature resolved, and the two hooks kiln-core puts in on the
+ * server tick after the first check (one in the game's interaction query, one in its candidate test); on any other build
+ * status() says why not and check() is KILN_ERR_UNAVAILABLE. A check runs in the next server step that queries the
  * player (bounded by KILN_UI_ENTITY_CHECK_STEPS) and is decided on the server tick after it. done() is called once per
  * check, on the server tick thread, never inside the game's step. A fault of the game's code Kiln calls turns it off for
  * the session: open checks end NOT_CONFIRMED. A revoked owner's checks go without a call. Any thread.

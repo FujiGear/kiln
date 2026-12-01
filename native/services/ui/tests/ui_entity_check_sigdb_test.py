@@ -826,6 +826,11 @@ def cases(client, server):
                 self.assertIn(f'"{label}"', text)
             header = (ROOT / "native/core/abi/services/kiln_ui_entity_check.h").read_text(encoding="utf-8")
             self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header), "the public header carries no game address")
+            # the public header's availability names every build the adapter is measured on, and no other
+            availability = re.search(r"\* Availability: (.*?)\n \*/", header, re.S)
+            self.assertTrue(availability, "the header's Availability paragraph")
+            self.assertEqual(sorted(set(re.findall(r"\b2\d{7}\b", availability.group(1)))),
+                             sorted({str(b) for b in SERVER_BUILDS.values()} | {"26430625"}))
 
     return EntityCheckSigdbTest
 
