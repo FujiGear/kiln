@@ -48,6 +48,13 @@ struct Host {
     static Lifetime observed(const KilnObjectRef &ref, uint64_t serial) {
         return Lifetime{true, ref.generation, ref.session, serial};
     }
+    // An entity kiln.world's verified reads opened: alive. The game's record gives an id's first generation as 0 (a fresh
+    // creature on server 26430253), while a Lifetime's generation 0 means gone; so 0 is 1 here, as the frame binder's keys
+    // name it (gate_frame.cpp f_generation: frame[e:<id>.1]). Without this every forget and preference of such a creature
+    // was refused NOT_FOUND wherever the reads are on (server 26430253's lab, 0.2.0-dev.32.4).
+    static Lifetime opened(const KilnObjectRef &ref, uint64_t serial) {
+        return Lifetime{true, ref.generation ? ref.generation : 1u, ref.session, serial};
+    }
     static Host production() {
         Host h;
         h.component = [](void *, uint32_t e, uint32_t hash, uint32_t *n) {
@@ -64,7 +71,7 @@ struct Host {
                 stamps.init(g_api);
                 stamps.now(e, kiln::entitystamp::kPlayers, &serial);
             }
-            return observed(ref, serial);
+            return opened(ref, serial);
         };
         h.declaration = [](void *, std::string *why) { return gate_frame_ai_target_declaration(why); };
         h.state = [](void *, uint32_t hash) {

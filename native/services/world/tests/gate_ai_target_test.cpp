@@ -1125,6 +1125,62 @@ void test_layout_unknown_refuses() {
     check(ok.backend->available(&why) && ok.backend->layout() == L() && ok.backend->layout_why().empty(),
           "test_layout_unknown_refuses: the build's own layout is ready");
 }
+// kiln.world's verified reads open a live creature whose game generation is 0 (an id's first, as server 26430253's
+// records give a fresh creature): production's lifetime (Host::opened) is alive, so a shelter forget and PreferTarget
+// apply; a Gate key names it with generation 1, as the frame binder does.
+void test_live_generation_zero() {
+    Fixture f;
+    f.backend.reset();
+    target::Host h;  // over f's store and queue; its lifetime as production's: Host::opened over the game's generation
+    h.user = &f;
+    h.component = [](void *u, uint32_t, uint32_t hash, uint32_t *n) -> const uint8_t * {
+        auto &x = *static_cast<Fixture *>(u);
+        auto i = x.store.blocks.find(hash);
+        *n = i == x.store.blocks.end() ? 0 : static_cast<uint32_t>(i->second.size());
+        return i == x.store.blocks.end() ? nullptr : i->second.data();
+    };
+    h.lifetime = [](void *u, uint32_t e) {
+        auto &x = *static_cast<Fixture *>(u);
+        if (!x.store.lives.count(e))
+            return target::Lifetime{};  // the open failed: unknown, as production
+        KilnObjectRef ref{};
+        ref.generation = 0, ref.session = 77;  // alive, its game generation 0
+        return target::Host::opened(ref, 0);
+    };
+    h.declaration = [](void *, std::string *why) {
+        why->clear();
+        return KilnResult{KILN_OK};
+    };
+    h.state = [](void *, uint32_t) { return uint32_t{KILN_WORLD_WRITES_READY}; };
+    h.submit = [](void *u, uint32_t e, uint32_t ca, uint32_t cb, kw::WritePairChangeFn change, KilnWorldWriteFn done,
+                  void *ctx, uint64_t *ticket) {
+        auto &x = *static_cast<Fixture *>(u);
+        auto job = kw::write_pair_job(91, e, ca, cb, change, done, ctx);
+        job.epoch = 1, job.has_generation = true, job.generation = 1;
+        return x.queue.submit(std::move(job), x.step, ticket);
+    };
+    h.mod_of = [](void *, KilnOwner owner) { return "mod" + std::to_string(owner); };
+    f.backend = std::make_unique<target::Backend>(h, L());
+    f.ops = f.backend->ops();
+    f.store.lives[11] = f.store.lives[200] = f.store.lives[300] = 1;  // "opened" (the fixture's store: generation 1)
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.last == KILN_OK && f.slot_entity(0) == 0 && f.selected() == 0,
+          "test_live_generation_zero: a creature of game generation 0 forgets its sheltered player (not NOT_FOUND)");
+    f.prefer(7, 300);
+    f.flush();
+    check(f.last == KILN_OK && f.selected() == 300 && f.timer() == std::numeric_limits<int64_t>::max(),
+          "test_live_generation_zero: PreferTarget applies to a creature of game generation 0");
+    KilnObjectRef ref{};
+    ref.generation = 0, ref.session = 5;
+    const auto life = target::Host::opened(ref, 9);
+    ref.generation = 4;
+    check(life.known && life.generation == 1 && life.session == 5 && life.serial == 9 &&
+              target::Host::opened(ref, 9).generation == 4,
+          "test_live_generation_zero: an opened entity is alive (0 is generation 1, as frame keys; others as read)");
+}
 // The game's components must be the reflected sizes: a binder given the other build's layout refuses at application
 // (never a write by another build's offsets) and says why.
 void test_other_build_sizes_refused() {
@@ -1204,6 +1260,7 @@ void suite() {
     test_prefer_and_gate_pins();
     test_prefer_ordering_and_staleness();
     test_layout_unknown_refuses();
+    test_live_generation_zero();
     test_other_build_sizes_refused();
     test_build_offsets_literal();
 }
