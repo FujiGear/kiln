@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds and runs kiln.skills' host tests: player_scan.h, which entities the shadow table maps every server step (the
 # players' records every step, the entity-map walk only when the entity count moved or now and then), against a fake
-# world: the same set as a walk every step would give, and how many walks it takes. No game; client_view.cpp's own
-# test runs under Wine.
+# world: the same set as a walk every step would give, and how many walks it takes; game_request.h, where
+# GameTree.GameRequest writes on each build (from its reflection). No game; client_view.cpp's own test runs under Wine.
 # The tree builder has its own host test: tools/kfc/tests/test_skilltree_slots.py.
 #   native/services/skills/tests/run.sh
 set -euo pipefail
@@ -17,6 +17,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_cost_ledger.cpp" -o "$out/test_cost_ledger"
 "$out/test_cost_ledger"
 "$out/test_player_scan"
+# where GameTree.GameRequest writes, per build, from the game's reflection (game_request.h, kiln#175: PlayerInput 1472 ->
+# 1480 on server 27054986 / client 27054636 / 27063612): a fake kiln.types of both layouts, then the five builds' own type
+# tables (sigdb/types)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../items/tests" -I"$here/../../../third_party" \
+  "$here/test_game_request.cpp" -o "$out/test_game_request"
+"$out/test_game_request" "$here/../../../.."
 # kiln.skills.client's pure part (client_view_logic.h, 0.2.0-dev.31.13), and its sigdb rows on read-only exe copies
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_client_view.cpp" -o "$out/test_client_view"
