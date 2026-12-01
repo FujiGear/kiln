@@ -213,10 +213,12 @@ public sealed unsafe class LabBotsTests : IDisposable
         Assert.Contains($"{LabBots.Max} bots are live", full);
         Assert.DoesNotContain("restart the lab", full);
         _live = 1;
-        // the about-15-joins limit: each bot needs a machine index no bot held in this server session (lab p1)
+        // Each bot needs a fresh machine index the build's voxel store can use (27054986 excludes index 16).
         var spent = Assert.Throws<InvalidOperationException>(() => LabBots.Join("Bot Birch")).Message;
         Assert.Contains("no machine index is left", spent);
-        Assert.Contains("about 15 joins per server session", spent);
+        Assert.Contains("depends on the server build", spent);
+        Assert.Contains("connected players", spent);
+        Assert.DoesNotContain("about 15 joins", spent);
         Assert.Contains("restart the lab", spent);
         Assert.DoesNotContain("bots are live", spent);
         Assert.DoesNotContain("user group", spent);
