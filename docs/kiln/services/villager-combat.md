@@ -222,7 +222,18 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   it; an on counts from the next Pre, an off at once; `UNAVAILABLE` for an entity without `DynamicActiveNpcState` and `DynamicEnemy01BehaviorState`, or a start without
   bodies), `villager_brains_status(&status)` (any thread; `KilnVillagerBrainsStatus`, 216 bytes: `state` `OFF`, `WAITING`,
   `PENDING`, `ACTIVE`, `FAILED`, the villagers found, the brains on, the slices seen and the switches written).
-- kiln.log: `creatures: villager brains: ...` at each state change of the gate.
+- kiln.log (since 0.2.0-dev.32.3): every line starts `villagers.combat:`, so `grep "villagers.combat:" kiln.log` says why
+  villagers do not fight. Each line comes once when its state or reason changes, never again while it stays:
+  - `villagers.combat: on (<side>): ...` or `villagers.combat: off (<side>; <reason> at the <check>): <why>`: the row
+    above, with the world side (`dedicated server`, `self-hosted world`, `client without a server world`) and the first
+    check that refuses;
+  - `villagers.combat: <check>: refuses: <why>` for each of the four checks that refuses (`death guard (kiln.combat)`,
+    `worker skip (kiln.routines)`, `brain gate (kiln.creatures)`, `brain gate state (kiln.creatures)`), and
+    `villagers.combat: <check>: ok` when one passes again. A warning when the start has bodies, else Info;
+  - `villagers.combat: brain gate <off|waiting|pending|active|failed> (<server world of a dedicated server|of a self-hosted
+    client>): <why>` from kiln.creatures at each change of the gate's state or reason, and `villagers.combat: brain gate
+    not armed (...)` once when a world starts without villager combat bodies (with kiln.content's
+    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off.
 
 ## Not seen in a real game yet
 

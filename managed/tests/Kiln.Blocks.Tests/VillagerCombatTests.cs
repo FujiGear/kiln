@@ -104,6 +104,214 @@ public sealed class VillagerCombatTests
         Assert.Contains("not loaded", VillagerGuard.Why(false, null, bodies: true));
     }
 
+    // ---- kiln.log's "villagers.combat:" lines (since 0.2.0-dev.32.3, LL #52) ----
+
+    [Fact]
+    public void Villager_combat_logs_why_it_is_off_once_when_the_reason_changes_and_never_for_a_repeated_state()
+    {
+        var lines = new List<(LogLevel Level, string Text)>();
+        var log = new VillagerCombatLog((level, text) => lines.Add((level, text)));
+        var active = (VillagerBrainsNative.Active, "the Before stage on enemy01 gates every villager's enemy brain");
+        List<(LogLevel Level, string Text)> Tell(VillagerCombatCaps.Check[] checks, string side = "dedicated server")
+        {
+            lines.Clear();
+            var (state, reason, text) = VillagerCombatCaps.Decide(checks);
+            log.Tell(checks, state, reason, text, side);
+            return [.. lines];
+        }
+
+        // the four checks, in the row's order
+        var on = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, active, 1);
+        Assert.Equal([VillagerCombatCaps.GuardCheck, VillagerCombatCaps.WorkerCheck, VillagerCombatCaps.GateCheck, VillagerCombatCaps.GateStateCheck],
+            on.Select(c => c.Name));
+        // on: one line, then nothing while it stays on
+        var l = Tell(on);
+        var one = Assert.Single(l);
+        Assert.StartsWith("villagers.combat: on (dedicated server)", one.Text);
+        Assert.Empty(Tell(on));
+        Assert.Empty(Tell(on));
+        // the worker skip refuses: its reason and the row's, once each; a warning (the start has bodies)
+        var noSkip = VillagerCombatCaps.Checks("", true, 0, active, 1);
+        l = Tell(noSkip);
+        Assert.Equal(2, l.Count);
+        Assert.Equal("villagers.combat: worker skip (kiln.routines): refuses: kiln.routines cannot skip a villager's worker " +
+                     "(0.2.0-dev.31.33 or later, with routines.decisions on)", l[0].Text);
+        Assert.StartsWith("villagers.combat: off (dedicated server; ServiceOlder at the worker skip (kiln.routines)): kiln.routines cannot skip", l[1].Text);
+        Assert.All(l, x => Assert.Equal(LogLevel.Warn, x.Level));
+        Assert.Empty(Tell(noSkip));
+        // the reason changes: the worker skip is back, the brain gate is off on a self-hosted world
+        var gateOff = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, (VillagerBrainsNative.Off, "no villager combat bodies in this start"), 3);
+        l = Tell(gateOff, "self-hosted world");
+        Assert.Equal(3, l.Count);
+        Assert.Equal("villagers.combat: worker skip (kiln.routines): ok", l[0].Text);
+        Assert.Equal("villagers.combat: brain gate state (kiln.creatures): refuses: the villager brain gate is off: no villager combat bodies in this start",
+            l[1].Text);
+        Assert.StartsWith("villagers.combat: off (self-hosted world; Faulted at the brain gate state (kiln.creatures)): ", l[2].Text);
+        Assert.Empty(Tell(gateOff, "self-hosted world"));
+        // no server world: the gate's state is no reason (the row as before)
+        Assert.Equal(CapabilityState.Available, VillagerCombatCaps.Decide(VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker,
+            (VillagerBrainsNative.Off, "x"), 0)).State);
+        // an older kiln.creatures: no gate at all
+        var noGate = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, null, 1);
+        var g = VillagerCombatCaps.Decide(noGate);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceOlder), (g.State, g.Reason));
+
+        // a start without bodies: the death guard says so, at Info (no mod made bodies: nothing is wrong), and the brain gate's
+        // own "off" is no warning either
+        var fresh = new VillagerCombatLog((level, text) => lines.Add((level, text)));
+        var noBodies = VillagerCombatCaps.Checks("no villager combat bodies in this start", true, VillagerHolds.SkipWorker,
+            (VillagerBrainsNative.Off, "no villager combat bodies in this start"), 1);
+        lines.Clear();
+        var d = VillagerCombatCaps.Decide(noBodies);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Policy), (d.State, d.Reason));
+        fresh.Tell(noBodies, d.State, d.Reason, d.Text, "dedicated server");
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("villagers.combat: death guard (kiln.combat): refuses: no villager combat bodies in this start", lines[0].Text);
+        Assert.All(lines, x => Assert.Equal(LogLevel.Info, x.Level));
+        lines.Clear();
+        fresh.Tell(noBodies, d.State, d.Reason, d.Text, "dedicated server");
+        Assert.Empty(lines);
+        // kiln.combat.villagers missing: the guard's reason is ServiceMissing
+        Assert.Equal(CapabilityReason.ServiceMissing,
+            VillagerCombatCaps.Decide(VillagerCombatCaps.Checks("kiln.combat.villagers is not loaded", false, VillagerHolds.SkipWorker, active, 1)).Reason);
+    }
+
+    [Fact]
+    public void Concurrent_combat_reports_write_changes_in_the_order_they_are_remembered()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var newerStarted = new ManualResetEventSlim();
+        var cancellation = TestContext.Current.CancellationToken;
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var log = new VillagerCombatLog((_, text) =>
+        {
+            if (text.StartsWith("villagers.combat: on ", StringComparison.Ordinal))
+            {
+                entered.Set();
+                release.Wait(5000, cancellation);
+            }
+            lines.Enqueue(text);
+        });
+        var active = (VillagerBrainsNative.Active, "active");
+        var on = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, active, 1);
+        var off = VillagerCombatCaps.Checks("", true, 0, active, 1);
+        int Tell(VillagerCombatCaps.Check[] checks)
+        {
+            var (state, reason, text) = VillagerCombatCaps.Decide(checks);
+            return log.Tell(checks, state, reason, text, "dedicated server");
+        }
+        var older = new Thread(() => Tell(on));
+        var newer = new Thread(() =>
+        {
+            newerStarted.Set();
+            Tell(off);
+        });
+        older.Start();
+        try
+        {
+            Assert.True(entered.Wait(5000, cancellation));
+            newer.Start();
+            Assert.True(newerStarted.Wait(5000, cancellation));
+            // A blocked backend write must not let a later report overtake it. With the race, the newer report finishes
+            // here, then the older "on" is written last, and another identical "off" poll cannot correct kiln.log.
+            newer.Join(250);
+        }
+        finally
+        {
+            release.Set();
+            older.Join(5000);
+            if (newer.ThreadState != ThreadState.Unstarted) newer.Join(5000);
+        }
+        Assert.False(older.IsAlive);
+        Assert.False(newer.IsAlive);
+        Assert.Equal(0, Tell(off));  // the repeated state stays silent
+        Parallel.For(0, 256, _ => Tell(off));  // so do concurrent polls of the same state
+        var written = lines.ToArray();
+        Assert.Equal(3, written.Length);
+        Assert.StartsWith("villagers.combat: on ", written[0]);
+        Assert.StartsWith("villagers.combat: off ", written[^1]);
+    }
+
+    [Fact]
+    public unsafe void Combat_log_side_follows_the_current_world_not_the_session_counter()
+    {
+        var previousBackend = Backend.Current;
+        var previousMods = ModsBackend.Current;
+        var previousPhase = Lifecycle.Phase;
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var session = typeof(Lifecycle).GetField("_serverSession", flags)!;
+        var previousSession = session.GetValue(null);
+        var side = typeof(VillagerCombatCaps).GetMethod("Side", flags)!;
+        string Label() => (string)side.Invoke(null, null)!;
+        // Kiln.World's native table is not visible to this test assembly; use its real layout, not a copied ABI.
+        var native = typeof(World).Assembly.GetType("Kiln.WorldNative")!;
+        var tableType = native.GetNestedType("Table")!;
+        var tableSize = System.Runtime.InteropServices.Marshal.SizeOf(tableType);
+        var table = System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)tableSize);
+        ((ServiceHeader*)table)->Size = (uint)tableSize;
+        ((ServiceHeader*)table)->Version = 1;
+        var worldOffset = (int)System.Runtime.InteropServices.Marshal.OffsetOf(tableType, "ServerWorld");
+        *(nint*)((byte*)table + worldOffset) = (nint)(delegate* unmanaged[Cdecl]<nuint>)&CombatLogServerWorld;
+        var reset = native.GetMethod("Reset", flags)!;
+        void ResetWorld() => reset.Invoke(null, null);
+        var fake = new LogSideBackend((nint)table);
+        try
+        {
+            Backend.Current = fake;
+            ModsBackend.Current = fake;
+            ResetWorld();
+            // LoadMods raises the session counter even on a client in the menu; it is not a live-world flag.
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Idle;
+            Assert.NotEqual(0, Lifecycle.ServerSession);
+            _combatLogWorld = 0;
+            Assert.Equal("client without a server world", Label());
+            _combatLogWorld = 1;
+            Lifecycle.Phase = ServerPhase.Running;
+            Assert.Equal("self-hosted world", Label());
+            _combatLogWorld = 0;
+            Lifecycle.Phase = ServerPhase.Idle;
+            Assert.Equal("client without a server world", Label());  // left hosting, now in the menu or joining a server
+            fake.Side = ModSide.Server;
+            _combatLogWorld = 1;
+            Assert.Equal("dedicated server", Label());
+            _combatLogWorld = 0;
+            Assert.Equal("dedicated server, no world yet", Label());
+        }
+        finally
+        {
+            _combatLogWorld = 0;
+            Backend.Current = previousBackend;
+            ModsBackend.Current = previousMods;
+            Lifecycle.Phase = previousPhase;
+            session.SetValue(null, previousSession);
+            ResetWorld();
+            System.Runtime.InteropServices.NativeMemory.Free(table);
+        }
+    }
+
+    private static nuint _combatLogWorld;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static nuint CombatLogServerWorld() => _combatLogWorld;
+
+    private sealed class LogSideBackend(nint world) : IKilnBackend, IModsBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => name == "kiln.world" ? world : 0;
+        public IReadOnlyList<ModEntry> All => [];
+        public ModSide Side { get; set; } = ModSide.Client;
+        public ModEntry? Get(string id) => null;
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
     private sealed class FakePort : VillagerDowning.IPort
     {
         public bool Armed { get; set; } = true;
