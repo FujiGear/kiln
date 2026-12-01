@@ -1483,6 +1483,48 @@ pub(crate) mod tests {
         assert_eq!(fs::read(&live).unwrap(), b"patched");
         fs::remove_dir_all(game).unwrap();
     }
+
+    /// GitHub #171 (a player on native Windows 10 22H2, build 19045): every EML start that rebuilt the vanilla header
+    /// failed with "another program has enshrouded.kfc.bak open" (os error 32), six tries in a row, at every start. The
+    /// staging copy into the stage create_writer holds ends in a rename of its temp into that folder, and for a rename
+    /// Windows opens the target's folder: FILE_WRITE_DATA | SYNCHRONIZE, sharing READ | WRITE (Windows 10; Windows 11
+    /// 25H2, kiln-win1, shares DELETE there too, so a rename alone does not show it there). The hold's DELETE access
+    /// refused that open. The open is made here as Windows 10 makes it: the hold must let it through, and still refuse a
+    /// rename of the stage itself. Then the real path on this Windows, no stand-ins: the staging copy into a held stage,
+    /// create_writer and a publication through its hold, the stage removed after it.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_stage_lets_windows_open_it_for_a_rename_into_it() {
+        use kfc::guid::ContentHash;
+        use std::os::windows::fs::OpenOptionsExt;
+        let game = std::env::temp_dir().join(format!("kiln-held-stage-{}", uuid::Uuid::new_v4()));
+        let stage = game.join(format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&stage).unwrap();
+        let held = HeldDir::open(&stage).unwrap();
+        // FILE_WRITE_DATA | SYNCHRONIZE; FILE_SHARE_READ | WRITE; FILE_FLAG_BACKUP_SEMANTICS
+        let rename_into = OpenOptions::new().access_mode(0x2 | 0x10_0000).share_mode(0x1 | 0x2).custom_flags(0x0200_0000).open(&stage);
+        assert!(rename_into.is_ok(), "Windows 10's open of the held stage for a rename into it: {:?}", rename_into.err());
+        drop(rename_into);
+        let bak = game.join("enshrouded.kfc.bak");
+        fs::write(&bak, vec![7u8; 1 << 20]).unwrap();
+        stage_copy(&bak, &held.path().join(VANILLA_HEADER)).unwrap();
+        assert_eq!(fs::read(stage.join(VANILLA_HEADER)).unwrap().len(), 1 << 20);
+        assert!(fs::rename(&stage, game.join("moved")).is_err(), "a held stage was renamed");
+        drop(held);
+        fs::remove_dir_all(&game).unwrap();
+        let game = twenty_contents("held-171", 0);
+        let dir = camino::Utf8Path::from_path(&game).unwrap();
+        crate::load::create_backup(dir.join("g.kfc")).unwrap();
+        let base = Rc::new(KFCFile::from_path(game.join("g.kfc.bak"), false).unwrap());
+        let mut patch = crate::load::create_writer(dir, "g", &Rc::new(TypeRegistry::default()), &base)
+            .unwrap_or_else(|e| panic!("create_writer: {e:#}"));
+        patch.write_content(&ContentHash::from_data(b"a mod's content"), b"a mod's content").unwrap();
+        let stage = patch.stage.clone();
+        patch.finalize().unwrap();
+        assert!(crate::ownership::owns_output(&game, "g").unwrap());
+        assert!(!stage.exists(), "the stage is removed after the publication");
+        fs::remove_dir_all(game).unwrap();
+    }
     #[test]
     fn killed_resource_temp_has_durable_cleanup_proof_before_any_copy() {
         let game = std::env::temp_dir().join(format!("kiln-temp-proof-{}", uuid::Uuid::new_v4()));
