@@ -7,7 +7,7 @@
       "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
       "find": [
         {
-          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 38 2A FD FF B8 C8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 C8 03 00 00 48 8D 55 70 48 8B F9 E8 ?? ?? ?? ?? 41 B8 C8 03 00 00 48 8D 55 70 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 60 69 00 00"
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 ?? ?? ?? ?? B8"
         }
       ]
     },
@@ -19,7 +19,7 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "48 8D 95 D0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 45 80 39 08 75 14 48 8B 44 24 70 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}",
+          "pattern": "48 8D 95 C0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 44 24 78 39 08 75 ?? 48 8B 45 88 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}",
           "offset": 35
         }
       ]
@@ -32,7 +32,7 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "48 8D 95 70 05 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 45 80 39 08 75 1C 48 8B 44 24 70 48 8B CE 48 8B 55 90 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 03 93 F6 00",
+          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 ?? 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32}",
           "offset": 39
         }
       ]
@@ -45,7 +45,7 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 E8 D5 02 00 48 8B 95 A0 01 00 00 48 8D 8E 60 1E 00 00 E8 5B A5 F6 00",
+          "pattern": "3B D0 0F 82 ?? ?? ?? ?? 44 0F B6 B5 ?? ?? ?? ?? 48",
           "offset": 16
         }
       ]
@@ -71,7 +71,7 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "4C 8B 85 A0 02 00 00 E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D E8 D5 02 00 48 85 C9 0F 84 04 01 00 00 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}",
+          "pattern": "4C 8B 85 ?? ?? ?? ?? E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D ?? ?? ?? ?? 48 85 C9 0F 84 ?? ?? ?? ?? 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}",
           "offset": 31
         }
       ]
@@ -84,7 +84,7 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "0F B6 8E {ui/entity_screens.hud:d32} 80 F9 01 0F 84 46 02 00 00 80 F9 30 0F 84 3D 02 00 00 E8 {ui/EntityScreenClosesTarget:rel32} 84 C0 0F 85 30 02 00 00 83 BE {ui/entity_screens.target:d32} 00 48 8B 9D E0 D5 02 00 0F 84 29 02 00 00 8B 96 {ui/entity_screens.target:d32} 48 8B CB E8 {ui/EntityScreenExists:rel32} 84 C0 75 0B 89 BE {ui/entity_screens.target:d32}"
+          "pattern": "0F B6 8E {ui/entity_screens.hud:d32} 80 F9 01 74 ?? 80 F9 30 74 ?? E8 {ui/EntityScreenClosesTarget:rel32} 84 C0 75 ?? 83 BE {ui/entity_screens.target:d32} 00 0F 84 ?? ?? ?? ?? 8B 96 {ui/entity_screens.target:d32} 48 8B CF E8 {ui/EntityScreenExists:rel32} 84 C0 75 ?? 33 DB 89 9E {ui/entity_screens.target:d32}"
         }
       ]
     },
@@ -100,7 +100,7 @@
       "comment": "Client RVA 0xbe87d0 (scope size 0x18e4, up to its jump tables): the HUD screen dispatcher (type, mode), called by PlayStateUi each UI frame with the HUD screen. Independent anchor; no hook.",
       "find": [
         {
-          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8D AC 24 F0 EE FF FF B8 10 12 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 8B FA 44 0F B6 F1 4C 8B B8 D0 00 00 00 49 8B 37"
+          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57"
         }
       ]
     },
@@ -112,7 +112,7 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "8D 43 FE 83 F8 2C 0F 87 34 02 00 00 48 8D 15 72 6B 41 FF 48 98 0F B6 84 02 D8 A0 BE 00 8B 8C 82 B4 A0 BE 00 48 03 CA FF E1"
+          "pattern": "8D 43 FE 83 F8 2C"
         }
       ]
     },
@@ -136,7 +136,7 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "C6 85 68 11 00 00 01 44 89 8D 6C 11 00 00 8B 15 ?? ?? ?? ?? 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32} E9 65 01 00 00"
+          "pattern": "C6 85 78 11 00 00 01 8B 15 ?? ?? ?? ?? 48 8B 8D 78 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
         }
       ]
     },
@@ -172,7 +172,7 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "89 95 6C 11 00 00 8B 15 ?? ?? ?? ?? C6 85 68 11 00 00 01 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
+          "pattern": "89 95 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 48 8B 8D ?? ?? ?? ?? E8 {ui/EntityScreenCraftingMenu:rel32}"
         }
       ]
     },
@@ -180,7 +180,7 @@
       "comment": "ChestWindow(mode) (C 0xb9d0f0): draws HUD 22 (mode 0), 41 (1) and 28 (2) from PlayStateUi. Independent anchor of ui.entity_screens.chest; not a fallback RVA.",
       "find": [
         {
-          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 57 48 8D AC 24 B0 97 FF FF B8 50 69 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 15 ?? ?? ?? ?? 45 33 DB 0F B6 F1 49 8B 82 D0 00 00 00 4C 8B 08 4D 85 C9 75 0F"
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 ?? 48"
         }
       ]
     },
@@ -204,7 +204,7 @@
             "symbol": "ui/EntityChestWindow",
             "size": 7648
           },
-          "pattern": "B2 01 49 8B CA E8 {ui/EntityChestToggle:rel32} EB E2"
+          "pattern": "B2 01 49 8B ?? E8 {ui/EntityChestToggle:rel32} EB"
         }
       ]
     },
@@ -236,7 +236,7 @@
             "symbol": "ui/EntityChestWindow",
             "size": 7648
           },
-          "pattern": "48 81 C4 50 69 00 00 41 5F 41 5D 41 5C 5F 5E 5B 5D C3 B2 01 49 8B CA E8 ?? ?? ?? ?? EB E2"
+          "pattern": "48 81 C4 ?? ?? ?? ?? 41 ?? 41 5D"
         }
       ]
     },
@@ -244,7 +244,7 @@
       "comment": "player_ui +0x4fd2 (C 0x2bd402): the player's base: play+base_valid set only when the local player stands in a base (cleared every update at +0x4ecb), its GUID at +0x82c; then play+row = 0 and, only with base_valid, FactoryInfoFind(info, &guid, play.target) -> play+row. So a factory screen has its row only inside the station's base: Kiln refuses a factory request without base_valid before asking.",
       "find": [
         {
-          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 2C 08 00 00 75 07 C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD E0 D5 02 00 48 8D 95 38 05 00 00 48 8B 9D 58 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D 98 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E E0 B7 44 00 48 8B 8D 60 01 00 00 E8 ?? ?? ?? ?? 48 89 86 D8 B7 44 00 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 2C 08 00 00 38 9E {ui/entity_factory.base_valid:d32} 74 29 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D 60 01 00 00 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 07 48 89 86 {ui/entity_factory.row:d32}"
+          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 ?? ?? ?? ?? 75 ?? C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8B 9D ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D ?? 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 86 ?? ?? ?? ?? 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 ?? ?? ?? ?? 38 9E {ui/entity_factory.base_valid:d32} 74 ?? 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D ?? ?? ?? ?? 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 ?? 48 89 86 {ui/entity_factory.row:d32}"
         }
       ]
     },
@@ -252,7 +252,7 @@
       "comment": "The Flame Altar UI (C 0xbc3f70), called every UI frame from PlayStateUi; it gates itself on HUD 11..17. Independent anchor of ui.entity_screens.altar.",
       "find": [
         {
-          "pattern": "40 55 53 56 41 56 48 8D AC 24 E8 F3 FF FF 48 81 EC 18 0D 00 00 48 8B 1D ?? ?? ?? ?? 33 F6 48 8B 83 D0 00 00 00 4C 8B 30 4D 85 F6 75 05 44 8B F6 EB 04 4D 8B 76 38"
+          "pattern": "40 55 53 56 57 48 8D AC 24 E8 F3 FF"
         }
       ]
     },
@@ -264,7 +264,7 @@
             "symbol": "ui/EntityAltarUi",
             "size": 11984
           },
-          "pattern": "41 0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 10 8D 41 F3 3C 04 76 09 80 F9 0B 0F 85 ?? ?? ?? ?? 41 38 B6 {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 41 38 B6 {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
+          "pattern": "0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 ?? 8D 41 F3 3C 04 76 ?? 80 F9 0B 0F 85 ?? ?? ?? ?? 40 38 BE {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 40 38 BE {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
         }
       ]
     },
@@ -292,7 +292,7 @@
       "comment": "player_ui +0x2626 (C 0x2baa56): the player-UI update's own permission byte for its iterated (local) player: IterEntity, then PlayerPermissions(&[rbp+0x2d5f0], id, [rbp+0x158] = its BasicPlayerInfos sys_read slot), the byte it hands to its inventory model builds (C 0x2babb4); right before the target maintenance (+0x2651). Capture site of ui/EntityViewPermissionsCall: Kiln calls the function the game calls here, with the same kind of arguments.",
       "find": [
         {
-          "pattern": "48 8B 8D E0 D5 02 00 48 8D 95 54 06 00 00 48 8B 9D 58 01 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D F0 D5 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32} 0F B6 8E D8 1C 00 00 80 F9 01"
+          "pattern": "48 8B BD 00 D6 02 00 48 8D 95 5C 06 00 00 48 8B 9D 60 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D 10 D6 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32}"
         }
       ]
     }
