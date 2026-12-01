@@ -665,8 +665,8 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
 ## Damage calculation
 
 Since 0.2.0-dev.32.9 (kiln#174). `Abilities.OnDamage` runs before the game computes a hit (it can scale `AttackMod` or the
-damage config), `EntityHurtEvent` after (one finished number). `Combat.OnDamageCalculated` sits between: at the end of the
-game's damage computation, with every part the game built the hit from, and the final amount and crit flag writable. A
+damage config), `EntityHurtEvent` after (one finished number). `Combat.OnDamageCalculated` gives the parts the game's
+damage computation built the hit from, once for every hit that lands, with the final amount and crit flag writable. A
 mod applies its own formula there: change the order of the parts, make them add or multiply, cap them, add new ones.
 
 ```csharp
@@ -693,26 +693,42 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
   | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
 
-  The game crits the base only (cykel-far's measurement, confirmed in the code): with bonuses, a crit is worth less than
-  `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded half away from zero (`DamageCalculation.HealthChangeOf`).
-  `CritChance` is what the roll was compared with, `GameCrit` whether it landed on a type the target does not negate;
-  `TargetFactor(type)` is Final / PreTarget for one type (1 when the type had no damage).
+  So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus), with crit 1 or `CritFactor`:
+  the crit multiplies the base, the main stat and the weapon-type bonus (Warrior's Path), and the per-type bonuses
+  (Slasher's cut, Iceman's ice, elemental and buff bonuses) are added next to it (cykel-far's measurements A-G, confirmed
+  in the code). With bonuses, a crit is worth less than `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded
+  half away from zero (`DamageCalculation.HealthChangeOf`). `Bonus(type)` is a type's percent bonuses together
+  ((Hit - Base) / Base), `CritChance` what the roll was compared with, `GameCrit` whether it landed on a type the target
+  does not negate, `TargetFactor(type)` Final / PreTarget for one type (1 when the type had no damage).
+- **Once per hit that lands.** The game computes a hit in applyDamage, pushes it as a pending hit, and its hit conclusion
+  applies the step's pending hits: one per target and impact (the largest), and none that repeats an impact that already
+  hit the target (a zone spell such as Blizzard computes each target in it several times a step; only its ticks, about
+  two a second, land). Kiln reads the parts in applyDamage and calls the handler in the conclusion, for the hit it will
+  apply, before kiln.combat holds hits for `EntityHurtEvent`; the decision goes into every pending hit of that target and
+  impact.
 - **What a handler changes.** `Amount` (positive health points; `HealthChange` is the same value signed as the game counts
   it: negative for damage) and `Crit` (the hit's critical flag: what clients show as a critical number). Both start at the
-  game's; nothing changed = the game's result byte for byte. The game uses the new amount from there on: its ineffective
-  test, the hit record `EntityHurtEvent` and `EntityDamagedEvent` are built from, the target's health. A target the game
-  makes immune (`TargetImmune`) takes 0 whatever `Amount` says, and a hit the target blocks takes no health (the block is
-  decided after this point).
+  game's; nothing changed = the game's result byte for byte. `EntityHurtEvent`, `EntityDamagedEvent` and the target's
+  health follow the new values (the game's aggro and ineffective marks stay as it computed them). A target the game makes
+  immune (`TargetImmune`) takes 0 whatever `Amount` says. A hit the target blocked comes with `IsBlocked` and a
+  `GameAmount` of 0 (the vectors still show what it would have done); a handler may give it an amount.
 - **Several mods** chain by priority (highest first, then the order they were added). Each sees what the one before left in
   `Amount` and `Crit`; the vectors and the `Game*` values stay the game's. A handler that throws is skipped for that hit and
   logged three times; the chain goes on.
-- **Threads.** The handler runs synchronously on the thread that runs the game's Impact programs (the server world's
-  thread on a dedicated server), inside the simulation step: keep it short, no blocking, no tick-thread API (queue with
+- **Threads.** The handler runs synchronously on the thread that runs the game's hit conclusion (a worker of the server
+  world's step), before the game applies the step's hits: keep it short, no blocking, no tick-thread API (queue with
   `Context.Scheduler.Post`). `OnDamageCalculated` itself is called on the tick thread; dispose its handle to stop, or it
   ends when the mod unloads.
 - **Not seen:** `Combat.Damage` / `Kill` (Kiln's own true damage), falls, drowning, regeneration (no hit), and calls the
-  game stops before computing (player against player off, a repeat hit of the same swing). Server worlds only (a
-  dedicated server, or the host of a local game); on a joined client the handler is kept and never called.
+  game stops before computing (player against player off). An `EntityHurtEvent` handler that cancels the hit afterwards
+  has the last word. Server worlds: a dedicated server, or a client that hosts its own game (single player and a hosted
+  co-op world run the server world in the client: the hook works there too, statically qualified on clients 26430625,
+  27054636 and 27063612); on a joined client the handler is kept and never called.
+- **Zone ticks in `EntityHurtEvent`** (fixed with it): until 0.2.0-dev.32.8 only a zone spell's first tick raised an
+  `EntityHurtEvent`; the later ones lowered health unreported. kiln.combat held each pending hit a step and judged the
+  game's repeat rule in the next Pre, then put the hit back; after the zone's timer cleared the impact's hits in between,
+  the conclusion applied it. Repeats are now judged in their own step (left to the game) and a held hit that a Pre finds
+  to be a repeat is dropped as the game would have, so every tick that lands is reported once.
 - **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
   them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
   here.
@@ -721,10 +737,11 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   (frame: ...)` at boot, `damage: links in: ...` with the first handler (four kiln.hooks mid links inside applyDamage,
   installed then and never before), a dispatcher fault or a call over 0.2 ms (the first few).
 - **C table** `kiln.combat.damage` v1 (`native/core/abi/services/kiln_combat_damage.h`): `set_dispatcher(fn, user)` (tick;
-  one dispatcher, Kiln.Combat's) and `status` (`available`, `installed`, `dispatcher`, counters `calls`, `dispatched`,
+  one dispatcher, Kiln.Combat's) and `status` (`available`, `installed`, `dispatcher`, counters `computed`, `dispatched`,
+  `repeats`, `unmatched`,
   `amount_changed`, `crit_changed`, `partial`, `faults`, `slow`, and `detail`). The dispatcher gets a `KilnDamageHit` (384
-  bytes) per hit: the six vectors, the scales, crit chance and factor, the game's sums and crit flag, in/out `amount` and
-  `crit`.
+  bytes) per hit that lands: the six vectors, the scales, crit chance and factor, the game's sums and crit flag, in/out
+  `amount` and `crit`. kiln.combat's conclusion hook calls `land_step` first (the step's fresh pending list).
 - **Per build** (sigdb feature `combat.damage_calc`): applyDamage, its four mid sites (after the raw sum, after the hit
   sum, before the target, after the final sum), the frame slots they read and the registers (fixed in the patterns: a
   build that reallocates them turns only this feature off). Qualified statically on servers 27054986 and 26430253 and

@@ -28,6 +28,7 @@ public sealed class DamageLabMod : Mod
     private static readonly Guid MagicDamageMod = Guid.Parse("92f40832-6ae3-4bc2-b514-6dcc904eb25c");         // 0x222b02e3
     private static readonly Guid MagicIce = Guid.Parse("11cce559-2ebb-44a5-9584-7384a881cacd");               // 0x58522414
     private static readonly Guid MeleeIce = Guid.Parse("b6d2a1ed-294a-4898-8da2-2b3ded039306");               // 0x49feb860
+    private static readonly Guid MeleeCut = Guid.Parse("f5f03c4b-1963-46d5-893e-dd9d840116d6");               // 0xfc316434
     private static readonly Guid DamageModMultiplier = Guid.Parse("ee7181db-bb23-441d-b54e-a5351245f8fa");    // 0x91e2fbbf
     private static readonly Guid CritDamageAdder = Guid.Parse("5cb226d7-1e6a-4247-8913-3fc2e88a4b60");        // 0x2ac05b6b
     private static readonly Guid CritChanceMelee = Guid.Parse("1b61182f-9392-4e20-be07-91ee1914158e");        // 0xaca624c1
@@ -96,8 +97,9 @@ public sealed class DamageLabMod : Mod
         _seen.Enqueue(new Seen(hit.ImpactId, hit.ProgramId, hit.Target, hit.RawAmount, hit.HitAmount, hit.GameAmount, hit.Amount,
             hit.GameCrit, hit.Crit, hit.CritFactor, hit.CritChance, hit.Base.Damage, hit.Hit.Damage, hit.PreTarget.Damage,
             hit.Final.Damage, hit.TargetFactor(DamageType.Ice), hit.TargetFactor(DamageType.Cut),
-            $"{hit} | raw [{hit.Raw}] base [{hit.Base}] hit [{hit.Hit}] pre [{hit.PreTarget}] susc [{hit.Susceptible}] final [{hit.Final}] " +
-            $"stat {hit.StatScale:0.###} weapon {hit.WeaponScale:0.###} mod {hit.AttackMod:0.###} chance {hit.CritChance:0.###} cat 0x{hit.AttackCategoryMask:x} prog 0x{hit.ProgramId:x8}"));
+            hit.ToString() + $" | raw [{hit.Raw}] base [{hit.Base}] hit [{hit.Hit}] pre [{hit.PreTarget}] susc [{hit.Susceptible}] final [{hit.Final}] " +
+            $"stat {hit.StatScale:0.###} weapon {hit.WeaponScale:0.###} mod {hit.AttackMod:0.###} chance {hit.CritChance:0.###} " +
+            $"bonus ice {hit.Bonus(DamageType.Ice):0.###} cut {hit.Bonus(DamageType.Cut):0.###} cat 0x{hit.AttackCategoryMask:x} prog 0x{hit.ProgramId:x8}"));
     }
 
     private async Task SetAttr(EntityId bot, Guid attr, float value)
@@ -113,7 +115,7 @@ public sealed class DamageLabMod : Mod
         try { Spawn.Destroy(e); } catch (Exception) { }
     }
 
-    private async Task<(Seen? Hit, int Delta)> HitDoll(EntityId bot, DamageSetup damage, int category, bool canCrit)
+    private async Task<(Seen? Hit, int Delta, int Before)> HitDoll(EntityId bot, DamageSetup damage, int category, float attackMod, bool canCrit)
     {
         Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
         await Steps(2);
@@ -126,7 +128,7 @@ public sealed class DamageLabMod : Mod
             Configs = new ImpactConfigs
             {
                 [Cfg("dmglab.Target")] = _doll, [Cfg("dmglab.Damage")] = damage, [Cfg("dmglab.Category")] = category,
-                [Cfg("dmglab.CanCrit")] = canCrit, [Cfg("dmglab.AttackMod")] = 1f,
+                [Cfg("dmglab.CanCrit")] = canCrit, [Cfg("dmglab.AttackMod")] = attackMod,
                 [Cfg("dmglab.At")] = new[] { (float)at.X, (float)at.Y, (float)at.Z }.SelectMany(BitConverter.GetBytes).ToArray(),
             },
             Tag = "damage-lab",
@@ -136,35 +138,45 @@ public sealed class DamageLabMod : Mod
         var h1 = Combat.GetHealth(_doll)?.Current ?? 0;
         Seen? mine = null;
         while (_seen.TryDequeue(out var s)) if (s.Program == HitProgramId && s.Target == _doll) mine = s;
-        return (mine, h0 - h1);
+        return (mine, h0 - h1, h0);
     }
 
-    private async Task Case(EntityId bot, string name, DamageSetup damage, int category, (Guid Attr, float Value)[] bonuses,
-        Guid critChance, float critAdder, int normal, int crit, int wanted)
+    // One hit kind: the bonuses set on the bot, then a normal hit (canCrit off), a critical one with the game's formula
+    // (must be `crit`, = hit + (factor - 1) x base) and a critical one with crit = hit x crit damage (must be `wanted`).
+    private async Task Hit(EntityId bot, string name, DamageSetup damage, int category, float attackMod, int normal, int crit, int wanted)
     {
-        foreach (var (a, v) in bonuses) await SetAttr(bot, a, v);
-        await SetAttr(bot, CritDamageAdder, critAdder);
-        await SetAttr(bot, critChance, 1f);  // every crit roll lands (the adder is added after the clamp)
         _formula = false;
-        var (n, nd) = await HitDoll(bot, damage, category, canCrit: false);
-        Info($"{name} normal: {n?.Line ?? "no hook call"}; doll -{nd}");
-        Check(n is { GameCrit: false } && n.Game == normal && nd == normal,
+        var (n, nd, n0) = await HitDoll(bot, damage, category, attackMod, canCrit: false);
+        Info($"{name} normal: {n?.Line ?? "no hook call"}; doll -{nd} of {n0}");
+        Check(n is { GameCrit: false } && n.Game == normal && nd == Math.Min(normal, n0),
             $"{name}: the game's normal hit is {normal}: hook {n?.Game} (hit {n?.Hit}, target factor ice {n?.TargetIce:0.###} cut {n?.TargetCut:0.###}), doll -{nd}");
-        var (g, gd) = await HitDoll(bot, damage, category, canCrit: true);
-        Info($"{name} crit (game): {g?.Line ?? "no hook call"}; doll -{gd}");
+        var (g, gd, g0) = await HitDoll(bot, damage, category, attackMod, canCrit: true);
+        Info($"{name} crit (game): {g?.Line ?? "no hook call"}; doll -{gd} of {g0}");
         var gameRule = g is null ? -1 : (int)MathF.Round(g.HitSum + (g.Factor - 1) * g.BaseSum, MidpointRounding.AwayFromZero);
-        Check(g is { GameCrit: true } && g.Game == crit && gd == crit && gameRule == crit,
+        Check(g is { GameCrit: true } && g.Game == crit && gd == Math.Min(crit, g0) && gameRule == crit,
             $"{name}: the game's crit is {crit} = hit + (x{g?.Factor:0.###} - 1) x base ({g?.HitSum:0.##} + {(g?.Factor - 1) * g?.BaseSum:0.##} = {gameRule}): hook {g?.Game}, doll -{gd}");
         _formula = true;
-        var (f, fd) = await HitDoll(bot, damage, category, canCrit: true);
+        var (f, fd, f0) = await HitDoll(bot, damage, category, attackMod, canCrit: true);
         _formula = false;
-        Info($"{name} crit (handler): {f?.Line ?? "no hook call"}; doll -{fd}");
+        Info($"{name} crit (handler): {f?.Line ?? "no hook call"}; doll -{fd} of {f0}");
         var hurt = _hurts.LastOrDefault(h => f is not null && h.Impact == f.Impact);
-        Check(f is { GameCrit: true } && f.Game == crit && f.Applied == wanted && fd == wanted,
+        Check(f is { GameCrit: true } && f.Game == crit && f.Applied == wanted && fd == Math.Min(wanted, f0) && (hurt.Impact == 0 || hurt.Amount == wanted),
             $"{name}: with crit = hit x crit damage the hit is {wanted} (game {f?.Game}): handler set {f?.Applied}, doll -{fd}, EntityHurtEvent {hurt.Amount}{(hurt.Crit ? " crit" : "")}");
-        foreach (var (a, _) in bonuses) await SetAttr(bot, a, 1f);
+    }
+
+    private async Task Bonuses(EntityId bot, (Guid Attr, float Value)[] set, Guid critChance, float critAdder)
+    {
+        foreach (var (a, v) in set) await SetAttr(bot, a, v);
+        await SetAttr(bot, CritDamageAdder, critAdder);
+        await SetAttr(bot, critChance, 1f);  // every crit roll lands (the adder is added after the clamp)
+    }
+
+    private async Task Reset(EntityId bot)
+    {
+        foreach (var a in new[] { MagicIce, MagicDamageMod, MeleeIce, MeleeCut, DamageModMultiplier }) await SetAttr(bot, a, 1f);
         await SetAttr(bot, CritDamageAdder, 0f);
-        await SetAttr(bot, critChance, 0f);
+        await SetAttr(bot, CritChanceMelee, 0f);
+        await SetAttr(bot, CritChanceMagic, 0f);
     }
 
     private async Task Scenario(EntityId bot)
@@ -185,12 +197,34 @@ public sealed class DamageLabMod : Mod
             Check(!_doll.IsNone && Combat.GetHealth(_doll) is not null, $"a Training Doll with health next to the bot: {_doll} {Combat.GetHealth(_doll)}");
             if (_doll.IsNone) return;
 
-            await Case(bot, "blizzard", DamageSetup.IceOnly(86f), 0x24, [(MagicIce, 1.30f), (MagicDamageMod, 1.14f)],
-                CritChanceMagic, 0.14f, normal: 124, crit: 179, wanted: 203);
-            await Case(bot, "sword", new DamageSetup { Cut = 52.564f, Ice = 52.564f }, 0x1, [(DamageModMultiplier, 1.2f), (MeleeIce, 1.30f)],
-                CritChanceMelee, 0.28f, normal: 142, crit: 224, wanted: 253);
-            await Case(bot, "cut", new DamageSetup { Cut = 69.2308f }, 0x1, [(DamageModMultiplier, 1.17f)],
-                CritChanceMelee, 0.28f, normal: 81, crit: 135, wanted: 144);
+            // kiln#174's Blizzard tick (Iceman 3 and Staff/Wand mastery on an ice spell, crit damage x1.64): 124 / 179
+            await Bonuses(bot, [(MagicIce, 1.30f), (MagicDamageMod, 1.14f)], CritChanceMagic, 0.14f);
+            await Hit(bot, "blizzard", DamageSetup.IceOnly(86f), 0x24, 1f, normal: 124, crit: 179, wanted: 203);
+            await Reset(bot);
+            // cykel-far's runs A-G (comment 7324473658; vanilla skills, crit x1.5, a target with every susceptibility 1):
+            // base 92 cut (Rune Apprentice's Sword) or 46 cut + 46 ice (Aurora Sword); Strength 11 (x1.55) and Warrior's
+            // Path 3 (one-handed sword +15 %) are the multiplicative part (here AttackMod, which the game multiplies into
+            // the base the same way); Slasher 3 (melee cut +30 %) and Iceman 3 (ice +30 %) the per-type bonuses; the third
+            // hit of a combo x1.5. Each: hits 1-2 and hit 3, normal / the game's crit / crit = hit x crit damage.
+            var sword = new DamageSetup { Cut = 92f };
+            var aurora = new DamageSetup { Cut = 46f, Ice = 46f };
+            var runs = new (string Name, DamageSetup Damage, float Mod, (Guid, float)[] Set, int N1, int C1, int W1, int N3, int C3, int W3)[]
+            {
+                ("A", sword, 1f, [], 92, 138, 138, 138, 207, 207),
+                ("B", sword, 1.15f, [], 106, 159, 159, 159, 238, 238),
+                ("C", sword, 1f, [(MeleeCut, 1.3f)], 120, 166, 179, 179, 248, 269),
+                ("D", aurora, 1f, [], 92, 138, 138, 138, 207, 207),
+                ("E", aurora, 1f, [(MeleeIce, 1.3f)], 106, 152, 159, 159, 228, 238),
+                ("F", sword, 1.55f * 1.15f, [(MeleeCut, 1.3f)], 213, 295, 320, 320, 443, 480),
+                ("G", aurora, 1.55f * 1.15f, [(MeleeCut, 1.3f)], 189, 271, 283, 283, 406, 424),
+            };
+            foreach (var r in runs)
+            {
+                await Bonuses(bot, r.Set, CritChanceMelee, 0f);
+                await Hit(bot, $"run {r.Name} hit 1", r.Damage, 0x1, r.Mod, r.N1, r.C1, r.W1);
+                await Hit(bot, $"run {r.Name} hit 3", r.Damage, 0x1, r.Mod * 1.5f, r.N3, r.C3, r.W3);
+                await Reset(bot);
+            }
 
             // a real Blizzard zone on the doll: its ticks are applyDamage calls of the zone's program
             while (_seen.TryDequeue(out _)) { }
@@ -205,10 +239,12 @@ public sealed class DamageLabMod : Mod
                 if (i % 25 == 24) Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
             }
             try { Spawn.Destroy(zone); } catch (Exception) { }
+            await Steps(4);  // the last tick's EntityHurtEvent (held one step)
             foreach (var t in ticks.Take(4)) Info($"blizzard tick: {t.Line}");
             var onDoll = ticks.Count(t => t.Target == _doll);
-            Check(onDoll > 0, $"a Blizzard zone's ticks reach Combat.OnDamageCalculated: {ticks.Count} calls of its program 0x{BlizzardProgram:x8}, {onDoll} on the doll (zone {zone})");
-            Info($"EntityHurtEvent for the doll during the zone: {_hurts.Count - hurts0} (kiln#174: zone ticks raised none in 0.2.0-dev.32.3)");
+            var hurts = _hurts.Count - hurts0;
+            Check(onDoll > 0 && onDoll <= 20, $"a Blizzard zone's ticks reach Combat.OnDamageCalculated once each (6 s): {onDoll} on the doll, {ticks.Count} calls of its program 0x{BlizzardProgram:x8} in all (zone {zone})");
+            Check(onDoll > 0 && hurts == onDoll, $"every tick that landed raised an EntityHurtEvent: {hurts} for {onDoll} ticks (kiln#174: only the first did in 0.2.0-dev.32.3)");
         }
         catch (Exception e)
         {
