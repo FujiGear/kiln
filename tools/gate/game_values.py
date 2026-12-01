@@ -71,6 +71,7 @@ ALLOW_REASONS = ('pending ', 'not a game value:', 'kept:')
 
 HEX = r'0[xX][0-9a-fA-F]+'
 NUM = r'(?:0[xX][0-9a-fA-F]+|\d+)(?![.\w\'])'
+NONZERO = r'(?!0(?:[xX]0*)?(?![0-9a-fA-F.\w\']))'  # before NUM: not 0 (an offset or cell compared with 0 is a presence test)
 BIT = r'(?:1u?l{0,2}\s*<<\s*\d+)'
 # names of constants: a layout constant by its name; Kiln's own limits by theirs
 LAYOUT_NAME = re.compile(r'(?i:offset|off$|off_|stride|size|bytes|block|pitch)|^k?_?Off(?=[A-Z0-9_])')
@@ -102,7 +103,7 @@ RX = [
     ('offset', re.compile(r'(?:reinterpret_cast<[^<>;]*>|\(\s*(?:const\s+)?[\w:]+\s*\*+\s*\))\s*\(\s*[A-Za-z_][\w.]*(?:->\w+)*\s*'
                           r'([-+]\s*\d+)\s*\)')),
     ('offset', re.compile(r'\bMarshal\.(?:Read|Write)\w+\(\s*[\w.]+\s*,\s*(' + NUM + r')')),
-    ('offset', re.compile(r'\b(\w*(?:[oO]ffset|_off|_at|[cC]ell)\s*[!=]=\s*' + NUM + r')')),
+    ('offset', re.compile(r'\b(\w*(?:[oO]ffset|_off|_at|[cC]ell)\s*[!=]=\s*' + NONZERO + NUM + r')')),
     # bytes: an IDA-style pattern string ("48 8B ?? 05", four tokens or more) outside sigdb
     ('bytes', re.compile(r'"((?:(?:[0-9A-Fa-f]{2}|\?\??)\s+){3,}(?:[0-9A-Fa-f]{2}|\?\??))\s*"')),
 ]

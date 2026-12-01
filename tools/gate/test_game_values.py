@@ -142,6 +142,8 @@ class Lines(unittest.TestCase):
             'if (descriptor.Format != 1) throw new ArgumentException("x");',    # not an offset name
             'var sb = new StringBuilder(s.Length + 2);',                        # not a read helper
             'int n = count + 1;',
+            'if (offset != 0) return false;',                                   # a presence test, not an offset
+            'ok = f.offset == 0x0 && live_at != 0;',
         ):
             self.assertEqual(self.line(text), [], text)
 
