@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Lab only. kiln.world's ai.target binder takes DynamicAggro / SelectedTargets' layout from the build's reflection (server
-// 27054986 laid DynamicAggro out anew: 0xaf0, AggroTarget 0x1a8). The command ait, typed by a lab bot (tools/labbot,
+// 27054986 laid DynamicAggro out anew: 0xaf0, AggroTarget 0x1a8). Inert without kiln/data/aitarget-lab/enable.
+// With that control file, the command ait, typed by a lab bot (tools/labbot,
 // never a game client), drives a creature's combat target through it on the running build:
 //   ait run   three Vukahs next to the calling bot (sheltered meanwhile, so they fight each other): one made a player ally
 //             is made to prefer each of the other two in turn (CreatureRef.PreferTarget: selected and held), then a Gate
@@ -17,8 +18,11 @@ public sealed class AiTargetLabMod : Mod
     private IDisposable? _cmd;
     private readonly List<EntityId> _mine = [];
 
+    private bool Enabled => File.Exists(Path.Combine(Context.DataDirectory, "enable"));
+
     public override void OnLoad()
     {
+        if (!Enabled) { Info("control file is absent; inert (data/aitarget-lab/enable)"); return; }
         _cmd = Commands.Register("ait", Run, CommandPermission.Admin, usage: "run", description: "aitarget-lab (lab)");
         Info($"loaded; {Row()}");
     }
@@ -39,6 +43,7 @@ public sealed class AiTargetLabMod : Mod
 
     private void Run(CommandContext c)
     {
+        if (!Enabled) { c.Reply("aitarget-lab: control file is absent; inert"); return; }
         if (c.Args.FirstOrDefault() != "run") { c.Reply(Row()); return; }
         _ = Scenario(c.Source.Player);
         c.Reply("started");

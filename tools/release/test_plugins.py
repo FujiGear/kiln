@@ -176,7 +176,7 @@ def deploy_fixture(root):
     }
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
         files[out / "cmake/bin/services" / name] = b"MZ fixture"
-    for mod, dll in (("labbot-test", "LabBotTest"), ("pets-sample", "PetsSample")):
+    for mod, dll in (("labbot-test", "LabBotTest"), ("aitarget-lab", "AiTargetLab"), ("pets-sample", "PetsSample")):
         files[out / "mods" / mod / "kiln.mod.json"] = json.dumps({"id": mod, "entryAssembly": dll + ".dll"}).encode()
         files[out / "mods" / mod / (dll + ".dll")] = b"MZ fixture"
     for path, data in files.items():
@@ -204,7 +204,7 @@ class WiringTests(unittest.TestCase):
             k = server / "kiln"
             return (sorted(p.name for p in (k / "services").iterdir()), sorted(p.name for p in (k / "mods").iterdir()))
 
-        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["labbot-test", "pets-sample"])
+        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "labbot-test", "pets-sample"])
         real = (["kiln-world.dll", "kiln-world.pdb"], ["pets-sample"])
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -399,6 +399,15 @@ class LabOnlyReleaseScanTests(unittest.TestCase):
             for rel in release.release_files(str(root)):
                 s.scan_file(str(root / rel), rel)
             return s.problems
+
+    def test_aitarget_probe_is_refused_except_as_source(self):
+        problems = self.scan({"server/pack.zip": {"kiln/mods/aitarget-lab/kiln.mod.json": b"{}"},
+                              "samples/probe.zip": {"AiTargetLab.dll": b"MZ fixture"}})
+        self.assertTrue(any("aitarget-lab/kiln.mod.json" in p for p in problems), problems)
+        self.assertTrue(any("AiTargetLab.dll" in p for p in problems), problems)
+        src = "source/kiln-0.2.0-dev.32-src.tar.gz"
+        self.assertEqual(self.scan({src: {"kiln/mods/tests/aitarget-lab/AiTargetLabMod.cs": b"// source"}}), [])
+        self.assertTrue(self.scan({src: {"kiln/mods/tests/aitarget-lab/bin/AiTargetLab.dll": b"MZ fixture"}}))
 
     def test_kiln_labbot_in_a_bundle_is_refused(self):
         problems = self.scan({"kiln-runtime-0.2.0.zip": {"core/kiln/services/kiln-labbot.dll": b"MZ fixture",
