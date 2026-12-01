@@ -91,11 +91,11 @@ bool attr_add(const void* registry, void* comp, uint32_t attr, int32_t delta) {
 }
 
 bool trigger_sequence(void* actor_input, uint32_t entity, uint32_t sequence, int64_t now, uint16_t trigger) {
-    if (!E.trigger_sequence || !actor_input) return false;
+    if (!E.trigger_sequence || !actor_input || E.input_none < 0) return false;
     alignas(8) uint8_t out[0x18] = {};
     Engine::EntityTime who{entity, 0, now};
     __try {
-        E.trigger_sequence(out, actor_input, &who, sequence, trigger, 0x38 /* PlayerInputType: none */);
+        E.trigger_sequence(out, actor_input, &who, sequence, trigger, static_cast<uint8_t>(E.input_none));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

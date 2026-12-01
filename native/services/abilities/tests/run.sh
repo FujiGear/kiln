@@ -11,6 +11,10 @@ flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fn
 g++ "${flags[@]}" "$here/natives_test.cpp" "$here/../verify.cpp" -o "$out/natives_test"
 "$out/natives_test"
 
+# TriggerSequence's "no input" (PlayerInputType.Count) per build from a fake kiln.types of 26430253 and 27054986
+g++ "${flags[@]}" -I"$here/../../rules/tests/stubs" "$here/input_none_test.cpp" -o "$out/input_none_test"
+"$out/input_none_test"
+
 # item_use (since 0.2.0-dev.30.3): item_use.h's layout and verdicts against a fake kiln.types, and abilities.cpp's own
 # t_item_use against a fake kiln.items, fake Actor / ActorInput components and a fake TriggerSequence.
 python3 - "$here/../abilities.cpp" "$out/item_use_under_test.h" <<'PYCODE'

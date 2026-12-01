@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "kiln_api.h"
+#include "kiln_game_enum.hpp"
 
 namespace kab {
 
@@ -139,6 +140,7 @@ struct Engine {
     AttrFindFn attr_find = nullptr;
     AttrAddFn attr_add = nullptr;
     TriggerSequenceFn trigger_sequence = nullptr;
+    int input_none = -1;  // keen::ecs::PlayerInputType.Count of this build (TriggerSequence's "no input"), on_ready
     int64_t trigger_counter = 0x178, world_storage = -1, storage_clock = -1, storage_period = -1;
 
     int64_t name_cap = 0x20, natives_map = 0x20;
@@ -159,6 +161,13 @@ void* component(uintptr_t world, uint32_t hash, uint32_t entity, uint64_t* size 
 bool attr_slot(const void* registry, uint8_t* comp, uint32_t attr, int32_t** slot);
 bool attr_add(const void* registry, void* comp, uint32_t attr, int32_t delta);
 bool trigger_sequence(void* actor_input, uint32_t entity, uint32_t sequence, int64_t now, uint16_t trigger);
+// The keen::ecs::PlayerInputType value TriggerSequence takes for "no input": the build's Count, from its reflection (56 on
+// server 26430253 / client 26430625, 57 on server 27054986, which inserted BuildingModeFlyHorizonLock at 40); -1 without
+// kiln.types or the name, and then no sequence is triggered.
+inline int input_none(const KilnTypesApi* types) {
+    const int64_t v = kiln::game_enum::value(types, "keen::ecs::PlayerInputType", "Count");
+    return v >= 0 && v <= 255 ? static_cast<int>(v) : -1;
+}
 int64_t ecs_now(uintptr_t world);
 // registerNative(registry, hash, fn, Slice<char>{name}, argc); false on a fault or when the map is full.
 bool register_native(uintptr_t registry, uint32_t hash, NativeFn fn, const char* name, size_t name_len, uint8_t argc);
