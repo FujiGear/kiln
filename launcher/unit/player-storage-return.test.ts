@@ -5,11 +5,11 @@ import { readExactCharacter, writeExactCharacter, writeItemRecord } from '../src
 import { inventoryWitness } from '../src/editor/shared/storage-witness.mjs';
 // @ts-ignore
 import { storageView, planStorageReturn } from '../src/editor/shared/player-storage.mjs';
-import { characterBytes } from './player-character-exact.test';
+import { characterBytes, characterTail } from './player-character-exact.test';
 const id = '11111111-2222-3333-4444-555555555555';
 const entry = (s: number, itemId = 0x12345678) => ({ s, item: itemId, n: 2, b64: writeItemRecord({ slot: s, itemId, count: 2, level: 0, durability: 4, maxDurability: 9 }).toString('base64') });
-async function fixture(n = 3) {
-  const c = readExactCharacter(characterBytes());
+async function fixture(n = 3, version = 5) {
+  const c = readExactCharacter(characterBytes({ version, tail: characterTail(version) }), version);
   const current = { witness: await inventoryWitness(c), worldRev: 3011, storages: { 'mod:bag': { slots: 64, records: Array.from({ length: n }, (_, i) => entry(i)), refs: { arrow: 0, spell: n - 1 } } }, parked: {} };
   const doc = { v: 1, character: id, revision: 42, current, history: [], quarantine: [{ storage: 'bad:key', record: 'AA==', reason: 'decode' }] };
   const envelope = { format: 1, character: id, revision: 90, mods: { 'other-mod': { keep: { x: 1 } }, 'kiln-items': { storage: doc, unrelated: true } } };
@@ -31,6 +31,18 @@ test('return adds main pages, retains all record fields, removes returned record
   expect(result.sidecar.mods['other-mod']).toEqual(envelope.mods['other-mod']);
   expect(doc.quarantine).toEqual(envelope.mods['kiln-items'].storage.quarantine);
   expect(writeExactCharacter(result.character)).not.toEqual(writeExactCharacter(c));
+});
+
+test('a revision-6 character (Patch #2) returns storage and keeps its hunger time byte-exact', async () => {
+  const { c, envelope } = await fixture(3, 6);
+  const a = await plan(c, envelope);
+  expect(a.returned).toBe(3); expect(a.character.mainPages).toBe(6);
+  const bytes = writeExactCharacter(a.character);
+  expect(bytes.subarray(bytes.length - 30)).toEqual(characterTail(6));
+  const written = readExactCharacter(bytes, 6);
+  expect(written.main.slice(-3).map((e: any) => e.slot)).toEqual([40, 41, 42]);
+  expect(a.sidecar.mods['kiln-items'].storage.current.witness).toBe(await inventoryWitness(written));
+  expect(writeExactCharacter(written)).toEqual(bytes);
 });
 
 test('the sidecar revision rises by one, never to the storage revision', async () => {
