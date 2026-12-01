@@ -14,7 +14,7 @@ import type { EngineConfigChanged, EngineSettings, Json, LiveConfig, ModKind, Pr
 import { KIND_NAME } from "../api/kinds";
 import { useActiveProfile, useGameStatus } from "../api/hooks";
 import { t, useT } from "../i18n";
-import { Badge, Banner, Button, EmptyState, Field, Modal, PathText, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, fmtAgo, toast } from "../ui";
+import { Badge, Banner, Button, EmptyState, Field, Modal, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, fmtAgo, toast } from "../ui";
 import { OwnFolderRow, useOwnFolders } from "./OwnFolders";
 
 type Obj = Record<string, Json>;
@@ -211,9 +211,9 @@ export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChan
           : <Badge tone="ok">{t("engineSettings.live.same")}</Badge>)
           : <Badge tone="idle">{t("engineSettings.live.noDefault")}</Badge>}
       </header>
+      {/* plain words only: the path names the mod's folder and Library version (ids), so it is the hover text */}
       <div className="k-live-where" title={c.live}>
         <span className="k-live-where-words">{whereWords(c)}</span>
-        <PathText path={c.live} className="k-live-path" />
       </div>
       {c.present ? (
         <div className="k-row k-live-open">

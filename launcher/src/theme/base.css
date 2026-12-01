@@ -539,7 +539,6 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-live-file { color: var(--k-text-0); font-size: 15px; }
 .k-live-where { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .k-live-where-words { flex: none; color: var(--k-text-1); }
-.k-live-path { min-width: 0; color: var(--k-text-2); font-size: 13.5px; }
 .k-live-keys { display: grid; grid-template-columns: minmax(120px, 1.2fr) 1fr 1fr; border-radius: var(--k-radius-s); background: var(--k-well); overflow: hidden; }
 .k-live-keys-head, .k-live-key { display: contents; }
 .k-live-keys-head > span { padding: 6px 12px; font-family: var(--k-font-label); font-size: 14px; color: var(--k-text-2); box-shadow: inset 0 -1px 0 var(--k-line); }

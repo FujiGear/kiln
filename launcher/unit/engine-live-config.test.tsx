@@ -25,6 +25,8 @@ test("Kiln's copy that differs: where it is, the changed keys as yours vs the pa
   expect(html).toContain("Live settings file");
   expect(html).toContain("Game folder, in Kiln&#x27;s copy");
   expect(html).toContain('title="/games/Enshrouded/mods/xhl-workshop-speed-20x/config.txt"');
+  // the path names the mod's folder (an id): hover text only, never shown
+  expect(html).not.toMatch(/>[^<]*\/games\/Enshrouded\//);
   expect(html).toContain("Differs from the package");
   expect(html).toContain(">Yours<");
   expect(html).toContain(">Package default<");
@@ -46,6 +48,7 @@ test("a Library-run mod is read-only; a file without key = value lines says it c
   const lib = render(cfg({ owner: "library", differs: false, changedKeys: [], live: "/data/library/eml/x/1.0.0+abcd/config.ini", file: "config.ini" }));
   expect(lib).toContain("Kiln&#x27;s Library (the game reads this copy)");
   expect(lib).toContain("data-live-readonly");
+  expect(lib).not.toMatch(/>[^<]*\/data\/library\//);
   expect(lib).not.toContain("k-btn-gold");
   const free = render(cfg({ keyed: false, changedKeys: [] }));
   expect(free).toContain("data-live-unkeyed");
