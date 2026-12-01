@@ -64,6 +64,27 @@ Staleness: a name Kiln reads is current at every ask. From the index: a known ke
 renamed object's key is found at the ask when its record lies near known ones, else by the background within
 `ask_gap` (30 s, or the last whole sweep's duration) plus the time an early-stopping sweep takes to reach it.
 
+Game update 27054986 (server 2026-12-01, 0.2.0-dev.32.4, marked `kiln:`; the plugin read `ItemInfo.flags` at a
+compiled-in +0x5d8, which on server 27054986 is `fitToItemModelBoundingBox`, and its inventory-context constructor
+signature no longer matched, so world_context and with it items were off):
+
+| File | Change |
+|---|---|
+| `server/src/kiln.rs` | `KilnApi.constant` declared; `item_flags` reads `keen::ItemInfo.flags` for the running build from Kiln's sigdb (`items/item.flags`, captured from the game's own HasPIDE test in its give function: +0x5d8 on server 26430253 / client 26430625, +0x5dc on server 27054986). The capture must agree with this build's reflected 4-byte `ItemInfo.flags` and fit inside its reflected ItemInfo size (`kiln.types` v1, checked service prefix). Missing, unresolved, stale, wrong-width or out-of-bounds metadata: an error, never a guessed offset. Host tests `item_flags_come_from_kiln_s_sigdb_per_build`, `item_flags_outside_the_actual_item_info_are_refused` and `item_flags_reflection_uses_the_checked_types_service_prefix`. |
+| `server/src/items.rs` | `install` first requires the inventory feature (give/remove also call its `events::game()` helpers), then resolves the two functions and the flags offset once at start; `plain` reads `HasPIDE` at that offset (`no_pide`). Without the offset the feature is off with the reason, and give/remove say once why they refuse. Host test `has_pide_is_read_where_the_build_keeps_the_flags` (both layouts). Without `kiln`: upstream's +0x5d8. |
+| `server/src/lib.rs` | items starts after world_context (`items::install`); without world_context or the flags offset it is off with the reason (before: on, and every call created or removed nothing). |
+| `server/src/hooks.rs` | `ALTERNATIVES`: other builds' code of a hook point, tried in order when its own signature is not found (`find_point`). `init_ctx` has server 27054986's constructor (the same stores reordered; context size, +0xb0 flags and the +0x118 inline buffer unchanged). Host tests `init_ctx_is_found_on_both_server_builds`, `alternatives_belong_to_known_hook_points_and_never_to_a_build_s_other_code`. |
+
+Checked against both server builds' reflection and code (dev32 out/game-update-27054986/gu-shroudlink/): every other
+compiled-in layout is unchanged on 27054986: ItemInfo itemId +0 / maxStackSize +0x14, ItemStack (12 bytes), the
+inventory context's words 0/1/3/0x1d and +0xb0, InventorySetup +0x53, SlotSelection (216 bytes; equipment +0,
+actionbar pages +0xa0, item in hand +0xa8), the ECS entity record and archetype tables, the component hashes, transforms
+(+0x18 orientation), TeleportCount, ImpactVariable (0x18, +0xe), the impact VM fields, the event queues, the context
+descriptor (0xf0 bytes read) and the SDK's `GameEvent::known` offsets. Apart from `ItemInfo.flags` (read by quick
+stack, area deposit, give and take), the functions shroudlink hooks or calls differ only in addresses, in the order of
+the same stores (world system, context constructor and builder) or in fields shroudlink never reads (the event
+scheduler's program table, the running impact program's context).
+
 The enclosing workspace enables `Win32_Storage_FileSystem` and `Win32_Security` for those checked handles.
 `../build.sh --test` also includes the common crate's tests. `../src/guard.c` and `../tests/nearby/` are Kiln's own
 integration code/tests outside the vendored crates.

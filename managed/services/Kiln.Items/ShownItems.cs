@@ -13,7 +13,8 @@
 // Where the flags come from: the world's item registry (Items.Get: the game's items, new items, runtime clones) on the host;
 // without one (a client that joined another's world, the main menu) the item's own ItemInfo resource, `flags` at its
 // reflected offset, which every game client has: the client's item view reads the same flags from the same data, so a
-// remote client derives the same answer without the host sending anything. Any thread; never waits.
+// remote client derives the same answer without the host sending anything. A build whose reflection lacks the field
+// reads no flags there (no offset is compiled in: it moved in game update 27054986). Any thread; never waits.
 namespace Kiln;
 
 internal static class ShownItems
@@ -30,8 +31,6 @@ internal static class ShownItems
     ];
 
     private const uint ItemInfoType = 0xb5ce8765;
-    /// <summary>keen::ItemInfo.flags on client 26430625 and server 26430253 (the reflected offset wins).</summary>
-    internal const int MeasuredFlagsOffset = 0x5d8;
 
     /// <summary>Tests: an item's flags (null: the item's flags are not known).</summary>
     internal static Func<uint, uint?>? FlagsOverride;
@@ -99,6 +98,11 @@ internal static class ShownItems
     internal static uint? FlagsIn(ReadOnlySpan<byte> itemInfo, int offset) =>
         offset >= 0 && offset <= itemInfo.Length - 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(itemInfo[offset..]) : null;
 
+    /// <summary>ItemInfo.flags' offset from the build's reflected one (pure; host-tested): that offset, or null when the
+    /// build's reflection has none. No offset is compiled in: 0x5d8 on client 26430625 and server 26430253, 0x5dc on server
+    /// 27054986 (its ItemInfo grew by 4 bytes before the field), so a fixed one reads the wrong bytes on some build.</summary>
+    internal static int? FlagsOffsetFrom(int? reflected) => reflected is >= 0 ? reflected : null;
+
     private static int? FlagsOffset()
     {
         lock (Gate)
@@ -106,7 +110,7 @@ internal static class ShownItems
             if (_flagsOffset == -2)
             {
                 if (!GameTypes.Available) return null;  // asked again once the types are read
-                _flagsOffset = GameTypes.Find("keen::ItemInfo")?.Field("flags")?.Offset ?? MeasuredFlagsOffset;
+                _flagsOffset = FlagsOffsetFrom(GameTypes.Find("keen::ItemInfo")?.Field("flags") is { Type.Size: 4 } f ? f.Offset : null) ?? -1;
             }
             return _flagsOffset >= 0 ? _flagsOffset : null;
         }

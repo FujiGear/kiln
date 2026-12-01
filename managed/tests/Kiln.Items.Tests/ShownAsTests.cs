@@ -228,9 +228,24 @@ public sealed class ShownAsTests : IDisposable
         // what a client that joined another's world reads: keen::ItemInfo.flags (+0x5d8 on 26430625) of the item's resource
         var bytes = new byte[0x5d8 + 8];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(0x5d8), 0xa0);
-        Assert.Equal(0xa0u, ShownItems.FlagsIn(bytes, ShownItems.MeasuredFlagsOffset));
+        Assert.Equal(0xa0u, ShownItems.FlagsIn(bytes, 0x5d8));
         Assert.Null(ShownItems.FlagsIn(bytes, bytes.Length - 3));                         // past the bytes
         Assert.Null(ShownItems.FlagsIn(bytes, -1));                                       // a build without the field
         Assert.Equal(DecayTool.Value, ShownItems.ShownOf(DecayBig.Value, ShownItems.FlagsIn(bytes, 0x5d8)!.Value));
+    }
+
+    [Fact]
+    public void The_flags_offset_is_the_build_s_reflected_one_and_never_a_compiled_in_guess()
+    {
+        // game update 27054986: keen::ItemInfo grew by 4 bytes before `flags` (0x5d8 on server 26430253 and client
+        // 26430625, 0x5dc on server 27054986); the reflected offset is the build's own
+        Assert.Equal(0x5dc, ShownItems.FlagsOffsetFrom(0x5dc));
+        Assert.Equal(0x5d8, ShownItems.FlagsOffsetFrom(0x5d8));
+        // a build whose reflection lacks the field reads no flags from item data (the item is shown as itself)
+        Assert.Null(ShownItems.FlagsOffsetFrom(null));
+        Assert.Null(ShownItems.FlagsOffsetFrom(-1));
+        var bytes = new byte[0x828];                                                  // a 27054986 ItemInfo: IsBuildingDecayTool
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(0x5dc), 1u << 5);
+        Assert.Equal(DecayTool.Value, ShownItems.ShownOf(DecayBig.Value, ShownItems.FlagsIn(bytes, ShownItems.FlagsOffsetFrom(0x5dc)!.Value)!.Value));
     }
 }

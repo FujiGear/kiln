@@ -33,18 +33,15 @@ SHOWN = {  # the items the table names, by debug name (items.tsv)
 
 
 def managed_table():
-    """ShownItems.Table and MeasuredFlagsOffset as ShownItems.cs declares them."""
+    """ShownItems.Table as ShownItems.cs declares it; flags offsets now come from each build's reflection."""
     text = SOURCE.read_text()
     body = text.split("Table =", 1)[1].split("];", 1)[0]
-    rows = [(1 << int(bit), int(item, 16)) for bit, item in re.findall(r"\(1u << (\d+), 0x([0-9a-fA-F]{8})\)", body)]
-    offset = int(re.search(r"MeasuredFlagsOffset = 0x([0-9a-fA-F]+);", text).group(1), 16)
-    return rows, offset
+    return [(1 << int(bit), int(item, 16)) for bit, item in re.findall(r"\(1u << (\d+), 0x([0-9a-fA-F]{8})\)", body)]
 
 
 class ShownAsTable(unittest.TestCase):
     def test_the_table_names_the_building_tools(self):
-        rows, offset = managed_table()
-        self.assertEqual(offset, 0x5d8)
+        rows = managed_table()
         self.assertEqual([flag for flag, _ in rows], [1 << 3, 1 << 4, 1 << 5, 1 << 6, 1 << 8])
         names = {int(f[0]): f[1] for f in (line.split("\t") for line in ITEMS.read_text().splitlines() if line[:1].isdigit())}
         for _, item in rows:
@@ -74,8 +71,9 @@ class ShownAsClient(unittest.TestCase):
             found.append((b[row + 1], struct.unpack_from("<I", b, row + 5)[0]))
         last = at + 6 + 11 * 4
         found.append((1 << b[last + 3], struct.unpack_from("<I", b, last + 11)[0]))
-        rows, offset = managed_table()
-        self.assertEqual(struct.unpack_from("<I", b, at + 2)[0], offset)   # mov eax, [rdx + ItemInfo.flags]
+        rows = managed_table()
+        offset = struct.unpack_from("<I", b, at + 2)[0]   # mov eax, [rdx + ItemInfo.flags]
+        self.assertEqual(offset, 0x5d8, "the qualified old client still reads its measured flags field")
         self.assertEqual(found, rows)
         print(f"client 26430625: flags +{offset:#x}, table {[(hex(f), hex(i)) for f, i in found]}", flush=True)
 
