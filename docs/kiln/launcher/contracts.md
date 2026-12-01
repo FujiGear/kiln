@@ -1314,7 +1314,16 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    restore also copies Kiln's world records next to the saves: `kiln/data/characters` (`kiln-characters`),
    `kiln/data/worlds` (`kiln-worlds`), `kiln/data/worldtables/worlds` (`kiln-worldtables`), `kiln/data/kiln.build/regions`
    (`kiln-build-regions`), `kiln/data/kiln.terrain` (`kiln-terrain`) (`saves::backup_dirs`), so a restore brings a world's
-   Kiln content back with it; they are never listed as save slots. KEEP (10 automatic backups) is unchanged.
+   Kiln content back with it; they are never listed as save slots. Restore only replaces files present in that backup:
+   an older backup without Kiln world records leaves the current records alone. Destinations come from the current
+   save folders or the known Kiln folders in this game, never an absolute manifest origin; links below those roots
+   are refused. Restore first makes its pre-restore backup, stages and verifies every file, and retains originals by
+   rename until all replacements succeed; an ordinary copy/rename failure rolls back the whole operation. A rollback
+   I/O failure reports that recovery is needed and names the pre-restore backup; remaining originals are retained.
+   Backup, pruning, deletion and restore share an exclusive lock. KEEP is still 10 automatic backups, including the
+   protected pre-restore backup and the oldest backup marked `withoutMods`. That oldest recovery copy stays until the
+   player explicitly deletes it: later starts without mods may only back up the already-damaged world, not replace its
+   one pre-damage recovery copy. Manual backups remain outside KEEP.
 4. Through Steam (the default for Steam's own copy): open `steam://rungameid/1203620` (xdg-open / ShellExecute). Never
    write Steam's config. Directly (dev.29.17; the default for a folder no Steam library knows, `GameInstall.source`
    `manual` and `library` null, else the player's `start` in the install record): the launcher starts the folder's

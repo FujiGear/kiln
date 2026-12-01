@@ -196,6 +196,117 @@ fn an_unverified_build_backs_up_before_every_start_kiln_may_run_without_mods() {
     assert_eq!(launch::without_mods(&fx.inst, &req(LaunchMode::NoMods)), Some(WithoutMods::NoMods));
 }
 
+#[test]
+fn older_backup_leaves_current_kiln_world_records_alone() {
+    let fx = fixture("old-restore");
+    let old = saves::backup_from(&fx.dirs, &fx.inst, &fx.saves, saves::BackupReason::Manual, None, None).unwrap();
+    let records = kiln_world_records(&fx.game);
+    put(&fx.saves[0].path.join("3ad85aea"), b"new world");
+    saves::restore_to(&fx.dirs, &fx.inst, &saves::with_kiln_world_dirs(&fx.inst, &fx.saves), &old.id).unwrap();
+    for (rel, bytes) in records { assert_eq!(std::fs::read(fx.game.join(rel)).unwrap(), bytes); }
+}
+
+fn backup_folder(fx: &Fx, id: &str) -> PathBuf {
+    fx.dirs.backups().join("saves").join(&fx.inst.id).join(id)
+}
+
+#[test]
+fn failed_multi_file_restore_leaves_every_original_in_place() {
+    let fx = fixture("rollback");
+    put(&fx.saves[0].path.join("z-last"), b"old second file");
+    let old = saves::backup_from(&fx.dirs, &fx.inst, &fx.saves, saves::BackupReason::Manual, None, None).unwrap();
+    put(&fx.saves[0].path.join("3ad85aea"), b"current first file");
+    // A later target cannot be replaced by a file. The first target must not stay restored on failure.
+    std::fs::remove_file(fx.saves[0].path.join("z-last")).unwrap();
+    put(&fx.saves[0].path.join("z-last/keep"), b"current directory");
+    assert!(saves::restore_to(&fx.dirs, &fx.inst, &fx.saves, &old.id).is_err());
+    assert_eq!(std::fs::read(fx.saves[0].path.join("3ad85aea")).unwrap(), b"current first file");
+    assert_eq!(std::fs::read(fx.saves[0].path.join("z-last/keep")).unwrap(), b"current directory");
+    assert!(saves::backups(&fx.dirs, &fx.inst).unwrap().iter().any(|b| b.reason == saves::BackupReason::Restore));
+}
+
+#[test]
+fn missing_folder_never_authorizes_a_manifest_source_outside_the_game() {
+    let fx = fixture("source-escape");
+    kiln_world_records(&fx.game);
+    let old = play(&fx, &req(LaunchMode::Vanilla)).backup.unwrap();
+    let manifest = backup_folder(&fx, &old.id).join("backup.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    let outside = fx.root.join("unrelated-file");
+    put(&outside, b"unrelated bytes");
+    for entry in m["entries"].as_array_mut().unwrap().iter_mut().filter(|e| e["dir"] == "kiln-worlds") {
+        entry["dir"] = "unknown-folder".into();
+        entry["source"] = outside.to_str().unwrap().into();
+    }
+    std::fs::rename(backup_folder(&fx, &old.id).join("kiln-worlds"), backup_folder(&fx, &old.id).join("unknown-folder")).unwrap();
+    std::fs::write(manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    let result = saves::restore_to(&fx.dirs, &fx.inst, &fx.saves, &old.id);
+    assert_eq!(std::fs::read(outside).unwrap(), b"unrelated bytes", "manifest source escaped the allowed folders");
+    assert!(result.is_err(), "unknown folders must be refused");
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_a_kiln_directory_linked_outside_the_game() {
+    let fx = fixture("symlink-escape");
+    kiln_world_records(&fx.game);
+    let old = play(&fx, &req(LaunchMode::Vanilla)).backup.unwrap();
+    let world_dir = fx.game.join("kiln/data/worldtables/worlds");
+    std::fs::remove_dir_all(&world_dir).unwrap();
+    let outside = fx.root.join("outside");
+    put(&outside.join(format!("{WORLD}.json")), b"unrelated bytes");
+    std::os::unix::fs::symlink(&outside, &world_dir).unwrap();
+    assert!(saves::restore_to(&fx.dirs, &fx.inst, &saves::with_kiln_world_dirs(&fx.inst, &fx.saves), &old.id).is_err());
+    assert_eq!(std::fs::read(outside.join(format!("{WORLD}.json"))).unwrap(), b"unrelated bytes");
+}
+
+#[cfg(unix)]
+#[test]
+fn backup_rejects_a_kiln_directory_linked_outside_the_game() {
+    let fx = fixture("backup-symlink-escape");
+    let outside = fx.root.join("outside");
+    put(&outside.join("private.json"), b"unrelated bytes");
+    let world_dir = fx.game.join("kiln/data/worlds");
+    std::fs::create_dir_all(world_dir.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&outside, &world_dir).unwrap();
+    let opened = std::cell::Cell::new(false);
+    let result = launch::play_with(&fx.dirs, &fx.inst, &req(LaunchMode::Vanilla), Some(&fx.saves), &|_| { opened.set(true); Ok(()) });
+    assert!(result.is_err(), "backup followed a Kiln folder out of the game");
+    assert!(!opened.get());
+}
+
+#[test]
+fn repeated_modless_starts_keep_the_original_recovery_backup() {
+    let fx = fixture("prune-recovery");
+    let original = play(&fx, &req(LaunchMode::Vanilla)).backup.unwrap();
+    put(&fx.saves[0].path.join("3ad85aea"), b"world already saved without mods");
+    for _ in 0..saves::KEEP + 2 { play(&fx, &req(LaunchMode::Vanilla)); }
+    let all = saves::backups(&fx.dirs, &fx.inst).unwrap();
+    assert!(all.iter().any(|b| b.id == original.id), "pruning deleted the only pre-damage backup");
+    assert_eq!(all.len(), saves::KEEP, "the pinned backup counts toward the automatic limit");
+    // Explicit deletion is still the player's choice; pruning then pins the oldest remaining recovery copy.
+    saves::delete(&fx.dirs, &fx.inst, &original.id).unwrap();
+    assert!(!saves::backups(&fx.dirs, &fx.inst).unwrap().iter().any(|b| b.id == original.id));
+}
+
+#[test]
+fn failed_backup_refuses_start_and_skip_backup_still_wins() {
+    let fx = fixture("backup-failure");
+    play(&fx, &req(LaunchMode::Profile));
+    let root = fx.dirs.backups();
+    std::fs::remove_dir_all(&root).unwrap();
+    put(&root, b"not a directory");
+    // A normal unchanged modded start needs no backup and is not blocked by the unavailable backup folder.
+    assert!(play(&fx, &req(LaunchMode::Profile)).backup.is_none());
+    let opened = std::cell::Cell::new(false);
+    let result = launch::play_with(&fx.dirs, &fx.inst, &req(LaunchMode::Vanilla), Some(&fx.saves), &|_| { opened.set(true); Ok(()) });
+    assert!(result.unwrap_err().message.contains("save backup before the launch failed"));
+    assert!(!opened.get(), "a failed backup must not start the game");
+    assert!(kiln_manage::playonce::pending(&fx.game).unwrap().is_none());
+    assert!(!fx.game.join("kiln/unverified-start.json").exists());
+    assert!(play(&fx, &LaunchRequest { skip_backup: true, ..req(LaunchMode::Vanilla) }).backup.is_none());
+}
+
 /// An older backup.json (no withoutMods) still reads; a backup without the field writes none.
 #[test]
 fn backup_json_without_the_field_reads_as_before() {
