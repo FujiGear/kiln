@@ -93,9 +93,7 @@
     "outline/inst.group": {
       "value": 120
     },
-    "outline/scene.renderer": {
-      "value": 152
-    },
+    "outline/scene.renderer": {},
     "outline/pal.group1": {
       "value": 88
     },
