@@ -22,6 +22,8 @@
 // kiln.routines has published that step's holds and the worker skip asked with the order starts at the next Pre too (both
 // brains would move him for the rest of the step otherwise). An "off" is written at once (a step with neither is safe).
 // Nothing runs in a start without villager combat bodies (kiln.content's row villagers.combat.body).
+// kiln.log (since 0.2.0-dev.32.3, LL #52): "villagers.combat: brain gate <state> (<world side>): <why>" whenever the state
+// or its reason changes, and "brain gate not armed" once when a world starts without bodies.
 //
 // Threads: villager_brain and brains_pre on the tick thread (no slice runs: the published list can be swapped); the stage
 // on the slice's thread, reading the list through one atomic load. Lists a slice may still hold are freed two
@@ -81,11 +83,32 @@ void detail(std::string text) {
     g_detail = std::move(text);
 }
 
-void set_state(uint32_t st, std::string text) {
-    if (st != g_state) {
-        if (st == KILN_VILLAGER_BRAINS_FAILED) KC_W("villager brains: %s", text.c_str());
-        else KC_I("villager brains: %s", text.c_str());
+const char* state_name(uint32_t st) {
+    switch (st) {
+        case KILN_VILLAGER_BRAINS_OFF: return "off";
+        case KILN_VILLAGER_BRAINS_WAITING: return "waiting";
+        case KILN_VILLAGER_BRAINS_PENDING: return "pending";
+        case KILN_VILLAGER_BRAINS_ACTIVE: return "active";
+        case KILN_VILLAGER_BRAINS_FAILED: return "failed";
+        default: return "unknown";
     }
+}
+
+// The world side the gate runs on: always the server world, of a dedicated server or of a client hosting it.
+const char* side_name() {
+    const bool has_side = g_api && g_api->size >= offsetof(KilnApi, side) + sizeof(g_api->side) && g_api->side;
+    return !has_side ? "server world" : g_api->side() == KILN_SIDE_CLIENT ? "server world of a self-hosted client" : "server world of a dedicated server";
+}
+
+// Since 0.2.0-dev.32.3 (LL #52): kiln.log says why the gate is as it is, one line whenever its state or its reason changes
+// (tick: the only writer of g_state and g_detail), never at a Pre that changes neither. Greppable "villagers.combat:".
+void tell(uint32_t st, const char* what, const std::string& text) {
+    if (st == KILN_VILLAGER_BRAINS_FAILED) KC_W("villagers.combat: brain gate %s (%s): %s", what, side_name(), text.c_str());
+    else KC_I("villagers.combat: brain gate %s (%s): %s", what, side_name(), text.c_str());
+}
+
+void set_state(uint32_t st, std::string text) {
+    if (st != g_state || text != g_detail) tell(st, state_name(st), text);
     g_state = st;
     s_state.store(st, std::memory_order_relaxed);
     detail(std::move(text));
@@ -252,11 +275,16 @@ void follow_stage() {
     }
 }
 
-bool bodies_in_this_start() {
-    if (!g_caps || !g_caps->find) return false;
+// Empty when kiln.content made villager combat bodies in this start, else why not (its row, in words).
+std::string no_bodies_why() {
+    if (!g_caps || !g_caps->find) return "kiln.caps is not here to read kiln.content's row villagers.combat.body";
     KilnCapRow row{};
     row.size = sizeof row;
-    return g_caps->find(kstr(kBodyRow), &row) == KILN_OK && row.state == KILN_CAP_AVAILABLE;
+    if (g_caps->find(kstr(kBodyRow), &row) != KILN_OK) return "kiln.content's row villagers.combat.body is not reported";
+    if (row.state == KILN_CAP_AVAILABLE) return std::string();
+    std::string why = "kiln.content's row villagers.combat.body is off";
+    if (row.text.ptr && row.text.len) why += ": " + std::string(row.text.ptr, row.text.len);
+    return why;
 }
 
 void scan() {
@@ -306,8 +334,16 @@ void brains_init(const KilnApi* api) {
 void brains_pre() {
     if (!world()) return;
     if (g_armed < 0) {
-        g_armed = bodies_in_this_start() ? 1 : 0;
-        if (g_armed && rules_ai_switch_offset() < 0) {
+        const std::string no_bodies = no_bodies_why();
+        g_armed = no_bodies.empty() ? 1 : 0;
+        if (!g_armed) {
+            // not armed in this world (the state is left as it is): said once while the reason stays
+            std::string text = "no villager combat bodies in this start (" + no_bodies + ")";
+            if (text != g_detail) {
+                tell(KILN_VILLAGER_BRAINS_OFF, "not armed", text);  // Info: a start without bodies is no fault
+                detail(std::move(text));
+            }
+        } else if (rules_ai_switch_offset() < 0) {
             g_armed = 0;
             set_state(KILN_VILLAGER_BRAINS_OFF, "the AI switch's field (DynamicEnemy01BehaviorState.enabled) is not known: no gate");
         } else if (g_armed && !h_npc) {

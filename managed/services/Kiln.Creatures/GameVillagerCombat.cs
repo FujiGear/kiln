@@ -263,30 +263,114 @@ internal static unsafe class VillagerBrainsNative
 /// (kiln.creatures) and the worker skip (kiln.routines) are here, and this start made villager combat bodies.</summary>
 internal static unsafe class VillagerCombatCaps
 {
+    /// <summary>The four checks, in the order the row asks them; the first that refuses is the row's reason. Their names are
+    /// kiln.log's (<see cref="VillagerCombatLog"/>). Since 0.2.0-dev.32.3.</summary>
+    internal const string GuardCheck = "death guard (kiln.combat)", WorkerCheck = "worker skip (kiln.routines)",
+        GateCheck = "brain gate (kiln.creatures)", GateStateCheck = "brain gate state (kiln.creatures)";
+
+    /// <summary>One check: <paramref name="Why"/> is empty when it passes, else its refusal with the row's
+    /// <paramref name="Reason"/>. Since 0.2.0-dev.32.3.</summary>
+    internal readonly record struct Check(string Name, CapabilityReason Reason, string Why)
+    {
+        public bool Ok => Why.Length == 0;
+    }
+
+    // kiln.log's "villagers.combat:" lines, when a check's refusal or the row changes (any thread: Report is)
+    private static readonly VillagerCombatLog Log = new(static (level, text) => Backend.Current.Log(0, level, text));
+
     /// <summary>Reports the row (ServiceCaps.Report writes it once per registry binding and change); null when it is on,
     /// else why. Since 0.2.0-dev.31.34 without a change cache of its own: that one kept the row out of every later
-    /// binding.</summary>
+    /// binding. Since 0.2.0-dev.32.3 kiln.log says why it is off whenever that changes (LL #52).</summary>
     public static string? Report()
     {
-        var (state, reason, text) = Compute();
+        var checks = Checks(VillagerGuard.Why(), VillagerGuard.T != null, HoldsNative.Flags(), VillagerBrainsNative.Read(), Lifecycle.ServerSession);
+        var (state, reason, text) = Decide(checks);
         ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
+        Log.Tell(checks, state, reason, text, Side());
         return state == CapabilityState.Available ? null : text;
     }
 
-    private static (CapabilityState, CapabilityReason, string) Compute()
+    // The world side of this process, for kiln.log
+    private static string Side() => (Mods.Side, Lifecycle.ServerSession != 0) switch
     {
-        var guard = VillagerGuard.Why();
-        if (guard.Length > 0)
-            return (CapabilityState.Unavailable, VillagerGuard.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.Policy, guard);
-        if ((HoldsNative.Flags() & VillagerHolds.SkipWorker) == 0)
-            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
-                "kiln.routines cannot skip a villager's worker (0.2.0-dev.31.33 or later, with routines.decisions on)");
-        if (VillagerBrainsNative.Read() is not { } b)
-            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
-                "kiln.creatures has no villager brain gate (0.2.0-dev.31.33 or later)");
-        if (b.State is VillagerBrainsNative.Failed or VillagerBrainsNative.Off && Lifecycle.ServerSession != 0)
-            return (CapabilityState.Unavailable, CapabilityReason.Faulted, "the villager brain gate is off: " + b.Detail);
+        (ModSide.Client, true) => "self-hosted world",
+        (ModSide.Client, false) => "client without a server world",
+        (_, true) => "dedicated server",
+        _ => "dedicated server, no world yet",
+    };
+
+    /// <summary>The four checks over what the services say (every one asked, so kiln.log names each refusal):
+    /// <paramref name="guardWhy"/> VillagerGuard.Why, <paramref name="guardTable"/> kiln.combat.villagers is here,
+    /// <paramref name="holdFlags"/> kiln.routines' hold flags, <paramref name="brain"/> the brain gate's status (null: an
+    /// older kiln.creatures), <paramref name="serverSession"/> the server world in this process (0: none).</summary>
+    internal static Check[] Checks(string guardWhy, bool guardTable, uint holdFlags, (uint State, string Detail)? brain, long serverSession) =>
+    [
+        new(GuardCheck, guardTable ? CapabilityReason.Policy : CapabilityReason.ServiceMissing, guardWhy),
+        new(WorkerCheck, CapabilityReason.ServiceOlder, (holdFlags & VillagerHolds.SkipWorker) != 0 ? ""
+            : "kiln.routines cannot skip a villager's worker (0.2.0-dev.31.33 or later, with routines.decisions on)"),
+        new(GateCheck, CapabilityReason.ServiceOlder, brain is not null ? "" : "kiln.creatures has no villager brain gate (0.2.0-dev.31.33 or later)"),
+        new(GateStateCheck, CapabilityReason.Faulted,
+            brain is { } b && b.State is VillagerBrainsNative.Failed or VillagerBrainsNative.Off && serverSession != 0
+                ? "the villager brain gate is off: " + b.Detail : ""),
+    ];
+
+    /// <summary>The row: the first check that refuses, else on.</summary>
+    internal static (CapabilityState State, CapabilityReason Reason, string Text) Decide(IReadOnlyList<Check> checks)
+    {
+        foreach (var c in checks)
+            if (!c.Ok) return (CapabilityState.Unavailable, c.Reason, c.Why);
         return (CapabilityState.Available, CapabilityReason.None,
             "villagers with a combat body fight on a mod's order (the death guard, the brain gate and the worker skip are here)");
+    }
+}
+
+/// <summary>kiln.log's <c>villagers.combat:</c> lines (since 0.2.0-dev.32.3, LL #52): a check's refusal when it starts or
+/// its reason changes, its "ok" when it passes again, and the row's verdict when it changes; nothing for a state already
+/// said, so a mod asking <see cref="VillagerCombat.Available"/> every step writes nothing more. A warning when the start has
+/// bodies (the death guard passes) and a later check refuses; else Info (a start without bodies is no fault). Any thread.</summary>
+internal sealed class VillagerCombatLog(Action<LogLevel, string> write)
+{
+    private readonly Dictionary<string, string> _said = [];  // check name ("" the row) -> its last line
+    private readonly object _gate = new();
+
+    /// <summary>Writes the lines that changed; their count.</summary>
+    public int Tell(IReadOnlyList<VillagerCombatCaps.Check> checks, CapabilityState state, CapabilityReason reason, string text, string side)
+    {
+        var lines = new List<(LogLevel, string)>();
+        lock (_gate)
+        {
+            var bodies = checks.Count > 0 && checks[0].Ok;
+            for (var i = 0; i < checks.Count; i++)
+            {
+                var c = checks[i];
+                var line = c.Ok ? $"villagers.combat: {c.Name}: ok" : $"villagers.combat: {c.Name}: refuses: {c.Why}";
+                // a check that never refused says nothing for its "ok"
+                if (c.Ok && !_said.ContainsKey(c.Name)) continue;
+                if (Said(c.Name, line)) continue;
+                lines.Add((!c.Ok && bodies && i > 0 ? LogLevel.Warn : LogLevel.Info, line));
+            }
+            var at = "row";
+            foreach (var c in checks)
+                if (!c.Ok)
+                {
+                    at = c.Name;
+                    break;
+                }
+            var verdict = state == CapabilityState.Available
+                ? $"villagers.combat: on ({side}): {text}"
+                : $"villagers.combat: off ({side}; {reason} at the {at}): {text}";
+            if (!Said("", verdict))
+                lines.Add((state != CapabilityState.Available && bodies ? LogLevel.Warn : LogLevel.Info, verdict));
+        }
+        foreach (var (level, line) in lines) write(level, line);
+        return lines.Count;
+    }
+
+    // True when this line is the one last said for the key, else it becomes that line
+    private bool Said(string key, string line)
+    {
+        if (_said.TryGetValue(key, out var last) && last == line) return true;
+        _said[key] = line;
+        return false;
     }
 }

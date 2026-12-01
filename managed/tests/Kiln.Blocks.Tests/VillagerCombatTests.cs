@@ -104,6 +104,78 @@ public sealed class VillagerCombatTests
         Assert.Contains("not loaded", VillagerGuard.Why(false, null, bodies: true));
     }
 
+    // ---- kiln.log's "villagers.combat:" lines (since 0.2.0-dev.32.3, LL #52) ----
+
+    [Fact]
+    public void Villager_combat_logs_why_it_is_off_once_when_the_reason_changes_and_never_for_a_repeated_state()
+    {
+        var lines = new List<(LogLevel Level, string Text)>();
+        var log = new VillagerCombatLog((level, text) => lines.Add((level, text)));
+        var active = (VillagerBrainsNative.Active, "the Before stage on enemy01 gates every villager's enemy brain");
+        List<(LogLevel Level, string Text)> Tell(VillagerCombatCaps.Check[] checks, string side = "dedicated server")
+        {
+            lines.Clear();
+            var (state, reason, text) = VillagerCombatCaps.Decide(checks);
+            log.Tell(checks, state, reason, text, side);
+            return [.. lines];
+        }
+
+        // the four checks, in the row's order
+        var on = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, active, 1);
+        Assert.Equal([VillagerCombatCaps.GuardCheck, VillagerCombatCaps.WorkerCheck, VillagerCombatCaps.GateCheck, VillagerCombatCaps.GateStateCheck],
+            on.Select(c => c.Name));
+        // on: one line, then nothing while it stays on
+        var l = Tell(on);
+        var one = Assert.Single(l);
+        Assert.StartsWith("villagers.combat: on (dedicated server)", one.Text);
+        Assert.Empty(Tell(on));
+        Assert.Empty(Tell(on));
+        // the worker skip refuses: its reason and the row's, once each; a warning (the start has bodies)
+        var noSkip = VillagerCombatCaps.Checks("", true, 0, active, 1);
+        l = Tell(noSkip);
+        Assert.Equal(2, l.Count);
+        Assert.Equal("villagers.combat: worker skip (kiln.routines): refuses: kiln.routines cannot skip a villager's worker " +
+                     "(0.2.0-dev.31.33 or later, with routines.decisions on)", l[0].Text);
+        Assert.StartsWith("villagers.combat: off (dedicated server; ServiceOlder at the worker skip (kiln.routines)): kiln.routines cannot skip", l[1].Text);
+        Assert.All(l, x => Assert.Equal(LogLevel.Warn, x.Level));
+        Assert.Empty(Tell(noSkip));
+        // the reason changes: the worker skip is back, the brain gate is off on a self-hosted world
+        var gateOff = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, (VillagerBrainsNative.Off, "no villager combat bodies in this start"), 3);
+        l = Tell(gateOff, "self-hosted world");
+        Assert.Equal(3, l.Count);
+        Assert.Equal("villagers.combat: worker skip (kiln.routines): ok", l[0].Text);
+        Assert.Equal("villagers.combat: brain gate state (kiln.creatures): refuses: the villager brain gate is off: no villager combat bodies in this start",
+            l[1].Text);
+        Assert.StartsWith("villagers.combat: off (self-hosted world; Faulted at the brain gate state (kiln.creatures)): ", l[2].Text);
+        Assert.Empty(Tell(gateOff, "self-hosted world"));
+        // no server world: the gate's state is no reason (the row as before)
+        Assert.Equal(CapabilityState.Available, VillagerCombatCaps.Decide(VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker,
+            (VillagerBrainsNative.Off, "x"), 0)).State);
+        // an older kiln.creatures: no gate at all
+        var noGate = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, null, 1);
+        var g = VillagerCombatCaps.Decide(noGate);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceOlder), (g.State, g.Reason));
+
+        // a start without bodies: the death guard says so, at Info (no mod made bodies: nothing is wrong), and the brain gate's
+        // own "off" is no warning either
+        var fresh = new VillagerCombatLog((level, text) => lines.Add((level, text)));
+        var noBodies = VillagerCombatCaps.Checks("no villager combat bodies in this start", true, VillagerHolds.SkipWorker,
+            (VillagerBrainsNative.Off, "no villager combat bodies in this start"), 1);
+        lines.Clear();
+        var d = VillagerCombatCaps.Decide(noBodies);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Policy), (d.State, d.Reason));
+        fresh.Tell(noBodies, d.State, d.Reason, d.Text, "dedicated server");
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("villagers.combat: death guard (kiln.combat): refuses: no villager combat bodies in this start", lines[0].Text);
+        Assert.All(lines, x => Assert.Equal(LogLevel.Info, x.Level));
+        lines.Clear();
+        fresh.Tell(noBodies, d.State, d.Reason, d.Text, "dedicated server");
+        Assert.Empty(lines);
+        // kiln.combat.villagers missing: the guard's reason is ServiceMissing
+        Assert.Equal(CapabilityReason.ServiceMissing,
+            VillagerCombatCaps.Decide(VillagerCombatCaps.Checks("kiln.combat.villagers is not loaded", false, VillagerHolds.SkipWorker, active, 1)).Reason);
+    }
+
     private sealed class FakePort : VillagerDowning.IPort
     {
         public bool Armed { get; set; } = true;
