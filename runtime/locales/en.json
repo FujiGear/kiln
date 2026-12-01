@@ -1097,7 +1097,13 @@
       "other": "{count} fields"
     },
     "show_raw": "# Show raw ID",
-    "hide_raw": "Hide raw ID"
+    "hide_raw": "Hide raw ID",
+    "before_kiln": "Value from before Kiln",
+    "unattributed": {
+      "shroudforge": "A ShroudForge mod's start-up pass (Kiln could not tell which one)",
+      "eml": "An EML mod's start-up pass (Kiln could not tell which one)",
+      "loader": "A start-up pass of a mod for {loader} (Kiln could not tell which one)"
+    }
   },
   "toolspage": {
     "title": "Developer tools",

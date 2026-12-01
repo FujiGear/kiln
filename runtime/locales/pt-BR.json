@@ -1259,5 +1259,13 @@
       "upscale_why": "{upscaler} não está rodando: {why}",
       "upscale_restart": "Reinicie o jogo para usar o {upscaler}"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Valor de antes do Kiln",
+    "unattributed": {
+      "shroudforge": "A passagem na inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
+      "eml": "A passagem na inicialização de um mod do EML (o Kiln não conseguiu saber qual)",
+      "loader": "A passagem na inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
+    }
   }
 }

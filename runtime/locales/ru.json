@@ -1275,5 +1275,13 @@
       "upscale_why": "{upscaler} не работает: {why}",
       "upscale_restart": "Перезапустите игру, чтобы использовать {upscaler}"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Значение до Kiln",
+    "unattributed": {
+      "shroudforge": "Проход при запуске мода ShroudForge (Kiln не смог определить, какого)",
+      "eml": "Проход при запуске мода EML (Kiln не смог определить, какого)",
+      "loader": "Проход при запуске мода {loader} (Kiln не смог определить, какого)"
+    }
   }
 }

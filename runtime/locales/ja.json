@@ -1251,5 +1251,13 @@
       "upscale_why": "{upscaler} は動作していません: {why}",
       "upscale_restart": "{upscaler} を使うにはゲームを再起動"
     }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 導入前の値",
+    "unattributed": {
+      "shroudforge": "ShroudForge モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
+      "eml": "EML モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
+      "loader": "{loader} モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）"
+    }
   }
 }
