@@ -438,19 +438,28 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             authored_body = authored_body || !bundle.is_object() || !bundle.contains("bodies") || !bundle["bodies"].is_object() || !bundle["bodies"].empty();
         }
         // the recipes kiln.content registered for it at an earlier start (content/recipe_knowledge.h): Kiln's own record, never this
-        // mod's error. Whatever the side: a recipe registered in this game's worlds is on this side.
+        // mod's error. Whatever the side: a recipe registered in this game's worlds is on this side. Bounded (recipe_knowledge.h read,
+        // parse); nothing about it throws out of here (one(): a throw would leave the mod's own native content out, and refuse a required
+        // boot participant).
         std::vector<uint32_t> recipes;
-        {
+        try {
             const fs::path rec = fs::path(code).replace_filename(widen(kiln::recipe_knowledge::file_name(mf["id"].get<std::string>())));
             if (fs::exists(rec, ec)) {
                 std::set<uint32_t> ids;
-                if (!kiln::recipe_knowledge::parse(read_file(rec), &ids))
-                    KW("native: %s: %s is not Kiln's recipe record: skipped (the mod's recipes keep the crafting menu's \"new\" mark until Kiln writes it again)",
-                       mf["id"].get_ref<const std::string&>().c_str(), kiln::recipe_knowledge::file_name(mf["id"].get<std::string>()).c_str());
+                std::string text;
+                if (!kiln::recipe_knowledge::read(rec, &text) || !kiln::recipe_knowledge::parse(text, &ids))
+                    KW("native: %s: %s is not Kiln's recipe record (unreadable, damaged or over %zu bytes): skipped (the mod's recipes keep the "
+                       "crafting menu's \"new\" mark until Kiln writes it again)",
+                       mf["id"].get_ref<const std::string&>().c_str(), kiln::recipe_knowledge::file_name(mf["id"].get<std::string>()).c_str(),
+                       kiln::recipe_knowledge::kMaxFileBytes);
                 recipes.assign(ids.begin(), ids.end());
             }
-            ec.clear();
+        } catch (const std::exception& e) {
+            recipes.clear();
+            KW("native: %s: Kiln's recipe record could not be read (%s): skipped (the mod's recipes keep the crafting menu's \"new\" mark)",
+               mf["id"].get_ref<const std::string&>().c_str(), e.what());
         }
+        ec.clear();
         const std::string side = mf.value("side", "both");
         const bool other_side = (side == "server" && client) || (side == "client" && !client);
         if (other_side || (!authored_body && skipped_bodies.empty() && !fs::is_directory(qdir, ec) && !fs::exists(code, ec) &&

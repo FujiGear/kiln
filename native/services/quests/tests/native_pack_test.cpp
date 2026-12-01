@@ -846,6 +846,9 @@ void recipe_records() {
     write(native / "server-only.recipes.json", kiln::recipe_knowledge::serialize({0x40}));
     mod("junk", "");
     write(native / "junk.recipes.json", "not json");
+    // review: an oversized record is not read (bounded), and never costs the mod its own native content
+    mod("beta", kGood);
+    write(native / "beta.recipes.json", std::string(kiln::recipe_knowledge::kMaxFileBytes + 1, ' '));
     t_client = true;  // a client: the server-side mod's recipes registered here too (a hosted world)
     boot_and_resource_init();
     CHECK(t_stops.empty());
@@ -854,6 +857,9 @@ void recipe_records() {
     CHECK(kiln::qb::t_seen_recipes["server-only"] == (std::vector<uint32_t>{0x40}));
     CHECK(!kiln::qb::t_seen_recipes.count("junk"));
     CHECK(logged("junk: junk.recipes.json is not Kiln's recipe record"));
+    CHECK(!kiln::qb::t_seen_recipes.count("beta"));
+    CHECK(logged("beta: beta.recipes.json is not Kiln's recipe record"));
+    CHECK(std::find(g_served.begin(), g_served.end(), "beta") != g_served.end());  // its own native content still built
     dump();
 
     for (const char* word : {"read", "compile", "shared", "assets"}) {

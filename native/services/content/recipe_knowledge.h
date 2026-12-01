@@ -13,6 +13,8 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 
@@ -21,8 +23,10 @@
 namespace kiln::recipe_knowledge {
 
 constexpr int kFormat = 1;
-// At most this many ids are read from one mod's file (a damaged or hostile file stays bounded).
+// At most this many ids are read from one mod's file, or written to it (a damaged or hostile file stays bounded).
 constexpr size_t kMaxPerMod = 65536;
+// At most this many bytes are read from one file: kMaxPerMod ids as serialize writes them are about 1.2 MB.
+constexpr size_t kMaxFileBytes = 2u << 20;
 constexpr const char* kComment =
     "the recipes this mod registered, written by Kiln (kiln.content) so that the game's crafting menus clear their \"new\" mark on them "
     "from the next start: docs/kiln/services/content.md \"New marks\". Safe to delete: Kiln writes it again.";
@@ -41,24 +45,127 @@ inline std::string serialize(const std::set<uint32_t>& ids) {
     return doc.dump(2) + "\n";
 }
 
-// The ids of a file's text: an id that is not "0x" and 1..8 hex digits, or is 0, is skipped. A text that is not this
-// format gives none. Returns false for no usable document (unreadable JSON, another format).
-inline bool parse(const std::string& text, std::set<uint32_t>* out) {
-    const auto doc = nlohmann::json::parse(text, nullptr, false, true);
-    if (doc.is_discarded() || !doc.is_object()) return false;
-    const auto format = doc.find("format");
-    if (format == doc.end() || !format->is_number_integer() || format->get<int64_t>() != kFormat) return false;
-    const auto list = doc.find("recipes");
-    if (list == doc.end() || !list->is_array()) return false;
-    for (const auto& v : *list) {
-        if (out->size() >= kMaxPerMod) break;
-        if (!v.is_string()) continue;
-        const std::string& s = v.get_ref<const std::string&>();
+// A file's text, at most kMaxFileBytes (read in pieces: a file that grows while it is read stops there). False: it is
+// missing, cannot be read, or is bigger.
+inline bool read(const std::filesystem::path& file, std::string* text) {
+    text->clear();
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    char buffer[8192];
+    while (in) {
+        in.read(buffer, sizeof buffer);
+        const size_t n = static_cast<size_t>(in.gcount());
+        if (text->size() + n > kMaxFileBytes) {
+            text->clear();
+            return false;
+        }
+        text->append(buffer, n);
+    }
+    if (in.bad()) {
+        text->clear();
+        return false;
+    }
+    return true;
+}
+
+namespace detail {
+// The record's shape read as it streams by, with no document in memory: at the top an object with "format" (the integer 1)
+// and "recipes" (an array); the strings directly in that array are the ids; everything else is skipped. The nesting is
+// bounded, and so are the ids kept.
+struct Reader : nlohmann::json_sax<nlohmann::json> {
+    using json = nlohmann::json;
+    static constexpr int kMaxDepth = 16;
+    std::set<uint32_t> ids;
+    int depth = 0;
+    bool top_object = false, format_ok = false, have_recipes = false, in_recipes = false;
+    std::string top_key;  // the last key of the top object
+
+    // a value of the top object's `top_key` that is not what the format wants there
+    void other_value() {
+        if (depth != 1) return;
+        if (top_key == "format") format_ok = false;
+        if (top_key == "recipes") have_recipes = false, ids.clear();
+    }
+    bool scalar() {
+        if (depth == 0) return false;  // the document is no object
+        other_value();
+        return true;
+    }
+    bool number(bool one) {
+        if (depth == 0) return false;
+        if (depth == 1 && top_key == "format") format_ok = one;
+        else other_value();
+        return true;
+    }
+    bool null() override { return scalar(); }
+    bool boolean(bool) override { return scalar(); }
+    bool number_integer(number_integer_t v) override { return number(v == kFormat); }
+    bool number_unsigned(number_unsigned_t v) override { return number(v == static_cast<number_unsigned_t>(kFormat)); }
+    bool number_float(number_float_t, const string_t&) override { return scalar(); }
+    bool binary(binary_t&) override { return scalar(); }
+    bool string(string_t& s) override {
+        if (depth == 0) return false;
+        if (!(in_recipes && depth == 2)) return scalar();
+        if (ids.size() >= kMaxPerMod) return true;
         if (s.size() < 3 || s.size() > 10 || s[0] != '0' || (s[1] != 'x' && s[1] != 'X') ||
             s.find_first_not_of("0123456789abcdefABCDEF", 2) != std::string::npos)
-            continue;
-        const uint32_t id = static_cast<uint32_t>(std::stoul(s.substr(2), nullptr, 16));
-        if (id) out->insert(id);
+            return true;
+        uint32_t id = 0;
+        for (size_t i = 2; i < s.size(); ++i) {
+            const char c = s[i];
+            id = id << 4 | static_cast<uint32_t>(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+        }
+        if (id) ids.insert(id);
+        return true;
+    }
+    bool start_object(std::size_t) override {
+        other_value();
+        if (++depth > kMaxDepth) return false;
+        if (depth == 1) top_object = true;
+        return true;
+    }
+    bool key(string_t& k) override {
+        if (depth == 1) top_key = k;
+        return true;
+    }
+    bool end_object() override {
+        --depth;
+        return true;
+    }
+    bool start_array(std::size_t) override {
+        if (depth == 0) return false;  // the document is no object
+        if (depth == 1 && top_key == "recipes") {
+            have_recipes = in_recipes = true;
+            ids.clear();
+        } else {
+            other_value();
+        }
+        return ++depth <= kMaxDepth;
+    }
+    bool end_array() override {
+        if (--depth == 1) in_recipes = false;
+        return true;
+    }
+    bool parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&) override { return false; }
+};
+}  // namespace detail
+
+// The ids of a file's text: an id that is not "0x" and 1..8 hex digits, or is 0, is skipped. A text that is not this
+// format gives none. Returns false for no usable document (unreadable JSON, another format, over kMaxFileBytes, nested
+// deeper than 16). Never throws on the text, and keeps at most kMaxPerMod ids.
+inline bool parse(const std::string& text, std::set<uint32_t>* out) {
+    if (text.size() > kMaxFileBytes) return false;
+    detail::Reader reader;
+    bool ok = false;
+    try {
+        ok = nlohmann::json::sax_parse(text, &reader, nlohmann::json::input_format_t::json, true, true);
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (!ok || !reader.top_object || !reader.format_ok || !reader.have_recipes) return false;
+    for (const uint32_t id : reader.ids) {
+        if (out->size() >= kMaxPerMod) break;
+        out->insert(id);
     }
     return true;
 }
