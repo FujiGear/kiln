@@ -123,6 +123,10 @@ pub struct GameStatus {
     /// told (the exe unreadable, no runtime in the game and none in the launcher).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<crate::direct::BuildCheck>,
+    /// (0.2.0-dev.32.7) Steam's build id now (`steam_build_now`: the app manifest read on each status), where the
+    /// install's `buildId` is the one recorded when the folder was added. Left out when no manifest names the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_build: Option<String>,
     /// (dev.29.18) Graphics tools in the game folder that run on their own next to Kiln and change what Kiln's in-game
     /// overlay does (OptiScaler: `graphics_tools`), one note each. Left out when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -540,20 +544,11 @@ fn record_path(dirs: &DataDirs, id: &str) -> Result<PathBuf> {
     Ok(dirs.installs().join(format!("{id}.json")))
 }
 
+/// An install record replaced atomically. The temp file has a name of its own per write (`util::write_atomic_exclusive`),
+/// not one per process: two of the launcher's threads writing one record at once (the game list's build refresh and a
+/// start choice or a Kiln install) never write into the same temp file, so neither can rename the other's half-written one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().ok_or_else(|| Error::invalid(format!("{}: no parent", path.display())))?;
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp{}", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
-    {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(())
+    crate::util::write_atomic_exclusive(path, bytes)
 }
 
 /// The record of an install, None when the launcher does not know it.
@@ -718,6 +713,37 @@ pub fn sync_start(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot]) -
     let mut g = rec.install.clone();
     apply_start(&mut g, &settings, roots, &dirs.root);
     if g != rec.install {
+        write_record(dirs, &g, rec.receipt)?;
+    }
+    Ok(g)
+}
+
+/// (0.2.0-dev.32.7) Steam's build id of the install as it is now: its app manifest's `buildid`, read again on each call.
+/// The install record keeps the one seen when the folder was added (`build_id`), which a game update makes stale. The
+/// install's library, else the library the folder sits in (a manual folder inside one); None when no manifest there
+/// names this folder.
+pub fn steam_build_now(install: &GameInstall) -> Option<String> {
+    let lib = install.library.clone().or_else(|| library_of(&canon(&install.path)))?;
+    let m = steam::app_manifest(&lib, install.app_id).ok().flatten()?;
+    if !steam::same_path(&canon(&m.install_dir), &canon(&install.path)) {
+        return None;
+    }
+    m.build_id
+}
+
+/// (0.2.0-dev.32.7) The install with the build id its app manifest gives now ([`steam_build_now`]): the record is
+/// written again when they differ (a game update since the folder was added). Kept as it is when no manifest says.
+/// Only the build id changes, on the record as it is now (not the caller's copy, read when the list was): a start
+/// choice or a Kiln install written since then stays.
+pub fn refresh_build(dirs: &DataDirs, install: &GameInstall) -> Result<GameInstall> {
+    let Some(now) = steam_build_now(install) else { return Ok(install.clone()) };
+    if install.build_id.as_deref() == Some(now.as_str()) {
+        return Ok(install.clone());
+    }
+    let Some(rec) = record(dirs, &install.id)? else { return Ok(install.clone()) };
+    let mut g = rec.install;
+    if g.build_id.as_deref() != Some(now.as_str()) {
+        g.build_id = Some(now);
         write_record(dirs, &g, rec.receipt)?;
     }
     Ok(g)
@@ -923,6 +949,7 @@ pub fn status_with(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot]) 
         newer_mods,
         start,
         build,
+        steam_build: steam_build_now(install),
         graphics_tools: if install.kind == GameKind::Client { graphics_tools(&install.path) } else { Vec::new() },
         graphics_step_aside: if install.kind == GameKind::Client { graphics_step_aside(&install.path) } else { Vec::new() },
         graphics_state: graphics_now(install, proc.as_ref().map(|p| p.pid)),

@@ -74,6 +74,7 @@ fn req(mode: LaunchMode) -> LaunchRequest {
         mode,
         profile_id: None,
         skip_backup: true,
+        unverified_build: None,
     }
 }
 
@@ -82,6 +83,7 @@ fn once_req(w: &World) -> LaunchRequest {
         mode: LaunchMode::Once,
         profile_id: Some(w.profile.clone()),
         skip_backup: true,
+        unverified_build: None,
     }
 }
 

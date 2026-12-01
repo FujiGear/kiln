@@ -1,7 +1,7 @@
 //! Starting the game through Steam (`steam://rungameid/<app>`; never Steam's config) or directly (`crate::direct`: a
 //! folder no Steam library knows), with the launch flow of contracts.md: refuse while running, play-once for vanilla /
-//! no-mods / once, save backup when the mod-set fingerprint changed, open the URI or start the exe, then watch for the
-//! process and state/boot.json.
+//! no-mods / once, save backup when the mod-set fingerprint changed or Kiln's mods will be off ([`without_mods`]), open
+//! the URI or start the exe, then watch for the process and state/boot.json.
 
 use crate::game::GameInstall;
 use crate::paths::DataDirs;
@@ -35,6 +35,49 @@ pub struct LaunchRequest {
     /// Skip the automatic save backup.
     #[serde(default)]
     pub skip_backup: bool,
+    /// (0.2.0-dev.32.7) The game exe's sha256 the player pressed Continue for on the launcher's unverified-build question
+    /// (modes profile and once): this start writes it to `kiln/unverified-start.json`, so the game does not ask again
+    /// ([`write_unverified_answer`]). None: the game asks itself when its policy says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unverified_build: Option<String>,
+}
+
+/// `kiln/unverified-start.json` for this start: `{"build": <sha256>, "created": <unix seconds>, "nonce": <random hex>}`
+/// when the player pressed
+/// Continue on the launcher's unverified-build question for it (`request.unverified_build`, modes profile and once),
+/// which the core reads and deletes at the start instead of asking again (native/core/src/config.h
+/// `launcher_allowed_unverified`: this exe only, at most 10 minutes old). Any other start removes one an earlier start
+/// left. The returned nonce must also be in this launch's command line (`--kiln-unverified-start=<nonce>`): a failed
+/// Steam handoff or a core that failed before reading the file cannot answer a later Steam Play start.
+pub fn write_unverified_answer(game_dir: &std::path::Path, request: &LaunchRequest, now: i64) -> Result<Option<String>> {
+    match request.unverified_build.as_deref() {
+        Some(sha) if matches!(request.mode, LaunchMode::Profile | LaunchMode::Once) => {
+            check_unverified_build(sha)?;
+            let nonce = crate::playonce::new_nonce()?;
+            let text = serde_json::json!({ "build": sha.to_ascii_lowercase(), "created": now, "nonce": nonce }).to_string();
+            crate::util::write_atomic(&game_dir.join(crate::paths::game::UNVERIFIED_START), text.as_bytes())?;
+            Ok(Some(nonce))
+        }
+        _ => clear_unverified_answer(game_dir).map(|()| None),
+    }
+}
+
+/// Removes `kiln/unverified-start.json` (a start that did not go out, or one without the player's Continue).
+pub fn clear_unverified_answer(game_dir: &std::path::Path) -> Result<()> {
+    let path = game_dir.join(crate::paths::game::UNVERIFIED_START);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(crate::util::io_at(&path, "removing")(e)),
+    }
+}
+
+fn check_unverified_build(sha: &str) -> Result<()> {
+    if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(Error::invalid("unverifiedBuild must be the game exe's sha256 (64 hex digits)"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -260,6 +303,31 @@ pub fn launch_fingerprint(dirs: &DataDirs, install: &GameInstall, request: &Laun
     })
 }
 
+/// (0.2.0-dev.32.8) Whether this start runs without Kiln's mods, or may: Vanilla and without mods; a start with mods
+/// (modes profile and once) on a game build the installed Kiln has no verified record for, when the policy of the
+/// client's side is `verified-only` (Kiln stays idle) or `ask` without the player's Continue for this exe in the request
+/// (the game asks, and its No starts without mods). A world loaded then loses the Kiln blocks and items in it at its next
+/// save, so such a start always backs up first ([`start`]). None: Kiln's mods load (a verified build, policy `any`, the
+/// player's Continue), or Kiln's build records are not in the game (no Kiln that could idle).
+pub fn without_mods(install: &GameInstall, request: &LaunchRequest) -> Option<crate::saves::WithoutMods> {
+    use crate::config::BuildPolicy;
+    use crate::saves::WithoutMods;
+    match request.mode {
+        LaunchMode::Vanilla => return Some(WithoutMods::Vanilla),
+        LaunchMode::NoMods => return Some(WithoutMods::NoMods),
+        LaunchMode::Profile | LaunchMode::Once => {}
+    }
+    // the records of the Kiln in the game (what the core decides by), never the runtime the launcher would install
+    let build = crate::direct::build_check(install, || None).filter(|b| !b.known)?;
+    match build.policy {
+        BuildPolicy::VerifiedOnly => Some(WithoutMods::Unverified),
+        BuildPolicy::Ask if request.unverified_build.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&build.sha256)) => {
+            Some(WithoutMods::Ask)
+        }
+        BuildPolicy::Ask | BuildPolicy::Any => None,
+    }
+}
+
 /// The launch flow (contracts.md 7) through Steam with explicit save folders (None: the install's) and URI opener.
 pub fn play_with(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                  opener: &dyn Fn(&str) -> Result<()>) -> Result<LaunchResult> {
@@ -306,12 +374,17 @@ impl Gate for Ungated {
 /// [`play_via`] with `gate` asked right before the start's flag, backup and opener.
 pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                   starter: Starter<'_>, gate: &mut dyn Gate) -> Result<LaunchResult> {
+    // Clear an earlier attempt before any validation, profile refresh or preflight can refuse this one.
+    clear_unverified_answer(&install.path)?;
     if let Some(p) = crate::proc::find_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is already running (pid {})", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
     }
     if install.kind != crate::game::GameKind::Client {
         return Err(Error::invalid("launch_play starts the game client; servers start through server_start"));
+    }
+    if let Some(sha) = request.unverified_build.as_deref() {
+        check_unverified_build(sha)?;
     }
     // (KR-NXM5) another mod manager deployed Ultimate ASI Loader over Kiln's proxy again since the last install: said
     // plainly instead of a start without Kiln (every mode but vanilla needs Kiln's proxy, which reads play-once.ini)
@@ -431,27 +504,40 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
         let _ = crate::playonce::clear(&install.path);
         return Err(e);
     }
+    // the player's Continue on the launcher's unverified-build question, for the core of this start (or no answer)
+    let unverified_nonce = write_unverified_answer(&install.path, request, now).inspect_err(|_| {
+        let _ = crate::playonce::clear(&install.path);
+    })?;
     let nonce = match once_mode {
         None => None,
         Some(mode) => {
-            let flag = crate::playonce::PlayOnce { mode, created: now, nonce: crate::playonce::new_nonce()?, profile: None };
-            crate::playonce::write(&install.path, &flag)?;
-            Some(flag.nonce)
+            let written = crate::playonce::new_nonce().and_then(|nonce| {
+                let flag = crate::playonce::PlayOnce { mode, created: now, nonce, profile: None };
+                crate::playonce::write(&install.path, &flag).map(|()| flag.nonce)
+            });
+            Some(written.inspect_err(|_| {
+                let _ = clear_unverified_answer(&install.path);
+            })?)
         }
     };
-    // 2. a save backup when the mod set changes
+    // 2. a save backup when the mod set changes, and (0.2.0-dev.32.8) before every start without Kiln's mods, whatever the
+    // last one was: a world loaded then loses its Kiln blocks and items at its next save (a Steam Play start with mods
+    // between two Vanilla starts is not in last-launch.json). With Kiln's own records of the worlds, so a restore brings
+    // their Kiln content back too.
     let last = last_launch(dirs, install).ok().flatten();
+    let without = without_mods(install, request);
     let mut backup = None;
-    if !request.skip_backup && last.as_ref().is_none_or(|l| l.fingerprint != fingerprint) {
+    if !request.skip_backup && (without.is_some() || last.as_ref().is_none_or(|l| l.fingerprint != fingerprint)) {
         let dirs_list = match saves {
-            Some(s) => s.to_vec(),
-            None => crate::saves::save_dirs(install).unwrap_or_default(),
+            Some(s) => crate::saves::with_kiln_world_dirs(install, s),
+            None => crate::saves::backup_dirs(install).unwrap_or_default(),
         };
         if !dirs_list.is_empty() {
-            match crate::saves::backup_from(dirs, install, &dirs_list, crate::saves::BackupReason::Launch, None, Some(&fingerprint)) {
+            match crate::saves::backup_before_start(dirs, install, &dirs_list, Some(&fingerprint), without) {
                 Ok(b) => backup = Some(b),
                 Err(e) => {
                     let _ = crate::playonce::clear(&install.path);
+                    let _ = clear_unverified_answer(&install.path);
                     return Err(Error::new(e.code, format!("the save backup before the launch failed: {}", e.message)));
                 }
             }
@@ -460,14 +546,25 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     // 3. Steam starts the game (never its config), or the launcher starts the exe itself
     let (uri, via, asked) = match starter {
         Starter::Steam(opener) => {
-            let uri = steam_uri(install.app_id);
+            // Steam run supports per-launch arguments; rungameid is unchanged for every ordinary start.
+            let uri = match &unverified_nonce {
+                Some(nonce) => format!("steam://run/{}//--kiln-unverified-start={nonce}/", install.app_id),
+                None => steam_uri(install.app_id),
+            };
             let r = open_uri_with(&uri, opener);
             (uri, crate::direct::StartMode::Steam, r)
         }
-        Starter::Direct(cmd, go) => (String::new(), crate::direct::StartMode::Direct, go(cmd)),
+        Starter::Direct(cmd, go) => {
+            let mut cmd = cmd.clone();
+            if let Some(nonce) = &unverified_nonce {
+                cmd.args.push(format!("--kiln-unverified-start={nonce}"));
+            }
+            (String::new(), crate::direct::StartMode::Direct, go(&cmd))
+        }
     };
     if let Err(e) = asked {
         let _ = crate::playonce::clear(&install.path);
+        let _ = clear_unverified_answer(&install.path);
         return Err(e);
     }
     let started = crate::util::rfc3339(now);
@@ -484,6 +581,7 @@ pub fn direct_log(dirs: &DataDirs, install: &GameInstall) -> std::path::PathBuf 
 
 /// The launch flow as the install starts (its record: through Steam, or directly with its Proton/Wine and prefix).
 pub fn play(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest) -> Result<LaunchResult> {
+    clear_unverified_answer(&install.path)?;
     let roots = crate::steam::roots().unwrap_or_default();
     match crate::direct::mode_of(dirs, install) {
         crate::direct::StartMode::Steam => play_with(dirs, install, request, None, &desktop_open),

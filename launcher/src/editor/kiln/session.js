@@ -87,7 +87,8 @@ async function readSave(path) {
   }
 }
 
-/** A save read only by accepting unknown item ids (a mod that is gone) stays read-only: writing refuses those ids. */
+/** A save read only by accepting unknown item ids (a newer game version or DLC than Kiln's lists, or a mod that is not
+ *  installed) stays read-only: writing refuses those ids. */
 export const readOnly = (m) => !!(m && (m.readOnly || m.error));
 
 /** A change to the open model (the views call it with the whole new model). A read-only save shows what it holds and

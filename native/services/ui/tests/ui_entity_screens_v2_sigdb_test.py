@@ -39,6 +39,7 @@ from sigdb_check import Resolver, parse  # noqa: E402
 
 SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"    # client 26430625
 SHA2 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"   # client 27054636 (0.2.0-dev.32.6)
+SHA3 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"   # client 27063612 (hotfix: 27054636's code moved)
 SERVER_SHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
 
 
@@ -69,7 +70,8 @@ def features(chest_window, altar_ui, o):
 
 # Per measured client. Client 27054636: the same code at other addresses; play.entity +0x20, the player's base byte
 # +0x844, the altar level +0x2cb0; ChestWindow restores r15 on its missing-row exit (the silent exit moved before the
-# epilogue); no ClientInteractionLock (ui.entity_screens.view_item names only 26430625).
+# epilogue); no ClientInteractionLock (ui.entity_screens.view_item names only 26430625). Client 27063612: 27054636's
+# code at other addresses (same offsets and values).
 BUILDS = {
     SHA: dict(chest_window=0xB9D0F0, altar_ui=0xBC3F70, player_ui=0x2B8430, merge=0x2B8A22, strategy=0,
               f=features(0xB9D0F0, 0xBC3F70, dict(models=0xB9D13E, refusal=0xB9EEBF, cases=0xC61163, toggle=0xD74850,
@@ -116,6 +118,29 @@ BUILDS = {
                          call=0x2BD86B, keep=0x2BD870, build=(0x2BD992, "ecx, byte ptr [rbp + 0x2d610]"), item_lock=False),
                setter=dict(at=0x1250BE0, size=0xD9, cmp=(0x1250C29, "dl, 2"), jb=(0x1250C2C, 0x1250C91),
                            back=(0x1250C91, "eax, byte ptr [r9 + 0x1cd9]"), store=(0x1250CA9, "byte ptr [r9 + 0x1cd8], al"))),
+    SHA3: dict(chest_window=0xBA7C50, altar_ui=0xBCEEC0, player_ui=0x2BB1F0, merge=0x2BB7E5, strategy=2,
+               f=features(0xBA7C50, 0xBCEEC0, dict(models=0xBA7C9E, refusal=0xBA9937, cases=0xC71303, toggle=0xD8DB90,
+                                                      entity=0x20, row=0xBA7D5B, silent=0xBA991D, base=0x2C0246,
+                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEEF4, altar_refusal=0xBD1D1A,
+                                                      level=0x2CB0, perms=0x3BD4E0, view_call=0x2BD842)),
+               psu=dict(at=0xC712D5, table=(0xC7143C, 0xC71454), jmp=0xC71301, chest=0xC71303, factory=0xC71315,
+                        cmp=0xC71321, mov=0xC71326, call=0xC71328),
+               cw=dict(target=(0xBA7CA5, "edi, dword ptr [r10 + 0x2c50]"), target_cmp=(0xBA7CC7, "dword ptr [r13], edi"),
+                       entity=(0xBA7CF9, "eax, dword ptr [r12 + 0x20]"), entity_cmp=0xBA7D16, mode1=0xBA7D35,
+                       je=(0xBA7D4C, 0xBA7D55), refusal_rcx="rcx, r11", uiapp=(0xBA7C73, "r11, qword ptr [rip + 0x1cd484e]"),
+                       row=(0xBA7D6F, "r15, qword ptr [r15 + 0x2cc0]"), mode2=0xBA7D7A, row_je=0xBA7D83,
+                       silent=((0xBA991D, "mov", "r15, qword ptr [rsp + 0x6938]"), (0xBA9925, "add", "rsp, 0x6940"),
+                               (0xBA9936, "ret", ""))),
+               fb=dict(cmp=0x2C013E, clear=0x2C0147, set=0x2C0259, zero=(0x2C02AE, "rbx"), test=(0x2C02BC, "bl"),
+                       je=(0x2C02C2, 0x2C02ED), target=0x2C02C4, call=0x2C02DC, store=0x2C02E6),
+               altar=dict(base="rsi", reg="dil", hud=0xBCEEF4, cmp=0xBCEEFB, level=0xBCEF10, level_je=0xBCEF17,
+                          base_cmp=0xBCEF1D, base_je=0xBCEF24, zero=(0xBCEEDB, "edi, edi"), toggle_rcx="rcx, rbx",
+                          psu_call=0xC71097, hydrate=(0x2BC461, 0x2BC461, 0x2BC5D5, 0x2BC9EE, 0x2BCA91)),
+               view=dict(code=0x3BD4E0, call_site=0x2BD842, slot=(0x2BD850, "rbx, qword ptr [rbp + 0x160]"),
+                         iter_call=(0x2BD85A, 0x9C6090), r8=0x2BD85F, out=(0x2BD862, "rcx, [rbp + 0x2d610]"), edx=0x2BD869,
+                         call=0x2BD86B, keep=0x2BD870, build=(0x2BD992, "ecx, byte ptr [rbp + 0x2d610]"), item_lock=False),
+               setter=dict(at=0x12516C0, size=0xD9, cmp=(0x1251709, "dl, 2"), jb=(0x125170C, 0x1251771),
+                           back=(0x1251771, "eax, byte ptr [r9 + 0x1cd9]"), store=(0x1251789, "byte ptr [r9 + 0x1cd8], al"))),
 }
 FEATURES = BUILDS[SHA]["f"]  # the feature set (the same names on every build); addresses: self.F
 # Each captured twin (<Name>Callee, <Name>Exit) must equal its body-pinned name: the adapter refuses otherwise.
@@ -186,7 +211,7 @@ def cases(client, server):
         # ---- resolution ----
 
         def test_pinned_image(self):
-            self.assertIn(self.sha, BUILDS, "the client exe is client 26430625 or 27054636")
+            self.assertIn(self.sha, BUILDS, "the client exe is client 26430625, 27054636 or 27063612")
             self.assertFalse(self.tree.problems, self.tree.problems)
 
         def test_resolution_is_unique_and_function_scoped(self):
@@ -221,7 +246,7 @@ def cases(client, server):
                 # the measured builds are data (sigdb::qualified): each entry its exe and the values measured there
                 gate = definition["qualification"]
                 self.assertEqual((gate["side"], gate["level"]), ("client", "static"))
-                self.assertEqual([b["exe_sha256"] for b in gate["builds"]], [SHA, SHA2])
+                self.assertEqual([b["exe_sha256"] for b in gate["builds"]], [SHA, SHA2, SHA3])
                 for b in gate["builds"]:
                     with self.subTest(feature=feature, build=b["steam_build"]):
                         self.assertEqual(b.get("constants", {}), BUILDS[b["exe_sha256"]]["f"][feature][2])

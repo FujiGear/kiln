@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// The item catalog Kiln ships (Kiln.Items' embedded Data/items.tsv, made by Data/gen_items_tsv.py from a client's own item
+// data): the English names a dedicated server shows (its game data has no texts) and the item ids a game without a world's
+// item list knows. It must know the newest game build's items (since 0.2.0-dev.32.7: Enshrouded Patch #2, game data
+// 1314962) and keep the rows of items an older build still has.
+using Xunit;
+
+namespace Kiln;
+
+public sealed class ShippedCatalogTests
+{
+    [Theory]
+    [InlineData(3435927287u, "Animal_Pet_Piglet_01_CozyWinterDLC", "Pipsqueak")]                 // Winter Hearth's pet
+    [InlineData(1434284689u, "Weapon_TX_2H_Bow_Fishing", "Ambergris Bow")]                      // the fishing weapon set
+    [InlineData(2632583590u, "Ring_TX_Fishing", "Rosy Pearl Ring")]
+    [InlineData(2203741158u, "Weapon_T2-TX_2H_Mace_Enemy_Scavenger_Heavy_DeepForest", "Scatterbomb Bat")]  // a mini-boss's drop
+    [InlineData(1953112972u, "Prop_DLCDelivery_CozyWinter26_Complete_Container", "Winter Hearth Pack Items")]
+    [InlineData(1140666474u, "Material_T2_Piglet_Feeding_CozyWinter_DLC", "Piglet Food")]
+    public void Knows_the_items_of_Patch_2(uint id, string debug, string name)
+    {
+        Assert.Contains((id, debug), ItemCatalog.ShippedDebugNames());
+        Assert.Equal(name, ItemCatalog.ShippedName(id));
+    }
+
+    [Fact]
+    public void Keeps_items_an_older_build_still_has()
+    {
+        // removed by Patch #2; servers still on 26430253 have it
+        Assert.Contains((528166824u, "Food_T3_CritterBug_Bait"), ItemCatalog.ShippedDebugNames());
+        Assert.Equal("Critter Bait", ItemCatalog.ShippedName(528166824));
+    }
+
+    [Fact]
+    public void Names_are_the_newest_texts()
+    {
+        Assert.Equal("Projectile Launcher", ItemCatalog.ShippedName(2799025465));   // Prop_Logic_Trap_Lightning, "Lightning Trap" before Patch #2
+        Assert.Equal("Wood Logs", ItemCatalog.ShippedName(722268629));
+    }
+}

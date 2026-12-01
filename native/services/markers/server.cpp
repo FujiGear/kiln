@@ -943,7 +943,10 @@ uint32_t Server::accepted_mask(const Link& l) const {
 void Server::decide_catalog(Link& l) {
     l.map_ok = false;
     l.need_catalog = false;
-    const BuildPair* pair = env_.pair ? env_.pair : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe) : pair_of_server(env_.exe);
+    // a dedicated server takes the row of this link's client: one server build can pair with several client builds
+    const BuildPair* pair = env_.pair ? env_.pair
+                          : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe)
+                                                          : pair_of_server(env_.exe, wire::hex(l.exe.data(), l.exe.size()));
     wire::Digest digest{}, exe{};
     if (!pair || !wire::from_hex(pair->catalog_sha256, digest.data(), 32) || !wire::from_hex(pair->client_exe, exe.data(), 32)) return;
     if (l.exe != exe || l.digest != digest) return;  // not the verified client of this build: no map for it
@@ -1009,7 +1012,9 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
 void Server::on_catalog(Link& l, const wire::Catalog& m, uint64_t) {
     if (!l.need_catalog) return;  // not asked for
     l.need_catalog = false;
-    const BuildPair* pair = env_.pair ? env_.pair : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe) : pair_of_server(env_.exe);
+    const BuildPair* pair = env_.pair ? env_.pair
+                          : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe)
+                                                          : pair_of_server(env_.exe, wire::hex(l.exe.data(), l.exe.size()));
     wire::Digest want{};
     bool ok = pair && wire::from_hex(pair->catalog_sha256, want.data(), 32) && m.digest == want;
     std::vector<IconRow> rows;

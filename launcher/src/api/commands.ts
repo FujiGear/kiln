@@ -365,6 +365,9 @@ export interface GameStatus {
   start?: StartMode;
   /** (dev.29.17) Whether Kiln knows the exe's build; absent when it cannot be told. */
   build?: BuildCheck;
+  /** (0.2.0-dev.32.7) Steam's build id now: the app manifest read on each status (`GameInstall.buildId` is the one
+   *  recorded when the folder was added). Absent when no manifest names the folder. */
+  steamBuild?: string;
   /** (dev.29.18) Graphics tools next to the game that change what Kiln's in-game overlay does (OptiScaler); absent or
    *  empty: none (kiln_manage::game::graphics_tools). */
   graphicsTools?: GraphicsToolNote[];
@@ -933,6 +936,9 @@ export interface LaunchRequest {
   mode: LaunchMode;
   profileId?: ProfileId | null;
   skipBackup?: boolean;
+  /** (0.2.0-dev.32.7) The game exe's sha256 the player pressed Continue for on the unverified-build question (modes
+   *  profile and once): this start tells the game (kiln/unverified-start.json), so it does not ask again. */
+  unverifiedBuild?: string | null;
 }
 export interface LaunchResult {
   gameId: GameId;
@@ -1217,6 +1223,9 @@ export interface SaveBackup {
   note: string | null;
   files: number;
   bytes: number;
+  /** (0.2.0-dev.32.8) Reason launch: the start it was made before runs without Kiln's mods (vanilla, no-mods, an unverified
+   *  build with policy verified-only), or may ("ask": an unverified build, policy ask, no Continue from the launcher). */
+  withoutMods?: "vanilla" | "no-mods" | "unverified" | "ask" | null;
 }
 export interface EditorSaveFile {
   path: string;

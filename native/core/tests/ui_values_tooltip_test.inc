@@ -70,7 +70,8 @@ void prime_tooltip(bool with_h2 = true) {
              {"ui/tt.palEpic", 0x20},        {"ui/tt.palRare", 0x18},       {"ui/tt.palUncommon", 0x10},
              {"ui/tt.palCommon", 0x8},       {"ui/tt.buffPositive", 0xd648}, {"ui/tt.buffNegative", 0xd658},
              {"ui/detail.contentScope", 0x40}, {"ui/detail.scrollScope", 0x1048}, {"ui/detail.mode", 0x170},
-             {"ui/detail.compact", 0xbc},    {"ui/detail.available", 0x2d}, {"ui/detail.unlocked", 0x2e}})
+             {"ui/detail.compact", 0xbc},    {"ui/detail.available", 0x2d}, {"ui/detail.unlocked", 0x2e},
+             {"ui/text.lastDword", 0x140},   {"ui/frame.lastByte", 0x22}})
         fake::constants[k] = v;
     g_drawn.clear();
     g_order.clear();
@@ -194,6 +195,13 @@ void tooltip_probe_installs() {
     CHECK(probe_start(fake::owner("kiln.ui.values"), "F3") && !tooltip_lines_on() && !tooltip_values_on() &&
               !mid_at("ui.tooltip/DetailContentEnd") && fake::logged("no native tooltip lines: the capability is off or held") == 1,
           "probe: a held ui.tooltip.lines installs no native site and says why");
+    // Continue anyway permits the core to run, not private UI hooks on an unverified image. The diagnostic
+    // probe used to bypass both native installers' layout check by installing ItemDetail and H3/H5 directly.
+    prime_tooltip();
+    fake::layout_supported = false;
+    CHECK(!probe_start(fake::owner("kiln.ui.values"), "F3") && !tooltip_probe_on() &&
+              fake::raws.empty() && fake::mids.empty(),
+          "probe: an unverified-but-allowed build installs no private UI hooks");
 }
 
 void tooltip_probe_lines() {
@@ -436,7 +444,25 @@ void tooltip_api_values() {
     g_stats_draw = false;
 }
 
+void tooltip_constructor_extents() {
+    for (int bad = 0; bad < 6; ++bad) {
+        prime_tooltip();
+        fake::constants["ui/text.lastDword"] = 0x140;
+        fake::constants["ui/frame.lastByte"] = 0x22;
+        if (bad == 0) fake::constants.erase("ui/text.lastDword");
+        if (bad == 1) fake::constants.erase("ui/frame.lastByte");
+        if (bad == 2) fake::constants["ui/text.lastDword"] = 0x200;
+        if (bad == 3) fake::constants["ui/frame.lastByte"] = 0x80;
+        if (bad == 4) fake::constants["ui/text.lastDword"] = -1;
+        if (bad == 5) fake::constants["ui/frame.lastByte"] = -1;
+        std::string why;
+        CHECK(!tt::load_lines_layout(&why) && why.find("extent") != std::string::npos,
+              "tooltip: an absent/odd constructor extent refuses the native text recipe (%d)", bad);
+    }
+}
+
 void tooltip_tests() {
+    tooltip_constructor_extents();
     tooltip_api_lines();
     tooltip_api_fallback();
     tooltip_api_values();

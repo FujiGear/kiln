@@ -141,6 +141,7 @@ mod tests {
         mode: LaunchMode::Profile,
         profile_id: None,
         skip_backup: true,
+        unverified_build: None,
     };
 
     /// The launcher's starter under KILN_LAUNCH_DRY_RUN asks neither Steam nor the exe, for launch_play's start and for a

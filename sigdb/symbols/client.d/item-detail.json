@@ -25,7 +25,9 @@
         "ui/NativeTextLineBody",
         "ui/DetailStatsBlockCall",
         "ui/DetailAfterStats",
-        "ui/StatValueDraw"
+        "ui/StatValueDraw",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/view.stride",

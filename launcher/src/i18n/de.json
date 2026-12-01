@@ -2782,6 +2782,8 @@
     },
     "build": "Build {build}",
     "buildVerified": "Build {build}, geprüft",
+    "buildNotVerified": "Build {build}, noch nicht geprüft",
+    "buildTip": "Die exe des Spiels (sha256): {sha}",
     "buildUnknown": "Build unbekannt",
     "game": "Spiel",
     "profileTip": "Das geladene Profil: Einstellungen, Profile",
@@ -3088,6 +3090,7 @@
     "chain": {
       "build": "Build {build}",
       "buildVerified": "Build {build}, geprüft",
+      "buildNotVerified": "Build {build}, noch nicht geprüft",
       "game": "Das Spiel",
       "kilnProxy": "Kiln-Proxy {version}",
       "proxy": "{kind}-Proxy",
@@ -3680,7 +3683,9 @@
       "launch": "vor dem Start",
       "modpack": "Modpack",
       "manual": "manuell",
-      "restore": "vor Wiederherstellung"
+      "restore": "vor Wiederherstellung",
+      "withoutMods": "vor einem Start ohne Mods",
+      "unverified": "vor einem ungeprüften Start"
     },
     "title": "Sicherungen",
     "when": "Wann",
@@ -3695,7 +3700,7 @@
     "unavailable": "Sicherungen nicht verfügbar",
     "label": "Spielstandsicherungen",
     "none": "Keine Sicherungen",
-    "noneHint": "Kiln sichert vor einem Start mit anderen Mods.",
+    "noneHint": "Kiln sichert vor einem Start mit anderen Mods und vor jedem Start ohne Mods.",
     "restoreAsk": "Diese Sicherung wiederherstellen?",
     "restoreMessage": "Deine aktuellen Spielstände werden zuerst gesichert. Steam Cloud fragt dann womöglich, welche Kopie du behalten willst: Wähle {local}.",
     "local": "lokal",
@@ -4502,7 +4507,13 @@
       "endIt": "Beenden und weitermachen",
       "cannotEnd": "Schließe ihn selbst (such ihn in der Taskleiste oder im Infobereich) und wähle dann Erneut versuchen.",
       "stillRunning": "Der andere Launcher ist noch offen. Vielleicht fragt er dich etwas in seinem Fenster: antworte dort und wähle dann Erneut versuchen.",
-      "notShown": "Der andere Launcher kam nicht nach vorne. Such ihn in der Taskleiste oder schließe ihn hier."
+      "notShown": "Der andere Launcher kam nicht nach vorne. Such ihn in der Taskleiste oder schließe ihn hier.",
+      "errGone": "Der andere Launcher wurde inzwischen geschlossen oder hat sich geändert. Kiln sieht erneut nach.",
+      "errNotWaiting": "Dieser Launcher wartet nicht mehr auf einen anderen.",
+      "errUnreachable": "Kiln konnte den anderen Launcher nicht erreichen. Schließe ihn selbst und wähle dann Erneut versuchen.",
+      "errEndFailed": "Kiln konnte den anderen Launcher nicht beenden. Schließe ihn selbst und wähle dann Erneut versuchen.",
+      "errStillHeld": "Der andere Launcher nutzt noch deine Einstellungen, Profile und Mods. Schließe ihn und wähle dann Erneut versuchen.",
+      "errFailed": "Dieser Launcher konnte nicht weitermachen. Die Einzelheiten stehen im Log des Launchers."
     },
     "snapshotGate": {
       "title": "Die Kopie von vor der Beta ließ sich nicht fertigstellen",
@@ -4937,9 +4948,11 @@
     "commandWindows": "Was Spielen ausführt (im Spielordner)",
     "savedDirect": "Kiln startet dieses Spiel jetzt direkt",
     "savedSteam": "Kiln startet dieses Spiel jetzt über Steam",
-    "unknownBuild": "Kiln hat diese Spielversion noch nicht geprüft (Build {hash}). Spielstände können gefährdet sein und Funktionen können fehlschlagen.",
+    "unknownBuild": "Kiln hat diese Spielversion noch nicht geprüft. Spielstände können gefährdet sein und Funktionen können fehlschlagen.",
     "unknownBuildTitle": "Nicht geprüfte Spielversion",
     "continueUnverified": "Trotzdem mit Mods fortfahren?",
+    "withoutModsLoss": "Start ohne Mods: Blöcke und Gegenstände, die Mods einer gemoddeten Welt hinzugefügt haben, werden gelöscht, sobald das Spiel speichert.",
+    "withoutModsBackup": "Kiln sichert deine Spielstände vorher. Zurückholen: Spielstände, Sicherungen, Wiederherstellen.",
     "continue": "Fortfahren",
     "policyAsk": "Bei nicht geprüften Builds nachfragen",
     "policyVerified": "Nur geprüfte Builds",
@@ -6367,7 +6380,7 @@
       "pickItem": "Gegenstand wählen",
       "notFound": "In diesem Inventar wurden keine Gegenstände gefunden, und der Editor kann nicht sicher sagen, wo es in diesem Spielstand liegt. Zeigt das Spiel hier Gegenstände, konnten sie nicht gelesen werden: Es lässt sich nichts hinzufügen. Eine Kopie dieses Spielstands an uns hilft, das zu beheben.",
       "modItem": "Mod-Gegenstand, bleibt unverändert",
-      "hiddenModItem": "{place} enthält einen versteckten Gegenstand einer anderen Mod (ID {id}); Kiln lässt ihn unverändert.",
+      "hiddenModItem": "{place} enthält einen Gegenstand, den Kiln noch nicht kennt (ID {id}); Kiln lässt ihn unverändert.",
       "place": {
         "backpack": "Rucksackplatz {n}",
         "swap": "Wechselleiste, Platz {n}",
@@ -6530,7 +6543,7 @@
       },
       "unknownItem": "Unbekannter Gegenstand (0x{h})",
       "errors": {
-        "unknownItems": "Unbekannte Gegenstände in diesem Spielstand (eine Mod, die fehlt?): nur lesbar",
+        "unknownItems": "Gegenstände in diesem Spielstand, die Kiln noch nicht kennt (aus einer neueren Spielversion, einem DLC oder einer nicht installierten Mod): nur lesbar",
         "levelXp": "Ungültige Stufe oder EP",
         "skill": "Ungültiges Talent",
         "item": "Unbekannter Gegenstand: {id}",

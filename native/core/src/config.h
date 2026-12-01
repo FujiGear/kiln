@@ -6,7 +6,8 @@
 //     "server": { ...same keys... }, "client": { ...same keys... } }
 // The "server" / "client" section, when present, overrides the top-level keys on that side (apply_side, once the
 // exe's identity is known), so one kiln.json can say e.g. verified-only for servers and any for a test client.
-// policy "ask" (default): on an unverified build, the client asks and the dedicated server warns and continues.
+// policy "ask" (default): on an unverified build, the client asks and the dedicated server warns and continues. A
+// launcher start whose Continue the player already pressed says so in kiln/unverified-start.json: no second question.
 // "any" continues without asking. "verified-only" in a side section keeps Kiln idle on an unverified build.
 // Top-level "verified-only" is treated as "ask".
 // native.policy (docs/kiln/native-mods.md): "always" (default), "verified-only" (follows an allowed unverified
@@ -70,6 +71,12 @@ const char* native_policy_name(NativePolicy p);  // "always" | "verified-only" |
 const Config& config();
 void load_config();
 void allow_unverified_session();  // the effective policy for this process only
+// kiln/unverified-start.json {"build": "<exe sha256>", "created": <unix seconds>, "nonce": "<32 hex>"}: written when the player
+// pressed Continue on its unverified-build question for the start it makes (kiln_manage::launch). Read and deleted
+// whenever it is there (the client asks at every start); true when it names `sha256` (any case) and was written at
+// most 10 minutes ago, at most 60 s ahead (play-once.ini's rule), AND its nonce matches this process's command line.
+// A file that cannot be deleted never counts. A plain Steam Play start has no nonce and always asks.
+bool launcher_allowed_unverified(const std::string& sha256, const std::string& launch_nonce);
 void apply_side(uint32_t side);  // KILN_SIDE_*: applies the side's section of kiln.json
 bool build_verified(uint32_t side, const std::string& sha256, std::string* note);
 

@@ -604,7 +604,7 @@ fn vanilla_and_no_mods_refuse_a_placed_loader_before_opening_steam() {
     let opened = std::cell::Cell::new(false);
     let opener = |_: &str| { opened.set(true); Ok(()) };
     for mode in [LaunchMode::Vanilla, LaunchMode::NoMods] {
-        let request = LaunchRequest { mode, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
         let e = launch::play_with(&dirs, &install, &request, Some(&[]), &opener).unwrap_err();
         assert!(e.message.contains("powrprof.dll") && e.message.contains("activate"), "{e:?}");
         assert!(!opened.get());
@@ -614,7 +614,7 @@ fn vanilla_and_no_mods_refuse_a_placed_loader_before_opening_steam() {
     put(&install.path, "powrprof.dll", b"changed loader");
     set_native(&dirs, &mut p, false);
     profile::activate(&dirs, &p.id, &install).unwrap();
-    let request = LaunchRequest { mode: LaunchMode::Vanilla, profile_id: None, skip_backup: true };
+    let request = LaunchRequest { mode: LaunchMode::Vanilla, profile_id: None, skip_backup: true, unverified_build: None };
     assert!(launch::play_with(&dirs, &install, &request, Some(&[]), &opener).is_err());
     assert!(!opened.get());
     // Receipts that cannot be read must not silently allow a start without mods.
@@ -721,7 +721,7 @@ fn case_renamed_placements_still_block_vanilla_and_are_removed() {
         std::fs::rename(install.path.join("powrprof.dll"), install.path.join("POWRPROF.DLL")).unwrap();
         std::fs::rename(install.path.join("plugins"), install.path.join("PLUGINS")).unwrap();
         let opened = std::cell::Cell::new(false);
-        let request = LaunchRequest { mode: LaunchMode::Vanilla, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode: LaunchMode::Vanilla, profile_id: None, skip_backup: true, unverified_build: None };
         assert!(launch::play_with(&dirs, &install, &request, Some(&[]), &|_| { opened.set(true); Ok(()) }).is_err());
         assert!(!opened.get(), "Proton can still load the case-renamed loader");
         if deactivate { profile::deactivate_report(&dirs, &install).unwrap(); }
@@ -781,7 +781,7 @@ fn a_reused_hand_installed_loader_cannot_bypass_the_vanilla_guard() {
     profile::activate(&dirs, &p.id, &install).unwrap();
     for mode in [LaunchMode::Vanilla, LaunchMode::NoMods] {
         let opened = std::cell::Cell::new(false);
-        let request = LaunchRequest { mode, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
         assert!(launch::play_with(&dirs, &install, &request, Some(&[]), &|_| { opened.set(true); Ok(()) }).is_err());
         assert!(!opened.get());
     }

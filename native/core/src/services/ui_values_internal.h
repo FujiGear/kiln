@@ -472,11 +472,24 @@ bool detail_hook_install();
 bool detail_wanted();                  // a copy of each detail occurrence is needed (providers or the probe)
 
 // ---- native tooltip lines and values (ui_values_tooltip.cpp) ----
+// Kiln-owned capacities, not game sizes. The complete constructor probes pin every store (and text setup),
+// capturing their furthest dword/byte. Refuse missing or oversized extents before calling either constructor.
+inline constexpr int32_t kTextCopyBytes = 0x200;
+inline constexpr int32_t kFrameCopyBytes = 0x80;
+struct NativeTextLayout {
+    int32_t text_bytes = 0, frame_bytes = 0;
+    bool fits() const {
+        return frame_bytes > 0 && frame_bytes <= kFrameCopyBytes && text_bytes >= frame_bytes &&
+               text_bytes <= kTextCopyBytes;
+    }
+};
+bool load_native_text_layout(NativeTextLayout* out);
 // One text line built as the game builds the detail's description: NativeTextLine(object, text, style, 1); the shown
 // byte; UiNodeAlign(node, align) and the same u16 in the object; the wrap byte; UiNodeSize(node, {1, 0}); optionally
 // the colour (bits |= 1, flags |= 0x40, the 8-byte palette entry, flags2 = 0) and the small size (flags |= 8, the
-// size field); NativeTextDraw(object). Offsets are inside the game's 0x150-byte text object.
+// size field); NativeTextDraw(object). Offsets are inside the build's captured text extent.
 struct TextDraw {
+    NativeTextLayout layout;
     uintptr_t line_fn = 0, draw_fn = 0, align_fn = 0, size_fn = 0;
     uintptr_t style = 0;  // the style record inside the UI bundle
     const char* text = nullptr;  // the game's string view: UTF-8, byte length, signed-byte FNV-1a 64
@@ -488,29 +501,34 @@ struct TextDraw {
     bool small = false;
     float small_size = 0;
 };
-inline constexpr int32_t kTextObjectBytes = 0x150;
 // One of kiln.ui.hudline's rows in the HUD's +XP column, drawn the way XpLineDraw draws its label (client 0xcf9f11..
 // 0xcf9fab; sigdb @ui/XpLineDraw.label): ChildFrame(frame, 0); NativeTextLine(object, text, style, 0); object[shown] = 1;
 // flags |= 8 and the size field = the small font size; Margins(node, margins); Plate(frame); NativeTextDraw(object);
-// UiFrameEnd(frame). Offsets are inside the game's 0x150-byte text object; the frame object is 0x28 bytes.
+// UiFrameEnd(frame). Both constructors must fit the build's captured extents and Kiln's capacities above.
 struct HudLineDraw {
+    NativeTextLayout layout;
     uintptr_t child_fn = 0, line_fn = 0, margins_fn = 0, plate_fn = 0, draw_fn = 0, end_fn = 0;
     uintptr_t style = 0;  // the style record inside the UI bundle
     text::GameText text{};
     int32_t shown = 0, node = 0, flags = 0, size_field = 0;
     float small_size = 0;
     uint8_t margins[16] = {};
+    // NativeTextLine's own child frame, for a fault's unwind (sigdb, per build): the return point of its ChildFrame call
+    // (ui/NativeTextLineChildRet), that of its style and text setup, where its cleanup begins (ui/NativeTextLineSetupRet),
+    // and the frame's two flags in the text object: begun, owning its layout stack entry (ui/frame.open), and closed by
+    // the cleanup (ui/textline.closed). Client 26430625 and 27054636: +0x29, +0x17a, 0x14, 0x16.
+    uintptr_t child_ret = 0, setup_ret = 0;
+    int32_t frame_open = 0, frame_closed = 0;
 };
 // NativeTextLine opens a child on its text object and closes it before returning. Only unwind that child
 // for a fault after its begin returned and before its end began. Never retry a partially executed pop.
-// The measured constructor interval and frame flags are pinned by test_xp_line.py for this client.
 inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj, const uintptr_t* stack, size_t depth,
                                 bool (*end)(uintptr_t, void*)) {
-    if (obj[0x14] && !obj[0x16]) {
+    if (obj[d.frame_open] && !obj[d.frame_closed]) {
         for (size_t i = 0; i < depth; ++i) {
-            const uintptr_t offset = stack[i] - d.line_fn;
-            // A caller return address at +0x29 means the child constructor is still running.
-            if (offset >= (i == 0 ? 0x29u : 0x2au) && offset <= 0x17au) {
+            const uintptr_t at = stack[i];
+            // A caller return address at the child's return point means the child constructor is still running.
+            if ((i == 0 ? at >= d.child_ret : at > d.child_ret) && at <= d.setup_ret) {
                 if (end(d.end_fn, obj)) end(d.end_fn, row);
                 return;
             }

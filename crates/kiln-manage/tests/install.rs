@@ -2275,7 +2275,7 @@ fn play_says_when_ual_came_back_over_kilns_proxy() {
     put(&g, "dinput8.dll", &asi);
     let opened = std::cell::RefCell::new(0);
     let opener = |_: &str| { *opened.borrow_mut() += 1; Ok(()) };
-    let req = |mode| kiln_manage::launch::LaunchRequest { mode, profile_id: None, skip_backup: true };
+    let req = |mode| kiln_manage::launch::LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
     for mode in [kiln_manage::launch::LaunchMode::Profile, kiln_manage::launch::LaunchMode::NoMods] {
         let e = kiln_manage::launch::play_with(&dirs, &client(&g), &req(mode), Some(&[]), &opener).unwrap_err();
         assert_eq!(e.code, ErrorCode::Refused);

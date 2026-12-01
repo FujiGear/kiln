@@ -2782,6 +2782,8 @@
     },
     "build": "build {build}",
     "buildVerified": "build {build}, verificada",
+    "buildNotVerified": "build {build}, aún sin verificar",
+    "buildTip": "El exe del juego (sha256): {sha}",
     "buildUnknown": "build desconocida",
     "game": "Juego",
     "profileTip": "El perfil cargado: Configuración, Perfiles",
@@ -3088,6 +3090,7 @@
     "chain": {
       "build": "Build {build}",
       "buildVerified": "Build {build}, verificada",
+      "buildNotVerified": "Build {build}, aún sin verificar",
       "game": "El juego",
       "kilnProxy": "Proxy de Kiln {version}",
       "proxy": "Proxy {kind}",
@@ -3680,7 +3683,9 @@
       "launch": "antes de iniciar",
       "modpack": "modpack",
       "manual": "manual",
-      "restore": "antes de restaurar"
+      "restore": "antes de restaurar",
+      "withoutMods": "antes de iniciar sin mods",
+      "unverified": "antes de un inicio no verificado"
     },
     "title": "Copias de seguridad",
     "when": "Cuándo",
@@ -3695,7 +3700,7 @@
     "unavailable": "Copias de seguridad no disponibles",
     "label": "Copias de las partidas",
     "none": "Sin copias de seguridad",
-    "noneHint": "Kiln hace una copia antes de iniciar con mods distintos.",
+    "noneHint": "Kiln hace una copia antes de iniciar con mods distintos y antes de cada inicio sin mods.",
     "restoreAsk": "¿Restaurar esta copia de seguridad?",
     "restoreMessage": "Primero se hace una copia de tus partidas actuales. Luego Steam Cloud puede preguntarte qué copia conservar: elige {local}.",
     "local": "local",
@@ -4502,7 +4507,13 @@
       "endIt": "Terminarlo y continuar",
       "cannotEnd": "Ciérralo tú mismo (búscalo en la barra de tareas o en la bandeja) y luego elige Reintentar.",
       "stillRunning": "El otro launcher sigue abierto. Puede que te esté preguntando algo en su ventana: respóndele allí y luego elige Reintentar.",
-      "notShown": "El otro launcher no pasó al frente. Búscalo en la barra de tareas o ciérralo aquí."
+      "notShown": "El otro launcher no pasó al frente. Búscalo en la barra de tareas o ciérralo aquí.",
+      "errGone": "El otro launcher se cerró o cambió mientras tanto. Kiln vuelve a mirar.",
+      "errNotWaiting": "Este launcher ya no espera a otro.",
+      "errUnreachable": "Kiln no pudo comunicarse con el otro launcher. Ciérralo tú mismo y luego elige Reintentar.",
+      "errEndFailed": "Kiln no pudo terminar el otro launcher. Ciérralo tú mismo y luego elige Reintentar.",
+      "errStillHeld": "El otro launcher sigue usando tus ajustes, perfiles y mods. Ciérralo y luego elige Reintentar.",
+      "errFailed": "Este launcher no pudo continuar. Los detalles están en el registro del launcher."
     },
     "snapshotGate": {
       "title": "No se pudo completar la copia de antes de la beta",
@@ -4937,9 +4948,11 @@
     "commandWindows": "Lo que ejecuta Jugar (en la carpeta del juego)",
     "savedDirect": "Ahora Kiln inicia este juego directamente",
     "savedSteam": "Ahora Kiln inicia este juego con Steam",
-    "unknownBuild": "Kiln aún no ha verificado esta versión del juego (compilación {hash}). Las partidas guardadas podrían no estar a salvo y algunas funciones podrían fallar.",
+    "unknownBuild": "Kiln aún no ha verificado esta versión del juego. Las partidas guardadas podrían no estar a salvo y algunas funciones podrían fallar.",
     "unknownBuildTitle": "Versión del juego sin verificar",
     "continueUnverified": "¿Continuar con mods de todos modos?",
+    "withoutModsLoss": "Iniciar sin mods: los bloques y objetos que los mods añadieron a un mundo con mods se borran cuando el juego guarda.",
+    "withoutModsBackup": "Kiln hace antes una copia de tus partidas. Para recuperarlas: Partidas, Copias de seguridad, Restaurar.",
     "continue": "Continuar",
     "policyAsk": "Preguntar en versiones sin verificar",
     "policyVerified": "Solo versiones verificadas",
@@ -6367,7 +6380,7 @@
       "pickItem": "Elegir objeto",
       "notFound": "No se encontraron objetos en este inventario y el editor no puede saber con certeza dónde está en esta partida. Si el juego muestra objetos aquí, no se pudieron leer: no se puede añadir nada. Enviarnos una copia de esta partida nos ayuda a arreglarlo.",
       "modItem": "Objeto de mod, se deja intacto",
-      "hiddenModItem": "{place} guarda un objeto oculto de otro mod (id {id}); Kiln lo deja intacto.",
+      "hiddenModItem": "{place} guarda un objeto que Kiln aún no conoce (id {id}); Kiln lo deja intacto.",
       "place": {
         "backpack": "Espacio {n} de la mochila",
         "swap": "Espacio {n} de la barra de cambio",
@@ -6530,7 +6543,7 @@
       },
       "unknownItem": "Objeto desconocido (0x{h})",
       "errors": {
-        "unknownItems": "Objetos desconocidos en esta partida (¿un mod que ya no está?): solo lectura",
+        "unknownItems": "Objetos que Kiln aún no conoce en esta partida (de una versión más nueva del juego, un DLC o un mod que no está instalado): solo lectura",
         "levelXp": "Nivel o XP no válidos",
         "skill": "Habilidad no válida",
         "item": "Objeto desconocido: {id}",

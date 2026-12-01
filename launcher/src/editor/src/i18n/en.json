@@ -258,7 +258,7 @@
   "Pés (visual)": "Feet (vanity)",
   "O jogo soma ainda os nós que dependem do nível da Chama e os bônus do equipamento; nenhum dos dois está no save do personagem.": "The game also adds the nodes that scale with your Flame level and the bonuses from your gear; neither is stored in the character save.",
   "Item desconhecido (0x{h})": "Unknown item (0x{h})",
-  "Itens desconhecidos neste save (mod removido?): somente leitura": "Unknown items in this save (a mod that is gone?): read-only",
+  "Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura": "Items Kiln does not know yet in this save (from a newer game version, DLC, or a mod that is not installed): read-only",
   "Sobrevivente": "Survivor",
   "Mestre das Feras": "Beastmaster",
   "Defensor": "Ranger",

@@ -91,6 +91,18 @@ All end in the same dispatcher (`src/deck/DeckApp.tsx`):
   mapping, the same repeat and right-stick scrolling; off while the native reader sees a controller (one controller
   must not press twice), available again after its last device disconnects.
 
+**The start's own screens** (0.2.0-dev.32.7, `src/deck/gatePad.ts`): the dialogs that come up before either UI mounts
+(a broken data folder pointer, a move in another window, an unfinished copy's removal, the beta copy's dialog, "Kiln
+Launcher is already running") are desktop dialogs, but take the same input: D-pad and left stick move focus between
+their buttons, A presses the focused one (nothing focused: the dialog's first focus takes it first, on "Kiln Launcher is
+already running" a choice that changes nothing for the other launcher, app.md), B is Back where the screen has a Back
+(the confirmation to end another launcher), nothing elsewhere (they cannot be dismissed). The native reader runs there
+only for a start that would show the Deck UI (`--deck`, or `app_info.deck.detected` without `--desktop`; the setting
+cannot be read yet), and `deck_gamepad` answers while those screens hold the start. The Deck UI takes the reader over
+from them: both switch it through one queue (`src/deck/input.ts` `nativeReaderOn`/`nativeReaderOff`), so calls go out
+one after another, a start only while someone wants the reader and a stop only when no one does; a stop that ran after
+the Deck UI's start would leave it without its controller. No hint bar.
+
 Native events are ignored while the launcher's window has no focus: once the game is in front, its input is its own.
 Losing window focus, hiding the window, disconnecting the controller, disabling the button or moving focus cancels
 an in-progress Hold action. A disabled focused control returns focus to the current layer's first enabled stop.

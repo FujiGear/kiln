@@ -47,6 +47,12 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
   patches stay the same way. To get truly vanilla data: switch the EML mods off in the active profile and start the
   game once normally through Kiln (kiln-eml then restores the data it wrote, [eml.md](eml.md)); or use Steam's
   "Verify integrity of game files". The next start with the EML mods on patches again.
+- **A modded world loaded without Kiln's mods loses their content** (vanilla, without mods, or Kiln idle on an
+  unverified build): the game has no template for a block, prop or item a Kiln mod added, drops them as the world loads
+  and saves about 30 s later. The launcher says so where you pick such a start and backs up the saves and Kiln's world
+  records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`) before every
+  one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`); a Steam Play start makes no backup. Getting a world back:
+  [launcher/custom-game-folders.md](launcher/custom-game-folders.md#getting-a-worlds-kiln-content-back).
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,
@@ -86,9 +92,13 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 ```
 A `"server"` or `"client"` section overrides the top-level keys on that side (`config.cpp: apply_side`).
 
-On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. The dedicated
-server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
-unverified builds with Kiln idle. Top-level `"policy": "verified-only"` uses the new default, including files
+On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. A launcher start
+whose Continue the player already pressed does not ask again (`kiln/unverified-start.json` plus a random per-launch
+command-line nonce, that start only). A leftover file cannot approve a later Steam Play start. The dedicated server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
+unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.8, `native/core/src/unverified_prompt.h`)
+says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
+saves. Only a start from Kiln's launcher backs up your saves first." `verified-only` on an unverified build is such a
+start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save. Top-level `"policy": "verified-only"` uses the new default, including files
 edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
 setting to the selected game's side. Verification and record holds still come from sigdb.
 

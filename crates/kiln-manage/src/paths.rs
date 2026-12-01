@@ -18,6 +18,9 @@ pub mod game {
     pub const PROFILE: &str = "kiln/profile.json";
     pub const PROFILE_ONCE: &str = "kiln/profile.once.json";
     pub const PLAY_ONCE: &str = "kiln/play-once.ini";
+    /// (0.2.0-dev.32.7) The player's Continue on the launcher's unverified-build question, for the core of the next start
+    /// (`launch::write_unverified_answer`; the core reads and deletes it).
+    pub const UNVERIFIED_START: &str = "kiln/unverified-start.json";
     pub const CHAIN: &str = "kiln/chain.ini";
     pub const CHAIN_DIR: &str = "kiln/chain";
     pub const CHAIN_ONCE: &str = "kiln/chain/once.ini";

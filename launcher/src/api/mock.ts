@@ -715,10 +715,18 @@ function startOf(g: GameInstall): StartMode {
   if (g.kind !== "client") return "steam";
   return startSettings[g.id]?.mode ?? (isCustom(g) ? "direct" : "steam");
 }
+/** `?mock=game-updated` (0.2.0-dev.32.7): Steam updated the game since the folder was added: the app manifest says a
+ *  newer build than the install record (`buildId`), and the updated exe is one Kiln has no record of yet. */
+const GAME_UPDATED = MODE === "game-updated";
+/** The app manifest's build id now (`GameStatus.steamBuild`): a Steam copy's; none for a folder added by hand. */
+function steamBuildOf(g: GameInstall): string | null {
+  if (g.source !== "steam" || !g.buildId) return null;
+  return GAME_UPDATED ? "27063612" : g.buildId;
+}
 /** The Steam copy's build is known; a folder added by hand holds another build (`?mock=known-custom`: a known one). */
 function buildOf(g: GameInstall): BuildCheck {
-  const sha = g.exeSha256 ?? hex(g.path).padEnd(64, "0").slice(0, 64);
-  const known = g.source === "steam" || MODE === "known-custom";
+  const sha = GAME_UPDATED && g.source === "steam" ? "20f1d447dffb".padEnd(64, "7") : g.exeSha256 ?? hex(g.path).padEnd(64, "0").slice(0, 64);
+  const known = (g.source === "steam" && !GAME_UPDATED) || MODE === "known-custom";
   return { sha256: sha, short: sha.slice(0, 12), known, from: runtime[g.id]?.installed ? "game" : "bundle" };
 }
 function startSetup(g: GameInstall): StartSetup {
@@ -784,6 +792,7 @@ function status(gameId: string): GameStatus {
     ...(g.kind === "client" && graphicsStepAside[gameId]?.length ? { graphicsStepAside: graphicsStepAside[gameId] } : {}),
     ...(g.kind === "client" && graphicsState[gameId] ? { graphicsState: { current: !!r, state: graphicsState[gameId] } } : {}),
     ...(g.kind === "client" ? { start: startOf(g), build: buildOf(g) } : {}),
+    ...(steamBuildOf(g) ? { steamBuild: steamBuildOf(g)! } : {}),
     ...(startOf(g) === "direct" ? { launchOptions: null } : {}),
   };
 }
@@ -833,7 +842,9 @@ function launch(gameId: string, req: LaunchRequest): LaunchResult {
   const nonce = req.mode === "profile" ? null : hex(String(pid)).slice(0, 32);
   const profile = req.mode === "once" ? req.profileId ?? null : req.mode === "profile" ? activations[gameId]?.profileId ?? null : null;
   let backup: SaveBackup | null = null;
-  if (!req.skipBackup && req.mode !== "vanilla") backup = makeBackup(gameId, "launch", null, profile);
+  // (0.2.0-dev.32.8) every start without Kiln's mods backs up first, and says why (kiln_manage::launch::without_mods)
+  const withoutMods = req.mode === "vanilla" || req.mode === "no-mods" ? req.mode : null;
+  if (!req.skipBackup) backup = makeBackup(gameId, "launch", null, profile, withoutMods);
   running[gameId] = { pid, mode: req.mode, nonce, at: Date.now(), profile };
   // the start's process is the game's now (a scripted one's comes at its `from`: still starting until then)
   startsBegun.delete(gameId);
@@ -923,11 +934,12 @@ const backups: Record<string, SaveBackup[]> = FRESH ? {} : {
   ],
 };
 
-function makeBackup(gameId: string, reason: SaveBackup["reason"], note: string | null, profileId: string | null = activations[gameId]?.profileId ?? null): SaveBackup {
+function makeBackup(gameId: string, reason: SaveBackup["reason"], note: string | null, profileId: string | null = activations[gameId]?.profileId ?? null,
+  withoutMods: SaveBackup["withoutMods"] = null): SaveBackup {
   const d = new Date();
   const id = d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const b: SaveBackup = { id, created: d.toISOString(), reason, profileId, fingerprint: profileId ? fingerprint(profiles.get(profileId)!) : null, note,
-    files: saveSlots.length, bytes: saveSlots.reduce((s, x) => s + x.size, 0) };
+    files: saveSlots.length, bytes: saveSlots.reduce((s, x) => s + x.size, 0), ...(withoutMods ? { withoutMods } : {}) };
   backups[gameId] = [b, ...(backups[gameId] ?? [])].slice(0, settings.savesKeep);
   return b;
 }
@@ -1044,7 +1056,7 @@ const kilnJson: Record<string, MockFile> = {};
 function kilnFile(gameId: string): MockFile {
   gameOf(gameId);
   return (kilnJson[gameId] ??= {
-    text: '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
+    text: '{\n  "policy": "ask",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
     values: { policy: "ask", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
     mod: "kiln", kind: "other", modified: "2026-11-03T23:00:00Z",
   });
@@ -1162,7 +1174,8 @@ function sfPreflight(gameId: string, request: LaunchRequest): Preflight {
 function sfPending(p: Preflight, message: string): never {
   reject("consent_required", message, { preflight: p });
 }
-const sfSame = (a: LaunchRequest, b: LaunchRequest) => a.mode === b.mode && (a.profileId ?? null) === (b.profileId ?? null) && !!a.skipBackup === !!b.skipBackup;
+const sfSame = (a: LaunchRequest, b: LaunchRequest) => a.mode === b.mode && (a.profileId ?? null) === (b.profileId ?? null) && !!a.skipBackup === !!b.skipBackup
+  && (a.unverifiedBuild ?? null) === (b.unverifiedBuild ?? null);
 function sfPrepare(gameId: string, req: LaunchRequest): Preflight {
   sfChecks.push(`prepare ${gameId} ${req.mode}`);
   gameOf(gameId);
@@ -1192,7 +1205,7 @@ const nativeStates = new Map<string, NativeUserState>();
 
 const KILN_LOG = [
   "[I] [kiln] Kiln 0.2.0-dev starting (client, proxy abi 2)",
-  "[I] [kiln] config: policy=verified-only clr=1 plugins=1 native.policy=always",
+  "[I] [kiln] config: policy=ask clr=1 plugins=1 native.policy=always",
   "[I] [kiln] build ce6fdba6…: verified (svn 1285611)",
   "[I] [kiln.profile] profile ember-run gen 7: 4 kiln, 3 native, 1 emf",
   "[I] [native] early: creative-mode 1.3.0 loaded (3.1 ms)",

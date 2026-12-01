@@ -7,51 +7,9 @@
   "steam_build": 27054636,
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
-  "holds": [
-    {
-      "feature": "ui.gemforge.inspect",
-      "reason": "Kiln has not re-checked the game's Gem Forge screen on this game version yet: mods cannot read it"
-    },
-    {
-      "feature": "ui.inventory.panels",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mod panels beside them stay hidden"
-    },
-    {
-      "feature": "ui.item_detail",
-      "reason": "Kiln has not re-checked the game's item details panel on this game version yet: mods cannot add to it"
-    },
-    {
-      "feature": "ui.slots.click",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot react to slot clicks"
-    },
-    {
-      "feature": "ui.slots.inspect",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot read the slots on screen"
-    },
-    {
-      "feature": "ui.slots.tint",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot tint slots"
-    },
-    {
-      "feature": "ui.tooltip.lines",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot add tooltip lines"
-    },
-    {
-      "feature": "ui.tooltip.values",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot change the values they show"
-    },
-    {
-      "feature": "ui.values.slot",
-      "reason": "Kiln has not re-checked the game's inventory slot bars on this game version yet: mods cannot change them"
-    },
-    {
-      "feature": "ui.values.tooltip_lines",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot read or extend their detail lines"
-    }
-  ],
   "declared": {
-    "symbols": 1539,
-    "constants": 1485,
+    "symbols": 1557,
+    "constants": 1491,
     "features": 355
   },
   "features": {
@@ -1232,6 +1190,7 @@
     "ui/DetailHeaderModel": "0xc1c940",
     "ui/DetailLinesAppend": "0xc1dc05",
     "ui/DetailStatsBlockCall": "0xc1d3a9",
+    "ui/DetailStatsBuild": "0xb245d0",
     "ui/DetailStatsModel": "0xc1cae1",
     "ui/EntityAltarGate": "0xbcef54",
     "ui/EntityAltarGateExit": "0xbd1d7a",
@@ -1328,9 +1287,11 @@
     "ui/HeldFuelStore": "0x2be9a3",
     "ui/HeldItemCapture": "0x2be99e",
     "ui/HeldPideStore": "0x2be835",
+    "ui/HudCraftingTargetCheck": "0xbf3cd9",
     "ui/HudStatus": "0xc78fe0",
     "ui/ItemDetail": "0xc1c3e0",
     "ui/ItemSlot": "0xc0f350",
+    "ui/ItemSlotResult": "0xc0ffdd",
     "ui/LootLogWindow": "0xc30d00",
     "ui/LootLogXpDrawCall": "0xc3135f",
     "ui/LootLogXpUpdateCall": "0xc31021",
@@ -1344,6 +1305,9 @@
     "ui/NativeTextDraw": "0xb2b6f0",
     "ui/NativeTextLine": "0xb23c90",
     "ui/NativeTextLineBody": "0xb23cac",
+    "ui/NativeTextLineChildRet": "0xb23cb9",
+    "ui/NativeTextLineSetupRet": "0xb23e0a",
+    "ui/NativeTextSetup": "0xd794a0",
     "ui/PlayStateUi": "0xc706e0",
     "ui/PlayerUiPlayCapture": "0x2bb9eb",
     "ui/PlayerUiUpdate": "0x2bb1f0",
@@ -1365,6 +1329,8 @@
     "ui/SystemMenuColumnOpened": "0xcee9a1",
     "ui/SystemMenuEntry": "0xcccdc0",
     "ui/SystemMenuSettings": "0xceec78",
+    "ui/TooltipColorRecipe": "0xc1d02b",
+    "ui/TooltipDescRecipe": "0xc1d3e7",
     "ui/UiApp": "0x287a4c8",
     "ui/UiChildFrame": "0xa43220",
     "ui/UiFrameEnd": "0xa466d0",
@@ -1379,6 +1345,7 @@
     "ui/UiStateIsNew": "0x11e9720",
     "ui/UiStateNop": "0xa41f50",
     "ui/UiVStack": "0xa42de0",
+    "ui/ViewFill": "0x2b2cc0",
     "ui/WaterChargeAmount": "0xebf540",
     "ui/XpLabelMargins": "0x1dcdad0",
     "ui/XpLineDraw": "0xd11580",
@@ -2689,6 +2656,8 @@
     "ui/footer.text_node": "0x18",
     "ui/footer.text_shown": "0x4d",
     "ui/footer.text_size": "0x8c",
+    "ui/frame.lastByte": "0x22",
+    "ui/frame.open": "0x14",
     "ui/gemforge.arrayCapacity": "0x10",
     "ui/gemforge.arrayCount": "0x8",
     "ui/gemforge.arrayData": "0x0",
@@ -2732,8 +2701,10 @@
     "ui/pregame.page_credits": "0x6",
     "ui/pregame.page_main_menu": "0x3",
     "ui/scope.node": "0x8",
+    "ui/slot.appearanceEnd": "0x94",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
+    "ui/slot.tint": "0x50",
     "ui/state.play": "0x38",
     "ui/state.ui_state": "0xc",
     "ui/statsModel.available": "0x7b8",
@@ -2750,6 +2721,8 @@
     "ui/sys.viewport": "0x38",
     "ui/sysmenu.column": "0x40",
     "ui/sysmenu.column_node": "0x48",
+    "ui/text.lastDword": "0x140",
+    "ui/textline.closed": "0x16",
     "ui/tt.buffNegative": "0xdc14",
     "ui/tt.buffPositive": "0xdc04",
     "ui/tt.colorBits": "0x474",
@@ -4176,10 +4149,13 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/DetailBar.fields": "static",
         "@ui/Mana.fields": "static",
         "@ui/Models.fields": "static",
+        "@ui/PlayerUiUpdate.local": "static",
         "@ui/Stamina.fields": "static",
-        "@ui/ViewPide.fields": "static",
+        "@ui/ViewFill.call": "static",
+        "@ui/ViewFill.fields": "static",
         "@ui/Views.fields": "static",
         "@ui/WaterCharge.fields": "static",
         "ui/DetailBarDraw": "static",
@@ -4191,10 +4167,12 @@
         "ui/HudStatus": "static",
         "ui/ItemDetail": "static",
         "ui/ItemSlot": "static",
+        "ui/ItemSlotResult": "static",
         "ui/PlayerUiPlayCapture": "static",
         "ui/PlayerUiUpdate": "static",
         "ui/SlotBarDraw": "static",
         "ui/SlotGeometry": "static",
+        "ui/ViewFill": "static",
         "ui/WaterChargeAmount": "static"
       },
       "constants": {
@@ -4683,13 +4661,17 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/SlotAppearance.fields": "static",
         "ui/ActionRow": "static",
         "ui/ActionRowEnd": "static",
         "ui/ChestFooter": "static",
         "ui/ChestWindow": "static",
         "ui/SlotAppearance": "static"
       },
-      "constants": {},
+      "constants": {
+        "ui/slot.appearanceEnd": "static",
+        "ui/slot.tint": "static"
+      },
       "features": {
         "ui.chest.buttons": "static",
         "ui.slots.tint": "static"
@@ -4702,13 +4684,17 @@
       "symbols": {
         "@ui/CenterDoorPush": "static",
         "@ui/LootLogWindow.root": "static",
+        "@ui/UiChildFrame.fields": "static",
         "@ui/XpLineDraw.entry": "static",
         "@ui/XpLineDraw.label": "static",
         "ui/CenterMessagePush": "static",
         "ui/LootLogWindow": "static",
         "ui/LootLogXpDrawCall": "static",
         "ui/LootLogXpUpdateCall": "static",
+        "ui/NativeTextLineChildRet": "static",
+        "ui/NativeTextLineSetupRet": "static",
         "ui/UiChildFrame": "static",
+        "ui/UiFrameEnd": "static",
         "ui/UiNodeMargins": "static",
         "ui/UiPlate": "static",
         "ui/XpLabelMargins": "static",
@@ -4723,6 +4709,8 @@
         "ui/center.head": "static",
         "ui/center.ring": "static",
         "ui/center.tail": "static",
+        "ui/frame.open": "static",
+        "ui/textline.closed": "static",
         "ui/xp.frameObj": "static",
         "ui/xp.labelStyle": "static",
         "ui/xp.smallSize": "static",
@@ -4827,17 +4815,20 @@
       "symbols": {
         "@ui/DetailCompact.fields": "static",
         "@ui/DetailMode.fields": "static",
+        "@ui/DetailStatsBuild.fields": "static",
         "@ui/TooltipBuffTints.fields": "static",
-        "@ui/TooltipColor.fields": "static",
-        "@ui/TooltipDesc.fields": "static",
         "@ui/TooltipPalette.fields": "static",
         "@ui/TooltipSmall.fields": "static",
+        "@ui/ViewFill.detailBytes": "static",
         "ui/DetailAfterStats": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
         "ui/DetailStatsBlockCall": "static",
+        "ui/DetailStatsBuild": "static",
         "ui/DetailStatsModel": "static",
         "ui/StatValueDraw": "static",
+        "ui/TooltipColorRecipe": "static",
+        "ui/TooltipDescRecipe": "static",
         "ui/UiNodeSize": "static"
       },
       "constants": {
@@ -5037,6 +5028,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@ui/GemForgeActions.call": "static",
+        "@ui/GemForgeGrid.state": "static",
         "@ui/gemforge.modelFields": "static",
         "@ui/gemforge.socketFields": "static",
         "ui/GemForgeActions": "static",
@@ -6968,6 +6960,7 @@
         "ui/CraftingMenu": "static",
         "ui/GameUiDataGet": "static",
         "ui/GameUiFrame": "static",
+        "ui/HudCraftingTargetCheck": "static",
         "ui/MainMenuEntry": "static",
         "ui/MainMenuFooter": "static",
         "ui/MainMenuFooterBuildLine": "static",
@@ -6989,7 +6982,6 @@
         "ui/SystemMenuColumnOpened": "static",
         "ui/SystemMenuEntry": "static",
         "ui/SystemMenuSettings": "static",
-        "ui/UiFrameEnd": "static",
         "ui/UiFrameState": "static",
         "ui/UiNodeAlign": "static",
         "ui/UiPlaySound": "static",
@@ -7255,6 +7247,22 @@
       "features": {
         "ui.popups": "static"
       }
+    },
+    "ui-text-layout": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/NativeTextLine.extent": "static",
+        "@ui/NativeTextSetup.extent": "static",
+        "@ui/UiChildFrame.extent": "static",
+        "ui/NativeTextSetup": "static"
+      },
+      "constants": {
+        "ui/frame.lastByte": "static",
+        "ui/text.lastDword": "static"
+      },
+      "features": {}
     },
     "upscale": {
       "level": "static",

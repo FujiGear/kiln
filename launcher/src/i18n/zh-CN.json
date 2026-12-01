@@ -3024,6 +3024,8 @@
     },
     "build": "版本 {build}",
     "buildVerified": "构建版本 {build}，已验证",
+    "buildNotVerified": "构建版本 {build}，尚未验证",
+    "buildTip": "游戏 exe (sha256)：{sha}",
     "buildUnknown": "未知构建版本",
     "game": "游戏",
     "profileTip": "当前加载的配置方案（设置 → 配置方案）",
@@ -3301,6 +3303,7 @@
     "chain": {
       "build": "构建 {build}",
       "buildVerified": "构建 {build}，已验证",
+      "buildNotVerified": "构建 {build}，尚未验证",
       "game": "游戏",
       "kilnProxy": "Kiln 代理 {version}",
       "proxy": "{kind} 代理",
@@ -4068,7 +4071,9 @@
       "launch": "启动前",
       "modpack": "整合包",
       "manual": "手动",
-      "restore": "还原前"
+      "restore": "还原前",
+      "withoutMods": "不加载模组启动前",
+      "unverified": "未验证版本启动前"
     },
     "title": "备份",
     "when": "时间",
@@ -4083,7 +4088,7 @@
     "unavailable": "备份不可用",
     "label": "存档备份",
     "none": "暂无备份",
-    "noneHint": "更换模组组合后，Kiln 会在下次启动游戏前备份存档。",
+    "noneHint": "更换模组组合后的下次启动前，以及每次不加载模组启动前，Kiln 都会备份存档。",
     "restoreAsk": "还原此备份？",
     "restoreMessage": "将先备份当前存档。如果 Steam 云随后询问保留哪个副本，请选择「{local}」。",
     "local": "本地副本",
@@ -4853,7 +4858,13 @@
       "endIt": "结束它并继续",
       "cannotEnd": "请自行关闭它(在任务栏或托盘中找找),然后选择“重试”。",
       "stillRunning": "另一个启动器仍然开着。它可能正在窗口里询问你什么:请在那里回答,然后选择“重试”。",
-      "notShown": "另一个启动器没有来到前台。请在任务栏中找找,或在这里关闭它。"
+      "notShown": "另一个启动器没有来到前台。请在任务栏中找找,或在这里关闭它。",
+      "errGone": "另一个启动器在此期间已关闭或发生了变化。Kiln 会再看一次。",
+      "errNotWaiting": "这个启动器已不再等待另一个启动器。",
+      "errUnreachable": "Kiln 无法联系到另一个启动器。请自行关闭它,然后选择“重试”。",
+      "errEndFailed": "Kiln 无法结束另一个启动器。请自行关闭它,然后选择“重试”。",
+      "errStillHeld": "另一个启动器仍在使用你的设置、配置档和模组。请关闭它,然后选择“重试”。",
+      "errFailed": "这个启动器无法继续。详情见启动器日志。"
     },
     "snapshotGate": {
       "title": "未能完成切换测试版前的备份",
@@ -5325,9 +5336,11 @@
     "commandWindows": "启动命令（在游戏目录中执行）",
     "savedDirect": "已设为由 Kiln 直接启动",
     "savedSteam": "已设为通过 Steam 启动",
-    "unknownBuild": "Kiln 尚未验证此游戏版本（构建 {hash}）。存档可能受损，部分功能也可能无法正常使用。",
+    "unknownBuild": "Kiln 尚未验证此游戏版本。存档可能受损，部分功能也可能无法正常使用。",
     "unknownBuildTitle": "未经验证的游戏版本",
     "continueUnverified": "仍然启用模组并继续吗？",
+    "withoutModsLoss": "不加载模组启动：模组添加到模组世界中的方块和物品，会在游戏保存时被删除。",
+    "withoutModsBackup": "Kiln 会先备份你的存档。要恢复：存档、备份、还原。",
     "continue": "继续",
     "policyAsk": "遇到未验证的版本时询问",
     "policyVerified": "仅允许已验证的版本",
@@ -6703,7 +6716,7 @@
       "pickItem": "选择物品",
       "notFound": "编辑器未读到物品，也无法确认物品栏在存档中的位置，因此不能添加物品。若游戏中能看到物品，可将此存档的副本发给 Kiln 团队协助排查。",
       "modItem": "模组物品，保持不变",
-      "hiddenModItem": "{place}存放着另一个模组的隐藏物品（ID {id}）；Kiln 会原样保留它。",
+      "hiddenModItem": "{place}存放着 Kiln 尚不认识的物品（ID {id}）；Kiln 会原样保留它。",
       "place": {
         "backpack": "背包第 {n} 格",
         "swap": "备用动作栏第 {n} 格",
@@ -6861,7 +6874,7 @@
       },
       "unknownItem": "未知物品（0x{h}）",
       "errors": {
-        "unknownItems": "此存档含有未知物品（可能来自已移除的模组）：只读",
+        "unknownItems": "此存档含有 Kiln 尚不认识的物品（可能来自更新的游戏版本、DLC 或未安装的模组）：只读",
         "levelXp": "等级或经验无效",
         "skill": "技能无效",
         "item": "未知物品：{id}",

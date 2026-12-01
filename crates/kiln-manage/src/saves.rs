@@ -1,7 +1,9 @@
 //! Save slots of a client (Steam userdata/<id>/1203620/remote/*.ksd; under Proton inside the prefix's Steam
-//! folder), automatic backups (before a launch whose mod-set fingerprint changed, before a modpack is applied; keep
-//! 10 per game) in `<data>/profiles/<pid>/save-backups/` or `<data>/backups/saves/<gameId>/` without a profile, and
-//! restore (refused while the game runs). `editor` carries the Save Editor's commands, Linux-aware.
+//! folder), automatic backups (before a launch whose mod-set fingerprint changed or that runs without Kiln's mods, before
+//! a modpack is applied; keep 10 per game) in `<data>/profiles/<pid>/save-backups/` or `<data>/backups/saves/<gameId>/`
+//! without a profile, and restore (refused while the game runs). Every backup also copies Kiln's records of the
+//! worlds ([`kiln_world_dirs`]), so a restore brings a world's Kiln content back with it. `editor` carries the Save
+//! Editor's commands, Linux-aware.
 //!
 //! Where a client's saves are (checked on the Steam build of 2026-11): every Steam root's
 //! `userdata/<steamid>/1203620/remote/` (`character<N>.ksd`, `world<N>.ksd`, `global.ksd`, `user_settings.json`; the
@@ -52,6 +54,23 @@ pub enum BackupReason {
     Restore,
 }
 
+/// (0.2.0-dev.32.8) Why the start a launch backup was made before runs, or may run, without Kiln's mods. A world loaded
+/// then loses the blocks and items Kiln mods added to it: the game has no template for them, drops them at the load and
+/// makes that final at its next save. A launcher start like that always backs up first ([`crate::launch::without_mods`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WithoutMods {
+    /// Play once vanilla: no Kiln.
+    Vanilla,
+    /// Play once without mods: Kiln without any mod.
+    NoMods,
+    /// A game build Kiln has not verified, with the policy `verified-only`: Kiln stays idle.
+    Unverified,
+    /// A game build Kiln has not verified, the policy `ask` and no Continue from the launcher for it: the game asks, and
+    /// its No starts without mods.
+    Ask,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveBackup {
@@ -63,6 +82,10 @@ pub struct SaveBackup {
     pub note: Option<String>,
     pub files: u32,
     pub bytes: u64,
+    /// (0.2.0-dev.32.8) Reason launch: the start it was made before runs without Kiln's mods (or may: [`WithoutMods::Ask`]).
+    /// Left out when not (and in every backup.json of an older launcher).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_mods: Option<WithoutMods>,
 }
 
 /// One folder holding saves: `label` names its sub folder in a backup (`steam-<steamid>`, `local`).
@@ -85,7 +108,7 @@ pub struct BackupEntry {
     pub dir: String,
     /// '/' separated, relative to the SaveDir (and to `<backup>/<dir>/`).
     pub rel: String,
-    /// The host path it was copied from (restore target when no SaveDir has the label any more).
+    /// The host path it was copied from (informational; never authorizes a restore target).
     pub source: String,
     pub size: u64,
     pub sha256: String,
@@ -229,6 +252,54 @@ pub fn save_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
     Ok(save_dirs_in(install, &steam::roots().unwrap_or_default()))
 }
 
+/// (0.2.0-dev.32.8) Kiln's own records of the client's worlds, outside the save files, that a world's Kiln content
+/// depends on: Kiln.Saves' sidecars (`kiln/data/worlds/<world id>/`: every mod's world, player and entity data, by
+/// generation; it keeps the newest 30, so a world file restored after more saves than that would load without them),
+/// the building materials each world ran with (`kiln/data/worldtables/worlds/`), the chunks Kiln's terrain writes keep
+/// (`kiln/data/kiln.build/regions/`) and the terrain mods' witnesses (`kiln/data/kiln.terrain/`). Backed up with the
+/// saves and restored with them, never listed as save slots. A folder that is not there is left out; servers: none
+/// (their backups are the server's own).
+pub fn kiln_world_dirs(install: &GameInstall) -> Vec<SaveDir> {
+    if install.kind != GameKind::Client {
+        return Vec::new();
+    }
+    let data = install.path.join(crate::paths::game::DATA);
+    [("kiln-worlds", data.join("worlds"), true), ("kiln-worldtables", data.join("worldtables").join("worlds"), false),
+     ("kiln-build-regions", data.join("kiln.build").join("regions"), false), ("kiln-terrain", data.join("kiln.terrain"), true)]
+        .into_iter()
+        .filter(|(_, path, _)| path.is_dir())
+        .map(|(label, path, recursive)| SaveDir { label: label.into(), path, steam_id: None, recursive })
+        .collect()
+}
+
+/// `saves` with Kiln's character sidecars (`kiln-characters`, as [`save_dirs_in`] has them) and [`kiln_world_dirs`] added,
+/// each label once: what a backup copies and a restore puts back.
+pub fn with_kiln_world_dirs(install: &GameInstall, saves: &[SaveDir]) -> Vec<SaveDir> {
+    let mut out = saves.to_vec();
+    let characters = install.path.join("kiln").join("data").join("characters");
+    let mut kiln = Vec::new();
+    if install.kind == GameKind::Client && characters.is_dir() {
+        kiln.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: false });
+    }
+    kiln.extend(kiln_world_dirs(install));
+    for d in kiln {
+        if !out.iter().any(|o| o.label == d.label) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// What a backup of this client copies, given the Steam roots: its save folders ([`save_dirs_in`]) and Kiln's world
+/// records ([`kiln_world_dirs`]).
+pub fn backup_dirs_in(install: &GameInstall, roots: &[SteamRoot]) -> Vec<SaveDir> {
+    with_kiln_world_dirs(install, &save_dirs_in(install, roots))
+}
+
+pub fn backup_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
+    Ok(backup_dirs_in(install, &steam::roots().unwrap_or_default()))
+}
+
 /// (relative path, absolute path) of every file in a SaveDir.
 fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
@@ -359,15 +430,18 @@ fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     Ok(())
 }
 
-/// Deletes automatic backups beyond KEEP (oldest first); manual ones and `protect` stay.
+/// Keep at most KEEP automatic backups, including protected copies. The oldest pre-mods-off snapshot may be the
+/// only one made before the game saved the damage: pin it until the player explicitly deletes it. Newer modless
+/// launches must not age that recovery copy out. Manual backups are never pruned.
 fn prune(dirs: &DataDirs, install: &GameInstall, protect: Option<&str>) -> Result<()> {
     let auto: Vec<(PathBuf, BackupManifest)> =
         all_backups(dirs, install).into_iter().filter(|(_, m)| m.backup.reason != BackupReason::Manual).collect();
-    for (dir, m) in auto.into_iter().skip(KEEP) {
-        if Some(m.backup.id.as_str()) == protect {
-            continue;
-        }
-        std::fs::remove_dir_all(&dir)?;
+    let recovery = auto.iter().rev().find(|(_, m)| m.backup.without_mods.is_some()).map(|(_, m)| m.backup.id.clone());
+    let protected = |m: &BackupManifest| Some(m.backup.id.as_str()) == protect || recovery.as_deref() == Some(m.backup.id.as_str());
+    let mut kept = auto.iter().filter(|(_, m)| protected(m)).count();
+    for (dir, m) in auto {
+        if protected(&m) { continue; }
+        if kept < KEEP { kept += 1; } else { std::fs::remove_dir_all(&dir)?; }
     }
     Ok(())
 }
@@ -377,14 +451,26 @@ pub fn backup_from(
     dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], reason: BackupReason, note: Option<&str>,
     fingerprint: Option<&str>,
 ) -> Result<SaveBackup> {
-    let b = backup_unpruned(dirs, install, saves, reason, note, fingerprint)?;
+    let _lock = backup_lock(dirs, install)?;
+    let b = backup_unpruned(dirs, install, saves, reason, note, fingerprint, None)?;
+    prune(dirs, install, None)?;
+    Ok(b)
+}
+
+/// (0.2.0-dev.32.8) The backup before a launcher start (reason launch), from explicit folders, with the start's mod-set
+/// fingerprint and, for a start without Kiln's mods, why ([`WithoutMods`]); prunes to KEEP like every automatic backup.
+pub fn backup_before_start(
+    dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], fingerprint: Option<&str>, without_mods: Option<WithoutMods>,
+) -> Result<SaveBackup> {
+    let _lock = backup_lock(dirs, install)?;
+    let b = backup_unpruned(dirs, install, saves, BackupReason::Launch, None, fingerprint, without_mods)?;
     prune(dirs, install, None)?;
     Ok(b)
 }
 
 fn backup_unpruned(
     dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], reason: BackupReason, note: Option<&str>,
-    fingerprint: Option<&str>,
+    fingerprint: Option<&str>, without_mods: Option<WithoutMods>,
 ) -> Result<SaveBackup> {
     let now = SystemTime::now();
     let profile = active_profile(dirs, install);
@@ -409,7 +495,14 @@ fn backup_unpruned(
     let mut entries = Vec::new();
     let mut run = || -> Result<()> {
         for d in saves {
-            for (rel, src) in files_of(d)? {
+            backup_relative(&d.label)?;
+            if d.label.contains('/') { return Err(Error::new(ErrorCode::Schema, "bad backup folder label")); }
+            let mut d = d.clone();
+            if let Some(rel) = kiln_restore_folder(&d.label).filter(|_| install.kind == GameKind::Client) {
+                d.path = restore_path(&install.path, rel)?;
+            }
+            for (rel, src) in files_of(&d)? {
+                backup_relative(&rel)?;
                 let (size, sha256) = copy_verified(&src, &partial.join(&d.label).join(&rel))?;
                 entries.push(BackupEntry { dir: d.label.clone(), rel, source: src.display().to_string(), size, sha256 });
             }
@@ -429,6 +522,7 @@ fn backup_unpruned(
         note: note.map(str::to_string),
         files: entries.len() as u32,
         bytes: entries.iter().map(|e| e.size).sum(),
+        without_mods,
     };
     let m = BackupManifest { format: 1, game_id: install.id.clone(), backup: backup.clone(), entries };
     write_json(&partial.join(BACKUP_JSON), &m)?;
@@ -436,16 +530,16 @@ fn backup_unpruned(
     Ok(backup)
 }
 
-/// Copies every save slot; prunes to KEEP (manual backups are never pruned).
+/// Copies every save slot and Kiln's world records ([`backup_dirs`]); prunes to KEEP (manual backups are never pruned).
 pub fn backup(dirs: &DataDirs, install: &GameInstall, reason: BackupReason, note: Option<&str>) -> Result<SaveBackup> {
-    backup_from(dirs, install, &save_dirs(install)?, reason, note, None)
+    backup_from(dirs, install, &backup_dirs(install)?, reason, note, None)
 }
 
 /// `backup` with the launch's mod-set fingerprint (kms1) recorded.
 pub fn backup_with_fingerprint(
     dirs: &DataDirs, install: &GameInstall, reason: BackupReason, note: Option<&str>, fingerprint: Option<&str>,
 ) -> Result<SaveBackup> {
-    backup_from(dirs, install, &save_dirs(install)?, reason, note, fingerprint)
+    backup_from(dirs, install, &backup_dirs(install)?, reason, note, fingerprint)
 }
 
 fn find_backup(dirs: &DataDirs, install: &GameInstall, id: &str) -> Result<(PathBuf, BackupManifest)> {
@@ -455,43 +549,169 @@ fn find_backup(dirs: &DataDirs, install: &GameInstall, id: &str) -> Result<(Path
         .ok_or_else(|| Error::not_found(format!("no save backup {id} for {}", install.id)))
 }
 
-/// `restore` from explicit save folders (the running check stays).
+/// Portable manifest paths: reject Windows separators, prefixes, streams and path aliases on every host.
+fn backup_relative(rel: &str) -> Result<()> {
+    if rel.contains(['\\', ':', '\0']) || rel.split('/').any(|c| c.is_empty() || c == "." || c == ".." || c.ends_with(['.', ' '])) {
+        return Err(Error::new(ErrorCode::Schema, format!("bad backup path {rel:?}")));
+    }
+    Ok(())
+}
+
+/// Follow no link below an authorized root, including when a missing Kiln folder has to be recreated.
+fn restore_path(root: &Path, rel: &str) -> Result<PathBuf> {
+    backup_relative(rel)?;
+    let mut p = root.to_path_buf();
+    for c in rel.split('/') {
+        p.push(c);
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => return Err(Error::new(ErrorCode::Refused, format!("restore path is a link: {}", p.display()))),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(p)
+}
+
+fn kiln_restore_folder(label: &str) -> Option<&'static str> {
+    match label {
+        "kiln-worlds" => Some("kiln/data/worlds"),
+        "kiln-worldtables" => Some("kiln/data/worldtables/worlds"),
+        "kiln-build-regions" => Some("kiln/data/kiln.build/regions"),
+        "kiln-terrain" => Some("kiln/data/kiln.terrain"),
+        "kiln-characters" => Some("kiln/data/characters"),
+        _ => None,
+    }
+}
+
+/// Serialize backup publication/pruning, deletion and restore across launcher instances and threads.
+fn backup_lock(dirs: &DataDirs, install: &GameInstall) -> Result<crate::state::HeldLock> {
+    let name = hash::sha256_hex(install.id.as_bytes());
+    crate::state::lock_file(&dirs.root.join("save-locks").join(name), std::time::Duration::ZERO, &|| false,
+        "a save backup or restore is already in progress; wait for it to finish")
+}
+
+/// `restore` from explicit save folders (the running check stays). Only manifest entries are replaced: older backups
+/// without Kiln world records leave those records untouched. Absolute manifest origins never select a destination.
 pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], backup_id: &str) -> Result<()> {
+    let _lock = backup_lock(dirs, install)?;
     if let Ok(Some(p)) = crate::proc::find_game(install) {
         return Err(Error::new(ErrorCode::GameRunning, "quit the game before restoring saves").with_detail(serde_json::json!({"pid": p.pid})));
     }
     let (dir, m) = find_backup(dirs, install, backup_id)?;
-    // check the backup before touching anything
+    let mut plan = Vec::new();
+    let mut targets = std::collections::BTreeSet::new();
+    let mut before_dirs = saves.to_vec();
+    // Check every path and backup before touching any destination. Known Kiln labels are rooted in this game even
+    // when that folder has disappeared; other labels must still have an authorized SaveDir.
     for e in &m.entries {
-        if e.rel.split('/').any(|c| c == ".." || c.is_empty()) || e.dir.contains(['/', '\\']) || e.dir == ".." {
-            return Err(Error::new(ErrorCode::Schema, format!("backup {backup_id}: bad entry {}/{}", e.dir, e.rel)));
-        }
-        let (sha, _) = hash::sha256_file(&dir.join(&e.dir).join(&e.rel))?;
-        if sha != e.sha256 {
+        backup_relative(&e.dir)?;
+        if e.dir.contains('/') { return Err(Error::new(ErrorCode::Schema, "bad backup folder label")); }
+        let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
+        let target = if let Some(rel) = kiln_restore_folder(&e.dir).filter(|_| install.kind == GameKind::Client) {
+            let folder = restore_path(&install.path, rel)?;
+            if !before_dirs.iter().any(|d| d.label == e.dir) {
+                before_dirs.push(SaveDir { label: e.dir.clone(), path: folder, steam_id: None, recursive: true });
+            }
+            restore_path(&install.path, &format!("{rel}/{}", e.rel))?
+        } else {
+            let d = saves.iter().find(|d| d.label == e.dir)
+                .ok_or_else(|| Error::new(ErrorCode::Refused, format!("backup folder {} has no current save folder", e.dir)))?;
+            restore_path(&d.path, &e.rel)?
+        };
+        let key = if cfg!(windows) { target.to_string_lossy().to_lowercase() } else { target.to_string_lossy().into_owned() };
+        if !targets.insert(key) { return Err(Error::new(ErrorCode::Schema, "duplicate restore target")); }
+        let (sha, size) = hash::sha256_file(&src)?;
+        if sha != e.sha256 || size != e.size {
             return Err(Error::new(ErrorCode::HashMismatch, format!("backup {backup_id}: {}/{} is damaged", e.dir, e.rel)));
         }
+        plan.push((src, target, e.sha256.clone(), e.size));
     }
-    let before = backup_unpruned(dirs, install, saves, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None)?;
-    for e in &m.entries {
-        let target = match saves.iter().find(|d| d.label == e.dir) {
-            Some(d) => e.rel.split('/').fold(d.path.clone(), |p, c| p.join(c)),
-            None => PathBuf::from(&e.source),
-        };
-        let (_, sha) = copy_verified(&dir.join(&e.dir).join(&e.rel), &target)?;
-        if sha != e.sha256 {
-            return Err(Error::new(ErrorCode::HashMismatch, format!("{}: restored copy differs", target.display())));
-        }
-    }
-    prune(dirs, install, Some(&before.id))?;
+    let before = backup_unpruned(dirs, install, &before_dirs, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None, None)?;
+    restore_files(&plan).map_err(|e| Error::new(e.code, format!("{}; pre-restore backup: {}", e.message, before.id)))?;
+    // The restore has committed. A pruning failure must not report that restoring the files failed.
+    let _ = prune(dirs, install, Some(&before.id));
     Ok(())
 }
 
-/// Refuses (GameRunning) while the game runs; backs up the current saves first (reason restore).
+struct RestoreFile {
+    target: PathBuf,
+    staged: PathBuf,
+    original: PathBuf,
+    moved: bool,
+    installed: bool,
+}
+
+/// Stage and verify the whole restore first, then retain originals by rename until every replacement succeeded.
+/// An ordinary copy/rename failure rolls back all replacements, including files that did not exist before.
+fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<()> {
+    let tag = hash::hex(&crate::util::random_bytes::<16>()?);
+    let mut files: Vec<RestoreFile> = Vec::new();
+    let mut created_dirs = Vec::new();
+    let run = (|| -> Result<()> {
+        for (i, (src, target, sha, size)) in plan.iter().enumerate() {
+            let parent = target.parent().ok_or_else(|| Error::invalid("restore target has no parent"))?;
+            let mut missing = Vec::new();
+            let mut p = parent;
+            while !p.exists() {
+                missing.push(p.to_path_buf());
+                p = p.parent().ok_or_else(|| Error::invalid("restore target has no root"))?;
+            }
+            for d in missing.into_iter().rev() { std::fs::create_dir(&d)?; created_dirs.push(d); }
+            let staged = parent.join(format!(".kiln-restore-{tag}-{i}.kiln-tmp"));
+            let original = parent.join(format!(".kiln-restore-{tag}-{i}.original.kiln-tmp"));
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&staged)?;
+            files.push(RestoreFile { target: target.clone(), staged: staged.clone(), original, moved: false, installed: false });
+            std::io::copy(&mut std::fs::File::open(src)?, &mut out)?;
+            out.sync_all()?;
+            drop(out);
+            let (got, bytes) = hash::sha256_file(&staged)?;
+            if got != *sha || bytes != *size { return Err(Error::new(ErrorCode::HashMismatch, "staged restore differs from backup")); }
+        }
+        for (i, f) in files.iter_mut().enumerate() {
+            #[cfg(test)]
+            if tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(i)) {
+                return Err(Error::new(ErrorCode::Io, "injected restore replacement failure"));
+            }
+            let _ = i;
+            match std::fs::symlink_metadata(&f.target) {
+                Ok(m) if m.is_file() => { std::fs::rename(&f.target, &f.original)?; f.moved = true; }
+                Ok(_) => return Err(Error::new(ErrorCode::Refused, "restore target is not a regular file")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+            std::fs::rename(&f.staged, &f.target)?;
+            f.installed = true;
+        }
+        Ok(())
+    })();
+    let mut rollback_error = None;
+    if run.is_err() {
+        for f in files.iter().rev() {
+            let undo = if f.moved { std::fs::rename(&f.original, &f.target) }
+                else if f.installed { std::fs::remove_file(&f.target) } else { Ok(()) };
+            if let Err(e) = undo { rollback_error = Some(e); }
+        }
+    }
+    for f in &files {
+        let _ = std::fs::remove_file(&f.staged);
+        // If rollback failed, retain all remaining originals beside the targets for recovery.
+        if run.is_ok() { let _ = std::fs::remove_file(&f.original); }
+    }
+    if run.is_err() {
+        for d in created_dirs.iter().rev() { let _ = std::fs::remove_dir(d); }
+    }
+    if let Some(e) = rollback_error { return Err(Error::new(ErrorCode::Io, format!("restore failed and rollback needs recovery: {e}"))); }
+    run
+}
+
+/// Refuses (GameRunning) while the game runs; backs up the current saves and Kiln's world records first (reason restore).
 pub fn restore(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result<()> {
-    restore_to(dirs, install, &save_dirs(install)?, backup_id)
+    restore_to(dirs, install, &backup_dirs(install)?, backup_id)
 }
 
 pub fn delete(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result<()> {
+    let _lock = backup_lock(dirs, install)?;
     let (dir, _) = find_backup(dirs, install, backup_id)?;
     std::fs::remove_dir_all(dir)?;
     Ok(())
@@ -1403,6 +1623,56 @@ pub mod editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! { pub(super) static RESTORE_FAIL_AT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
+
+    #[test]
+    fn multi_file_restore_rolls_back_replacements_and_new_files() {
+        let root = std::env::temp_dir().join(format!("kiln-restore-rollback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let src = root.join("backup");
+        std::fs::write(&src, b"old bytes").unwrap();
+        let target = root.join("existing");
+        std::fs::write(&target, b"current bytes").unwrap();
+        let new = root.join("new/nested/file");
+        let plan: Vec<_> = [&target, &new, &root.join("last")].into_iter()
+            .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"old bytes"), 9)).collect();
+        RESTORE_FAIL_AT.with(|n| n.set(Some(2)));
+        let result = restore_files(&plan);
+        RESTORE_FAIL_AT.with(|n| n.set(None));
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"current bytes");
+        assert!(!root.join("new").exists(), "new files and their newly created folders must be rolled back");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2, "no staging or rollback files left");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backup_manifest_paths_are_portable_and_relative() {
+        for bad in ["", "/absolute", "../outside", "x/../outside", "x//y", "./x", r"x\..\outside", r"C:\outside", "x:stream", "x/alias.", "x/alias "] {
+            assert!(backup_relative(bad).is_err(), "accepted {bad:?}");
+        }
+        assert!(backup_relative("worlds/id/blob.json").is_ok());
+    }
+
+    #[test]
+    fn pending_restore_lock_prevents_backup_pruning_and_deletion() {
+        let root = std::env::temp_dir().join(format!("kiln-restore-lock-{}", std::process::id()));
+        let dirs = DataDirs::at(&root);
+        let install = GameInstall {
+            id: "lock".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let b = backup_before_start(&dirs, &install, &[], None, Some(WithoutMods::Vanilla)).unwrap();
+        let lock = backup_lock(&dirs, &install).unwrap();
+        assert_eq!(backup_before_start(&dirs, &install, &[], None, None).unwrap_err().code, ErrorCode::Busy);
+        assert_eq!(delete(&dirs, &install, &b.id).unwrap_err().code, ErrorCode::Busy);
+        assert!(find_backup(&dirs, &install, &b.id).is_ok());
+        drop(lock);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn kinds_and_times() {

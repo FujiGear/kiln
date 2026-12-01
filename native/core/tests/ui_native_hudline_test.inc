@@ -66,13 +66,15 @@ void setup() {
                      {"ui/XpLineUpdate", update_fn}, {"ui/XpLineDraw", draw_fn}, {"ui/UiChildFrame", kChild},
                      {"ui/UiPlate", kPlate}, {"ui/UiNodeMargins", kMargins}, {"ui/XpLabelMargins", addr(margins)},
                      {"ui/NativeTextLine", kLine}, {"ui/NativeTextDraw", kTextDraw}, {"ui/UiFrameEnd", kEnd},
-                     {"ui/UiApp", addr(&ui_app)}, {"ui/CenterMessagePush", kPush}};
+                     {"ui/UiApp", addr(&ui_app)}, {"ui/CenterMessagePush", kPush},
+                     {"ui/NativeTextLineChildRet", kLine + 0x29}, {"ui/NativeTextLineSetupRet", kLine + 0x17a}};
     fake::constants = {{"ui/ui.config", 0x18}, {"ui/ui.data", 0x10}, {"ui/xp.frameObj", 0x40}, {"ui/xp.textObj", 0x20},
                        {"ui/xp.labelStyle", 0x30}, {"ui/xp.textShown", 0x5d}, {"ui/xp.smallSize", 0x40},
                        {"ui/xp.textNode", 0x28}, {"ui/xp.textFlags", 0xb0}, {"ui/xp.textSize", 0x9c},
                        {"ui/center.ring", kRing}, {"ui/center.head", kHead}, {"ui/center.tail", kTail},
                        {"ui/center.capacity", 16}, {"ui/center.entryBytes", 0x58}, {"ui/center.doorType", 9},
-                       {"ui/center.doorSound", 0x50}};
+                       {"ui/center.doorSound", 0x50}, {"ui/frame.open", 0x14}, {"ui/textline.closed", 0x16},
+                       {"ui/text.lastDword", 0x140}, {"ui/frame.lastByte", 0x22}};
     open = {"ui.hud.lines", "ui.hud.banner"};
     fake::rows.insert("ui.hud.lines");
     fake::rows.insert("ui.hud.banner");
@@ -191,6 +193,9 @@ void run() {
               last.node == 0x08 && last.flags == 0x90 && last.size_field == 0x7c && last.small_size == 14.0f &&
               std::memcmp(last.margins, margins, 16) == 0 && last.text.n == 10 && last.text.fnv == text::fnv64("at the saw", 10),
           "hudline: a row is drawn with the label's recipe: child frame, style, shown, node, flags, size, margins, plate, draw, end");
+    CHECK(last.child_ret == kLine + 0x29 && last.setup_ret == kLine + 0x17a && last.frame_open == 0x14 &&
+              last.frame_closed == 0x16,
+          "hudline: a row carries the build's text constructor interval and frame flags for a fault's unwind");
     rows.clear();
     game_visible = true;
     CHECK(frame() && game_draws == 1 && rows.size() == 2, "hudline: an XP gain and a Kiln line: the game's line, then Kiln's rows");
@@ -326,26 +331,32 @@ void run() {
 
     // The SEH guard has already captured the native stack for this row. A constructor fault during
     // text setup owns a nested child; after construction only the outer row still needs an end.
-    {
+    for (const uint32_t moved : {0u, 8u}) {  // client 26430625's interval and flags, then a build where both moved
         HudLineDraw d{};
         d.line_fn = kLine;
+        d.child_ret = kLine + 0x29 + moved, d.setup_ret = kLine + 0x17a + moved;
+        d.frame_open = static_cast<int32_t>(0x14 + moved), d.frame_closed = static_cast<int32_t>(0x16 + moved);
         uint8_t row_frame[0x28]{}, text_frame[0x28]{};
         static std::vector<void*> ended;
         auto end = [](uintptr_t, void* frame) { ended.push_back(frame); return true; };
-        uintptr_t stack[]{0xcafe, kLine + 0x17a};  // fault in the constructor's style helper
-        text_frame[0x14] = 1;
+        uintptr_t stack[]{0xcafe, d.setup_ret};  // fault in the constructor's style helper
+        text_frame[d.frame_open] = 1;
         ended.clear();
         end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
-        CHECK(ended == (std::vector<void*>{text_frame, row_frame}), "hudline: a fault in text setup ends the inner frame first");
+        CHECK(ended == (std::vector<void*>{text_frame, row_frame}), "hudline: a fault in text setup ends the inner frame first (+%u)", moved);
         ended.clear();
-        stack[1] = kLine + 0x1a1;  // fault in the constructor's own pop
+        stack[1] = d.child_ret;  // a caller's return address at the child's return point: its constructor still runs
         end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
-        CHECK(ended.empty(), "hudline: recovery never retries the text constructor's own pop");
+        CHECK(ended.empty(), "hudline: no unwind while the inner child's constructor runs (+%u)", moved);
         ended.clear();
-        text_frame[0x16] = 1;
-        stack[1] = kLine + 0x17a;
+        stack[1] = d.setup_ret + 0x27;  // fault in the constructor's own pop
         end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
-        CHECK(ended == std::vector<void*>{row_frame}, "hudline: an already closed text frame is left alone");
+        CHECK(ended.empty(), "hudline: recovery never retries the text constructor's own pop (+%u)", moved);
+        ended.clear();
+        text_frame[d.frame_closed] = 1;
+        stack[1] = d.setup_ret;
+        end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
+        CHECK(ended == std::vector<void*>{row_frame}, "hudline: an already closed text frame is left alone (+%u)", moved);
     }
 
     // ---- faults and refusals ----
@@ -376,6 +387,32 @@ void run() {
     fake::layout_supported = false;
     CHECK(state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER).ready == 0 && fake::mids.empty(),
           "hudline: another client build: nothing installed");
+    // a fault's unwind needs the build's text constructor interval and frame flags: without them, or with an interval
+    // that is not one, no line is drawn
+    for (int bad = 0; bad < 4; ++bad) {
+        setup();
+        if (bad == 0) fake::symbols.erase("ui/NativeTextLineSetupRet");
+        if (bad == 1) fake::constants.erase("ui/frame.open");
+        if (bad == 2) fake::symbols["ui/NativeTextLineSetupRet"] = kLine + 0x20;  // before the child's return point
+        if (bad == 3) fake::constants["ui/textline.closed"] = 0x400;              // outside Kiln's text object copy
+        CHECK(!(state_now(KILN_UI_HUDLINE_LINES).ready & KILN_UI_HUDLINE_LINES),
+              "hudline: the lines stay off without a usable unwind interval or frame flag (%d)", bad);
+    }
+    // A resolved entry point is not proof that the game's constructors fit Kiln's stack buffers.
+    for (int bad = 0; bad < 6; ++bad) {
+        setup();
+        fake::constants["ui/text.lastDword"] = 0x140;
+        fake::constants["ui/frame.lastByte"] = 0x22;
+        if (bad == 0) fake::constants.erase("ui/text.lastDword");
+        if (bad == 1) fake::constants.erase("ui/frame.lastByte");
+        if (bad == 2) fake::constants["ui/text.lastDword"] = 0x200;
+        if (bad == 3) fake::constants["ui/frame.lastByte"] = 0x80;
+        if (bad == 4) fake::constants["ui/text.lastDword"] = -1;
+        if (bad == 5) fake::constants["ui/frame.lastByte"] = -1;
+        const auto checked = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+        CHECK(checked.ready == KILN_UI_HUDLINE_BANNER && !mid_at("ui.hudline/LootLogXpDrawCall"),
+              "hudline: an absent/odd constructor extent keeps only lines off (%d)", bad);
+    }
     setup();
     fake::client_side = false;
     KilnUiHudLineState srv{};

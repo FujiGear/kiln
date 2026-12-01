@@ -25,11 +25,13 @@ import { isDefaultProfile, useMods } from "../shell/useMods";
 import { MainList } from "./mods/MainList";
 import { StartProgress } from "../shell/StartPanel";
 import { preStartLine } from "../shell/startProgress";
+import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Cones, Field, KeyValue, Modal, PathPicker, TaskProgress, errorText, toast } from "../ui";
 import { StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
 import { OverlayAnyway, overlayAsideTools } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
 import { crashLine, useCrash, useCrashNotice } from "../community/crash";
@@ -196,7 +198,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const kilnNote = change?.state === "failed" ? { text: t("play.kilnNote.failed"), tone: "err", title: t("play.kilnNote.failedTip", { what: change.what, error: change.error?.message ?? "" }) }
     : rt?.switchBack ? { text: t("play.kilnNote.beta"), tone: "warn", title: t("play.kilnNote.betaTip", { version: rt.switchBack.to }) }
     : rt?.upgradeAvailable ? { text: t("play.kilnNote.ready"), tone: "warn", title: t("play.kilnNote.readyTip", { version: rt.upgradeAvailable }) } : null;
-  const build = game.buildId ? boot?.exe?.verified ? t("play.buildVerified", { build: game.buildId }) : t("play.build", { build: game.buildId }) : t("play.buildUnknown");
+  // (0.2.0-dev.32.7) the build as Steam says it now and Kiln's check of the exe as it is now (the banner's), not the
+  // install record's build id and the last boot's word: both stale after a game update (shell/gameBuild.ts)
+  const cb = currentBuild(game, s);
+  const build = buildLine(cb, "play") ?? t("play.buildUnknown");
   // only a profile other than the default is named on the main screen
   const other = rt?.installed && cur && !isDefaultProfile(cur) ? cur : null;
   const showList = !!rt?.installed && (!!mods.profileId || list.length > 0);
@@ -207,7 +212,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     <>
       <section className={"k-hero" + (showList ? " with-mods" : "")} aria-label={t("play.label")}>
         <div className="k-hero-kicker">
-          <span>Enshrouded · {build}</span>
+          <span data-testid="game-build" title={buildTip(cb)}>Enshrouded · {build}</span>
           {clients.length > 1 && (
             <select className="k-kicker-select" aria-label={t("play.game")} value={game.id} onChange={(e) => setGameId(e.target.value)}>
               {clients.map((g) => <option key={g.id} value={g.id}>{g.path.split(/[\\/]/).filter(Boolean).slice(-3).join("/")} · {sourceWord(g)}</option>)}
@@ -256,7 +261,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
               <div className="k-hero-once">
                 <span className="k-sc k-muted" style={{ fontSize: 17 }}>{t("play.justOnce")}</span>
                 <button type="button" className="k-link" disabled={!ctl.canPlay} onClick={() => setVanillaOpen(true)}>{t("play.vanilla")}</button>
-                <button type="button" className="k-link" disabled={!ctl.canPlay} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
+                <button type="button" className="k-link" disabled={!ctl.canPlay} title={withoutModsLines(t).join(" ")} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
               </div>
             ) : installTask ? (
               <div className="k-hero-task"><TaskProgress taskId={installTask} cancel={false} /></div>
@@ -505,6 +510,7 @@ function VanillaOnceModal({ open, onClose, onPlay }: { open: boolean; onClose: (
     <Modal arch open={open} onClose={onClose} title={t("play.vanillaOnce.title")}
       footer={<><Button onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" onClick={onPlay}>{t("play.playVanilla")}</Button></>}>
       <ArchText>{t("play.vanillaOnce.text")}</ArchText>
+      <ArchText><WithoutModsNote /></ArchText>
     </Modal>
   );
 }

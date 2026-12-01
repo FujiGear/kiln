@@ -54,7 +54,10 @@ test("a folder no Steam library knows is custom, starts directly by default and 
   // Play: the new folder is selected, starts directly, and its build is one Kiln does not know
   await expect(page.getByTestId("start-mode")).toHaveText("Starts directly");
   const unknown = page.getByTestId("unknown-build");
-  await expect(unknown).toHaveText(/^Kiln doesn't know this game build \([0-9a-f]{12}\)\. Kiln starts with the game but stays idle: no mods load\.$/);
+  // plain words; the exe's sha256 only in the hover
+  await expect(unknown).toHaveText("This game version is not verified by Kiln yet. Saves may not be safe and things may not work right.");
+  await expect(unknown).not.toHaveText(/[0-9a-f]{12}/);
+  await expect(unknown).toHaveAttribute("title", /^The game's exe \(sha256\): [0-9a-f]{64}$/);
   await expect(page.locator("select.k-kicker-select")).toContainText("custom folder");
 
   // another Proton or Wine and a prefix of the player's, kept with the install
@@ -92,7 +95,9 @@ test("Settings' game list marks a custom folder and its unknown build", async ({
   const row = page.locator("[data-testid^='game-row-client-']").filter({ hasText: "Enshrouded 2025" });
   await expect(row.getByText("custom folder")).toBeVisible();
   await expect(row.getByRole("button", { name: "Starts directly" })).toBeVisible();
-  await expect(row.getByTestId("unknown-build")).toContainText("Kiln doesn't know this game build");
+  await expect(row.getByTestId("unknown-build")).toContainText("This game version is not verified by Kiln yet.");
+  await expect(row.getByTestId("unknown-build")).not.toHaveText(/[0-9a-f]{12}/);
+  await expect(row.getByTestId("unknown-build")).toHaveAttribute("title", /[0-9a-f]{64}/);
   // Steam's copy: neither
   const steam = page.getByTestId("game-row-client-steam");
   await expect(steam.getByRole("button", { name: "Starts through Steam" })).toBeVisible();
@@ -105,6 +110,29 @@ test("a known build in a custom folder says nothing extra", async ({ page }) => 
   await page.getByRole("dialog", { name: "A custom game folder" }).getByRole("button", { name: "Keep the default" }).click();
   await expect(page.getByTestId("start-mode")).toHaveText("Starts directly");
   await expect(page.getByTestId("unknown-build")).toHaveCount(0);
+});
+
+test("Steam's copy says its build", async ({ page }) => {
+  await start(page);
+  await expect(page.getByTestId("game-build")).toHaveText("Enshrouded · build 26404966, verified");
+});
+
+// (0.2.0-dev.32.7) the owner's report: after two game updates the header said the old build "verified" (the install
+// record's build id, the last boot's word) while the banner under it said Kiln does not know the build
+test("a game updated since it was added: the header says the manifest's build, not verified yet, as the banner does", async ({ page }) => {
+  await start(page, "game-updated");
+  const header = page.getByTestId("game-build");
+  await expect(header).toHaveText("Enshrouded · build 27063612, not verified yet");
+  await expect(header).not.toContainText("26404966");
+  await expect(header).not.toContainText("20f1d447dffb");
+  // the exe's identity only in the hover
+  await expect(header).toHaveAttribute("title", /20f1d447dffb/);
+  const banner = page.getByTestId("unknown-build");
+  await expect(banner).toHaveText("This game version is not verified by Kiln yet. Saves may not be safe and things may not work right.");
+  await expect(banner).toHaveAttribute("title", /20f1d447dffb/);
+  // the Runtime page's chain says the same
+  await page.goto("/?mock=game-updated#/runtime");
+  await expect(page.getByText("Build 27063612, not verified yet")).toBeVisible();
 });
 
 test("on Windows a direct start runs the exe in the game folder: nothing to pick", async ({ page }) => {

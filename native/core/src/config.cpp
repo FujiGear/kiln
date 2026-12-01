@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "config.h"
 
+#include <algorithm>
+#include <cctype>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 
 #include "log.h"
 #include "nlohmann/json.hpp"
@@ -137,6 +142,49 @@ const char* build_policy_name(BuildPolicy p) {
 void allow_unverified_session() {
     g_config.unverified_allowed = true;
     if (g_config.native_policy == NativePolicy::VerifiedOnly) g_config.native_policy = NativePolicy::Always;
+}
+
+bool launcher_allowed_unverified(const std::string& sha256, const std::string& launch_nonce) {
+    const auto file = paths().kiln / L"unverified-start.json";
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) return false;
+    std::string text;
+    {
+        std::ifstream in(file, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const bool removed = std::filesystem::remove(file, ec);
+    if (!removed || ec) {
+        KLOG_W("start: kiln/unverified-start.json cannot be deleted (%s); ignored, the game asks", ec.message().c_str());
+        return false;
+    }
+    const auto doc = nlohmann::json::parse(text, nullptr, false);
+    const auto build = doc.is_object() && doc.contains("build") && doc["build"].is_string() ? doc["build"].get<std::string>() : "";
+    const bool hex = build.size() == 64 && std::all_of(build.begin(), build.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+    if (!hex || !doc.contains("created") || !doc["created"].is_number_integer()) {
+        KLOG_W("start: kiln/unverified-start.json is not {\"build\": <sha256>, \"created\": <unix seconds>}; ignored");
+        return false;
+    }
+    const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+    if (sha256.size() != build.size() || !std::equal(build.begin(), build.end(), sha256.begin(), same)) {
+        KLOG_I("start: kiln/unverified-start.json is for build %.8s, not this one; ignored", build.c_str());
+        return false;
+    }
+    const std::string nonce = doc.contains("nonce") && doc["nonce"].is_string() ? doc["nonce"].get<std::string>() : "";
+    if (launch_nonce.size() != 32 || nonce != launch_nonce ||
+        !std::all_of(nonce.begin(), nonce.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
+        KLOG_I("start: kiln/unverified-start.json is not for this launch; ignored, the game asks");
+        return false;
+    }
+    const long long now = static_cast<long long>(std::time(nullptr));
+    const long long created = doc["created"].get<long long>();
+    if (created < now - 600 || created > now + 60) {  // compared, never subtracted: any created value is safe
+        KLOG_I("start: kiln/unverified-start.json was written at %lld, now is %lld (10 minutes back, 60 s ahead at most); "
+               "ignored", created, now);
+        return false;
+    }
+    KLOG_I("start: the player chose to continue on this unverified build in the launcher (kiln/unverified-start.json)");
+    return true;
 }
 
 const char* native_policy_name(NativePolicy p) {

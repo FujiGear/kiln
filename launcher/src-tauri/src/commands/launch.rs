@@ -398,7 +398,7 @@ fn new_start(dirs: &kiln_manage::paths::DataDirs, g: &kiln_manage::game::GameIns
             kiln_manage::cook::plan(g).unwrap_or_default().into_iter().filter(|j| j.reason.is_some())
                 .map(|j| kiln_manage::start_progress::cook_key(&j.id, &j.identity)).collect()
         });
-        let request = LaunchRequest { mode, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
         let fp = if mode == LaunchMode::Once { None } else { kiln_manage::launch::launch_fingerprint(dirs, g, &request).ok() };
         kiln_manage::start_progress::LauncherStart::new(at, cook, runtime_version(g), fp)
     };
@@ -428,7 +428,7 @@ pub(crate) fn progress_round(dirs: &kiln_manage::paths::DataDirs, g: &kiln_manag
     // the version a start is stored and looked up by is progress.json's `kiln`; the receipt's only finds it before then
     let receipt = launcher.as_ref().and_then(|l| l.kiln.clone()).or_else(|| runtime_version(g));
     let fingerprint = launcher.as_ref().and_then(|l| l.fingerprint.clone()).or_else(|| {
-        let req = LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true };
+        let req = LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
         side.progress.as_ref().and_then(|_| kiln_manage::launch::launch_fingerprint(dirs, g, &req).ok())
     });
     let r = {

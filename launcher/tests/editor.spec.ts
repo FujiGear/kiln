@@ -100,7 +100,7 @@ test("a save with an item no table knows is read-only: Save stays off and the pa
   await page.getByRole("option", { name: /Mordred/ }).click();
   await expect(page.locator(".k-page-title")).toContainText("Mordred");
   await expect(say(page)).toContainText("This save can only be read: Save is off.");
-  await expect(page.getByText("Unknown items in this save")).toBeVisible();
+  await expect(page.getByText("Items Kiln does not know yet in this save")).toBeVisible();
   // what it holds shows; a change is not taken (the controls are dimmed, the keyboard still reaches them)
   const first = page.locator(".ke-grid .ke-slot.full").first();
   await first.click();
@@ -113,10 +113,10 @@ test("a save with an item no table knows is read-only: Save stays off and the pa
   // the item no table has is a locked mod tile in its slot, and the tab names the slot
   await expect(page.locator(".ke-grid .ke-slot.mod")).toHaveCount(1);
   await expect(page.locator(".ke-grid .ke-slot.mod")).toHaveAttribute("aria-label", "Backpack slot 10: Mod item, kept untouched");
-  await expect(page.locator(".ke-mod-note")).toHaveText("Backpack slot 10 holds a hidden item from another mod (id 0x7f00abcd); Kiln keeps it untouched.");
+  await expect(page.locator(".ke-mod-note")).toHaveText("Backpack slot 10 holds an item Kiln does not know yet (id 0x7f00abcd); Kiln keeps it untouched.");
   // the skill tree takes no click either, and says why (the banner above can be closed)
   await page.getByRole("tab", { name: "Skills" }).click();
-  await expect(page.locator(".ke-tree-warn")).toContainText("Read-only: Unknown items in this save");
+  await expect(page.locator(".ke-tree-warn")).toContainText("Read-only: Items Kiln does not know yet in this save");
   // Cedric cannot be read at all: the reason is in English
   await page.locator(".ke-who-btn").click();
   await expect(page.getByRole("option", { name: /Cedric/ })).toContainText("The editor cannot find the equipment and inventory in this save");

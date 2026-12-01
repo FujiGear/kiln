@@ -201,7 +201,7 @@ fn the_launchers_cook_makes_a_profiles_mods_from_the_game_with_the_tools_this_bu
 
     // Cook again right after a start through Kiln is refused: the game may be reading the files
     let opener = |_: &str| Ok(());
-    kiln_manage::launch::play_with(&dirs, &inst, &kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true }, Some(&[]), &opener).unwrap();
+    kiln_manage::launch::play_with(&dirs, &inst, &kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None }, Some(&[]), &opener).unwrap();
     let e = cook::cook_due(&dirs, &inst, Some("fake-sword"), &locate, &mut |_, _, _, _| {}, &|| false).unwrap_err();
     assert_eq!(e.code, ErrorCode::GameRunning, "{e}");
     // and so is Play's cook (a second launcher, a second press while Steam starts the game): Play goes on without it
@@ -249,7 +249,7 @@ fn the_launchers_cook_makes_a_profiles_mods_from_the_game_with_the_tools_this_bu
     assert_eq!(cook::plan(&z2).unwrap().into_iter().find(|j| j.id == "fake-sword").unwrap().folder, shared);
     assert!(shared.starts_with(root.join("data")), "the Library entry itself: {}", shared.display());
     let held = kiln_manage::state::lock_cook_folder(&shared, std::time::Duration::ZERO, &|| false, "x").unwrap();
-    let start = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let start = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let e = kiln_manage::launch::play_with(&dirs, &z2, &start, Some(&[]), &opener).unwrap_err();
     assert_eq!(e.code, ErrorCode::Busy, "a start waits for the cook of a folder it loads: {e}");
     drop(held);
@@ -272,7 +272,7 @@ fn the_launchers_cook_makes_a_profiles_mods_from_the_game_with_the_tools_this_bu
         i
     };
     assert!(cook::plan(&z3).unwrap().iter().all(|j| j.id != "fake-sword"), "its own profile does not load the sword");
-    let once = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Once, profile_id: Some(p.id.clone()), skip_backup: true };
+    let once = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Once, profile_id: Some(p.id.clone()), skip_backup: true, unverified_build: None };
     let held = kiln_manage::state::lock_cook_folder(&shared, std::time::Duration::ZERO, &|| false, "x").unwrap();
     // a flag an earlier request for once left (Steam never started the game): it would name the file this request writes
     std::fs::write(z3.path.join("kiln/play-once.ini"), b"mode = profile\r\n").unwrap();

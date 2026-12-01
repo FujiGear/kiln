@@ -313,6 +313,20 @@ void holder_and_store() {
     CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == q);
     CHECK(pair_of_client("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == nullptr);
     CHECK(pair_of_server("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == nullptr);
+    // client hotfix 27063612 (20f1d447, the same game build; its catalog read the same way: 43 rows, 37 for the map, the same
+    // digest): a 27054986 server pairs with each of its two clients by the client's exe, not only with the first row
+    const BuildPair* h = pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d");
+    CHECK(h && h != q && h != p && std::strcmp(h->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0 &&
+          std::strcmp(h->server_exe, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == 0);
+    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
+    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == q);
+    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77") == nullptr);
+    CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+                         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == nullptr);
+    CHECK(pair_of_server("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == nullptr);
     kmk_test::end("M13: warm-up refusal, world-only without a catalog, fast travel refused, the build pair");
 }
 

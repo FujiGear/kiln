@@ -675,7 +675,7 @@ the capability name when querying `Capabilities`.
 Three registries over the game's creature and perk data ([creatures](creatures.md), [arsenals](arsenals.md), [perks](perks.md);
 `KILNX031`, schema 0.1.x). What they share:
 
-- A **creature** is one entry per template: enemies, wild animals, farm animals and villagers (689 on the current build), with the
+- A **creature** is one entry per template: enemies, wild animals, farm animals and villagers (705 on the current build, 689 before Patch #2), with the
   template's id (`game:enemy_vukah_melee`), the id pets, taming and spawning name it by. An edit is global to the creature's
   kind, never one creature. Fields a creature copies as it spawns reach creatures that **spawn after** the edit; health and damage
   scaling, sight and taming steps are read at once by every creature of the entry.

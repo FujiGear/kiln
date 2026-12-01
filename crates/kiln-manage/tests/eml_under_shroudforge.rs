@@ -871,7 +871,7 @@ fn runtime_eml_refuses_play_if_a_standalone_loader_appears_after_activation() {
     let before = std::fs::read(s.game.join("kiln/profile.json")).unwrap();
     std::fs::remove_dir_all(s.game.join("mods")).unwrap();
     eml_loader(&s.game);
-    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     assert_runtime_eml_refused(launch::play_with(&s.dirs, &install, &request, Some(&[]), &|_| panic!("Steam must not be asked")), "dbghelp.dll");
     assert!(!s.game.join("mods").exists(), "Play must not republish to the standalone loader");
     assert_eq!(std::fs::read(s.game.join("kiln/profile.json")).unwrap(), before);
@@ -884,7 +884,7 @@ fn runtime_eml_refuses_play_once_with_the_loader_conflict_message() {
     let p = runtime_eml(&s, "runtime-register-dll");
     let p = profile::save(&s.dirs, &p).unwrap();
     eml_loader(&s.game);
-    let request = LaunchRequest { mode: LaunchMode::Once, profile_id: Some(p.id), skip_backup: true };
+    let request = LaunchRequest { mode: LaunchMode::Once, profile_id: Some(p.id), skip_backup: true, unverified_build: None };
     assert_runtime_eml_refused(launch::play_with(&s.dirs, &runtime_install(&s.game), &request, Some(&[]), &|_| panic!("Steam must not be asked")), "dbghelp.dll");
     assert!(!s.game.join("mods").exists());
     assert!(!s.game.join("kiln/profile.once.json").exists());

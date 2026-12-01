@@ -14,11 +14,18 @@ import * as sv2c from '../src/editor/shared/sv2c-web.mjs';
 
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 const row = (slot: number, flags = 0) => Buffer.concat([Buffer.from([slot]), u32(0x12345678), Buffer.from([2, 0, flags]), ...(flags ? [Buffer.from([0]), u32(0), u32(99), u32(3), u32(4), Buffer.from('12345678', 'hex'), Buffer.from([5, 0]), Buffer.from('1234567800', 'hex')] : [])]);
+// The record's tail, field by field as the game's character reader takes it: u16 + u16 actionbar page indices, u8
+// selection, then (revision 6, Enshrouded Patch #2) an i64 keen::Time span (BuffContainer.hungerStartTime minus the
+// save time), then u8 flag and four u32 material ids. Distinct bytes, so a field that moves or drops shows.
+export function characterTail(version = 5, hunger = -123456789012n) {
+  const time = Buffer.alloc(8); time.writeBigInt64LE(hunger);
+  return Buffer.concat([Buffer.from([0x02, 0x01, 0x04, 0x03, 0x05]), ...(version >= 6 ? [time] : []), Buffer.from([1]), u32(0x11111111), u32(0x22222222), u32(0x33333333), u32(0x44444444)]);
+}
 // Independent wire bytes, including a buff with all six options (not the 0x78 in-memory stride).
-export function characterBytes({ pages = 5, main = [row(0)], extraPages = 4, extra = [row(1)], buffs = false, version = 5 } = {}) {
+export function characterBytes({ pages = 5, main = [row(0)], extraPages = 4, extra = [row(1)], buffs = false, version = 5, tail = Buffer.alloc(version >= 6 ? 30 : 22) } = {}) {
   const appearance = Buffer.alloc(version >= 5 ? 38 : 37);
   const buff = Buffer.concat([Buffer.alloc(20), Buffer.from([63, 0]), Buffer.alloc(1 + 4 + 4 + 1 + 8 + 52)]);
-  return Buffer.concat([appearance, Buffer.alloc(20), u32(3), u32(7), u32(0), u32(buffs ? 1 : 0), ...(buffs ? [buff] : []), u32(0x30021), row(0), row(1, 63), Buffer.from([0, 0, 1, 0]), Buffer.from([pages, main.length, extraPages, extra.length]), ...main, ...extra, Buffer.alloc(22)]);
+  return Buffer.concat([appearance, Buffer.alloc(20), u32(3), u32(7), u32(0), u32(buffs ? 1 : 0), ...(buffs ? [buff] : []), u32(0x30021), row(0), row(1, 63), Buffer.from([0, 0, 1, 0]), Buffer.from([pages, main.length, extraPages, extra.length]), ...main, ...extra, tail]);
 }
 
 test('exact field traversal, sparse equipment, references and every record option round-trip', () => {
@@ -37,7 +44,43 @@ test('exact field traversal, sparse equipment, references and every record optio
 test('pre-5 appearance layout is explicit, not guessed', () => {
   const bytes = characterBytes({ version: 4 });
   expect(writeExactCharacter(readExactCharacter(bytes, 4))).toEqual(bytes);
+  expect(() => readExactCharacter(bytes, 5)).toThrow();
   expect(() => readExactCharacter(bytes, 6)).toThrow();
+});
+
+// Enshrouded Patch #2 (server 27054986, client 27054636/27063612) saves player_character revision 6 (kiln#173).
+test('revision 6 reads, keeps the hunger time byte-exact through a write, and edits leave it in place', () => {
+  const tail = characterTail(6);
+  const bytes = characterBytes({ version: 6, buffs: true, tail });
+  const c = readExactCharacter(bytes, 6);
+  expect(c.version).toBe(6);
+  expect(c.level).toBe(3); expect(c.xp).toBe(7);
+  expect(c.equipment[0].itemId).toBe(0x12345678); expect(c.references).toEqual([0, 1, null, null]);
+  expect(c.mainPages).toBe(5); expect(c.backpackPages).toBe(4);
+  expect(c.main).toHaveLength(1); expect(c.extra).toHaveLength(1);
+  expect(writeExactCharacter(c)).toEqual(bytes);
+  // a changed inventory (what a storage return writes) keeps the whole revision-6 tail, hunger time included
+  const edited = writeExactCharacter({ ...c, mainPages: 6, main: [...c.main, readItemRecord(row(40, 63)).record] });
+  expect(edited.subarray(edited.length - 30)).toEqual(tail);
+  expect(edited.readBigInt64LE(edited.length - 30 + 5)).toBe(-123456789012n);
+  const back = readExactCharacter(edited, 6);
+  expect(back.main.map((e: any) => e.slot)).toEqual([0, 40]);
+  expect(writeExactCharacter(back)).toEqual(edited);
+});
+
+test('revision 6 and 5 layouts are told apart by the revision, never guessed; unknown revisions refuse', () => {
+  const six = characterBytes({ version: 6, tail: characterTail(6) });
+  const five = characterBytes({ version: 5, tail: characterTail(5) });
+  expect(writeExactCharacter(readExactCharacter(five, 5))).toEqual(five);
+  expect(() => readExactCharacter(six, 5)).toThrow();
+  expect(() => readExactCharacter(five, 6)).toThrow();
+  expect(() => readExactCharacter(six, 7)).toThrow();
+  for (let n = 0; n < six.length; n++) expect(() => readExactCharacter(six.subarray(0, n), 6)).toThrow();
+  // a revision-5 envelope cannot be written out as revision 6 (or back): the tail must match the record's revision
+  const c5 = readExactCharacter(five, 5), c6 = readExactCharacter(six, 6);
+  expect(() => writeExactCharacter({ ...c5, version: 6 })).toThrow();
+  expect(() => writeExactCharacter({ ...c6, version: 5 })).toThrow();
+  expect(() => writeExactCharacter({ ...c6, version: 7 })).toThrow();
 });
 
 test('all truncations and unknown record flags fail closed', () => {

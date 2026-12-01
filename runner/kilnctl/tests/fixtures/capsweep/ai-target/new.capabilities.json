@@ -1,0 +1,7 @@
+{"_note": "12-01 server 27054986: kiln.world's ai.target codec checked DynamicAggro at 0xb20 bytes, the game's is 0xaf0. No such row existed on 12-01 (the Gate field stayed writable); gate.ai_target stands for the row kiln.world reports once it reports from that check", "format": 1, "kiln": "0.2.0-dev", "side": "server", "exe": {"sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "verified": false}, "hooks": true, "generation": 1227, "capabilities": [
+  {"name": "gate.ai_target", "state": "unavailable", "reason": "symbol-missing", "reasonText": "DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20: Gate ai.target writes and holds, PreferTarget and the shelter's aggro clear are off", "source": "service:kiln-world.dll"},
+  {"name": "content.stack_guard", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"},
+  {"name": "engine.profile", "state": "available", "reason": "none", "reasonText": "enshrouded-server-27054986", "source": "service:kiln-engine.dll"},
+  {"name": "types.impact_names", "state": "available", "reason": "none", "reasonText": "11238 types, 7092 distinct Impact names, 4146 shared by several types", "source": "service:kiln-types.dll"},
+  {"name": "registry.mapZoom.levels", "state": "unavailable", "reason": "wrong-side", "reasonText": "wrong side; applies: restart; client only", "source": "service:kiln-content.dll"}
+]}

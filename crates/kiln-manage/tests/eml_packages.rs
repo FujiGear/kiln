@@ -954,7 +954,7 @@ fn play_reports_what_the_game_folder_holds_even_when_the_start_fails() {
     use kiln_manage::launch::{LaunchMode, LaunchRequest};
     let d = drop_on_launcher("xhl-plugin", "XHL plugin");
     let copy = d.g.path.join("mods/XHL-Vein-Mining");
-    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     put(&copy, "Helper.dll", &xhl_plugin());
     let r = kiln_manage::launch::play_with(&d.dirs, &d.g, &req, Some(&[]), &|_| Ok(())).unwrap();
     let a = r.activation.expect("Play reports the kept copy of an unchanged profile");
@@ -1067,7 +1067,7 @@ fn a_settings_file_kiln_cannot_carry_keeps_the_copy_without_failing_activation_o
             p.mods.eml[0].enabled = false;
             profile::save(&d.dirs, &p).unwrap();
             // Play applies the edited profile first
-            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
             let r = kiln_manage::launch::play_with(&d.dirs, &d.g, &req, Some(&[]), &|_| Ok(()));
             assert!(r.is_ok(), "{name}: Play: {:?}", r.err());
             assert!(!profile::read_game_profile(&d.g.path).unwrap().unwrap().mods.eml[0].enabled, "profile.json is the saved profile");

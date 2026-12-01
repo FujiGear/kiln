@@ -4,6 +4,16 @@
 // each of the 16 optional equipment records has a 0x3c stride, including its has-value byte.
 import { Buffer } from 'buffer';
 
+// The newest player_character revision this codec knows. Revision 6 (Enshrouded Patch #2: server 27054986, clients
+// 27054636 and 27063612) adds one i64 to the tail; everything before it is unchanged (docs/re/player-storage.md
+// "Character record revisions"). A newer revision is refused, never guessed.
+export const CHARACTER_VERSION_MAX = 6;
+// The tail after the inventory records, kept as bytes: u16 + u16 actionbar page indices, u8 selection, [revision >= 6:
+// i64 keen::Time span, BuffContainer.hungerStartTime minus the save time], u8 flag, four u32 material ids.
+export function characterTailSize(version) {
+  return integer(version, CHARACTER_VERSION_MAX, 'character version') >= 6 ? 30 : 22;
+}
+
 const OPTIONS = [
   [['level', 1]],
   [['durability', 4], ['maxDurability', 4]],
@@ -72,7 +82,7 @@ export function inventoryHeader(c) {
 }
 
 export function readExactCharacter(bytes, version = 5) {
-  integer(version, 5, 'character version');
+  const tailSize = characterTailSize(version);
   const r = new Reader(bytes);
   r.take(version >= 5 ? 38 : 37); // gender, nine u32 fields, optional proportions flag
   r.take(20); // five stored attributes
@@ -98,7 +108,7 @@ export function readExactCharacter(bytes, version = 5) {
   if (mainPages > 16 || backpackPages > 16 || mainCount + extraCount > 248) throw new Error('Character inventory exceeds game limits');
   const main = Array.from({ length: mainCount }, () => readRecord(r));
   const extra = Array.from({ length: extraCount }, () => readRecord(r));
-  const tail = Buffer.from(r.take(22)); // two actionbar page indices, selection, flag, four material ids
+  const tail = Buffer.from(r.take(tailSize)); // characterTailSize: page indices, selection, [hunger time], flag, materials
   if (r.offset !== r.bytes.length) throw new Error('Unknown trailing character data');
   return { version, level, xp, skills, equipment, references, mainPages, backpackPages, main, extra, _prefix: prefix, _tail: tail, _legacyReferences: legacy };
 }
@@ -107,7 +117,7 @@ export function writeExactCharacter(c) {
   const header = inventoryHeader(c);
   const legacy = c.version < 3 ? c._legacyReferences : [];
   const mask = inventoryMask(c) | legacy.reduce((m, ref, i) => m | (ref != null ? 1 << (20 + i) : 0), 0);
-  if (!Buffer.isBuffer(c._prefix) || !Buffer.isBuffer(c._tail) || c._tail.length !== 22) throw new Error('Missing exact character envelope');
+  if (!Buffer.isBuffer(c._prefix) || !Buffer.isBuffer(c._tail) || c._tail.length !== characterTailSize(c.version)) throw new Error('Missing exact character envelope');
   return Buffer.concat([c._prefix, uintBytes(mask, 4), ...c.equipment.filter((e) => e != null).map(writeItemRecord),
     ...c.references.filter((r) => r != null).map((r) => uintBytes(r, 2, 'reference')),
     ...legacy.filter((r) => r != null).map((r) => uintBytes(r, 2, 'legacy reference')), header,

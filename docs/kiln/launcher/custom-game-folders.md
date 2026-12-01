@@ -97,15 +97,63 @@ Kiln checks the executable against the build records of the installed runtime, o
 install. On an unverified build under the default `ask` policy, the launcher offers Continue or Cancel before
 a modded start:
 
-> This game version is not verified by Kiln yet (build `<first 8 hex digits>`). Saves may not be safe and things may not work right. Continue with mods anyway?
+> This game version is not verified by Kiln yet. Saves may not be safe and things may not work right. Continue with mods anyway?
+
+The exe's SHA-256 is in the sentence's hover, not in the sentence (0.2.0-dev.32.7). The in-game dialog names the
+first 8 hex digits.
 
 The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
-the game with Kiln idle. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
+the game with Kiln idle. A start from the launcher where you already pressed Continue tells the game, so it does
+not ask again; a start from Steam's Play button asks in the game. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
 idle on unverified builds. Dedicated servers warn and continue under the default.
 
-The eight digits identify the SHA-256 of the executable. Kiln reads
-`kiln/sigdb/builds/<client|server>/<sha256>.json` and requires `"verified": true` for a verified build. The
-game's own version number is insufficient because two executables can report the same version.
+**No, Cancel, Vanilla and Without mods with a modded world** (0.2.0-dev.32.8). The in-game question says it under the
+owner's question, and the launcher says it where you pick such a start:
+
+> Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves.
+
+With Kiln idle the game has no template for a block, prop or item a mod added. It drops them as the world loads and
+saves about 30 seconds later, and then they are gone (a Flamebound Ledger and its relays, a mod's chests, the items in
+them). Cancel in the launcher starts nothing. Before every launcher start where Kiln's mods are or may be off (Vanilla,
+Without mods, an unverified build under `verified-only`, or one where the game will ask), the launcher backs up your
+saves and Kiln's records of your worlds first, and the Backups list says "before a start without mods" (or "before an
+unverified start"). A start from Steam's Play button makes no backup: the game asks before any world loads, but nothing
+of Kiln's that could copy the saves runs before that question. To keep a modded world: answer Yes (or Continue in the
+launcher), or wait for the Kiln update that verifies the new game version, and play other worlds in the meantime.
+
+## Getting a world's Kiln content back
+
+For a world that lost its Kiln blocks and items after a start without mods (0.2.0-dev.32.8 backs up before every such
+launcher start; earlier launchers backed up only when the mod set changed, and Steam's Play button never does):
+
+1. Close the game, and don't load that world again until it is restored: each save replaces more of the game's own
+   backups.
+2. In the launcher: **Saves**, **Backups**. Pick the newest backup from before the start without mods ("before a start
+   without mods", or "before launch" from before that day with an older launcher) and **Restore**. Your saves as they are
+   now are backed up first, so this can be undone. A restore puts back the save files and Kiln's world records
+   (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`), byte for byte.
+3. Steam Cloud: at the next start Steam may ask which copy to keep. Pick the **local** one (the restored files). Restore on
+   the PC you play on; another PC gets the restored copy from Steam Cloud after that start. If you play on several PCs,
+   start the game on no other PC before then, or its older cloud copy may win.
+4. Start with mods: Play (not Vanilla or Without mods). On an unverified game version answer Yes or Continue, or wait for
+   the Kiln update; a start without mods deletes the content again.
+
+The backups are in Kiln's data folder (`%LOCALAPPDATA%\Kiln` on Windows, `~/.local/share/kiln` on Linux, or where Settings,
+Library moved it): `profiles/<profile>/save-backups/<time>/`, or `backups/saves/<game id>/<time>/` without a profile;
+each has `backup.json`, the Steam save folder as `steam-<steam id>/` and Kiln's records as `kiln-*/`. Ten automatic
+backups are kept per game; a manual one (Back up now) is never removed, so make one before experimenting.
+
+**No launcher backup from before?** The game keeps its own copies: `userdata/<steam id>/1203620/remote/backup/` in Steam's
+folder (inside the Proton prefix on Linux), `world<N>.ksd.backup-0` to `-9`, older revisions at uneven spacing. With the
+game closed, copy the newest one from before the start without mods over `remote/world<N>.ksd` (back up the folder
+first; the file times tell you which one), then follow steps 3 and 4. Kiln keeps the mod data of every world file in
+`backup/` ([services/saves.md](../services/saves.md#how-consistency-works)), so a world restored that way gets its Kiln
+data back too.
+
+**Where the build comes from.** The hash is the SHA-256 of `enshrouded.exe` (on a dedicated server
+`enshrouded_server.exe`). Kiln reads `kiln/sigdb/builds/<client|server>/<sha256>.json` and requires `"verified": true`.
+The game's own build number (its `svn`) is not enough: two exes of the same game version can differ, and Kiln's hooks go
+to exact places in one exe.
 
 **What to do** (GitHub issue 99):
 - A Steam copy: in Steam, Enshrouded > Properties > **Betas** should be "None" (the public branch), and Installed Files >

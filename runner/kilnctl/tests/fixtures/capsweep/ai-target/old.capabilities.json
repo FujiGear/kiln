@@ -1,0 +1,7 @@
+{"format": 1, "kiln": "0.2.0-dev", "side": "server", "exe": {"sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "verified": true}, "hooks": true, "generation": 1227, "capabilities": [
+  {"name": "gate.ai_target", "state": "available", "reason": "none", "reasonText": "frame ai.target: DynamicAggro 0xb20 bytes, SelectedTargets 0x888", "source": "service:kiln-world.dll"},
+  {"name": "content.stack_guard", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"},
+  {"name": "engine.profile", "state": "available", "reason": "none", "reasonText": "enshrouded-server-26430253", "source": "service:kiln-engine.dll"},
+  {"name": "types.impact_names", "state": "available", "reason": "none", "reasonText": "11184 types, 7056 distinct Impact names, 4128 shared by several types", "source": "service:kiln-types.dll"},
+  {"name": "registry.mapZoom.levels", "state": "unavailable", "reason": "wrong-side", "reasonText": "wrong side; applies: restart; client only", "source": "service:kiln-content.dll"}
+]}

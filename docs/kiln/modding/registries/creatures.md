@@ -133,7 +133,7 @@ that field: tell such creatures by `Kind` or id, never by a 0, which for `Resist
 
 ## Views
 
-`RegistryViews.Find("creatures")` is the stable view (689 creatures on the current server build). Its `arsenal` field is a `Ref`
+`RegistryViews.Find("creatures")` is the stable view (705 creatures on server 27054986, 689 on 26430253). Its `arsenal` field is a `Ref`
 to the `arsenals` view, `favoriteBait` a `Ref` to the game's templates. The advanced view `template` lists every template
 (12,269) and reports `CoveredBy` where this registry maps the member ([views.md](views.md)).
 

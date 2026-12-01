@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Native text/frame buffer qualification (review-gc6-uivalues): full constructors and the text setup body, with only code/data addresses wildcarded. Independently byte-identical modulo addresses on clients 26430625, 27054636 and 27063612. The highest object store is a dword at text+ui/text.lastDword; the highest child-frame store is a byte at frame+ui/frame.lastByte. These are accessed extents, not guesses of padded C++ sizeof (0x144 / 0x23 on these builds). Pinning every other store prevents an uncaptured new write from fitting an old short entry pattern. Both native-line features require all three probes; missing code or extents disable only that feature, not banners or tooltip values.",
+  "symbols": {
+    "@ui/NativeTextLine.extent": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NativeTextLine",
+            "size": 512
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 50 48 8B DA 41 0F B6 F9 33 D2 49 8B F0 4C 8B F1 E8 {ui/UiChildFrame:rel32} 0F 10 05 ?? ?? ?? ?? 48 8D 54 24 30 33 C9 F2 0F 10 4B 10 33 C0 49 89 4E 28 45 33 C9 49 89 4E 30 4C 8B C6 41 88 4E 40 49 89 4E 48 49 89 4E 50 41 C7 46 38 02 02 00 00 41 C7 46 3C 01 00 00 01 41 0F 11 46 58 40 88 7C 24 20 41 0F 11 46 68 41 89 4E 78 0F 10 03 49 89 8E 88 00 00 00 41 89 8E 90 00 00 00 41 C7 46 7C 00 00 40 41 49 C7 86 80 00 00 00 00 00 80 3F 41 C7 86 94 00 00 00 FF FF 00 00 49 89 8E A8 00 00 00 41 C7 86 B0 00 00 00 FF FF FF FF 41 C7 86 B4 00 00 00 00 00 80 3F 41 C7 86 B8 00 00 00 00 00 00 FF 41 C7 86 BC 00 00 00 00 00 80 3F 41 C7 86 C0 00 00 00 00 00 00 FF 49 C7 86 C4 00 00 00 00 00 80 3F 49 C7 86 A0 00 00 00 FF FF FF FF 49 89 8E CC 00 00 00 41 88 8E D4 00 00 00 49 89 8E D8 00 00 00 41 89 8E E0 00 00 00 41 88 8E E4 00 00 00 49 89 8E F0 00 00 00 49 89 8E F8 00 00 00 49 89 86 00 01 00 00 49 89 8E 20 01 00 00 41 89 86 18 01 00 00 41 88 86 1C 01 00 00 49 89 8E 30 01 00 00 49 89 8E 38 01 00 00 41 89 8E {ui/text.lastDword:d32} 49 89 8E 28 01 00 00 49 8B CE 0F 29 44 24 30 F2 0F 11 4C 24 40 E8 {ui/NativeTextSetup:rel32} 41 80 7E 16 00 75 25 49 8B CE E8 ?? ?? ?? ?? 49 8B 0E 48 85 C9 74 10 41 80 7E 14 00 74 09 49 8B 56 08 E8 ?? ?? ?? ?? 41 C6 46 16 01 48 8B 5C 24 60 49 8B C6 48 8B 74 24 68 48 8B 7C 24 70 48 83 C4 50 41 5E C3"
+        }
+      ]
+    },
+    "@ui/UiChildFrame.extent": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UiChildFrame",
+            "size": 128
+          },
+          "pattern": "40 53 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 48 8B D9 45 33 C0 48 8B 48 18 48 89 0B 48 C7 43 08 00 00 00 00 48 C7 43 10 00 00 00 00 E8 ?? ?? ?? ?? 48 8B CB 48 89 43 08 C6 43 14 01 E8 ?? ?? ?? ?? 48 8B C3 48 C7 43 18 00 00 00 00 C6 43 20 00 C6 43 {ui/frame.lastByte:d8} 00 48 83 C4 20 5B C3"
+        }
+      ]
+    },
+    "@ui/NativeTextSetup.extent": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NativeTextSetup",
+            "size": 256
+          },
+          "pattern": "48 89 5C 24 10 57 48 83 EC 30 0F 10 02 48 8D 05 ?? ?? ?? ?? 0F B6 5C 24 60 F2 0F 10 4A 10 48 8B F9 0F 11 81 F0 00 00 00 48 8D 54 24 20 48 C7 81 10 01 00 00 00 00 00 00 F2 0F 11 89 00 01 00 00 88 99 E8 00 00 00 4C 89 41 48 4C 89 49 50 C6 41 3C 01 48 C7 81 A0 00 00 00 FF FF FF FF 48 8B 49 08 48 89 44 24 20 48 C7 44 24 28 0A 00 00 00 E8 ?? ?? ?? ?? 66 C7 47 38 02 02 8B CB 84 DB 74 14 83 E9 01 74 51 83 E9 01 74 44 83 E9 01 74 05 83 F9 01 75 04 C6 47 3A 00 48 8B 0D ?? ?? ?? ?? 48 8D 54 24 40 E8 ?? ?? ?? ?? 80 7C 24 44 00 74 13 F3 0F 10 44 24 40 66 83 8F 90 00 00 00 08 F3 0F 11 47 7C 48 8B 5C 24 48 48 83 C4 30 5F C3 66 C7 47 3A 01 01 EB C2 C6 47 3A 01 EB BC"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/text.lastDword": {
+      "min_votes": 1
+    },
+    "ui/frame.lastByte": {
+      "min_votes": 1
+    }
+  }
+}

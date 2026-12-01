@@ -2868,6 +2868,8 @@
     },
     "build": "wersja {build}",
     "buildVerified": "wersja {build}, zweryfikowana",
+    "buildNotVerified": "wersja {build}, jeszcze niezweryfikowana",
+    "buildTip": "Plik exe gry (sha256): {sha}",
     "buildUnknown": "nieznana wersja",
     "game": "Gra",
     "profileTip": "Wczytany profil: Ustawienia, Profile",
@@ -3202,6 +3204,7 @@
     "chain": {
       "build": "Wersja {build}",
       "buildVerified": "Wersja {build}, zweryfikowana",
+      "buildNotVerified": "Wersja {build}, jeszcze niezweryfikowana",
       "game": "Gra",
       "kilnProxy": "Proxy Kiln {version}",
       "proxy": "Proxy {kind}",
@@ -3810,7 +3813,9 @@
       "launch": "przed uruchomieniem",
       "modpack": "modpack",
       "manual": "ręcznie",
-      "restore": "przed przywróceniem"
+      "restore": "przed przywróceniem",
+      "withoutMods": "przed uruchomieniem bez modów",
+      "unverified": "przed niezweryfikowanym uruchomieniem"
     },
     "title": "Kopie zapasowe",
     "when": "Kiedy",
@@ -3825,7 +3830,7 @@
     "unavailable": "Kopie zapasowe niedostępne",
     "label": "Kopie zapisów",
     "none": "Brak kopii",
-    "noneHint": "Kiln robi kopię przed uruchomieniem z innymi modami.",
+    "noneHint": "Kiln robi kopię przed uruchomieniem z innymi modami i przed każdym uruchomieniem bez modów.",
     "restoreAsk": "Przywrócić tę kopię?",
     "restoreMessage": "Najpierw zostanie zrobiona kopia twoich obecnych zapisów. Steam Cloud może potem zapytać, którą wersję zachować: wybierz {local}.",
     "local": "lokalną",
@@ -4682,7 +4687,13 @@
       "endIt": "Zakończ go i kontynuuj",
       "cannotEnd": "Zamknij go sam (poszukaj go na pasku zadań lub w zasobniku), a potem wybierz Spróbuj ponownie.",
       "stillRunning": "Drugi launcher jest wciąż otwarty. Może o coś pyta w swoim oknie: odpowiedz tam, a potem wybierz Spróbuj ponownie.",
-      "notShown": "Drugi launcher nie wysunął się na wierzch. Poszukaj go na pasku zadań albo zamknij go tutaj."
+      "notShown": "Drugi launcher nie wysunął się na wierzch. Poszukaj go na pasku zadań albo zamknij go tutaj.",
+      "errGone": "Drugi launcher w międzyczasie się zamknął lub zmienił. Kiln sprawdza ponownie.",
+      "errNotWaiting": "Ten launcher już nie czeka na inny.",
+      "errUnreachable": "Kiln nie mógł połączyć się z drugim launcherem. Zamknij go sam, a potem wybierz Spróbuj ponownie.",
+      "errEndFailed": "Kiln nie mógł zakończyć drugiego launchera. Zamknij go sam, a potem wybierz Spróbuj ponownie.",
+      "errStillHeld": "Drugi launcher nadal używa twoich ustawień, profili i modów. Zamknij go, a potem wybierz Spróbuj ponownie.",
+      "errFailed": "Ten launcher nie mógł kontynuować. Szczegóły są w logu launchera."
     },
     "snapshotGate": {
       "title": "Nie udało się dokończyć kopii sprzed bety",
@@ -5125,9 +5136,11 @@
     "commandWindows": "Co uruchamia Graj (w folderze gry)",
     "savedDirect": "Kiln uruchamia teraz tę grę bezpośrednio",
     "savedSteam": "Kiln uruchamia teraz tę grę przez Steam",
-    "unknownBuild": "Kiln nie zweryfikował jeszcze tej wersji gry (kompilacja {hash}). Zapisy gry mogą być zagrożone, a niektóre funkcje mogą działać nieprawidłowo.",
+    "unknownBuild": "Kiln nie zweryfikował jeszcze tej wersji gry. Zapisy gry mogą być zagrożone, a niektóre funkcje mogą działać nieprawidłowo.",
     "unknownBuildTitle": "Niezweryfikowana wersja gry",
     "continueUnverified": "Mimo to kontynuować z modami?",
+    "withoutModsLoss": "Start bez modów: bloki i przedmioty, które mody dodały do świata z modami, zostaną usunięte, gdy gra zapisze stan.",
+    "withoutModsBackup": "Kiln najpierw robi kopię twoich zapisów. Aby je odzyskać: Zapisy, Kopie zapasowe, Przywróć.",
     "continue": "Kontynuuj",
     "policyAsk": "Pytaj przy niezweryfikowanych wersjach",
     "policyVerified": "Tylko zweryfikowane wersje",
@@ -6663,7 +6676,7 @@
       "pickItem": "Wybierz przedmiot",
       "notFound": "W tym ekwipunku nie znaleziono przedmiotów, a edytor nie wie na pewno, gdzie leży on w tym zapisie. Jeśli gra pokazuje tu przedmioty, nie udało się ich odczytać: nie można niczego dodać. Kopia tego zapisu przesłana do nas pomoże to naprawić.",
       "modItem": "Przedmiot moda, pozostawiony bez zmian",
-      "hiddenModItem": "{place} zawiera ukryty przedmiot innego moda (id {id}); Kiln zostawia go bez zmian.",
+      "hiddenModItem": "{place} zawiera przedmiot, którego Kiln jeszcze nie zna (id {id}); Kiln zostawia go bez zmian.",
       "place": {
         "backpack": "Miejsce {n} w plecaku",
         "swap": "Miejsce {n} na pasku zamiany",
@@ -6836,7 +6849,7 @@
       },
       "unknownItem": "Nieznany przedmiot (0x{h})",
       "errors": {
-        "unknownItems": "Nieznane przedmioty w tym zapisie (usunięty mod?): tylko do odczytu",
+        "unknownItems": "Przedmioty w tym zapisie, których Kiln jeszcze nie zna (z nowszej wersji gry, DLC lub niezainstalowanego moda): tylko do odczytu",
         "levelXp": "Nieprawidłowy poziom lub PD",
         "skill": "Nieprawidłowa umiejętność",
         "item": "Nieznany przedmiot: {id}",

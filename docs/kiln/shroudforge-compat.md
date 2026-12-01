@@ -55,6 +55,12 @@ The voxel-write patch (0.2.0-dev.31.18) pins fork branch `kiln-dev31-voxel-write
 fork branch `kiln-dev32.1` (`f557f670`, `05fd5317` and the review's `6df0a6ec`, on top of `6e01cd74`): a start that
 reuses the pass leaves the export files it wrote as a pass of that start would, read-only ones too, and a guard test
 for a package's `config.txt` (section 5.0, "A reused pass leaves its exports as a pass of that start would").
+0.2.0-dev.32.4 to 32.6 add Kiln's static ports of the game-update profiles (server 27054986, client 27054636 and
+27063612; fork branch `kiln-dev32.6-client-27063612`, `61a62f98`). 0.2.0-dev.32.8 bundles upstream ShroudForge 1.8.2
+(branch `1.8.2` at `a70349c9`, tag `v1.8.2-dev.46718503453`), merged into that branch as fork branch
+`kiln-dev32.8-sync` (`3e78236f`, merge `d2906eac`): `version.json` version `1.8.2`; runtime ABI 12 and the bootstrap
+exports unchanged; every Kiln patch kept. The adapter accepts 1.8.2 beside 1.7.8 to 1.8.1, bundled and installed
+(`src/contract.h`). Section 11a lists what 1.8.2 changes next to Kiln.
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -560,7 +566,9 @@ decide. kiln.log says one of:
 - `ShroudForge's startup asset pass ran in this start (41 s, finished ..., 8 startup mods)`: this start's startup mods
   and their settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`;
   `... ran in this start with no startup mod on ...: it put the clean copy of the game data back` when the record lists
-  no mods, ShroudForge's pass after every startup mod was switched off);
+  no mods, ShroudForge's pass after every startup mod was switched off; since 0.2.0-dev.32.8 that pass writes nothing
+  over the clean copy: before, its writer published the archive again with an empty resource chunk and 0-byte container
+  files up to a power of two, hang-326);
 - `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
   (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC (8
   startup mods), so this start uses the game data of that pass. Files the startup mods exported in their pass are from
@@ -1022,6 +1030,60 @@ branch `kiln-dev31-exports-reuse` at `1672d8af`, which 0.2.0-dev.31.12 pins (wit
 runtime without the export (an installed ShroudForge, or a bundled build before 0.2.0-dev.31.12) reports such folders as
 running, as above.
 
+### 5.9 A game build ShroudForge has no profile for (0.2.0-dev.32.8, sf-guard)
+
+**What went wrong.** 0.2.0-dev.32.6 shipped without a ShroudForge profile for client build 27063612, and every client
+of that build hung at start (the game drew 3 frames in 20 s and never left `InitializeApplication_Step2`; its log had
+ShroudForge's profile discovery every 2 s). The native runtime's `KfcRuntimeTick` ran `ResourceRuntime::Initialize`
+every 2 s for as long as no profile was loaded (upstream `84e965fc`, 1.7.8), and each run was a full catalog read plus
+game-profile discovery: read and SHA-256 the 35 MB exe, look for a cached baseline, write the diagnostics report, about
+25 log lines, all under the resource runtime's lock, for the whole session. The retry exists for one case only: a new
+build's static rebase left fields unresolved, and the read-only live layout proof that could complete them needs engine
+registries that exist only after the game's entry point. Every other result (`exact-baseline-executable-not-cached`, no
+or an ambiguous normal baseline, no exact profile, discovery off, a profile error) cannot change without new catalog
+data. The start itself ran discovery twice for the same exe (execution profile, then resource profile).
+
+**The fork** (branch `kiln-dev32.8-sf-guard` at `c5bee3b0`: two runtime commits and their docs; `kiln/README.md`
+"Profile selection without a loop", evidence `docs/evidence/runtime/2026-12-01-sf-guard-profile-retry.en.md`):
+- `profiles/installed_profiles_memo.h`: `ReadInstalledProfiles` keeps its last read for the same process, target and
+  image identity while the catalog is unchanged (the loader configuration and every profile file a read would parse,
+  by path, size and time; discovery's own `beta_` output does not count), so discovery runs once per start.
+- `loaded-resources/resource_profile_retry.h`, `ResourceRuntime::Tick`: a failed selection is `final` for the session
+  unless its discovery result is `unresolved` + `image-equivalence-not-established` (`live-proof`). A final result only
+  looks at the catalog's identity every 2 s (stat, no parse) and selects again when it changed, at most 3 times; the
+  live proof is retried with a fresh discovery after 2, 4, 8 ... 60 s, at most 10 times, then `exhausted`. The resource
+  runtime's status (`KfcRuntimeStatus` `resource_service=`, `shroudforge.json` `native`) then carries `reason`, `final`
+  and `retry` (`state`, `liveProofAttempts`, `catalogSelections`). A selection that throws is recorded as final too.
+- Other per-tick and per-start paths checked: `EcsRuntime::Tick` (memory reads, the component registry at most once a
+  second, the ECS owners only with a loaded resource profile), `NativeMainMenu` (image sections read once in
+  `Initialize`; `Tick` reads the game flow state), the voxel writer's preparation (at most once a second, on its own
+  thread, 30 s after a failure; Kiln's host writer skips it), the glider patch (once, only with a loaded profile) and
+  `EnshroudedClient::Load` (one exe hash per `KfcRuntimeInitialize`). None repeats discovery or reads the exe per tick.
+- Test: `kiln/native/tests/test-profile-retry.sh` (portable, host compiler, ASan/UBSan; also the clang-cl target
+  `kfc-runtime-test-profile-retry`). Red with both headers stubbed to upstream's behaviour: "no profile, 10 minutes of
+  ticks: 300 selection(s) after the start, 302 discovery run(s) in all". Green: 0 selections and 1 discovery run, 10
+  live proof retries in an hour, 54 checks.
+
+**Kiln** (`src/profile_gate.h`, `plugin.cpp` `running_image`, `profile_off`): before it loads a ShroudForge runtime,
+kiln-shroudforge asks whether ShroudForge has a profile for exactly this exe in the catalogs that runtime reads
+(ShroudForge's runtime folder, `<paths.runtime>/profiles`; for the bundled runtime also `kiln/plugins/shroudforge/profiles`,
+which it copies there), by ShroudForge's own rule: a non-`beta_` `*.json` outside `mod-profiles`, target = the exe's
+file name, `image` sha256/timestamp/size = the exe's (the core's `KilnBuildInfo.exe_sha256`, the loaded image's PE
+header), and a `read-validated` resource profile (schemaVersion 1 or 2, kfcFormat 4, `resourceReadValidated`) or an
+`approved` execution profile. Files without the sha256 in their text are not parsed. No exact profile for a runtime:
+that runtime is not loaded (one info line); none left: ShroudForge is `off` for this start with the reason
+`ShroudForge has no profile for this game build yet (enshrouded.exe <sha8>), so its mods are off this start and the game
+starts without them; a Kiln update with this build's ShroudForge profile turns them back on` in kiln.log,
+`shroudforge.json` (`mode`, `reason`, `gameProfile` with the exe identity, the catalogs and the files read, `mods` with
+the profile's ShroudForge mods and `emlRuntime` packages as `skipped`; the launcher's engine card shows them) and the
+kiln.caps row `shroudforge` (unavailable, `policy`, same words; reported only in this case). Nothing of ShroudForge
+runs: no startup asset pass, no kiln-eml stand-aside, no helper, no worker. With a profile, `gameProfile` names it
+and kiln.log says `ShroudForge profile for this game build: <id> (<file>)`. Without an exe SHA-256 from the core (the
+Wine test host has no `build_info`) the check is skipped with one info line and the start goes on as before. The
+unverified-build prompt is unchanged. Test: `native/plugins/shroudforge/tests/test-profile-gate.sh` (host, ASan/UBSan;
+red with the check stubbed to "always load": 27 of 35 checks failed). The Wine suites (`run.py`, `launch.py`) were
+not run for this change; their fake host has no `build_info`, so they take the "check skipped" path.
+
 ## 6. What other agents need to do (detect, launcher)
 
 - **Installer** (agent `detect`, `install.rs`): when ShroudForge is installed, install "next to ShroudForge" by default.
@@ -1402,6 +1464,40 @@ What upstream 1.8.1 adds that touches Kiln, checked when the bundled runtime mov
 - **Vanilla startup mode** (`vanillaClient`/`vanillaServer` in SF's Modloader settings): read only by SF's own
   `winmm.dll` bootstrap (`shroudforge_prepare_vanilla`); Kiln's adapter never calls it, so the switch has no effect
   when Kiln hosts SF.
+
+## 11a. ShroudForge 1.8.2 next to Kiln (dev.32.8)
+
+What upstream 1.8.2 changes that touches Kiln, checked when the bundled runtime moved to it. The merge's two conflicts and
+what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
+
+- **Game profiles.** Upstream's client 27054636 and 27063612 profiles are Kiln's ports byte for byte. Its server 27054986
+  profile differs from Kiln's port in two values: `ecsWriteLayout.executionModeOffset` (upstream 14776776, Kiln 14783944)
+  and `systemDependencyLayout.recordBuilderRva` (upstream 6942464, Kiln 6958816). Upstream's are server 26430253's values,
+  unchanged. Kiln's are re-derived from the code that reads them (`docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
+  in the fork, lines 39 and 65). The fork keeps Kiln's file, which is byte-identical to `sigdb/engine/server/27054986.json`.
+- **Prop spawn and destroy.** Upstream #146 queries the command queues' pages before the Scene gate, so a spawn or a
+  destroy no longer holds the game's frame for about 100 ms. Upstream #148 adds `runtime.world.entity.start_spawn` and
+  `start_destroy`: the change runs on a background thread and the call returns a job. Both are in the bundled runtime.
+  Kiln's interpreter (kiln mode, section 12) has neither of the two functions, and no `shroudforge.schematics`.
+- **Native runtime ABI.** Still 12. Upstream added two optional exports (`KfcRuntimeWorldEntitySpawnForSession`,
+  `KfcRuntimeWorldEntityDestroyHandleForSession`). The adapter uses neither.
+- **Sentry diagnostics.** 1.8.2 can send error reports to Sentry once the player agrees on the Modloader's diagnostics
+  page. The client starts only when a DSN was compiled in, and the fork's `kiln/build.sh` unsets `SHROUDFORGE_SENTRY_DSN`.
+  Kiln's bundled runtime therefore sends nothing, and the consent switch has no effect there. A player's installed
+  ShroudForge that Kiln drives ("Use my installed ShroudForge") is upstream's own build, so its consent setting works
+  as it does in ShroudForge.
+- **Bundled mods.** Upstream no longer ships mods with its releases. SF Unlimited Flight, Crafting Essentials, Unlock
+  Blueprints, Survival and World Editor are separate downloads now. Kiln's component never loaded its `mods/` copies
+  (ShroudForge reads `<game>/mods`), and from this release it has none. The support report's `sf-mod-bundled-newer` note
+  then has nothing to compare with.
+- **A mod can require a ShroudForge release** (dependency `{"id": "shroudforge", "version": ">=1.8.1"}`). ShroudForge
+  checks it against `<game>/shroudforge/version.json`. Kiln's bundled component keeps its `version.json` in
+  `kiln/plugins/shroudforge/`, so under it the check reads an installed ShroudForge's version, or none. With none it
+  refuses such a mod ("incompatible ShroudForge release (unknown)"). Before 1.8.2 the same mod was refused as missing
+  `shroudforge`. Not fixed yet.
+- **Modpacks** in the mods folder (`mods/<pack>/modpack.json`, with the pack's mods inside that folder): ShroudForge loads
+  their mods. Kiln's launcher lists `mods/<id>/` only, so it does not show them. Kiln never installs such packs; only
+  ShroudForge's own app does.
 
 ## 12. Kiln's interpreter (kiln mode): the release hold and its guided checks
 

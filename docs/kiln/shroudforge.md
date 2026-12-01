@@ -29,7 +29,7 @@ Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
    → "Use my installed ShroudForge"** in the launcher (in the file: `"shroudforge": {"useInstalled": true}`), then
    restart the game. If your copy is missing or broken, Kiln uses its own and says so in `kiln.log`.
 5. Start the game or the server through Kiln. `kiln/logs/kiln.log` names the runtime that runs
-   (`ShroudForge runtime: bundled 1.8.1 ...` or `installed ...`) and shows ShroudForge's log as `[sf] ...` lines, with
+   (`ShroudForge runtime: bundled 1.8.2 ...` or `installed ...`) and shows ShroudForge's log as `[sf] ...` lines, with
    ShroudForge's own errors and warnings as kiln.log errors and warnings (0.2.0-dev.29.18; before, every `[sf]` line was
    logged as info, and the support report's count of errors left them out).
    `kiln/state/shroudforge.json` says how ShroudForge ran:
@@ -117,6 +117,22 @@ Notes:
   "without mods".
 - ShroudForge needs a game profile for your game build. The bundled runtime brings the profiles of its release, and a
   Kiln update brings new ones. Your own ShroudForge downloads them with its updates.
+- **A game build ShroudForge has no profile for** (after a game update, until a Kiln update brings its profile;
+  0.2.0-dev.32.8): Kiln checks before it loads any ShroudForge runtime. When neither Kiln's bundled profiles nor
+  ShroudForge's runtime folder (`shroudforge/runtime/profiles/`) has a profile for exactly your game exe (same file
+  name, SHA-256, PE timestamp and image size, as ShroudForge selects them), Kiln does not load ShroudForge at all: the
+  game starts normally, and ShroudForge's mods are off for this start. Kiln's own mods and the other engines run on.
+  `kiln.log` says `ShroudForge mods are off for this start: ShroudForge has no profile for this game build yet
+  (enshrouded.exe <sha8>) ...` and lists the profile's ShroudForge mods as skipped; `kiln/state/shroudforge.json` has
+  mode `off`, that reason, `gameProfile` (the exe identity and the folders checked) and the skipped mods under `mods`,
+  which the launcher's ShroudForge card (Mods > Engines) shows as the last start; the capability row `shroudforge` is
+  unavailable (reason `policy`) with the same words. Kiln's unverified-build prompt is not involved: answering
+  "Continue" there still starts the game, and ShroudForge stays off until its profile arrives. The check needs the exe's
+  SHA-256 from Kiln's core; without it (a test host) ShroudForge starts as before. Why: on such a build ShroudForge's
+  runtime ran its whole profile discovery again every two seconds; in 0.2.0-dev.32.6 every client of game build
+  27063612 hung at start. Kiln's fork no longer does that (one discovery per start; a result that cannot change is
+  final for the session, [shroudforge-compat.md](shroudforge-compat.md)), but an installed upstream ShroudForge still
+  does, so the check applies to both runtimes.
 - Licences: Kiln is MIT. The bundled `shroudforge-runtime.dll` links kfc-parser and is GPL-3.0. Its licences, notice and
   source pointer are in `kiln/plugins/shroudforge/`, and every Kiln release includes its full source.
 

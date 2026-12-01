@@ -497,6 +497,23 @@ def test_catalog_client_27054636_holds_its_game_builds_programs():
     assert rc == 1 and "815 programs, 0 with no update; the lab's directory counted 816 and 0" in so, so + se
 
 
+def test_catalog_client_27063612_holds_its_game_builds_programs():
+    # client hotfix 27063612 (20f1d447...) is 27054636's code moved: the same 816 programs, every one with an update on a
+    # client; one fewer is refused
+    sha = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"
+    rc, so, se = catalog_run("check")
+    assert rc == 0 and "client/%s.json: 816 programs, 197 with flag 0x1, 0 with no update: ok" % sha in so, so + se
+    with open(os.path.join(CATALOGS, "client", sha + ".json"), encoding="utf-8") as f:
+        d = json.load(f)
+    d["programs"] = [p for p in d["programs"] if p["name"] != "durability_loss"]
+    path = os.path.join(work("catalog-27063612-counts"), "client", sha + ".json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(d, indent=1) + "\n")
+    rc, so, se = catalog_run("check", path)
+    assert rc == 1 and "815 programs, 0 with no update; the lab's directory counted 816 and 0" in so, so + se
+
+
 def test_catalog_a_made_up_catalog_passes():
     d = a_catalog()
     path = os.path.join(work("catalog-good"), "server", d["exe_sha256"] + ".json")

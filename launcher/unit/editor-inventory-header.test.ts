@@ -30,7 +30,7 @@ function entry(e: E): Buffer {
 
 const I = { helm: 63209182, shirt: 3372205, gloves: 27519013, pants: 9501187, boots: 30416182, glider: 284247111, backpack: 996296787,
   diamond: 61577244, scraps: 132545371, iron: 159114158, mana: 3087876 };
-const UNKNOWN = 0x7f00abcd; // no table has it: a stack of a mod that is gone
+const UNKNOWN = 0x7f00abcd; // no table has it: a newer game version's or DLC's item, or a mod's that is not installed
 const U32_FIVE = Buffer.from([5, 0, 0, 0]);
 
 /** A player_character block: seven worn pieces (two weapon bits more in the mask), 20 free places, `between` bytes before

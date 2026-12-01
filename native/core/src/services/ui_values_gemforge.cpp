@@ -24,6 +24,15 @@ GemGridFn g_gem_grid_next = nullptr;
 GemFrameFn g_gem_frame_next = nullptr;
 ViewLayout g_gem_view;
 uintptr_t g_gem_app = 0;
+// Where the copy reads, all of it the build's sigdb constants (captures, or values a pattern of ui.gemforge.inspect
+// pins; tools/sigport/tests/test_client_checked_values.py): the UiApp chain to the play data, the play data's local
+// entity and inventory models, a model's owner and socket views, the grid's selection state and candidate array header.
+struct GemLayout {
+    size_t data = 0, ui_state = 0, play = 0, hud = 0, local = 0, models = 0, models_count = 0, owner = 0, stride = 0;
+    size_t sockets = 0, socket_count = 0, mode = 0, selected = 0, slot = 0, weapon = 0, arr_data = 0, arr_count = 0,
+           arr_capacity = 0;
+};
+GemLayout g_gem_l;  // written by install_gemforge before its hooks go in
 std::atomic<bool> g_gem_failed{false};
 struct GemFrame {
     KilnUiGemForgeFrame meta{};
@@ -93,34 +102,38 @@ struct GemReader {
 struct GemContext { uintptr_t play = 0, model = 0; uint32_t player = 0; };
 // 0: normally not in the forge; -1: broken measured contract; 1: forge and local model.
 int gem_context(GemReader& rd, const ClientNow& now, GemContext& c) {
+    const GemLayout& L = g_gem_l;
     uintptr_t app = 0, data = 0, state = 0;
     uint8_t ui = 0, hud = 0;
-    if (!rd.get(g_gem_app, 0, app) || !rd.get(app, 0xd0, data) || !rd.get(data, 0, state) ||
-        !rd.get(state, 0xc, ui)) return -1;
+    if (!rd.get(g_gem_app, 0, app) || !rd.get(app, L.data, data) || !rd.get(data, 0, state) ||
+        !rd.get(state, L.ui_state, ui)) return -1;
     if (ui != KILN_UI_STATE_PLAY) return 0;
-    if (!rd.get(state, 0x38, c.play) || !rd.get(c.play, 0x1cd8, hud)) return -1;
+    if (!rd.get(state, L.play, c.play) || !rd.get(c.play, L.hud, hud)) return -1;
     if (hud != 45) return 0;
-    if (!rd.get(c.play, 0x18, c.player) || c.player != now.local_player || !c.player) return -1;
+    if (!rd.get(c.play, L.local, c.player) || c.player != now.local_player || !c.player) return -1;
     uintptr_t models = 0; uint64_t count = 0;
-    if (!rd.get(c.play, 0x3060, models) || !rd.get(c.play, 0x3068, count) || count > 64 ||
-        !GemReader::range(models, count, 0x8f70)) return -1;
+    if (!rd.get(c.play, L.models, models) || !rd.get(c.play, L.models_count, count) || count > 64 ||
+        !GemReader::range(models, count, L.stride)) return -1;
     // Like the game, choose the first model with the local owner. Never scan other owners' views.
     for (uint64_t i = 0; i < count; ++i) {
-        const uintptr_t model = models + static_cast<size_t>(i) * 0x8f70;
+        const uintptr_t model = models + static_cast<size_t>(i) * L.stride;
         uint32_t owner = 0;
-        if (!rd.get(model, 0, owner)) return -1;
+        if (!rd.get(model, L.owner, owner)) return -1;
         if (owner == c.player) { c.model = model; return 1; }
     }
     return -1;
 }
 bool gem_selection(GemReader& rd, uintptr_t state, GemSelection& s) {
-    return rd.get(state, 0, s.mode) && s.mode <= 4 && rd.get(state, 0x10, s.page) &&
-        rd.get(state, 0x14, s.slot) && (!s.page || s.slot < 8) && rd.get(state, 0x18, s.weapon);
+    const GemLayout& L = g_gem_l;
+    return rd.get(state, L.mode, s.mode) && s.mode <= 4 && rd.get(state, L.selected, s.page) &&
+        rd.get(state, L.slot, s.slot) && (!s.page || s.slot < 8) && rd.get(state, L.weapon, s.weapon);
 }
 struct GemArray { uintptr_t data = 0; uint64_t count = 0, capacity = 0; bool operator==(const GemArray&) const = default; };
 bool gem_array(GemReader& rd, uintptr_t header, GemArray& a) {
-    return rd.get(header, 0, a.data) && rd.get(header, 8, a.count) && rd.get(header, 16, a.capacity) &&
-        a.count <= kGemMax && a.count <= a.capacity && GemReader::range(a.data, a.capacity, kViewBytes);
+    const GemLayout& L = g_gem_l;
+    return rd.get(header, L.arr_data, a.data) && rd.get(header, L.arr_count, a.count) &&
+        rd.get(header, L.arr_capacity, a.capacity) && a.count <= kGemMax && a.count <= a.capacity &&
+        GemReader::range(a.data, a.capacity, kViewBytes);
 }
 KilnUiItemView gem_view(const GemRawView& raw) {
     KilnUiItemView v{}; v.size = sizeof v;
@@ -144,7 +157,7 @@ enum GemRows { kRowsBroken = -1, kRowsNoCatalog = 0, kRowsOk = 1 };
 // carrier without its gem, breaks the contract.
 GemRows gem_rows(GemReader& rd, const GemContext& c, const GemArray& a, GemFrame& frame) {
     uintptr_t sockets = 0; uint64_t count = 0;
-    if (!rd.get(c.model, 0x6b40, sockets) || !rd.get(c.model, 0x6b48, count) || count > kGemMax ||
+    if (!rd.get(c.model, g_gem_l.sockets, sockets) || !rd.get(c.model, g_gem_l.socket_count, count) || count > kGemMax ||
         !GemReader::range(sockets, count, kViewBytes) || !rd.charge(static_cast<size_t>(a.count) * sizeof(KilnUiGemForgeCandidate)))
         return kRowsBroken;
     std::unordered_map<uint32_t, KilnUiItemView> gems;
@@ -348,21 +361,36 @@ bool install_gemforge(uint32_t list) {
         logf(KILN_LOG_ERROR, "ui.values: Gem Forge screen backend, untouched entry, ABI fingerprint or call edges unavailable");
         return false;
     }
-    // Exact measured contract even with sigdb policy=any. No RVAs are used as a fallback.
-    const std::pair<const char*, int64_t> fields[] = {
-        {"ui/ui.data", 0xd0}, {"ui/state.play", 0x38}, {"ui/state.ui_state", 0xc},
-        {"ui/play.hud_screen", 0x1cd8}, {"ui/play.localEntity", 0x18}, {"ui/play.models", 0x3060},
-        {"ui/play.modelsCount", 0x3068}, {"ui/model.owner", 0}, {"ui/model.stride", 0x8f70},
-        {"ui/view.stride", 0x48}, {"ui/view.inventoryPage", 0}, {"ui/view.slotIndex", 4}, {"ui/view.item", 8},
-        {"ui/view.count", 0x10}, {"ui/view.pide", 0x14}, {"ui/view.durability", 0x18}, {"ui/view.durabilityMax", 0x1c},
-        {"ui/view.fuel", 0x20}, {"ui/view.fuelMax", 0x22}, {"ui/view.level", 0x24}, {"ui/view.rarity", 0x2c},
-        {"ui/gemforge.mode", 0}, {"ui/gemforge.selected", 0x10}, {"ui/gemforge.weapon", 0x18},
-        {"ui/gemforge.sockets", 0x6b40}, {"ui/gemforge.socketCount", 0x6b48},
-        {"ui/gemforge.arrayData", 0}, {"ui/gemforge.arrayCount", 8}, {"ui/gemforge.arrayCapacity", 16}};
-    for (const auto& [name, expected] : fields) {
-        int64_t actual = 0;
-        if (!sig_constant(name, &actual) || actual != expected) { logf(KILN_LOG_ERROR, "ui.values: missing or changed %s", name); return false; }
+    // The build's own layout (sigdb, per build: 0x18 for the local entity on client 26430625, 0x20 on 27054636). What
+    // is checked is its shape: the places exist, a model holds its owner and socket list, the selection's slot byte and
+    // the weapon view fit around the selected InventorySlotId (page u32, slot byte at the view's +slotIndex), the
+    // header's three words are distinct.
+    GemLayout l;
+    struct Need { const char* name; size_t* out; };
+    const Need need[] = {
+        {"ui/ui.data", &l.data}, {"ui/state.ui_state", &l.ui_state}, {"ui/state.play", &l.play},
+        {"ui/play.hud_screen", &l.hud}, {"ui/play.localEntity", &l.local}, {"ui/play.models", &l.models},
+        {"ui/play.modelsCount", &l.models_count}, {"ui/model.owner", &l.owner}, {"ui/model.stride", &l.stride},
+        {"ui/gemforge.sockets", &l.sockets}, {"ui/gemforge.socketCount", &l.socket_count}, {"ui/gemforge.mode", &l.mode},
+        {"ui/gemforge.selected", &l.selected}, {"ui/gemforge.weapon", &l.weapon},
+        {"ui/gemforge.arrayData", &l.arr_data}, {"ui/gemforge.arrayCount", &l.arr_count},
+        {"ui/gemforge.arrayCapacity", &l.arr_capacity}};
+    for (const Need& n : need) {
+        int64_t v = 0;
+        if (!sig_constant(n.name, &v) || v < 0) { logf(KILN_LOG_ERROR, "ui.values: Gem Forge: %s did not resolve", n.name); return false; }
+        *n.out = static_cast<size_t>(v);
     }
+    l.slot = l.selected + static_cast<size_t>(g_gem_view.index - g_gem_view.page);
+    const auto apart = [](size_t a, size_t an, size_t b, size_t bn) { return a + an <= b || b + bn <= a; };
+    if (l.stride < 4 || l.owner + 4 > l.stride || l.sockets + 8 > l.stride || l.socket_count + 8 > l.stride ||
+        !apart(l.sockets, 8, l.socket_count, 8) || !apart(l.models, 8, l.models_count, 8) ||
+        g_gem_view.index < g_gem_view.page || !apart(l.mode, 1, l.selected, 8) || !apart(l.weapon, kViewBytes, l.mode, 1) ||
+        !apart(l.weapon, kViewBytes, l.selected, 8) || !apart(l.arr_data, 8, l.arr_count, 8) ||
+        !apart(l.arr_data, 8, l.arr_capacity, 8) || !apart(l.arr_count, 8, l.arr_capacity, 8)) {
+        logf(KILN_LOG_ERROR, "ui.values: Gem Forge: the build's play data, model or selection layout is not one Kiln reads");
+        return false;
+    }
+    g_gem_l = l;
     uintptr_t grid = 0, frame = 0, end = 0, unused = 0;
     for (const char* name : {"ui/GemForgeMenu", "ui/GemForgeLists", "ui/GemForgeCandidates", "ui/GemForgeSourceRet",
          "ui/GemForgeSlotRet", "ui/GemForgeScreenCall", "ui/GemForgeListsCall", "ui/GemForgeGemsCall",
@@ -422,5 +450,6 @@ void gemforge_reset_for_tests() {
     auto& r = gem_ring(); std::lock_guard lk(r.mu);
     r.latest.reset(); r.previous.reset(); r.generation = 0; r.drawing = false;
     g_gem_failed = false; g_gem_app = 0; g_gem_grid_next = nullptr; g_gem_frame_next = nullptr; g_gem_view = {};
+    g_gem_l = {};
 }
 } // namespace kiln::uivalues

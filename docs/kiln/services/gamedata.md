@@ -180,7 +180,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 - **Lifecycle**: registered at world load (before the save is read) or at once when defined later; it stays
   registered until the process ends (a template cannot be removed); a pack definition that goes away is listed as
   `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the template table holds
-  13,000 (12,269 game templates), Kiln refuses clones beyond that.
+  13,000 (12,269 game templates; lab on 1285601), Kiln refuses clones beyond that. Kiln reads the room from the running
+  game; the game data of Enshrouded Patch #2 (0.2.0-dev.32.7) has 12,454 templates, so with the same table 546 are left.
 - **Clients**: a clone is a new template, so clients need its definition. The content sync sends every definition as the
   section's `"add"` list and a Kiln client registers it in its own world before the values. A mod with clones declares
   `"clients": "kiln"` in its manifest; servers then refuse vanilla clients unless `modSync` is `off`.

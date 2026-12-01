@@ -12,14 +12,14 @@
       ]
     },
     "@ui/LootLogWindow.root": {
-      "comment": "its window \"LootLog\" and its 0xf8-byte state block under \"lootLogRoot\", key 0xdc9bcc155e6eba3c (the game's experience line state)",
+      "comment": "its window \"LootLog\" and its 0xf8-byte state block under \"lootLogRoot\" (the game's experience line state; the key, 0xdc9bcc155e6eba3c on client 26430625, is a name hash that differs per build)",
       "find": [
         {
           "scope": {
             "symbol": "ui/LootLogWindow",
             "size": 512
           },
-          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54"
+          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54 24 38 48 89 44 24 38 48 89 5C 24 40 E8 ?? ?? ?? ?? 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA ?? ?? ?? ?? ?? ?? ?? ?? C7 44 24 20 01 00 00 00 41 B8 F8 00 00 00 E8"
         }
       ]
     },
@@ -31,7 +31,7 @@
             "symbol": "ui/LootLogWindow",
             "size": 1024
           },
-          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B",
+          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA ?? ?? ?? ?? ?? ?? ?? ?? 88 85 D0 00 00 00",
           "offset": 3
         }
       ]
@@ -69,7 +69,7 @@
             "symbol": "ui/XpLineDraw",
             "size": 544
           },
-          "pattern": "33 D2 48 8D 4C 24 {ui/xp.frameObj:d8} E8 {ui/UiChildFrame:rel32} 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 45 33 C9 0F 29 74 24 20 48 8D 4D {ui/xp.textObj:d8} F2 0F 11 7C 24 30 4C 8B 80 C8 00 00 00 49 81 C0 {ui/xp.labelStyle:d32} E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 66 0F 6F 0D {ui/XpLabelMargins:rel32} C6 45 {ui/xp.textShown:d8} 01 0F 11 4C 24 20 48 8B 88 C8 00 00 00 F3 0F 10 81 {ui/xp.smallSize:d32} 48 8B 4D {ui/xp.textNode:d8} 66 83 8D {ui/xp.textFlags:d32} 08 F3 0F 11 85 {ui/xp.textSize:d32} E8 {ui/UiNodeMargins:rel32} 48 8D 4C 24 40 E8 {ui/UiPlate:rel32} 48 8D 4D 20 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8"
+          "pattern": "33 D2 48 8D 4C 24 {ui/xp.frameObj:d8} E8 {ui/UiChildFrame:rel32} 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 45 33 C9 0F 29 74 24 20 48 8D 4D {ui/xp.textObj:d8} F2 0F 11 7C 24 30 4C 8B 80 C8 00 00 00 49 81 C0 {ui/xp.labelStyle:d32} E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 66 0F 6F 0D {ui/XpLabelMargins:rel32} C6 45 {ui/xp.textShown:d8} 01 0F 11 4C 24 20 48 8B 88 C8 00 00 00 F3 0F 10 81 {ui/xp.smallSize:d32} 48 8B 4D {ui/xp.textNode:d8} 66 83 8D {ui/xp.textFlags:d32} 08 F3 0F 11 85 {ui/xp.textSize:d32} E8 {ui/UiNodeMargins:rel32} 48 8D 4C 24 40 E8 {ui/UiPlate:rel32} 48 8D 4D 20 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8 {ui/UiFrameEnd:rel32}"
         }
       ]
     },
@@ -98,15 +98,60 @@
       ]
     },
     "@ui/CenterDoorPush": {
-      "comment": "the HUD watcher's door-unlocked message (client 0xb35741-0xb35807): type ui/center.doorType (9: drawn by drawCelebratoryMessage 0xcfdbe0 with its main text only), new = 1, an empty second text, its sound at cfg + ui/center.doorSound, pushed with pauseLoot 0",
+      "comment": "the HUD watcher's door-unlocked message (client 0xb35741-0xb35807): type ui/center.doorType (9: drawn by drawCelebratoryMessage 0xcfdbe0 with its main text only), new = 1, an empty second text, its sound at cfg + ui/center.doorSound, pushed with pauseLoot 0. The pattern holds the whole entry as the game composes it and its push: built at rsp+0x40 (type +0, new +4, the main text's view +8), copied in 16-byte rows to rbp-0x60 with the empty second text at +0x20 and the sound at +0x40, then CenterMessagePush(rbp-0x60): the layout kiln.ui.hudline's banner entry copies (both clients)",
       "find": [
         {
-          "pattern": "C6 44 24 44 01 89 74 24 78 40 88 74 24 7C 66 89 74 24 7E C7 44 24 40 {ui/center.doorType:d8} 00 00 00 E8 ?? ?? ?? ?? 8B D0 48 8D 4C 24 20 E8 ?? ?? ?? ?? 0F 10 44 24 20 48 8B 05 ?? ?? ?? ?? 33 D2 F2 0F 10 54 24 30 0F 11 44 24 48 0F 28 44 24 40 48 8B 88 C8 00 00 00 0F 28 4C 24 50 0F 29 45 A0 0F 28 44 24 70 0F 10 99 {ui/center.doorSound:d32} 48 8D 4D A0"
+          "pattern": "C6 44 24 44 01 89 74 24 78 40 88 74 24 7C 66 89 74 24 7E C7 44 24 40 {ui/center.doorType:d8} 00 00 00 E8 ?? ?? ?? ?? 8B D0 48 8D 4C 24 20 E8 ?? ?? ?? ?? 0F 10 44 24 20 48 8B 05 ?? ?? ?? ?? 33 D2 F2 0F 10 54 24 30 0F 11 44 24 48 0F 28 44 24 40 48 8B 88 C8 00 00 00 0F 28 4C 24 50 0F 29 45 A0 0F 28 44 24 70 0F 10 99 {ui/center.doorSound:d32} 48 8D 4D A0 F2 0F 10 C6 66 0F 14 CA 0F 29 44 24 70 0F 29 45 D0 F2 0F 10 45 90 F2 0F 11 45 F0 0F 29 4C 24 50 0F 29 4D B0 0F 29 7D C0 0F 29 5D E0 E8 {ui/CenterMessagePush:rel32}"
+        }
+      ]
+    },
+    "ui/NativeTextLineChildRet": {
+      "comment": "NativeTextLine(object, text, style, mode): the return point of its ChildFrame(object, 0) call, which opens the text object's own child frame (client 26430625 and 27054636: entry + 0x29). A fault in a row of Kiln's at or after it (a caller's return address strictly after it) may unwind that child",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NativeTextLine",
+            "size": 64
+          },
+          "pattern": "48 83 EC 50 48 8B DA 41 0F B6 F9 33 D2 49 8B F0 4C 8B F1 E8 {ui/UiChildFrame:rel32}",
+          "offset": 24
+        }
+      ]
+    },
+    "ui/NativeTextLineSetupRet": {
+      "comment": "NativeTextLine's cleanup begins at the return point of its style and text setup call (entry + 0x17a on both clients): if the object's frame is not closed (+ui/textline.closed), it ends it when it is open (+ui/frame.open), then marks it closed. A fault up to this point may unwind the child, never after (the game's own pop has begun)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NativeTextLine",
+            "size": 512
+          },
+          "pattern": "49 89 8E 28 01 00 00 49 8B CE 0F 29 44 24 30 F2 0F 11 4C 24 40 E8 ?? ?? ?? ?? 41 80 7E {ui/textline.closed:d8} 00 75 ?? 49 8B CE E8 ?? ?? ?? ?? 49 8B 0E 48 85 C9 74 ?? 41 80 7E {ui/frame.open:d8} 00 74 ?? 49 8B 56 08 E8 ?? ?? ?? ?? 41 C6 46 {ui/textline.closed:d8} 01",
+          "offset": 26
+        }
+      ]
+    },
+    "@ui/UiChildFrame.fields": {
+      "comment": "ChildFrame(frame, id) marks the frame as owning its layout stack entry (+ui/frame.open = 1) once it is pushed",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UiChildFrame",
+            "size": 96
+          },
+          "pattern": "45 33 C0 48 8B 48 18 48 89 0B 48 C7 43 08 00 00 00 00 48 C7 43 10 00 00 00 00 E8 ?? ?? ?? ?? 48 8B CB 48 89 43 08 C6 43 {ui/frame.open:d8} 01 E8 ?? ?? ?? ?? 48 8B C3 48 C7 43 18 00 00 00 00 C6 43 20 00 C6 43 22 00"
         }
       ]
     }
   },
-  "constants": {},
+  "constants": {
+    "ui/frame.open": {
+      "min_votes": 1
+    },
+    "ui/textline.closed": {
+      "min_votes": 1
+    }
+  },
   "features": {
     "ui.hud.lines": {
       "symbols": [
@@ -125,9 +170,17 @@
         "ui/NativeTextLine",
         "ui/NativeTextDraw",
         "ui/UiFrameEnd",
-        "ui/UiApp"
+        "ui/UiApp",
+        "ui/NativeTextLineChildRet",
+        "ui/NativeTextLineSetupRet",
+        "@ui/UiChildFrame.fields",
+        "@ui/NativeTextLine.extent",
+        "@ui/NativeTextSetup.extent",
+        "@ui/UiChildFrame.extent"
       ],
       "constants": [
+        "ui/text.lastDword",
+        "ui/frame.lastByte",
         "ui/ui.config",
         "ui/xp.frameObj",
         "ui/xp.textObj",
@@ -136,7 +189,9 @@
         "ui/xp.smallSize",
         "ui/xp.textNode",
         "ui/xp.textFlags",
-        "ui/xp.textSize"
+        "ui/xp.textSize",
+        "ui/frame.open",
+        "ui/textline.closed"
       ]
     },
     "ui.hud.banner": {

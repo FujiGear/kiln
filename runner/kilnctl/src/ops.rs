@@ -777,8 +777,8 @@ pub fn port_flow(inst: &Instance, old: Option<PathBuf>, new: &Path, f: &FlowArgs
             rep.symbols.0, rep.symbols.1, rep.constants.0, rep.constants.1,
             r.tests.iter().map(|(t, x)| format!("{t} {}/{}", x.pass, x.pass + x.fail)).collect::<Vec<_>>().join(", "));
         let p = sigport::mark_verified(inst, &rep, &note)?;
-        // the new build's green run is the next update's baseline
-        std::fs::write(gate::baseline_path(inst), serde_json::to_string_pretty(r)? + "\n")?;
+        // the new build's green run (and its capability table) is the next update's baseline
+        gate::record_baseline(inst, r)?;
         println!("verified  wrote {} (a copy for the repository: {})", p.display(),
             rep.out.join(format!("verified-{new_sha}.json")).display());
         marked = Some(p);
@@ -864,13 +864,16 @@ pub fn gate_cmd(inst: &Instance, o: &gate::GateOpts, baseline: bool) -> Result<i
     }
     let mut r = gate::run(inst, o)?;
     if baseline {
-        if !r.kiln_active || r.tests.values().any(|t| !t.summary) {
-            bail!("not recorded as baseline: Kiln inactive or a test without summary");
+        if let Some(why) = gate::baseline_refusal(&r) {
+            bail!("not recorded as baseline: {why}");
         }
         r.green = true;
         r.reasons.clear();
-        std::fs::write(gate::baseline_path(inst), serde_json::to_string_pretty(&r)? + "\n")?;
+        gate::record_baseline(inst, &r)?;
         println!("gate: baseline recorded: {}", gate::baseline_path(inst).display());
+        if r.capabilities_file.is_none() {
+            println!("gate: note: the copy wrote no {}; later gates cannot compare capabilities with this baseline", crate::capsweep::CAPS_REL);
+        }
         return Ok(0);
     }
     Ok(if r.green { 0 } else { 1 })

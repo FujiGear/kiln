@@ -3699,6 +3699,8 @@
     },
     "build": "build {build}",
     "buildVerified": "build {build}, verified",
+    "buildNotVerified": "build {build}, not verified yet",
+    "buildTip": "The game's exe (sha256): {sha}",
     "buildUnknown": "build unknown",
     "game": "Game",
     "profileTip": "The loaded profile: Settings, Profiles",
@@ -4012,6 +4014,7 @@
     "chain": {
       "build": "Build {build}",
       "buildVerified": "Build {build}, verified",
+      "buildNotVerified": "Build {build}, not verified yet",
       "game": "The game",
       "kilnProxy": "Kiln proxy {version}",
       "proxy": "{kind} proxy",
@@ -4832,7 +4835,9 @@
       "launch": "before launch",
       "modpack": "modpack",
       "manual": "manual",
-      "restore": "before restore"
+      "restore": "before restore",
+      "withoutMods": "before a start without mods",
+      "unverified": "before an unverified start"
     },
     "title": "Backups",
     "when": "When",
@@ -4847,7 +4852,7 @@
     "unavailable": "Backups unavailable",
     "label": "Save backups",
     "none": "No backups",
-    "noneHint": "Kiln backs up before a launch with different mods.",
+    "noneHint": "Kiln backs up before a launch with different mods and before every start without mods.",
     "restoreAsk": "Restore this backup?",
     "restoreMessage": "Your current saves are backed up first. Steam Cloud may then ask which copy to keep: pick {local}.",
     "local": "local",
@@ -5665,7 +5670,13 @@
       "endIt": "End it and continue",
       "cannotEnd": "Close it yourself (look for it in your taskbar or tray), then choose Try again.",
       "stillRunning": "The other launcher is still open. It may be asking you something in its window: answer it there, then choose Try again.",
-      "notShown": "The other launcher did not come forward. Look for it in your taskbar, or close it here."
+      "notShown": "The other launcher did not come forward. Look for it in your taskbar, or close it here.",
+      "errGone": "The other launcher closed or changed in the meantime. Kiln looks again.",
+      "errNotWaiting": "This launcher no longer waits for another one.",
+      "errUnreachable": "Kiln could not reach the other launcher. Close it yourself, then choose Try again.",
+      "errEndFailed": "Kiln could not end the other launcher. Close it yourself, then choose Try again.",
+      "errStillHeld": "The other launcher still uses your settings, profiles and mods. Close it, then choose Try again.",
+      "errFailed": "This launcher could not go on. The details are in the launcher's log."
     },
     "snapshotGate": {
       "title": "The copy from before the beta could not be completed",
@@ -6150,9 +6161,11 @@
     "commandWindows": "What Play runs (in the game folder)",
     "savedDirect": "Kiln starts this game directly now",
     "savedSteam": "Kiln starts this game through Steam now",
-    "unknownBuild": "This game version is not verified by Kiln yet (build {hash}). Saves may not be safe and things may not work right.",
+    "unknownBuild": "This game version is not verified by Kiln yet. Saves may not be safe and things may not work right.",
     "unknownBuildTitle": "Unverified game version",
     "continueUnverified": "Continue with mods anyway?",
+    "withoutModsLoss": "Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves.",
+    "withoutModsBackup": "Kiln backs up your saves first. To get them back: Saves, Backups, Restore.",
     "continue": "Continue",
     "policyAsk": "Ask on unverified builds",
     "policyVerified": "Verified builds only",
@@ -7638,7 +7651,7 @@
       "pickItem": "Pick item",
       "notFound": "No items were found in this inventory, and the editor cannot tell for sure where it sits in this save. If the game shows items here, they could not be read: nothing can be added. A copy of this save sent to us helps fix it.",
       "modItem": "Mod item, kept untouched",
-      "hiddenModItem": "{place} holds a hidden item from another mod (id {id}); Kiln keeps it untouched.",
+      "hiddenModItem": "{place} holds an item Kiln does not know yet (id {id}); Kiln keeps it untouched.",
       "place": {
         "backpack": "Backpack slot {n}",
         "swap": "Swap bar slot {n}",
@@ -7801,7 +7814,7 @@
       },
       "unknownItem": "Unknown item (0x{h})",
       "errors": {
-        "unknownItems": "Unknown items in this save (a mod that is gone?): read-only",
+        "unknownItems": "Items Kiln does not know yet in this save (from a newer game version, DLC, or a mod that is not installed): read-only",
         "levelXp": "Invalid level or XP",
         "skill": "Invalid skill",
         "item": "Unknown item: {id}",

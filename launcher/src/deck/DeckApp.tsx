@@ -18,7 +18,7 @@ import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire } from "./Fire";
 import { focusable, focusFirst, move } from "./focus";
 import { Glyph, useGlyphStyle } from "./glyphs";
-import { isDir, useDeckInput, usePads, type Press } from "./input";
+import { isDir, nativeReaderOff, nativeReaderOn, useDeckInput, usePads, type Press } from "./input";
 import { topLayer, useInertBelowTop, useLayers, type DeckAction } from "./layers";
 import { DeckToaster, Dialog, Row } from "./ui";
 import { DeckDataFolderNotice } from "./DataFolder";
@@ -98,14 +98,15 @@ function useNative() {
     if (!api.isTauri()) return;
     let live = true;
     api.deckFullscreen(true).catch(() => {});
-    api.deckGamepad(true).then((st) => {
-      if (!live) return;
+    // input.ts nativeReaderOn: taken over from the start's screens (deck/gatePad.ts) without a gap
+    nativeReaderOn().then((st) => {
+      if (!live || !st) return;
       usePads.setState({ native: Object.fromEntries(st.devices.map((d) => [d.device, { name: d.name, vendor: d.vendor, product: d.product }])) });
     }).catch(() => {});
     return () => {
       live = false;
       usePads.setState({ native: {}, nativeSeen: false });
-      api.deckGamepad(false).catch(() => {});
+      nativeReaderOff().catch(() => {});
       api.deckFullscreen(false).catch(() => {});
     };
   }, []);

@@ -28,12 +28,15 @@ from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
 FEATURE = "emf.net_client"
-# client 26430625 and 27054636 (0.2.0-dev.32.6): ChatClientSend, ClientOutboxFlush and ChatLogAdd are the same
+# client 26430625, 27054636 and 27063612 (0.2.0-dev.32.6): ChatClientSend, ClientOutboxFlush and ChatLogAdd are the same
 # instructions on both (relocations aside)
 BUILDS = {"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77":
           {"emf/ChatClientSend": 0xEB1220, "emf/ClientOutboxFlush": 0x871EF0, "chat/ChatLogAdd": 0xE6E1C0},
           "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c":
-          {"emf/ChatClientSend": 0xED1070, "emf/ClientOutboxFlush": 0x878310, "chat/ChatLogAdd": 0xE8DB80}}
+          {"emf/ChatClientSend": 0xED1070, "emf/ClientOutboxFlush": 0x878310, "chat/ChatLogAdd": 0xE8DB80},
+          # client hotfix 27063612: 27054636's code moved
+          "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d":
+          {"emf/ChatClientSend": 0xED1B50, "emf/ClientOutboxFlush": 0x8782D0, "chat/ChatLogAdd": 0xE8E660}}
 
 
 def cases(client):
@@ -47,7 +50,7 @@ def cases(client):
             cls.symbols, cls.constants, cls.features = Resolver(cls.image, cls.tree.doc).run()
 
         def test_pinned_image(self):
-            self.assertIn(self.sha, BUILDS, "client 26430625 or 27054636")
+            self.assertIn(self.sha, BUILDS, "client 26430625, 27054636 or 27063612")
 
         def test_resolution_and_the_chat_slot(self):
             self.assertIn(FEATURE, self.tree.doc["features"])

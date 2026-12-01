@@ -165,6 +165,39 @@ int main() {
         check(std::string(stage_name(Stage::drawing)) == "the overlay's first draw" &&
               std::string(stage_name(Stage::frame)) == "first frame presented");
     }
+    // 0.2.0-dev.32.8 (the owner's start, 2026-12-01): the overlay drew and presented its first frame, then the game froze in
+    // Wine/Xwayland's swapchain (vkAcquireNextImageKHR: VK_TIMEOUT; the same with Kiln not loaded) and was killed, twice.
+    // Both read "the overlay's first draw" and locked the overlay off. A start that ends at "the game stalled after the
+    // overlay's first frame" is neither counted nor guarded; real deaths at the first draw still lock after two.
+    {
+        auto stalled = begin({}, "s").record;
+        stalled.stage = Stage::stalled;
+        const auto next = begin(stalled, "s");
+        check(!next.off && next.record.phase == Phase::trying && next.record.stage == Stage::begun &&
+              next.record.failures == 0);
+        auto again = next.record;
+        again.stage = Stage::stalled;  // the second kill of the frozen game
+        const auto third = begin(again, "s");
+        check(!third.off && third.record.phase == Phase::trying && third.record.failures == 0);
+        // a real death at the first draw after a stall: counted (guarded), the history kept through later stalls
+        auto crashed = third.record;
+        crashed.stage = Stage::drawing;
+        const auto guarded = begin(crashed, "s");
+        check(guarded.off && guarded.record.phase == Phase::guarded && guarded.record.failures == 1 &&
+              guarded.record.failed_stage == Stage::drawing);
+        auto tried = begin(guarded.record, "s").record;
+        tried.stage = Stage::stalled;
+        const auto after_stall = begin(tried, "s");
+        check(!after_stall.off && after_stall.record.failures == 1 && after_stall.record.failed_stage == Stage::drawing);
+        // and a second real death at the first draw locks, the stall between them notwithstanding
+        auto crashed_again = after_stall.record;
+        crashed_again.stage = Stage::drawing;
+        check(begin(crashed_again, "s").off && begin(crashed_again, "s").record.phase == Phase::locked);
+        // a stalled start that exits normally, or whose game presents normally again, is complete as before
+        check(at_exit(tried).phase == Phase::complete && idle(tried).phase == Phase::complete);
+        auto resumed = tried; resumed.stage = Stage::frame;
+        check(finish(resumed).phase == Phase::complete && finish(resumed).failures == 0);
+    }
     // The owner's 0.2.0-dev.29.18 candidate, 2026-11-19 (Proton): the game died while the overlay was starting (stage:
     // hooks installed), the next start ran guarded and quit normally from the main menu after 26 s, and the start after
     // it was guarded again, and again: a guarded start earned the retry only by running a minute, and the exit left a
@@ -181,7 +214,7 @@ int main() {
         check(guarded.off && guarded.record.phase == Phase::guarded && guarded.record.failed_stage == Stage::hooks &&
               guarded.record.failures == 1);
         check(parse(encode(guarded.record), disk));
-        check(encode(disk) == "4 2 1 1 1 0 - " + m + "\n");  // the owner's file in today's format (no Kiln version given)
+        check(encode(disk) == "5 2 1 1 1 0 - " + m + "\n");  // the owner's file in today's format (no Kiln version given)
         // its normal quit (code 0, Kiln's exit steps ran: overlay_guard_exit): the record no longer reads guarded
         const auto quit = at_exit(disk);
         check(quit.phase == Phase::retry && quit.failures == 1 && quit.failed_stage == Stage::hooks);
@@ -264,7 +297,7 @@ int main() {
               cleared.modules == m && cleared.stage == Stage::begun);
         const auto next = begin(cleared, m);
         check(!next.off && next.record.phase == Phase::trying && next.record.kiln == now);
-        check(encode(next.record) == "4 1 0 0 0 0 " + now + " " + m + "\n");
+        check(encode(next.record) == "5 1 0 0 0 0 " + now + " " + m + "\n");
         Record disk;
         check(parse(encode(next.record), disk) && disk.kiln == now && disk.modules == m && disk.phase == Phase::trying);
         // a wrapper recovery and a guarded record of an old Kiln are cleared too
@@ -286,7 +319,7 @@ int main() {
         check(!parse("3 4 1 1 2 0 " + std::string(65, 'v') + " " + m + "\n", disk));
         check(!parse("3 4 1 1 2 2 " + now + " " + m + "\n", disk));
         check(!parse("3 4 1 1 2 0 " + now + " " + m + " extra\n", disk));
-        check(!parse("5 4 1 1 2 0 " + now + " " + m + "\n", disk));
+        check(!parse("6 4 1 1 2 0 " + now + " " + m + "\n", disk));  // a future format
         check(!parse("4 4 1 1 2 0 " + m + "\n", disk));                   // format 4 without the version field
         check(!parse("4 0 7 0 0 0 " + now + " " + m + "\n", disk));       // no stage 7
         check(!parse("3 0 6 0 0 0 " + now + " " + m + "\n", disk));       // format 3 had no stage 6
@@ -296,7 +329,12 @@ int main() {
         check(parse("3 2 4 4 1 0 " + now + " " + m + "\n", disk) && disk.stage == Stage::swapchain);
         check(parse("4 1 5 0 0 0 " + now + " " + m + "\n", disk) && disk.stage == Stage::drawing);
         check(parse("4 0 6 5 0 0 " + now + " " + m + "\n", disk) && disk.stage == Stage::frame && disk.failed_stage == Stage::drawing);
-        check(encode(disk) == "4 0 6 5 0 0 " + now + " " + m + "\n");
+        check(encode(disk) == "5 0 7 5 0 0 " + now + " " + m + "\n");  // written in today's format
+        // format 5 (0.2.0-dev.32.8): 6 the game stalled after the overlay's first frame, 7 the frames presented
+        check(parse("5 1 6 5 1 0 " + now + " " + m + "\n", disk) && disk.stage == Stage::stalled && disk.failed_stage == Stage::drawing);
+        check(parse("5 0 7 0 0 0 " + now + " " + m + "\n", disk) && disk.stage == Stage::frame);
+        check(!parse("5 0 8 0 0 0 " + now + " " + m + "\n", disk));       // no stage 8
+        check(std::string(stage_name(Stage::stalled)) == "the game stalled after the overlay's first frame");
         // the version as one bounded token
         check(kiln_token("0.2.0-dev.29.19+20261119.c370680") == "0.2.0-dev.29.19+20261119.c370680");
         check(kiln_token("") == "unknown" && kiln_token("a b\tc\n") == "a_b_c_" && kiln_token(std::string(100, 'x')).size() == 64);

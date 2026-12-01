@@ -397,7 +397,7 @@ see the game unchanged. Native: in-core `kiln.ui.values` (`native/core/abi/servi
 resolve. They are on in every game since 0.2.0-dev.29, subject to their dependencies, but none has been confirmed
 in a real game by the checks above ([services/caps.md](services/caps.md#the-client-gate-dev28)).
 
-These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They require the measured client build 26430625 (SHA `5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77`); after a game update they are off until Kiln is updated. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
+These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They need a client build with a verified build record (sigdb/builds): every offset, size and stride of the game's UI memory they read is measured on that build (a capture in its code, or a value a pattern of the feature pins), and the record's holds keep off whatever Kiln has not re-checked there ([sigport.md](sigport.md#holds)). Client builds 26430625 and, since 0.2.0-dev.32.7, 27054636; after a game update they are off until Kiln has such a record for the new build. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
 
 **A provider** (`UiBarProvider`) gets the context, the item (`UiItemView`) and the value as the earlier providers left
 it, and answers `UiProviderDecision.Pass`, `.Replace(new UiBarEdit(...))` (only its non-null fields change) or
@@ -1943,6 +1943,36 @@ a queue it does not draw on). A start that died after its swapchain was made but
 "swapchain created") did none of the overlay's own work: since 0.2.0-dev.30.2 it guards the one start after it and
 never counts towards the lock below; kiln.log says "before Kiln's overlay drew anything".
 
+A game that stalls after the overlay's first frame is not an overlay failure (since 0.2.0-dev.32.8). The case: the
+overlay drew and presented its first frame, then the game froze in Wine/Xwayland's swapchain (`vkAcquireNextImageKHR`
+returning `VK_TIMEOUT`; the game froze the same way with Kiln not loaded), and the player killed it. Before, the record
+still read "the overlay's first draw", so two such kills turned the overlay off ("it failed twice") until the record was
+deleted. Now the guard judges each 20 second window after the overlay's first frame. A window in which the game
+presented no frame at all, and in which none of Kiln's drawing began or was still running, means the game itself
+stalled. The record moves to stage "the game stalled after the overlay's first frame", and kiln.log warns "the game has
+stalled ... if the game is closed or ends while it is stuck, that is not counted against Kiln's overlay". A start that
+ends at that stage is neither counted nor guarded. The next start keeps the failure history as it was, and kiln.log then
+says "during the last start the game stalled after Kiln's overlay had presented its first frame ... it is not counted as
+an overlay failure". The overlay's next draw moves the record back to "the overlay's first draw" before any of its work,
+and so does its drawing turning off for a failure of its own. So a crash in Kiln's drawing after a stall still counts,
+and kiln.log says "Kiln's overlay draws again after the game's stall". A window with frames in it ends the stall too,
+since each frame went through Kiln's present hook: kiln.log says "the game presents frames again after its stall". These
+still count as before:
+
+- a death during the overlay's first draw, before its first frame is presented;
+- a death in any window with frames in it: quickly after the first frame, while the game loads slowly, or while Kiln's
+  overlay draws;
+- a window without frames because Kiln's own drawing never returned.
+
+Two such deaths at the first draw still keep the drawing off. A stall is noticed after one whole window without a
+frame: 20 to 40 seconds after the game's last frame. A game killed sooner counts as before. The limits: the guard sees
+the game's frames, Kiln's draws and whether a draw is running, nothing else. So a hang of Kiln's own outside its drawing
+reads as the game's stall too: Kiln's GPU work that hangs the device after its submit (the game's next frames never
+come), or the game's present call stuck in Kiln's hook before the drawing (a mod's work before the overlay, the wait for
+Kiln's lock). A death in the first frames after a stall, before that window ends, is not counted either. If the game
+stalls this way at every start and the log names the stall each time, turn the overlay's drawing off in Kiln's settings
+(kiln.json `ui.overlay` "off") to see whether the game still stalls without it.
+
 On the next start only overlay drawing steps aside. Keys, native game-menu rows and
 `kiln.ui.tick` remain available. The drawing capability rows in
 `kiln/state/capabilities.json` carry the reason. The log says:
@@ -1971,13 +2001,15 @@ wrapper-change recovery are cleared, and `kiln.log` says "Kiln was updated since
 before 0.2.0-dev.29.19 cannot read the new record; it starts without it (it tries the overlay) and logs that it could
 not understand the file. To re-enable it, close the
 game and delete `kiln/state/overlay-start.guard` (or draw anyway with kiln.json `ui.overlay` "on" or `KILN_UI_OVERLAY=1`,
-which leave the record as it is). The record is one line, `4 <phase> <stage> <failed stage> <failures>
-<wrapper retry> <Kiln version> <wrappers>` (`-` for no version; format 3, from 0.2.0-dev.29.19, has no first-draw
-stage, its stage 5 is the frames presented; format 2, before 0.2.0-dev.29.19, has no version; a Kiln before
-0.2.0-dev.30.2 cannot read format 4 and starts without the record);
+which leave the record as it is). The record is one line, `5 <phase> <stage> <failed stage> <failures>
+<wrapper retry> <Kiln version> <wrappers>` (`-` for no version; format 4, from 0.2.0-dev.30.2, has no stalled stage,
+its stage 6 is the frames presented; format 3, from 0.2.0-dev.29.19, has no first-draw stage, its stage 5 is the frames
+presented; format 2, before 0.2.0-dev.29.19, has no version; a Kiln before 0.2.0-dev.30.2 cannot read format 4, one
+before 0.2.0-dev.32.8 cannot read format 5, and they start without the record);
 phase 0 is complete, 1 an attempt (the overlay starting, or a start that died during it),
 2 a guarded start, 3 a guarded start that exited normally, 4 locked; stage 0 is before hooks, 1 hooks installed,
-2 instance seen, 3 device seen, 4 swapchain created, 5 the overlay's first draw, 6 the overlay's frames presented. Removing a detected graphics wrapper
+2 instance seen, 3 device seen, 4 swapchain created, 5 the overlay's first draw, 6 the game stalled after the overlay's
+first frame, 7 the overlay's frames presented. Removing a detected graphics wrapper
 also permits a new attempt, as does adding or replacing one. The guard compares the paths,
 sizes and the first and last 64 KiB of `sl.interposer.dll`, `dxgi.dll`, `ReShade64.dll`,
 `opengl32.dll`, and `powrprof.dll` directly in the game folder or its `Streamline/` folder, and OptiScaler's DLL when

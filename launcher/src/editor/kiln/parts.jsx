@@ -48,7 +48,7 @@ export function Slot({ entry, selected, onClick, onDoubleClick, drag, drop, n, s
       data-deck-id={deckId} data-deck-a={deckA} {...(drag || {})} {...props}>
       {entry && <img src={iconOf(entry.itemId)} alt="" draggable={false} loading={lazy ? 'lazy' : undefined} decoding={lazy ? 'async' : undefined} />}
       {n !== undefined && <span className="ke-slot-n">{n}</span>}
-      {/* `mod`: an item another mod keeps in this slot (no table has it): a lock, no count (its count bits are the mod's) */}
+      {/* `mod`: an item no table has in this slot (a newer game version, DLC or a mod not installed): a lock, no count (its count bits are not known) */}
       {mod && <svg className="ke-slot-lock" viewBox="0 0 24 24" aria-hidden><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" /></svg>}
       {entry && !mod && it?.maxStack > 1 && <span className="ke-slot-count">{entry.count}</span>}
       {entry && !mod && !(it?.maxStack > 1) && entry.level !== undefined && <span className="ke-slot-count lv">{entry.level}</span>}
