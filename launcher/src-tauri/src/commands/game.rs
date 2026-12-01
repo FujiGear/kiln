@@ -15,11 +15,13 @@ pub async fn game_list() -> Result<Vec<GameInstall>, Error> {
         // prefix guessed for a custom folder) is brought in line once
         let roots = crate::state::steam_roots();
         Ok(known.into_iter().map(|g| {
-            if g.kind == game::GameKind::Client && kiln_manage::direct::mode_of(&d, &g) == kiln_manage::direct::StartMode::Direct {
+            let g = if g.kind == game::GameKind::Client && kiln_manage::direct::mode_of(&d, &g) == kiln_manage::direct::StartMode::Direct {
                 game::sync_start(&d, &g, &roots).unwrap_or(g)
             } else {
                 g
-            }
+            };
+            // (0.2.0-dev.32.7) a game update since the folder was added: the record takes the app manifest's build id
+            game::refresh_build(&d, &g).unwrap_or(g)
         }).collect())
     })
     .await

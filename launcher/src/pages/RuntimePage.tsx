@@ -11,6 +11,7 @@ import { partRows, partsFor, resolveParts, selectParts, type PartState } from ".
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
+import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
 import { rich, t, useT } from "../i18n";
 import {
   Banner, Button, Card, ConfirmDanger, DropZone, EmptyState, Modal, Page, PageHeader, Skeleton, Table,
@@ -136,7 +137,7 @@ export default function RuntimePage() {
       )}
 
       <Card title={t("runtime.chainTitle")} sub={live ? t("runtime.chainLive") : t("runtime.chainNotLive")}>
-        {status.isLoading ? <Skeleton lines={2} /> : status.error ? <EmptyState title={t("runtime.stateUnreadable")} hint={errorText(status.error)} /> : <ChainView st={st} boot={boot.data?.boot ?? null} live={live} build={game.buildId} />}
+        {status.isLoading ? <Skeleton lines={2} /> : status.error ? <EmptyState title={t("runtime.stateUnreadable")} hint={errorText(status.error)} /> : <ChainView st={st} boot={boot.data?.boot ?? null} live={live} build={currentBuild(game, status.data)} />}
       </Card>
 
       {st?.receipt && (
@@ -298,13 +299,13 @@ function ChangeOutcome({ change, installed, platform, onDismiss }: { change: Run
   );
 }
 
-function ChainView({ st, boot, live, build }: { st: InstallState | undefined; boot: BootJson | null; live: boolean; build: string | null }) {
+function ChainView({ st, boot, live, build }: { st: InstallState | undefined; boot: BootJson | null; live: boolean; build: CurrentBuild }) {
   const t = useT();
   const chained = st?.receipt?.replaced.filter((r) => r.action === "chained") ?? [];
   const backed = st?.receipt?.replaced.filter((r) => r.action === "backed-up") ?? [];
   const chain = boot?.chain ?? [];
   type Node = { file: string; what: string; kind: "game" | "kiln" | "other" | "bad" | "end" };
-  const nodes: Node[] = [{ file: "enshrouded.exe", what: build ? boot?.exe?.verified ? t("runtime.chain.buildVerified", { build }) : t("runtime.chain.build", { build }) : t("runtime.chain.game"), kind: "game" }];
+  const nodes: Node[] = [{ file: "enshrouded.exe", what: buildLine(build, "runtime.chain") ?? t("runtime.chain.game"), kind: "game" }];
   nodes.push({ file: "dinput8.dll", what: st?.installed ? t("runtime.chain.kilnProxy", { version: st.proxy?.version ?? "" }) : st?.proxy && st.proxy.kind !== "none" ? t("runtime.chain.proxy", { kind: st.proxy.kind }) : t("runtime.chain.system"), kind: st?.installed ? "kiln" : "other" });
   const seen = new Set<string>();
   for (const c of chain) {

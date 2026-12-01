@@ -25,6 +25,7 @@ import { isDefaultProfile, useMods } from "../shell/useMods";
 import { MainList } from "./mods/MainList";
 import { StartProgress } from "../shell/StartPanel";
 import { preStartLine } from "../shell/startProgress";
+import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
@@ -196,7 +197,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const kilnNote = change?.state === "failed" ? { text: t("play.kilnNote.failed"), tone: "err", title: t("play.kilnNote.failedTip", { what: change.what, error: change.error?.message ?? "" }) }
     : rt?.switchBack ? { text: t("play.kilnNote.beta"), tone: "warn", title: t("play.kilnNote.betaTip", { version: rt.switchBack.to }) }
     : rt?.upgradeAvailable ? { text: t("play.kilnNote.ready"), tone: "warn", title: t("play.kilnNote.readyTip", { version: rt.upgradeAvailable }) } : null;
-  const build = game.buildId ? boot?.exe?.verified ? t("play.buildVerified", { build: game.buildId }) : t("play.build", { build: game.buildId }) : t("play.buildUnknown");
+  // (0.2.0-dev.32.7) the build as Steam says it now and Kiln's check of the exe as it is now (the banner's), not the
+  // install record's build id and the last boot's word: both stale after a game update (shell/gameBuild.ts)
+  const cb = currentBuild(game, s);
+  const build = buildLine(cb, "play") ?? t("play.buildUnknown");
   // only a profile other than the default is named on the main screen
   const other = rt?.installed && cur && !isDefaultProfile(cur) ? cur : null;
   const showList = !!rt?.installed && (!!mods.profileId || list.length > 0);
@@ -207,7 +211,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     <>
       <section className={"k-hero" + (showList ? " with-mods" : "")} aria-label={t("play.label")}>
         <div className="k-hero-kicker">
-          <span>Enshrouded · {build}</span>
+          <span data-testid="game-build" title={buildTip(cb)}>Enshrouded · {build}</span>
           {clients.length > 1 && (
             <select className="k-kicker-select" aria-label={t("play.game")} value={game.id} onChange={(e) => setGameId(e.target.value)}>
               {clients.map((g) => <option key={g.id} value={g.id}>{g.path.split(/[\\/]/).filter(Boolean).slice(-3).join("/")} · {sourceWord(g)}</option>)}

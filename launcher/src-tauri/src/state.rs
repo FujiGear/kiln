@@ -285,6 +285,8 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
         newer_mods,
         start,
         build,
+        // (0.2.0-dev.32.7) the app manifest's build id now: the install record's is the one seen when it was added
+        steam_build: kiln_manage::game::steam_build_now(install),
         // (dev.29.18) OptiScaler next to the game: what Kiln's overlay does with it
         graphics_tools: if client { kiln_manage::game::graphics_tools(&install.path) } else { Vec::new() },
         // (dev.29.18) tools next to which Kiln's frame cap and DLSS settings step aside

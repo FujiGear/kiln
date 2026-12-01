@@ -365,6 +365,9 @@ export interface GameStatus {
   start?: StartMode;
   /** (dev.29.17) Whether Kiln knows the exe's build; absent when it cannot be told. */
   build?: BuildCheck;
+  /** (0.2.0-dev.32.7) Steam's build id now: the app manifest read on each status (`GameInstall.buildId` is the one
+   *  recorded when the folder was added). Absent when no manifest names the folder. */
+  steamBuild?: string;
   /** (dev.29.18) Graphics tools next to the game that change what Kiln's in-game overlay does (OptiScaler); absent or
    *  empty: none (kiln_manage::game::graphics_tools). */
   graphicsTools?: GraphicsToolNote[];

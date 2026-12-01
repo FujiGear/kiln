@@ -97,16 +97,20 @@ Kiln checks the executable against the build records of the installed runtime, o
 install. On an unverified build under the default `ask` policy, the launcher offers Continue or Cancel before
 a modded start:
 
-> This game version is not verified by Kiln yet (build `<first 8 hex digits>`). Saves may not be safe and things may not work right. Continue with mods anyway?
+> This game version is not verified by Kiln yet. Saves may not be safe and things may not work right. Continue with mods anyway?
+
+The exe's SHA-256 is in the sentence's hover, not in the sentence (0.2.0-dev.32.7). The in-game dialog names the
+first 8 hex digits.
 
 The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
 the game with Kiln idle. A start from the launcher where you already pressed Continue tells the game, so it does
 not ask again; a start from Steam's Play button asks in the game. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
 idle on unverified builds. Dedicated servers warn and continue under the default.
 
-The eight digits identify the SHA-256 of the executable. Kiln reads
-`kiln/sigdb/builds/<client|server>/<sha256>.json` and requires `"verified": true` for a verified build. The
-game's own version number is insufficient because two executables can report the same version.
+**Where the build comes from.** The hash is the SHA-256 of `enshrouded.exe` (on a dedicated server
+`enshrouded_server.exe`). Kiln reads `kiln/sigdb/builds/<client|server>/<sha256>.json` and requires `"verified": true`.
+The game's own build number (its `svn`) is not enough: two exes of the same game version can differ, and Kiln's hooks go
+to exact places in one exe.
 
 **What to do** (GitHub issue 99):
 - A Steam copy: in Steam, Enshrouded > Properties > **Betas** should be "None" (the public branch), and Installed Files >

@@ -692,7 +692,8 @@ pub struct BuildCheck {
     pub policy: crate::config::BuildPolicy,
 }
 
-/// The warning also shown in the launcher as `gameStart.unknownBuild`.
+/// The sentence for an unverified build in the support report; the launcher's i18n `gameStart.unknownBuild` says the
+/// same without the hash (the hash is in its hover).
 pub fn unknown_build_sentence(short: &str) -> String {
     format!("This game version is not verified by Kiln yet (build {short}). Saves may not be safe and things may not work right.")
 }
