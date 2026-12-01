@@ -136,12 +136,12 @@ internal static class CommandBrowser
     internal static string? Mod { get => _mod; set => _mod = value; }
     internal static string? Selected { get => _selected; set => _selected = value; }
 
-    /// <summary>The browser is on screen this frame, so it may ask the server: with the shell (a kiln.ui with the layout calls
-    /// and the theme) when the shell shows its Commands section, never because of the old page's tab, which the shell does
-    /// not draw; on an older kiln.ui when the old page's menu is open on its Commands tab. Render thread (UiEngine's frame).</summary>
-    internal static bool Shown(bool shell, bool menuOpen, bool pageShown) => shell
+    /// <summary>The browser is open this frame, so it may ask the server: the native host must still be open (UiEngine calls
+    /// before the shell processes a native close), and the shell must be open on Commands, not just drawing its closing
+    /// motion. On an older kiln.ui, the old page's Commands tab decides. Render thread (UiEngine's frame).</summary>
+    internal static bool Shown(bool shell, bool menuOpen, bool pageShown) => (menuOpen || pageShown) && (shell
         ? KilnShell.Shows(ShellSection.Commands)
-        : (menuOpen || pageShown) && ModManagerHost.Page.Section == ModManagerSection.Commands;
+        : ModManagerHost.Page.Section == ModManagerSection.Commands);
 
     /// <summary>The "kiln.commands" key: the Kiln menu on Commands. The shell's section is on its rail in a world (elsewhere the
     /// menu opens where it was); an older kiln.ui shows the old page's Commands tab. Any thread.</summary>
@@ -189,7 +189,7 @@ internal static class CommandBrowser
 
     internal static void Draw(UiDraw ui, PageRect rect, float scale, bool backed)
     {
-        Update(true);
+        // UiEngine alone drives the lifecycle: the shell also draws this fallback during noninteractive closing motion.
         var (left, mid, right) = ModManagerPage.Columns(rect.Width, scale);
         var gap = ModManagerPage.ColumnGap * scale;
         var columns = new[] { new PageRect(rect.X, rect.Y, left, rect.Height),

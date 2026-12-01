@@ -330,8 +330,8 @@ internal static partial class KilnShell
         if (listed != Nav.IsListed(ShellSection.Commands)) Nav.SetListed(ShellSection.Commands, listed);
     }
 
-    /// <summary>The shell shows <paramref name="s"/>: open there, or still drawing it while it closes. Render thread.</summary>
-    internal static bool Shows(ShellSection s) => (Nav.IsOpen || Motion.Visible) && Nav.Section == s;
+    /// <summary>The shell is open on <paramref name="s"/>. Closing motion draws it but must not request data. Render thread.</summary>
+    internal static bool Shows(ShellSection s) => Nav.IsOpen && Nav.Section == s;
 
     /// <summary>The shell's modal layer (lane C5), or null.</summary>
     internal static IShellModal? Modal

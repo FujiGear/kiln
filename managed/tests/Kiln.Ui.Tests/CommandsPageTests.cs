@@ -78,6 +78,60 @@ public sealed class ShellPlaceTests : IDisposable
     }
 
     [Fact]
+    public void ANativeCloseStopsTheRetryBeforeTheShellProcessesThatFrame()
+    {
+        PageCommands.Listed = () => true;
+        KilnShell.SyncListed();
+        KilnShell.SetForTests(open: true, section: ShellSection.Commands);
+        var model = new CommandBrowserModel();
+        var peer = new object();
+        uint asked = 0;
+        uint Ask() => ++asked;
+        model.Update(peer, 1, CommandIndexLink.Available,
+            CommandBrowser.Shown(shell: true, menuOpen: true, pageShown: false), 0, Ask);
+        Assert.Equal(1u, asked);
+        // UiEngine updates the browser before KilnShell.Frame: native already closed the menu, Nav still says open.
+        model.Update(peer, 1, CommandIndexLink.Available,
+            CommandBrowser.Shown(shell: true, menuOpen: false, pageShown: false), 5000, Ask);
+        Assert.Equal(1u, asked);
+    }
+
+    [Fact]
+    public void TheLegacyDrawingCannotReopenTheRequestLifecycleDuringAClosingFrame()
+    {
+        var backend = Backend.Current;
+        var link = CommandBrowser.LinkForTests;
+        var ask = CommandBrowser.Ask;
+        var take = CommandBrowser.TakeReply;
+        var asked = 0;
+        try
+        {
+            FakeUiTable.Install();
+            Backend.Current = new FakeUiTable.Backend();
+            UiNative.ResetForTests();
+            CommandBrowser.LinkForTests = () => CommandIndexLink.NoWorld;
+            CommandBrowser.Update(false);
+            CommandBrowser.LinkForTests = () => CommandIndexLink.Available;
+            CommandBrowser.Ask = () => { asked++; return (uint)asked; };
+            CommandBrowser.TakeReply = () => null;
+            CommandBrowser.Update(false);  // UiEngine's closed-menu gate, before the shell draws its closing motion
+            ShellLegacyPages.For(ShellSection.Commands).Draw(new UiDraw(), new ShellPageContext(new ShellNav()));
+            Assert.Equal(0, asked);
+        }
+        finally
+        {
+            CommandBrowser.LinkForTests = () => CommandIndexLink.NoWorld;
+            CommandBrowser.Update(false);
+            CommandBrowser.LinkForTests = link;
+            CommandBrowser.Ask = ask;
+            CommandBrowser.TakeReply = take;
+            UiNative.ResetForTests();
+            FakeUiTable.Free();
+            Backend.Current = backend;
+        }
+    }
+
+    [Fact]
     public void TheKeyOpensTheShellOnCommandsAndTheOldPageOnItsTab()
     {
         CommandBrowser.OpenMenu();
