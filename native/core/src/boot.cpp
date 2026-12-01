@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "api.h"
+#include <shellapi.h>
 #include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
@@ -139,6 +140,28 @@ void log_proxy() {
                     detail ? ")" : "");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
     }
+}
+
+// Steam's per-launch args or the direct command carry this nonce, never Steam's persisted launch options.
+// Use Windows' argument parser: a quoted executable/path or another argument containing the flag is not the flag.
+std::string launcher_start_nonce() {
+    int count = 0;
+    LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args) return {};
+    constexpr std::wstring_view prefix = L"--kiln-unverified-start=";
+    std::string nonce;
+    bool seen = false;
+    for (int i = 1; i < count; ++i) {
+        const std::wstring_view arg(args[i]);
+        if (!arg.starts_with(prefix)) continue;
+        if (seen) { nonce.clear(); break; }  // ambiguous flags never acknowledge a start
+        seen = true;
+        const auto value = arg.substr(prefix.size());
+        if (value.size() == 32 && value.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring_view::npos)
+            nonce.assign(value.begin(), value.end());
+    }
+    LocalFree(args);
+    return nonce;
 }
 
 // The proxy's chained DLLs (EMF's loader, shroudlink's addon, displaced dinput8 mods, [profile] dllmain mods), asked for
@@ -700,7 +723,7 @@ void boot() {
     f.verified = verified;
     // The player's Continue in the launcher for this start (kiln/unverified-start.json): read and deleted on every
     // client start, so it never answers a later one; it stands in for the dialog below, nothing else.
-    const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256);
+    const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256, launcher_start_nonce());
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;

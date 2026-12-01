@@ -68,6 +68,17 @@ std::string read_launch(const char* who) {
 #define KLOG_E(...) (void)0
 #define KILN_BUILD "+test"
 using DWORD = unsigned long;
+using LPWSTR = wchar_t*;
+std::vector<std::wstring> command_args;
+std::vector<LPWSTR> command_argv;
+const wchar_t* GetCommandLineW() { return L"test command"; }
+LPWSTR* CommandLineToArgvW(const wchar_t*, int* count) {
+    command_argv.clear();
+    for (auto& arg : command_args) command_argv.push_back(arg.data());
+    *count = static_cast<int>(command_argv.size());
+    return command_argv.empty() ? nullptr : command_argv.data();
+}
+void LocalFree(LPWSTR*) {}
 inline DWORD GetCurrentProcessId() { return 1; }
 
 namespace kiln {
@@ -150,7 +161,7 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
 }
 void allow_unverified_session() {}
 bool ask_unverified_build(const std::string&) { calls.push_back("prompt"); return g_yes; }
-bool launcher_allowed_unverified(const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
+bool launcher_allowed_unverified(const std::string&, const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
 void warn_unverified_build(uint32_t, const std::string&) { calls.push_back("warning"); }
 namespace log {
 void start() { calls.push_back("kiln.log"); }
@@ -353,6 +364,20 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
 }  // namespace
 
 int main() {
+    const std::wstring flag = L"--kiln-unverified-start=";
+    const std::wstring nonce(32, L'a');
+    command_args = {L"C:\\Games With Spaces\\enshrouded.exe", flag + nonce};
+    check(kiln::launcher_start_nonce() == std::string(32, 'a'), "launch nonce: exact process argument");
+    command_args = {flag + nonce};
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: argv[0] never counts");
+    for (const auto& bad : {std::wstring(L"--other=") + flag + nonce, flag + nonce + L"z", flag + L"bad"}) {
+        command_args = {L"enshrouded.exe", bad};
+        check(kiln::launcher_start_nonce().empty(), "launch nonce: no substring, suffix or malformed match");
+    }
+    command_args = {L"enshrouded.exe", flag + nonce, flag + nonce};
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: duplicate flags refuse consent");
+    command_args.clear();
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: argument parser failure refuses consent");
     for (const bool kiln : {false, true}) {
         run_case(kiln ? "kiln, verified build, verified-only" : "verified build", true, true, false, kiln);
         run_case(kiln ? "kiln, verified build, policy any" : "verified build, policy any", true, true, true, kiln);

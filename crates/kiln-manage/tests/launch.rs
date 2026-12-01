@@ -110,7 +110,8 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
 }
 
 /// The player's Continue on the launcher's unverified-build question (`LaunchRequest.unverified_build`, sent by
-/// launcher/src/shell/sfiWarnings.ts): the start writes `kiln/unverified-start.json` with that exe's sha256 and the time,
+/// launcher/src/shell/sfiWarnings.ts): the start writes `kiln/unverified-start.json` with the exe hash, time and a
+/// random nonce carried in that launch's Steam URI or direct command,
 /// which the core reads and deletes at that start instead of asking again (native/core/src/config.h
 /// `launcher_allowed_unverified`). A start without it removes one an earlier start left; a start without mods writes
 /// none; a start that fails at the opener takes it back; a value that is no sha256 refuses the start before anything.
@@ -140,6 +141,9 @@ fn a_launcher_continue_reaches_the_core_for_that_start_only() {
     launch::play_with(&dirs, &inst, &req(LaunchMode::Profile, Some(&sha)), Some(&[]), &opener).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&answer).unwrap()).unwrap();
     assert_eq!(v["build"], sha.to_ascii_lowercase());
+    let token = v["nonce"].as_str().expect("approval is bound to a launch nonce");
+    assert_eq!(token.len(), 32);
+    assert_eq!(opened.borrow()[0], format!("steam://run/1203620//--kiln-unverified-start={token}/"));
     let created = v["created"].as_i64().unwrap();
     assert!(created >= before && created <= kiln_manage::util::now_unix() + 1, "{v}");
     assert_eq!(opened.borrow().len(), 1);
@@ -162,6 +166,31 @@ fn a_launcher_continue_reaches_the_core_for_that_start_only() {
         assert!(!answer.exists());
     }
     assert_eq!(opened.borrow().len(), asked, "Steam was not asked for a refused start");
+    // Failures before the writer (a refused gate or invalid once profile) also clear a prior attempt's answer.
+    struct Refuse;
+    impl launch::Gate for Refuse {
+        fn check(&mut self, _: &launch::GatePoint<'_>) -> kiln_manage::Result<()> {
+            Err(kiln_manage::Error::invalid("review gate refused"))
+        }
+    }
+    std::fs::write(&answer, b"stale approval").unwrap();
+    assert!(launch::play_gated(&dirs, &inst, &req(LaunchMode::Profile, None), Some(&[]), launch::Starter::Steam(&opener), &mut Refuse).is_err());
+    assert!(!answer.exists(), "a gate refusal removes stale consent before the approval writer");
+    std::fs::write(&answer, b"stale approval").unwrap();
+    assert!(launch::play_with(&dirs, &inst, &req(LaunchMode::Once, None), Some(&[]), &opener).is_err());
+    assert!(!answer.exists(), "a missing once profile leaves no stale approval");
+    // The direct route carries the very same one-start nonce, without changing the caller's command.
+    let cmd = kiln_manage::direct::DirectCommand {
+        program: game.join("enshrouded.exe"), args: vec!["--existing".into()], cwd: game.clone(),
+        env: vec![], env_remove: vec![], runner: None, prefix: None,
+    };
+    let go = |actual: &kiln_manage::direct::DirectCommand| {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&answer).unwrap()).unwrap();
+        assert_eq!(actual.args, vec!["--existing".to_string(), format!("--kiln-unverified-start={}", v["nonce"].as_str().unwrap())]);
+        Ok(())
+    };
+    launch::play_via(&dirs, &inst, &req(LaunchMode::Profile, Some(&sha)), Some(&[]), launch::Starter::Direct(&cmd, &go)).unwrap();
+    assert_eq!(cmd.args, vec!["--existing".to_string()]);
     // the field is camelCase on the wire and left out when empty (a request without it reads as before)
     let wire = serde_json::to_value(req(LaunchMode::Profile, Some(&sha))).unwrap();
     assert_eq!(wire["unverifiedBuild"], sha);

@@ -42,19 +42,23 @@ pub struct LaunchRequest {
     pub unverified_build: Option<String>,
 }
 
-/// `kiln/unverified-start.json` for this start: `{"build": <sha256>, "created": <unix seconds>}` when the player pressed
+/// `kiln/unverified-start.json` for this start: `{"build": <sha256>, "created": <unix seconds>, "nonce": <random hex>}`
+/// when the player pressed
 /// Continue on the launcher's unverified-build question for it (`request.unverified_build`, modes profile and once),
 /// which the core reads and deletes at the start instead of asking again (native/core/src/config.h
 /// `launcher_allowed_unverified`: this exe only, at most 10 minutes old). Any other start removes one an earlier start
-/// left, so a Continue never answers for a later start.
-pub fn write_unverified_answer(game_dir: &std::path::Path, request: &LaunchRequest, now: i64) -> Result<()> {
+/// left. The returned nonce must also be in this launch's command line (`--kiln-unverified-start=<nonce>`): a failed
+/// Steam handoff or a core that failed before reading the file cannot answer a later Steam Play start.
+pub fn write_unverified_answer(game_dir: &std::path::Path, request: &LaunchRequest, now: i64) -> Result<Option<String>> {
     match request.unverified_build.as_deref() {
         Some(sha) if matches!(request.mode, LaunchMode::Profile | LaunchMode::Once) => {
             check_unverified_build(sha)?;
-            let text = serde_json::json!({ "build": sha.to_ascii_lowercase(), "created": now }).to_string();
-            crate::util::write_atomic(&game_dir.join(crate::paths::game::UNVERIFIED_START), text.as_bytes())
+            let nonce = crate::playonce::new_nonce()?;
+            let text = serde_json::json!({ "build": sha.to_ascii_lowercase(), "created": now, "nonce": nonce }).to_string();
+            crate::util::write_atomic(&game_dir.join(crate::paths::game::UNVERIFIED_START), text.as_bytes())?;
+            Ok(Some(nonce))
         }
-        _ => clear_unverified_answer(game_dir),
+        _ => clear_unverified_answer(game_dir).map(|()| None),
     }
 }
 
@@ -345,6 +349,8 @@ impl Gate for Ungated {
 /// [`play_via`] with `gate` asked right before the start's flag, backup and opener.
 pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                   starter: Starter<'_>, gate: &mut dyn Gate) -> Result<LaunchResult> {
+    // Clear an earlier attempt before any validation, profile refresh or preflight can refuse this one.
+    clear_unverified_answer(&install.path)?;
     if let Some(p) = crate::proc::find_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is already running (pid {})", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
@@ -474,10 +480,9 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
         return Err(e);
     }
     // the player's Continue on the launcher's unverified-build question, for the core of this start (or no answer)
-    if let Err(e) = write_unverified_answer(&install.path, request, now) {
+    let unverified_nonce = write_unverified_answer(&install.path, request, now).inspect_err(|_| {
         let _ = crate::playonce::clear(&install.path);
-        return Err(e);
-    }
+    })?;
     let nonce = match once_mode {
         None => None,
         Some(mode) => {
@@ -512,11 +517,21 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     // 3. Steam starts the game (never its config), or the launcher starts the exe itself
     let (uri, via, asked) = match starter {
         Starter::Steam(opener) => {
-            let uri = steam_uri(install.app_id);
+            // Steam run supports per-launch arguments; rungameid is unchanged for every ordinary start.
+            let uri = match &unverified_nonce {
+                Some(nonce) => format!("steam://run/{}//--kiln-unverified-start={nonce}/", install.app_id),
+                None => steam_uri(install.app_id),
+            };
             let r = open_uri_with(&uri, opener);
             (uri, crate::direct::StartMode::Steam, r)
         }
-        Starter::Direct(cmd, go) => (String::new(), crate::direct::StartMode::Direct, go(cmd)),
+        Starter::Direct(cmd, go) => {
+            let mut cmd = cmd.clone();
+            if let Some(nonce) = &unverified_nonce {
+                cmd.args.push(format!("--kiln-unverified-start={nonce}"));
+            }
+            (String::new(), crate::direct::StartMode::Direct, go(&cmd))
+        }
     };
     if let Err(e) = asked {
         let _ = crate::playonce::clear(&install.path);
@@ -537,6 +552,7 @@ pub fn direct_log(dirs: &DataDirs, install: &GameInstall) -> std::path::PathBuf 
 
 /// The launch flow as the install starts (its record: through Steam, or directly with its Proton/Wine and prefix).
 pub fn play(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest) -> Result<LaunchResult> {
+    clear_unverified_answer(&install.path)?;
     let roots = crate::steam::roots().unwrap_or_default();
     match crate::direct::mode_of(dirs, install) {
         crate::direct::StartMode::Steam => play_with(dirs, install, request, None, &desktop_open),
