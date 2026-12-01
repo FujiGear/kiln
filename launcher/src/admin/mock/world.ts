@@ -530,10 +530,12 @@ export class MockWorld {
       const side = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 4000;
       const sz = req.size as Any;
       if (sizeSent && !(typeof sz === "object" && side(sz.x) && side(sz.y) && side(sz.z))) throw new OpError("size must be {x, y, z}, each 1 to 4000 metres (the full length of each side)");
-      // a base zone leaving its base keeps its box only when every side is 1 to 4000 m
+      // a base zone leaving its base keeps its box only when every side is 1 to 4000 m (as Kiln.Admin: its box's sides are
+      // taken, then refused with the same words as a size out of range)
       const fromBox = had?.min && had?.max ? { x: had.max.x - had.min.x, y: had.max.y - had.min.y, z: had.max.z - had.min.z } : null;
-      const size = sizeSent ? { x: sz.x, y: sz.y, z: sz.z } : own ? clone(own.size) : fromBox && side(fromBox.x) && side(fromBox.y) && side(fromBox.z) ? fromBox : null;
+      const size = sizeSent ? { x: sz.x, y: sz.y, z: sz.z } : own ? clone(own.size) : fromBox;
       if (!size) throw new OpError("a box zone needs size {x, y, z} (the full length of each side, 1 to 4000 metres)");
+      if (![size.x, size.y, size.z].every(side)) throw new OpError("size must be {x, y, z}, each 1 to 4000 metres (send an explicit size when leaving this base)");
       const pos = { x: kept("x") ? had.pos.x : num(req, "x"), y: kept("y") ? had.pos.y : num(req, "y"), z: kept("z") ? had.pos.z : num(req, "z") };
       where = {
         pos, size, radius: Math.max(1, Math.hypot(size.x, size.z) / 2),

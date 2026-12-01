@@ -226,7 +226,7 @@ test("mock: a base zone leaving its base keeps its box only when every side is 1
   w.run("zones_add", { name: "Hall", base: null, shape: "box" });
   expect(zone(w, "Hall")).toMatchObject({ shape: "box", base: null, size: { x: 40, y: 20, z: 30 } });
   put("Huge", 5000);
-  expect(() => w.run("zones_add", { name: "Huge", base: null, shape: "box" })).toThrow("a box zone needs size");
+  expect(() => w.run("zones_add", { name: "Huge", base: null, shape: "box" })).toThrow("size must be {x, y, z}, each 1 to 4000 metres (send an explicit size when leaving this base)");
   w.run("zones_add", { name: "Huge", base: null, shape: "box", size: { x: 4000, y: 20, z: 30 } });
   expect(zone(w, "Huge").size).toEqual({ x: 4000, y: 20, z: 30 });
 });
