@@ -512,7 +512,8 @@ A new value **fails the stage** (owner, 12-01). For an emergency hotfix, `KILN_G
 ### Exempting a value
 Only when it is not a game value, or a reviewed one that stays. Two ways, both reviewed like code:
 - **In the code**, a trailing `// kiln-game-value: <source or reason>`, or a comment line of its own right above the
-  statement (it covers the statement up to its `;`, so a whole byte array):
+  statement. It covers that one statement: a declaration or call over several lines up to its `;` (so a whole byte
+  array), an enum up to its closing brace, one row of a table, and of `if (...) {` only that line, not the block:
   ```cpp
   if (offset != 0x28) return false;  // kiln-game-value: sigdb tools/cost.cell (the build's capture, checked here)
   // kiln-game-value: not a game value: the rel32 jmp Kiln writes into its own trampoline

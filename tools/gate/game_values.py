@@ -29,7 +29,9 @@ the SHA-256 and "\\x.." patterns are, being strings. Hashes and sentinels of 8 o
 
 A hit passes when it is exempted, by either:
   - an annotation:  `// kiln-game-value: <source or reason>`  on the line, or on a comment line right above the
-    statement (it covers the statement, up to its `;`). The text starts with one of ANNOTATION_FORMS:
+    statement. It covers that statement: a declaration or call over several lines up to its `;` (a whole byte array),
+    an enum up to its closing brace, one row of a table, and of a block statement only its head (`if (..) {`, not the
+    block). The text starts with one of ANNOTATION_FORMS:
       sigdb <name>          the value is checked against (or only names) sigdb's per-build capture <name>
       kiln.types <name>     ... against kiln.types' <Type.field> / <Enum.Name> on the running build
       record <field>        ... against a build record field (sigdb/builds)
@@ -313,6 +315,25 @@ def sources(root, only=None):
 
 
 MAX_COVER = 64
+BLOCK_HEAD = re.compile(r'(?:\)|\belse|\bdo|\btry|=>)\s*\{$')   # `if (..) {`, `else {`: a block opens, not an initializer
+GOES_ON = re.compile(r'[=+\-*/%|&^?:<]$')                            # an expression that goes on to the next line
+OPEN = re.compile(r'[(\[{]')
+CLOSE = re.compile(r'[)\]}]')
+
+
+def statement_ends(code, depth, list_decl):
+    """After a line an annotation covers: does its statement end there? depth: brackets the statement still has open;
+    list_decl: it began as a constant declaration (`constexpr uint32_t kA = 0x10,` goes on to `kB = 0x18;`). A byte
+    array or a call ends at its closing bracket and `;`, an enum at its closing brace, a table row at its `,`, and a block
+    statement with its head (`if (offset != 0x28) {` covers that line, not the block)."""
+    c = code.rstrip()
+    if depth > 0:
+        return bool(BLOCK_HEAD.search(c)) and not re.search(r'\benum\b', c)
+    if re.search(r'\benum\b', c) and not re.search(r'[{};]', c):  # C#: `public enum X : byte`, its brace below
+        return False
+    if GOES_ON.search(c):
+        return False
+    return not (list_decl and c.endswith(','))
 MAX_ABOVE = 2000  # characters of the comment block above a line kept as its context (a long block names its type first)
 
 
@@ -326,8 +347,9 @@ def scan(root, path):
     rust = path.endswith('.rs')
     hits, bad = [], []
     state = False
-    covered = False   # an annotation covers the statement until its `;` (MAX_COVER lines at most)
-    span = 0
+    covered = False   # an annotation covers one statement (statement_ends; MAX_COVER lines at most)
+    span = depth = 0  # lines covered so far; brackets the covered statement has open
+    list_decl = False # the covered statement is a constant declaration (a list of them may go on after a `,`)
     above = ''        # the comment lines right above the current line
     heading = ''      # the comments above the earlier lines of a run of constant declarations (no blank line between)
     pending = False   # a comment-only annotation line: covers the next statement
@@ -348,14 +370,14 @@ def scan(root, path):
             if not text.startswith(ANNOTATION_FORMS):
                 bad.append((i, text))
             elif code.strip():
-                covered = True
+                covered, span, depth, list_decl = True, 0, 0, bool(CONST.search(code))
             else:
                 pending = True
                 continue
         if not code.strip():
             continue
         if pending:
-            covered, pending = True, False
+            covered, pending, span, depth, list_decl = True, False, 0, 0, bool(CONST.search(code))
         # a heading comment over a block of constants names the game type for the whole block:
         #   // keen::actor::StateFlag and PlayerInputType bits
         #   constexpr uint8_t kGrounded = 0, kDead = 7, ...,
@@ -383,8 +405,10 @@ def scan(root, path):
         above = ''
         if covered:
             span += 1
-            if code.rstrip().endswith(';') or span > MAX_COVER:
-                covered, span = False, 0
+            bare = STRING.sub('""', code)
+            depth += len(OPEN.findall(bare)) - len(CLOSE.findall(bare))
+            if span > MAX_COVER or statement_ends(code, depth, list_decl):
+                covered = False
     return hits, bad
 
 

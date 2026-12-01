@@ -115,6 +115,26 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.scan('// PlayerInputType bits\nconstexpr int kSprint = 53;\nint f();\nconstexpr int kRetries = 3;\n'),
                          [(2, 'enum', 'kSprint=53')])
 
+    def test_annotation_covers_one_statement(self):
+        scan = self.scan
+        # a block statement's head, not its block
+        self.assertEqual(scan('bool f(const uint8_t* p, int64_t offset) {\n'
+                              '    if (offset != 0x28) {  // kiln-game-value: sigdb tools/cost.cell\n'
+                              '        return p[0x104] == 1;\n    }\n    return false;\n}\n'), [(3, 'offset', '[0x104]')])
+        self.assertEqual(scan('void g(uint8_t* p) {\n    if (p[0x10] == 1)  // kiln-game-value: not a game value: x\n'
+                              '        p[0x20] = 2;\n}\n'), [(3, 'offset', '[0x20]')])
+        # a C# enum up to its brace, not the code after it
+        self.assertEqual(scan('// kiln-game-value: kept: reviewed\npublic enum Foo\n{\n    A = 0x10,\n}\n'
+                              'public static class X { public static int Bar(byte* p) { return p[0x104]; } }\n', 'x.cs'),
+                         [(6, 'offset', '[0x104]')])
+        # one row of a table; a call and a constant list over several lines
+        self.assertEqual(scan('constexpr Row kRows[] = {\n    {"a", 0x10, 0x48, 0x8b, 0xc4},  // kiln-game-value: kept: x\n'
+                              '    {"b", 0x18, 0x48, 0x8b, 0xc4},\n};\n'), [(3, 'bytes', '0x18,0x48,0x8b,0xc4')])
+        self.assertEqual(scan('int v = rd32(p + 0x10,  // kiln-game-value: not a game value: x\n'
+                              '             q + 0x20);\nint w = rd32(p + 0x30);\n'), [(3, 'offset', '+0x30')])
+        self.assertEqual(scan('// kiln-game-value: kept: x\nconstexpr uint32_t kA = 0x10,\n    kB = 0x18;\n'
+                              'constexpr uint32_t kC = 0x20;\n'), [(4, 'layout', 'kC=0x20')])
+
     def test_layout(self):
         self.assertEqual(self.line('inline constexpr size_t kDynamicAggroSize = 0xb20;'), [('layout', 'kDynamicAggroSize=0xb20')])
         self.assertEqual(self.line('constexpr size_t kU_Known = 0x4, kU_Levels = 0x804;'),
