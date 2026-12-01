@@ -157,7 +157,7 @@
                 "type": "string",
                 "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
               },
-              "description": "\"<file>:<line> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved."
+              "description": "\"<file>:<line> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved. In a class 3/4 row these block the automatic path like writes[].literals: its writes or its choice of them rest on them."
             }
           }
         },
@@ -189,7 +189,7 @@
               },
               "site": {
                 "type": "string",
-                "description": "A target sigdb does not name (an engine profile address, a Vulkan entry point)."
+                "description": "A target sigdb does not name (an engine profile address, a Vulkan entry point, a mod's DLL). No port can prove it: a row with a site hook is never turned on by an automatic port (a game: false row aside)."
               },
               "mode": {
                 "enum": [
@@ -273,7 +273,7 @@
             "checked",
             "guess"
           ],
-          "description": "checked: read in the code at the evidence lines. guess: not fully traced; the note says what is open."
+          "description": "checked: read in the code at the evidence lines. guess: not fully traced; the note says what is open. A guess row's class is not known (unknown means 3): no automatic port turns it on (sigdb/capabilities/README.md)."
         },
         "note": {
           "type": "string"

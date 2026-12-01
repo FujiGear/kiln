@@ -41,10 +41,13 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 
 The class follows the data flow, not the call. Unknown means 3.
 
-1. **Read**: reads game memory, or calls a game function that only reads, and reports it.
-2. **Observe hook**: detours game code without changing arguments, results or control flow; it only records.
+1. **Read**: reads game memory, or calls a game function that only reads, and reports it. A call that waits, registers or
+   allocates in the game (`WaitWorldJobs`, `AddLogListener`) is no read, and neither is taking a game lock word.
+2. **Observe hook**: detours game code without changing arguments, results or control flow; it only records. A link that
+   writes game memory after the original (markers.client_map_steps) is no observer.
 3. **Write or steering hook**, or a read that chooses a write path (ShroudLink's `plain()` deciding which `give()` runs is
-   a write).
+   a write; ui.entity_screens.view_item's item-used byte deciding whether a locked screen opens). A read whose value a
+   write row also uses stays a read when that write row lists it as an input (chat.players under chat.send).
 4. **Layout-dependent write**: a write through a struct offset or size (ItemInfo +4, DynamicAggro's size).
 
 A service row (`kiln.<service>`) carries the highest class of what its table does: an available table lets every caller
@@ -57,11 +60,12 @@ On a build with no lab gate, a row is on once the automatic port proves its inpu
 | Class | On when |
 |---|---|
 | 1, 2 | every sigdb name resolves and the captures agree (L1), for hooks also byte-identical code (L2) |
-| 3, 4 | every `writes[].via` and hooked symbol is byte-identical minus relocations, every `writes[].layouts` and `enums` name checks against the build's reflection, and no `writes[].literals` is left |
-| any | off when an input is unresolved or half-ported; a hold in the record forces it off |
+| 3, 4 | every `writes[].via` and hooked symbol is byte-identical minus relocations, every layout and enum name it lists (`writes` or `inputs`) checks against the build's reflection, and no literal is left: `writes[].literals` and, in a write row, `inputs.literals` too (the values its writes or its choice of them rest on) |
+| any | only a `checked` row: a `guess` row's class is not known (unknown means 3; kiln.markers.lab was a guessed read that spawns entities), so a port alone never turns it on; never a row with a `site` hook (no sigdb name to prove); off when an input is unresolved or half-ported, or a capability it needs is off; a hold in the record forces it off |
 
 So `writes` must name every layout and enum a write depends on: a missing one is a write the port would let through
-unproven. A `literals` entry blocks the automatic path until the value moves to sigdb or kiln.types.
+unproven. A `literals` entry blocks the automatic path until the value moves to sigdb or kiln.types. A read's
+`inputs.literals` do not block it (the read reports wrong data on a build where the value moved).
 
 ## Check
 
