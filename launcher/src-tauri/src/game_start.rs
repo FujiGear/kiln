@@ -181,6 +181,56 @@ mod tests {
         }
     }
 
+    /// The bytes literals of a piece of Python source (`b"…"`, `b'…'`, `rb"…"`, triple-quoted too), in order, read as a
+    /// tokenizer would: comments and other strings (`"rb"`, docstrings, f-strings) are passed over, never taken for one.
+    fn python_bytes_literals(src: &str) -> Vec<&str> {
+        let s = src.as_bytes();
+        let (mut out, mut i) = (Vec::new(), 0);
+        while i < s.len() {
+            let q = s[i];
+            if q == b'#' {
+                while i < s.len() && s[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if q != b'"' && q != b'\'' {
+                i += 1;
+                continue;
+            }
+            // the prefix: the letters right before the quote (b, rb, br, f, u, ...)
+            let mut p = i;
+            while p > 0 && (s[p - 1].is_ascii_alphanumeric() || s[p - 1] == b'_') {
+                p -= 1;
+            }
+            let prefix = src[p..i].to_ascii_lowercase();
+            let bytes = matches!(prefix.as_str(), "b" | "rb" | "br");
+            let open = if s[i..].starts_with(&[q, q, q]) { 3 } else { 1 };
+            let mut j = i + open;
+            loop {
+                assert!(j < s.len(), "release.py: a string at byte {i} never ends");
+                if s[j] == b'\\' {
+                    j += 2;
+                } else if s[j..].starts_with(&vec![q; open]) {
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            if bytes {
+                out.push(&src[i + open..j]);
+            }
+            i = j + open;
+        }
+        out
+    }
+
+    #[test]
+    fn the_python_reader_takes_only_bytes_literals() {
+        let src = "X = [(\"a\", b\"one\"), rb'two'] # b\"not\"\nopen(f, \"rb\")\n\"\"\"doc b\"no\" \"\"\"\ny = B\"thr\\\"ee\"\n";
+        assert_eq!(python_bytes_literals(src), ["one", "two", "thr\\\"ee"]);
+    }
+
     /// The Nexus build's release check (tools/release/lib/release.py `updater --absent`) fails on any of the self-update's
     /// needles in the binary: neither the address nor the agent may hold one. The needles are read from release.py, so
     /// a new one is checked here too.
@@ -189,24 +239,19 @@ mod tests {
         let py = include_str!("../../../tools/release/lib/release.py");
         let from = py.find("UPDATE_FEEDS = [").expect("UPDATE_FEEDS in release.py");
         let to = from + py[from..].find("def updater_scan").expect("updater_scan in release.py");
-        let mut needles = Vec::new();
-        let mut rest = &py[from..to];
-        while let Some(i) = rest.find("b\"") {
-            rest = &rest[i + 2..];
-            let end = rest.find('"').unwrap();
-            let n = &rest[..end];
-            // the distribution markers are what the scan wants present, not absent
-            if !n.starts_with("KILN-LAUNCHER-DISTRIBUTION") {
-                needles.push(n.to_string());
-            }
-            rest = &rest[end + 1..];
+        // the distribution markers are what the scan wants present, not absent
+        let needles: Vec<&str> =
+            python_bytes_literals(&py[from..to]).into_iter().filter(|n| !n.starts_with("KILN-LAUNCHER-DISTRIBUTION")).collect();
+        for n in &needles {
+            // an escape would be compared as its source text here: a needle that needs one has to be read another way
+            assert!(!n.is_empty() && !n.contains('\\') && !n.contains('\n'), "release.py needle {n:?} cannot be compared as written");
         }
         for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|"] {
-            assert!(needles.iter().any(|n| n == want), "release.py lost the needle {want}: {needles:?}");
+            assert!(needles.contains(&want), "release.py lost the needle {want}: {needles:?}");
         }
         for text in [URL.to_string(), url("dev"), AGENT.to_string(), HOST.to_string()] {
             for n in &needles {
-                assert!(!text.contains(n.as_str()), "{text:?} holds the Nexus release check's needle {n:?}");
+                assert!(!text.contains(n), "{text:?} holds the Nexus release check's needle {n:?}");
             }
         }
         // and the stats' launcher rule (frostdev.io stats/kiln-downloads.mjs: /kiln|tauri/i) sees it as the launcher
