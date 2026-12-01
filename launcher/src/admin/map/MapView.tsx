@@ -519,7 +519,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       const isBox = z.shape === "box" && !z.base;
       setMenu({ title: `⛉ ${z.name}`, sub: zoneKinds ? zoneSummary(z) : (isBox ? t("admin.map.zoneSubSize", { size: zoneSizeText(z), deny: z.deny.map((a) => actionLabel(a)).join(", ") }) : t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") })), point, items: [
         ...pickItems(z.pos),
-        ...(isBox ? (zoneKinds ? [{ t: t("admin.map.changeSize"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t("admin.map.changeRadius"), keep: true, fn: () => {
+        // (only a box whose sides zones_list gives: a Kiln.Admin that lists no `size` takes no `shape` or `size` either)
+        ...(isBox ? (zoneKinds && okSize(z.size) ? [{ t: t("admin.map.changeSize"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t("admin.map.changeRadius"), keep: true, fn: () => {
           setZoneDraft({ pos: z.pos, radius: z.radius, look });
           setMenu({ title: t("admin.map.radiusOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <RadiusForm initial={z.radius} onRadius={(r) => setZoneDraft({ pos: z.pos, radius: r, look })} onCancel={closeMenu}
             onSave={(r) => zoneAdd.mutate({ name: z.name, x: z.pos.x, y: z.pos.y, z: z.pos.z, radius: r, deny: z.deny, owners: z.owners, allowAdmins: z.allowAdmins }, { onSuccess: () => { toastOk(t("admin.map.zoneRadiusSet", { name: z.name, radius: r })); closeMenu(); } })} /> });
@@ -535,11 +536,13 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   /** A box zone's size changed on the map (Kilnwarden): its box with a handle on each side and corner, and the form's
    *  chips and height; Save sends the centre and the size only (Kiln.Admin keeps the rest). */
   const sizeEdit = (z: ZoneRow, point: { x: number; y: number }) => {
+    // the box's own sides, never a guess (a box listed without them is on a Kiln.Admin that takes no size)
+    if (!okSize(z.size)) return;
     const look = zoneLook(z);
-    setZoneDraft({ pos: z.pos, radius: z.radius, look, shape: "box", size: okSize(z.size) ? { x: z.size.x, y: z.size.y, z: z.size.z } : boxFromRadius(z.radius) });
+    setZoneDraft({ pos: z.pos, radius: z.radius, look, shape: "box", size: { x: z.size.x, y: z.size.y, z: z.size.z } });
     setMenu({ title: t("admin.map.sizeOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <BoxSizeForm onCancel={closeMenu} onSave={() => {
       const d = useZoneDraftShape.getState().d;
-      if (!d?.size) return;
+      if (!d?.size || !okSize(d.size)) return;
       const size = { x: d.size.x, y: d.size.y, z: d.size.z };
       zoneAdd.mutate({ name: z.name, x: d.pos.x, y: z.pos.y, z: d.pos.z, shape: "box", size }, { onSuccess: () => { toastOk(t("admin.map.zoneSizeSet", { name: z.name, size: boxText(size) })); closeMenu(); } });
     }} /> });

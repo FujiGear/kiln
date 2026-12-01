@@ -147,7 +147,7 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     expect(map).toContain(": <ZoneMapForm ");
     expect(map).toContain("sub: zoneKinds ? zoneSummary(z) : (isBox ? t(\"admin.map.zoneSubSize\"");
     // a box's size is changed only on Kilnwarden; no radius change on a box anywhere (Kiln.Admin refuses it)
-    expect(map).toContain("...(isBox ? (zoneKinds ? [{ t: t(\"admin.map.changeSize\"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t(\"admin.map.changeRadius\")");
+    expect(map).toContain("...(isBox ? (zoneKinds && okSize(z.size) ? [{ t: t(\"admin.map.changeSize\"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t(\"admin.map.changeRadius\")");
     expect(map).toContain("if (!z || !zoneKinds || z.shape !== \"box\" || z.base) return;");
     // only those two mount the tiles; the tiles' PvP note asks the session for both of its ops
     const users = files.filter(([, text]) => /<ZoneKindTiles\b/.test(text)).map(([p]) => p).sort();
