@@ -254,7 +254,7 @@ internal static class ConflictsModel
                 {
                     "shroudforge-hosted" or "shroudforge" or "sfi" => KilnText.T("conflictspage.unattributed.shroudforge"),
                     "kiln-eml" or "eml" => KilnText.T("conflictspage.unattributed.eml"),
-                    _ => KilnText.T("conflictspage.unattributed.other", ("loader", Loader(kind))),
+                    _ => KilnText.T("conflictspage.unattributed.loader", ("loader", Loader(kind))),
                 };
             if (kind is "mod" or "kiln" && modName(rest) is { } n0) return n0;
             if (modName(rest) is { } n1) return n1;

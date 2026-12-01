@@ -1267,7 +1267,7 @@
     "unattributed": {
       "shroudforge": "Der Startdurchlauf einer ShroudForge-Mod (Kiln konnte nicht erkennen, welche)",
       "eml": "Der Startdurchlauf einer EML-Mod (Kiln konnte nicht erkennen, welche)",
-      "other": "Der Startdurchlauf einer {loader}-Mod (Kiln konnte nicht erkennen, welche)"
+      "loader": "Der Startdurchlauf einer {loader}-Mod (Kiln konnte nicht erkennen, welche)"
     }
   }
 }

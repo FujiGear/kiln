@@ -1265,7 +1265,7 @@
     "unattributed": {
       "shroudforge": "Le passage au démarrage d'un mod ShroudForge (Kiln n'a pas pu savoir lequel)",
       "eml": "Le passage au démarrage d'un mod EML (Kiln n'a pas pu savoir lequel)",
-      "other": "Le passage au démarrage d'un mod {loader} (Kiln n'a pas pu savoir lequel)"
+      "loader": "Le passage au démarrage d'un mod {loader} (Kiln n'a pas pu savoir lequel)"
     }
   }
 }

@@ -1257,7 +1257,7 @@
     "unattributed": {
       "shroudforge": "ShroudForge モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
       "eml": "EML モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
-      "other": "{loader} モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）"
+      "loader": "{loader} モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）"
     }
   }
 }

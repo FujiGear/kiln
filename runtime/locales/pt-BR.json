@@ -1265,7 +1265,7 @@
     "unattributed": {
       "shroudforge": "A passagem na inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
       "eml": "A passagem na inicialização de um mod do EML (o Kiln não conseguiu saber qual)",
-      "other": "A passagem na inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
+      "loader": "A passagem na inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
     }
   }
 }

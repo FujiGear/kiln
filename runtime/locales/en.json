@@ -1101,7 +1101,7 @@
     "unattributed": {
       "shroudforge": "A ShroudForge mod's start-up pass (Kiln could not tell which one)",
       "eml": "An EML mod's start-up pass (Kiln could not tell which one)",
-      "other": "A start-up pass of a mod for {loader} (Kiln could not tell which one)"
+      "loader": "A start-up pass of a mod for {loader} (Kiln could not tell which one)"
     }
   },
   "toolspage": {

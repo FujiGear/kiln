@@ -1257,7 +1257,7 @@
     "unattributed": {
       "shroudforge": "ShroudForge 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
       "eml": "EML 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
-      "other": "{loader} 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)"
+      "loader": "{loader} 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)"
     }
   }
 }
