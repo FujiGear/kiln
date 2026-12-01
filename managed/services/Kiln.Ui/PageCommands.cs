@@ -139,6 +139,8 @@ internal sealed class PageCommands : IKilnPage
     private string? _listed;  // the command the list showed selected last frame
     private (string? Mod, string Search) _filters = (null, "");
     private string[] _rowIds = [], _copyIds = [], _useIds = [];
+    private (string[]? Choices, float S, uint Revision) _selectOf;
+    private float _selectW;
     private (int First, int Last, int Count, int Text) _rangeOf = (int.MinValue, 0, 0, 0);
     private string _range = "";
     private (int Count, int Text) _countOf = (int.MinValue, 0);
@@ -271,9 +273,14 @@ internal sealed class PageCommands : IKilnPage
         var ui = d.Ui;
         float y = r.Y + d.U(SearchTop), x0 = r.X + d.U(LineX), x1 = r.Right - d.U(LineX);
         var choices = _view.Choices;
-        var selectW = d.U(SelectMinW);
-        foreach (var choice in choices) selectW = Math.Max(selectW, d.Measure(choice, GameTextStyle.UiControl, 20).W + d.U(40));  // .select: 13 + 16 + chevron
-        selectW = Math.Min(selectW, (x1 - x0) * 0.45f);
+        if (!ReferenceEquals(_selectOf.Choices, choices) || _selectOf.S != d.S || _selectOf.Revision != d.T.Revision)
+        {
+            // as wide as its longest entry (.select: 13 + 16 + chevron), measured when the entries, the scale or the look change
+            _selectOf = (choices, d.S, d.T.Revision);
+            _selectW = d.U(SelectMinW);
+            foreach (var choice in choices) _selectW = Math.Max(_selectW, d.Measure(choice, GameTextStyle.UiControl, 20).W + d.U(40));
+        }
+        var selectW = Math.Min(_selectW, (x1 - x0) * 0.45f);
 
         var search = CommandBrowser.Search;
         ui.PlaceNextWidget(x0, y, x1 - selectW - d.U(SelectGap), y + d.U(ControlH));
