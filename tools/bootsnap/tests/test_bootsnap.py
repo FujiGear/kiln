@@ -444,6 +444,25 @@ class ArchiveLimitTests(unittest.TestCase):
                 finally:
                     src.close()
 
+    def test_a_chunk_over_8_mib_as_server_27054986_has_is_read(self):
+        # server 27054986's resource stream ends in a chunk of 8,691,674 bytes (every chunk before it holds 8 MiB): the
+        # archive budget must take it, as regmap_entries.py and the boot snapshot read that build through this class
+        big = 8_691_674
+        d = Path(self.tmp.name) / "big"
+        d.mkdir()
+        res = resources() + [("{99999999-9999-9999-9999-999999999999}", fnv("keen::LargeBlob"), 0, bytes(big))]
+        build_kfc(d, res, [b"content"], chunk_size=big)
+        for f in list(d.iterdir()):
+            f.rename(d / f.name.replace("test", "enshrouded_server", 1))
+        exe = d / "enshrouded_server.exe"
+        exe.write_bytes(b"MZ synthetic server exe")
+        src = source_for(exe)
+        try:
+            self.assertEqual(max(c[4] for c in src.kfc.chunks), big)
+            self.assertEqual(len(src.kfc._chunk(0)), big)
+        finally:
+            src.close()
+
     def test_underreported_frame_is_decoded_with_a_hard_output_limit(self):
         from compression import zstd
         path = self.exe.with_suffix(".kfc")
