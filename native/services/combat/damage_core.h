@@ -14,7 +14,7 @@
 //   final  after the final sum: eax = final sum, [rbp+vec_a] = final, [rbp+vec_b] = after susceptibility; [rsp+crit] crit
 //                               byte, [rsp+immune] immune byte; r12d root source, r15d target, sil attack category;
 //                               [rbp+ctx] = NativeCtx* (impact id, program id)
-// final reads the call's parts; DamageQueued binds them to their allocated pending slot in the Stash (nothing in the game is written there). The game then pushes the call's
+// final reads the call's parts; the allocation handoff binds them to their pending slot in the Stash (nothing in the game is written there). The game then pushes the call's
 // pending hit. In the same step impact_hit_conclusion takes the pending list; before it does, land() picks the hits it will
 // apply (per merge group the largest abs(healthChange), the first of equals; never a repeat it skips), finds each one's
 // parts, runs the dispatcher and writes the decided amount and crit flag into every pending hit of the group.
@@ -68,6 +68,13 @@ struct Stage {
     int32_t raw_amount = 0, hit_amount = 0;
     uint8_t healing = 0;
 };
+
+// The original winning vector, carried with a held hit into its next-Pre event. No game record or old combat ABI grows.
+struct Landing {
+    uint64_t group = 0;
+    float final_value[kTypes] = {};
+};
+using Landings = std::vector<Landing>;
 
 struct Dispatch {
     KilnDamageFn fn = nullptr;
@@ -202,7 +209,7 @@ inline bool on_final(Stage& st, const KilnRegisters& r, const Layout& L, KilnDam
 
 // ------------------------------------------------------------------------------------------------- the landing --
 
-// DamageQueued binds the parts to the actual pending slot, before its final send-event store. The pool may grow
+// DamageQueued's two allocation-return sites bind the parts to the actual pending slot before its copy. The pool may grow
 // later, so keep the index rather than its address. Equal rounded amounts (and blocked / visceral overrides) are not
 // identities: two calls on the same target can have different vectors and exactly the same amount.
 inline bool bind_pending(KilnDamageHit& h, uintptr_t record, uintptr_t data, uint64_t count, int64_t size) {
@@ -223,8 +230,8 @@ inline const KilnDamageHit* parts_of(const std::vector<KilnDamageHit>& parts, ui
 // every entity hit of its merge group. already_hit(impact, entity) is the game's repeat test. Returns the hits dispatched.
 template <class AlreadyHit>
 uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& already_hit, const std::vector<KilnDamageHit>& parts,
-              const Dispatch* d, GuardedCall call, Counters& c) {
-    if (!d || !d->fn || !data || !count || L.size <= 0 || !L.crit) return 0;
+              const Dispatch* d, GuardedCall call, Counters& c, Landings* out = nullptr) {
+    if ((!out && (!d || !d->fn)) || !data || !count || L.size <= 0 || !L.crit) return 0;
     struct Group {
         uint64_t winner;
         std::vector<uint64_t> members;
@@ -255,7 +262,15 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
             c.unmatched.fetch_add(1, std::memory_order_relaxed);
             continue;
         }
+        if (out) {
+            Landing snapshot;
+            snapshot.group = hit_group(win);
+            std::memcpy(snapshot.final_value, p->final_value, sizeof snapshot.final_value);
+            out->push_back(snapshot);
+        }
+        if (!d || !d->fn) continue;  // event-only capture: no managed call on the conclusion thread
         KilnDamageHit h = *p;
+        h.target = field<uint32_t>(win, kHitTarget);  // the alternate push may redirect the computed target
         if (flags & L.blocked) h.flags |= KILN_DAMAGE_HIT_BLOCKED;
         if (flags & L.immune) h.flags |= KILN_DAMAGE_HIT_IMMUNE;
         if (flags & L.backstab) h.flags |= KILN_DAMAGE_HIT_BACKSTAB;
@@ -296,5 +311,11 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
     }
     return n;
 }
+
+// The service integration (damage.cpp): tick-only event metadata is visible just while the combat listener runs.
+void capture_events(bool enabled);
+void clear_events();
+void remember_event(uint64_t id, const float* final_value);
+void world_reset();
 
 }  // namespace kc::damage

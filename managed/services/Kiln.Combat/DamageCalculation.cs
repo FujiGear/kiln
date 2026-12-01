@@ -224,8 +224,15 @@ public readonly unsafe ref struct DamageCalculation
     public DamageVector PreTarget => new(_h->PreTarget);
     /// <summary>PreTarget times the target's damage susceptibility per type.</summary>
     public DamageVector Susceptible => new(_h->Susceptible);
-    /// <summary>After the target's armour: the values the game sums into <see cref="GameAmount"/>.</summary>
+    /// <summary>The engine's fractional post-armour values, before handlers and the block/immune/visceral overrides.
+    /// Their signed sum is rounded half away from zero for an ordinary hit; use <see cref="DamageByType"/> for whole
+    /// points summing to the current amount. These engine values never change after a handler edits Amount.</summary>
     public DamageVector Final => new(_h->Final);
+
+    /// <summary>Whole points per type for the current <see cref="Amount"/>, using <see cref="Final"/>'s post-mitigation
+    /// proportions and largest-remainder rounding (<see cref="DamageAmounts"/>). Recomputed after handler edits; the
+    /// engine vectors are unchanged. Immune hits read 0; a positive <see cref="HealthChange"/> reads as Healing.</summary>
+    public DamageAmounts DamageByType => DamageAmounts.Scale(Final, TargetImmune ? 0 : Amount, HealthChange > 0);
 
     /// <summary>1 + the hit's damage-scale attribute (Strength, Intelligence, ...) times the balancing table's damage per
     /// point; 1 when the call names none.</summary>
@@ -361,9 +368,10 @@ public static unsafe partial class Combat
     /// // every percent bonus multiplies with a crit: crit = hit x crit damage (the target's factors kept)
     /// Combat.OnDamageCalculated((ref DamageCalculation hit) =>
     /// {
-    ///     if (!hit.GameCrit || hit.IsHealing) return;
+    ///     if (!hit.GameCrit || hit.IsHealing || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
     ///     var total = 0f;
-    ///     foreach (var t in DamageTypes.All) total += hit.Hit[t] * hit.CritFactor * hit.TargetFactor(t);
+    ///     foreach (var t in DamageTypes.All)
+    ///     total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
     ///     hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
     /// });
     /// </code></example>

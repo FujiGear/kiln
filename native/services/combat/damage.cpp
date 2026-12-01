@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: five mid links inside the game's applyDamage only read; the decided amount and crit flag go into the step's pending hits in kiln.combat's conclusion hook, behaviour hooks D7, decided by Kiln.Combat's handlers, not game data a mod writes)
+// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: six mid links inside the game's applyDamage only read; the decided amount and crit flag go into the step's pending hits in kiln.combat's conclusion hook, behaviour hooks D7, decided by Kiln.Combat's handlers, not game data a mod writes)
 // kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h; Kiln.Combat's Combat.OnDamageCalculated): the end of
 // the game's damage computation (kiln#174). Published by kiln-combat.dll next to kiln.combat.
 //
-// sigdb feature combat.damage_calc (sigdb/symbols/server.d/combat-damage.json) gives applyDamage's four mid sites and the
+// sigdb feature combat.damage_calc (sigdb/symbols/server.d/combat-damage.json) gives applyDamage's four frame-read sites, its two allocation handoffs, and the
 // frame slots they read; damage_core.h is what they do (host-tested): they read each call's parts into the stash. The
 // dispatcher runs in kiln.combat's conclusion hook (land_step, below): once per hit that lands, never for the repeats a
 // zone spell computes several times a step. The links go in through kiln.hooks the first time a dispatcher is set
@@ -11,6 +11,7 @@
 // each one returns at once.
 #include <windows.h>
 
+#include <array>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -27,7 +28,7 @@
 
 namespace kc::damage {
 void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(uintptr_t record, uint32_t* index));
-void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+Landings land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
                void* user);
 }  // namespace kc::damage
 
@@ -37,17 +38,19 @@ using namespace kc::damage;
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout g_L;
-uintptr_t g_raw = 0, g_hit = 0, g_target = 0, g_final = 0, g_queued = 0;
+uintptr_t g_raw = 0, g_hit = 0, g_target = 0, g_final = 0, g_queued = 0, g_queued_fallback = 0;
 bool (*g_pending_index)(uintptr_t record, uint32_t* index) = nullptr;
 bool g_available = false;
 std::atomic<bool> g_installed{false};
+std::atomic<bool> g_capture{false};
+std::unordered_map<uint64_t, std::array<float, kTypes>> g_event_parts;  // tick only
 std::atomic<const Dispatch*> g_dispatch{nullptr};
 Counters g_c;
 Stash g_stash;
 std::atomic<uint32_t> g_bit_blocked{0}, g_bit_crit{0}, g_bit_immune{0}, g_bit_backstab{0}, g_bit_visceral{0};  // keen::ecs::HitEventFlags, from kiln.types
 std::mutex g_mu;          // installation, the detail text
 std::string g_detail;     // why available / installed is 0
-kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook, g_queued_hook;
+kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook, g_queued_hook, g_queued_fallback_hook;
 thread_local Stage t_stage;
 thread_local KilnDamageHit t_pending;
 thread_local uintptr_t t_pending_frame = 0;
@@ -84,18 +87,19 @@ bool guarded(KilnDamageFn fn, KilnDamageHit* hit, void* user, uint64_t* elapsed_
 }
 
 // ---- the mid links (the game's Impact thread) ----
+bool active() { return g_capture.load(std::memory_order_acquire) || g_dispatch.load(std::memory_order_acquire); }
 void hk_raw(KilnRegisters& r) {
     t_pending_frame = 0;
-    if (g_dispatch.load(std::memory_order_acquire)) on_raw(t_stage, r, g_L);
+    if (active()) on_raw(t_stage, r, g_L);
 }
 void hk_hit(KilnRegisters& r) {
-    if (g_dispatch.load(std::memory_order_acquire)) on_hit(t_stage, r, g_L);
+    if (active()) on_hit(t_stage, r, g_L);
 }
 void hk_target(KilnRegisters& r) {
-    if (g_dispatch.load(std::memory_order_acquire)) on_target(t_stage, r, g_L);
+    if (active()) on_target(t_stage, r, g_L);
 }
 void hk_final(KilnRegisters& r) {
-    if (!g_dispatch.load(std::memory_order_acquire)) {
+    if (!active()) {
         t_stage.seen = 0;
         return;
     }
@@ -111,7 +115,7 @@ void hk_queued(KilnRegisters& r) {
     if (t_pending_frame != r.rbp) return;
     t_pending_frame = 0;
     uint32_t index = 0;
-    if (g_dispatch.load(std::memory_order_acquire) && g_pending_index && g_pending_index(r.r8, &index)) {
+    if (active() && g_pending_index && g_pending_index(r.rax, &index)) {
         t_pending.reserved0 = index;
         g_stash.put(t_pending);
     }
@@ -129,19 +133,43 @@ bool install(kiln::MidHook2& h, uintptr_t at, void (*fn)(KilnRegisters&), const 
 bool install_links() {
     if (g_installed.load()) return true;
     // the last site first: a call that passes a link installed before the others finds no stage and is not dispatched
-    const bool ok = install(g_queued_hook, g_queued, &hk_queued, "combat/DamageQueued") &&
+    const bool ok = install(g_queued_fallback_hook, g_queued_fallback, &hk_queued, "combat/DamageQueuedFallback") &&
+                    install(g_queued_hook, g_queued, &hk_queued, "combat/DamageQueued") &&
                     install(g_final_hook, g_final, &hk_final, "combat/DamageFinal") &&
                     install(g_target_hook, g_target, &hk_target, "combat/DamageTarget") &&
                     install(g_hit_hook, g_hit, &hk_hit, "combat/DamageHit") &&
                     install(g_raw_hook, g_raw, &hk_raw, "combat/DamageRaw");
     if (!ok) {
-        g_raw_hook.revoke(), g_hit_hook.revoke(), g_target_hook.revoke(), g_final_hook.revoke(), g_queued_hook.revoke();
+        g_raw_hook.revoke(), g_hit_hook.revoke(), g_target_hook.revoke(), g_final_hook.revoke(), g_queued_hook.revoke(), g_queued_fallback_hook.revoke();
         g_detail = "a mid link inside applyDamage could not be installed (kiln.log)";
         return false;
     }
     g_installed.store(true);
     LOGI("links in: applyDamage raw %p, hit %p, target %p, final %p", reinterpret_cast<void*>(g_raw),
          reinterpret_cast<void*>(g_hit), reinterpret_cast<void*>(g_target), reinterpret_cast<void*>(g_final));
+    return true;
+}
+
+bool prepare() {
+    if (!g_bit_crit.load()) {  // the record's flag bits by name from the build's reflection (kiln.types loads late)
+        const KilnTypesApi* t = kiln::game_enum::types(g_api);
+        const uint64_t blocked = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBlocked");
+        const uint64_t crit = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasCrit");
+        const uint64_t immune = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasImmune");
+        if (!crit || !blocked || !immune) {
+            g_detail = t ? "keen::ecs::HitEventFlags has no WasCrit / WasBlocked / WasImmune on this build (kiln.types)"
+                         : "kiln.types is not loaded: the hit record's flag bits are read from the build's reflection";
+            return false;
+        }
+        g_bit_blocked.store(static_cast<uint32_t>(blocked)), g_bit_immune.store(static_cast<uint32_t>(immune));
+        g_bit_crit.store(static_cast<uint32_t>(crit));
+        // informative only: a build without them reports no backstab / visceral flag
+        g_bit_backstab.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBackstab")));
+        g_bit_visceral.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasVisceral")));
+        LOGI("hit flags from kiln.types: WasCrit 0x%llx, WasBlocked 0x%llx, WasImmune 0x%llx", static_cast<unsigned long long>(crit),
+             static_cast<unsigned long long>(blocked), static_cast<unsigned long long>(immune));
+    }
+    if (!install_links()) return false;
     return true;
 }
 
@@ -154,25 +182,7 @@ KilnResult KILN_CALL t_set_dispatcher(KilnDamageFn fn, void* user) {
         return KILN_OK;
     }
     std::lock_guard lock(g_mu);
-    if (!g_bit_crit.load()) {  // the record's flag bits by name from the build's reflection (kiln.types loads late)
-        const KilnTypesApi* t = kiln::game_enum::types(g_api);
-        const uint64_t blocked = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBlocked");
-        const uint64_t crit = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasCrit");
-        const uint64_t immune = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasImmune");
-        if (!crit || !blocked || !immune) {
-            g_detail = t ? "keen::ecs::HitEventFlags has no WasCrit / WasBlocked / WasImmune on this build (kiln.types)"
-                         : "kiln.types is not loaded: the hit record's flag bits are read from the build's reflection";
-            return KILN_ERR_UNAVAILABLE;
-        }
-        g_bit_blocked.store(static_cast<uint32_t>(blocked)), g_bit_immune.store(static_cast<uint32_t>(immune));
-        g_bit_crit.store(static_cast<uint32_t>(crit));
-        // informative only: a build without them reports no backstab / visceral flag
-        g_bit_backstab.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBackstab")));
-        g_bit_visceral.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasVisceral")));
-        LOGI("hit flags from kiln.types: WasCrit 0x%llx, WasBlocked 0x%llx, WasImmune 0x%llx", static_cast<unsigned long long>(crit),
-             static_cast<unsigned long long>(blocked), static_cast<unsigned long long>(immune));
-    }
-    if (!install_links()) return KILN_ERR_UNAVAILABLE;
+    if (!prepare()) return KILN_ERR_UNAVAILABLE;
     // kept for the process: a call in flight may still read the one it loaded (dispatchers change a handful of times)
     g_dispatch.store(new Dispatch{fn, user}, std::memory_order_release);
     return KILN_OK;
@@ -194,7 +204,16 @@ KilnResult KILN_CALL t_status(KilnDamageStatus* out) {
     return KILN_OK;
 }
 
-const KilnCombatDamageApi kTable = {{sizeof(KilnCombatDamageApi), KILN_COMBAT_DAMAGE_VERSION}, &t_set_dispatcher, &t_status};
+KilnResult KILN_CALL t_event_parts(uint64_t id, float* out, uint32_t count) {
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!out || count < kTypes) return KILN_ERR_INVALID_ARGUMENT;
+    auto it = g_event_parts.find(id);
+    if (it == g_event_parts.end()) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, it->second.data(), kTypes * sizeof(float));
+    return KILN_OK;
+}
+
+const KilnCombatDamageApi kTable = {{sizeof(KilnCombatDamageApi), KILN_COMBAT_DAMAGE_VERSION}, &t_set_dispatcher, &t_status, &t_event_parts};
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out; }
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -225,7 +244,8 @@ bool resolve() {
         return false;
     }
     if (!sym("combat/DamageRaw", &g_raw) || !sym("combat/DamageHit", &g_hit) || !sym("combat/DamageTarget", &g_target) ||
-        !sym("combat/DamageFinal", &g_final) || !sym("combat/DamageQueued", &g_queued)) {
+        !sym("combat/DamageFinal", &g_final) || !sym("combat/DamageQueued", &g_queued) ||
+        !sym("combat/DamageQueuedFallback", &g_queued_fallback)) {
         g_detail = "a mid site of applyDamage is missing";
         return false;
     }
@@ -270,21 +290,41 @@ void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(
 
 // kiln.combat's conclusion hook, before anything else touches the step's pending list (worker thread, no kiln.combat lock
 // held): the hits that land get the dispatcher, the parts of the step's applyDamage calls are let go.
-void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+Landings land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
                void* user) {
     const Dispatch* d = g_dispatch.load(std::memory_order_acquire);
-    if (!d) return;
-    const std::vector<KilnDamageHit> parts = g_stash.take();
-    if (parts.empty() || !data || !count) return;
+    const std::vector<KilnDamageHit> parts = g_stash.take();  // drain even an empty pending step
+    Landings out;
+    if ((!d && !g_capture.load()) || parts.empty() || !data || !count) return out;
     HitLayout L = layout;
     L.blocked = g_bit_blocked.load(), L.crit = g_bit_crit.load(), L.immune = g_bit_immune.load();
     L.backstab = g_bit_backstab.load(), L.visceral = g_bit_visceral.load();
     const uint64_t faults = g_c.faults.load(std::memory_order_relaxed), slow = g_c.slow.load(std::memory_order_relaxed);
     land(data, count, L, [&](uint32_t impact, uint32_t target) { return already_hit(user, impact, target); }, parts, d,
-         &guarded, g_c);
+         &guarded, g_c, g_capture.load() ? &out : nullptr);
     const uint64_t f2 = g_c.faults.load(std::memory_order_relaxed), s2 = g_c.slow.load(std::memory_order_relaxed);
     if (f2 != faults && f2 <= 3) LOGW("the dispatcher faulted (fault %llu): the game's result stood", static_cast<unsigned long long>(f2));
     if (s2 != slow && s2 <= 5) LOGW("the dispatcher took over 0.2 ms (slow call %llu)", static_cast<unsigned long long>(s2));
+    return out;
+}
+
+void capture_events(bool enabled) {
+    if (!enabled) {
+        g_capture.store(false, std::memory_order_release);
+        return;
+    }
+    if (g_capture.load() || !g_available) return;
+    std::lock_guard lock(g_mu);
+    if (prepare()) g_capture.store(true, std::memory_order_release);
+}
+void clear_events() { g_event_parts.clear(); }
+void remember_event(uint64_t id, const float* final_value) {
+    auto& out = g_event_parts[id];
+    std::memcpy(out.data(), final_value, kTypes * sizeof(float));
+}
+void world_reset() {
+    g_stash.take();
+    clear_events();
 }
 
 }  // namespace kc::damage

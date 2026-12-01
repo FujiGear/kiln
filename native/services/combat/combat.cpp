@@ -75,7 +75,7 @@ void world_reset();
 }  // namespace kc::shelter
 namespace kc::damage {  // damage.cpp: kiln.combat.damage (Combat.OnDamageCalculated), published by this plugin too
 void boot(const KilnApi* api, KilnOwner owner, bool hits, bool (*pending_index)(uintptr_t record, uint32_t* index));
-void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+Landings land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
                void* user);
 }  // namespace kc::damage
 static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
@@ -178,6 +178,7 @@ struct Held {
     uint64_t step;
     uint64_t request;  // damage() id for AS_GAME_HIT requests, else 0
     HitBuf rec;
+    float damage_parts[KILN_DAMAGE_TYPES] = {};
 };
 struct Request {
     uint64_t id;
@@ -376,7 +377,7 @@ PendingImpacts pending_impacts() {
     return p;
 }
 
-void before_conclusion(void* sys) {
+void before_conclusion(void* sys, const kc::damage::Landings& parts) {
     std::lock_guard lock(g_mu);
     const uint64_t step = g_step.load();
     if (g_holding.load()) {
@@ -414,6 +415,9 @@ void before_conclusion(void* sys) {
                 } else if (kinds[i] == 0) {  // entity hit: hold it for the listener
                     Held h{g_next_id++, step, 0, {}};
                     if (copy_bytes(h.rec.b, rec, static_cast<size_t>(H.size))) {
+                        const uint64_t key = hit_group(rec);
+                        for (const auto& p : parts)
+                            if (p.group == key) { std::memcpy(h.damage_parts, p.final_value, sizeof h.damage_parts); break; }
                         g_held_new.push_back(h);
                         c_held.fetch_add(1, std::memory_order_relaxed);
                         continue;
@@ -530,10 +534,10 @@ bool damage_already_hit(void* user, uint32_t impact, uint32_t target) {
     const auto* c = static_cast<const LandCtx*>(user);
     return already_hit(c->sys, impact, target) || c->pending->contains(impact, target);
 }
-void damage_land(void* sys) {
+kc::damage::Landings damage_land(void* sys) {
     uint8_t* data = nullptr;
     uint64_t count = 0;
-    if (!read_list(sys, &data, &count) || !count) return;
+    if (!read_list(sys, &data, &count)) return {};
     kc::damage::HitLayout layout;
     layout.size = H.size, layout.kind = H.kind, layout.flags = H.flags, layout.health_change = H.health_change;
     layout.ignore_consecutive = HitOffsets::ignore_consecutive;
@@ -543,13 +547,13 @@ void damage_land(void* sys) {
         pending = pending_impacts();
     }
     const LandCtx ctx{sys, &pending};
-    kc::damage::land_step(data, count, layout, &damage_already_hit, const_cast<LandCtx*>(&ctx));
+    return kc::damage::land_step(data, count, layout, &damage_already_hit, const_cast<LandCtx*>(&ctx));
 }
 
 void __fastcall hk_conclusion(void* ctx) {
     void* sys = g_system.load(std::memory_order_acquire);
-    if (sys) damage_land(sys);
-    if (sys) before_conclusion(sys);
+    const auto parts = sys ? damage_land(sys) : kc::damage::Landings{};
+    if (sys) before_conclusion(sys, parts);
     g_conclusion_hook.call<void>(ctx);
     if (sys) after_conclusion();
 }
@@ -971,6 +975,7 @@ void reset_world(const char* why) {
         std::lock_guard l(g_vg_mu);
         g_vg_skipped.clear();
     }
+    kc::damage::world_reset();
     kc::shelter::world_reset();  // every shelter hold ends with its world
     g_registry.store(nullptr);
     g_system.store(nullptr);
@@ -1263,6 +1268,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     }
     if (!(interest & KILN_COMBAT_MASK(KILN_COMBAT_DAMAGED))) events.clear();
 
+    kc::damage::clear_events();
     // HURT / HEAL for held hits.
     std::vector<Group> groups;
     if (!held.empty()) {
@@ -1298,6 +1304,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             KilnCombatEvent ev = blank(kind);
             fill_from_hit(ev, r);
             ev.id = held[g.leader].id;
+            kc::damage::remember_event(ev.id, held[g.leader].damage_parts);
             ev.step = held[g.leader].step;
             ev.amount = std::abs(hc);
             ev.cause = KILN_HEAL_HIT;
@@ -1581,6 +1588,8 @@ void on_pre_impl(const KilnTickInfo* tick) {
         if (target != cur && add_health_noted(attr[i].entity, comp, target - cur)) c_attr_corrected.fetch_add(1, std::memory_order_relaxed);
     }
 
+    kc::damage::clear_events();
+    kc::damage::capture_events((next & KILN_COMBAT_MASK(KILN_COMBAT_HURT)) != 0);
     // Apply HURT / HEAL decisions, then queue every held hit for this step's conclusion.
     std::lock_guard lock(g_mu);
     std::vector<bool> drop(held.size(), false);

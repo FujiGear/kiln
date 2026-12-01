@@ -35,6 +35,16 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         return 0;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeParts(ulong id, float* values, uint count)
+    {
+        if (id != 42 || count != DamageNative.Types) return 2;
+        for (var i = 0; i < DamageNative.Types; i++) values[i] = 0;
+        values[(int)DamageType.Cut] = 1f;
+        values[(int)DamageType.Ice] = 3f;
+        return 0;
+    }
+
     private bool _joined;
     private readonly ModContext _other;
 
@@ -49,6 +59,7 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         t->Header = new ServiceHeader { Size = (uint)sizeof(DamageNative.Table), Version = 1 };
         t->SetDispatcher = &FakeSet;
         t->GetStatus = &FakeStatus;
+        t->EventParts = &FakeParts;
         Serve("kiln.combat.damage", t, typeof(DamageNative), "_t");
         Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
         _other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 78, ".");
@@ -395,6 +406,57 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         Assert.Equal(364, (int)Marshal.OffsetOf<DamageNative.Hit>(nameof(DamageNative.Hit.RawAmount)));
         Assert.Equal(376, (int)Marshal.OffsetOf<DamageNative.Hit>(nameof(DamageNative.Hit.Amount)));
         Assert.Equal(380, (int)Marshal.OffsetOf<DamageNative.Hit>(nameof(DamageNative.Hit.GameCrit)));
+    }
+
+    [Fact]
+    public void Per_type_amounts_round_to_the_current_total_without_changing_engine_vectors()
+    {
+        var h = Blizzard();
+        h.Final[Ice] = 64.5f;
+        h.Final[(int)DamageType.Cut] = 64.5f;
+        h.GameAmount = h.Amount = -129;
+        var calc = new DamageCalculation(&h);
+        Assert.Equal(65, calc.DamageByType[DamageType.Cut]);  // equal remainders: type order wins
+        Assert.Equal(64, calc.DamageByType[DamageType.Ice]);
+        Assert.Equal(129, calc.DamageByType.Total);
+        calc.Amount = 7;
+        Assert.Equal(4, calc.DamageByType[DamageType.Cut]);
+        Assert.Equal(3, calc.DamageByType[DamageType.Ice]);
+        Assert.Equal(7, calc.DamageByType.Total);
+        Assert.Equal(64.5f, calc.Final.Cut);
+        calc.HealthChange = 12;
+        Assert.Equal(12, calc.DamageByType[DamageType.Healing]);
+        h.Flags |= DamageNative.FlagImmune;
+        Assert.Equal(0, calc.DamageByType.Total);
+    }
+
+    [Fact]
+    public void Hurt_per_type_amounts_follow_edits_cancellation_and_untyped_hits()
+    {
+        var e = new CombatNative.Event { Amount = 130, Kind = CombatNative.Hurt };
+        var hurt = new EntityHurtEvent(e, new DamageVector([1f, 0f, 0f, 0f, 1f]));
+        Assert.Equal(65, hurt.DamageByType[DamageType.Cut]);
+        Assert.Equal(65, hurt.DamageByType[DamageType.Ice]);
+        hurt.Amount = 131;
+        Assert.Equal(66, hurt.DamageByType[DamageType.Cut]);
+        Assert.Equal(65, hurt.DamageByType[DamageType.Ice]);
+        Assert.Equal(131, hurt.DamageByType.Total);
+        hurt.Cancel();
+        Assert.Equal(0, hurt.DamageByType.Total);
+        var untyped = new EntityHurtEvent(e);
+        Assert.Equal(130, untyped.DamageByType.Unattributed);
+        Assert.Equal(130, untyped.DamageByType.Total);
+        var huge = new EntityHurtEvent(e, new DamageVector([1f, 1f, 1f]));
+        huge.Amount = int.MaxValue;
+        Assert.Equal(int.MaxValue, huge.DamageByType.Total);
+        e.Id = 42;
+        var transported = new EntityHurtEvent(e);
+        Assert.Equal(33, transported.DamageByType[DamageType.Cut]);
+        Assert.Equal(97, transported.DamageByType[DamageType.Ice]);
+        Assert.Equal(130, transported.DamageByType.Total);
+        // A short older damage table has no event_parts member: never read past its header size.
+        DamageNative.T->Header.Size = (uint)sizeof(ServiceHeader) + 2 * (uint)sizeof(void*);
+        Assert.Equal(130, new EntityHurtEvent(e).DamageByType.Unattributed);
     }
 
     [Fact]

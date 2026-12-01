@@ -395,6 +395,11 @@ void test_land_crit_and_blocked() {
     CHECK(land(blocked.b.data(), blocked.count(), blocked.L, already, parts, &d, &direct, c) == 1);
     CHECK((g_seen.flags & KILN_DAMAGE_HIT_BLOCKED) && g_seen.game_amount == 0 && g_seen.hit_amount == -124);
     CHECK(blocked.hc(0) == -10);
+    reset_dispatcher();
+    parts[0].target = 9999;  // applyDamage's alternate push redirects the pending record to another entity
+    List redirected{Hit{.target = 2000, .hc = -124, .flags = 0}};
+    CHECK(land(redirected.b.data(), redirected.count(), redirected.L, already, parts, &d, &direct, c) == 1);
+    CHECK(g_seen.target == 2000);
     // a backstab and a visceral hit say so
     reset_dispatcher();
     List back{Hit{.hc = -124, .flags = 0x20}};
@@ -477,6 +482,21 @@ int main() {
     CHECK(bind_pending(bound, 1024 + 3 * 336, 1024, 4, 336) && bound.reserved0 == 4);
     CHECK(!bind_pending(bound, 1025, 1024, 4, 336));
     CHECK(!bind_pending(bound, 1024 + 4 * 336, 1024, 4, 336));
+    // Per-type event capture works without a managed calculation dispatcher and retains the actual winner's vector.
+    {
+        reset_dispatcher();
+        g_hit_set.clear();
+        List list{Hit{.hc = -124, .flags = 0}, Hit{.hc = -179, .flags = 0x8}};
+        auto first = blizzard_parts(false), winner = blizzard_parts(true);
+        first.reserved0 = 1, winner.reserved0 = 2;
+        std::vector<KilnDamageHit> parts{first, winner};
+        Landings captured;
+        Counters counters;
+        CHECK(land(list.b.data(), list.count(), list.L, already, parts, nullptr, &direct, counters, &captured) == 0);
+        CHECK(captured.size() == 1);
+        CHECK(captured[0].final_value[kIce] == winner.final_value[kIce]);
+        CHECK(g_calls == 0);
+    }
     test_disp8();
     test_final_reads_the_parts_and_writes_nothing();
     test_missing_stages();

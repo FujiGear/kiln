@@ -1,6 +1,13 @@
 #nullable enable
 const Kiln.DamageTypes.Count = 13 -> int
+Kiln.DamageAmounts
+Kiln.DamageAmounts.DamageAmounts() -> void
+Kiln.DamageAmounts.this[Kiln.DamageType type].get -> int
+Kiln.DamageAmounts.Total.get -> int
+Kiln.DamageAmounts.Unattributed.get -> int
 Kiln.DamageCalculation
+Kiln.DamageCalculation.DamageByType.get -> Kiln.DamageAmounts
+Kiln.EntityHurtEvent.DamageByType.get -> Kiln.DamageAmounts
 Kiln.DamageCalculation.Amount.get -> int
 Kiln.DamageCalculation.Amount.set -> void
 Kiln.DamageCalculation.AttackCategoryMask.get -> uint
@@ -73,6 +80,7 @@ Kiln.DamageVector.Poison.get -> float
 Kiln.DamageVector.Stone.get -> float
 Kiln.DamageVector.this[Kiln.DamageType type].get -> float
 Kiln.DamageVector.Wood.get -> float
+override Kiln.DamageAmounts.ToString() -> string!
 override Kiln.DamageCalculation.ToString() -> string!
 override Kiln.DamageVector.ToString() -> string!
 static Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler! handler, int priority = 0) -> System.IDisposable!

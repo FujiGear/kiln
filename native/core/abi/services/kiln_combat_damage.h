@@ -4,7 +4,7 @@
  * ("Damage calculation"); evidence: docs/re/combat.md ("Damage computation").
  *
  * Every hit the game computes goes through the Impact native applyDamage: weapon swings, projectiles, explosions,
- * creature attacks and the ticks of zone spells (Blizzard's zone calls it once per tick and target). Inside it the game
+ * creature attacks and the ticks of zone spells (Blizzard's zone computes many calls; the conclusion selects its ticks). Inside it the game
  * builds the hit as 13 per-type values (KILN_DAMAGE_TYPES, DamageSetup's order: Cut Pierce Blunt Fire Ice Fog Lightning
  * Healing Poison Wood Stone Metal Explosion):
  *   raw         the call's Damage config, absolute (weapon/spell power x its type distribution);
@@ -17,7 +17,7 @@
  *   final       susceptible after the target's armour (Armor_*_Mod, then ArmorPoints_* per type, not below 0).
  * The health change is round_half_away(|healing| - sum of the other twelve): negative for damage.
  *
- * While a dispatcher is set, the five mid links read those parts in every applyDamage call, and the dispatcher runs once
+ * While a dispatcher or hurt-event subscriber is present, the six mid links read those parts in every applyDamage call, and the dispatcher runs once
  * for each hit that LANDS: in impact_hit_conclusion, before the game applies the step's pending hits (and before kiln.combat
  * holds them for EntityHurtEvent), for the hit the conclusion will apply of each merge group (root target and impact: the
  * one with the largest abs(healthChange), the first of equals), never for a repeat the game skips (ignoreConsecutiveHits
@@ -32,13 +32,12 @@
  *
  * Threads: the dispatcher runs on the thread that runs the game's impact_hit_conclusion (a worker of the server world's
  * step), inside the simulation step: it must not block or call tick-only functions. set_dispatcher on the tick thread
- * (it installs five kiln.hooks mid links inside applyDamage the first time a dispatcher is set; nothing is hooked
- * before; it needs kiln.combat's conclusion hook, sigdb combat.hits); status on any thread. Server worlds: a dedicated
+ * (it installs six kiln.hooks mid links inside applyDamage the first time a dispatcher is set; nothing is hooked
+ * before (hurt-event subscribers also enable native-only capture for event_parts); it needs kiln.combat's conclusion hook, sigdb combat.hits); status on any thread. Server worlds: a dedicated
  * server, or a client that hosts its own game (its server world runs applyDamage and the conclusion; a joined client
  * runs neither).
  *
- * Per build (sigdb feature combat.damage_calc, sigdb/symbols/server.d/combat-damage.json): the function, the four mid
- * sites, the frame slots and the registers they read. Off with its reason when any of them does not resolve. The table
+ * Per build (sigdb feature combat.damage_calc, sigdb/symbols/server.d/combat-damage.json): the function, the four frame-read sites, two allocation handoffs, the frame slots and the registers they read. Off with its reason when any of them does not resolve. The table
  * only grows at the end; check header.size before using a member added later. */
 #ifndef KILN_COMBAT_DAMAGE_H
 #define KILN_COMBAT_DAMAGE_H
@@ -102,7 +101,7 @@ typedef struct KilnDamageStatus {
     uint32_t available;          /* 1: combat.damage_calc resolved on this build and the conclusion hook is in */
     uint32_t installed;          /* 1: the mid links are in */
     uint32_t dispatcher;         /* 1: a dispatcher is set */
-    uint64_t computed;           /* applyDamage calls whose parts were read while a dispatcher was set */
+    uint64_t computed;           /* applyDamage calls whose parts were read while calculation or event capture was active */
     uint64_t dispatched;         /* hits that landed and went to the dispatcher */
     uint64_t repeats;            /* pending hits the game skips as repeats (not dispatched) */
     uint64_t unmatched;          /* landing hits with no parts read (another engine function made them; not dispatched) */
@@ -124,6 +123,10 @@ typedef struct KilnCombatDamageApi {
     KilnResult(KILN_CALL* set_dispatcher)(KilnDamageFn fn, void* user);
     /* any thread. */
     KilnResult(KILN_CALL* status)(KilnDamageStatus* out);
+    /* tick. Original post-armour type weights for a held combat event id, available only during the listener call.
+     * Copies KILN_DAMAGE_TYPES floats; NOT_FOUND when no applyDamage parts exist (e.g. Kiln true damage). Callers scale
+     * them to the event's current amount; no field or stride of the existing kiln.combat event ABI changes. */
+    KilnResult(KILN_CALL* event_parts)(uint64_t event_id, float* out, uint32_t count);
 } KilnCombatDamageApi;
 
 #ifdef __cplusplus

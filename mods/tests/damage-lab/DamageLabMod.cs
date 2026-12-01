@@ -40,13 +40,15 @@ public sealed class DamageLabMod : Mod
     private IDisposable? _cmd, _calc, _hurt;
     private volatile bool _formula;
     private readonly ConcurrentQueue<Seen> _seen = new();
-    private readonly List<(uint Impact, int Amount, bool Crit)> _hurts = [];
+    private readonly List<(uint Impact, int Amount, bool Crit, DamageAmounts Parts)> _hurts = [];
+    private bool _editHurt;
+    private int _partFailures;
     private EntityId _doll;
     private bool _running;
 
     private sealed record Seen(uint Impact, uint Program, EntityId Target, int Raw, int Hit, int Game, int Applied, bool GameCrit,
         bool Crit, float Factor, float Chance, float BaseSum, float HitSum, float PreSum, float FinalSum, float TargetIce,
-        float TargetCut, string Line);
+        float TargetCut, DamageAmounts Parts, string Line);
 
     private bool Enabled => File.Exists(Path.Combine(Context.DataDirectory, "enable"));
 
@@ -98,7 +100,7 @@ public sealed class DamageLabMod : Mod
         }
         _seen.Enqueue(new Seen(hit.ImpactId, hit.ProgramId, hit.Target, hit.RawAmount, hit.HitAmount, hit.GameAmount, hit.Amount,
             hit.GameCrit, hit.Crit, hit.CritFactor, hit.CritChance, hit.Base.Damage, hit.Hit.Damage, hit.PreTarget.Damage,
-            hit.Final.Damage, hit.TargetFactor(DamageType.Ice), hit.TargetFactor(DamageType.Cut),
+            hit.Final.Damage, hit.TargetFactor(DamageType.Ice), hit.TargetFactor(DamageType.Cut), hit.DamageByType,
             hit.ToString() + $" | raw [{hit.Raw}] base [{hit.Base}] hit [{hit.Hit}] pre [{hit.PreTarget}] susc [{hit.Susceptible}] final [{hit.Final}] " +
             $"stat {hit.StatScale:0.###} weapon {hit.WeaponScale:0.###} mod {hit.AttackMod:0.###} chance {hit.CritChance:0.###} " +
             $"bonus ice {hit.Bonus(DamageType.Ice):0.###} cut {hit.Bonus(DamageType.Cut):0.###} cat 0x{hit.AttackCategoryMask:x} prog 0x{hit.ProgramId:x8}"));
@@ -160,6 +162,8 @@ public sealed class DamageLabMod : Mod
         _formula = true;
         var (f, fd, f0) = await HitDoll(bot, damage, category, attackMod, canCrit: true);
         _formula = false;
+        Check(n?.Parts.Total == n?.Applied && g?.Parts.Total == g?.Applied && f?.Parts.Total == f?.Applied,
+            $"{name}: per-type points sum to every normal, game-crit and edited-crit amount: [{f?.Parts}]");
         Info($"{name} crit (handler): {f?.Line ?? "no hook call"}; doll -{fd} of {f0}");
         var hurt = _hurts.LastOrDefault(h => f is not null && h.Impact == f.Impact);
         Check(f is { GameCrit: true } && f.Game == crit && f.Applied == wanted && fd == Math.Min(wanted, f0) && (hurt.Impact == 0 || hurt.Amount == wanted),
@@ -191,7 +195,11 @@ public sealed class DamageLabMod : Mod
             _calc = Combat.OnDamageCalculated(OnCalc);
             _hurt = Events.On<EntityHurtEvent>(e =>
             {
-                if (e.Target == _doll) _hurts.Add((e.ImpactId, e.Amount, e.Flags.HasFlag(HitFlags.Crit)));
+                if (e.Target != _doll) return;
+                if (_editHurt) e.Amount++;
+                var parts = e.DamageByType;
+                if (parts.Total != e.Amount || parts.Unattributed != 0) _partFailures++;
+                _hurts.Add((e.ImpactId, e.Amount, e.Flags.HasFlag(HitFlags.Crit), parts));
             });
             var p = Players.PositionOf(bot) ?? throw new InvalidOperationException("the bot's position is unknown");
             _doll = Build.PlaceProp(Doll, new WorldPosition(p.X + 3, p.Y + 0.5, p.Z), options: new BuildOptions { Flags = BuildFlags.InBases });
@@ -265,6 +273,16 @@ public sealed class DamageLabMod : Mod
             var hurts = _hurts.Count - hurts0;
             Check(onDoll > 0 && onDoll <= 20, $"a Blizzard zone's ticks reach Combat.OnDamageCalculated once each (6 s): {onDoll} on the doll, {ticks.Count} calls of its program 0x{BlizzardProgram:x8} in all (zone {zone})");
             Check(onDoll > 0 && hurts == onDoll, $"every tick that landed raised an EntityHurtEvent: {hurts} for {onDoll} ticks (kiln#174: only the first did in 0.2.0-dev.32.3)");
+            Check(_hurts.Count > 0 && _partFailures == 0,
+                $"all {_hurts.Count} EntityHurtEvents, including Blizzard ticks, have attributed per-type points summing to Amount ({_partFailures} failures)");
+            _calc?.Dispose();
+            _calc = null;
+            _editHurt = true;
+            var (_, eventDelta, _) = await HitDoll(bot, new DamageSetup { Cut = 46f, Ice = 46f }, 0x1, 1f, canCrit: false);
+            _editHurt = false;
+            var edited = _hurts.Last();
+            Check(eventDelta == 93 && edited.Amount == 93 && edited.Parts[DamageType.Cut] == 47 && edited.Parts[DamageType.Ice] == 46,
+                $"without a calculation handler, hurt Amount edit applies 93 = Cut 47 + Ice 46: health -{eventDelta}, event {edited.Amount} [{edited.Parts}]");
         }
         catch (Exception e)
         {

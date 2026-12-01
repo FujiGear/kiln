@@ -52,9 +52,15 @@
       ]
     },
     "combat/DamageQueued": {
-      "comment": "Mid site at the completed pending record's send-event store. r8 is AllocPendingHit's returned slot (its pool may grow later, so capture its index now); rbp is still this applyDamage frame. Both push paths join here; paths which queued nothing skip it.",
+      "comment": "Allocation-return handoff for an ordinary entity hit: rax is the actual pending slot (or NULL); rbp is this applyDamage frame. Bind its primary-pool index before later pool growth. A 14-byte fallback detour has no interior branch entry here.",
       "find": [
-        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "41 C6 80 {combat/dmg.send:d32} 01 48 8B 85 ?? ?? ?? ?? C6 40 08 01 89 78 04 40 88 38" }
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "40 38 7C 24 50 0F 84 ?? ?? ?? ?? 49 8B 8C 24 10 01 00 00 33 D2 E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B C8", "offset": 26 }
+      ]
+    },
+    "combat/DamageQueuedFallback": {
+      "comment": "Allocation-return handoff for applyDamage's alternate entity-target path; same rax slot / rbp frame contract. No-allocation paths skip both handoffs.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "40 38 7C 24 ?? 0F 84 ?? ?? ?? ?? 48 8B 5D E0 48 85 DB 0F 84 ?? ?? ?? ?? 49 8B 8C 24 10 01 00 00 33 D2 E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B C8", "offset": 39 }
       ]
     },
     "combat/DamageFinal": {
@@ -77,7 +83,6 @@
     }
   },
   "constants": {
-    "combat/dmg.send": {},
     "combat/dmg.vec_a": { "min_votes": 2 },
     "combat/dmg.vec_b": { "min_votes": 2 },
     "combat/dmg.raw": { "min_votes": 2 },
@@ -92,9 +97,9 @@
   },
   "features": {
     "combat.damage_calc": {
-      "symbols": ["combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/DamageTarget", "combat/DamageFinal", "combat/DamageQueued", "combat/DamageSum", "combat/DamageStep",
+      "symbols": ["combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/DamageTarget", "combat/DamageFinal", "combat/DamageQueued", "combat/DamageQueuedFallback", "combat/DamageSum", "combat/DamageStep",
         "@combat/DamageRaw.attack_mod", "@combat/DamageHit.scales", "@combat/DamageHit.crit", "@combat/DamageHit.category", "@combat/DamageFinal.ctx", "@combat/DamageFinal.regs"],
-      "constants": ["combat/dmg.send", "combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod", "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.crit", "combat/dmg.immune", "combat/dmg.ctx", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"]
+      "constants": ["combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod", "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.crit", "combat/dmg.immune", "combat/dmg.ctx", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"]
     }
   }
 }

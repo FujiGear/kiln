@@ -71,4 +71,5 @@ pub struct KilnCombatDamageApi {
     pub header: KilnServiceHeader,
     pub set_dispatcher: Option<unsafe extern "C" fn(KilnDamageFn, *mut core::ffi::c_void) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnDamageStatus) -> KilnResult>,
+    pub event_parts: Option<unsafe extern "C" fn(u64, *mut f32, u32) -> KilnResult>,
 }

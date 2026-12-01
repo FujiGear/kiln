@@ -673,9 +673,10 @@ mod applies its own formula there: change the order of the parts, make them add 
 // every percent bonus multiplies with a crit: crit = hit x crit damage, the target's factors kept
 Combat.OnDamageCalculated((ref DamageCalculation hit) =>
 {
-    if (!hit.GameCrit || hit.IsHealing) return;
+    if (!hit.GameCrit || hit.IsHealing || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
     var total = 0f;
-    foreach (var t in DamageTypes.All) total += hit.Hit[t] * hit.CritFactor * hit.TargetFactor(t);
+    foreach (var t in DamageTypes.All)
+        total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
     hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
 });
 ```
@@ -717,6 +718,22 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   health follow the new values (the game's aggro and ineffective marks stay as it computed them). A target the game makes
   immune (`TargetImmune`) takes 0 whatever `Amount` says. A hit the target blocked comes with `IsBlocked` and a
   `GameAmount` of 0 (the vectors still show what it would have done); a handler may give it an amount.
+- **Final per type.** `Final` is the engine's fractional post-susceptibility, post-armour vector, before handlers and
+  before the game's block, immune and visceral-kill overrides. Its signed sum is rounded half away from zero into the
+  ordinary game amount; it does **not** itself sum to a blocked/immune 0, a visceral kill's whole health, or an edited
+  amount. It is never rewritten by a handler. `DamageCalculation.DamageByType` gives the current whole points instead,
+  using Final's proportions. `EntityHurtEvent.DamageByType` carries the same proportions across the one-step hold,
+  including Blizzard ticks, and follows hurt handlers' `Amount` edits and cancellation. Both are read-only
+  `DamageAmounts` (`[DamageType]`, `Total`, `Unattributed`): positive, finite Final entries are scaled to Amount, floored,
+  then the remaining points go to the largest fractional remainders; ties use DamageType order. Thus 129 from equal
+  Cut/Ice proportions is Cut 65 + Ice 64; 130 is 65 + 65. Integer storage makes the sum exact, even above float's exact
+  range. Healing reads as Healing, immune/canceled hits as 0. Unknown proportions (Kiln true damage, a hook unavailable
+  on that build, or a zero engine vector changed to a nonzero amount) go to `Unattributed`, never a guessed weapon ratio.
+  The total includes Unattributed. These are a pending hit's points, not actual health lost after overkill or a later
+  guard/cancellation. Scaling preserves the observed mitigation proportions; it does not re-run flat armour for a larger
+  hypothetical hit. The sample keeps that observed ratio, keeps backstab additive, and leaves block and visceral kills
+  alone. Event-only subscribers enable native capture too, without calling managed code on the conclusion worker.
+
 - **Several mods** chain by priority (highest first, then the order they were added). Each sees what the one before left in
   `Amount` and `Crit`; the vectors and the `Game*` values stay the game's. A handler that throws is skipped for that hit and
   logged three times; the chain goes on.
@@ -736,19 +753,19 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   to be a repeat is dropped as the game would have, so every tick that lands is reported once.
 - **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
   them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
-  here.
+  here; per-type amounts are also available directly as `EntityHurtEvent.DamageByType`.
 - **Capability** `combat.damage_calc` (kiln-combat.dll at its load): off with the reason when the build's applyDamage does
   not match (sigdb), or with a kiln-combat.dll older than 0.2.0-dev.32.9. kiln.log: `damage: applyDamage sites resolved
-  (frame: ...)` at boot, `damage: links in: ...` with the first handler (four kiln.hooks mid links inside applyDamage,
-  installed then and never before), a dispatcher fault or a call over 0.2 ms (the first few).
+  (frame: ...)` at boot, `damage: links in: ...` with the first handler or hurt-event subscriber (six kiln.hooks mid links inside applyDamage,
+  installed then and never before; with neither subscriber the links stay idle), a dispatcher fault or a call over 0.2 ms (the first few).
 - **C table** `kiln.combat.damage` v1 (`native/core/abi/services/kiln_combat_damage.h`): `set_dispatcher(fn, user)` (tick;
-  one dispatcher, Kiln.Combat's) and `status` (`available`, `installed`, `dispatcher`, counters `computed`, `dispatched`,
+  one dispatcher, Kiln.Combat's), `event_parts(eventId, out, count)` (tick; available during the combat listener call only), and `status` (`available`, `installed`, `dispatcher`, counters `computed`, `dispatched`,
   `repeats`, `unmatched`,
   `amount_changed`, `crit_changed`, `partial`, `faults`, `slow`, and `detail`). The dispatcher gets a `KilnDamageHit` (384
   bytes) per hit that lands: the six vectors, the scales, crit chance and factor, the game's sums and crit flag, in/out
   `amount` and `crit`. kiln.combat's conclusion hook calls `land_step` first (the step's fresh pending list).
-- **Per build** (sigdb feature `combat.damage_calc`): applyDamage, its four mid sites (after the raw sum, after the hit
-  sum, before the target, after the final sum), the frame slots they read and the registers (fixed in the patterns: a
+- **Per build** (sigdb feature `combat.damage_calc`): applyDamage, its four frame-read sites and two allocation-return handoffs (after the raw sum, after the hit
+  sum, before the target, after the final sum; then `DamageQueued` / `DamageQueuedFallback`), the frame slots they read and the registers (fixed in the patterns: a
   build that reallocates them turns only this feature off). Qualified statically on servers 27054986 and 26430253 and
   clients 26430625, 27054636 and 27063612 (`native/services/combat/tests/damage_sigdb_test.py`).
 - **Tests.** Host: `native/services/combat/tests/run.sh` (`damage_test.cpp`: the four sites over a fake frame, what is

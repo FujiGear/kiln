@@ -376,12 +376,17 @@ Zone spells: Blizzard (`Ammo_T*_Spell_Ice_Blizzard_*` -> placedEntity `Zone_Spel
 (ignoreConsecutiveHits true: record +0x14D) -> applyBuff. Its ticks are ordinary applyDamage calls: `Abilities.OnDamage`
 and `Combat.OnDamageCalculated` see them.
 
-**Review correction (dev.32.9).** Rounded amount, target and impact are not a call identity. A fifth read-only mid site,
-`combat/DamageQueued`, at the completed pending record's send-event store (`0x18283a` new server, `0x17f83a` old;
-clients `0x3de67a` / `0x3e35da`) binds the four-stage snapshot to the actual allocated slot: r8 is the pending record,
-rbp is still the applyDamage frame. Both allocation paths join here; no-allocation paths skip it. The slot index is
-captured against the current primary pending array (existing combat/hits.pool and record size), not its address, so
-later pool growth cannot invalidate the association. The conclusion selects that exact slot, even when two calls round
-to the same damage or the game overrides the amount for block / visceral. Changing a group's amount equalises its
-members; the original winning record is moved first so the new tie retains its target, flags and reaction. The scale
-registers are also guarded at their Step calls (`@combat/DamageHit.scales`), not only inferred from the prologue.
+**Review correction (dev.32.9).** Rounded amount, target and impact are not a call identity. Two allocation-return mid
+sites bind the four-stage snapshot to the actual allocated primary pending slot: `combat/DamageQueued` /
+`combat/DamageQueuedFallback` at `0x1826d6` / `0x182796` (new server), `0x17f6d6` / `0x17f796` (old),
+`0x3de516` / `0x3de5d6` (old client), `0x3e3476` / `0x3e3536` (both new clients). RAX is AllocPendingHit's returned
+slot (NULL is ignored), RBP is still this applyDamage frame. The two sites cover the ordinary and alternate-target
+pushes. The latter overwrites the pending target (`0x18282c` new server), so the handler's Target comes from the pending
+record, not the earlier R15 computation target. The slot index is captured against the current primary pending array
+(existing combat/hits.pool and record size), not its address, so later pool growth cannot invalidate the association.
+The conclusion selects that exact slot, even when two calls round to the same damage or block / visceral overrides the
+amount. Changing a group's amount equalises its members; move the original winning record first so the new tie retains
+its target, flags and reaction. The scale registers are guarded at their Step calls (`@combat/DamageHit.scales`), not
+only inferred from the prologue. The signature test checks incoming branches across the complete displaced instructions
+for a 14-byte fallback jump at both new handoffs (not only the usual near jump). In particular the shared send-event
+store is **not** a safe 14-byte hook site: no-hit branches enter the following instruction eight bytes later.

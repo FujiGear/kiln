@@ -49,6 +49,7 @@ internal static unsafe class DamageNative
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<Hit*, void*, void>, void*, int> SetDispatcher;
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+        public delegate* unmanaged[Cdecl]<ulong, float*, uint, int> EventParts;
     }
 
     static DamageNative()
@@ -71,6 +72,14 @@ internal static unsafe class DamageNative
         if (t == null || t->GetStatus == null) return null;
         var s = new Status { Size = (uint)sizeof(Status) };
         return t->GetStatus(&s) == Ok ? s : null;
+    }
+
+    internal static DamageVector Parts(ulong id)
+    {
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(Table) || t->EventParts == null) return default;
+        float* values = stackalloc float[Types];
+        return t->EventParts(id, values, Types) == Ok ? new DamageVector(values) : default;
     }
 
     public static string Detail(Status s)

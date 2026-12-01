@@ -1231,11 +1231,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnDamageStatus, faults) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnDamageStatus, slow) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnDamageStatus, detail) == 88);
-    assert!(core::mem::size_of::<crate::services::kiln_combat_damage::KilnCombatDamageApi>() == 24);
+    assert!(core::mem::size_of::<crate::services::kiln_combat_damage::KilnCombatDamageApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_combat_damage::KilnCombatDamageApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnCombatDamageApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnCombatDamageApi, set_dispatcher) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnCombatDamageApi, status) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnCombatDamageApi, event_parts) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_combat_hostility::KilnHostilityStatus>() == 320);
     assert!(core::mem::align_of::<crate::services::kiln_combat_hostility::KilnHostilityStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_hostility::KilnHostilityStatus, size) == 0);
