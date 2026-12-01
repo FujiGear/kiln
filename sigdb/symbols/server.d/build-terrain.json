@@ -13,7 +13,7 @@
     "@build/VoxelBoxFillAir.call": {
       "find": [
         {
-          "pattern": "0F C6 C0 C9 F3 0F 10 CF 0F C6 C9 C9 0F 29 4D 20 0F 29 4D 60 0F 29 45 10 0F 29 45 50 E8 {build/VoxelBoxFillAir:rel32} F3 0F 10 3D ?? ?? ?? ??"
+          "pattern": "0F C6 C0 C9 F3 0F 10 CF 0F C6 C9 C9 0F 29 4D ?? 0F 29 4D 60 0F 29 45 ?? 0F 29 45 50 E8 {build/VoxelBoxFillAir:rel32}"
         }
       ]
     },

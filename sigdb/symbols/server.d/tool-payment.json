@@ -10,7 +10,7 @@
     },
     "@tools/TerrainCostBuild.list": {
       "find": [
-        { "scope": { "symbol": "tools/TerrainCostBuild", "size": 164 }, "pattern": "0F B6 53 {tools/cost.cell:d8} 48 8B 8F F8 00 00 00 E8 ?? ?? ?? ?? 85 C0 74 21 33 C9 89 44 24 30 48 89 4C 24 20 48 8D 54 24 20 48 89 4C 24 28 48 8B CD 89 74 24 34 E8 {tools/MaterialListAppend:rel32}" }
+        { "scope": { "symbol": "tools/TerrainCostBuild", "size": 164 }, "pattern": "0F B6 53 {tools/cost.cell:d8} 48 8B 8F ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 74 ?? 33 C9 89 44 24 30 48 89 4C 24 20 48 8D 54 24 20 48 89 4C 24 28 48 8B CD 89 74 24 34 E8 {tools/MaterialListAppend:rel32}" }
       ]
     },
     "@tools/MaterialListAppend.layout": {
