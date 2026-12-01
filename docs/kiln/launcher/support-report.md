@@ -27,7 +27,8 @@ report is saved or sent the launcher now shows what it holds, built exactly as i
 
 - the files, grouped as **Kiln's logs** (summary.txt, report.json, Kiln's logs, the crash report, the launcher's logs),
   **other mods' logs** (every file `report::excludable` says is another mod's or tool's: Building Tools, ShroudLink,
-  Auto Loot Plus, XHL-Core, Greeneye, OptiScaler's log and settings, and any file `report::file_kind` does not know),
+  Auto Loot Plus, XHL-Core, Greeneye, OptiScaler's log and settings, each mod's own logs from its data folder, and any
+  file `report::file_kind` does not know),
   **settings** (Kiln's state files, the profile, chain.ini, kiln.json, the receipt) and **folder listings**;
 - each with one plain line on what it holds (`file_kind`'s name, the launcher's `reportContents.about.<name>`), its
   size, and how often each replacement stands in it ("Replaced: your home folder (169 times), player names (3
@@ -64,6 +65,7 @@ left out is still read and redacted (for the preview, `Report::left_out`) but is
 | `game/OptiScaler.ini`, `game/OptiScaler.log` | (dev.29.18) only with OptiScaler in the game folder (`engines::optiscaler_in`): its settings as they are, redacted, at most 1 MiB, and the last 192 KiB of its own log when it writes one (`[Log] LogToFile=true`), each under its name on disk |
 | `game/kiln/crash-reports/<newest>` | the last 64 KiB of the newest crash report |
 | `game/BuildingTools.log`, `game/BuildingTools.prev.log`, `game/shroudlink.log`, `game/auto-loot-plus.log` | (dev.29.19) other mods' own logs in the game folder, when present: Building Tools' (this start and the one before), ShroudLink's core, Auto Loot Plus' native part. The last 192 KiB of each, redacted as Kiln's logs, added after Kiln's own logs and the crash report; a link in the file's place is not followed. Their settings (`BuildingTools.ini`) are not read |
+| `mod-data/<id>/*.log`, `mod-data/<id>/*.log.old` | (0.2.0-dev.32.3) each enabled Kiln or native mod's own logs in its data folder (`Context.DataDirectory`: `<data root>/<id>/`, the data root being the profile's `dataDir` when it has its own data folder, else `kiln/data`; HTR's Auto Loot case of 11-30 needed Kiln Auto Loot's `kiln-auto-loot.log`): only `*.log` files directly in that folder, newest first, then a rotated `*.log.old` while there is room; at most 2 files of 12 mods, the last 128 KiB of a `.log` and 64 KiB of a `.log.old`, 1 MiB for all of them together (`report::mod_data_logs`). Never a subfolder (`worlds/`, a mod's own data), never any other file in it (saved data, settings), never `kiln/data/worlds/`, `kiln-admin/`, `kiln-network/`, `kiln-players/`, `kilnwarden/` or `kiln-webadmin/` (tokens, server keys, bans, web panel accounts), never a disabled mod's folder; neither the folder nor a file is followed through a link ("a link, not followed"), and the folder must lie directly inside the data root once resolved. Redacted as every file, and the players these logs name in Kiln's line shapes are replaced in every file. Positions (game coordinates) in these lines stay. Other mods' files: the player may leave them out (`reportContents.about.mod-data-log`) |
 | `game/kiln/state/*.json` | every state file (boot, mods, native, last-server, hooks, each engine's), at most 1 MiB each |
 | `game/kiln/profile.json`, `kiln/chain.ini`, `kiln/kiln.json`, `kiln/.install.json`, `dinput8-chain.ini` | as they are, redacted; a link in a file's place, and a state file that is a link, is not followed ("a link, not followed") |
 | `launcher/launcher.log` | the last 192 KiB of `<data>/logs/launcher.log` |
@@ -177,8 +179,10 @@ JSON files also go through `report::redact_json`: string and number values of fi
 `*personaName`, `*playerName`, `*characterName`, `*email`, `_` and `-` ignored) become `<redacted>`. A JSON file that does not parse or was cut loses the
 values of such fields line by line.
 
-Never read into the report: saves and world data (`kiln/data/`), `kiln/config/` and the profile's config folder (mod
-settings, `network.json`), `kiln/data/kiln-admin/`, the contents of any mod (only names, sizes and times in the
+Never read into the report: saves and world data (`kiln/data/worlds/`), mods' saved data and settings in `kiln/data/`
+(mods' own log files, `*.log` directly in `kiln/data/<mod>/` or the profile's own data folder, yes; their saved data,
+worlds and settings no), `kiln/config/` and the profile's config folder (mod settings, `network.json`),
+`kiln/data/kiln-admin/`, the contents of any mod (only names, sizes and times in the
 listings, and ShroudForge manifest ids and versions in the bundled-version finding; manifests themselves are not
 included), Steam's files other than `config.vdf`'s compat tool, the launch options and `loginusers.vdf` (for the
 names to replace). `summary.txt` ends with this list.
@@ -186,8 +190,8 @@ names to replace). `summary.txt` ends with this list.
 What redaction cannot catch: a character or server name the player chose that appears in a log line other than the
 ones above (`kiln/state/last-server.json` keeps the server's name on purpose), a player's name of 1 or 2 characters
 outside the lines that name players, and 8.3 short names that cut the user name (`FROSTL~1`). `game/shroudlink_client.log` is written by the third-party shroudlink
-client addon, not by Kiln (as `game/BuildingTools*.log`, `game/shroudlink.log` and `game/auto-loot-plus.log` are written by
-those mods): its text gets only the redaction above, so whatever else the addon logs stays as it is
+client addon, not by Kiln (as `game/BuildingTools*.log`, `game/shroudlink.log`, `game/auto-loot-plus.log` and every
+`mod-data/<id>/` log are written by those mods): its text gets only the redaction above, so whatever else the addon logs stays as it is
 (server DNS or UNC host names, other players' names in lines other than ShroudLink's `client <id> is Name` ones,
 secrets under names other than those above).
 

@@ -2290,7 +2290,7 @@ fn contents_counts_each_replacement_per_file() {
     assert_eq!(c.size, r.files.iter().map(|(_, b)| b.len() as u64).sum::<u64>());
     assert_eq!(c.summary, r.summary);
     // the never-collected list is the summary's, item by item
-    assert_eq!(c.never.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["saves", "settings", "admin", "mods", "steam"]);
+    assert_eq!(c.never.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["saves", "mod-data", "settings", "admin", "mods", "steam"]);
     for n in &c.never {
         assert!(LEFT_OUT.contains(&format!("- {}", n.text)), "{}", n.text);
     }
@@ -2454,5 +2454,119 @@ mod save_destinations {
         }
         assert!(err.message.contains("os error"));
         assert!(log.last().unwrap().contains("NOT saved"));
+    }
+}
+
+// ---------------------------------------------------------------- mods' own logs in their data folders (0.2.0-dev.32.3)
+
+/// HTR's Auto Loot barrel case (11-30): Kiln Auto Loot's own kiln-auto-loot.log in kiln/data/kiln-auto-loot/ was not in
+/// the report, so the case could only be answered as "likely". Each enabled Kiln or native mod's `*.log` (and its rotated
+/// `*.log.old`, when the budget has room) directly in `<dataDir>/<id>/` is in the zip now as `mod-data/<id>/<file>`:
+/// tails, redacted (home folder, Steam ids, players named in kiln.log), never a subfolder (worlds/), never through a link,
+/// never a disabled mod's, never a settings or data file beside them.
+#[test]
+fn mods_own_logs_in_their_data_folders_are_collected_bounded_and_redacted() {
+    let f = Fx::healthy("mod-data-logs");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [
+        {"id": "chat-plus", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true},
+        {"id": "big-logger", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "off-mod", "version": "1.0.0", "path": "p", "enabled": false},
+    ]}));
+    f.w("kiln/logs/kiln.log", concat!(
+        "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n",
+        "[I 11:00:00.100] [kiln] boot complete; handing control to the game\n",
+        "[I 11:01:00.500] [service:kiln-players.dll] players: joined slot 1 entity 7 'Brimwyn' (steam 76561198000000002, admin 0, perms 0x1) [event 2]\n",
+    ));
+    let old = "[23:00:00] old line\n";
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", old.repeat(MOD_DATA_LOG_MAX as usize / old.len() + 10)
+        + "[23:59:00] barrel smashed for Brimwyn (steam 76561198000000002) at Z:\\var\\home\\frostling\\x, pos (12.5, 40.0, -3.25)\n");
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log.old", "[22:00:00] the rotated log, rcon password=hunter2\n");
+    f.w("kiln/data/kiln-auto-loot/settings.json", br#"{"token":"never-in-a-report"}"#);
+    f.w("kiln/data/kiln-auto-loot/worlds/w1/inner.log", "a log in a subfolder: never read\n");
+    f.w("kiln/data/off-mod/off-mod.log", "a disabled mod's log\n");
+    f.w("kiln/data/kiln-admin/admin.log", "admin-token-never\n");
+    f.w("kiln/data/worlds/world.log", "a world-folder line\n");
+    // 10 MiB: only its tail
+    f.w("kiln/data/big-logger/big.log", "x".repeat(10 << 20) + "\nbig last line\n");
+    let secret = f.root.join("secret.log");
+    std::fs::write(&secret, "outside the data folder\n").unwrap();
+    std::fs::create_dir_all(f.game.join("kiln/data/chat-plus")).unwrap();
+    #[cfg(unix)] std::os::unix::fs::symlink(&secret, f.game.join("kiln/data/chat-plus/linked.log")).unwrap();
+    let r = build(&f.input());
+    let names: Vec<&str> = r.files.iter().map(|(n, _)| n.as_str()).filter(|n| n.starts_with("mod-data/")).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["mod-data/big-logger/big.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log.old"],
+        "{:?}", r.files.iter().map(|(n, _)| n).collect::<Vec<_>>());
+    let log = file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap();
+    assert!(log.starts_with("... (older lines left out") && log.len() as u64 <= MOD_DATA_LOG_MAX + 200, "{} bytes", log.len());
+    assert!(log.contains("barrel smashed for <player> (steam <steamid>) at <home>\\x, pos (12.5, 40.0, -3.25)"), "{log}");
+    assert!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log.old").unwrap().contains("password=<redacted>"));
+    let big = file(&r, "mod-data/big-logger/big.log").unwrap();
+    assert!(big.contains("big last line") && big.len() as u64 <= MOD_DATA_LOG_MAX + 200, "{} bytes", big.len());
+    for (n, b) in &r.files {
+        let t = String::from_utf8_lossy(b);
+        for never in ["never-in-a-report", "never read", "disabled mod's", "admin-token-never", "a world-folder line", "outside the data folder", "Brimwyn", "frostling"] {
+            assert!(!t.contains(never), "{n} holds {never:?}");
+        }
+    }
+    let total: usize = names.iter().map(|n| file(&r, n).unwrap().len()).sum();
+    assert!(total as u64 <= MOD_DATA_TOTAL + 1024, "{total}");
+    assert_eq!(file_kind("mod-data/kiln-auto-loot/kiln-auto-loot.log"), (FileGroup::Mods, "mod-data-log"));
+    assert!(excludable("mod-data/kiln-auto-loot/kiln-auto-loot.log"));
+    #[cfg(unix)] assert!(r.errors.iter().any(|e| e.contains("linked.log") && e.contains("link")), "the link is named, not followed: {:?}", r.errors);
+    // left out by the player like any other mod's log
+    let mut input = f.input();
+    input.exclude = vec![EXCLUDE_OTHER_MODS.into()];
+    let out = build(&input);
+    assert!(!out.files.iter().any(|(n, _)| n.starts_with("mod-data/")));
+    assert!(out.left_out.iter().any(|(n, _)| n == "mod-data/kiln-auto-loot/kiln-auto-loot.log"));
+}
+
+/// A mod's log can name a player in its own words only: the names it gives in Kiln's own line shapes are learnt from it too.
+#[test]
+fn players_named_in_a_mods_own_log_are_replaced_everywhere() {
+    let f = Fx::healthy("mod-data-players");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]}));
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", concat!(
+        "[11:01:00] players: joined slot 2 entity 9 'Quillon' (steam 76561198000000003, admin 0, perms 0x1)\n",
+        "[11:02:00] looted 3 chests for Quillon\n",
+    ));
+    let r = build(&f.input());
+    let log = file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap();
+    assert!(!log.contains("Quillon") && log.contains("looted 3 chests for <player>"), "{log}");
+}
+
+/// A profile whose mod data lives in its own folder (`dataDir`: Copy mode's `profiles/<pid>/data` under kiln/, or a
+/// host path in the launcher's data folder): that folder is read, not kiln/data.
+#[test]
+fn a_profiles_own_data_folder_is_followed() {
+    let f = Fx::healthy("mod-data-moved");
+    let mods = serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]});
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", "the shared folder's log\n");
+    f.w("kiln/profiles/my-mods/data/kiln-auto-loot/kiln-auto-loot.log", "the profile's own log\n");
+    f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": "my-mods", "name": "My mods", "generation": 3, "dropins": false, "dataDir": "profiles/my-mods/data", "mods": mods,
+    })).unwrap());
+    let r = build(&f.input());
+    assert_eq!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap(), "the profile's own log\n");
+    // a host path (the launcher's data folder)
+    let host = f.root.join("data/profiles/my-mods/data");
+    std::fs::create_dir_all(host.join("kiln-auto-loot")).unwrap();
+    std::fs::write(host.join("kiln-auto-loot/kiln-auto-loot.log"), "the launcher's copy\n").unwrap();
+    f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": "my-mods", "name": "My mods", "generation": 3, "dropins": false, "dataDir": host.to_string_lossy(), "mods": mods,
+    })).unwrap());
+    let r = build(&f.input());
+    assert_eq!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap(), "the launcher's copy\n");
+}
+
+/// The report's own promise says what it reads of kiln/data now: mods' own logs, never their data, worlds or settings.
+#[test]
+fn the_never_list_says_mods_logs_yes_their_data_no() {
+    assert!(LEFT_OUT.contains("kiln/data/<mod>/") && NEVER_COLLECTED.iter().any(|(_, t)| t.contains("*.log in kiln/data/<mod>/")), "{LEFT_OUT}");
+    for (id, text) in NEVER_COLLECTED {
+        assert!(LEFT_OUT.contains(text), "{id}: LEFT_OUT and NEVER_COLLECTED say the same");
     }
 }

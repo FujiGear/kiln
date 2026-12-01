@@ -37,12 +37,14 @@ Steam build:   26430253
 
 == Left out ==
 Never collected:
-- your saves and world data (the game's savegame folder, kiln/data/);
+- your saves and world data (the game's savegame folder, kiln/data/worlds/);
+- mods' saved data and settings in kiln/data/ (only their own log files, *.log in kiln/data/<mod>/, are collected);
 ...
 `;
 
 export const NEVER: ReportContents["never"] = [
-  { id: "saves", text: "your saves and world data (the game's savegame folder, kiln/data/)" },
+  { id: "saves", text: "your saves and world data (the game's savegame folder, kiln/data/worlds/)" },
+  { id: "mod-data", text: "mods' saved data and settings in kiln/data/ (only their own log files, *.log in kiln/data/<mod>/, are collected)" },
   { id: "settings", text: "mod settings and Kiln's config folder (kiln/config/, the profile's config folder): they may hold server passwords and tokens" },
   { id: "admin", text: "Kiln.Admin's files (kiln/data/kiln-admin/: the admin token and endpoint)" },
   { id: "mods", text: "the contents of your mods (only folder and file names, sizes and times are listed, plus ShroudForge manifest ids and versions in findings)" },
