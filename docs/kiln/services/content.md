@@ -758,6 +758,10 @@ flag 1 crafted, no XP, no world object. Nothing to do in the mod:
 - **When it cannot be built** (the game's table unreadable, kiln.assets refusing it), the recipes keep their mark and
   the start goes on, with a warning (`bootpack:kiln-auto-knowledge`). It never stops a start and never fails a mod.
   kiln.log at start: `native: ... new knowledge object(s)`. The manifest's `autoKnowledge` says how many per mod.
+- **The record file.** Kiln writes it on a thread of its own, never on the game's step, through a temporary file renamed
+  over it. A write that fails is tried again a few times. A damaged record, or one over 2 MiB, is one warning at start
+  and is written again when the mod's recipes next register. Recipes that a Kiln.Blocks kind plan generates for a mod
+  are recorded under that mod.
 
 ### Rarity, level and perks of new gear
 **A new item is what its recipe tooltip shows.** The game does not guarantee that by itself: the tooltip reads `rarity` and

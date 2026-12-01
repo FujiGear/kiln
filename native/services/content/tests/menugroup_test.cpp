@@ -387,12 +387,120 @@ void recipe_record() {
     kc::g_data_dir = "D:\\kiln\\data";
 }
 
+// Review of 33-newdot: a damaged, oversized or hostile record is bounded and repaired; a write that fails is tried again a few
+// times, then left alone; from a world's Pre the files are written on a thread of their own.
+void recipe_record_robust() {
+    std::printf("== recipe record: damaged files, failed writes, the writer thread\n");
+    namespace fs = std::filesystem;
+    namespace rk = ::kiln::recipe_knowledge;
+    char tmpl[] = "/tmp/kiln-recipe-record-XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    check(root != nullptr, "a scratch data folder");
+    if (!root) return;
+    kc::g_data_dir = root;
+    const auto def = [](const char* label, uint32_t id) {  // as a definition's owner sets it (nc_define)
+        kc::Def d;
+        d.kind = KILN_CONTENT_RECIPES, d.id = id, d.owner_label = label, d.mod = kc::mod_of_label(label);
+        return d;
+    };
+    const auto ids = [](const fs::path& f) {
+        std::set<uint32_t> out;
+        std::string text;
+        if (!rk::read(f, &text) || !rk::parse(text, &out)) out.insert(0xFFFFFFFF);
+        return out;
+    };
+    const fs::path dir = fs::path(root) / "kiln-quests" / "native";
+    fs::create_directories(dir);
+    // a damaged file is repaired by the next write (what this process registered)
+    { std::ofstream(dir / "dmg.recipes.json") << "{\"format\": 1, \"recipes\": [\"0x1\""; }
+    kc::record_recipe(def("mod dmg", 0x51));
+    kc::flush_recipe_record();
+    check(ids(dir / "dmg.recipes.json") == (std::set<uint32_t>{0x51u}), "a damaged record: written again with this start's recipes");
+    // an oversized file is not read (bounded), and repaired the same way
+    {
+        std::ofstream big(dir / "big.recipes.json", std::ios::binary);
+        big << "{\"format\":1,\"recipes\":[\"0x2\"";
+        const std::string pad(64 * 1024, ' ');
+        for (size_t n = 0; n <= rk::kMaxFileBytes / pad.size(); ++n) big << pad;
+        big << "]}";
+    }
+    std::string text;
+    check(!rk::read(dir / "big.recipes.json", &text) && text.empty(), "read: a file over kMaxFileBytes is refused, nothing kept");
+    kc::record_recipe(def("mod big", 0x61));
+    kc::flush_recipe_record();
+    check(ids(dir / "big.recipes.json") == (std::set<uint32_t>{0x61u}), "an oversized record: written again with this start's recipes");
+    // parse: the shape only, bounded nesting, never a throw
+    std::set<uint32_t> got;
+    check(!rk::parse(R"(["0x1"])", &got) && !rk::parse(R"("x")", &got) && !rk::parse("", &got), "parse: no object at the top");
+    check(!rk::parse(R"({"format":"1","recipes":["0x1"]})", &got) && !rk::parse(R"({"format":1.0,"recipes":["0x1"]})", &got) &&
+              !rk::parse(R"({"recipes":["0x1"]})", &got) && !rk::parse(R"({"format":1,"recipes":{"a":"0x1"}})", &got) &&
+              !rk::parse(R"({"format":1})", &got) && got.empty(),
+          "parse: format 1 (an integer) and a recipes array, or nothing");
+    check(rk::parse(R"({"recipes":["0x5",["0x6"],{"k":"0x7"}],"format":1,"comment":"x"})", &got) && got == (std::set<uint32_t>{5u}),
+          "parse: format after the list; only the list's own strings are ids");
+    got.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x8"],"recipes":["0x9"]})", &got) && got == (std::set<uint32_t>{9u}), "parse: a repeated key, the last");
+    got.clear();
+    std::string deep = R"({"format":1,"recipes":[)";
+    for (int i = 0; i < 40; ++i) deep += "[";
+    for (int i = 0; i < 40; ++i) deep += "]";
+    deep += "]}";
+    check(!rk::parse(deep, &got) && got.empty(), "parse: nested deeper than 16 is refused");
+    {
+        std::string many = R"({"format":1,"recipes":[)";
+        char b[16];
+        for (uint32_t i = 1; i <= rk::kMaxPerMod + 10; ++i) {
+            std::snprintf(b, sizeof b, "\"0x%x\",", i);
+            many += b;
+        }
+        many.back() = ']';
+        many += "}";
+        got.clear();
+        check(rk::parse(many, &got) && got.size() == rk::kMaxPerMod, "parse: at most kMaxPerMod ids");
+        got.clear();
+    }
+    // a write that fails is tried again, kRecipeRecordTries times in all, then left alone until the next start
+    {
+        const fs::path blocked = fs::path(root) / "blocked";
+        { std::ofstream(blocked) << "a file where the data folder should be"; }
+        kc::g_data_dir = blocked.string();
+        kc::record_recipe(def("mod stuck", 0x71));
+        int tries = 0;
+        for (; tries < 10; ++tries) {
+            {
+                std::lock_guard lock(kc::g_recipe_record_mu);
+                if (!kc::g_recipe_record_dirty.count("stuck")) break;
+            }
+            kc::flush_recipe_record();
+        }
+        check(tries == kc::kRecipeRecordTries, "a failed write: tried again, then left alone");
+        kc::g_data_dir = root;
+        kc::record_recipe(def("mod stuck", 0x72));  // a new id this start: written when the folder works again
+        kc::flush_recipe_record();
+        check(ids(dir / "stuck.recipes.json") == (std::set<uint32_t>{0x71u, 0x72u}), "a working folder again: both ids written");
+        std::lock_guard lock(kc::g_recipe_record_mu);
+        check(!kc::g_recipe_record_failures.count("stuck"), "a write that worked forgets the failures");
+    }
+    // from a world's Pre: the writer runs on a thread of its own
+    kc::record_recipe(def("blocks:threaded", 0x81));
+    kc::flush_recipe_record_soon();
+    for (int i = 0; i < 500 && (kc::g_recipe_record_writing.load() || !fs::exists(dir / "threaded.recipes.json")); ++i) usleep(10000);
+    check(!kc::g_recipe_record_writing.load() && ids(dir / "threaded.recipes.json") == (std::set<uint32_t>{0x81u}),
+          "flush_recipe_record_soon: written by its own thread");
+    size_t leftovers = 0;
+    for (const auto& e : fs::directory_iterator(dir)) leftovers += e.path().extension() == ".tmp";
+    check(leftovers == 0, "no temporary file left");
+    fs::remove_all(root);
+    kc::g_data_dir = "D:\\kiln\\data";
+}
+
 }  // namespace
 
 int main() {
     menu_groups();
     crafted();
     recipe_record();
+    recipe_record_robust();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

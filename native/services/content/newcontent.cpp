@@ -44,6 +44,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <thread>
 #include <unordered_set>
 
 #include "barber.h"
@@ -1600,8 +1601,16 @@ void record_recipe(const Def& d) {
     if (g_recipe_record[mod].insert(d.id).second) g_recipe_record_dirty.insert(mod);
 }
 
-// Writes the files of the mods with new ids (from a world's Pre, every few seconds; a few small files, rarely).
+std::map<std::string, int> g_recipe_record_failures;         // mod -> writes that failed in a row (under g_recipe_record_mu)
+constexpr int kRecipeRecordTries = 4;                         // then the mod's file is left alone until the next start
+std::atomic<bool> g_recipe_record_writing{false};             // a writer thread runs (flush_recipe_record_soon)
+
+// Writes the files of the mods with new ids: a few small files, rarely (flush_recipe_record_soon runs it on a thread of its
+// own; tests call it directly). One mod's file: read (bounded), merged, written to a temporary file renamed over it. A
+// write that fails is tried again from a later Pre, at most kRecipeRecordTries times. Never throws.
 void flush_recipe_record() {
+    namespace fs = std::filesystem;
+    namespace rk = ::kiln::recipe_knowledge;
     std::map<std::string, std::set<uint32_t>> todo;
     {
         std::lock_guard lock(g_recipe_record_mu);
@@ -1609,40 +1618,85 @@ void flush_recipe_record() {
         for (const std::string& mod : g_recipe_record_dirty) todo[mod] = g_recipe_record[mod];
         g_recipe_record_dirty.clear();
     }
-    const std::string root = data_dir();
+    std::string root;
+    try { root = data_dir(); } catch (...) {}
     if (root.empty()) return;
-    namespace fs = std::filesystem;
-    const auto u8 = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
-    const fs::path dir = u8(root) / "kiln-quests" / "native";
     for (auto& [mod, ids] : todo) {
-        const fs::path file = dir / u8(::kiln::recipe_knowledge::file_name(mod));
-        std::set<uint32_t> had;
+        bool ok = false, wrote = false;
+        size_t total = 0, fresh = 0;
+        try {
+            const auto u8 = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
+            const fs::path dir = u8(root) / "kiln-quests" / "native";
+            const fs::path file = dir / u8(rk::file_name(mod));
+            std::set<uint32_t> had;  // a missing, damaged or oversized file: none (this write repairs it)
+            std::string text;
+            if (rk::read(file, &text)) rk::parse(text, &had);
+            for (const uint32_t id : ids) fresh += !had.count(id);
+            if (!fresh) {
+                ok = true;
+            } else {
+                // this process's ids first, then what earlier starts wrote, at most kMaxPerMod (the reader's bound)
+                std::set<uint32_t> all;
+                for (const uint32_t id : ids) if (all.size() < rk::kMaxPerMod) all.insert(id);
+                for (const uint32_t id : had) if (all.size() < rk::kMaxPerMod) all.insert(id);
+                total = all.size();
+                std::error_code ec;
+                fs::create_directories(dir, ec);
+                const fs::path tmp = fs::path(file).concat(".tmp");
+                {
+                    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+                    const std::string body = rk::serialize(all);
+                    out.write(body.data(), static_cast<std::streamsize>(body.size()));
+                    out.close();  // the bytes are on disk (or failed) before the rename
+                    ok = !out.fail();
+                }
+                if (ok) {
+                    fs::rename(tmp, file, ec);  // replaces the older file
+                    ok = !ec;
+                }
+                if (!ok) fs::remove(tmp, ec);
+                wrote = ok;
+            }
+        } catch (...) {
+            ok = false;
+        }
+        int failures = 0;
         {
-            std::ifstream in(file, std::ios::binary);
-            if (in) ::kiln::recipe_knowledge::parse(std::string(std::istreambuf_iterator<char>(in), {}), &had);
+            std::lock_guard lock(g_recipe_record_mu);
+            if (ok) {
+                g_recipe_record_failures.erase(mod);
+            } else {
+                failures = ++g_recipe_record_failures[mod];
+                if (failures < kRecipeRecordTries) g_recipe_record_dirty.insert(mod);
+            }
         }
-        std::set<uint32_t> all = had;
-        all.insert(ids.begin(), ids.end());
-        if (all == had) continue;
-        std::error_code ec;
-        fs::create_directories(dir, ec);
-        const fs::path tmp = fs::path(file).concat(".tmp");
-        bool ok = false;
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            const std::string text = ::kiln::recipe_knowledge::serialize(all);
-            ok = static_cast<bool>(out.write(text.data(), static_cast<std::streamsize>(text.size())));
-        }
-        if (ok) fs::rename(tmp, file, ec);
-        if (!ok || ec) {
-            fs::remove(tmp, ec);
-            LOGW("new content: the recipes of %s cannot be written down for the game's knowledge table (%s): they keep the crafting menu's \"new\" mark",
-                 mod.c_str(), ::kiln::recipe_knowledge::file_name(mod).c_str());
-            continue;
-        }
-        LOGI("new content: %zu recipe(s) of %s written down for the game's knowledge table (%zu new): from the next start the crafting menu's \"new\" mark "
-             "clears on them as on the game's own (kiln-quests/native/%s)", all.size(), mod.c_str(), all.size() - had.size(),
-             ::kiln::recipe_knowledge::file_name(mod).c_str());
+        if (!ok && (failures == 1 || failures == kRecipeRecordTries))
+            LOGW("new content: the recipes of %s cannot be written down for the game's knowledge table (kiln-quests/native/%s)%s",
+                 mod.c_str(), rk::file_name(mod).c_str(),
+                 failures < kRecipeRecordTries ? ": tried again in a few seconds"
+                                               : ": given up until the next start; its new recipes keep the crafting menu's \"new\" mark");
+        if (wrote)
+            LOGI("new content: %zu recipe(s) of %s written down for the game's knowledge table (%zu new): from the next start the crafting menu's \"new\" mark "
+                 "clears on them as on the game's own (kiln-quests/native/%s)", total, mod.c_str(), fresh, rk::file_name(mod).c_str());
+    }
+}
+
+// From a world's Pre: when a mod has new ids, flush_recipe_record runs on a thread of its own, never on the world's step (file
+// I/O can stall: a slow disk, a virus scanner). One writer at a time, so a hosted game's two worlds never write the same file
+// at once. No thread now: the next call tries again.
+void flush_recipe_record_soon() {
+    {
+        std::lock_guard lock(g_recipe_record_mu);
+        if (g_recipe_record_dirty.empty()) return;
+    }
+    if (g_recipe_record_writing.exchange(true)) return;
+    try {
+        std::thread([] {
+            try { flush_recipe_record(); } catch (...) {}  // nothing may leave a thread of its own
+            g_recipe_record_writing.store(false);
+        }).detach();
+    } catch (...) {
+        g_recipe_record_writing.store(false);
     }
 }
 
@@ -2797,7 +2851,7 @@ void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
 
 void KILN_CALL on_server_pre(const KilnTickInfo* t, void*) {
     world_tick(KILN_WORLD_SERVER, g_api->server_world(), t->step);
-    if (t->step % 256 == 31) flush_recipe_record();
+    if (t->step % 256 == 31) flush_recipe_record_soon();
 }
 // Diagnostics on a client, only with <kiln>/data/content/debug-ui (every ~10 s while a client world runs): loca hook
 // traffic, the crafting UI's hand list (G38UiPlayData offsets of build 26404966: debugging aid only) and, with
@@ -3796,7 +3850,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     if ((fresh || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
         retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT]);
     if (t->step % 25 == 0 && !g_api->world(KILN_WORLD_SERVER)) probe_owners(KILN_WORLD_CLIENT);
-    if (t->step % 256 == 31 && !g_api->world(KILN_WORLD_SERVER)) flush_recipe_record();  // hosting: the server world's Pre writes it
+    if (t->step % 256 == 31 && !g_api->world(KILN_WORLD_SERVER)) flush_recipe_record_soon();  // hosting: the server world's Pre starts it
 }
 
 // ============================================================================================= early registration
