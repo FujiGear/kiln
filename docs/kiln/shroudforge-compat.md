@@ -560,7 +560,9 @@ decide. kiln.log says one of:
 - `ShroudForge's startup asset pass ran in this start (41 s, finished ..., 8 startup mods)`: this start's startup mods
   and their settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`;
   `... ran in this start with no startup mod on ...: it put the clean copy of the game data back` when the record lists
-  no mods, ShroudForge's pass after every startup mod was switched off);
+  no mods, ShroudForge's pass after every startup mod was switched off; since 0.2.0-dev.32.8 that pass writes nothing
+  over the clean copy: before, its writer published the archive again with an empty resource chunk and 0-byte container
+  files up to a power of two, hang-326);
 - `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
   (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC (8
   startup mods), so this start uses the game data of that pass. Files the startup mods exported in their pass are from
