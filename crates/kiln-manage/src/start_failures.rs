@@ -55,8 +55,11 @@ impl StartFailure {
 
 /// The last start, when the failures must be its own (the launcher): boot.json's pid and write time. mods.json and
 /// native.json count when the same process wrote them after boot.json (2 s of slack, as the Play page's last boot
-/// line; Wine reuses pids from run to run); an engine plugin's file when it names that pid (kiln-greeneye writes before
-/// boot.json, so its time says nothing). None: every failure in the files, of whatever start (the support report).
+/// line; Wine reuses pids from run to run); an engine plugin's file when it names that pid and, when it gives its time
+/// (`updatedUnixMs`, `updated`, `written`), was written after that start's boot began: kiln-greeneye and the other
+/// engine plugins write in their `on_ready`, inside `kiln_boot` and before boot.json, so boot.json's time less its
+/// `bootMs` (2 s of slack). The start before's file, of the same pid under Wine, was written before this process
+/// existed. None: every failure in the files, of whatever start (the support report).
 pub struct Run<'a> {
     pub boot: &'a BootJson,
 }
@@ -69,6 +72,29 @@ impl Run<'_> {
             _ => false,
         }
     }
+
+    /// An engine plugin's state file is of this start (see [`Run`]).
+    fn engine_same(&self, st: &serde_json::Value) -> bool {
+        if st.get("pid").and_then(|v| v.as_u64()) != Some(u64::from(self.boot.pid)) {
+            return false;
+        }
+        let Some(at) = engine_written_ms(st) else { return true };
+        let Some(written) = crate::util::parse_rfc3339(&self.boot.written) else { return false };
+        let boot_ms = self.boot.boot_ms.filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(0.0) as i64;
+        at >= written.saturating_mul(1000).saturating_sub(boot_ms).saturating_sub(2000)
+    }
+}
+
+/// When an engine plugin wrote its state file (Unix ms): `updatedUnixMs`, else `updated` (seconds, kiln-shroudforge),
+/// else `written` (RFC 3339). None when it gives none of them.
+fn engine_written_ms(st: &serde_json::Value) -> Option<i64> {
+    if let Some(ms) = st.get("updatedUnixMs").and_then(|v| v.as_i64()) {
+        return Some(ms);
+    }
+    if let Some(s) = st.get("updated").and_then(|v| v.as_i64()) {
+        return Some(s.saturating_mul(1000));
+    }
+    st.get("written").and_then(|v| v.as_str()).and_then(crate::util::parse_rfc3339).map(|s| s.saturating_mul(1000))
 }
 
 /// An engine plugin's state of the last start: its kind and the file's JSON.
@@ -106,7 +132,7 @@ pub fn collect(boot: Option<&BootJson>, mods: Option<&ModsJson>, native: Option<
         }
     }
     for (kind, st) in engines {
-        if let Some(r) = run && st.get("pid").and_then(|v| v.as_u64()) != Some(u64::from(r.boot.pid)) {
+        if run.is_some_and(|r| !r.engine_same(st)) {
             continue;
         }
         let names = display_names(st);
@@ -138,7 +164,8 @@ pub fn with_own_status(mut failures: Vec<StartFailure>, install: &GameInstall, e
     for f in failures.iter_mut().filter(|f| f.source == ModKind::Greeneye.as_str() && f.cause != Cause::Update) {
         let named = folders.iter().filter(|(id, _)| *id == f.id).filter_map(|(_, dir)| crate::winpath::to_host(dir, install).ok());
         let dirs: Vec<PathBuf> = named.chain(std::iter::once(game_root.join(&f.id))).collect();
-        if dirs.iter().any(|d| inside(d, &roots) && (own_error(d) || own_error(&d.join("game")))) {
+        // the `game` subfolder is judged as its own folder: a link there to anywhere else is not read
+        if dirs.iter().any(|d| inside(d, &roots) && (own_error(d) || { let g = d.join("game"); inside(&g, &roots) && own_error(&g) })) {
             f.cause = Cause::Update;
         }
     }
@@ -171,7 +198,8 @@ fn failure(id: &str, name: Option<&str>, source: &str, source_name: &str, reason
         name: name.filter(|n| !n.trim().is_empty() && *n != id).map(str::to_string),
         source: source.to_string(),
         source_name: source_name.to_string(),
-        reason: reason.filter(|r| !r.is_empty()).map(str::to_string),
+        // as written, an empty one too: the report's line says "no reason given" only when there is none (report_line)
+        reason: reason.map(str::to_string),
         cause,
     }
 }
@@ -191,28 +219,51 @@ fn names_game_build(reason: &str) -> bool {
 /// `dir` exists, is no link, and lies strictly inside one of `roots` (both resolved).
 fn inside(dir: &Path, roots: &[PathBuf]) -> bool {
     if dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) { return false; }
-    if std::fs::symlink_metadata(dir).map(|m| m.file_type().is_symlink()).unwrap_or(true) { return false; }
+    if std::fs::symlink_metadata(dir).map(|m| crate::quick::import_is_link(&m) || !m.is_dir()).unwrap_or(true) { return false; }
     let Ok(d) = dir.canonicalize() else { return false };
     roots.iter().any(|r| d != *r && d.starts_with(r))
 }
 
-/// Status files read per folder, and bytes per file.
+/// Status files read per folder, bytes per file, and the folder's entries looked at (a mod folder with thousands of files
+/// costs no more than this on every poll of the Play page).
 const STATUS_FILES: usize = 8;
 const STATUS_BYTES: u64 = 16 * 1024;
+const STATUS_ENTRIES: usize = 512;
 
 /// A top-level `*.status` file in `dir` with a `state=error_...` line (a Greeneye mod's own record of its start).
 fn own_error(dir: &Path) -> bool {
-    use std::io::Read;
     let Ok(rd) = std::fs::read_dir(dir) else { return false };
-    rd.flatten().map(|e| e.path())
+    rd.take(STATUS_ENTRIES).flatten().map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("status")))
-        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
         .take(STATUS_FILES)
-        .any(|p| {
-            let mut text = String::new();
-            let read = std::fs::File::open(&p).and_then(|f| f.take(STATUS_BYTES).read_to_string(&mut text));
-            read.is_ok() && status_says_error(&text)
-        })
+        .any(|p| read_status(&p).is_some_and(|text| status_says_error(&text)))
+}
+
+/// At most [`STATUS_BYTES`] of a plain file, through one handle opened without following a link (Unix O_NOFOLLOW, and
+/// O_NONBLOCK so that a FIFO put there cannot hold the read; Windows: the reparse point itself, then refused), and only
+/// when that handle is a regular file. None otherwise.
+fn read_status(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let f = o.open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if crate::quick::import_is_link(&m) || !m.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    f.take(STATUS_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// A Greeneye mod's status text says an `error_*` state (`state=error_signature_not_found`).
@@ -336,6 +387,74 @@ mod tests {
         let f = with_own_status(by_reason(collect(Some(&b), None, None, &engines, Some(&Run { boot: &b }))), &install, &engines, None);
         let got: Vec<(&str, Cause)> = f.iter().map(|f| (f.id.as_str(), f.cause)).collect();
         assert_eq!(got, [("hollow-halls-progression", Cause::Update), ("find", Cause::Declined), ("unlock-map-markers", Cause::Update)]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_empty_reason_keeps_the_reports_old_line() {
+        // before start_failures.rs the report wrote `x.reason.unwrap_or("no reason given")`: an empty reason stayed empty
+        let mut m = kiln_mods(1, "2026-12-01T21:00:05Z");
+        m.mods[0].reason = Some(String::new());
+        let mut n: NativeJson = serde_json::from_value(json!({
+            "format": 1, "pid": 1, "written": "2026-12-01T21:00:05Z", "policy": "always",
+            "mods": [{ "id": "fps-unlock", "state": "failed" }],
+        })).unwrap();
+        let lines = |m: &ModsJson, n: &NativeJson| collect(None, Some(m), Some(n), &[], None).iter().map(StartFailure::report_line).collect::<Vec<_>>();
+        assert_eq!(lines(&m, &n), ["xhl-vein-mining (Kiln): ", "fps-unlock (native): no reason given"]);
+        n.mods[0].reason = Some(String::new());
+        assert_eq!(lines(&m, &n)[1], "fps-unlock (native): ");
+    }
+
+    #[test]
+    fn an_engine_file_of_the_start_before_with_the_same_pid_does_not_count() {
+        // Wine gives the game the same pid start after start: boot.json at 21:00:30 after a boot of 25 s began at 21:00:05
+        let mut b = boot(32, "2026-12-01T21:00:30Z");
+        b.boot_ms = Some(25_000.0);
+        let run = Run { boot: &b };
+        let at = |ms: i64| { let mut g = greeneye(32); g["updatedUnixMs"] = json!(ms); g };
+        let begun = crate::util::parse_rfc3339("2026-12-01T21:00:05Z").unwrap() * 1000;
+        // written as the start before ended (a minute earlier): not this start's
+        assert!(collect(Some(&b), None, None, &[(ModKind::Greeneye, &at(begun - 60_000))], Some(&run)).is_empty());
+        // written in this start's on_ready, before boot.json, and at its end
+        assert_eq!(collect(Some(&b), None, None, &[(ModKind::Greeneye, &at(begun + 3_000))], Some(&run)).len(), 3);
+        assert_eq!(collect(Some(&b), None, None, &[(ModKind::Greeneye, &at(begun + 3_600_000))], Some(&run)).len(), 3);
+        // kiln-shroudforge's `updated` is in seconds
+        let mut sf = greeneye(32);
+        sf["updated"] = json!(begun / 1000 - 600);
+        assert!(collect(Some(&b), None, None, &[(ModKind::Greeneye, &sf)], Some(&run)).is_empty());
+        // the support report takes every start's file
+        assert_eq!(collect(Some(&b), None, None, &[(ModKind::Greeneye, &at(begun - 60_000))], None).len(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn status_files_are_read_only_inside_the_greeneye_folders() {
+        let root = std::env::temp_dir().join(format!("kl-startfail-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("Other.status"), "state=error_signature_not_found\n").unwrap();
+        // find's `game` subfolder and unlock-map-markers' folder are links to a folder outside <game>/greeneye
+        std::fs::create_dir_all(game.join("greeneye/find")).unwrap();
+        std::os::unix::fs::symlink(&outside, game.join("greeneye/find/game")).unwrap();
+        std::os::unix::fs::symlink(&outside, game.join("greeneye/unlock-map-markers")).unwrap();
+        // hollow-halls-progression's status file is a FIFO: never opened in a way that waits for a writer
+        std::fs::create_dir_all(game.join("greeneye/hollow-halls-progression")).unwrap();
+        let fifo = std::ffi::CString::new(game.join("greeneye/hollow-halls-progression/Hhp.status").into_os_string().into_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let install = GameInstall {
+            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None, build_id: None,
+            exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Native, source: "steam".into(),
+        };
+        let b = boot(7, "2026-12-01T21:00:00Z");
+        let g = greeneye(7);
+        let engines = [(ModKind::Greeneye, &g)];
+        // causes from the files alone (no by_reason): hollow-halls-progression stays Error
+        let f = with_own_status(collect(Some(&b), None, None, &engines, Some(&Run { boot: &b })), &install, &engines, None);
+        let got: Vec<(&str, Cause)> = f.iter().map(|f| (f.id.as_str(), f.cause)).collect();
+        assert_eq!(got, [("hollow-halls-progression", Cause::Error), ("find", Cause::Declined), ("unlock-map-markers", Cause::Declined)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
