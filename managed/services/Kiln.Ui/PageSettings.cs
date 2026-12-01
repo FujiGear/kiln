@@ -327,6 +327,7 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     private static readonly UiTokenOverride OwnerIcons = new UiTokenOverride().SetMetric(UiMetric.ListIcon, ModIcon);
+    private static readonly UiNineSliceOptions StretchedIcon = new() { Stretch = true };
 
     // a text's width in pixels in a style at a size (0: the style's), as the directory's UiDraw measures it this frame
     private Func<string, GameTextStyle, float, float>? _measure;
@@ -407,6 +408,15 @@ internal sealed partial class PageSettings : IKilnPage
             // icon space (its name starts there), so it shows its name alone
             float box = (ModIcon + 4) * s, inset = 5 * s, bx = st.MinX + LinePad * s, by = (st.MinY + st.MaxY - box) / 2;
             SettingsIcons.Fallback(ui, o, bx + inset, by + inset, bx + box - inset, by + box - inset, t[UiToken.CaptionGold]);
+        }
+        if (tile && o.Kind == SettingsOwnerKind.Graphics && row.Icon is { } cog && st.Focused && ctx.NavVisible && cog.Width > 0 && cog.Height > 0)
+        {
+            // the game's cogwheel is a white mask: on the focused tile's cream fill it is drawn again over itself in the focus ink
+            // (kiln.ui.widgets' tile: TileIcon units, LinePad in, centred on the row, fitted as the widget fits it)
+            float box = TileIcon * s, k = Math.Min(box / cog.Width, box / cog.Height), w = cog.Width * k, h = cog.Height * k;
+            float cx = st.MinX + LinePad * s + box / 2, cy = (st.MinY + st.MaxY) / 2;
+            float ix = MathF.Round(cx - w / 2), iy = MathF.Round(cy - h / 2);
+            ui.NineSliceImage(cog, ix, iy, ix + MathF.Round(w), iy + MathF.Round(h), StretchedIcon, t[UiToken.FocusInk]);
         }
         if (st.Focused) ctx.Focused(key);
         if (!clicked) return;
