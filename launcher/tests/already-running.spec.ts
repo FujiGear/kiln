@@ -1,0 +1,65 @@
+// Smoke (browser mock): "Kiln Launcher is already running" (0.2.0-dev.32.7, src/shell/AlreadyRunning.tsx). The mock starts
+// with another launcher holding the data folder from `?peer=` (src/api/mock.ts): `new` answers Show it and Close it, `old`
+// does not (ended only after its own confirmation), `windows` cannot be ended from here (Close it yourself, Try again).
+import { expect, test, type Page } from "@playwright/test";
+
+const TITLE = /Kiln Launcher( 0\.2\.0-dev\.32\.7)? is already running/;
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock.calls());
+const dialog = (page: Page) => page.getByRole("dialog", { name: TITLE });
+
+test("a launcher that answers: Close it and continue opens this one; never the beta copy's dialog", async ({ page }) => {
+  await page.goto("/?peer=new#/settings/mods");
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kiln Launcher 0.2.0-dev.32.7 is already running" })).toBeVisible();
+  await expect(page.getByText("before the beta")).toHaveCount(0);
+  await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Show it", "Close it and continue"]);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  const c = await calls(page);
+  expect(c).toContain("launcher_peer_close");
+  expect(c).toContain("launcher_peer_retry");
+  expect(c).not.toContain("snapshot_continue");
+});
+
+test("Show it brings the other window forward and this launcher quits", async ({ page }) => {
+  await page.goto("/?peer=new#/settings/mods");
+  await dialog(page).getByRole("button", { name: "Show it" }).click();
+  await expect.poll(() => calls(page)).toContain("deck_quit");
+  expect(await calls(page)).toContain("launcher_peer_show");
+});
+
+test("an older launcher that does not answer is ended only after a confirmation", async ({ page }) => {
+  await page.goto("/?peer=old#/settings/mods");
+  await expect(page.getByRole("heading", { name: "Kiln Launcher is already running" })).toBeVisible();
+  await expect(dialog(page)).toContainText("It is an older launcher");
+  await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Close it and continue"]);
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await expect(dialog(page)).toContainText("The other launcher does not answer.");
+  await expect(dialog(page).getByRole("button")).toHaveText(["Back", "End it and continue"]);
+  await dialog(page).getByRole("button", { name: "Back" }).click();
+  await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Close it and continue"]);
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await dialog(page).getByRole("button", { name: "End it and continue" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test("where it cannot be ended from here: close it yourself, then Try again", async ({ page }) => {
+  await page.goto("/?peer=windows#/settings/mods");
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await expect(dialog(page)).toContainText("Close it yourself");
+  await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Try again"]);
+  await dialog(page).getByRole("button", { name: "Try again" }).click();
+  await expect(dialog(page)).toContainText("Another Kiln Launcher uses the data folder");
+  await dialog(page).getByRole("button", { name: "Quit" }).click();
+  await expect.poll(() => calls(page)).toContain("deck_quit");
+});
+
+test("when the other launcher closes by itself, this one goes on without a click", async ({ page }) => {
+  await page.goto("/?peer=old#/settings/mods");
+  await expect(dialog(page)).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __kilnMock: { peerLeaves: () => void } }).__kilnMock.peerLeaves());
+  await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
+  expect(await calls(page)).not.toContain("launcher_peer_close");
+});

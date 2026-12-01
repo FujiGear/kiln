@@ -601,12 +601,13 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   local game).
 - **Capability** `combat.shelter` (kiln-combat.dll at its load): on with the hit hook (`combat.hits`). Its text says
   whether the aggro and buffs parts run: `hits: true; aggro: true; buffs: true`, `aggro: false (why)` when kiln.npcai's
-  faction hooks or the reflected DynamicAggro / SelectedTargets layout are not there (then hits still drop, but enemies may
-  keep chasing and swinging), `buffs: false (why)` when sigdb's `combat.shelter.buffs` does not resolve, its captured layout
+  faction hooks or the reflected DynamicAggro / SelectedTargets layout are not there, or kiln.world's ai.target binder cannot
+  apply (its reason follows, for example `gate:unmapped: ai.target: no layout for this build: ...`; a changed reason is
+  reported again) (then hits still drop, but enemies may keep chasing and swinging), `buffs: false (why)` when sigdb's `combat.shelter.buffs` does not resolve, its captured layout
   differs, kiln.abilities has no native attachments (or its natives are off on this build: native_counters' NATIVES flag),
   the reflected `ImpactHierarchy.rootImpactId` is missing, or kiln.abilities refused the attachment (then enemies' debuffs
   still land). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits
-  only: ...`, `shelter: layout: DynamicAggro 0xb20 ...`, `shelter: buffs: ready (...)` or `shelter: buffs off: ...`,
+  only: ...`, `shelter: layout: DynamicAggro 0xb20 ...` (0xaf0 on server 27054986), `shelter: buffs: ready (...)` or `shelter: buffs off: ...`,
   `shelter: buffs: attached to applyBuff ...` (kiln.abilities logs each attachment too), the first dropped hit, buff, cleared
   slot and released target, and the holds a leave or a world stop ended.
 - **Limits.** An `EntityHurtEvent` handler may still see an enemy's hit on a sheltered player: the hit is held for the

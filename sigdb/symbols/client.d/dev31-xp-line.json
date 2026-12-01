@@ -19,7 +19,7 @@
             "symbol": "ui/LootLogWindow",
             "size": 512
           },
-          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54 24 38 48 89 44 24 38 48 89 5C 24 40 E8 ?? ?? ?? ?? 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA 3C BA 6E 5E 15 CC 9B DC C7 44 24 20 01 00 00 00 41 B8 F8 00 00 00 E8"
+          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54"
         }
       ]
     },
@@ -31,7 +31,7 @@
             "symbol": "ui/LootLogWindow",
             "size": 1024
           },
-          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA C5 94 96 5A 15 07 32 D5 88 85 D0 00 00 00",
+          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B",
           "offset": 3
         }
       ]

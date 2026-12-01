@@ -17,7 +17,10 @@
 //        mode=profile  kiln/chain/once.ini instead of kiln/chain.ini [profile]; the core boots from kiln/profile.once.json.
 //                      once.ini may carry its own [chain] and [late] (dev.21): the play-once profile's compat rules
 //                      applied. A section it has replaces chain.ini's for this start; one it lacks leaves chain.ini's.
-//   3. Chain loading (docs/kiln/launcher/contracts.md, "chain.ini"), in this order:
+//   3. Install the entry gate. On the main thread, outside the loader lock, it restores the original entry bytes,
+//      applies a staged server update, then loads <game>\kiln\kiln-core.dll (or %KILN_CORE%). The core checks the
+//      game build before telling the proxy to load or skip the chain. An older core gets the usual chain before boot.
+//   4. Chain loading (docs/kiln/launcher/contracts.md, "chain.ini"), in this order:
 //        kiln/chain.ini [chain]    proxies the installer displaced (EMF's loader, unknown dinput8 mods)
 //        <game>/dinput8-chain.ini  EMF's chain file, [Chain], [EMF] (the DLLs EMF 0.5's installer renamed) and lines
 //                                  before any section, in file order, EMF's rules
@@ -38,17 +41,8 @@
 //      never deferred, [late] or not: it starts EMF itself, and kiln-emf decides when the plugins start whether the
 //      real EMF is in the process. shroudlink's client addon (shroudlink_shutdown + DirectInput8Create exports) is never
 //      deferred either: its live-code scans must finish before Kiln hooks. A late DLL may patch the entry (step 4).
-//   4. Entry gate (technique from ShroudForge's windows-bootstrap/startup_gate.h, MIT): the first 14 bytes of the exe's
-//      entry point become a jump to `gate_entry`. Installed after the chain, so an entry patch made by a chained DLL
-//      (EMF holds a server's start this way) is what the gate saves as "original": at the entry, Kiln's gate runs first,
-//      puts those bytes back and jumps there, so the chained DLL's patch runs next and unwinds to the real entry
-//      (last in, first out).
-// The gate runs on the main thread after the loader lock is released and before any game code: it restores the entry
-// bytes, applies a staged Kiln update on a dedicated server (kiln/staged, core/src/staged.h: the update, a requested
-// rollback, or the automatic rollback of an update the last start did not confirm), loads <game>\kiln\kiln-core.dll (or
-// %KILN_CORE%), calls kiln_boot with KilnBootInfo v3 and continues into the entry point. The bytes go back before the core starts, so a DLL the core loads (a [late] entry, a native mod) that
-// patches the entry point saves the right bytes and its patch runs first when the gate continues: last in, first out
-// again. If anything fails the game starts vanilla.
+//      A chained DLL that patches the entry point saves the restored bytes. Its patch runs when the gate continues
+//      into the entry point, before the game starts.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -64,6 +58,7 @@
 #include <vector>
 
 #include "../core/abi/kiln_api.h"
+#include "../core/src/boot_with_chain.h"
 #include "../core/src/staged.h"
 #include "image_match.h"
 #include "kiln_version.h"
@@ -730,8 +725,8 @@ bool log_chain_swap(uint32_t source, const wchar_t* asked, const wchar_t* asked_
     return true;
 }
 
-// One DLL of a list. `base` resolves relative paths; `skip`: list it, load nothing (play-once no-mods).
-void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_t pre_refusal, bool skip) {
+// One DLL of a list. `base` resolves relative paths. `skip_reason` lists the DLL without loading it.
+void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_t pre_refusal, const wchar_t* skip_reason) {
     wchar_t full[kPath];
     if (!resolve(base, raw, full)) lstrcpynW(full, raw, kPath);
     const wchar_t* canon = canonical(full);  // nullptr when the file cannot be opened (missing)
@@ -742,10 +737,9 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
         plog(L"chain: %s: %s refused: %s", source_name(source), full, refusal_text(pre_refusal));
         return;
     }
-    if (skip) {
+    if (skip_reason) {
         add(source, full, KILN_CHAIN_SKIPPED);
-        plog(L"chain: %s: %s skipped (%s)", source_name(source), full,
-             g_info.play_once == KILN_PLAY_ONCE_NO_MODS ? L"play-once no-mods" : L"the profile file is corrupt");
+        plog(L"chain: %s: %s skipped (%s)", source_name(source), full, skip_reason);
         return;
     }
     const DWORD attrs = GetFileAttributesW(full);
@@ -909,12 +903,12 @@ void read_dll_list(const wchar_t* file, List* first, Section* sections, size_t n
         plog(L"chain: %s: and %u more lines skipped (do not name a .dll)", shown_file, skipped - kMaxPerList);
 }
 
-void load_list(uint32_t source, const wchar_t* base, const List& list, bool emf_rules, bool skip) {
+void load_list(uint32_t source, const wchar_t* base, const List& list, bool emf_rules, const wchar_t* skip_reason) {
     for (uint32_t i = 0; i < list.count; ++i) {
         uint32_t pre = kAccept;
         if (i >= kMaxPerList) pre = kTooMany;
         else if (emf_rules && emf_outside(list.items[i])) pre = kOutside;
-        chain_one(source, base, list.items[i], pre, skip);
+        chain_one(source, base, list.items[i], pre, skip_reason);
     }
 }
 
@@ -1038,7 +1032,7 @@ void hint_misplaced_chain_ini(const wchar_t* file) {
 // ([profile], lines before any section count) in place of chain.ini [profile]. once.ini may have a [chain] and a [late]
 // of its own (the play-once profile's compat rules applied, written by the launcher); each one it has replaces the
 // same section of chain.ini for this start, each it lacks leaves chain.ini's (a once.ini from before dev.21).
-void load_chain(bool profile_once, bool skip) {
+void load_chain(bool profile_once, const wchar_t* skip_reason, bool allow_profile) {
     g_game_canon = canonical(g_game);
     wchar_t buf[kPath];
     if (GetModuleFileNameW(g_self, buf, kPath)) g_self_canon = canonical(buf);
@@ -1085,7 +1079,7 @@ void load_chain(bool profile_once, bool skip) {
     // The profile's dllmain mods belong to the profile: when its file is corrupt the core loads no mods, so neither
     // does the proxy. (Schema errors in well-formed JSON are only seen by the core; the entries load then.)
     bool profile_ok = true;
-    if (profile.count && !skip) {
+    if (profile.count && !skip_reason && allow_profile) {
         wchar_t pfile[kPath];
         if (profile_once && g_info.play_once_profile.len) {
             MultiByteToWideChar(CP_UTF8, 0, g_info.play_once_profile.ptr, -1, pfile, kPath);
@@ -1115,9 +1109,11 @@ void load_chain(bool profile_once, bool skip) {
         }
         if (late.count > kMaxPerList) plog(L"chain: chain.ini [late]: more than %u entries; the rest are ignored", kMaxPerList);
     }
-    load_list(KILN_CHAIN_SOURCE_CHAIN, g_kiln, chain, false, skip);
-    load_list(KILN_CHAIN_SOURCE_EMF, g_game, emf, true, skip);
-    load_list(KILN_CHAIN_SOURCE_PROFILE, g_kiln, profile, false, skip || !profile_ok);
+    load_list(KILN_CHAIN_SOURCE_CHAIN, g_kiln, chain, false, skip_reason);
+    load_list(KILN_CHAIN_SOURCE_EMF, g_game, emf, true, skip_reason);
+    if (!skip_reason && !allow_profile) skip_reason = L"kiln.json native.policy is never";
+    if (!skip_reason && !profile_ok) skip_reason = L"the profile file is corrupt";
+    load_list(KILN_CHAIN_SOURCE_PROFILE, g_kiln, profile, false, skip_reason);
     // [late] only defers entries of the lists above; a line that names none of them loads nothing.
     for (uint32_t i = 0; i < g_late_count; ++i)
         if (!g_late[i].used) plog(L"chain: chain.ini [late]: %s names no entry of [chain], [profile] or dinput8-chain.ini; ignored", g_late[i].full);
@@ -1284,20 +1280,45 @@ bool core_path(wchar_t* path, DWORD capacity) {
     return true;
 }
 
+HANDLE append_proxy_log() {
+    wchar_t path[kPath];
+    lstrcpynW(path, g_kiln, kPath - 32);
+    lstrcatW(path, L"\\logs\\proxy.log");
+    return CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void KILN_CALL prepare_chain(bool allow_mods, bool allow_profile) {
+    const auto mode = g_info.play_once;
+    const wchar_t* skip_reason = nullptr;
+    if (mode == KILN_PLAY_ONCE_NO_MODS) skip_reason = L"play-once no-mods";
+    else if (!allow_mods) skip_reason = L"Kiln is idle";
+    g_log = append_proxy_log();
+    load_chain(mode == KILN_PLAY_ONCE_PROFILE, skip_reason, allow_profile);
+    plog(L"chain: %u chained DLL(s) handled", g_count);
+    if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log);
+    g_log = INVALID_HANDLE_VALUE;
+}
+
 void boot_core() {
     wchar_t path[kPath];
-    if (!core_path(path, kPath) || GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return;
-    HMODULE core = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (!core) {
-        trace(L"[kiln] proxy: LoadLibrary(%s) failed: %lu\n", path, GetLastError());
-        return;
+    HMODULE core = nullptr;
+    if (core_path(path, kPath) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+        core = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (!core) trace(L"[kiln] proxy: LoadLibrary(%s) failed: %lu\n", path, GetLastError());
     }
+    if (core) {
+        auto boot = reinterpret_cast<BootWithChainFn>(GetProcAddress(core, KILN_BOOT_WITH_CHAIN));
+        if (boot) {
+            boot(&g_info, &prepare_chain);
+            return;
+        }
+    }
+    prepare_chain(true, true);  // old core or a standalone proxy
+    if (!core) return;
     auto boot = reinterpret_cast<KilnBootFn>(GetProcAddress(core, KILN_BOOT));
-    if (!boot) {
-        trace(L"[kiln] proxy: %s has no kiln_boot\n", path);
-        return;
-    }
-    boot(&g_info);
+    if (boot) boot(&g_info);
+    else trace(L"[kiln] proxy: %s has no kiln_boot\n", path);
 }
 
 // proxy.log was closed before the core started (it writes kiln.log from there): append one line to it.
@@ -1414,7 +1435,7 @@ int __cdecl gate_entry() {
             log_after_boot(L"entry gate: a DLL that loaded while Kiln started patched the game's entry point and is not in "
                            L"the process any more; its patch was removed, the game starts without it");
         } else {
-            log_after_boot(L"entry gate: a DLL that loaded while Kiln started (chain.ini [late], or a native mod) patched "
+            log_after_boot(L"entry gate: a DLL loaded during Kiln boot patched "
                            L"the game's entry point; its patch runs now, before the game's own entry");
         }
     }
@@ -1528,12 +1549,12 @@ void attach() {
         return;
     }
     g_info.addon_log_size = addon_log_size();  // before the chain: see addon_log_size()
-    load_chain(mode == KILN_PLAY_ONCE_PROFILE, mode == KILN_PLAY_ONCE_NO_MODS);
     if (install_gate()) {
-        plog(L"entry gate installed (%u chained DLL(s) handled)", g_count);
+        plog(L"entry gate installed");
     } else {
         plog(L"entry gate not installed; Kiln is off");
         if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log), g_log = INVALID_HANDLE_VALUE;
+        prepare_chain(true, true);  // the standalone chain still works without the core
     }
 }
 

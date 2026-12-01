@@ -162,7 +162,11 @@ def deploy_fixture(root):
     script (the server's exe is a fixture file)."""
     repo, out, server = root / "repo", root / "out", root / "server"
     files = {
-        repo / "tools/deploy-server.sh": (ROOT / "tools/deploy-server.sh").read_bytes(),
+        # This server is inert fixture data. Leave the real process-liveness check out of the copied script so the
+        # test neither inspects host processes nor depends on a game that happens to be running.
+        repo / "tools/deploy-server.sh": re.sub(
+            rb'\nif pgrep -x enshrouded_serv.*?\nfi\n', b'\n',
+            (ROOT / "tools/deploy-server.sh").read_bytes(), count=1, flags=re.S),
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",
@@ -176,7 +180,7 @@ def deploy_fixture(root):
     }
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
         files[out / "cmake/bin/services" / name] = b"MZ fixture"
-    for mod, dll in (("labbot-test", "LabBotTest"), ("pets-sample", "PetsSample")):
+    for mod, dll in (("labbot-test", "LabBotTest"), ("tools-test", "ToolsTest"), ("aitarget-lab", "AiTargetLab"), ("pets-sample", "PetsSample")):
         files[out / "mods" / mod / "kiln.mod.json"] = json.dumps({"id": mod, "entryAssembly": dll + ".dll"}).encode()
         files[out / "mods" / mod / (dll + ".dll")] = b"MZ fixture"
     for path, data in files.items():
@@ -204,7 +208,7 @@ class WiringTests(unittest.TestCase):
             k = server / "kiln"
             return (sorted(p.name for p in (k / "services").iterdir()), sorted(p.name for p in (k / "mods").iterdir()))
 
-        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["labbot-test", "pets-sample"])
+        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "labbot-test", "pets-sample", "tools-test"])
         real = (["kiln-world.dll", "kiln-world.pdb"], ["pets-sample"])
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -215,9 +219,16 @@ class WiringTests(unittest.TestCase):
             r = run_deploy(root, "--policy", "verified-only")  # the same folder made a real server: they go again
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real, "a server that is not a lab never has them")
+            self.assertEqual(json.loads((server / "kiln/kiln.json").read_text())["server"]["policy"], "verified-only")
             r = run_deploy(root)  # no --policy: the server's kiln.json decides (verified-only now)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real)
+            r = run_deploy(root, "--policy", "any")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(deployed(server), lab, "an explicit any replaces the previous opt-out")
+            r = run_deploy(root, "--policy", "ask")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(deployed(server), real, "an explicit ask replaces the lab policy")
             (server / "kiln/kiln.json").write_text(json.dumps({"policy": "any"}))
             r = run_deploy(root)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -226,12 +237,13 @@ class WiringTests(unittest.TestCase):
             r = run_deploy(root)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real, "the server section's policy wins, as kiln.labbot reads it")
-        with tempfile.TemporaryDirectory() as d:  # a first deploy without --policy writes verified-only: no lab
+        with tempfile.TemporaryDirectory() as d:  # the default ask leaves lab-only parts out
             root = Path(d)
             _, _, server = deploy_fixture(root)
             r = run_deploy(root)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real)
+            self.assertEqual(json.loads((server / "kiln/kiln.json").read_text())["policy"], "ask")
 
     def test_the_client_never_gets_lab_only_services(self):
         # tools/client/client.sh deploys Kiln into a game client: kiln-labbot (server side only) never goes there, and
@@ -400,6 +412,15 @@ class LabOnlyReleaseScanTests(unittest.TestCase):
                 s.scan_file(str(root / rel), rel)
             return s.problems
 
+    def test_aitarget_probe_is_refused_except_as_source(self):
+        problems = self.scan({"server/pack.zip": {"kiln/mods/aitarget-lab/kiln.mod.json": b"{}"},
+                              "samples/probe.zip": {"AiTargetLab.dll": b"MZ fixture"}})
+        self.assertTrue(any("aitarget-lab/kiln.mod.json" in p for p in problems), problems)
+        self.assertTrue(any("AiTargetLab.dll" in p for p in problems), problems)
+        src = "source/kiln-0.2.0-dev.32-src.tar.gz"
+        self.assertEqual(self.scan({src: {"kiln/mods/tests/aitarget-lab/AiTargetLabMod.cs": b"// source"}}), [])
+        self.assertTrue(self.scan({src: {"kiln/mods/tests/aitarget-lab/bin/AiTargetLab.dll": b"MZ fixture"}}))
+
     def test_kiln_labbot_in_a_bundle_is_refused(self):
         problems = self.scan({"kiln-runtime-0.2.0.zip": {"core/kiln/services/kiln-labbot.dll": b"MZ fixture",
                                                           "core/kiln/services/kiln-labbot.pdb": b"pdb",
@@ -414,6 +435,20 @@ class LabOnlyReleaseScanTests(unittest.TestCase):
         self.assertTrue(any("labbot-test/kiln.mod.json" in p for p in problems), problems)
         self.assertTrue(any("LabBotTest.dll" in p for p in problems), problems)
         self.assertFalse(any("Kiln.Admin" in p for p in problems), problems)
+
+    def test_tools_test_mod_never_ships_even_nested_or_renamed(self):
+        problems = self.scan({"server/kiln-server-pack.zip": {"kiln/mods/tools-test/kiln.mod.json": b"{}",
+                                                               "kiln/mods/tools-test/ToolsTest.dll": b"MZ fixture"},
+                              "sdk/kiln-sdk.zip": {"bundle/kiln-runtime.zip": {"core/kiln/mods/tools-test/ToolsTest.dll": b"MZ fixture"}},
+                              "samples/ToolsTest.zip": {"ToolsTest.dll": b"MZ fixture"},
+                              "ToolsTest.pdb": b"pdb"})
+        # Two DLLs match both the folder and assembly rules; five distinct leaked files are refused.
+        self.assertEqual(len(problems), 7, problems)
+        self.assertTrue(all("lab servers only" in p for p in problems), problems)
+        src = "source/kiln-0.2.0-dev.32-src.tar.gz"
+        self.assertEqual(self.scan({src: {"kiln/mods/tests/tools-test/ToolsTestMod.cs": b"class ToolsTestMod {}",
+                                         "kiln/mods/tests/tools-test/kiln.mod.json": b"{}"}}), [])
+        self.assertTrue(self.scan({src: {"kiln/mods/tests/tools-test/bin/ToolsTest.dll": b"MZ fixture"}}))
 
     def test_lab_only_parts_nested_or_loose_are_refused(self):
         problems = self.scan({"sdk/kiln-sdk.zip": {"bundle/kiln-runtime.zip": {"kiln/services/kiln-labbot.dll": b"MZ fixture"}},

@@ -638,6 +638,21 @@ the launcher as before. At the first start after a move the notice says where th
 old folder on purpose and what it could not remove (each with its size), and whether the removal runs or goes on next
 time, until OK (`data_folder_notice_ack`).
 
+**Kiln Launcher is already running (0.2.0-dev.32.7, `src/shell/AlreadyRunning.tsx`, `src-tauri/src/peers.rs`,
+`kiln_manage::launcher_peers`):** a start that needs the data folder alone (another build than the one that ran last, a
+beta, an unfinished restore; an identical second start still shares it) while another launcher holds `data-folder.lock`
+waits in the gate's `elsewhere` phase (`snapshot_status.holders`), whatever the update channel. Up to 0.2.0-dev.32.6 that
+start showed the beta copy's dialog ("The copy from before the beta could not be completed") with Quit only. The screen
+names the other launcher's version when it says it and offers Show it (`launcher_peer_show`: its window comes forward,
+this launcher quits), Close it and continue (`launcher_peer_close`: it is asked to close as its own close button does,
+then the start goes on, `launcher_peer_retry`) and Quit. Each launcher from 32.7 on announces itself (pid and version)
+in a peers folder outside the data folder (`$XDG_RUNTIME_DIR/kiln-launcher/<hash of the data folder>/`, else the temp
+folder) and reads `show`/`quit` requests there twice a second. One that does not answer (an older launcher) may be ended
+after a second confirmation, with SIGTERM, only on Linux and only when the kernel confirms it holds the lock
+(`/proc/locks` and its open files) and runs the `kiln-launcher` program; never by name. Elsewhere the player closes it and
+chooses Try again. The wait is written to `launcher.log` at once (both launchers share the folder then), with the start's
+earlier lines.
+
 **The process's data folder (`src-tauri/src/folder.rs`):** found once, the first time anything asks, and kept until
 the process ends. `state::dirs()` refuses while it is held: a broken pointer (the crate's `data_folder` error), another
 launcher's exclusive lock (`busy`), a move of this process (`busy`, until it fails or is canceled), or a committed move
@@ -808,7 +823,7 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   decision and why (default, yours, software mode, an override, the restart, a dead start, the marker with its sentence),
   WebKit's sandbox and the probe of bwrap, when the page started, a web process that ended. Lines from before the beta copy's gate opens (the start's own) go to stderr at
   once and into `launcher.log` when it opens (`flush_early_log`; a start that restarts or quits before that leaves them
-  on stderr only). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
+  on stderr only; a start waiting for another launcher writes them at once, see "Kiln Launcher is already running"). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
   why, the sticky marker's sentence); `app_info.render.dmabuf` has the same for the UI.
 - **Tests**: `cargo test -p kiln-launcher render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
   only: `KILN_LAUNCHER_TEST_WITHHOLD_READY=gpu|software|all` ignores `app_started` in that mode, so the fallback can be

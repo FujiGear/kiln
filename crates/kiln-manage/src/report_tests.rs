@@ -1154,7 +1154,7 @@ fn unknown_build_and_safe_idle() {
     f.boot(Some("build abc is not verified (no build record) and policy is verified-only"));
     let r = build(&f.input());
     // the launcher's words for it (Play, the Settings row): the same sentence
-    assert!(finding(&r, "unknown-build").text.starts_with(&crate::direct::unknown_build_sentence(&sha[..12])), "{}", finding(&r, "unknown-build").text);
+    assert!(finding(&r, "unknown-build").text.starts_with(&crate::direct::unknown_build_sentence(&sha[..8])), "{}", finding(&r, "unknown-build").text);
     assert!(finding(&r, "safe-idle").text.contains("no build record"));
     assert!(r.short.contains("known to Kiln: no"), "{}", r.short);
 }

@@ -7,7 +7,7 @@
       "comment": "bool(DialogWindow*): the dialogue window's per-frame update (close request: the farewell; open request: the record, the speech box, the topics, straight to crafting). 0 = no record (or a Flame NPC without a priority greeting): the caller closes the dialogue. 3 callers: doNpcInteractionWindow (HUD 26) and the pre-altar Flame speech window (two)",
       "find": [
         {
-          "pattern": "48 89 5C 24 18 55 56 41 56 48 81 EC D0 02 00 00 48 8B 1D ?? ?? ?? ?? 33 ED 48 8B F1 44 8B F5 48 8B 83 ?? ?? ?? ?? 48 8B 08 48 85 C9 74 04 4C 8B 71 ?? 48 89 BC 24 ?? ?? ?? ?? 4C 89 BC 24 ?? ?? ?? ?? 40 38 6E ?? 0F 84"
+          "pattern": "48 89 5C 24 18 55 56 41 ?? 48 81 EC D0"
         }
       ]
     },
@@ -42,7 +42,7 @@
             "symbol": "npcdialog/DialogUpdate",
             "size": 260
           },
-          "pattern": "40 38 6E {npcdialog/win.close:d8} 0F 84 ?? ?? ?? ?? 4C 8B FD 48 85 C9 74 04 4C 8B 79 ?? 48 8B 46 {npcdialog/win.record:d8} 48 85 C0 74 ?? 48 8B 90 {npcdialog/rec.farewell_count:d32} 48 85 D2 74"
+          "pattern": "?? 38 ?? {npcdialog/win.close:d8} 0F 84 ?? ?? ?? ?? ?? 8B ?? 48 85 C9 74 ?? 4C 8B ?? 38 48 8B 46 {npcdialog/win.record:d8} 48 85 C0 74 ?? 48 8B 90 {npcdialog/rec.farewell_count:d32}"
         },
         {
           "scope": {
@@ -56,7 +56,7 @@
             "symbol": "npcdialog/DialogUpdate",
             "size": 260
           },
-          "pattern": "40 88 6E 16 40 38 6E {npcdialog/win.open:d8} 0F 84 ?? ?? ?? ?? 49 8D 96 ?? ?? ?? ?? 40 88 6E {npcdialog/win.direct:d8}"
+          "pattern": "?? 88 ?? 16 ?? 38 ?? {npcdialog/win.open:d8} 0F 84 ?? ?? ?? ?? ?? 8D ?? 50 2C 00 00 ?? 88 ?? {npcdialog/win.direct:d8}"
         }
       ]
     },
@@ -89,6 +89,20 @@
             "size": 500
           },
           "pattern": "48 69 7B {npcdialog/list.count:d8} {npcdialog/topic.stride:d32} 0F B6 44 24 20 48 8D 54 24 24 48 03 3B 48 8D 4F {npcdialog/topic.entry:d8} 88 07 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 89 87 {npcdialog/topic.ptr:d32} 48 FF 43 08"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "C6 44 24 ?? 00 8B 06 48 8D 56 {npcdialog/entry.texts:d8} 0F B6 BA ?? ?? ?? ?? 89 44 24 ?? 44 8B C7 8B 46 {npcdialog/entry.label:d8} 49 C1 E0 02"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "8D 96 8C 00 00 00 40 88 7D ?? 0F B6 BA 00 02 00 00 48 8D 4D ?? 44 8B C7 49 C1 E0 04 E8 ?? ?? ?? ?? 0F B6 86 {npcdialog/entry.hint:d32} 48 8B 53 08"
         }
       ]
     },
@@ -107,6 +121,13 @@
             "size": 200
           },
           "pattern": "4C 8B 00 4D 85 C0 75 04 33 FF EB 04 49 8B 78 38 48 83 C1 {npcdialog/win.entry:d8} E8"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/SayLine",
+            "size": 200
+          },
+          "pattern": "8B 44 8E {npcdialog/entry.texts:d8} 48 03 C9 89 83 {npcdialog/win.line:d32} 8B 1E"
         }
       ]
     },
@@ -114,7 +135,7 @@
       "comment": "bool(DialogWindow*): the dialogue window's draw for one UI frame (the NPC's name, the speech box, the topic list through doVerticalTopicListDialogMenu, whose topic click calls SayLine), 0 = the dialogue ends. 3 callers: the HUD's NPC layer (doNpcUIWindow, HUD 26: a 0 runs the game's own leave) and the pre-altar Flame speech window (two). Reads the shown line's end action only when the player dismisses the speech box (win.say_end == 1, PlayOutro: a UI state request, the same one DialogUpdate makes for the Ancient Capital Holy Flame's greeting); the topics still decide whether it stays open. 0xb8f690 on 26430625",
       "find": [
         {
-          "pattern": "48 8B C4 55 56 48 8D A8 68 FB FF FF 48 81 EC 88 05 00 00 48 8B F1 48 85 C9 0F 84 ?? ?? ?? ?? 48 83 79 08 00 0F 84 ?? ?? ?? ?? 48 89 58 E8 33 DB 48 89 78 E0 8B FB 4C 89 60 D8 4C 89 70 C8"
+          "pattern": "48 8B C4 55 56 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B"
         }
       ]
     },
@@ -134,7 +155,7 @@
             "symbol": "npcdialog/DialogWindow",
             "size": 2400
           },
-          "pattern": "44 88 B6 E0 3C 00 00 49 8B 80 D0 00 00 00 48 39 18 48 8D 88 18 40 01 00 48 0F 45 D1 88 1A 44 38 B6 {npcdialog/win.say_end:d32} 75 ?? 49 8B 80 D0 00 00 00 48 8B 08 C6 41 0C 05"
+          "pattern": "44 88 B6 E0 3C 00 00 49 8B 80 D0 00 00 00 48 39 18 48 8D 88 ?? ?? ?? ?? 48 0F 45 D1 88 1A 44 38 B6 {npcdialog/win.say_end:d32}"
         }
       ]
     }
@@ -214,23 +235,23 @@
     },
     "npcdialog/entry.line": {
       "value": 0,
-      "comment": "line entry: its line id (u32): a topic's id is Kiln's"
+      "comment": "line entry: its line id (u32): a topic's id is Kiln's; 0, no displacement to capture: SayLine reads it as mov ebx, [rsi] right after the picked body text (mov eax, [rsi + rcx*4 + texts]), which @npcdialog/SayLine.fields holds literally (BuildTopics' option copy too: mov eax, [rsi])"
     },
     "npcdialog/entry.label": {
-      "value": 4,
-      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4)"
+      "min_votes": 1,
+      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4); captured from BuildTopics' option copy (mov eax, [rsi + label])"
     },
     "npcdialog/entry.texts": {
-      "value": 8,
-      "comment": "line entry: body texts (u32 LocaTagIds, up to 32)"
+      "min_votes": 1,
+      "comment": "line entry: body texts (u32 LocaTagIds, up to 32); captured from BuildTopics' option copy (lea rdx, [rsi + texts])"
     },
     "npcdialog/entry.vo_n": {
       "value": 652,
-      "comment": "line entry: the number of voice-overs (u8), 0x28c"
+      "comment": "line entry: the number of voice-overs (u8), 0x28c; BuildTopics' option copy reads it as lea rdx, [rsi + 0x8c] (the voice-overs) then movzx edi, byte [rdx + 0x200], both held literally by @npcdialog/BuildTopics.fields (no single displacement to capture)"
     },
     "npcdialog/entry.hint": {
-      "value": 656,
-      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294)"
+      "min_votes": 1,
+      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294); captured from BuildTopics' option copy (movzx eax, byte [rsi + hint])"
     },
     "npcdialog/win.entry": {
       "min_votes": 1,

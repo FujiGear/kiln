@@ -7,7 +7,7 @@
 //                         policy's rows (sfi_release_policy.h)
 //   sf18 veto             the release policy: closed in every release and preview build
 //   launch plan           <game>/kiln/launch-plans/<plan id>.json, only when kiln is selected and the profile names it
-//   native.policy         kiln.json native.policy as config() read it (the value native mods follow), for the record
+//   native.policy         effective native.policy (the value native mods follow), for the record
 //   build verified        boot.cpp's own build_verified answer, handed in (the value build_info serves later), for the
 //                         record
 // Then kiln/state/launch.json, once, for the launcher (no code in the process reads it).
@@ -114,7 +114,7 @@ uint64_t utc_ms() {
     return t > 116444736000000000ull ? (t - 116444736000000000ull) / 10000 : 0;
 }
 
-// kiln.json native.policy as config() read it, side section included: the value native_mods.cpp follows this start.
+// The effective native policy after the build decision: the value native_mods.cpp follows this start.
 // Not an input of the decision: it rides along in the record for kiln-sfi, which gates ShroudForge package DLLs on it.
 uint32_t frozen_native_policy() {
     switch (config().native_policy) {

@@ -1322,10 +1322,12 @@ void resolve() {
     }
     LOGI("resolved: reflection %s, items %s (map +0x%llx, loading flag +0x%llx), recipes %s (map +0x%llx), random loot %s "
          "(registry +0x%llx, map +0x%llx), drop tables %s, stack guard %s, level guard %s",
-         E.reflection ? "on" : "OFF", E.items ? "on" : "OFF", (unsigned long long)E.items_map,
-         (unsigned long long)E.items_loading, E.recipes ? "on" : "OFF", (unsigned long long)E.recipes_map,
-         E.loot ? "on" : "OFF", (unsigned long long)E.lootgen_lootreg, (unsigned long long)E.lootreg_map,
-         E.drops ? "on" : "OFF", E.guard ? "available" : "OFF", E.level_guard ? "available" : "OFF");
+         E.reflection ? "on" : "OFF (content.reflection)", E.items ? "on" : "OFF (content.items)",
+         (unsigned long long)E.items_map, (unsigned long long)E.items_loading,
+         E.recipes ? "on" : "OFF (content.recipes)", (unsigned long long)E.recipes_map,
+         E.loot ? "on" : "OFF (content.loot)", (unsigned long long)E.lootgen_lootreg, (unsigned long long)E.lootreg_map,
+         E.drops ? "on" : "OFF (content.drops)", E.guard ? "available" : "OFF (content.stack_guard)",
+         E.level_guard ? "available" : "OFF (content.level_guard)");
 }
 
 }  // namespace

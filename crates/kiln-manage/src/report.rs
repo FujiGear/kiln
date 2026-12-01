@@ -1928,6 +1928,9 @@ pub fn build(input: &ReportInput) -> Report {
             let _ = writeln!(ls, "boot.json:     Kiln {} ({}) at {}, pid {}, hooks {}, policy {}{}", b.kiln, format!("{:?}", b.side).to_lowercase(), b.written, b.pid,
                 if b.hooks { "on" } else { "off" }, b.policy.as_deref().unwrap_or("?"),
                 b.boot_ms.map(|m| format!(", boot {m:.0} ms")).unwrap_or_default());
+            if b.unverified_allowed == Some(true) {
+                let _ = writeln!(ls, "Build policy:  unverified mods allowed for this start");
+            }
             if let Some(e) = &b.exe {
                 let _ = writeln!(ls, "Exe:           {} verified {}", e.name.as_deref().unwrap_or("?"), e.verified.map(|v| if v { "yes" } else { "no" }).unwrap_or("?"));
             }
@@ -2272,14 +2275,9 @@ pub fn build(input: &ReportInput) -> Report {
     xhl_core_logs(&mut cx, game);
     check_not_loaded(&mut cx, install.as_ref(), dirs.as_ref(), receipt.is_some() || dinput8.as_ref().is_some_and(|d| d.kind == ProxyKind::Kiln),
         boot.as_ref(), boot_time, proxy_log.is_some(), &facts);
-    if receipt.is_some() {
-        match facts.known_build {
-            Some(None) => cx.find("unknown-build", Level::Problem, format!("{} (Steam build {}; a Kiln update that knows the build fixes it.)",
-                crate::direct::unknown_build_sentence(facts.exe_sha.as_deref().map(|h| &h[..12.min(h.len())]).unwrap_or("?")),
-                facts.build.as_deref().unwrap_or("unknown"))),
-            Some(Some(false)) => cx.find("unknown-build", Level::Warning, "Kiln has a record of this game build but it is not verified: with the policy verified-only Kiln stays idle."),
-            _ => {}
-        }
+    if receipt.is_some() && matches!(facts.known_build, Some(None | Some(false))) {
+        let short = facts.exe_sha.as_deref().map(|h| &h[..8.min(h.len())]).unwrap_or("?");
+        cx.find("unknown-build", Level::Warning, crate::direct::unknown_build_sentence(short));
     }
     // the newest crash report
     match crate::logs::crash_reports(&game) {

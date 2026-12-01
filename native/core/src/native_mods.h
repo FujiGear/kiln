@@ -2,7 +2,7 @@
 // Native mods (abi/kiln_native.h, schema/native.schema.json, docs/kiln/native-mods.md): DLL mods described by a
 // native.json, loaded with LoadLibrary at their phase. Sources: the profile's "native" entries, then the drop-in
 // folder kiln/native/<folder>/ (LEGACY or dropins incl. native). The player's switches: <configDir>/native.json.
-//   dllmain  the proxy loaded them in DllMain (kiln/chain.ini [profile]); the core only reports KilnBootInfo.chain
+//   dllmain  the proxy loaded them after the build decision (kiln/chain.ini [profile]); the core only reports KilnBootInfo.chain
 //   early    first in kiln_boot, after paths, log, kiln.json and the profile; runs in safe idle too
 //   boot     after Kiln's service DLLs and plugins; runs without hooks too
 //   world    at the first world start (server world on a server, client world on a client); needs hooks
@@ -18,7 +18,7 @@
 namespace kiln::native_mods {
 
 // Reads every native.json and the user state, resolves, reports dllmain results. `verified`: the build record says
-// verified (native.policy verified-only); before sigdb, after init_image/apply_side.
+// verified (the actual build record); before sigdb, after the build policy decision.
 void discover(bool verified);
 void run_early();
 // Start first-pass waits on a separate worker.

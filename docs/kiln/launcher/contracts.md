@@ -658,7 +658,7 @@ Grammar (same dialect as 5.2):
   and keeps the other section's lines byte-identical. The launcher writes `once.ini` (its `[profile]`, `[chain]` and
   `[late]`) together with play-once.ini for launch mode once and deletes it at the next activation.
 
-Load order, all in the proxy's `DllMain` before it installs the gate (so entry patches unwind last-in, first-out):
+The proxy loads the chain at the entry gate, after Kiln's build decision and before the game starts. Load order:
 1. `kiln/chain.ini [chain]`;
 2. `<game>/dinput8-chain.ini` with EMF's rules (`[Chain]`, lines before any section, and `[EMF]` (the DLLs EMF 0.5's
    installer renamed), in file order; `;`/`#`/`//` comments, a `key=value` counts by its value, only DLLs inside the
@@ -670,7 +670,7 @@ Load order, all in the proxy's `DllMain` before it installs the gate (so entry p
 Decisions per entry (`KilnChainEntry`, `state/boot.json` `chain[]`): dedupe by canonical path (`duplicate`, loaded
 once); refuse (`refused` + detail): `self` (the proxy itself), `system` (the system dinput8 or Wine's builtin), `kiln`
 (a Kiln proxy or kiln-core.dll), `shroudforge`, `not-dll` (not a 64-bit PE DLL), `outside`, `too-many`; `missing`;
-`failed` (LoadLibrary error, `error` = Win32 code); `skipped` (play-once no-mods); `late` (dev.21, in `KilnChainEntry`
+`failed` (LoadLibrary error, `error` = Win32 code); `skipped` (idle, play-once no-mods or a refused profile entry); `late` (dev.21, in `KilnChainEntry`
 only: deferred to the core, see `[late]`); else `loaded`. The proxy never calls FreeLibrary on a chained DLL. One line per decision goes to `kiln/logs/proxy.log` (rewritten at each start).
 
 `KilnChainEntry` (kiln_api.h) = `{KilnStr path; u32 status; i32 error; void* module; u32 source; u32 detail}`
@@ -750,7 +750,7 @@ copies files: it never links or runs an engine's code.
 - `kiln` (range): checked like a `kiln` dependency. `builds` (exe sha256s): when given and the exe is not listed, the
   mod still loads with the note "untested build".
 - Policy `kiln.json` `"native": {"policy": "always" | "verified-only" | "never"}` (default `always`):
-  `verified-only` loads native mods only on a verified game build, `never` loads none (state `policy`).
+  `verified-only` follows consent for the unverified session. `never` disables native mods (state `policy`).
 - Enabled precedence: a profile entry with `enabled: false` wins, then `<configDir>/native.json`
   `mods.<id>.enabled`, then native.json `enabled`.
 - `<configDir>/native.json` = `{"format": 1, "mods": {"<id>": {"enabled": false}}}`, written by the launcher.

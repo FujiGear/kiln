@@ -12,7 +12,7 @@ struct InputLayout {
     uint32_t prefix_mask = 0x112c, selection_mask = 0x1130;
     uint32_t hair_color = 0x1114, beard_color = 0x1118;
     uint32_t setup = 0x1100;  // CharacterSetup copy; its first byte is the gender the description's GUID follows (2c)
-    uint32_t bytes = 0x1134; // minimum readable prefix of G38UiPlayData, NOT its complete object size
+    uint32_t bytes = 0x1134; // minimum readable prefix of G38UiPlayData, NOT its complete object size (layout_end)
 };
 struct Inputs {
     std::array<uint8_t, kPrefixBytes> prefix{};
@@ -27,6 +27,16 @@ inline uintptr_t force_result(uint32_t demand, uintptr_t result) {
 }
 inline bool input_range(size_t bytes, size_t offset, size_t count) {
     return count <= bytes && offset <= bytes - count;
+}
+// The readable prefix of G38UiPlayData that copy_inputs needs: the end of the last field it reads, from the build's own
+// offsets (0x1134 on 26430625, 0x113c on 27054636, where the play data's fields moved by 8), never one build's number.
+// 0 when an offset is out of range.
+inline uint32_t layout_end(const InputLayout& l) {
+    const uint64_t ends[] = {uint64_t{l.prefix} + kPrefixBytes, uint64_t{l.prefix_mask} + 4, uint64_t{l.selection_mask} + 4,
+                             uint64_t{l.hair_color} + 4, uint64_t{l.beard_color} + 4, uint64_t{l.setup} + 1};
+    uint64_t end = 0;
+    for (const uint64_t e : ends) end = e > end ? e : end;
+    return end <= 0xffffffffu ? static_cast<uint32_t>(end) : 0;
 }
 inline bool valid_input_layout(const InputLayout& l) {
     return input_range(l.bytes, l.prefix, kPrefixBytes) && input_range(l.bytes, l.prefix_mask, 4) &&

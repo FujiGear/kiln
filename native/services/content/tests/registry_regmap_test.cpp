@@ -477,6 +477,7 @@ int main(int argc, char** argv) {
         map::RegMap rm;
         std::vector<std::string> errs;
         std::map<std::string, map::BuildRow> server_rows;  // f0d824be's, for the 27054986 record below
+        std::map<std::string, map::BuildRow> client_rows;  // 5d9ef2f1's, for the 27054636 mirror below
         for (const char* side : {"server", "client"}) {
             const std::string sha = std::string(side) == "server" ? "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
                                                                   : "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
@@ -657,6 +658,7 @@ int main(int argc, char** argv) {
                 CHECK(one.build.game_build == rm.build.game_build && one.build.regmap_digest == rm.build.regmap_digest);
             }
             if (std::string(side) == "server") server_rows = one.build.rows;
+            else client_rows = one.build.rows;
             rm = std::move(one);
         }
         // server 27054986 (d6037fd6, game build 1313305): its record from the lab proof of gu-regproof, bound to this
@@ -685,6 +687,31 @@ int main(int argc, char** argv) {
             CHECK(differ == 1 && nb.build.rows.size() == server_rows.size());
             const auto fishing = nb.build.rows.find("difficultyPresets.fishingDifficulty");
             CHECK(fishing != nb.build.rows.end() && fishing->second == map::BuildRow::Unmapped);
+        }
+        // client 27054636 (9dc2f50d, the same game build): mirrored from that server record (kilnctl regproof --mirror, owner
+        // ruling: no client is run for a proof) with the client offline proof of the client-local rows. Every row as on
+        // client 26430625 but fishingDifficulty: unproven here (unmapped on the server build it mirrors), refused per entry.
+        {
+            map::RegMap nc;
+            std::vector<std::string> e3;
+            CHECK(map::load_dir(argv[1], "client", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c", &nc, &e3));
+            for (const std::string& e : e3) std::printf("  regmap client 27054636: %s\n", e.c_str());
+            CHECK(e3.empty());
+            CHECK(nc.has_build && nc.build.verified && nc.build.side == "client" && nc.build.game_build == "1313305");
+            CHECK(nc.build.regmap_digest == nc.common_digest);
+            std::string why;
+            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("Unproven: ") == 0 &&
+                  why.find("1313305") != std::string::npos);
+            CHECK(nc.mapping("items", "toolWear", &why) == Mapping::Mapped);
+            int same = 0, differ = 0;
+            for (const auto& [q, state] : client_rows) {
+                const auto it = nc.build.rows.find(q);
+                if (it != nc.build.rows.end() && it->second == state) { ++same; continue; }
+                ++differ;
+                if (q != "difficultyPresets.fishingDifficulty") std::printf("  client 27054636: %s differs from 5d9ef2f1's\n", q.c_str());
+            }
+            std::printf("regmap client 27054636: %d rows as on 5d9ef2f1, %d differ\n", same, differ);
+            CHECK(differ == 1 && nc.build.rows.size() == client_rows.size());
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }

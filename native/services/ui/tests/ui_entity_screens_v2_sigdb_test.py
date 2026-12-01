@@ -37,29 +37,87 @@ from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
-SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"    # client 26430625
+SHA2 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"   # client 27054636 (0.2.0-dev.32.6)
 SERVER_SHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
-CHEST_WINDOW, ALTAR_UI, PLAYER_UI, MERGE = 0xB9D0F0, 0xBC3F70, 0x2B8430, 0x2B8A22
-FEATURES = {
-    "ui.entity_screens.chest": (
-        {"ui/EntityChestWindow": CHEST_WINDOW, "ui/EntityChestModels": 0xB9D13E, "ui/EntityChestRefusal": 0xB9EEBF,
-         "ui/EntityChestCases": 0xC61163},
-        {"ui/EntityChestToggle": 0xD74850, "ui/EntityChestCasesCallee": CHEST_WINDOW, "ui/EntityChestModelsExit": 0xB9EEBF},
-        {"ui/entity_chest.target": 0x2C50, "ui/entity_chest.models": 0x3060, "ui/entity_chest.count": 0x3068,
-         "ui/entity_chest.stride": 0x8F70, "ui/entity_chest.entity": 0x18}),
-    "ui.entity_screens.factory": (
-        {"ui/EntityFactoryRow": 0xB9D1FB, "ui/EntityFactorySilent": 0xB9EEAD, "ui/EntityFactoryBase": 0x2BD402},
-        {"ui/EntityFactoryFind": 0x3BF700, "ui/EntityFactoryRowExit": 0xB9EEAD},
-        {"ui/entity_factory.row": 0x2CC0, "ui/entity_factory.base_valid": 0x83C}),
-    "ui.entity_screens.altar": (
-        {"ui/EntityAltarUi": ALTAR_UI, "ui/EntityAltarGate": 0xBC3FA6, "ui/EntityAltarRefusal": 0xBC6E33},
-        {"ui/EntityAltarToggle": 0xD74850, "ui/EntityAltarGateExit": 0xBC6E33},
-        {"ui/entity_altar.hud": 0x1CD8, "ui/entity_altar.level": 0x2CAC, "ui/entity_altar.base": 0x2C68}),
-    "ui.entity_screens.view": (
-        {"ui/EntityViewPermissions": 0x3B8410, "ui/EntityViewCall": 0x2BAA56},
-        {"ui/EntityViewPermissionsCall": 0x3B8410},
-        {}),
+
+
+def features(chest_window, altar_ui, o):
+    """Each v2 feature's (names, captured, constants) on one measured client; o: its addresses and values."""
+    return {
+        "ui.entity_screens.chest": (
+            {"ui/EntityChestWindow": chest_window, "ui/EntityChestModels": o["models"], "ui/EntityChestRefusal": o["refusal"],
+             "ui/EntityChestCases": o["cases"]},
+            {"ui/EntityChestToggle": o["toggle"], "ui/EntityChestCasesCallee": chest_window,
+             "ui/EntityChestModelsExit": o["refusal"]},
+            {"ui/entity_chest.target": 0x2C50, "ui/entity_chest.models": 0x3060, "ui/entity_chest.count": 0x3068,
+             "ui/entity_chest.stride": 0x8F70, "ui/entity_chest.entity": o["entity"]}),
+        "ui.entity_screens.factory": (
+            {"ui/EntityFactoryRow": o["row"], "ui/EntityFactorySilent": o["silent"], "ui/EntityFactoryBase": o["base"]},
+            {"ui/EntityFactoryFind": o["find"], "ui/EntityFactoryRowExit": o["silent"]},
+            {"ui/entity_factory.row": 0x2CC0, "ui/entity_factory.base_valid": o["base_valid"]}),
+        "ui.entity_screens.altar": (
+            {"ui/EntityAltarUi": altar_ui, "ui/EntityAltarGate": o["gate"], "ui/EntityAltarRefusal": o["altar_refusal"]},
+            {"ui/EntityAltarToggle": o["toggle"], "ui/EntityAltarGateExit": o["altar_refusal"]},
+            {"ui/entity_altar.hud": 0x1CD8, "ui/entity_altar.level": o["level"], "ui/entity_altar.base": 0x2C68}),
+        "ui.entity_screens.view": (
+            {"ui/EntityViewPermissions": o["perms"], "ui/EntityViewCall": o["view_call"]},
+            {"ui/EntityViewPermissionsCall": o["perms"]},
+            {}),
+    }
+
+
+# Per measured client. Client 27054636: the same code at other addresses; play.entity +0x20, the player's base byte
+# +0x844, the altar level +0x2cb0; ChestWindow restores r15 on its missing-row exit (the silent exit moved before the
+# epilogue); no ClientInteractionLock (ui.entity_screens.view_item names only 26430625).
+BUILDS = {
+    SHA: dict(chest_window=0xB9D0F0, altar_ui=0xBC3F70, player_ui=0x2B8430, merge=0x2B8A22, strategy=0,
+              f=features(0xB9D0F0, 0xBC3F70, dict(models=0xB9D13E, refusal=0xB9EEBF, cases=0xC61163, toggle=0xD74850,
+                                                     entity=0x18, row=0xB9D1FB, silent=0xB9EEAD, base=0x2BD402,
+                                                     find=0x3BF700, base_valid=0x83C, gate=0xBC3FA6, altar_refusal=0xBC6E33,
+                                                     level=0x2CAC, perms=0x3B8410, view_call=0x2BAA56)),
+              psu=dict(at=0xC61135, table=(0xC6129C, 0xC612B4), jmp=0xC61161, chest=0xC61163, factory=0xC61175,
+                       cmp=0xC61181, mov=0xC61186, call=0xC61188),
+              cw=dict(target=(0xB9D145, "ebx, dword ptr [r15 + 0x2c50]"), target_cmp=(0xB9D167, "dword ptr [r13], ebx"),
+                      entity=(0xB9D199, "eax, dword ptr [r12 + 0x18]"), entity_cmp=0xB9D1B6, mode1=0xB9D1D5,
+                      je=(0xB9D1EC, 0xB9D1F5), refusal_rcx="rcx, r10", uiapp=(0xB9D113, "r10, qword ptr [rip + 0x1ca238e]"),
+                      row=(0xB9D207, "rax, qword ptr [rax + 0x2cc0]"), mode2=0xB9D212, row_je=0xB9D21B,
+                      silent=((0xB9EEAD, "add", "rsp, 0x6950"), (0xB9EEBE, "ret", ""))),
+              fb=dict(cmp=0x2BD2FB, clear=0x2BD304, set=0x2BD415, zero=(0x2BD46A, "rbx"), test=(0x2BD478, "bl"),
+                      je=(0x2BD47E, 0x2BD4A9), target=0x2BD480, call=0x2BD498, store=0x2BD4A2),
+              altar=dict(base="r14", reg="sil", hud=0xBC3FA6, cmp=0xBC3FAE, level=0xBC3FC3, level_je=0xBC3FCA,
+                         base_cmp=0xBC3FD0, base_je=0xBC3FD7, zero=(0xBC3F8C, "esi, esi"), toggle_rcx=None,
+                         psu_call=0xC60EF7, hydrate=(0x2B9690, 0x2B969C, 0x2B97F9, 0x2B9BD4, 0x2B9C6E)),
+              view=dict(code=0x3B8410, call_site=0x2BAA56, slot=(0x2BAA64, "rbx, qword ptr [rbp + 0x158]"),
+                        iter_call=(0x2BAA6B, 0x9BF9E0), r8=0x2BAA70, out=(0x2BAA73, "rcx, [rbp + 0x2d5f0]"), edx=0x2BAA7A,
+                        call=0x2BAA7C, keep=0x2BAA81, build=(0x2BABB4, "ecx, byte ptr [rbp + 0x2d5f0]"), item_lock=True),
+              setter=dict(at=0x1221D00, size=0xA5, cmp=(0x1221D18, "r9b, 2"), jb=(0x1221D1C, 0x1221D7F),
+                          back=(0x1221D7F, "eax, byte ptr [rcx + 0x1cd9]"), store=(0x1221D97, "byte ptr [rcx + 0x1cd8], al"))),
+    SHA2: dict(chest_window=0xBA7CA0, altar_ui=0xBCEF20, player_ui=0x2BB1F0, merge=0x2BB7E5, strategy=1,
+               f=features(0xBA7CA0, 0xBCEF20, dict(models=0xBA7CEE, refusal=0xBA9987, cases=0xC71473, toggle=0xD8DCA0,
+                                                      entity=0x20, row=0xBA7DAB, silent=0xBA996D, base=0x2C0246,
+                                                      find=0x3C4960, base_valid=0x844, gate=0xBCEF54, altar_refusal=0xBD1D7A,
+                                                      level=0x2CB0, perms=0x3BD4E0, view_call=0x2BD842)),
+               psu=dict(at=0xC71445, table=(0xC715AC, 0xC715C4), jmp=0xC71471, chest=0xC71473, factory=0xC71485,
+                        cmp=0xC71491, mov=0xC71496, call=0xC71498),
+               cw=dict(target=(0xBA7CF5, "edi, dword ptr [r10 + 0x2c50]"), target_cmp=(0xBA7D17, "dword ptr [r13], edi"),
+                       entity=(0xBA7D49, "eax, dword ptr [r12 + 0x20]"), entity_cmp=0xBA7D66, mode1=0xBA7D85,
+                       je=(0xBA7D9C, 0xBA7DA5), refusal_rcx="rcx, r11", uiapp=(0xBA7CC3, "r11, qword ptr [rip + 0x1cd27fe]"),
+                       row=(0xBA7DBF, "r15, qword ptr [r15 + 0x2cc0]"), mode2=0xBA7DCA, row_je=0xBA7DD3,
+                       silent=((0xBA996D, "mov", "r15, qword ptr [rsp + 0x6938]"), (0xBA9975, "add", "rsp, 0x6940"),
+                               (0xBA9986, "ret", ""))),
+               fb=dict(cmp=0x2C013E, clear=0x2C0147, set=0x2C0259, zero=(0x2C02AE, "rbx"), test=(0x2C02BC, "bl"),
+                       je=(0x2C02C2, 0x2C02ED), target=0x2C02C4, call=0x2C02DC, store=0x2C02E6),
+               altar=dict(base="rsi", reg="dil", hud=0xBCEF54, cmp=0xBCEF5B, level=0xBCEF70, level_je=0xBCEF77,
+                          base_cmp=0xBCEF7D, base_je=0xBCEF84, zero=(0xBCEF3B, "edi, edi"), toggle_rcx="rcx, rbx",
+                          psu_call=0xC71207, hydrate=(0x2BC461, 0x2BC461, 0x2BC5D5, 0x2BC9EE, 0x2BCA91)),
+               view=dict(code=0x3BD4E0, call_site=0x2BD842, slot=(0x2BD850, "rbx, qword ptr [rbp + 0x160]"),
+                         iter_call=(0x2BD85A, 0x9C6120), r8=0x2BD85F, out=(0x2BD862, "rcx, [rbp + 0x2d610]"), edx=0x2BD869,
+                         call=0x2BD86B, keep=0x2BD870, build=(0x2BD992, "ecx, byte ptr [rbp + 0x2d610]"), item_lock=False),
+               setter=dict(at=0x1250BE0, size=0xD9, cmp=(0x1250C29, "dl, 2"), jb=(0x1250C2C, 0x1250C91),
+                           back=(0x1250C91, "eax, byte ptr [r9 + 0x1cd9]"), store=(0x1250CA9, "byte ptr [r9 + 0x1cd8], al"))),
 }
+FEATURES = BUILDS[SHA]["f"]  # the feature set (the same names on every build); addresses: self.F
 # Each captured twin (<Name>Callee, <Name>Exit) must equal its body-pinned name: the adapter refuses otherwise.
 UNSCOPED = {"ui/EntityChestWindow", "ui/EntityChestCases", "ui/EntityFactoryBase", "ui/EntityAltarUi",
             "ui/EntityViewPermissions", "ui/EntityViewCall"}
@@ -90,6 +148,10 @@ def cases(client, server):
         @classmethod
         def setUpClass(cls):
             cls.image = Image(client)
+            with client.open("rb") as stream:
+                cls.sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            cls.B = BUILDS.get(cls.sha, BUILDS[SHA])
+            cls.F = cls.B["f"]
             cls.tree = Tree(ROOT / "sigdb" / "symbols" / "client.json")
             names = {n for f in FEATURES.values() for n in f[0]}
             consts = {c for f in FEATURES.values() for c in f[2]}
@@ -116,15 +178,19 @@ def cases(client, server):
         def feature_of(self, symbol):
             return next(f for f, v in FEATURES.items() if symbol in v[0])
 
+        def own(self, name):
+            """This client's strategy of `name`: the common one, or the one of its code shape."""
+            finds = self.doc["symbols"][name]["find"]
+            return finds[min(self.B["strategy"], len(finds) - 1)]
+
         # ---- resolution ----
 
         def test_pinned_image(self):
-            with client.open("rb") as stream:
-                self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(), SHA)
+            self.assertIn(self.sha, BUILDS, "the client exe is client 26430625 or 27054636")
             self.assertFalse(self.tree.problems, self.tree.problems)
 
         def test_resolution_is_unique_and_function_scoped(self):
-            for feature, (names, captured, consts) in FEATURES.items():
+            for feature, (names, captured, consts) in self.F.items():
                 definition = self.doc["features"][feature]
                 self.assertEqual(set(definition["symbols"]), set(names) | set(captured))
                 self.assertEqual(set(definition["constants"]), set(consts))
@@ -133,17 +199,18 @@ def cases(client, server):
                         self.assertTrue(self.symbols.get(name, {}).get("ok"), self.symbols.get(name))
                         self.assertEqual(self.symbols[name]["rva"], want)
                 for name, want in names.items():
-                    spec = self.doc["symbols"][name]["find"][0]
-                    lo, hi = self.image.text_va, self.image.text_va + len(self.image.text)
-                    if "scope" in spec:
-                        lo = self.symbols[spec["scope"]["symbol"]]["rva"]
-                        hi = min(hi, lo + spec["scope"]["size"])
-                    else:
-                        self.assertIn(name, UNSCOPED)
-                    with self.subTest(pattern=name):
-                        self.assertEqual(Resolver(self.image, {}).scan(parse(spec["pattern"])[0], lo, hi),
-                                         [want - spec.get("offset", 0)])
-                text = json.dumps(self.doc["symbols"])
+                    mine = self.own(name)
+                    for k, spec in enumerate(self.doc["symbols"][name]["find"]):
+                        lo, hi = self.image.text_va, self.image.text_va + len(self.image.text)
+                        if "scope" in spec:
+                            lo = self.symbols[spec["scope"]["symbol"]]["rva"]
+                            hi = min(hi, lo + spec["scope"]["size"])
+                        else:
+                            self.assertIn(name, UNSCOPED)
+                        with self.subTest(pattern=name, strategy=k):  # another build's strategy matches nothing here
+                            self.assertEqual(Resolver(self.image, {}).scan(parse(spec["pattern"])[0], lo, hi),
+                                             [want - spec.get("offset", 0)] if spec is mine else [])
+                text = json.dumps([self.own(n) for n in self.doc["symbols"]])
                 for name, want in consts.items():
                     with self.subTest(constant=name):
                         self.assertTrue(self.constants[name].get("ok"), self.constants[name])
@@ -151,15 +218,24 @@ def cases(client, server):
                         self.assertEqual(len(re.findall(re.escape("{" + name + ":"), text)),
                                          self.doc["constants"][name]["min_votes"])
                 self.assertTrue(self.features[feature], feature)
+                # the measured builds are data (sigdb::qualified): each entry its exe and the values measured there
                 gate = definition["qualification"]
-                self.assertEqual((gate["side"], gate["exe_sha256"], gate["level"]), ("client", SHA, "static"))
+                self.assertEqual((gate["side"], gate["level"]), ("client", "static"))
+                self.assertEqual([b["exe_sha256"] for b in gate["builds"]], [SHA, SHA2])
+                for b in gate["builds"]:
+                    with self.subTest(feature=feature, build=b["steam_build"]):
+                        self.assertEqual(b.get("constants", {}), BUILDS[b["exe_sha256"]]["f"][feature][2])
+            item = self.tree.doc["features"]["ui.entity_screens.view_item"]
+            self.assertEqual([b["exe_sha256"] for b in item["qualification"]["builds"]], [SHA],
+                             "ClientInteractionLock exists on 26430625 only")
 
         def test_features_are_independent(self):
             mine = {f: set(v[0]) | set(v[1]) | set(v[2]) for f, v in FEATURES.items()}
             for name, definition in self.tree.doc["features"].items():
                 used = set(definition.get("symbols", [])) | set(definition.get("constants", []))
                 for feature, names in mine.items():
-                    if name != feature:
+                    # view_item adds only a qualification to the client view's call anchor
+                    if name != feature and not (name == "ui.entity_screens.view_item" and feature == "ui.entity_screens.view"):
                         with self.subTest(feature=name, of=feature):
                             self.assertFalse(used & names)
             server = Tree(ROOT / "sigdb" / "symbols" / "server.json")
@@ -170,121 +246,140 @@ def cases(client, server):
 
         def test_play_state_ui_draws_22_and_28_with_chest_window(self):
             self.require("ui.entity_screens.chest")
-            img = self.image.img
-            psu = self.code(0xC61135, 0x80)
-            self.at(psu, 0xC61135, "movzx", "edx, byte ptr [rdi + 0x1cd8]")
-            self.at(psu, 0xC6113C, "lea", "eax, [rdx - 0x16]")
-            self.at(psu, 0xC6113F, "cmp", "eax, 0x17")
-            self.at(psu, 0xC61161, "jmp", "rcx")
+            img, P, cw = self.image.img, self.B["psu"], self.B["chest_window"]
+            psu = self.code(P["at"], 0x80)
+            self.at(psu, P["at"], "movzx", "edx, byte ptr [rdi + 0x1cd8]")
+            self.at(psu, P["at"] + 7, "lea", "eax, [rdx - 0x16]")
+            self.at(psu, P["at"] + 0xA, "cmp", "eax, 0x17")
+            self.at(psu, P["jmp"], "jmp", "rcx")
 
             def case(screen):
-                return struct.unpack_from("<I", img, 0xC6129C + 4 * img[0xC612B4 + screen - 0x16])[0]
-            self.assertEqual(case(HUD_CHEST), 0xC61163)
-            self.at(psu, 0xC61163, "xor", "ecx, ecx")
-            self.at(psu, 0xC61165, "call", hex(CHEST_WINDOW))
+                return struct.unpack_from("<I", img, P["table"][0] + 4 * img[P["table"][1] + screen - 0x16])[0]
+            self.assertEqual(case(HUD_CHEST), P["chest"])
+            self.at(psu, P["chest"], "xor", "ecx, ecx")
+            self.at(psu, P["chest"] + 2, "call", hex(cw))
             # 28 lands on the dl compares: 0x2a is another screen, 0x1c (28) is ChestWindow(2)
-            self.assertEqual(case(HUD_FACTORY), 0xC61175)
-            self.at(psu, 0xC61181, "cmp", "dl, 0x1c")
-            self.at(psu, 0xC61186, "mov", "cl, 2")
-            self.at(psu, 0xC61188, "call", hex(CHEST_WINDOW))
+            self.assertEqual(case(HUD_FACTORY), P["factory"])
+            self.at(psu, P["cmp"], "cmp", "dl, 0x1c")
+            self.at(psu, P["mov"], "mov", "cl, 2")
+            self.at(psu, P["call"], "call", hex(cw))
 
         def test_chest_window_needs_both_models_and_the_factory_row(self):
             self.require("ui.entity_screens.chest")
-            code = self.code(CHEST_WINDOW, 0x140)
-            self.at(code, 0xB9D145, "mov", "ebx, dword ptr [r15 + 0x2c50]")
-            self.at(code, 0xB9D167, "cmp", "dword ptr [r13], ebx")  # the target's model: first u32 == target
-            self.at(code, 0xB9D199, "mov", "eax, dword ptr [r12 + 0x18]")
-            self.at(code, 0xB9D1B6, "cmp", "dword ptr [r12], eax")  # the player's model
-            self.at(code, 0xB9D1D5, "cmp", "sil, 1")  # mode 1 (commerce) tests something else
-            self.at(code, 0xB9D1EC, "je", hex(0xB9EEBF))
-            self.at(code, 0xB9D1F5, "je", hex(0xB9EEBF))
-            refusal = self.code(0xB9EEAD, 0x20)
-            self.at(refusal, 0xB9EEBF, "mov", "dl, 1")
-            self.at(refusal, 0xB9EEC1, "mov", "rcx, r10")  # UiApp (loaded at +0x23)
-            self.at(refusal, 0xB9EEC4, "call", hex(0xD74850))
-            self.at(code, 0xB9D113, "mov", "r10, qword ptr [rip + 0x1ca238e]")
+            C, names = self.B["cw"], self.F["ui.entity_screens.chest"][0]
+            code = self.code(self.B["chest_window"], 0x140)
+            refusal_at, silent_at = names["ui/EntityChestRefusal"], self.F["ui.entity_screens.factory"][0]["ui/EntityFactorySilent"]
+            self.at(code, C["target"][0], "mov", C["target"][1])
+            self.at(code, C["target_cmp"][0], "cmp", C["target_cmp"][1])  # the target's model: first u32 == target
+            self.at(code, C["entity"][0], "mov", C["entity"][1])
+            self.at(code, C["entity_cmp"], "cmp", "dword ptr [r12], eax")  # the player's model
+            self.at(code, C["mode1"], "cmp", "sil, 1")  # mode 1 (commerce) tests something else
+            for je in C["je"]:
+                self.at(code, je, "je", hex(refusal_at))
+            refusal = self.code(silent_at, 0x30)
+            self.at(refusal, refusal_at, "mov", "dl, 1")
+            self.at(refusal, refusal_at + 2, "mov", C["refusal_rcx"])  # UiApp (loaded at +0x23)
+            self.at(refusal, refusal_at + 5, "call", hex(self.F["ui.entity_screens.chest"][1]["ui/EntityChestToggle"]))
+            self.at(code, C["uiapp"][0], "mov", C["uiapp"][1])
             if self.features.get("ui.entity_screens.factory"):
-                self.at(code, 0xB9D207, "mov", "rax, qword ptr [rax + 0x2cc0]")
-                self.at(code, 0xB9D212, "cmp", "sil, 2")
-                self.at(code, 0xB9D21B, "je", hex(0xB9EEAD))
-                self.at(refusal, 0xB9EEAD, "add", "rsp, 0x6950")
-                self.at(refusal, 0xB9EEBE, "ret", "")  # no toggleHudScreen on the missing-row path
+                self.at(code, C["row"][0], "mov", C["row"][1])
+                self.at(code, C["mode2"], "cmp", "sil, 2")
+                self.at(code, C["row_je"], "je", hex(silent_at))
+                for at, mnemonic, operands in C["silent"]:  # no toggleHudScreen on the missing-row path
+                    self.at(refusal, at, mnemonic, operands)
+                self.assertFalse([i for a, i in refusal.items() if silent_at <= a < refusal_at and i.mnemonic == "call"])
 
         def test_factory_row_needs_the_players_base_after_the_merge(self):
             self.require("ui.entity_screens.factory")
-            code = self.code(0x2BD2FB, 0x1B0)
-            self.at(code, 0x2BD2FB, "cmp", "byte ptr [rsi + 0x83c], 0")
-            self.at(code, 0x2BD304, "mov", "byte ptr [rsi + 0x83c], 0")  # cleared every update
-            self.at(code, 0x2BD415, "mov", "byte ptr [rsi + 0x83c], 1")  # set with the base record of the position
-            self.at(code, 0x2BD46A, "mov", "qword ptr [rsi + 0x2cc0], rbx")  # row = 0
-            self.at(code, 0x2BD478, "cmp", "byte ptr [rsi + 0x83c], bl")
-            self.at(code, 0x2BD47E, "je", hex(0x2BD4A9))
-            self.at(code, 0x2BD480, "mov", "r8d, dword ptr [rsi + 0x2c50]")  # FactoryInfoFind(info, &guid, target)
-            self.at(code, 0x2BD498, "call", hex(0x3BF700))
-            self.at(code, 0x2BD4A2, "mov", "qword ptr [rsi + 0x2cc0], rax")
-            self.assertTrue(MERGE < 0x2BD2FB < 0x2BD4A2 < PLAYER_UI + 0x6A1C)
+            G, base = self.B["fb"], self.F["ui.entity_screens.factory"][2]["ui/entity_factory.base_valid"]
+            code = self.code(G["cmp"], 0x1C0)
+            self.at(code, G["cmp"], "cmp", f"byte ptr [rsi + {base:#x}], 0")
+            self.at(code, G["clear"], "mov", f"byte ptr [rsi + {base:#x}], 0")  # cleared every update
+            self.at(code, G["set"], "mov", f"byte ptr [rsi + {base:#x}], 1")  # set with the base record of the position
+            self.at(code, G["zero"][0], "mov", f"qword ptr [rsi + 0x2cc0], {G['zero'][1]}")  # row = 0
+            self.at(code, G["test"][0], "cmp", f"byte ptr [rsi + {base:#x}], {G['test'][1]}")
+            self.at(code, G["je"][0], "je", hex(G["je"][1]))
+            self.at(code, G["target"], "mov", "r8d, dword ptr [rsi + 0x2c50]")  # FactoryInfoFind(info, &guid, target)
+            self.at(code, G["call"], "call", hex(self.F["ui.entity_screens.factory"][1]["ui/EntityFactoryFind"]))
+            self.at(code, G["store"], "mov", "qword ptr [rsi + 0x2cc0], rax")
+            self.assertTrue(self.B["merge"] < G["cmp"] < G["store"] < self.B["player_ui"] + 0x6A1C)
 
         # ---- the altar ----
 
         def test_altar_ui_needs_hud_level_and_base(self):
             self.require("ui.entity_screens.altar")
-            code = self.code(ALTAR_UI, 0x80)
-            self.at(code, 0xBC3FA6, "movzx", "ecx, byte ptr [r14 + 0x1cd8]")
-            self.at(code, 0xBC3FAE, "cmp", "cl, 0xc")
-            self.at(code, 0xBC3FC3, "cmp", "byte ptr [r14 + 0x2cac], sil")
-            self.at(code, 0xBC3FCA, "je", hex(0xBC6E33))
-            self.at(code, 0xBC3FD0, "cmp", "byte ptr [r14 + 0x2c68], sil")
-            self.at(code, 0xBC3FD7, "je", hex(0xBC6E33))
-            self.at(code, 0xBC3F8C, "xor", "esi, esi")
-            ref = self.code(0xBC6E33, 0x10)
-            self.at(ref, 0xBC6E33, "mov", "dl, 1")
-            self.at(ref, 0xBC6E38, "call", hex(0xD74850))
+            A, b, r = self.B["altar"], self.B["altar"]["base"], self.B["altar"]["reg"]
+            level = self.F["ui.entity_screens.altar"][2]["ui/entity_altar.level"]
+            refusal_at = self.F["ui.entity_screens.altar"][0]["ui/EntityAltarRefusal"]
+            code = self.code(self.B["altar_ui"], 0x80)
+            self.at(code, A["hud"], "movzx", f"ecx, byte ptr [{b} + 0x1cd8]")
+            self.at(code, A["cmp"], "cmp", "cl, 0xc")
+            self.at(code, A["level"], "cmp", f"byte ptr [{b} + {level:#x}], {r}")
+            self.at(code, A["level_je"], "je", hex(refusal_at))
+            self.at(code, A["base_cmp"], "cmp", f"byte ptr [{b} + 0x2c68], {r}")
+            self.at(code, A["base_je"], "je", hex(refusal_at))
+            self.at(code, A["zero"][0], "xor", A["zero"][1])
+            ref = self.code(refusal_at, 0x10)
+            self.at(ref, refusal_at, "mov", "dl, 1")
+            self.at(ref, refusal_at + 5, "call", hex(self.F["ui.entity_screens.altar"][1]["ui/EntityAltarToggle"]))
             # called every UI frame from PlayStateUi; its data hydrated by player_ui after the merge point
-            self.at(self.code(0xC60EF7, 5), 0xC60EF7, "call", hex(ALTAR_UI))
-            pui = self.code(0x2B9690, 0x600)
-            self.assertIn("byte ptr [rsi + 0x2c68]", pui[0x2B969C].op_str)
-            self.assertIn("byte ptr [rsi + 0x2c68]", pui[0x2B97F9].op_str)
-            self.assertIn("[rsi + 0x2cac]", pui[0x2B9BD4].op_str)
-            self.assertIn("[rsi + 0x2cac]", pui[0x2B9C6E].op_str)
-            self.assertTrue(MERGE < 0x2B969C < 0x2B9C6E)
+            self.at(self.code(A["psu_call"], 5), A["psu_call"], "call", hex(self.B["altar_ui"]))
+            lo, b1, b2, l1, l2 = A["hydrate"]
+            pui = self.code(lo, 0x700)
+            self.assertIn("byte ptr [rsi + 0x2c68]", pui[b1].op_str)
+            self.assertIn("byte ptr [rsi + 0x2c68]", pui[b2].op_str)
+            self.assertIn(f"[rsi + {level:#x}]", pui[l1].op_str)
+            self.assertIn(f"[rsi + {level:#x}]", pui[l2].op_str)
+            self.assertTrue(self.B["merge"] < b1 < l2)
 
         # ---- the client's own view of the press rules (review-es2) ----
 
         def test_client_view(self):
             self.require("ui.entity_screens.view")
             # PlayerPermissions: out = infos[(id-1)*0xa0 + 0x9d] for id 1..1023 whose record starts with id, else 0
-            code = self.code(0x3B8410, 0x2E)
-            self.at(code, 0x3B8413, "cmp", "eax, 0x3fe")
-            self.at(code, 0x3B841A, "lea", "r9, [rax + rax*4]")
-            self.at(code, 0x3B841E, "shl", "r9, 5")
-            self.at(code, 0x3B8422, "cmp", "dword ptr [r9 + r8], edx")
-            self.at(code, 0x3B8428, "movzx", "eax, byte ptr [r9 + r8 + 0x9d]")
-            self.at(code, 0x3B8431, "mov", "byte ptr [rcx], al")
-            self.at(code, 0x3B8437, "mov", "byte ptr [rcx], 0")
+            V = self.B["view"]
+            p = V["code"]
+            code = self.code(p, 0x2E)
+            self.at(code, p + 3, "cmp", "eax, 0x3fe")
+            self.at(code, p + 0xA, "lea", "r9, [rax + rax*4]")
+            self.at(code, p + 0xE, "shl", "r9, 5")
+            self.at(code, p + 0x12, "cmp", "dword ptr [r9 + r8], edx")
+            self.at(code, p + 0x18, "movzx", "eax, byte ptr [r9 + r8 + 0x9d]")
+            self.at(code, p + 0x21, "mov", "byte ptr [rcx], al")
+            self.at(code, p + 0x27, "mov", "byte ptr [rcx], 0")
             # player_ui calls it for its iterated (local) player with its BasicPlayerInfos slot, into the byte it hands to
             # its inventory model builds, before its target maintenance
-            pui = self.code(0x2BAA56, 0x40)
-            self.at(pui, 0x2BAA64, "mov", "rbx, qword ptr [rbp + 0x158]")
-            self.at(pui, 0x2BAA6B, "call", hex(0x9BF9E0))
-            self.at(pui, 0x2BAA70, "mov", "r8, rbx")
-            self.at(pui, 0x2BAA73, "lea", "rcx, [rbp + 0x2d5f0]")
-            self.at(pui, 0x2BAA7A, "mov", "edx, dword ptr [rax]")
-            self.at(pui, 0x2BAA7C, "call", hex(0x3B8410))
-            self.at(pui, 0x2BAA81, "movzx", "ecx, byte ptr [rsi + 0x1cd8]")
-            build = self.code(0x2BABB4, 0x10)
-            self.at(build, 0x2BABB4, "movzx", "ecx, byte ptr [rbp + 0x2d5f0]")
-            self.assertTrue(MERGE < 0x2BAA56 < PLAYER_UI + 0x6A1C)
+            pui = self.code(V["call_site"], 0x40)
+            self.at(pui, V["slot"][0], "mov", V["slot"][1])
+            self.at(pui, V["iter_call"][0], "call", hex(V["iter_call"][1]))
+            self.at(pui, V["r8"], "mov", "r8, rbx")
+            self.at(pui, V["out"][0], "lea", V["out"][1])
+            self.at(pui, V["edx"], "mov", "edx, dword ptr [rax]")
+            self.at(pui, V["call"], "call", hex(p))
+            self.at(pui, V["keep"], "movzx", "ecx, byte ptr [rsi + 0x1cd8]")
+            build = self.code(V["build"][0], 0x10)
+            self.at(build, V["build"][0], "movzx", V["build"][1])
+            self.assertTrue(self.B["merge"] < V["call_site"] < self.B["player_ui"] + 0x6A1C)
             # the program catalog: player_ui (a client program) reads what the adapter reads, in the update it opens from
-            catalog = json.loads((ROOT / "sigdb/programs/client" / f"{SHA}.json").read_text())
+            programs = ROOT / "sigdb/programs/client" / f"{self.sha}.json"
+            types_file = ROOT / "sigdb/types/client" / f"{self.sha}.json"
+            if not programs.is_file() or not types_file.is_file():
+                self.skipTest(f"no program catalog or layout dump of {self.sha[:8]} in this tree (they land with its typedump commit)")
+            catalog = json.loads(programs.read_text())
             pui_lists = next(p for p in catalog["programs"] if p["name"] == "player_ui")["lists"]
             self.assertIn("ClientInteractionOffer", pui_lists["other_read"])
-            self.assertIn("ClientInteractionLock", pui_lists["other_read"])
+            # ClientInteractionLock: player_ui's on 26430625 only (27054636 has none: view_item, the adapter refuses a
+            # lock that needs an item there without a lookup)
+            self.assertEqual("ClientInteractionLock" in pui_lists["other_read"], V["item_lock"])
             self.assertIn("InteractionLock", pui_lists["other_tpl"])
             self.assertIn("BasicPlayerInfos", pui_lists["sys_read"])
             # the reflection catalog: layouts and hashes; the names are the exe's own
-            types = json.loads((ROOT / "sigdb/types/client" / f"{SHA}.json").read_text())
+            types = json.loads(types_file.read_text())
             by = {t["qualifiedName"]: t for t in types["types"] if isinstance(t, dict) and "qualifiedName" in t}
             for name, (h, fields) in VIEW.items():
+                if name == "ClientInteractionLock" and not V["item_lock"]:
+                    self.assertNotIn("keen::ecs::" + name, by)
+                    continue
                 with self.subTest(component=name):
                     t = by["keen::ecs::" + name]
                     self.assertEqual(int(t["hash"], 16), h)
@@ -294,7 +389,8 @@ def cases(client, server):
                         self.assertEqual(offsets[field], at, field)
                     self.assertIn(b"keen::ecs::" + name.encode() + b"\x00", self.image.img)
             self.assertEqual(by["keen::ecs::ClientInteractionOffer"]["size"], 12)
-            self.assertEqual(by["keen::ecs::ClientInteractionLock"]["size"], 1)
+            if V["item_lock"]:
+                self.assertEqual(by["keen::ecs::ClientInteractionLock"]["size"], 1)
             # the adapter reads exactly these
             source = (ROOT / "native/core/src/services/ui_native_entity_screens.cpp").read_text(encoding="utf-8")
             got = dict(re.findall(r"constexpr uint32_t (kView[A-Za-z]+) = (0x[0-9a-f]+)u;", source))
@@ -313,11 +409,12 @@ def cases(client, server):
 
         def test_setter_one_is_the_games_back(self):
             # screen < 2 restores the return screen (+0x1cd9) or InGame: what Kiln calls for a factory without a row
-            code = self.code(0x1221D00, 0xA5)
-            self.at(code, 0x1221D18, "cmp", "r9b, 2")
-            self.at(code, 0x1221D1C, "jb", hex(0x1221D7F))
-            self.at(code, 0x1221D7F, "movzx", "eax, byte ptr [rcx + 0x1cd9]")
-            self.at(code, 0x1221D97, "mov", "byte ptr [rcx + 0x1cd8], al")
+            S = self.B["setter"]
+            code = self.code(S["at"], S["size"])
+            self.at(code, S["cmp"][0], "cmp", S["cmp"][1])
+            self.at(code, S["jb"][0], "jb", hex(S["jb"][1]))
+            self.at(code, S["back"][0], "movzx", S["back"][1])
+            self.at(code, S["store"][0], "mov", S["store"][1])
 
         # ---- refusals ----
 
@@ -325,7 +422,7 @@ def cases(client, server):
             for name, definition in self.doc["symbols"].items():
                 feature = self.feature_of(name)
                 self.require(feature)
-                spec = definition["find"][0]
+                spec = self.own(name)
                 at = self.symbols[name]["rva"] - spec.get("offset", 0)
                 with self.subTest(symbol=name):
                     symbols, _, features = Resolver(changed(self.image, [(at, bytes([self.image.img[at] ^ 1]))]),
@@ -339,7 +436,7 @@ def cases(client, server):
 
         def test_ambiguous_anchors(self):
             for name, definition in self.doc["symbols"].items():
-                spec = definition["find"][0]
+                spec = self.own(name)
                 if "scope" in spec:
                     continue
                 size = parse(spec["pattern"])[2]
@@ -357,11 +454,11 @@ def cases(client, server):
             source = (ROOT / "native/core/src/services/ui_native_entity_screens.cpp").read_text(encoding="utf-8")
             if "ui/entity_chest" not in source:
                 self.skipTest("kiln.ui.entityscreens v2 is not in this tree yet (step 1: anchors only)")
-            consts = {c: v for f in FEATURES.values() for c, v in f[2].items()}
-            for name, value in re.findall(r'\{"(ui/entity_(?:chest|factory|altar)\.[a-z_]+)", (0x[0-9a-f]+)\}', source):
-                with self.subTest(constant=name):
-                    self.assertEqual(int(value, 16), consts[name])
-            self.assertEqual(set(re.findall(r'"(ui\.entity_screens\.[a-z]+)"', source)), set(FEATURES))
+            # no measured value compiled in: each kind's qualification (data) holds them
+            self.assertEqual(re.findall(r'\{"(ui/entity_(?:chest|factory|altar)\.[a-z_]+)", (0x[0-9a-f]+)\}', source), [])
+            self.assertIn("env().qualified(row, &q)", source)
+            self.assertEqual(set(re.findall(r'"(ui\.entity_screens\.[a-z_]+)"', source)),
+                             set(FEATURES) | {"ui.entity_screens.view_item"})
             screens = dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source))
             for k, v in (("kHudStorageChest", HUD_CHEST), ("kHudFactory", HUD_FACTORY), ("kHudFlameAltar", HUD_ALTAR),
                          ("kHudInGame", HUD_INGAME)):

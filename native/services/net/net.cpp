@@ -1946,7 +1946,15 @@ void init_create_guard() {
         g_create_resume = call + 0x11;  // after the call and its test, which the pattern fixes: the failure branch
         g_create_guard.install(g_api, g_owner, call, &hk_create_template, "net/CreateTemplateCall");
     }
-    if (!g_create_guard) logf(KILN_LOG_WARN, "net: no guard on the game's create path on this build: a template this game lacks crashes it, as without Kiln");
+    if (g_create_guard) return;
+    // Client 27054636 (like server 27054986) tests the template itself and drops such a create on its own branch (sigdb
+    // net.create_game_drops): no crash, but nothing names the server mod; the guard's shape (sigdb net.client_guard) is
+    // the older reader's.
+    if (feat("net.create_game_drops"))
+        logf(KILN_LOG_INFO, "net: this game drops a create of a template it lacks by itself (its log: \"Could not find entity "
+                            "template ...\"); Kiln's guard is not ported to this build: no line naming the server mod that adds it");
+    else
+        logf(KILN_LOG_WARN, "net: no guard on the game's create path on this build: a template this game lacks crashes it, as without Kiln");
 }
 
 // Fails soft, one piece at a time. Kiln clients don't need either piece; Kiln.Network reads the result (gate_info) and

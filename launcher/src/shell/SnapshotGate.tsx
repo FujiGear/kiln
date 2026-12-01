@@ -1,12 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import { Button, Modal, Splash, errorText } from "../ui";
 import { useT } from "../i18n";
+import { AlreadyRunning } from "./AlreadyRunning";
 
 export function SnapshotGate({ children }: { children: ReactNode }) {
   const t = useT();
   const [status, setStatus] = useState<api.SnapshotStartup | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
   // Asked until the gate is open, then never again: "ready" is final for the session, and a status read twice a
   // second for as long as the launcher runs is work for nothing.
   useEffect(() => {
@@ -19,8 +22,10 @@ export function SnapshotGate({ children }: { children: ReactNode }) {
     timer = setInterval(() => void read(), 500);
     void read();
     return () => { live = false; stop(); };
-  }, []);
+  }, [tick]);
   if (status?.phase === "ready") return <>{children}</>;
+  // another Kiln Launcher holds the data folder: never the beta copy's dialog (0.2.0-dev.32.7)
+  if (status?.phase === "elsewhere") return <AlreadyRunning status={status} refresh={refresh} />;
   if (status?.phase !== "blocked" && !error) return <Splash done={false} />;
   const go = async () => {
     try { await api.snapshotContinue(); setError(null); setStatus(await api.snapshotStatus()); }

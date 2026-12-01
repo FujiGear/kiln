@@ -1,6 +1,125 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.7",
+      "date": "2026-12-01",
+      "title": "Hotfix: ShroudForge's profile for the current client",
+      "summary": "A hotfix for 0.2.0-dev.32.6: Kiln's bundled ShroudForge gets its profile for the current game client (build 27063612). Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "ShroudForge on the current client",
+          "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so it no longer searches for one at every start and its in-game features work there.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.32.6",
+      "date": "2026-12-01",
+      "title": "Kiln on the second client update, and a choice on unverified versions",
+      "summary": "Kiln runs on the game client update of 12:18 pm (build 27063612); a game version Kiln has not verified asks whether to continue with mods instead of turning them off; more of Kiln works on the updated client, mods can set enemy targets again on updated servers, and the launcher no longer stops at a dead end. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Continue on an unverified game version",
+          "text": "When the game updates before Kiln does, the game asks whether to continue with mods anyway instead of turning them off; dedicated servers continue with a warning.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The second client update",
+          "text": "Kiln knows client build 27063612, the game fix that came one minute after 0.2.0-dev.32.5.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge and markers on the updated client",
+          "text": "ShroudForge mods' in-game features and map markers sent from servers work on client build 27054636.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Enemy targets on the updated server",
+          "text": "Mods can set and clear an enemy's target again on dedicated server 27054986, and freshly spawned creatures can be targeted on every build.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Play while an update is queued",
+          "text": "The launcher no longer holds Play and Kiln installs while Steam only has a game update queued. Thanks HadToRegister.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Another launcher still running",
+          "text": "A newly started launcher says Kiln Launcher is already running and offers to show it or close it, instead of a dead end.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.32.5",
+      "date": "2026-12-01",
+      "title": "Kiln on the updated Enshrouded client",
+      "summary": "Kiln runs again on the updated game client (build 27054636): your Kiln mods load and Kiln's menu is back. Terraforming tool mods and SET combat XP work again on updated dedicated servers. Some client features stay off until the next patch. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The updated game client",
+          "text": "Kiln knows client build 27054636: its hooks, menu and C# mods run again. A few client screens and helpers stay off until the next patch.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Tool and SET mods on the updated server",
+          "text": "Terraforming tool mods and SET mods that change combat XP work on dedicated server build 27054986.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.32.4",
+      "date": "2026-12-01",
+      "title": "Kiln on the updated Enshrouded server, and a command browser",
+      "summary": "Kiln runs again on dedicated servers that took Enshrouded's update of 2026-12-01 (build 27054986), EML mods load again on Windows 10, and Kiln's menu gets a command browser by bisdat. Mod API 0.2.36, unchanged. The updated game client follows in the next patch.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The updated Enshrouded server",
+          "text": "Kiln knows dedicated server build 27054986: registry edits, gear, gems, item gives with options, pickups and ShroudForge mods work there as before. Terraforming tool mods, enemy targets and SET combat XP follow in a patch.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "EML mods on Windows 10",
+          "text": "EML mods load again on native Windows 10 when Kiln rebuilds the game data after a game update. Thanks yzc03371552-gif (GitHub #171).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Command browser",
+          "text": "Kiln's menu lists every chat command you may use, how each is typed, and puts one into the chat for you. Thanks bisdat (pull request 169).",
+          "area": "core",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.3",
       "date": "2026-12-01",
       "title": "Mods' own menu sections, villagers who follow and box zones",

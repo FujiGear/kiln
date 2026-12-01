@@ -2,26 +2,33 @@
 use super::*;
 use std::sync::{Mutex, OnceLock};
 
+/// The start's gate as the page reads it (`snapshot_status`). `phase`: "preparing", "ready", "blocked" (the beta copy or
+/// its restore needs the player), or "elsewhere" (0.2.0-dev.32.7: another Kiln Launcher holds the data folder and this
+/// start needs it alone; `holders` names them, the page shows "Kiln Launcher is already running").
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub phase: String,
     pub reasons: Vec<String>,
     pub can_continue: bool,
+    pub holders: Vec<kiln_manage::launcher_peers::Holder>,
 }
+
+/// The reason of the "elsewhere" phase (and of a refused restore while another launcher runs).
+pub const OTHER_LAUNCHER: &str = "Another Kiln Launcher uses the data folder. Close it to go on.";
 
 static STATUS: OnceLock<Mutex<Status>> = OnceLock::new();
 fn state() -> &'static Mutex<Status> {
-    STATUS.get_or_init(|| Mutex::new(Status { phase: if cfg!(test) { "ready" } else { "preparing" }.into(), reasons: vec![], can_continue: false }))
+    STATUS.get_or_init(|| Mutex::new(Status { phase: if cfg!(test) { "ready" } else { "preparing" }.into(), reasons: vec![], can_continue: false, holders: vec![] }))
 }
 pub fn status() -> Status { state().lock().unwrap_or_else(|e| e.into_inner()).clone() }
-fn set(phase: &str, reasons: Vec<String>) { *state().lock().unwrap_or_else(|e| e.into_inner()) = Status { phase: phase.into(), reasons, can_continue: false }; }
+fn set(phase: &str, reasons: Vec<String>) { *state().lock().unwrap_or_else(|e| e.into_inner()) = Status { phase: phase.into(), reasons, can_continue: false, holders: vec![] }; }
 pub fn refusal() -> Option<Error> {
     let s = status();
     (s.phase != "ready").then(|| Error::new(ErrorCode::Busy, if s.reasons.is_empty() { "Preparing the copy from before the beta.".into() } else { s.reasons.join("\n") }))
 }
 pub fn command_refusal(cmd: &str) -> Option<Error> {
-    if matches!(cmd, "snapshot_status" | "snapshot_continue" | "app_info" | "app_started" | "app_render_frame" | "data_folder_get" | "deck_quit" | "app_open_url" | "task_list" | "task_get" | "task_cancel") { None } else { refusal() }
+    if matches!(cmd, "snapshot_status" | "snapshot_continue" | "launcher_peer_show" | "launcher_peer_close" | "launcher_peer_retry" | "app_info" | "app_started" | "app_render_frame" | "data_folder_get" | "deck_quit" | "app_open_url" | "task_list" | "task_get" | "task_cancel") { None } else { refusal() }
 }
 /// A restore of the beta copy stopped half way (its journal is there): only its recovery writes the folder.
 pub fn restore_unfinished(root: &Path) -> bool { present(root, super::JOURNAL) }
@@ -38,7 +45,10 @@ impl TestGate {
 }
 #[cfg(test)]
 impl Drop for TestGate { fn drop(&mut self) { set("ready", vec![]); } }
-// Identical ordinary starts do not mutate beta state and may share the folder.
+// Identical ordinary starts do not mutate beta state and may share the folder. Any other start (another build than the
+// one that ran last, a beta, an unfinished restore) takes the folder alone for its first writes; while another launcher
+// holds it the start waits in the "elsewhere" phase, whatever the channel (up to 0.2.0-dev.32.6 a release start that
+// only had to record its build showed the beta copy's dialog with a Quit button).
 fn present(root: &Path, rel: &str) -> bool {
     !matches!(std::fs::symlink_metadata(root.join(rel)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
@@ -49,18 +59,53 @@ fn startup_work(root: &Path, version: &str, channel: &str, beta: Option<u32>) ->
                 else { l.copy_complete.is_some() || !l.without_restore.is_empty() })
 }
 
-fn exclusive(folder: &crate::folder::Folder) -> Result<(), Error> {
+/// Ok(true): this process holds the folder alone now. Ok(false): another launcher holds it too (the shared lock was
+/// taken again, so the original session may resume).
+fn try_exclusive(folder: &crate::folder::Folder) -> Result<bool, Error> {
     let mut held = folder.lock();
     let result = held.as_mut().ok_or_else(|| Error::new(ErrorCode::Busy,
         "Cannot protect the beta copy without the data-folder lock. Close other launchers and restart this launcher."))
         .and_then(|lock| lock.upgrade());
-    match result {
-        Ok(true) => Ok(()),
-        // Ok(false) guarantees that shared access was reacquired, so the original session may resume.
-        Ok(false) => Err(Error::new(ErrorCode::Busy,
+    if let Err(e) = &result { set("blocked", vec![e.message.clone()]); }
+    result
+}
+
+fn exclusive(folder: &crate::folder::Folder) -> Result<(), Error> {
+    match try_exclusive(folder)? {
+        true => Ok(()),
+        false => Err(Error::new(ErrorCode::Busy,
             "Close the other launcher before preparing or restoring the beta copy. Restart this launcher to try again.")),
-        Err(e) => { set("blocked", vec![e.message.clone()]); Err(e) },
     }
+}
+
+/// The holders the last "elsewhere" line named: the page tries the start again every few seconds while it waits, and
+/// the log says it once per change.
+static LOGGED_HOLDERS: Mutex<Option<Vec<u32>>> = Mutex::new(None);
+
+/// Another launcher holds the folder at this start: the "elsewhere" phase with the launchers that hold it, and a line in
+/// launcher.log at once (crate::commands::app::flush_early_log_beside_another_launcher).
+fn elsewhere(root: &Path, version: &str) {
+    let holders = crate::peers::holders();
+    let pids: Vec<u32> = holders.iter().map(|h| h.pid).collect();
+    let first = LOGGED_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()).replace(pids.clone()).is_none_or(|p| p != pids);
+    let who = if holders.is_empty() { "a process this system does not name".to_string() } else {
+        holders.iter().map(|h| format!("pid {} ({})", h.pid, h.version.as_deref().unwrap_or("version not known"))).collect::<Vec<_>>().join(", ")
+    };
+    *state().lock().unwrap_or_else(|e| e.into_inner()) = Status {
+        phase: "elsewhere".into(), reasons: vec![OTHER_LAUNCHER.into()], can_continue: false, holders,
+    };
+    if first {
+        crate::commands::app::launcher_log("start", &format!(
+            "Kiln Launcher {version} (pid {}) waits: another Kiln Launcher holds the data folder ({}): {who}",
+            std::process::id(), kiln_manage::data_folder::LOCK));
+    }
+    crate::commands::app::flush_early_log_beside_another_launcher(root);
+}
+
+/// The start again after "elsewhere" (the page's Try again, or after the other launcher closed): only from that phase.
+pub fn retry(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> Result<(), Error> {
+    if status().phase != "elsewhere" { return Err(Error::new(ErrorCode::Conflict, "This start does not wait for another launcher.")); }
+    start(root, version, channel, beta)
 }
 
 fn shared(folder: &crate::folder::Folder) -> Result<(), Error> {
@@ -71,7 +116,11 @@ pub fn start(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> Re
     set("preparing", vec![]);
     if !startup_work(root, version, channel, beta) { set("ready", vec![]); return Ok(()); }
     let folder = crate::folder::current();
-    if let Err(e) = exclusive(&folder) { set("blocked", vec![e.message.clone()]); return Err(e); }
+    match try_exclusive(&folder) {
+        Ok(true) => {},
+        Ok(false) => { elsewhere(root, version); return Err(Error::new(ErrorCode::Busy, OTHER_LAUNCHER)); },
+        Err(e) => { set("blocked", vec![e.message.clone()]); return Err(e); },
+    }
     let result = super::recover_restore(root).and_then(|_| super::at_start(root, version, channel, beta));
     // A blocked recovery keeps the OS lock as well as the process-local gate.
     let recovering = present(root, super::JOURNAL);
@@ -282,6 +331,54 @@ mod tests {
         assert!(kiln_manage::data_folder::DataLock::shared(&t.0).unwrap().is_none());
         set("ready", vec![]);
     }
+
+    /// 0.2.0-dev.32.5 (the owner, 12-01): a release start of a new build while an older launcher still ran (hidden) showed
+    /// "The copy from before the beta could not be completed" with Quit only, and wrote no line. The start now waits in
+    /// the "elsewhere" phase: no beta words, no way past it but the other launcher's end, a line in launcher.log at once,
+    /// and Try again goes on once the other launcher let the folder go.
+    #[test]
+    fn another_launcher_on_the_folder_is_never_a_beta_copy_problem() {
+        let _serial = crate::folder::test_serial();
+        let (t, folder) = open_test_folder("elsewhere");
+        super::super::tests::put(&t.0, "settings.json", r#"{"updateChannel":"dev"}"#);
+        // the build that ran last: the older release, which still runs (and left an old copy from a beta behind)
+        super::super::write_last(&t.0, &super::super::LastBuild { format: 1, version: "0.2.0-dev.32.2".into(), channel: "dev".into(),
+            beta: None, without_restore: vec![], pending_release: false, copy_complete: None }).unwrap();
+        super::super::tests::put(&t.0, "snapshots/before-beta/snapshot.json", "{}");
+        let peer = kiln_manage::data_folder::DataLock::shared(&t.0).unwrap().unwrap();
+        let err = start(&t.0, "0.2.0-dev.32.5", "dev", None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Busy);
+        let s = status();
+        assert_eq!(s.phase, "elsewhere");
+        assert!(!s.can_continue);
+        assert_eq!(s.reasons, [OTHER_LAUNCHER]);
+        for r in s.reasons.iter().chain(std::iter::once(&err.message)) { assert!(!r.contains("beta"), "{r}"); }
+        assert!(holds_shared(&folder), "the start keeps its shared lock while it waits");
+        assert!(crate::state::dirs().is_err(), "nothing else of the start runs meanwhile");
+        let log = std::fs::read_to_string(t.0.join("logs/launcher.log")).expect("the wait is in launcher.log at once");
+        assert!(log.contains("Kiln Launcher 0.2.0-dev.32.5") && log.contains("another Kiln Launcher holds the data folder (data-folder.lock)"), "{log}");
+        crate::commands::app::launcher_log("test", "a line while waiting");
+        assert!(std::fs::read_to_string(t.0.join("logs/launcher.log")).unwrap().contains("test: a line while waiting"));
+        assert!(retry(&t.0, "0.2.0-dev.32.5", "dev", None).is_err(), "still there: still waiting");
+        assert_eq!(status().phase, "elsewhere");
+        let log = std::fs::read_to_string(t.0.join("logs/launcher.log")).unwrap();
+        assert_eq!(log.matches("waits: another Kiln Launcher").count(), 1, "the page's retries do not repeat the line: {log}");
+        assert!(resume(&t.0, "0.2.0-dev.32.5", "dev", None).is_err(), "no going on past it");
+        drop(peer);
+        retry(&t.0, "0.2.0-dev.32.5", "dev", None).unwrap();
+        assert_eq!(status().phase, "ready");
+        assert!(holds_shared(&folder));
+        assert_eq!(super::super::read_last(&t.0).unwrap().version, "0.2.0-dev.32.5");
+        assert!(retry(&t.0, "0.2.0-dev.32.5", "dev", None).is_err(), "only from the waiting phase");
+        // a beta start is the same screen while another launcher holds the folder
+        let peer = kiln_manage::data_folder::DataLock::shared(&t.0).unwrap().unwrap();
+        assert!(start(&t.0, "0.2.0-dev.32.6", "beta", Some(1)).is_err());
+        assert_eq!(status().phase, "elsewhere");
+        drop(peer);
+        set("ready", vec![]);
+    }
+
+    fn holds_shared(folder: &crate::folder::Folder) -> bool { folder.lock().as_ref().is_some_and(|l| !l.is_exclusive()) }
 
     #[test]
     fn a_restore_lock_error_keeps_local_writers_blocked() {

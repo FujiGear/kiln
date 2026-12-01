@@ -827,6 +827,28 @@ void t_indices() {
     CHECK(pick_index(16, 0, std::vector<bool>(3, false), nullptr) == -1, "a busy list shorter than the count is refused");
 }
 
+// ---- 15 ----
+// gu-altarcrash (server 27054986): the voxel store's per-peer array holds 16 machine indices (0..15). The lab bot on
+// machine 16 ended the server ~50 ms after the first stored chunk (a Flame Altar's base); on 15 the same spawn held.
+void t_store_peers() {
+    std::vector<bool> free17(17, false);
+    const uint32_t fixed = machine_limit(17, StorePeers::Fixed, 16);
+    CHECK(fixed == 16, "27054986: the store's 16 slots bound the bot's indices: %u", fixed);
+    CHECK(pick_index(fixed, 1, free17, nullptr) == 15, "27054986: the first bot takes machine 15, never 16: %d",
+          pick_index(fixed, 1, free17, nullptr));
+    SpentMachines spent;
+    spent.add(15);
+    CHECK(pick_index(fixed, 1, free17, &spent) == 14, "27054986: the next bot after 15 was spent takes 14");
+    const uint32_t grows = machine_limit(17, StorePeers::Growable, 0);
+    CHECK(grows == 17, "26430253: the store's array grows, the session's 17 indices stay: %u", grows);
+    CHECK(pick_index(grows, 1, free17, nullptr) == 16, "26430253: the first bot keeps machine 16 (unchanged)");
+    CHECK(machine_limit(17, StorePeers::Fixed, 64) == 17, "room above the session's count changes nothing");
+    CHECK(machine_limit(17, StorePeers::Fixed, 0) == 0, "a fixed array with no room: no index is safe");
+    const uint32_t unknown = machine_limit(17, StorePeers::Unknown, 0);
+    CHECK(unknown == 0, "an unknown shape: no index is known safe: %u", unknown);
+    CHECK(pick_index(unknown, 1, free17, nullptr) == -1, "an unknown shape: the join is refused");
+}
+
 int main() {
     t_wire();
     t_login();
@@ -843,6 +865,7 @@ int main() {
     t_publisher();
     t_input();
     t_indices();
+    t_store_peers();
     std::printf("labbot host: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

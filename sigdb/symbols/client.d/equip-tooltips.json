@@ -30,7 +30,7 @@
     "ui/DetailStatsModel": {
       "find": [
         {
-          "pattern": "4C 8B 86 68 01 00 00 48 8D 8D 10 08 00 00 48 8B D6 E8 ?? ?? ?? ?? 83 BE BC 00 00 00 01",
+          "pattern": "4C 8B 86 ?? ?? ?? ?? 48 8D 8D 10 08 00 00 48 8B D6 E8 ?? ?? ?? ?? 83",
           "offset": 22
         }
       ]
@@ -54,7 +54,7 @@
     "@ui/TooltipDesc.fields": {
       "find": [
         {
-          "pattern": "48 8D 8D {ui/tt.descText:d32} 48 F7 D8 0F 29 45 C0 48 8B 05 ?? ?? ?? ?? 41 B1 01 66 1B DB F2 0F 11 4D D0 66 81 C3 02 01 4C 8B 80 ?? ?? ?? ?? 49 81 C0 {ui/tt.descStyle:d32} E8 ?? ?? ?? ?? 48 8B 8D {ui/tt.descNode:d32} 48 8D 95 ?? ?? ?? ?? C6 85 {ui/tt.descShown:d32} 01 88 9D ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C0 41 0F 14 C1 66 48 0F 7E C2 66 89 9D {ui/tt.descAlign:d32} C6 85 {ui/tt.descWrap:d32} 01 E8 {ui/UiNodeSize:rel32}",
+          "pattern": "48 8D 8D {ui/tt.descText:d32} 48 F7 D8 0F 29 45 C0 48 8B 05 ?? ?? ?? ?? 41 B1 01 66 1B DB F2 0F 11 4D D0 66 81 C3 02 01 4C 8B 80 C8 00 00 00 49 81 C0 {ui/tt.descStyle:d32} E8 ?? ?? ?? ?? 48 8B 8D {ui/tt.descNode:d32} 48 8D 95 60 19 00 00 C6 85 {ui/tt.descShown:d32} 01 88 9D 60 19 00 00 C6 85 61 19 00 00 01 E8 ?? ?? ?? ?? 48 8B 8D 78 05 00 00 41 0F 28 C0 0F 14 C7 66 48 0F 7E C2 66 89 9D {ui/tt.descAlign:d32} C6 85 {ui/tt.descWrap:d32} 01 E8 {ui/UiNodeSize:rel32}",
           "offset": 0
         }
       ]
@@ -62,7 +62,7 @@
     "@ui/TooltipColor.fields": {
       "find": [
         {
-          "pattern": "48 8B 85 ?? ?? ?? ?? 48 8D 8D {ui/tt.colorText:d32} 80 8D {ui/tt.colorBits:d32} 01 33 FF 66 83 8D {ui/tt.colorFlags:d32} 40 48 89 85 {ui/tt.colorValue:d32} 66 89 BD {ui/tt.colorFlags2:d32} E8",
+          "pattern": "48 8B 85 78 19 00 00 48 8D 8D {ui/tt.colorText:d32} 80 8D {ui/tt.colorBits:d32} 01 45 33 ED 66 83 8D {ui/tt.colorFlags:d32} 40 48 89 85 {ui/tt.colorValue:d32} 66 44 89 AD {ui/tt.colorFlags2:d32}",
           "offset": 0
         }
       ]
@@ -86,7 +86,7 @@
     "@ui/DetailMode.fields": {
       "find": [
         {
-          "pattern": "4C 8B AE {ui/detail.mode:d32} 4C 8B F8 48 8B 5E 58 F3 0F 10 BE D4 00 00 00 48 89 5D A8 4D 85 ED 74 06 45 8B 6D 00",
+          "pattern": "48 8B 5E {ui/detail.mode:d8} 4C 8B F8 48 8B 86 80 01 00",
           "offset": 0
         }
       ]
@@ -94,7 +94,7 @@
     "@ui/DetailCompact.fields": {
       "find": [
         {
-          "pattern": "48 2B E0 8B B9 {ui/detail.compact:d32} 48 8B F1 0F 29 B4 24 D0 19 00 00",
+          "pattern": "48 2B E0 8B B9 {ui/detail.compact:d32} 48 8B F1 0F 29 B4 24",
           "offset": 0
         }
       ]

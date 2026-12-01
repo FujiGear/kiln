@@ -10,6 +10,8 @@
 #include <mutex>
 #include <thread>
 
+#include "kiln_game_enum.hpp"
+
 namespace kiln::game_input {
 namespace {
 
@@ -267,6 +269,37 @@ bool make_layout(const Bits& b, Layout* out) {
     return true;
 }
 
+bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
+    if (!types) return false;
+    constexpr std::string_view kInput = "keen::ecs::PlayerInputType";
+    struct Want {
+        std::string_view name;
+        uint8_t* out;
+    };
+    Bits b{};
+    const Want want[] = {
+        {"MainhandAction", &b.mainhand},         {"MainhandAction_Tap", &b.mainhand_tap},
+        {"MainhandAction_Hold", &b.mainhand_hold}, {"MainhandAction_Release", &b.mainhand_release},
+        {"ContextualAction", &b.contextual},     {"ContextualAction_Tap", &b.contextual_tap},
+        {"ContextualAction_Hold", &b.contextual_hold}, {"Block", &b.block},
+        {"Evade", &b.evade},                     {"Jump", &b.jump},
+        {"RangedCombatArm", &b.ranged_arm},      {"RangedCombatShoot", &b.ranged_shoot},
+        {"RangedCombatShoot_Tap", &b.ranged_shoot_tap},
+    };
+    bool all = true;
+    for (const Want& w : want) {
+        const int64_t v = game_enum::value(types, kInput, w.name);
+        if (v < 0 || v > 63) {
+            if (missing) *missing += std::string(missing->empty() ? "" : ", ") + "PlayerInputType." + std::string(w.name);
+            all = false;
+            continue;
+        }
+        *w.out = static_cast<uint8_t>(v);
+    }
+    if (all) *out = b;
+    return all;
+}
+
 uint32_t decode(const Layout& l, uint64_t digital) {
     uint32_t held = 0;
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
@@ -294,6 +327,28 @@ int64_t elapsed(int64_t now, int64_t start) {
     if (start == kInf) return kNegInf;
     if (start == kNegInf) return kInf;
     return static_cast<int64_t>(static_cast<uint64_t>(now) - static_cast<uint64_t>(start));
+}
+
+bool step_register(int64_t modrm, uint32_t* reg) {
+    if (modrm < 0 || modrm > 0xff || (modrm & 0xc0) != 0x40) return false;  // mod 01: [base + disp8]
+    *reg = 8 + ((static_cast<uint32_t>(modrm) >> 3) & 7);                     // REX.R (the pinned 45): r8..r15
+    return true;
+}
+
+uint32_t step_of(const KilnRegisters& r, uint32_t reg) {
+    uintptr_t v = 0;
+    switch (reg) {
+        case 8: v = r.r8; break;
+        case 9: v = r.r9; break;
+        case 10: v = r.r10; break;
+        case 11: v = r.r11; break;
+        case 12: v = r.r12; break;
+        case 13: v = r.r13; break;
+        case 14: v = r.r14; break;
+        case 15: v = r.r15; break;
+        default: return 0;
+    }
+    return static_cast<uint32_t>(v & 0xffffffffu);
 }
 
 uint32_t gate_reason(const GateFacts& f) {

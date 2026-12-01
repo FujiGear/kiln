@@ -18,8 +18,11 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "services/kiln_client_game_input.h"
+#include "services/kiln_hooks.h"
+#include "services/kiln_types.h"
 
 namespace kiln::game_input {
 
@@ -35,7 +38,7 @@ constexpr uint8_t kHudInGame = 1;   // keen::HudScreenType InGame
 constexpr uint8_t kRangedAimAndCharge = 2;  // keen::ranged_weapon::State AimAndCharge
 constexpr uint8_t kWeaponBow = 0;           // keen::ranged_weapon::WeaponType Bow
 
-// The build's PlayerInputType bit numbers (sigdb client.game_input_sites constants), 0..63 each.
+// The build's PlayerInputType bit numbers (by name from its reflection: resolve_bits), 0..63 each.
 struct Bits {
     uint8_t mainhand, mainhand_tap, mainhand_hold, mainhand_release;
     uint8_t contextual, contextual_tap, contextual_hold;
@@ -55,6 +58,11 @@ struct Layout {
 };
 // The masks from the bit numbers (docs: kiln_client_game_input.h, "The actions"). False: a number above 63.
 bool make_layout(const Bits& bits, Layout* out);
+// The bit numbers of the build's keen::ecs::PlayerInputType by name (kiln.types, `types` null: not loaded;
+// kiln_game_enum.hpp), never compiled in: game update 27054636 inserted BuildingModeFlyHorizonLock at 40 (RangedCombatArm,
+// RangedCombatShoot, RangedCombatShoot_Tap 50-52 -> 51-53). False when kiln.types is missing or a name is not on this
+// build; *missing names those.
+bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing);
 
 uint32_t decode(const Layout& l, uint64_t digital);  // the actions held in a digitalInput word
 // The word with `release`'s families cleared, then `press`'s families cleared and their down bits set.
@@ -129,8 +137,16 @@ struct Observation {
     uint32_t version;  // the step the game stamps this input with
 };
 void observe(const Observation& o, const Game& g);
-// The input message's link, before it copies the record: r13 = record, edi = entity, r14d = the message's step.
+// The input message's link, before it copies the record: r13 = record, edi = entity, `step` = the message's step (read
+// from the build's step register: step_register, step_of).
 void message(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t live_session, const Game& g);
+// The input message's step register, per build: `modrm` is the ModRM byte of its `cmp r?d, [slot + 0xc]` early return
+// (sigdb client/msg.step_modrm; the REX 45 before it, REX.R and REX.B, is pinned by every strategy, so the register is
+// r8..r15 = 8 + ModRM.reg). r14d on 26430625, r12d on 27054636 (where r14 holds the input object). False when the byte is
+// not a [base + disp8] operand (mod 01) or not a byte.
+bool step_register(int64_t modrm, uint32_t* reg);
+// The low dword of x86 register `reg` (8..15 = r8..r15) at a mid link; 0 for any other number.
+uint32_t step_of(const KilnRegisters& r, uint32_t reg);
 // The client world's STOPPING: no sample of that session is given again; repeats and the guard start over.
 void session_ended(uint32_t session);
 

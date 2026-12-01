@@ -62,7 +62,6 @@ export default function ModpackOffer({ gameId, lastServer, open, onClose }: { ga
       await cookBeforePlay(gameId, cookingNotice);
       // the warning before Play, as Play's own start has it
       return launchWithPreflight(gameId, { mode: "profile", profileId: done?.profile.id });
-      return api.launchPlay(gameId, { mode: "profile", profileId: done?.profile.id });
     },
   });
   const launch = async () => {

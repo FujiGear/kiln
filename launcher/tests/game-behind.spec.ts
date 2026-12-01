@@ -181,3 +181,25 @@ test("while Steam updates the game, the Steam strip says it once and Update game
   await expect(button(page)).toBeEnabled();
   expect(await game(page, "installs")).toEqual([]);
 });
+
+test("an update Steam only queued holds nothing: a neutral line, Update game and Play stay on (HTR 12-01)", async ({ page }) => {
+  await open(page);
+  await behind(page);
+  await game(page, "setSteamUpdateQueued", true);
+  const queued = "Steam has an update queued for Enshrouded; Steam installs it the next time it starts the game.";
+  await expect(page.getByTestId("steam-update-queued")).toHaveText(queued);
+  await expect(page.getByText(/Steam is updating/)).toHaveCount(0);
+  await expect(button(page)).toBeEnabled();
+  await expect(page.locator(".k-door")).toBeEnabled();
+  // the Runtime page: the same line, Install/Repair not held, no "updating" banner
+  await page.evaluate(() => { location.hash = "#/runtime"; });
+  const row = page.getByRole("row").filter({ hasText: NEXT });
+  await expect(page.getByTestId("steam-update-queued")).toHaveText(queued);
+  await expect(page.getByText(/Steam is updating|Installs wait/)).toHaveCount(0);
+  await expect(row.getByRole("button")).toBeEnabled();
+  // a running update still holds, with the running words
+  await game(page, "setSteamUpdating", true);
+  await expect(page.getByText("Steam is updating Enshrouded. Installs wait until it is done.")).toBeVisible();
+  await expect(page.getByTestId("steam-update-queued")).toHaveCount(0);
+  await expect(row.getByRole("button")).toBeDisabled();
+});

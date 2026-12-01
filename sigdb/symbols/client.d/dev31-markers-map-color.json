@@ -27,7 +27,7 @@
             "symbol": "markers/MapIconDraw",
             "size": 512
           },
-          "pattern": "40 38 78 19 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 41 0F 28 D8 F3 0F 59 5B 44 41 0F 28 D0 41 0F B6 96 {markers/entry.color:d32} F3 0F 59 53 44 41 0F 28 C8 C7 85 B8 01 00 00 00 00 00 FF F3 0F 5C CB F3 0F 11 5C 24 28 C7 85 BC 01 00 00 00 00 80 3F F3 44 0F 5C C2 F3 0F 11 54 24 2C F3 41 0F 59 C9 F3 45 0F 59 C1 F3 0F 58 CD F3 44 0F 58 C6 F3 0F 11 4C 24 20 F3 44 0F 11 44 24 24 4C 8B 80 C8 00 00 00 8B C7 49 8D 88 70 EF 00 00 38 11 74 ?? 48 FF C0 48 83 C1 14 48 83 F8 {markers/pin_colors.count:d8} 72"
+          "pattern": "40 38 78 19 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 41 0F 28 D8 F3 0F 59 5B 44 41 0F 28 D0 41 0F B6 96 {markers/entry.color:d32} F3 0F 59 53 44 41 0F 28 C8 C7 85 B8 01 00 00 00 00 00 FF F3 0F 5C CB F3 0F 11 5C 24 28 C7 85 BC 01 00 00 00 00 80 3F F3 44 0F 5C C2 F3 0F 11 54 24 2C F3 41 0F 59 C9 F3 45 0F 59 C1 F3 0F 58 CD F3 44 0F 58 C6 F3 0F 11 4C 24 20 F3 44 0F 11 44 24 24 4C 8B 80 C8 00 00 00 8B C7 49 8D 88 ?? ?? ?? ?? 38 11 74 ?? 48 FF C0 48 83 C1 14 48 83 F8 {markers/pin_colors.count:d8}"
         }
       ]
     },

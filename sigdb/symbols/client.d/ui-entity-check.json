@@ -2,7 +2,7 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/ui-entity-check.json",
-  "comment": "The client 26430625 (5d9ef2f1) hosts single player and co-op worlds with the same server-world code: every pattern of the base resolves unchanged (C addresses in the base's comments). Added here: the client's own evidence of the screen a sequence opens, actor_client_play's OpenHudScreenEvent case (C 0x2657e0; a client program, absent from the server exe): the event type and the payload offset of its screen byte. The qualification names the client.",
+  "comment": "The client 26430625 (5d9ef2f1) hosts single player and co-op worlds with the same server-world code: every pattern of the base resolves unchanged (C addresses in the base's comments); client 27054636 (9dc2f50d) carries server 27054986's code and resolves the base's find[1] strategies. Added here: the client's own evidence of the screen a sequence opens, actor_client_play's OpenHudScreenEvent case (C 0x2657e0; a client program, absent from the server exe): the event type and the payload offset of its screen byte. The qualification names the client.",
   "symbols": {
     "ui/EntityCheckOpenHud": {
       "comment": "actor_client_play (update C 0x2653b0) +0x430 (C 0x2657e0): for each sequence event it plays, type == open_hud: the payload (event+4 + its self-relative offset) and, at payload +open_hud_screen, the HudScreenType byte of the OpenHudScreenEvent it emits (C 0x2658bc). The server decodes the same events from its own copy of the sequence data.",
@@ -77,10 +77,25 @@
       ],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entitycheck on a hosting client requires this exact client SHA as well as every ui.entity_check anchor and the measured field values; ui_entity_check_sigdb_test.py checks the two agree."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {"ui/entity_check.player": 3984, "ui/entity_check.perm": 3976, "ui/entity_check.block": 160, "ui/entity_check.offer_offered": 45, "ui/entity_check.offer_override": 12, "ui/entity_check.offer_default": 8, "ui/entity_check.lock_item": 16, "ui/entity_check.dyn_used": 1, "ui/entity_check.lock_permission": 20, "ui/entity_check.toggle_extinguished": 16, "ui/entity_check.lock_water": 25, "ui/entity_check.lock_success": 224, "ui/entity_check.seq_tracks": 16, "ui/entity_check.seq_count": 20, "ui/entity_check.open_hud": 821206529, "ui/entity_check.open_hud_screen": 96}
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {"ui/entity_check.player": 3992, "ui/entity_check.perm": 3976, "ui/entity_check.block": 224, "ui/entity_check.offer_offered": 45, "ui/entity_check.offer_override": 12, "ui/entity_check.offer_default": 8, "ui/entity_check.lock_item": 16, "ui/entity_check.dyn_used": 1, "ui/entity_check.lock_permission": 20, "ui/entity_check.toggle_extinguished": 16, "ui/entity_check.lock_water": 25, "ui/entity_check.lock_success": 224, "ui/entity_check.seq_tracks": 16, "ui/entity_check.seq_count": 20, "ui/entity_check.open_hud": 821206529, "ui/entity_check.open_hud_screen": 96}
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {"ui/entity_check.player": 3992, "ui/entity_check.perm": 3976, "ui/entity_check.block": 224, "ui/entity_check.offer_offered": 45, "ui/entity_check.offer_override": 12, "ui/entity_check.offer_default": 8, "ui/entity_check.lock_item": 16, "ui/entity_check.dyn_used": 1, "ui/entity_check.lock_permission": 20, "ui/entity_check.toggle_extinguished": 16, "ui/entity_check.lock_water": 25, "ui/entity_check.lock_success": 224, "ui/entity_check.seq_tracks": 16, "ui/entity_check.seq_count": 20, "ui/entity_check.open_hud": 821206529, "ui/entity_check.open_hud_screen": 96}
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entitycheck on a hosting client (sigdb::qualified) requires one of these exact client SHAs as well as every ui.entity_check anchor and that build's measured values (constants, in decimal; the client's own evidence of the screen a sequence opens included); ui_entity_check_sigdb_test.py checks each entry against its exe. Client 27054636 (0.2.0-dev.32.6): its query update, candidate test and press lock check are server 27054986's instruction for instruction (relocations only), so it takes 27054986's strategies (find[1]) and values."
       }
     }
   }

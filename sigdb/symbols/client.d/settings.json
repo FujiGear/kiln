@@ -24,7 +24,13 @@
     "@settings/WorldSettingsCustom.fields": {
       "find": [
         {"pattern": "40 80 FF {settings/preset.custom:d8} 75 ?? 48 8B 16 48 8D 4D ?? E8 ?? ?? ?? ?? 80 38 00 75 ?? 48 8B 0E E8 {settings/WorldSettingsCustom:rel32} 4D 8D 86 ?? ?? ?? ?? 49 8B D6"},
-        {"scope": {"symbol": "settings/WorldSettingsCustom", "size": 96}, "pattern": "80 B9 {settings/save2.world_slot_set:d32} 00 74 ?? 0F B7 91 {settings/save2.world_slot:d32} E8 {settings/WorldSlotResolve:rel32} 48 8B D8 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 33 D2 48 8D 8B {settings/slot.settings:d32} 84 C0"}
+        {"scope": {"symbol": "settings/WorldSettingsCustom", "size": 96}, "pattern": "80 B9 {settings/save2.world_slot_set:d32} 00 74 ?? 0F B7 91 {settings/save2.world_slot:d32} E8 {settings/WorldSlotResolve:rel32} 48 8B D8 48 85 C0 74 ?? 48 8B C8 E8 {settings/WorldSlotLoaded:rel32} 33 D2 48 8D 8B {settings/slot.settings:d32} 84 C0"}
+      ]
+    },
+    "@settings/WorldSlotLoaded.fields": {
+      "comment": "the slot record's loaded test (WorldSettingsCustom's and WorldSettingsStore's first call on the record): movzx eax, byte [rcx] (the state); cmp eax, slot.loaded_max; ja (an assert); a jump table that answers true for states slot.loaded_min .. slot.loaded_max (tools/sigport/tests/test_settings_world_save.py reads it). 26430625: 2..6; 27054636 added the loaded state 7",
+      "find": [
+        {"scope": {"symbol": "settings/WorldSlotLoaded", "size": 16}, "pattern": "48 83 EC 28 0F B6 01 83 F8 {settings/slot.loaded_max:d8} 77"}
       ]
     },
     "@settings/WorldSlotRename.fields": {
@@ -67,7 +73,7 @@
     "settings/slot.settings_size": {"value": 144},
     "settings/slot.dirty": {"min_votes": 1},
     "settings/slot.loaded_min": {"value": 2},
-    "settings/slot.loaded_max": {"value": 6},
+    "settings/slot.loaded_max": {"min_votes": 1},
     "settings/preset.custom": {"min_votes": 1},
     "settings/save2.loaded_slot": {"min_votes": 1},
     "settings/save2.loaded_preset": {"min_votes": 1},

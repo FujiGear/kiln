@@ -11,6 +11,8 @@ byte-identical in the 1.7.9 fork pin d8a394bc. Kiln's own ports (below) are the 
 |---|---|---|---|---|---|---|
 | `client/26430625.json` | e6d2afca2636e7ea89f9a3548c1c93ccb97cac78b5cd234522e2c4546bc9ddf7 | enshrouded.exe | 5d9ef2f1…0c77 | 1793791052 | 44298240 | ShroudForge, copied verbatim |
 | `server/26430253.json` | 08a4a910b7e26e8a1d4cfd1b7ff5a8b76f4a72914eeeee3bd6e0f8707b6c87f0 | enshrouded_server.exe | f0d824be…aeb2 | 1793791038 | 31318016 | ShroudForge, copied verbatim |
+| `client/27054636.json` | 27edd1f129217cc14d5c3ae2e589c0a1c3165062e2f0cdefe1b9e02814a919d8 | enshrouded.exe | 9dc2f50d…253c | 1796113525 | 44539904 | Kiln's static port of `client/26430625.json` (2026-12-01) |
+| `client/27063612.json` | 90ea8aee293f36fa24f5810d0ac84fedaed81d7de54cdc209cbcb286fe68bfc8 | enshrouded.exe | 20f1d447…6e9d | 1796136902 | 44548096 | Kiln's static port of `client/27054636.json` (2026-12-01) |
 | `server/27054986.json` | c8f720079a25d9c4ffc21e56ac7263c79e4d9653191e066a7b28bfbc7f877547 | enshrouded_server.exe | d6037fd6…3605 | 1796113531 | 31444992 | Kiln's static port of `server/26430253.json` (2026-12-01) |
 
 One section is Kiln's own, not ShroudForge's: `engineCalls`, the reviewed engine calls of that exact build. It is added
@@ -59,3 +61,23 @@ compare the two leaf by leaf and take ShroudForge's.
   ShroudForge's native runtime initializes with this profile (its discovery: "a normal profile already exactly matches",
   no beta profile) and the probe reads ecs::GameSettings through runtime.services and 97 Health entities through
   runtime.ecs; the self tests give what they give on 26430253.
+- `client/27054636.json` (game client, game update 2026-12-01, the same game build as server 27054986): from
+  `client/26430625.json`. 31 build values changed: as on the server, the program table entries grew by 8 bytes (the
+  four binding offsets +8, `systemStride` 7976 -> 7984, `systemCountOffset`, `executionEntityManagerOffset` and
+  `executionModeOffset` +0x1c00) and `sourceEntityIdsOffset` 2096 -> 2104; client only, the client object grew after
+  its Scene pointer (`controllerPointerOffset` 217760 -> 219360, `clientSceneOwnerOffset` stays 1584), the main owner
+  before its active context (`mainActiveContextOffset` 4707552 -> 4721392) and the world context before its ItemRegistry
+  service (`contextItemRegistryOffset` 15904 -> 15984); the GameSettings contract's four addresses and 15 other
+  function, data and vtable addresses. port.py needed three rules more for this client (the Scene query, the client's
+  Scene, the ItemRegistry store) and the tuple rule's stack-slot exclusion. validate.py passes on the exact exe (96
+  checks; 22 of 29 `ecsReadLayout` fields read from code); the three attribute-program interpreters are the same code
+  but for relocations. Profile fork commit 59d12b5e on branch kiln-dev32.4-client (from kiln-dev32.4 3075807a, local,
+  not pushed), evidence `docs/evidence/runtime/2026-12-01-port-client-27054636.en.md` there. Static only: Kiln has no
+  client lab, so neither kiln.engine nor ShroudForge's runtime has selected this profile in a running client yet.
+- `client/27063612.json` (game client hotfix 27063612, the same day): from `client/27054636.json`. No layout value
+  changed; 18 addresses moved (5 of the change tracker and thread registry, 4 owner vtables/root, 3 resource and thread
+  callbacks, the GameSettings contract's metadata, registry slot and descriptor, 3 system-dependency functions); its
+  system function stays 0x2d2ed0. ShroudForge's rebase proved 153 fields, port.py completed the other 6 (none changed)
+  with no new rule. validate.py passes on the exact exe (96 checks); the 27054636 profile fails 19 of them there.
+  Profile fork commit 61a62f98 on branch kiln-dev32.6-client-27063612 (from 59d12b5e, local, not pushed), evidence
+  `docs/evidence/runtime/2026-12-01-port-client-27063612.en.md` there. Static only, as for 27054636.

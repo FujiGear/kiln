@@ -973,15 +973,15 @@ mod build {
         std::fs::create_dir_all(&game).unwrap();
         fake_game(&game);
         let manifest = |flags: u32| format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{}\"\n\t\"name\"\t\t\"Enshrouded\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"installdir\"\t\t\"Enshrouded\"\n}}\n", crate::CLIENT_APP_ID);
-        std::fs::write(lib.0.join(format!("steamapps/appmanifest_{}.acf", crate::CLIENT_APP_ID)), manifest(6)).unwrap();
+        std::fs::write(lib.0.join(format!("steamapps/appmanifest_{}.acf", crate::CLIENT_APP_ID)), manifest(0x100006)).unwrap(); // downloading
         let out = Tmp::new("auto-refused-out");
         let a = AutoCatalog::new();
         let s = a.ensure(Some(&game), &out.0, &mut crate::task::NoProgress);
         assert_eq!(s.state, AutoState::Failed);
         assert_eq!(s.error.as_ref().map(|e| e.code), Some(crate::ErrorCode::SteamUpdating), "{:?}", s.error);
         assert!(!s.exists && !out.0.join("client.json").exists(), "nothing written while Steam updates");
-        // Steam done: the next check (the button) makes it
-        std::fs::write(lib.0.join(format!("steamapps/appmanifest_{}.acf", crate::CLIENT_APP_ID)), manifest(4)).unwrap();
+        // Steam done downloading, the update only queued (StateFlags 6): the next check (the button) makes it
+        std::fs::write(lib.0.join(format!("steamapps/appmanifest_{}.acf", crate::CLIENT_APP_ID)), manifest(6)).unwrap();
         let s = a.ensure(Some(&game), &out.0, &mut crate::task::NoProgress);
         assert_eq!((s.state, s.built), (AutoState::Ready, Some(true)), "{:?}", s.error);
         // never inside the game folder

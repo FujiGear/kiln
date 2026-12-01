@@ -389,13 +389,13 @@ fn the_launch_flow_hands_a_direct_start_to_the_starter_not_to_steam() {
     assert_eq!(old.via, StartMode::Steam);
 }
 
-/// A build record as sigdb/builds/client/<sha256>.json has it (format 2's top fields; only `verified` is read).
+/// A build record as sigdb/builds/client/<sha256>.json has it (format 2's top fields; the verification check reads its hash, side and verdict).
 fn record(sha: &str, verified: bool) -> String {
     format!(r#"{{"sha256":"{sha}","side":"client","record":2,"pdb":"enshrouded.pdb","steam_build":26430625,"verified":{verified},"note":"fixture"}}"#)
 }
 
 #[test]
-fn the_build_lookup_reads_the_games_records_then_the_bundles_index() {
+fn the_build_lookup_reads_the_game_policy_and_records_then_the_bundles_index() {
     let t = tmp("build");
     let game_dir = t.0.join("game");
     put(&game_dir.join("enshrouded.exe"), b"MZ a build kept for mods");
@@ -409,9 +409,15 @@ fn the_build_lookup_reads_the_games_records_then_the_bundles_index() {
     let b = direct::build_check(&inst, || None).unwrap();
     assert!(!b.known);
     assert_eq!((b.short.as_str(), b.from.as_str()), (&sha[..12], "game"));
-    assert_eq!(direct::unknown_build_sentence(&b.short),
-        format!("Kiln doesn't know this game build ({}). Kiln starts with the game but stays idle: no mods load.", &sha[..12]));
-    // a record that is not verified: still idle under verified-only
+    assert_eq!(b.policy, kiln_manage::config::BuildPolicy::Ask);
+    assert_eq!(direct::unknown_build_sentence(&sha[..8]),
+        format!("This game version is not verified by Kiln yet (build {}). Saves may not be safe and things may not work right.", &sha[..8]));
+    put(&game_dir.join("kiln/kiln.json"), br#"{"policy":"any","client":{"policy":"verified-only"}}"#);
+    assert_eq!(direct::build_check(&inst, || None).unwrap().policy, kiln_manage::config::BuildPolicy::VerifiedOnly);
+
+    // A build record must match the executable and side and say it is verified.
+    put(&builds.join(format!("{sha}.json")), record(&"c".repeat(64), true).as_bytes());
+    assert!(!direct::build_check(&inst, || None).unwrap().known);
     put(&builds.join(format!("{sha}.json")), record(&sha, false).as_bytes());
     assert!(!direct::build_check(&inst, || None).unwrap().known);
     put(&builds.join(format!("{sha}.json")), record(&sha, true).as_bytes());

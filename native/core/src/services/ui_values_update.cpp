@@ -15,14 +15,18 @@
 //   mid PlayerUiPlayCapture      rsi = play, before the health store: kept only when play+localEntity is the local
 //                                player (the loop reloads rsi per iterated entity); a second play claiming the local
 //                                player makes the update's capture ambiguous (nothing is patched);
-//   mid HeldItemCapture          rsi = play, edi = the held stack's pide, rbx = its NetworkFuel or null (also reached
-//                                with pide 0 when nothing is held).
+//   mid HeldItemCapture          rsi = play, rbx = the held stack's NetworkFuel or null (also reached with pide 0 when
+//                                nothing is held); the held stack's pide in the update's stack slot
+//                                [rsp + ui/held.pide_stack], which the update fills on every path before this point
+//                                (captured per build from its two stores: 0x60 on client 26430625, where edi also held
+//                                it, 0x58 on 27054636, where edi no longer does).
 // After the original returned: play+localEntity must still be the local player. Then the stage observers get the
 // original pairs and the local player's own inventory; then the held and HUD providers run and only the pairs they
 // changed are written. No play pointer is kept past the update. Held and HUD maxima must be positive; no provider is
 // called for a pair whose game maximum is 0, nor without a local player.
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 
@@ -32,11 +36,14 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr uint64_t kMaxModels = 64;   // inventory models of one update (the player's own, an open container, ...)
+// the pide's slot is an 8-bit displacement of rsp in the update's code (sigdb captures it from a d8 hole)
+constexpr int64_t kMaxPideStack = std::numeric_limits<uint8_t>::max();
 constexpr uint64_t kMaxViews = 4096;  // item views of one model
 constexpr size_t kViewChunk = 64;     // views copied per guarded read
 
 struct UpdateLayout {
     int64_t local = 0;                                     // play + localEntity: the iterated entity (u32)
+    int64_t pide_stack = 0;                                // the held stack's pide at [rsp + this] in HeldItemCapture
     int64_t cur[kValueKinds] = {}, max[kValueKinds] = {};  // the u32 pairs of held (2) and the HUD kinds (3..5)
     int64_t models = 0, models_count = 0, model_owner = 0, model_stride = 0, model_views = 0, model_views_count = 0;
     ViewLayout view;
@@ -323,8 +330,10 @@ void KILN_CALL on_held_capture(KilnRegisters* r, void*) {
     if (!cap.active || !cap.local) return;
     uint32_t entity = 0;
     if (!game_read(r->rsi + g_upd.local, &entity) || entity != cap.local) return;
+    uint32_t pide = 0;
+    if (!game_read(r->rsp + static_cast<uintptr_t>(g_upd.pide_stack), &pide)) return;
     cap.held_play = r->rsi;
-    cap.held_pide = static_cast<uint32_t>(r->rdi);
+    cap.held_pide = pide;
     cap.held_fuel = r->rbx != 0;
 }
 
@@ -351,13 +360,21 @@ bool install_base() {
     return true;
 }
 
+// The held item's u32 pair (fuel, maximum) is the update's own store, captured per build by sigdb (ui/HeldFuelStore),
+// so its place is the build's. What is checked is its shape: the maximum right after the value, in the play data
+// kiln.ui.values reads. A pair that is not a pair is refused before anything is hooked: SEH cannot catch a wrong but
+// mapped address. (The HUD pairs below keep their own check, kiln.ui.values' measured layout.)
+bool pair_layout(const char* cur_name, const char* max_name, int64_t* cur, int64_t* max) {
+    return sig_constant(cur_name, cur) && sig_constant(max_name, max) && *cur > 0 && *max > *cur &&
+           *max - *cur == static_cast<int64_t>(sizeof(uint32_t));
+}
+
 bool install_update(uint32_t list) {
     if (list == KUI_HELD) {
         uintptr_t at = 0;
-        if (!sig_constant("ui/play.heldFuel", &g_upd.cur[KUI_HELD]) ||
-            !sig_constant("ui/play.heldFuelMax", &g_upd.max[KUI_HELD]) ||
-            g_upd.cur[KUI_HELD] != 0x2e40 || g_upd.max[KUI_HELD] != 0x2e44 || !load_models() ||
-            !sig_symbol("ui/HeldItemCapture", &at)) {
+        if (!pair_layout("ui/play.heldFuel", "ui/play.heldFuelMax", &g_upd.cur[KUI_HELD], &g_upd.max[KUI_HELD]) ||
+            !sig_constant("ui/held.pide_stack", &g_upd.pide_stack) || g_upd.pide_stack <= 0 ||
+            g_upd.pide_stack > kMaxPideStack || !load_models() || !sig_symbol("ui/HeldItemCapture", &at)) {
             logf(KILN_LOG_ERROR, "ui.values: the held item's symbols or constants did not resolve");
             return false;
         }

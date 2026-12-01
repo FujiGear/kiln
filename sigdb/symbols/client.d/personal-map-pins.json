@@ -3,15 +3,22 @@
   "side": "client",
   "comment": "Personal character map pins, EMBER #15 step 1. Static qualification on client 26430625 (5d9ef2f1), server 26430253 (f0d824be): native/services/markers/tests/pins_sigdb_test.py. Client UI anchors have zero server matches; server shared engine copies do not enable this feature. Read side uses the published registry at client Post; no native mutation hook is installed. All encoded layout operands are captured and checked against their qualified values; a changed layout fails closed.",
   "symbols": {
-    "@pins/Publication": {
-      "comment": "Client 0x3af165..0x3af181: the preceding +0x4667e8 store distinguishes this publication from adjacent pointer publications; obtains G38UiPlayData from client-state+0x3da8, loads the personal registry from client-state+0x3e80 at 0x3af173 and publishes it at G38UiPlayData+0x4667f0 at 0x3af17a. Read at client Post through the current world's freshly resolved singleton; never retain this pointer between uses.",
-      "find": [{ "pattern": "48 89 81 E8 67 46 00 48 8B 8E A8 3D 00 00 48 8B 86 {pins/client_state.registry:d32} 48 89 81 {pins/ui.registry:d32}" }]
+    "pins/Publication": {
+      "comment": "Client 26430625 0x3af165..0x3af181 (find[0]): the preceding +0x4667e8 store distinguishes this publication from adjacent pointer publications; obtains G38UiPlayData from client-state+0x3da8, loads the personal registry from client-state+0x3e80 at 0x3af173 and publishes it at G38UiPlayData+0x4667f0 at 0x3af17a. Client 27054636 0x3b3a70..0x3b3a8c (find[1]; 0.2.0-dev.32.6): the same pair one store later in a reordered sequence: the +0x469df8 store (= 0x4667e8 + 0x3610, from client-state+0x3ec0 = 0x3e70 + 0x50) precedes the registry load from client-state+0x3ed0 (rbp; G38UiPlayData from +0x3df8) and its publication at +0x469e00. The address is the registry load (offset 14); pins/client_state.registry must agree with pins/Registry's capture, which tells this store from its neighbours. Read at client Post through the current world's freshly resolved singleton; never retain this pointer between uses.",
+      "find": [
+        {"offset": 14, "pattern": "48 89 81 E8 67 46 00 48 8B 8E A8 3D 00 00 48 8B 86 {pins/client_state.registry:d32} 48 89 81 {pins/ui.registry:d32}"},
+        {"offset": 14, "pattern": "48 89 81 F8 9D 46 00 48 8B 8D F8 3D 00 00 48 8B 85 {pins/client_state.registry:d32} 48 89 81 {pins/ui.registry:d32}"}
+      ]
+    },
+    "@pins/PublishedReader": {
+      "comment": "A UI reader of the published registry (C 0xd63890, C2 0xd7c880, the same 24 instructions): UiApp->ui.data->state->play (+0x38), then [play+ui.registry] handed with an id to a lookup (+0x43 compared). The second capture of pins/ui.registry (0.2.0-dev.32.6): the slot Kiln reads is the one the game's own UI reads, on every build; common to both clients, no server match.",
+      "find": [{"pattern": "4C 8B C1 48 8B DA 48 8B 88 D0 00 00 00 48 8B 11 48 85 D2 74 04 48 8B 52 38 48 8B 92 {pins/ui.registry:d32} 41 8B 48 30 E8 ?? ?? ?? ?? 48 85 C0 74 0C 3A 58 43 0F 96 C0"}]
     },
     "@pins/ClientMutations": {
       "comment": "Client-only local UI dispatcher case, C 0x85d177: obtain the current character registry, then create or remove locally (not a server message). The rel32 targets scope the complete function guards below; shared engine copies alone do not qualify a server. Guards argument order including stack colour/StringView, and both mutation branches. No hook.",
       "find": [
         {
-          "pattern": "48 8B 8F E0 D4 47 00 48 85 C9 0F 84 9B 13 00 00 E8 {pins/RegistryTarget:rel32} 4C 8B D0 48 85 C0 0F 84 8A 13 00 00 80 7E 28 00 74 43 44 8B 4E 24 48 8D 44 24 40 48 89 44 24 28 48 8D 4E 2A 0F B6 46 29 4C 8D 46 08 48 89 4C 24 40 49 8B D2 0F B7 89 00 04 00 00 48 89 4C 24 48 48 8D 8D F8 00 00 00 88 44 24 20 E8 {pins/CreateTarget:rel32} E9 41 13 00 00 8B 56 20 49 8B CA E8 {pins/RemoveTarget:rel32} E9 31 13 00 00"
+          "pattern": "48 8B 8F ?? ?? ?? ?? 48 85 C9 0F 84 ?? ?? ?? ?? E8 {pins/RegistryTarget:rel32} 4C 8B D0 48 85 C0 0F 84 ?? ?? ?? ?? 80 7E 28 00 74 ?? 44 8B 4E 24 48 8D 44 24 40 48 89 44 24 28 48 8D 4E 2A 0F B6 46 29 4C 8D 46 08 48 89 4C 24 40 49 8B D2 0F B7 89 00 04 00 00 48 89 4C 24 48 48 8D 8D ?? ?? ?? ?? 88 44 24 20 E8 {pins/CreateTarget:rel32} E9 ?? ?? ?? ?? 8B 56 20 49 8B CA E8 {pins/RemoveTarget:rel32}"
         }
       ]
     },
@@ -19,7 +26,7 @@
       "comment": "Client-only custom_map_markers_ui entry, C 0x3087f0: generation-gated copier obtains this registry list. Captures both tiny getter targets instead of treating their shared/nonunique bodies as client evidence.",
       "find": [
         {
-          "pattern": "40 53 55 57 48 83 EC 60 41 B8 18 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 8B 6C 24 40 48 8B 7C 24 48 48 8B CD E8 {pins/GenerationTarget:rel32} 3B 87 F8 E9 36 00 0F 84 A3 01 00 00 4C 89 7C 24 50 48 8B CD 45 33 FF 89 87 F8 E9 36 00 4C 89 BF 30 6A 39 00 E8 {pins/ListHeaderTarget:rel32} 48 8B 18 48 85 DB 0F 84 75 01 00 00"
+          "pattern": "40 53 55 57 48 83 EC 60 41 B8 18 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 8B 6C 24 40 48 8B 7C 24 48 48 8B CD E8 {pins/GenerationTarget:rel32} 3B 87 ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? 4C 89 7C 24 50 48 8B CD 45 33 FF 89 87 ?? ?? ?? ?? 4C 89 BF ?? ?? ?? ?? E8 {pins/ListHeaderTarget:rel32}"
         }
       ]
     },
@@ -85,10 +92,8 @@
     }
   },
   "constants": {
-    "pins/ui.registry": { "value": 4614128 },
-    "pins/client_state.registry": {
-      "value": 16000
-    },
+    "pins/ui.registry": {"min_votes": 2, "comment": "G38UiPlayData's published registry pointer (0x4667f0 on 26430625, 0x469e00 on 27054636). Captures: Publication, PublishedReader (they must agree)."},
+    "pins/client_state.registry": {"min_votes": 2, "comment": "The client state's personal registry (0x3e80 on 26430625, 0x3ed0 on 27054636). Captures: Publication, Registry (they must agree)."},
     "pins/node.colour": {
       "value": 24
     },
@@ -155,7 +160,8 @@
   "features": {
     "markers.personal_pins": {
       "symbols": [
-        "@pins/Publication",
+        "pins/Publication",
+        "@pins/PublishedReader",
         "@pins/ClientMutations",
         "@pins/ClientList",
         "pins/Create",

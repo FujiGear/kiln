@@ -162,7 +162,11 @@ cloud write; actual durability remains the game's normal character-save cycle.
 ## Qualified registry publication
 
 On client build 26430625, instructions at RVA `0x3af173` load the registry from client-state `+0x3e80`, and the store at
-`0x3af17a` publishes it at `G38UiPlayData+0x4667f0`. The sigdb publication probe captures and checks both offsets.
+`0x3af17a` publishes it at `G38UiPlayData+0x4667f0`; on client build 27054636 (0.2.0-dev.32.6) the same pair sits at
+`0x3b3a7e`/`0x3b3a85` in a reordered sequence: client-state `+0x3ed0`, `G38UiPlayData+0x469e00`. Both offsets are
+captured per build, never fixed: `pins/Publication` (one strategy per code shape) captures both, `pins/Registry`'s getter
+must agree on the client-state offset and a UI reader of the published slot (`@pins/PublishedReader`, common to both
+builds) on the published one; kiln.markers reads the slot sigdb captured (`pins/ui.registry`).
 `pins/Generation` and `pins/ListHeader` are independently guarded qualified getters. Reads/calls and every node copy
 use structured-exception guards on Windows. No game executable is launched by the static qualification tests.
 

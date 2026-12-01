@@ -13,6 +13,8 @@ void set_level(int level);  // KILN_LOG_*; lines above it are dropped
 
 // Thread-safe. Never blocks on file I/O: lines go to a queue that the writer thread drains.
 void write(int level, std::string_view source, std::string_view text);
+// For boot warnings a player needs to see at every configured log level.
+void write_unfiltered(int level, std::string_view source, std::string_view text);
 void writef(int level, const char* source, const char* fmt, ...);
 
 #define KLOG_E(...) ::kiln::log::writef(KILN_LOG_ERROR, "kiln", __VA_ARGS__)

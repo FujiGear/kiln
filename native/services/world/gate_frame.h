@@ -37,6 +37,11 @@
 
 namespace kw::gateframe {
 
+// Frame generations reserve 0 for absent. Offset ALL game generations, not just 0: otherwise the first two
+// lifetimes of one id alias, including the cached Spawn stamp. UINT32_MAX cannot be represented without wrapping;
+// fail closed for that entity (after 2^32-1 generations), never reuse an old key or stamp-cache token.
+inline uint32_t entity_generation(uint32_t raw) { return raw == UINT32_MAX ? 0u : raw + 1u; }
+
 constexpr uint32_t kCurrentTransform = 0x027ac564u;  // FNV-1a("keen::ecs::CurrentTransform")
 constexpr uint32_t kTransformSize = 52;              // position i64 x3 at 0, rotation float4 at 0x18, scale float3 at 0x28
 

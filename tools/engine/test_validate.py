@@ -117,6 +117,8 @@ class EcsReadChecks(unittest.TestCase):
             ecs = p['ecsReadLayout']
             checks, shown = run(ecs, Text(ecs))
             self.assertEqual(failures(checks), [], side)
+            # the Scene's fields come out of scene_checks (SceneChecks below)
+            shown |= {f.split('.', 1)[1] for f in scene_run(p, SceneText(p))[1] if f.startswith('ecsReadLayout.')}
             self.assertEqual(set(ecs) - shown - set(v.RUNTIME_ONLY), set(), side + ': every field shown or listed')
             for field in ('executionEntityManagerOffset', 'entityManagerOwnerOffset', 'entityManagerCount', 'entityManagerTable',
                           'entityManagerOccupancy', 'entityManagerKeys', 'entityId', 'entityLayout', 'entityStorage', 'entityRow',
@@ -239,6 +241,138 @@ class ServiceChecks(unittest.TestCase):
         p = PROFILES['server']
         failed = failures(service_run(p, ServiceText(p, values={'stride': p['serviceLayout']['systemStride'] + 8}))[0])
         self.assertTrue(any('systemStride' in line for line in failed), failed)
+
+
+def render(pattern, values, fill=0x90):
+    """validate.py's pattern language rendered to bytes: holes from values, '??' as fill."""
+    import re
+    out = b''
+    for tok in re.findall(r'\{[^}]+\}|\?\?|[0-9A-Fa-f]{2}', pattern):
+        if tok.startswith('{'):
+            name, kind = tok[1:-1].split(':')
+            out += values[name].to_bytes(1 if kind == 'd8' else 4, 'little')
+        else:
+            out += bytes([fill if tok == '??' else int(tok, 16)])
+    return out
+
+
+class SceneText:
+    """A .text with what scene_checks reads, from a profile's values: the Scene's ready-entry query, a client's call to it
+    given the client's Scene, the ItemRegistry service factory (a .pdata start holding the type's hash) and a world
+    context's call to it that keeps the service."""
+
+    def __init__(self, profile, skip=(), twice=(), values=None, owner_load=True):
+        ecs, w = profile['ecsReadLayout'], profile['ecsWriteLayout']
+        val = dict(lock=w['sceneLockOffset'], entries=ecs['sceneEntriesPointerOffset'], count=ecs['sceneEntriesCountOffset'],
+                   stride=ecs['sceneEntryStride'], uuid=ecs['sceneEntryUuidOffset'], state=ecs['sceneEntryStateOffset'],
+                   ready=ecs['sceneEntryReadyState'], owner=ecs['clientSceneOwnerOffset'],
+                   registry=profile['resourceLayout']['contextItemRegistryOffset'])
+        val.update(values or {})
+        self.blob, self.starts, self.query = bytearray(PAD), set(), []
+        _, holes = v.compile_pattern(v.SCENE_QUERY)
+        at = {name: off for name, _, off in holes}
+        for _ in range(2 if 'query' in twice else 0 if 'query' in skip else 1):
+            q = dict(val, uuid_hi=val['uuid'] + 8, ready_at=0)
+            body = render(v.SCENE_QUERY, q)
+            q['ready_at'] = len(body) + 1 - (at['ready_at'] + 1)
+            self.query.append(TEXT_VA + len(self.blob))
+            self.starts.add(self.query[-1])
+            self.blob += render(v.SCENE_QUERY, q) + b'\x00' + bytes([0x80, 0x7a, val['state'], val['ready']]) + hexb('0F 94 C0 C3') + PAD
+        if self.query and profile['target'] == 'enshrouded.exe':
+            load = hexb('48 8B 89') + d32(val['owner']) if owner_load else hexb('48 8B 4F 28 90 90 90')
+            here = TEXT_VA + len(self.blob) + len(load) + 5
+            self.blob += load + hexb('0F 29 44 24 40 E8') + struct.pack('<i', self.query[0] - (here + 5)) + PAD
+        self.factory = factory = TEXT_VA + len(self.blob)
+        if 'factory' not in skip:
+            self.starts.add(factory)
+            self.blob += hexb('48 83 EC 28 BA') + d32(v.fnv1a32(v.ITEM_REGISTRY)) + hexb('48 83 C4 28 C3') + PAD
+        call = TEXT_VA + len(self.blob)
+        self.starts.add(call)
+        self.blob += b'\xe8' + struct.pack('<i', factory - (call + 5)) + hexb('49 89 87') + d32(val['registry']) + PAD
+        if profile['target'] == 'enshrouded.exe' and 'context' not in skip:
+            owner = TEXT_VA + len(self.blob)
+            self.starts.add(owner)
+            self.blob += (b'\xe8' + struct.pack('<i', call - (owner + 5)) + hexb('48 8B 8F') + d32(0x80) +
+                          hexb('48 89 87') + d32(profile['resourceLayout']['mainActiveContextOffset']) + PAD)
+
+
+def scene_run(profile, text):
+    return v.scene_checks(profile, bytes(text.blob), TEXT_VA, text.starts)
+
+
+class SceneChecks(unittest.TestCase):
+    FIELDS = {('ecsWriteLayout', 'sceneLockOffset'), ('ecsReadLayout', 'sceneEntriesPointerOffset'),
+              ('ecsReadLayout', 'sceneEntriesCountOffset'), ('ecsReadLayout', 'sceneEntryStride'),
+              ('ecsReadLayout', 'sceneEntryUuidOffset'), ('ecsReadLayout', 'sceneEntryStateOffset'),
+              ('ecsReadLayout', 'sceneEntryReadyState'), ('resourceLayout', 'contextItemRegistryOffset')}
+
+    def fields(self, p):
+        return self.FIELDS | ({('ecsReadLayout', 'clientSceneOwnerOffset')} if p['target'] == 'enshrouded.exe' else set())
+
+    def test_the_ported_profiles_pass_on_their_own_code(self):
+        for key, p in ALL.items():
+            checks, shown = scene_run(p, SceneText(p))
+            self.assertEqual(failures(checks), [], key)
+            self.assertEqual(shown, {'%s.%s' % f for f in self.fields(p)}, key)
+
+    def test_a_wrong_field_fails_the_check_that_names_it(self):
+        for key, p in ALL.items():
+            text = SceneText(p)
+            for section, field in self.fields(p):
+                wrong = copy.deepcopy(p)
+                wrong[section][field] += 8
+                failed = failures(scene_run(wrong, text)[0])
+                self.assertTrue(any(field in line for line in failed), '%s %s: %s' % (key, field, failed))
+
+    def test_a_query_or_factory_missing_or_twice_fails(self):
+        p = PROFILES['client']
+        for kind, name, words in (('skip', 'query', 'ready-entry query found once'), ('twice', 'query', 'ready-entry query found once'),
+                                  ('skip', 'factory', 'factory found once')):
+            failed = failures(scene_run(p, SceneText(p, **{kind: (name,)}))[0])
+            self.assertTrue(any(words in line for line in failed), '%s %s: %s' % (kind, name, failed))
+
+    def test_a_call_not_given_the_clients_scene_fails(self):
+        p = PROFILES['client']
+        failed = failures(scene_run(p, SceneText(p, owner_load=False))[0])
+        self.assertTrue(any('client\'s Scene' in line for line in failed), failed)
+
+    def test_a_scene_load_clobbered_before_the_call_is_not_proof(self):
+        p = PROFILES['client']
+        for between in (hexb('31 C9 90 90 90'),              # xor ecx, ecx
+                        hexb('48 8B CB 90 90'),              # mov rcx, rbx
+                        hexb('E8 00 00 00 00'),              # a call may clobber rcx
+                        hexb('EB 03 90 90 90')):             # no straight-line argument flow
+            text = SceneText(p)
+            call = v.calls_to(bytes(text.blob), TEXT_VA, text.query[0])[0]
+            k = call - TEXT_VA
+            text.blob[k - 5:k] = between
+            failed = failures(scene_run(p, text)[0])
+            self.assertTrue(any("client's Scene" in line for line in failed), (between.hex(), failed))
+
+    def test_a_different_contexts_item_registry_is_not_the_clients_active_context(self):
+        p = PROFILES['client']
+        text = SceneText(p)
+        factory = text.factory
+        call = TEXT_VA + len(text.blob)
+        text.blob += b'\xe8' + struct.pack('<i', factory - (call + 5)) + hexb('48 89 87') + d32(472) + PAD
+        wrong = copy.deepcopy(p)
+        wrong['resourceLayout']['contextItemRegistryOffset'] = 472
+        failed = failures(scene_run(wrong, text)[0])
+        self.assertTrue(any('contextItemRegistryOffset' in line for line in failed), failed)
+
+    def test_a_missing_active_context_constructor_refuses_the_client_registry(self):
+        p = PROFILES['client']
+        failed = failures(scene_run(p, SceneText(p, skip=('context',)))[0])
+        self.assertTrue(any('active-context constructor' in line for line in failed), failed)
+        self.assertTrue(any('contextItemRegistryOffset' in line for line in failed), failed)
+
+    def test_the_uuid_must_be_16_bytes(self):
+        p = PROFILES['server']
+        text = SceneText(p)
+        _, holes = v.compile_pattern(v.SCENE_QUERY)
+        hi = TEXT_VA + dict((n, o) for n, _, o in holes)['uuid_hi']
+        text.blob[text.query[0] - TEXT_VA + (hi - TEXT_VA)] += 8
+        self.assertTrue(any('16-byte UUID' in line for line in failures(scene_run(p, text)[0])))
 
 
 class Image:

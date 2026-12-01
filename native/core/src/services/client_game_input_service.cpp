@@ -7,7 +7,8 @@
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
 //    input, client/InputObserved), which hands each visit of the local player here (set_consumer);
 //  - the stale press guard: one kiln.hooks mid link at client/InputMessageCopy, in the input message right before it
-//    copies the record (r13 = the record, edi = its entity, r14d = the message's step);
+//    copies the record (r13 = the record, edi = its entity, the message's step in the build's register: r14d on
+//    26430625, r12d on 27054636, captured per build as client/msg.step_modrm);
 //  - the gates, from kiln.ui (its screen and status) and the foreground window, at each client world Pre;
 //  - the held item's kind from kiln.items' catalog and the bow's draw from the local player's NetworkRangedWeapon in the
 //    client world (the game's GetComponent).
@@ -15,6 +16,7 @@
 // never at the start: a game without a mod that uses game input never has them.
 #include <atomic>
 #include <cstring>
+#include <string>
 
 #include "../api.h"
 #include "../gates.h"
@@ -29,6 +31,7 @@
 #include "client_input.h"
 #include "hooks_chain.h"
 #include "hooks_internal.h"
+#include "kiln_game_enum.hpp"
 #include "services/kiln_client_game_input.h"
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
@@ -58,6 +61,7 @@ constexpr const char* kCap = "client.game_input";
 constexpr const char* kFeature = "client.game_input_sites";
 
 uintptr_t g_message = 0;   // client/InputMessageCopy
+uint32_t g_step_reg = 0;   // the message's step register there (client/msg.step_modrm; gi::step_register)
 void* g_get_component = nullptr;
 gi::Layout g_layout_ready{};
 // keen::ecs::NetworkRangedWeapon (sigdb client.game_input_sites constants)
@@ -134,11 +138,12 @@ void on_visit(uintptr_t record, uintptr_t input, uintptr_t world, KilnEntity ent
     gi::observe({record, input, world, entity, session, version}, kGame);
 }
 
-// At client/InputMessageCopy: r13 = the record the message copies next, edi = its entity, r14d = the message's step.
-// Reads registers only; may clear Kiln's own bits in the record (client_game_input.cpp, message()).
+// At client/InputMessageCopy: r13 = the record the message copies next, edi = its entity, the message's step in the
+// build's step register (read_layout). Reads registers only; may clear Kiln's own bits in the record
+// (client_game_input.cpp, message()).
 void KILN_CALL on_message(KilnRegisters* r, void*) {
-    gi::message(r->r13, static_cast<KilnEntity>(r->rdi & 0xffffffffu), static_cast<uint32_t>(r->r14 & 0xffffffffu),
-                live_client_session(), kGame);
+    gi::message(r->r13, static_cast<KilnEntity>(r->rdi & 0xffffffffu), gi::step_of(*r, g_step_reg), live_client_session(),
+                kGame);
 }
 
 // ---- the gates: kiln.ui's screen and status, and the foreground window, at each client world Pre ----
@@ -199,7 +204,19 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { gi::owner_gone(owner)
 
 // The lazy installer: the first use's thread, under client_game_input's install mutex. The guard first, so no
 // synthetic press can go out before it is in; then the observation (shared with building input; it may be in already).
+const char* resolve_names(gi::Layout* l);  // below, with read_layout
+
 gi::Install install_producer(gi::Layout* layout, const char** why) {
+    static gi::Layout named{};  // under the install mutex; filled once
+    static bool have_names = false;
+    if (!have_names) {
+        named = g_layout_ready;
+        if (const char* bad = resolve_names(&named)) {
+            *why = bad;
+            return gi::Install::Failed;
+        }
+        have_names = true;
+    }
     hooks::chain::Order o;
     o.label = "kiln.client.game_input/InputMessageCopy";
     static KilnHandle guard_link = 0;  // under the install mutex
@@ -233,7 +250,7 @@ gi::Install install_producer(gi::Layout* layout, const char** why) {
         case client_input::Link::Bound:
             break;
     }
-    *layout = g_layout_ready;
+    *layout = named;
     client_input::set_consumer(&on_visit);
     g_live.store(true, std::memory_order_release);
     KLOG_I("client.game_input: hooked at the first use (input message +0x%llx; digitalInput %u, play +0x%x, held item "
@@ -243,7 +260,9 @@ gi::Install install_producer(gi::Layout* layout, const char** why) {
     return gi::Install::Bound;
 }
 
-// The build's constants, each inside its type; nullptr when all resolved, else the reason.
+// The build's constants, each inside its type; nullptr when all resolved, else the reason. The action bits are the
+// build's PlayerInputType numbers by name, read at the first use (install_producer: kiln.types loads after kiln.client),
+// and digitalInput is checked against its reflected ClientPlayerInput there too.
 const char* read_layout(gi::Layout* l) {
     struct Want {
         const char* name;
@@ -251,38 +270,55 @@ const char* read_layout(gi::Layout* l) {
         int64_t value;
     };
     Want want[] = {
-        {"client/cpi.digital", 0, 1536 - 8, 0},          {"client/input.play", 0, 0x10000, 0},
+        {"client/cpi.digital", 0, 0xffff, 0},           {"client/input.play", 0, 0x10000, 0},
         {"client/play.held_item", 0, 0x100000, 0},       {"client/input.step", 0, 0x7ffffff0, 0},
-        {"client/world.period", 0, 0x7ffffff0, 0},       {"client/pit.mainhand", 0, 63, 0},
-        {"client/pit.mainhand_tap", 0, 63, 0},           {"client/pit.mainhand_hold", 0, 63, 0},
-        {"client/pit.mainhand_release", 0, 63, 0},       {"client/pit.contextual", 0, 63, 0},
-        {"client/pit.contextual_tap", 0, 63, 0},         {"client/pit.contextual_hold", 0, 63, 0},
-        {"client/pit.block", 0, 63, 0},                  {"client/pit.evade", 0, 63, 0},
-        {"client/pit.jump", 0, 63, 0},                   {"client/pit.ranged_arm", 0, 63, 0},
-        {"client/pit.ranged_shoot", 0, 63, 0},           {"client/pit.ranged_shoot_tap", 0, 63, 0},
-        {"client/nrw.hash", 1, 0xffffffffll, 0},         {"client/nrw.size", 0x40, 0x70, 0},
-        {"client/nrw.state", 0, 0x6f, 0},                {"client/nrw.type", 0, 0x6f, 0},
-        {"client/nrw.charge", 0, 0x68, 0},               {"client/nrw.start", 0, 0x68, 0},
-        {"client/nrw.item", 0, 0x6c, 0},
+        {"client/world.period", 0, 0x7ffffff0, 0},       {"client/nrw.hash", 1, 0xffffffffll, 0},
+        {"client/nrw.size", 0x40, 0x70, 0},              {"client/nrw.state", 0, 0x6f, 0},
+        {"client/nrw.type", 0, 0x6f, 0},                 {"client/nrw.charge", 0, 0x68, 0},
+        {"client/nrw.start", 0, 0x68, 0},                {"client/nrw.item", 0, 0x6c, 0},
+        {"client/msg.step_modrm", 0, 0xff, 0},
     };
     for (Want& w : want)
         if (!sigdb::constant(w.name, &w.value) || w.value < w.lo || w.value > w.hi)
             return "a client.game_input_sites layout constant did not resolve or is outside its type";
     auto v = [&](size_t i) { return static_cast<uint32_t>(want[i].value); };
-    auto b = [&](size_t i) { return static_cast<uint8_t>(want[i].value); };
     gi::Layout layout{};
     layout.digital = v(0);
     layout.play = v(1);
     layout.held = v(2);
     layout.step = v(3);
     layout.period = v(4);
-    const gi::Bits bits{b(5), b(6), b(7), b(8), b(9), b(10), b(11), b(12), b(13), b(14), b(15), b(16), b(17)};
-    if (!gi::make_layout(bits, &layout)) return "a client.game_input_sites action bit is above 63";
-    g_rw = {v(18), v(20), v(21), v(22), v(23), v(24), v(19)};
+    g_rw = {v(5), v(7), v(8), v(9), v(10), v(11), v(6)};
+    if (!gi::step_register(want[12].value, &g_step_reg))
+        return "client.game_input_sites' input message step register (client/msg.step_modrm) is not a [base + disp8] compare";
     if (g_rw.charge + 8 > g_rw.size || g_rw.start + 8 > g_rw.size || g_rw.item + 4 > g_rw.size ||
         g_rw.state >= g_rw.size || g_rw.type >= g_rw.size)
         return "a client.game_input_sites NetworkRangedWeapon offset is outside the component";
     *l = layout;
+    return nullptr;
+}
+
+// At the first use, before anything is hooked: the action masks from the build's own PlayerInputType numbers (by name,
+// kiln.types) and digitalInput inside its reflected ClientPlayerInput. nullptr when ready, else the reason.
+const char* resolve_names(gi::Layout* l) {
+    const KilnTypesApi* t = game_enum::types(api());
+    gi::Bits bits{};
+    std::string missing;
+    if (!gi::resolve_bits(t, &bits, &missing)) {
+        KLOG_W("client.game_input: stays off: %s%s", t ? "this build lacks " : "kiln.types is not loaded",
+               missing.c_str());
+        return t ? "a keen::ecs::PlayerInputType name game input reads is not on this game build (kiln.log names it)"
+                 : "kiln.types is not loaded: the game's PlayerInputType numbers can't be read on this build";
+    }
+    const uint32_t record = game_enum::type_size(t, "keen::ecs::ClientPlayerInput");
+    if (!record || l->digital + 8 > record)
+        return "client.game_input_sites' digitalInput lies outside this build's keen::ecs::ClientPlayerInput";
+    if (!gi::make_layout(bits, l)) return "a keen::ecs::PlayerInputType number is above 63";
+    KLOG_I("client.game_input: PlayerInputType MainhandAction %u, ContextualAction %u, Block %u, Evade %u, Jump %u, "
+           "RangedCombatArm %u, RangedCombatShoot %u, RangedCombatShoot_Tap %u",
+           static_cast<unsigned>(bits.mainhand), static_cast<unsigned>(bits.contextual), static_cast<unsigned>(bits.block),
+           static_cast<unsigned>(bits.evade), static_cast<unsigned>(bits.jump), static_cast<unsigned>(bits.ranged_arm),
+           static_cast<unsigned>(bits.ranged_shoot), static_cast<unsigned>(bits.ranged_shoot_tap));
     return nullptr;
 }
 

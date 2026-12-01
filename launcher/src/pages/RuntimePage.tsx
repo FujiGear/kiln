@@ -107,6 +107,7 @@ export default function RuntimePage() {
       ) : undefined} />
       {running && <Banner tone="warn" title={t("runtime.running")}>{t("runtime.runningText")}</Banner>}
       {status.data?.steamUpdating && <Banner tone="warn" title={t("runtime.updating")}>{t("runtime.updatingText")}</Banner>}
+      {!status.data?.steamUpdating && status.data?.steamUpdateQueued && <Banner tone="info" title={t("runtime.updateQueued")}><span data-testid="steam-update-queued">{t("runtime.updateQueuedText")}</span></Banner>}
       {sf && (
         <Banner tone="err" title="ShroudForge" actions={newest && <Button size="s" variant="danger" disabled={running || busy} onClick={() => setSwitchSf(newest)}>{t("runtime.switchSf")}</Button>}>
           {t("runtime.sfText")}

@@ -2,6 +2,7 @@
 // Linux host only: the lifetime model and real service table, with no game, GPU or Wine.
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include "../character_preview.cpp"
@@ -55,6 +56,20 @@ static void inputs_contract() {
     };
     CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, layout, 2, &inputs, fault));
     CHECK(inputs.sequence == 0 && inputs.prefix.front() == 0 && inputs.prefix.back() == 0);
+    // the readable prefix is the end of the last field read, from the build's own offsets (play data fields +8 on 27054636)
+    CHECK(kpreview::layout_end(layout) == 0x1134);
+    kpreview::InputLayout moved;
+    moved.prefix = 0x8c8; moved.prefix_mask = 0x1134; moved.selection_mask = 0x1138;
+    moved.hair_color = 0x111c; moved.beard_color = 0x1120; moved.setup = 0x1108;
+    moved.bytes = kpreview::layout_end(moved);
+    CHECK(moved.bytes == 0x113c && kpreview::valid_input_layout(moved));
+    std::vector<uint8_t> moved_play(moved.bytes, 0);
+    const uint32_t selection = 0x5678;
+    std::memcpy(moved_play.data() + moved.selection_mask, &selection, sizeof selection);
+    CHECK(kpreview::copy_inputs(moved_play.data(), moved.bytes, moved, 3, &inputs, copy) && inputs.selection_mask == 0x5678);
+    auto far = moved; far.prefix = UINT32_MAX;
+    far.bytes = kpreview::layout_end(far);
+    CHECK(far.bytes == 0 && !kpreview::valid_input_layout(far));
     CHECK(kpreview::force_result(0, 0xfedcba9876543200ull) == 0xfedcba9876543200ull);
     CHECK(kpreview::force_result(0, 0xfedcba9876543201ull) == 0xfedcba9876543201ull);
     CHECK(kpreview::force_result(1, 0xfedcba9876543200ull) == 0xfedcba9876543201ull);
@@ -288,13 +303,17 @@ int main() {
     static KilnOwnerRetiringFn revoked = nullptr;
     static KilnWorldEventFn world_event = nullptr;
     static bool feature_enabled = false, on_client = true, world_live = true, lookup_fault = false;
+    // sigdb's measured-build qualification as the core answers it ("qualified/<feature>"), and the running exe: the
+    // service compiles in no build, so any exe the core qualifies installs and any other does not
+    static bool qualified = true, layout_27054636 = false;
+    static const char* exe_sha256 = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
     static uintptr_t installed_site = 0;
     static KilnMidFn mid_callback = nullptr;
     static void* mid_user = nullptr;
     static unsigned installs = 0, lookups = 0;
     static std::vector<uint8_t> play(0x1134, 0);
     static uint8_t* current_play = play.data();
-    static uint32_t readable_bytes = 0x1134;
+    static uint32_t prefix_bytes = 0x840;
     client.header = {sizeof client, 1};
     client.state = [](KilnClientState* out) -> KilnResult { *out = client_state; return KILN_OK; };
     hooks.header = {sizeof hooks, 2};
@@ -307,12 +326,12 @@ int main() {
     KilnApi host{}; host.size = sizeof host;
     host.build_info = [](KilnBuildInfo* out) -> KilnResult {
         out->side = KILN_SIDE_CLIENT;
-        std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s",
-                      "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77");
+        std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", exe_sha256);
         return KILN_OK;
     };
     host.feature = [](KilnStr name) -> bool {
-        return feature_enabled && std::strcmp(name.ptr, "ui.character_preview_backend") == 0;
+        const std::string n(name.ptr, name.len);
+        return feature_enabled && (n == "ui.character_preview_backend" || (qualified && n == "qualified/ui.character_preview_backend"));
     };
     host.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         *out = std::strcmp(name.ptr, "preview/PredicateResult") == 0 ? 0x140388ef7ull : 0;
@@ -322,8 +341,14 @@ int main() {
         const std::pair<const char*, uint32_t> values[] = {
             {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
             {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118}, {"preview/play.setup", 0x1100},
-            {"preview/play.readable_bytes", readable_bytes}, {"preview/play.prefix_bytes", 0x840}};
-        for (const auto& [key, value] : values) if (std::strcmp(name.ptr, key) == 0) { *out = value; return KILN_OK; }
+            {"preview/play.prefix_bytes", prefix_bytes}};  // no readable size: the offsets give it (layout_end)
+        // client 27054636's capture of the same fields (the play data's fields moved by 8; sigdb, per build)
+        const std::pair<const char*, uint32_t> values_27054636[] = {
+            {"preview/play.prefix", 0x8c8}, {"preview/play.prefix_mask", 0x1134}, {"preview/play.selection_mask", 0x1138},
+            {"preview/play.hair_color", 0x111c}, {"preview/play.beard_color", 0x1120}, {"preview/play.setup", 0x1108},
+            {"preview/play.prefix_bytes", prefix_bytes}};
+        for (const auto& [key, value] : layout_27054636 ? values_27054636 : values)
+            if (std::strcmp(name.ptr, key) == 0) { *out = value; return KILN_OK; }
         return KILN_ERR_NOT_FOUND;
     };
     host.on_world_thread = [](uint32_t kind) -> bool { return kind == KILN_WORLD_CLIENT && on_client; };
@@ -366,10 +391,16 @@ int main() {
 
     // No rendering backend: the ONLY installed hook is the producer-local result at +0x97, never the predicate.
     feature_enabled = true;
-    readable_bytes = 1;
+    // the names resolve, but the core does not qualify this exe (sigdb's qualification names other builds): nothing
+    // goes in, not even the producer result hook
+    qualified = false;
+    kui::preview_ready(&host, 99);
+    CHECK(installs == 0);
+    qualified = true;
+    prefix_bytes = 0x841;
     kui::preview_ready(&host, 99);
     CHECK(installs == 0); // a qualified feature without a safe layout still cannot install
-    readable_bytes = 0x1134;
+    prefix_bytes = 0x840;
     kui::preview_ready(&host, 99);
     CHECK(installs == 1 && installed_site == 0x140388ef7ull && installed_site != 0x1412219f0ull);
     CHECK(mid_callback && mid_user);
@@ -427,6 +458,30 @@ int main() {
     CHECK(!kui::preview_snapshot(&captured)); // refresh the binding before reading a replacement player's fields
     regs = untouched; mid_callback(&regs, mid_user);
     CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    CHECK(api->release(h) == KILN_OK && kui::images.empty());
+
+    // Client 27054636 (another exe the core qualifies): the same service, no build compiled in, reads that build's
+    // captured play-data fields (+8), and its readable part is those offsets' end (0x113c).
+    exe_sha256 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";
+    layout_27054636 = true;
+    static std::vector<uint8_t> play_27054636(0x113c, 0);
+    for (size_t n = 0; n != 0x840; ++n) play_27054636[0x8c8 + n] = static_cast<uint8_t>(n ^ 0x5a);
+    const auto set_new = [&](size_t offset, uint32_t value) { std::memcpy(play_27054636.data() + offset, &value, 4); };
+    set_new(0x1134, 0x4321); set_new(0x1138, 0x8765); set_new(0x111c, 71); set_new(0x1120, 32);
+    play_27054636[0x1108] = 1;
+    current_play = play_27054636.data();
+    kui::preview_ready(&host, 99);
+    CHECK(installs == 1 && installed_site == 0x140388ef7ull);  // the same result hook, already in (the fake's one site)
+    CHECK(api->create(24, 20, 30, &h) == KILN_OK);
+    CHECK(kui::preview_snapshot(&captured));
+    CHECK(captured.prefix.front() == 0x5a && captured.prefix.back() == static_cast<uint8_t>(0x83f ^ 0x5a) && captured.gender == 1);
+    CHECK(captured.prefix_mask == 0x4321 && captured.selection_mask == 0x8765 && captured.hair_color == 71 && captured.beard_color == 32);
+    CHECK(api->release(h) == KILN_OK);
+    // the same exe once the core no longer qualifies it (a sigdb without its entry): off again
+    qualified = false;
+    kui::preview_ready(&host, 99);
+    CHECK(api->create(25, 20, 30, &h) == KILN_OK);
+    CHECK(!kui::preview_snapshot(&captured));
     CHECK(api->release(h) == KILN_OK && kui::images.empty());
     std::printf("character_preview_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

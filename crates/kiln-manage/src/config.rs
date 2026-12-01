@@ -13,6 +13,43 @@ use std::path::{Path, PathBuf};
 pub const SCHEMA_DIR: &str = ".schema";
 pub const NATIVE_STATE: &str = "native.json";
 
+/// The top-level or per-side game build policy in kiln.json.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BuildPolicy {
+    #[default]
+    Ask,
+    VerifiedOnly,
+    Any,
+}
+
+impl BuildPolicy {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ask" => Some(Self::Ask),
+            "verified-only" => Some(Self::VerifiedOnly),
+            "any" => Some(Self::Any),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::VerifiedOnly => "verified-only",
+            Self::Any => "any",
+        }
+    }
+}
+
+/// The configured build policy before the runtime makes its decision for this start.
+pub fn build_policy(text: &str, side: &str) -> BuildPolicy {
+    let Ok(doc) = jsonc::parse(text.trim_start_matches('\u{feff}')) else { return BuildPolicy::Ask };
+    let parse = |section: &serde_json::Value| section["policy"].as_str().and_then(BuildPolicy::parse);
+    let top = if parse(&doc) == Some(BuildPolicy::Any) { BuildPolicy::Any } else { BuildPolicy::Ask };
+    doc.get(side).and_then(parse).unwrap_or(top)
+}
+
 /// Which config folder (Tauri commands): `{"profile": id}` | `{"server": id}` | `{"game": id}` (kiln/config).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -54,7 +54,7 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `service-older` | the service is here but older than the caller needs |
 | `wrong-side` | server only on a client, or client only on a server |
 | `needs-kiln-client` | works only for players whose client runs Kiln |
-| `policy` | switched off by configuration or by the build policy (safe idle on an unverified build) |
+| `policy` | switched off by configuration or by the build policy (safe idle on an unverified build, a gate hold, a hold in the running exe's build record) |
 | `faulted` | it was on and faulted, or its hook could not be installed |
 | `offline` | no game in this process (the test kit, a tool) |
 | `session` | waits for the session (no world yet, world data not loaded); the usual reason of a pending row |
@@ -85,10 +85,16 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
   { "preview": ["camera.fov"], "client": { "preview": true } }
   ```
 - **Opening a capability for good:** remove its entry from the list in the commit that records the passed checks.
+- **Held on one game build** (since 0.2.0-dev.32.5): the build record of the running exe can hold a sigdb feature or
+  a capability row ([sigport.md](../sigport.md#holds)). Such a row is held the same way, with the text
+  `game test pending: <the record's reason> (held on this game build)`; `"preview"` does not lift it, and a held
+  sigdb feature is off in sigdb as well.
 
 ## Rows the core fills
 - Every sigdb feature, source `sigdb`. An unavailable one says `symbol-missing` with the symbol, `policy` in safe idle,
-  or `faulted` for the `tick*` features and `world.lifecycle` when their hook is not installed or faulted.
+  or `faulted` for the `tick*` features and `world.lifecycle` when their hook is not installed or faulted. One the
+  running exe's build record holds shows its held row instead (`policy`, source `core`, "game test pending: <reason>
+  (held on this game build)"; since 0.2.0-dev.32.5).
 - Every in-core service and every published service, `kiln.<service>`, with `v<n>` as text.
 - `world.stop_drain.server`, `world.stop_drain.client`, `world.stop_drain.prediction` (since 0.2.0-dev.29): what the core
   guarantees about a world kind's jobs when it dispatches that world's `KILN_WORLD_STOPPING`. Available: drained by the

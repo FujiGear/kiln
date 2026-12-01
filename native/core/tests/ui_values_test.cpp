@@ -1264,11 +1264,18 @@ using UpdateHook = void (*)(void*);
 UpdateHook g_hook = nullptr;
 int g_original_calls = 0;
 
-void run_mid(const char* label, uintptr_t rsi, uintptr_t rdi, uintptr_t rbx) {
+// The update's frame at a mid: the held stack's pide sits in the stack slot [rsp + ui/held.pide_stack] (0x58 on client
+// 27054636, 0x60 on 26430625); edi is no longer the pide on 27054636 and is given a decoy here.
+alignas(16) uint8_t g_frame[0x100];
+int64_t g_pide_stack = 0x58;
+void run_mid(const char* label, uintptr_t rsi, uintptr_t rdi, uintptr_t rbx, uint32_t pide = 0) {
     KilnRegisters r{};
     r.rsi = rsi;
     r.rdi = rdi;
     r.rbx = rbx;
+    std::memset(g_frame, 0xee, sizeof g_frame);
+    put(g_frame, static_cast<size_t>(g_pide_stack), uint64_t{pide});
+    r.rsp = addr(g_frame);
     if (KilnMidFn fn = mid_at(label)) fn(&r, nullptr);
 }
 // The game's update as the raw link's continuation sees it.
@@ -1283,8 +1290,8 @@ void game_update(void* it) {
                 run_mid("ui.values/PlayerUiPlayCapture", e.play->at(), 0, 0);
                 break;
             case Event::Held:
-                run_mid("ui.values/HeldItemCapture", e.play->at(), 0xFFFFFFFF00000000ull | e.value,
-                        e.fuel ? 0x1000 : 0);
+                run_mid("ui.values/HeldItemCapture", e.play->at(), 0xFFFFFFFF00000000ull | (e.value ^ 0x5a5a),
+                        e.fuel ? 0x1000 : 0, e.value);
                 break;
             case Event::Nested:
                 g_hook(const_cast<std::vector<Event>*>(e.nested));
@@ -1317,8 +1324,10 @@ void prime_update() {
         {"ui/play.stamina", 0x584},    {"ui/play.staminaMax", 0x588},   {"ui/play.mana", 0x59c},
         {"ui/play.manaMax", 0x5a0},    {"ui/play.heldFuel", 0x2e40},    {"ui/play.heldFuelMax", 0x2e44},
         {"ui/play.models", 0x3060},    {"ui/play.modelsCount", 0x3068}, {"ui/model.owner", 0},
-        {"ui/model.stride", 0x8f70},   {"ui/model.views", 0x2d8},       {"ui/model.viewsCount", 0x2e0}};
+        {"ui/model.stride", 0x8f70},   {"ui/model.views", 0x2d8},       {"ui/model.viewsCount", 0x2e0},
+        {"ui/held.pide_stack", 0x58}};
     for (const auto& [k, v] : c) fake::constants[k] = v;
+    g_pide_stack = 0x58;
     put(g_regbuf, 0x20, addr(g_resource));
     put(g_resource, 0xfc, uint32_t{64});
     fake::client = ClientNow{77, 4, 12000};
@@ -3002,6 +3011,31 @@ void write_layout_validation() {
     }
 }
 
+// The held pair and the pide's stack slot are the build's captures: another place for the pair is taken as the build's
+// (shape checked), a pide slot out of an 8-bit rsp displacement's range, or none, is refused.
+void moved_layout() {
+    prime_update();
+    fake::constants["ui/play.heldFuel"] = 0x2e48;
+    fake::constants["ui/play.heldFuelMax"] = 0x2e4c;
+    auto r = reg_record();
+    CHECK(T()->subscribe(fake::owner("mod:held-moved"), KUI_HELD, 0, &pass, nullptr, &r) == KILN_OK && fake::mids.size() == 2,
+          "layout: a held pair at another place of the build installs (%zu mid)", fake::mids.size());
+    for (int64_t bad : {int64_t(0), int64_t(-1), int64_t(0x100)}) {
+        prime_update();
+        fake::constants["ui/held.pide_stack"] = bad;
+        r = reg_record();
+        CHECK(T()->subscribe(fake::owner("mod:bad-pide"), KUI_HELD, 0, &pass, nullptr, &r) == KILN_ERR_UNAVAILABLE &&
+                  fake::mids.empty(),
+              "layout: reject ui/held.pide_stack=%lld before hooking", (long long)bad);
+    }
+    prime_update();
+    fake::constants.erase("ui/held.pide_stack");
+    r = reg_record();
+    CHECK(T()->subscribe(fake::owner("mod:no-pide"), KUI_HELD, 0, &pass, nullptr, &r) == KILN_ERR_UNAVAILABLE &&
+              fake::mids.empty(),
+          "layout: the held kind needs ui/held.pide_stack");
+}
+
 #include "ui_values_gemforge_test.inc"
 #include "ui_values_sockets_test.inc"
 #include "ui_values_sources_test.inc"
@@ -3023,6 +3057,7 @@ int main() {
     sources_tests();
     runtime_write_faults();
     write_layout_validation();
+    moved_layout();
     unknown_layout();
     table_and_arguments();
     quota();

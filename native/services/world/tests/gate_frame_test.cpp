@@ -398,7 +398,7 @@ KilnResult forget_through(Fixture& f, KilnOwner service, uint32_t creature, std:
 }
 uint32_t slot_entity(Fixture& f, uint32_t e, int slot) {
     uint32_t id = 0;
-    std::memcpy(&id, f.world.ents[e].aggro.data() + AT::kTargetsOffset + slot * AT::kTargetStride + AT::kTargetEntityIdOffset, 4);
+    std::memcpy(&id, f.world.ents[e].aggro.data() + AT::slot_entity(*gfx::g_build, static_cast<size_t>(slot)), 4);
     return id;
 }
 void test_ai_target_internal_forget_noted_keep() {
@@ -407,7 +407,7 @@ void test_ai_target_internal_forget_noted_keep() {
     f.world.game_select(11, 200);
     f.world.game_timer(11, 17);
     const uint32_t player = 200;
-    std::memcpy(f.world.ents[11].aggro.data() + AT::kTargetsOffset + AT::kTargetEntityIdOffset, &player, 4);
+    std::memcpy(f.world.ents[11].aggro.data() + AT::slot_entity(*gfx::g_build, 0), &player, 4);
     const auto counter = f.world.target_counter(11);
     check(forget_through(f, combat, 11, {sheltered_by(200, {{1, a}, {2, b}})}) == KILN_OK && f.world.target(11) == 200 &&
               slot_entity(f, 11, 0) == 200,
@@ -488,6 +488,87 @@ void test_ai_target_internal_prefer_noted_keep() {
     check(f.world.target(11) == 200 && f.world.timer(11) == 0 &&
               has(report(*f.g), R"({"mod":"preferrer","ref":"frame[e:11].ai.target","outcome":"kept")"),
           "test_ai_target_internal_prefer_noted_keep: the owner's removal keeps the selection and lets the timer go");
+}
+
+// Game update 27054986 over the real Gate: the field's mapping follows the build's layout (unknown: gate:unmapped with its
+// reason in resolve and an immediate refusal, transform fields untouched), and on server 27054986's components (DynamicAggro
+// 0xaf0) a Gate write, the shelter's forget and PreferTarget apply at that build's offsets.
+void test_ai_target_layout_per_build() {
+    {
+        const AT::Layout unknown{};
+        const std::string why = "kiln.types is not loaded";
+        Fixture f({}, nullptr, KILN_OK, &unknown, why);
+        target_entities(f);
+        const auto m = f.mod("layout-unknown");
+        KilnGateField field{};
+        field.size = sizeof field;
+        f.g->resolve(ks("frame[e:11].ai.target"), &field, nullptr);
+        const std::string reason = "gate:unmapped: ai.target: no layout for this build: " + why;
+        check(field.mapping == KILN_REGISTRY_UNMAPPED && std::string(field.reason) == reason,
+              "test_ai_target_layout_per_build: an unknown layout maps the field gate:unmapped with the reason (" +
+                  std::string(field.reason) + ")");
+        const auto marks = f.world.target_marks;
+        f.world.game_select(11, 100);
+        const auto r = res(*f.g, f.put_target(m, 11, vi(200)));
+        ticks(f, 3);
+        check(r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == reason && f.world.target(11) == 100 &&
+                  f.world.target_marks == marks && f.world.target_pair_submitted == 0,
+              "test_ai_target_layout_per_build: a write is refused at once with that reason, nothing submitted");
+        const auto combat = f.core.make("service:kiln-combat");
+        check(forget_through(f, combat, 11, {sheltered_by(200, {{1, m}})}) == KILN_ERR_UNAVAILABLE &&
+                  prefer_through(f, m, 11, 200) == KILN_ERR_UNAVAILABLE,
+              "test_ai_target_layout_per_build: the shelter's forget and PreferTarget are refused (ready says why)");
+        const auto transform = f.put(m, GF::kScaleX, 11, 1.5);
+        ticks(f, 2);
+        check(res(*f.g, transform).outcome == KILN_GATE_APPLIED && f.world.get(11, GF::kScaleX) == 1.5,
+              "test_ai_target_layout_per_build: transform fields are unaffected");
+    }
+    {
+        gfx::g_build = &aibuilds::kNew;  // server 27054986's creatures, and its reflection's layout
+        {
+            Fixture f;
+            target_entities(f);
+            check(f.world.ents.at(11).aggro.size() == 0xaf0, "test_ai_target_layout_per_build: 27054986's DynamicAggro is 0xaf0");
+            KilnGateField field{};
+            field.size = sizeof field;
+            f.g->resolve(ks("frame[e:11].ai.target"), &field, nullptr);
+            check(field.mapping == KILN_REGISTRY_MAPPED, "test_ai_target_layout_per_build: 27054986's layout maps the field");
+            const auto m = f.mod("layout-new");
+            const auto once = f.put_target(m, 11, vi(300));
+            ticks(f, 3);
+            check(res(*f.g, once).outcome == KILN_GATE_APPLIED && f.world.target(11) == 300,
+                  "test_ai_target_layout_per_build: a Gate write applies on 27054986");
+            int64_t timer = 0;
+            const auto h = f.pin_target(m, 11, vi(200));
+            ticks(f, 3);
+            std::memcpy(&timer, f.world.ents.at(11).aggro.data() + 0xae0, 8);
+            check(h && f.world.target(11) == 200 && timer == INT64_MAX,
+                  "test_ai_target_layout_per_build: a pin holds the switch timer at +0xae0 on 27054986");
+            f.g->release(m, h, KILN_GATE_REMOVAL_KEEP);
+            ticks(f, 4);
+            const auto combat = f.core.make("service:kiln-combat");
+            const uint32_t player = 200;
+            std::memcpy(f.world.ents.at(11).aggro.data() + 3 * 0x1a8 + 0x34, &player, 4);
+            std::memset(f.world.ents.at(11).aggro.data() + 0x9f0 + 3 * 0x28 + 8, 0x5a, 8);
+            check(forget_through(f, combat, 11, {sheltered_by(200, {{1, m}})}) == KILN_OK,
+                  "test_ai_target_layout_per_build: the shelter's forget is accepted on 27054986");
+            ticks(f, 3);
+            const auto& a = f.world.ents.at(11).aggro;
+            check(slot_entity(f, 11, 3) == 0 &&
+                      std::all_of(a.begin() + 3 * 0x1a8, a.begin() + 4 * 0x1a8, [](uint8_t b) { return b == 0; }) &&
+                      std::all_of(a.begin() + 0x9f0 + 3 * 0x28 + 8, a.begin() + 0x9f0 + 3 * 0x28 + 16,
+                                  [](uint8_t b) { return b == 0; }) &&
+                      f.world.target(11) == 0,
+                  "test_ai_target_layout_per_build: it resets slot 3 (0x1a8 bytes at +0x4f8) and its next check at +0xa80, "
+                  "and drops the selection, on 27054986");
+            check(prefer_through(f, m, 11, 300) == KILN_OK, "test_ai_target_layout_per_build: PreferTarget accepted on 27054986");
+            ticks(f, 3);
+            std::memcpy(&timer, f.world.ents.at(11).aggro.data() + 0xae0, 8);
+            check(f.world.target(11) == 300 && timer == INT64_MAX,
+                  "test_ai_target_layout_per_build: PreferTarget selects and arms the timer at +0xae0 on 27054986");
+        }
+        gfx::g_build = &aibuilds::kOld;
+    }
 }
 
 void test_ai_target_after_programs_and_world_change() {
@@ -636,7 +717,9 @@ void test_entity_ref_keys() {
     Fixture f;
     const KilnOwner a = f.mod("grower");
     const uint64_t s1 = 3ull << 60 | 0x0123456789abcdefull;  // kiln.spawn's stamp of a SpawnTime
-    f.world.spawn(5000, 1.0, 7);
+    KilnObjectRef opened{};
+    opened.generation = 0;
+    f.world.spawn(5000, 1.0, GT::Host::opened(opened, 0).generation);
     f.world.ents[5000].stamp = s1;
     KilnGateField fd{};
     fd.size = sizeof fd;
@@ -660,7 +743,8 @@ void test_entity_ref_keys() {
     check(f.world.get(5000, GF::kScaleY) == 2.0 && f.world.stamp_calls == calls,
           "held at 2.0; the spawn's stamp is not asked again for its generation (" + std::to_string(f.world.stamp_calls) + " calls)");
     // the id is another spawn's now: the old ref is stale, its pin gone, the new entity untouched
-    f.world.spawn(5000, 1.0, 8);
+    opened.generation = 1;  // specifically the first reuse: must not hit generation 0's cached stamp
+    f.world.spawn(5000, 1.0, GT::Host::opened(opened, 0).generation);
     f.world.ents[5000].stamp = 3ull << 60 | 0x0123456789abcdf0ull;
     const uint64_t t2 = f.put(a, GF::kScaleX, 5000, 3.0, s1);
     f.tick();
@@ -915,6 +999,7 @@ int main() {
     test_ai_target_internal_forget_noted_keep();
     test_ai_target_internal_backlog_key_aliases();
     test_ai_target_internal_prefer_noted_keep();
+    test_ai_target_layout_per_build();
     test_extra_frame_field_dispatch();
     test_extra_frame_field_shared_backlog();
     test_reads_and_budget();

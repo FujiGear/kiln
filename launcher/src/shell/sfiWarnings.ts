@@ -20,16 +20,14 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning } from "../api/commands";
+import type { BuildCheck, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning } from "../api/commands";
 import { t } from "../i18n";
 
-/** One dialog that waits: the preflight to show, and how many dialogs this start showed before it (0: the first). */
-export interface StartAsk {
-  id: number;
-  preflight: Preflight;
-  round: number;
-  answer: (go: boolean) => void;
-}
+type StartWarningRequest =
+  | { kind: "sfi"; preflight: Preflight; round: number }
+  | { kind: "unverified-build"; build: string };
+
+export type StartAsk = StartWarningRequest & { id: number; answer: (go: boolean) => void };
 
 /** The dialogs waiting, the oldest shown first, and how many dialog hosts are mounted (AppShell, DeckApp). */
 export const useStartWarnings = create<{ asks: StartAsk[]; hosts: number }>(() => ({ asks: [], hosts: 0 }));
@@ -39,7 +37,7 @@ let seq = 0;
 /** Shows the warnings and waits for the player: true for "Continue without these mods", false for Cancel, Escape,
  *  back, a click beside the dialog or the dialog going away. With no host mounted, false at once: a start nobody could
  *  look at is never confirmed. */
-export function askStartWarnings(preflight: Preflight, round = 0): Promise<boolean> {
+function queueStartWarning(warning: StartWarningRequest): Promise<boolean> {
   if (useStartWarnings.getState().hosts <= 0) return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     const id = ++seq;
@@ -47,8 +45,16 @@ export function askStartWarnings(preflight: Preflight, round = 0): Promise<boole
       useStartWarnings.setState((s) => ({ asks: s.asks.filter((a) => a.id !== id) }));
       resolve(go);
     };
-    useStartWarnings.setState((s) => ({ asks: [...s.asks, { id, preflight, round, answer }] }));
+    useStartWarnings.setState((s) => ({ asks: [...s.asks, { ...warning, id, answer }] }));
   });
+}
+
+export function askStartWarnings(preflight: Preflight, round = 0): Promise<boolean> {
+  return queueStartWarning({ kind: "sfi", preflight, round });
+}
+
+function askUnverifiedBuild(build: string): Promise<boolean> {
+  return queueStartWarning({ kind: "unverified-build", build });
 }
 
 /** For a dialog host: counts it while mounted, and answers Cancel to every waiting dialog when the last one goes.
@@ -87,17 +93,29 @@ const otherGame = (): KilnError => ({ code: "refused", message: t("sfBackend.sta
 
 /** The three commands the check before Play uses (tests give their own). */
 export interface StartIo {
+  gameBuild?: (gameId: GameId) => Promise<BuildCheck | null>;
   play: (gameId: GameId, req: LaunchRequest) => Promise<LaunchResult>;
   confirm: (gameId: GameId, token: string, req: LaunchRequest) => Promise<LaunchResult>;
   cancel: (gameId: GameId, token: string) => Promise<boolean>;
 }
-const apiIo: StartIo = { play: api.launchPlay, confirm: api.launchConfirm, cancel: api.launchCancel };
+const apiIo: StartIo = {
+  gameBuild: async (gameId) => (await api.gameStatus(gameId)).build ?? null,
+  play: api.launchPlay,
+  confirm: api.launchConfirm,
+  cancel: api.launchCancel,
+};
 
 /** The start of `req` in `gameId` with the check before Play: launch_play (the prepare), the dialog when it answers
  *  warnings, confirm of exactly that token. A changed set of warnings (consent_required with a new preflight) is a new dialog. Cancel
  *  drops the token and rejects with canceledStart(); any other failure rejects as it came (its token cancelled, in
  *  case the confirm never reached the backend). `gameId` travels with the call: never a closure's game. */
-export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo): Promise<LaunchResult> {
+export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild): Promise<LaunchResult> {
+  if (req.mode === "profile" || req.mode === "once") {
+    const build = await io.gameBuild?.(gameId).catch(() => null);
+    if (build && !build.known && (build.policy ?? "ask") === "ask" && !(await askBuild(build.sha256.slice(0, 8)))) {
+      throw canceledStart();
+    }
+  }
   // launch_play is the prepare: it runs the start up to the check and opens nothing while warnings wait (answering
   // them as a preflight); without warnings it starts at once, so a start with nothing to say costs one refresh, not two
   let p: Preflight;

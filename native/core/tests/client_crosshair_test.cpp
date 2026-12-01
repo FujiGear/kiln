@@ -37,8 +37,11 @@ __attribute__((no_sanitize("address", "thread", "undefined"))) void on_malloc(co
 __attribute__((no_sanitize("address", "thread", "undefined"))) void on_free(const volatile void*) {}
 
 constexpr uint32_t kHit = 0xa90;  // client/crosshair.hit on client 26430625
+// client/crosshair.distance on clients 26430625 and 27054636: the block the hit row's squared distance starts (26430625
+// also kept a copy at +0x68, which 27054636 no longer writes)
+constexpr uint32_t kDistance = 0x58;
 
-// A result as the game's trace writes it (client 26430625, docs/re/client.md).
+// A result as the game's trace writes it (clients 26430625 and 27054636, docs/re/client.md).
 struct Result {
     uint8_t b[ch::kResultBytes]{};
     Result& status(uint8_t s) { b[0] = s; return *this; }
@@ -48,7 +51,8 @@ struct Result {
     Result& normal(float x, float y, float z) { return f32(0x14, x).f32(0x18, y).f32(0x1c, z); }
     Result& material(uint8_t m) { b[0x60] = m; b[0x61] = 1; return *this; }
     Result& entity(uint32_t e) { return u32(0x64, e); }
-    Result& distance_sq(float d2) { return f32(0x68, d2); }
+    Result& distance_sq(float d2) { return f32(kDistance, d2); }
+    Result& stale(size_t at, float v) { return f32(at, v); }  // a field the trace does not write on this build
 };
 Result terrain_hit() {
     return Result{}.status(0).position(1024.5f, 37.25f, -2048.75f).normal(0, 1, 0).material(37).distance_sq(36.0f);
@@ -123,6 +127,7 @@ void reset() {
 // A ready build with a live session 3 at step 100, installed by a first get.
 void ready() {
     reset();
+    ch::set_distance_offset(kDistance);
     ch::set_installer(&install_bound);
     live(3, 100);
     KilnCrosshairHit h = fresh_out();
@@ -132,7 +137,7 @@ void ready() {
 
 void decoder() {
     KilnCrosshairHit h{};
-    ch::decode(terrain_hit().b, &h);
+    ch::decode(terrain_hit().b, kDistance, &h);
     check(h.flags == (KILN_CROSSHAIR_HIT | KILN_CROSSHAIR_POSITION | KILN_CROSSHAIR_NORMAL | KILN_CROSSHAIR_DISTANCE |
                       KILN_CROSSHAIR_MATERIAL),
           "decode: a terrain hit has position, normal, distance and material, no entity", std::to_string(h.flags));
@@ -144,7 +149,7 @@ void decoder() {
           std::to_string(h.distance));
 
     h = {};
-    ch::decode(Result{}.status(0).position(1, 2, 3).normal(0.6f, 0.8f, 0).entity(4711).distance_sq(2.25f).b, &h);
+    ch::decode(Result{}.status(0).position(1, 2, 3).normal(0.6f, 0.8f, 0).entity(4711).distance_sq(2.25f).b, kDistance, &h);
     check(h.flags == (KILN_CROSSHAIR_HIT | KILN_CROSSHAIR_POSITION | KILN_CROSSHAIR_NORMAL | KILN_CROSSHAIR_DISTANCE |
                       KILN_CROSSHAIR_ENTITY) &&
               h.entity == 4711 && h.material == 0 && h.distance == 1.5f,
@@ -152,40 +157,54 @@ void decoder() {
 
     h = {};
     // the game's miss: every field zeroed, status 31
-    ch::decode(Result{}.status(KILN_CROSSHAIR_STATUS_NOTHING).b, &h);
+    ch::decode(Result{}.status(KILN_CROSSHAIR_STATUS_NOTHING).b, kDistance, &h);
     check(h.flags == 0 && h.status == 31 && h.entity == 0 && h.material == 0 && h.distance == 0 && h.position[0] == 0,
           "decode: a miss (31) sets nothing but the status");
     h = {};
     // a miss never reports the bytes it happens to carry
-    ch::decode(terrain_hit().status(KILN_CROSSHAIR_STATUS_NO_CAMERA).entity(9).b, &h);
+    ch::decode(terrain_hit().status(KILN_CROSSHAIR_STATUS_NO_CAMERA).entity(9).b, kDistance, &h);
     check(h.flags == 0 && h.status == 21 && h.entity == 0 && h.material == 0, "decode: no camera (21) is a miss too");
 
     const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
     h = {};
-    ch::decode(terrain_hit().position(nan, 0, 0).b, &h);
+    ch::decode(terrain_hit().position(nan, 0, 0).b, kDistance, &h);
     check((h.flags & KILN_CROSSHAIR_POSITION) == 0 && (h.flags & KILN_CROSSHAIR_HIT), "decode: a NaN position is unset");
     h = {};
-    ch::decode(terrain_hit().position(1e9f, 0, 0).b, &h);
+    ch::decode(terrain_hit().position(1e9f, 0, 0).b, kDistance, &h);
     check((h.flags & KILN_CROSSHAIR_POSITION) == 0, "decode: a position outside any world is unset");
     h = {};
-    ch::decode(terrain_hit().normal(0, 2, 0).b, &h);
+    ch::decode(terrain_hit().normal(0, 2, 0).b, kDistance, &h);
     check((h.flags & KILN_CROSSHAIR_NORMAL) == 0 && h.normal[1] == 0, "decode: a normal that is not unit length is unset");
     h = {};
-    ch::decode(terrain_hit().normal(0, inf, 0).b, &h);
+    ch::decode(terrain_hit().normal(0, inf, 0).b, kDistance, &h);
     check((h.flags & KILN_CROSSHAIR_NORMAL) == 0, "decode: an infinite normal is unset");
     for (float d2 : {-1.0f, nan, inf, 2.0e6f}) {
         h = {};
-        ch::decode(terrain_hit().distance_sq(d2).b, &h);
+        ch::decode(terrain_hit().distance_sq(d2).b, kDistance, &h);
         check((h.flags & KILN_CROSSHAIR_DISTANCE) == 0 && h.distance == 0, "decode: a squared distance out of range is unset",
               std::to_string(d2));
     }
     h = {};
-    ch::decode(terrain_hit().distance_sq(0).b, &h);
+    ch::decode(terrain_hit().distance_sq(0).b, kDistance, &h);
     check((h.flags & KILN_CROSSHAIR_DISTANCE) && h.distance == 0, "decode: a hit at the trace's start is distance 0");
+
+    // the squared distance is read where sigdb's per-build capture says (client/crosshair.distance): client 27054636
+    // writes nothing at +0x68, so whatever the frame held there is never the distance
+    ch::decode(terrain_hit().stale(0x68, 1.0f).b, kDistance, &h);
+    check((h.flags & KILN_CROSSHAIR_DISTANCE) && h.distance == 6.0f, "decode: the distance comes from the captured offset",
+          std::to_string(h.distance));
+    ch::decode(terrain_hit().stale(0x68, 1.0f).b, 0x68, &h);
+    check((h.flags & KILN_CROSSHAIR_DISTANCE) && h.distance == 1.0f, "decode: another build's offset is read as given");
+    for (uint32_t at : {static_cast<uint32_t>(ch::kResultBytes - 3), static_cast<uint32_t>(ch::kResultBytes), 0xffffffffu}) {
+        ch::decode(terrain_hit().b, at, &h);
+        check((h.flags & KILN_CROSSHAIR_DISTANCE) == 0 && h.distance == 0 && (h.flags & KILN_CROSSHAIR_POSITION),
+              "decode: an offset outside the result leaves only the distance unset", std::to_string(at));
+    }
 }
 
 void refusals() {
     reset();
+    ch::set_distance_offset(kDistance);
     ch::set_installer(&install_bound);
     live(3, 100);
     KilnCrosshairHit h = fresh_out();
@@ -296,6 +315,37 @@ void lazy_install() {
     check(g_installs == 1, "get: a failed install is never tried again");
     ch::set_installer(&install_bound);
     check(!ch::install_failed(), "set_installer clears install_failed");
+}
+
+// The result's distance offset comes from sigdb (client/crosshair.distance) through set_distance_offset; a test reset
+// forgets it, and without one a hit has every field but the distance.
+void distance_offset() {
+    ready();
+    Frame f;
+    f.put(terrain_hit().stale(0x68, 1.0f));
+    ch::observe(f.rbp(), kMem);
+    KilnCrosshairHit h = fresh_out();
+    uint32_t reason = 99;
+    ch::get(client(), &h, &reason);
+    check((h.flags & KILN_CROSSHAIR_DISTANCE) && h.distance == 6.0f, "distance: read at the given offset",
+          std::to_string(h.distance));
+    ch::set_distance_offset(ch::kResultBytes);
+    live(3, 101);
+    ch::observe(f.rbp(), kMem);
+    h = fresh_out();
+    ch::get(client(), &h, &reason);
+    check(reason == KILN_CROSSHAIR_REASON_NONE && h.sequence == 2 && (h.flags & KILN_CROSSHAIR_HIT) &&
+              (h.flags & KILN_CROSSHAIR_DISTANCE) == 0 && h.distance == 0 && h.material == 37 && h.position[1] == 37.25,
+          "distance: an offset outside the result gives the hit without a distance", std::to_string(h.sequence));
+    ch::reset_for_tests();
+    ch::set_installer(&install_bound);
+    live(5, 1);
+    ch::get(client(), &h, &reason);
+    ch::observe(f.rbp(), kMem);
+    h = fresh_out();
+    ch::get(client(), &h, &reason);
+    check((h.flags & KILN_CROSSHAIR_HIT) && (h.flags & KILN_CROSSHAIR_DISTANCE) == 0,
+          "distance: reset_for_tests forgets the offset");
 }
 
 void samples() {
@@ -524,6 +574,7 @@ void no_torn_samples() {
 int main() {
     __sanitizer_install_malloc_and_free_hooks(&on_malloc, &on_free);
     decoder();
+    distance_offset();
     refusals();
     lazy_install();
     samples();

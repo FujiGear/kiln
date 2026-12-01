@@ -4,7 +4,9 @@
 // instance per live handle, rendered into Kiln-owned engine targets inside the game's own frame recording, and since
 // step 3 the bridge: each published target's VkImage is an external texture of Kiln's overlay (kui::vk, vk_external.h)
 // that kiln.ui's image draws (UiDraw.Image, RenderDraw.Image) sample; ui.character_preview reports when that works.
-// Static proof of every call, hook site and offset: character_preview_sigdb_test.py (sigdb client.d/character-preview).
+// Static proof of every call, hook site and offset: character_preview_sigdb_test.py (sigdb client.d/character-preview),
+// for each client build the feature's qualification names (the addresses below are client 26430625's; every value the
+// code uses comes from sigdb per build, preview_qualified_build).
 //  - RecordFrame entry (0x140861990): the application in RCX, kept for this call only (thread-local).
 //  - RecordHook (+0x5ef, before the frame context load and its finalizer): with work, the application check (R14 ==
 //    application + 0x34428) and a live frame context [RBP-0x38], the core retires what is done and, with demand, a
@@ -133,28 +135,42 @@ bool preview_symbol(const KilnApi* api, const char* name, uintptr_t* out) {
     return (api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out) || site_missing(name);
 }
 
-// Signature resolution can succeed on an unmeasured executable under the runtime's "any" policy. This bridge also
-// relies on statically proven queue and fixed-table lifetime contracts, so qualify the whole measured image before
-// installing even the producer hook, not merely the names found in its .text.
-bool preview_measured_build(const KilnApi* api) {
-    constexpr char measured[] = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
-    KilnBuildInfo build{};
-    build.size = sizeof build;
+// The executable's identity: a game client. False with the reason in g_cap_build_why.
+bool preview_client_build(const KilnApi* api, KilnBuildInfo* build) {
+    *build = {};
+    build->size = sizeof *build;
     g_cap_build_why[0] = 0;
-    if (!api->build_info || api->build_info(&build) != KILN_OK) {
+    if (!api->build_info || api->build_info(build) != KILN_OK) {
         std::snprintf(g_cap_build_why, sizeof g_cap_build_why, "the character preview's executable identity could not be read (KilnApi.build_info)");
         return false;
     }
-    if (build.side != KILN_SIDE_CLIENT) g_cap_client = false;
-    if (build.side != KILN_SIDE_CLIENT || std::memcmp(build.exe_sha256, measured, sizeof measured) != 0) {
-        std::snprintf(g_cap_build_why, sizeof g_cap_build_why,
-                      "the character preview is qualified only for client executable 26430625 (5d9ef2f1); this executable differs");
+    if (build->side != KILN_SIDE_CLIENT) {
+        g_cap_client = false;
+        std::snprintf(g_cap_build_why, sizeof g_cap_build_why, "the character preview draws only in a game client executable");
         return false;
     }
     return true;
 }
 
-bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
+// Signature resolution can succeed on an unmeasured executable under the runtime's "any" policy. This bridge also
+// relies on lifetime contracts read off each measured executable (two engine frames in flight and the frame begin's
+// wait, the graphics and present queue, the render-graph owner's fixed texture table, Render's terminal layout), so the
+// whole image must be one Kiln measured before even the producer hook goes in, not merely one whose .text has the names.
+// Those builds and the values measured on each are sigdb data (ui.character_preview_backend's "qualification", checked
+// against each exe by character_preview_sigdb_test.py); the core answers whether this exe is one of them
+// (sigdb::qualified through KilnApi.feature "qualified/<feature>": on, not held, and measured). Nothing about a build
+// is compiled in here.
+bool preview_qualified_build(const KilnApi* api, const KilnBuildInfo& build) {
+    constexpr char qualified[] = "qualified/ui.character_preview_backend";
+    if (api->feature(KilnStr{qualified, sizeof qualified - 1})) return true;
+    std::snprintf(g_cap_build_why, sizeof g_cap_build_why,
+                  "the character preview is measured only on the client builds its sigdb definition names; this executable "
+                  "(%.8s) is not one of them",
+                  build.exe_sha256);
+    return false;
+}
+
+bool preview_inputs_install(const KilnApi* api, KilnOwner owner, const KilnBuildInfo& build) {
     constexpr char feature[] = "ui.character_preview_backend";
     constexpr char label[] = "preview/PredicateResult";
     if (!api->feature || !api->symbol || !api->constant || !api->feature(KilnStr{feature, sizeof feature - 1})) {
@@ -166,6 +182,7 @@ bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
         else std::snprintf(g_cap_sites_why, sizeof g_cap_sites_why, "off on this build");
         return false;
     }
+    if (!preview_qualified_build(api, build)) return false;
     uintptr_t site = 0;
     if (!preview_symbol(api, label, &site)) return false;
     kpreview::InputLayout layout;
@@ -173,8 +190,8 @@ bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
     if (!preview_constant(api, "preview/play.prefix", &layout.prefix) || !preview_constant(api, "preview/play.prefix_mask", &layout.prefix_mask) ||
         !preview_constant(api, "preview/play.selection_mask", &layout.selection_mask) || !preview_constant(api, "preview/play.hair_color", &layout.hair_color) ||
         !preview_constant(api, "preview/play.beard_color", &layout.beard_color) || !preview_constant(api, "preview/play.setup", &layout.setup) ||
-        !preview_constant(api, "preview/play.readable_bytes", &layout.bytes) ||
         !preview_constant(api, "preview/play.prefix_bytes", &prefix_bytes)) return false;
+    layout.bytes = kpreview::layout_end(layout);  // the part of the play data read: this build's offsets decide it
     if (prefix_bytes != kpreview::kPrefixBytes || !kpreview::valid_input_layout(layout)) return site_missing("the UI play-data layout");
     g_cap_sites = true;  // so far: the backend's own names come next (preview_backend_resolve)
     if (!g_preview_predicate_hook && !g_preview_predicate_hook.install(api, owner, site, &hk_preview_predicate, label)) {
@@ -886,7 +903,8 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
         g_cap_client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;
         g_cap_sites = false;
         g_cap_sites_why[0] = 0;
-        g_preview_inputs_ready = preview_measured_build(api) && preview_inputs_install(api, owner);
+        KilnBuildInfo build;
+        g_preview_inputs_ready = preview_client_build(api, &build) && preview_inputs_install(api, owner, build);
         if (client && client->header.size >= offsetof(KilnClientApi, state) + sizeof(client->state) && client->state)
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, owner));

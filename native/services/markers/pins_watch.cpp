@@ -149,7 +149,9 @@ bool write_sites = false;
 std::mutex types_mu;
 std::shared_ptr<const std::vector<uint32_t>> types;
 uint64_t client_session = 0;
-constexpr uintptr_t kPublishedRegistry = 0x4667f0;
+// G38UiPlayData's published personal registry pointer: sigdb's pins/ui.registry, captured per build at the game's own
+// publication store (0x4667f0 on client 26430625, 0x469e00 on 27054636); 0 until pins_start read it.
+uintptr_t published_registry = 0;
 KilnStr text(const char* s) { return {s, std::strlen(s)}; }
 bool owner_alive(void*, KilnOwner owner) {
     uint32_t grants = 0;
@@ -160,7 +162,7 @@ bool registry_read(void*, uintptr_t* out) {
     __try {
         const uintptr_t world = g.api->world(KILN_WORLD_CLIENT);
         const uintptr_t ui = world ? g.api->singleton(world, text("G38UiPlayData")) : 0;
-        *out = ui ? *reinterpret_cast<const uintptr_t*>(ui + kPublishedRegistry) : 0;
+        *out = ui && published_registry ? *reinterpret_cast<const uintptr_t*>(ui + published_registry) : 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -241,9 +243,16 @@ void pins_start(bool pre) {
     const bool client = g.side == KILN_SIDE_CLIENT;
     bool sites = client && g.lifecycle && g.client_post && g.api->world && g.api->singleton && g.api->feature &&
                  g.api->feature(text("markers.personal_pins")) && sym("pins/Generation", &generation_fn) && sym("pins/ListHeader", &header_fn);
+    // Where G38UiPlayData publishes the registry: the build's own store, captured (its pattern ties it to the registry
+    // the client state's getter returns: pins/client_state.registry needs both captures to agree).
+    int64_t published = 0;
+    if (sites && (!g.api->constant || g.api->constant(text("pins/ui.registry"), &published) != KILN_OK || published <= 0 ||
+                  published % 8 != 0))
+        sites = false;
+    published_registry = sites ? static_cast<uintptr_t>(published) : 0;
     // The native copy layout is deliberately fixed; any captured change must be requalified before dereferencing it.
     const std::pair<const char*, int64_t> layout[] = {
-        {"pins/ui.registry", kPublishedRegistry}, {"pins/node.size", sizeof(Node)}, {"pins/node.x", 0}, {"pins/node.y", 8},
+        {"pins/node.size", sizeof(Node)}, {"pins/node.x", 0}, {"pins/node.y", 8},
         {"pins/node.z", 0x10}, {"pins/node.colour", 0x18}, {"pins/node.type", 0x1c}, {"pins/node.name", 0x20},
         {"pins/node.name_capacity", 128}, {"pins/node.name_len", 0xa0}, {"pins/node.slot", 0xa8},
         {"pins/node.prev", 0xb0}, {"pins/node.next", 0xb8}, {"pins/registry.head", 0x80},
