@@ -469,7 +469,12 @@ engines' mods") and 5.8.
     Library's (unless that is the folder): Kiln's copy in the game (`<game>/mods/<folder>/` for an EML mod a native DLL
     reads there and for XHL plugins, ShroudForge's mods folder for EML copies ShroudForge or Kiln's interpreter runs and
     for ShroudForge mods); a folder the player installed by hand, which wins over a copy of Kiln's (Kiln places none
-    beside it); or, for a plain EML mod kiln-eml runs from the Library, the Library entry itself. Placement treats a
+    beside it); or, for a plain EML mod kiln-eml runs from the Library, the Library entry itself (in Copy mode the
+    game's copy of it under `kiln/profiles/<profile>/eml/`, which is Kiln's copy: activation keeps one whose only change
+    is its settings file, so the player's values there stay and can be reset). Only the folder the
+    game reads now counts: a copy of Kiln's left elsewhere (in the other route's ShroudForge folder after a route
+    change, or kept back because its files changed after its own loader went) is read by nobody and is never shown as
+    the live file. Placement treats a
     changed `config.txt` / `config.ini` as the player's: in a game-folder copy and an EML copy it is kept and carried
     into the next version, and Kiln never puts the Library's file over it. That is why the file the game reads can say
     something else than the one in the Library.
@@ -479,8 +484,10 @@ engines' mods") and 5.8.
     version Kiln's copy is, else the profile's), and the keys that differ, the player's value beside the package
     default. Keys are read as `key = value` text: INI `[sections]`, plain `key=value` or `key: value` lines and a Lua
     `return { key = value, }` table; comments (`;`, `#`, `//`, `--`), spacing, order, quotes and the case of a key do
-    not count. A file of another shape only says "differs" (by its bytes, line endings aside). Only while the profile is
-    the one the selected game uses.
+    not count. A file of another shape only says "differs" (by its bytes, line endings aside); so does a file over 4 MiB,
+    which is never read as text (at most 4 MiB and one byte of any file is read). Only while the profile is the one the
+    selected game uses; a config file Kiln cannot read (a link on the way) never hides ShroudForge's own settings form
+    (launcher.log says why the block is missing).
   - *"Use the package's default"* (`engine_mods::config_default`, command `engine_config_default`). With the game
     closed (asked again under the engine lock), Kiln keeps the live file first, durably, as the next
     `<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/` (the newest has the highest number), then writes the
@@ -489,9 +496,10 @@ engines' mods") and 5.8.
     (`config_restore`, `engine_config_restore`, from the toast or "Put mine back" on the card) puts the kept copy back
     and removes it; what the live file held then is kept as another `.kept-N` unless it is the package's own file. A
     folder the player installed by hand is written only after the launcher asked and the player said yes (`own`);
-    without it the command is `conflict`. A Library-run mod is shown read-only: its Library entry stays as imported, so
-    there is nothing else to reset. ShroudForge's startup pass reads the mods' folders, so the next start after a change
-    runs it again once (a longer start; it is expected).
+    without it the command is `conflict`. A live, package or kept file over 4 MiB is `refused` with nothing kept or
+    written: Kiln never replaces a file it could not keep whole. A Library-run mod (not in Copy mode) is shown
+    read-only: its Library entry stays as imported, so there is nothing else to reset. ShroudForge's startup pass reads
+    the mods' folders, so the next start after a change runs it again once (a longer start; it is expected).
   - *A ShroudForge mod's changed `config.txt` holds back its updates.* ShroudForge keeps its settings in
     `extended.mod.json`, so placement counts a ShroudForge mod's `config.txt` as one of the package's files: a copy of
     Kiln's whose `config.txt` the player changed is left as it is ("managed copy changed") and the next version is not
