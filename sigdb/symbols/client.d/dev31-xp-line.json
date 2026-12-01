@@ -12,14 +12,14 @@
       ]
     },
     "@ui/LootLogWindow.root": {
-      "comment": "its window \"LootLog\" and its 0xf8-byte state block under \"lootLogRoot\", key 0xdc9bcc155e6eba3c (the game's experience line state)",
+      "comment": "its window \"LootLog\" and its 0xf8-byte state block under \"lootLogRoot\" (the game's experience line state; the key, 0xdc9bcc155e6eba3c on client 26430625, is a name hash that differs per build)",
       "find": [
         {
           "scope": {
             "symbol": "ui/LootLogWindow",
             "size": 512
           },
-          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54"
+          "pattern": "48 8D 05 ?? ?? ?? ?? 48 8D 54 24 38 48 89 44 24 38 48 89 5C 24 40 E8 ?? ?? ?? ?? 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA ?? ?? ?? ?? ?? ?? ?? ?? C7 44 24 20 01 00 00 00 41 B8 F8 00 00 00 E8"
         }
       ]
     },
@@ -31,7 +31,7 @@
             "symbol": "ui/LootLogWindow",
             "size": 1024
           },
-          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B",
+          "pattern": "49 8B CF E8 {ui/XpLineUpdate:rel32} 48 8B 4D 28 4C 8D 0D ?? ?? ?? ?? 48 BA ?? ?? ?? ?? ?? ?? ?? ?? 88 85 D0 00 00 00",
           "offset": 3
         }
       ]
