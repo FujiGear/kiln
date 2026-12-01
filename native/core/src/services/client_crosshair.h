@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 // kiln.client.crosshair: a copy of the game's own crosshair hit (abi/services/kiln_client_crosshair.h,
-// docs/kiln/services/client-crosshair.md). This part has no game in it: the decoder of the game's 112-byte result,
+// docs/kiln/services/client-crosshair.md). This part has no game in it: the decoder of the game's trace result,
 // the sample store, the session and freshness rules, get(), and the lazy installer's state. The hook and the service
 // table are client_crosshair_service.cpp's; host tests: native/core/tests/client_crosshair_test.cpp.
 //
 // The game side (docs/re/client.md, "The gameplay crosshair trace"): the client world's program client_cursor calls the
-// gameplay scene trace once per step with rcx = a 112-byte result in its own frame ([rbp + client/crosshair.hit]). The
-// observation is the instruction after that call: the result is complete there and nothing has read it yet. What the
-// result holds (client 26430625; the sigdb probes on the trace body pin each offset):
+// gameplay scene trace once per step with rcx = a result in its own frame ([rbp + client/crosshair.hit]; 112 bytes on
+// client 26430625, 104 on 27054636). The observation is the instruction after that call: the result is complete there
+// and nothing has read it yet. What the result holds (clients 26430625 and 27054636; the sigdb patterns on the trace
+// body pin each offset, one strategy per build shape):
 //   +0x00 u8  status: 0 hit, 31 nothing within reach, 21 no usable camera direction
 //   +0x08 f32[3] the hit position, world metres (moved 1 cm against the normal or back along the ray, as the game uses it)
 //   +0x14 f32[3] the surface normal
 //   +0x60 u8  the hit's voxel material id, valid when +0x61 is not 0
 //   +0x64 u32 the hit's entity (0 for terrain)
-//   +0x68 f32 the squared distance from the trace's start
+//   +client/crosshair.distance f32 the squared distance from the trace's start (captured per build: +0x58 on both, the
+//        first field of the block the trace copies from the kept row; 26430625 also kept a copy at +0x68, which
+//        27054636 no longer writes)
 //
 // Threads. observe() runs where the game runs client_cursor (the client step: the main thread or one of the game's job
 // threads): it reads atomics, copies the result through the given Memory (a guarded copy in the game) and publishes one
@@ -28,13 +31,15 @@
 
 namespace kiln::crosshair {
 
-constexpr size_t kResultBytes = 112;  // the game's trace result
+constexpr size_t kResultBytes = 112;  // copied per visit: the game's trace result (104 bytes on 27054636) and what follows it in the frame
 constexpr uint32_t kMaxFrameOffset = 0x10000;  // client/crosshair.hit must lie in client_cursor's frame (0x1978 bytes on 26430625)
 constexpr float kMaxDistance = 1000.0f;  // a distance past this is not the cursor's (the game clamps its reach to 31 m)
 
 // The value fields of a hit (flags, status, entity, material, position, normal, distance) from the game's result. The
 // other fields of *out are left alone. A field the result does not hold as a sane value is left unset (its flag clear).
-void decode(const uint8_t raw[kResultBytes], KilnCrosshairHit* out);
+// `distance_at` is the result's offset of the squared distance (sigdb client/crosshair.distance); an offset whose 4 bytes
+// do not lie inside raw leaves the distance unset, and only it.
+void decode(const uint8_t raw[kResultBytes], uint32_t distance_at, KilnCrosshairHit* out);
 
 // The game's memory, copied under a guard: false when the copy faulted.
 struct Memory {
@@ -45,6 +50,9 @@ struct Memory {
 // The producer's binding: the result's offset in client_cursor's frame (client/crosshair.hit), given when the hook is
 // installed. Unbound (0), observe() does nothing.
 void bind(uint32_t hit_offset);
+// The result's offset of the squared distance (sigdb client/crosshair.distance), given before the installer; decode()
+// gets it at every visit. Until it is given (and after reset_for_tests) no sample has a distance.
+void set_distance_offset(uint32_t distance_at);
 // One visit of the observation: `frame` is client_cursor's rbp at the instruction after the trace's call.
 void observe(uintptr_t frame, const Memory& m);
 

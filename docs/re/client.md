@@ -376,7 +376,7 @@ the binary, and where it differs it says so.
   ignore id and, with flag `0x40`, against ids 1..1023: an **entity id**), `+0x5c` = (t·length)², `+0x64` from the
   record's `+0x74` when not 0; `0xa07dc0` and `0xa05640` write the same `+0x0c/+0x18/+0x58/+0x5c` fields.
 - **The result** (`r14` in the trace, written at `0x28d0ba..0x28d22e`): the nearest row is copied out of the list
-  (`@client/CrosshairTrace.rows`) and stored (`@client/CrosshairTrace.result`):
+  (`client/CrosshairTraceRows`) and stored (`client/CrosshairTraceResult`; one strategy per build shape, below):
 
   | Result | From | Meaning |
   |---|---|---|
@@ -388,6 +388,15 @@ the binary, and where it differs it says so.
   | `+0x60` u8, `+0x61` u8 | row `+0x64`, `+0x65` | voxel material id, and its "set" flag |
   | `+0x64` u32 | row `+0x04` | entity id. In the `0x10`/`+0x1b1` branch with two or more rows it is the **second** row's `+0x04` (`mov eax,[rdx+0x6c]` at `0x28d19a`, 0x68 + 4) while position, normal and distances stay the first row's |
   | `+0x68` f32 | row `+0x5c` | squared distance from the ray start (`xmm6` lane 3) |
+
+  **Client 27054636** (trace `0x28ed30`, result `[rbp + 0xb00]` in `client_cursor`, observation `0x297d88`): the result
+  is 104 bytes. The trace walks the rows (`r9` = row + `0x0c`, stride `0x68`) and keeps the first row of the best kind
+  (row `+0x40` against two bit sets) for the position block, and the first row with an entity of the best kind for
+  `+0x64`; it stores `+0x00..+0x68` as above (`0x28f53b..0x28f56d`) and nothing at `+0x68` (the miss writes a dword at
+  `+0x64` where 26430625 wrote a qword). The row producer (`0xa14bf0`, same code as `0xa0e0e0`) still writes row `+0x5c`
+  = (t·length)². Kiln reads the squared distance at `+0x58` on both builds (`client/crosshair.distance`, captured from
+  the block's store); the reach is the held item's `ItemInfo.equipment.maxDistance` (`+0x3b0` on this build) over a
+  bonus, clamped to 7..31 m as before.
 
   XHL's "status `+0x00`, material `+0x60`/`+0x61`, entity `+0x64`, distance squared `+0x68`" matches; the position at
   `+0x08` and the normal at `+0x14` are not in XHL's text and were derived here.
