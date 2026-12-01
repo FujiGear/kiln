@@ -141,11 +141,23 @@ def calls_to(text, text_va, target):
 
 def rcx_loads_before(text, text_va, call, window=24):
     """The displacement of the nearest `mov rcx, qword ptr [r64 + d32]` that ends at most `window` bytes before a call
-    (None without one): the object the call is given."""
+    (None without one): the object the call is given. Decode the suffix to prove the argument reaches the call without
+    a register clobber or a control-flow boundary; a nearby load alone is not proof."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    md.detail = True
     k = call - text_va
     for j in range(k - 7, max(k - window - 1, -1), -1):
         b = text[j:j + 3]
         if b[0] in (0x48, 0x49) and b[1] == 0x8B and 0x88 <= b[2] <= 0x8F and b[2] != 0x8C:
+            suffix = list(md.disasm(bytes(text[j:k]), text_va + j))
+            if not suffix or suffix[-1].address + suffix[-1].size != call:
+                return None
+            for ins in suffix[1:]:
+                if (any(ins.group(g) for g in (capstone.CS_GRP_JUMP, capstone.CS_GRP_CALL, capstone.CS_GRP_RET,
+                                              capstone.CS_GRP_IRET, capstone.CS_GRP_INT)) or
+                        any(ins.reg_name(r) in ('rcx', 'ecx', 'cx', 'cl', 'ch') for r in ins.regs_access()[1])):
+                    return None
             return struct.unpack_from('<I', text, j + 3)[0]
     return None
 

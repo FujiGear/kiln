@@ -330,6 +330,19 @@ class SceneChecks(unittest.TestCase):
         failed = failures(scene_run(p, SceneText(p, owner_load=False))[0])
         self.assertTrue(any('client\'s Scene' in line for line in failed), failed)
 
+    def test_a_scene_load_clobbered_before_the_call_is_not_proof(self):
+        p = PROFILES['client']
+        for between in (hexb('31 C9 90 90 90'),              # xor ecx, ecx
+                        hexb('48 8B CB 90 90'),              # mov rcx, rbx
+                        hexb('E8 00 00 00 00'),              # a call may clobber rcx
+                        hexb('EB 03 90 90 90')):             # no straight-line argument flow
+            text = SceneText(p)
+            call = v.calls_to(bytes(text.blob), TEXT_VA, text.query[0])[0]
+            k = call - TEXT_VA
+            text.blob[k - 5:k] = between
+            failed = failures(scene_run(p, text)[0])
+            self.assertTrue(any("client's Scene" in line for line in failed), (between.hex(), failed))
+
     def test_the_uuid_must_be_16_bytes(self):
         p = PROFILES['server']
         text = SceneText(p)

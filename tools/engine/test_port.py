@@ -272,6 +272,13 @@ class SceneRules(unittest.TestCase):
                 self.porter(new, query=query).run([{'path': '/ecsReadLayout/sceneEntryStateOffset', 'reason': 'x'}])
             self.assertIn('Scene', str(caught.exception))
 
+    def test_a_partial_rcx_clobber_does_not_pass_the_scene_owner(self):
+        porter = self.porter({'uuid': 8, 'state': 0x18, 'ready': 5, 'owner': 0x630})
+        caller = 0x400
+        porter.img.a.funcs[caller].insert(-1, ins(caller + 10, 'mov', 'ch, 0', bytes.fromhex('b500'), 0, 0, 1, 1))
+        with self.assertRaises(p.PortError):
+            porter.run([{'path': '/ecsReadLayout/clientSceneOwnerOffset', 'reason': 'x'}])
+
     def test_the_client_scene_owner_needs_the_load_and_a_client(self):
         new = {'uuid': 8, 'state': 0x18, 'ready': 5, 'owner': 0x630}
         server = json.loads(json.dumps(self.PROFILE))
