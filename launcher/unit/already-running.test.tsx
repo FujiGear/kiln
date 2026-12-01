@@ -5,7 +5,10 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LauncherHolder } from "../src/api/commands";
 import { t } from "../src/i18n";
-import { AlreadyRunningBody, AlreadyRunningFooter, peerChoices, peerTitle, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
+import { AlreadyRunningBody, AlreadyRunningFooter, peerChoices, peerErrorKey, peerTitle, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
+import en from "../src/i18n/en.json";
+import { flatten } from "../src/i18n/format";
+import { readdirSync, readFileSync } from "node:fs";
 
 const noop = () => {};
 const on: AlreadyRunningActions = { quit: noop, show: noop, close: noop, end: noop, back: noop, retry: noop };
@@ -83,4 +86,39 @@ test("no process ids or file names on the screen", () => {
       expect(html).not.toContain("4242");
       expect(html).not.toContain(".lock");
     }
+});
+
+// (0.2.0-dev.32.7 review) the backend's messages name a pid or a path ("Process 4242 is not a Kiln Launcher…", "/run/user/…:
+// not a private folder of this user"): the screen shows its own words by error code, never the message
+const err = (code: string, message = "Process 4242 at /run/user/1000/kiln-launcher/0123: refused") => ({ code, message });
+
+test("every backend error is the screen's own words, chosen by its code", () => {
+  expect(peerErrorKey("show", err("not_found"))).toBe("shell.alreadyRunning.errGone");
+  expect(peerErrorKey("close", err("conflict"))).toBe("shell.alreadyRunning.errNotWaiting");
+  expect(peerErrorKey("show", err("refused"))).toBe("shell.alreadyRunning.errUnreachable");
+  expect(peerErrorKey("close", err("io"))).toBe("shell.alreadyRunning.errUnreachable");
+  expect(peerErrorKey("end", err("refused"))).toBe("cannotEnd");
+  expect(peerErrorKey("end", err("unsupported"))).toBe("cannotEnd");
+  expect(peerErrorKey("end", err("io"))).toBe("shell.alreadyRunning.errEndFailed");
+  expect(peerErrorKey("retry", err("busy"))).toBe("shell.alreadyRunning.errStillHeld");
+  expect(peerErrorKey("retry", err("data_folder"))).toBe("shell.alreadyRunning.errFailed");
+  expect(peerErrorKey("retry", new Error("boom"))).toBe("shell.alreadyRunning.errFailed");
+  const keys = new Set(["not_found", "conflict", "refused", "unsupported", "io", "busy", "internal", "invalid_argument", "data_folder"]
+    .flatMap((code) => (["show", "close", "end", "retry"] as const).map((a) => peerErrorKey(a, err(code)))));
+  const table = flatten(en as never);
+  for (const k of keys) if (k !== "cannotEnd") {
+    expect(table[k]).toBeTruthy();
+    const html = screen([newer], "ask", t(k));
+    expect(html).not.toContain("4242");
+    expect(html).not.toContain("/run/");
+  }
+});
+
+test("the error lines are in every locale", () => {
+  const dir = new URL("../src/i18n/", import.meta.url).pathname;
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+    const table = flatten(JSON.parse(readFileSync(dir + f, "utf8")));
+    for (const k of ["errGone", "errNotWaiting", "errUnreachable", "errEndFailed", "errStillHeld", "errFailed"])
+      expect(table[`shell.alreadyRunning.${k}`], `${f} ${k}`).toBeTruthy();
+  }
 });

@@ -4497,7 +4497,13 @@
       "endIt": "Beenden und weitermachen",
       "cannotEnd": "Schließe ihn selbst (such ihn in der Taskleiste oder im Infobereich) und wähle dann Erneut versuchen.",
       "stillRunning": "Der andere Launcher ist noch offen. Vielleicht fragt er dich etwas in seinem Fenster: antworte dort und wähle dann Erneut versuchen.",
-      "notShown": "Der andere Launcher kam nicht nach vorne. Such ihn in der Taskleiste oder schließe ihn hier."
+      "notShown": "Der andere Launcher kam nicht nach vorne. Such ihn in der Taskleiste oder schließe ihn hier.",
+      "errGone": "Der andere Launcher wurde inzwischen geschlossen oder hat sich geändert. Kiln sieht erneut nach.",
+      "errNotWaiting": "Dieser Launcher wartet nicht mehr auf einen anderen.",
+      "errUnreachable": "Kiln konnte den anderen Launcher nicht erreichen. Schließe ihn selbst und wähle dann Erneut versuchen.",
+      "errEndFailed": "Kiln konnte den anderen Launcher nicht beenden. Schließe ihn selbst und wähle dann Erneut versuchen.",
+      "errStillHeld": "Der andere Launcher nutzt noch deine Einstellungen, Profile und Mods. Schließe ihn und wähle dann Erneut versuchen.",
+      "errFailed": "Dieser Launcher konnte nicht weitermachen. Die Einzelheiten stehen im Log des Launchers."
     },
     "snapshotGate": {
       "title": "Die Kopie von vor der Beta ließ sich nicht fertigstellen",

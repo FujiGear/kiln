@@ -4,9 +4,11 @@
 // Three ways on: Show it (the other window comes forward and this launcher quits), Close it and continue (the other one
 // is asked to close; one that does not answer may be ended after a confirmation, only where the system confirms it is a
 // Kiln Launcher that holds the folder), Quit.
+// - its own words, by step and by error code, never the backend's message (it may name a process or a file: that goes
+//   to launcher.log, src-tauri/src/commands/snapshot.rs);
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
-import { Button, Modal, errorText } from "../ui";
+import { Button, Modal } from "../ui";
 import { useT, type TFunction } from "../i18n";
 
 /** How often the screen tries the start again by itself. */
@@ -19,6 +21,22 @@ export type PeerStep = "ask" | "closing" | "ending" | "confirmEnd" | "cannotEnd"
 export function peerChoices(holders: api.LauncherHolder[] | undefined) {
   const target = holders?.[0];
   return { target, show: !!target?.answers, close: !!target, unknown: !target };
+}
+
+/** What the player asked for when a request failed. */
+export type PeerAction = "show" | "close" | "end" | "retry";
+
+/** The screen's words for a failed request, by its error code (the message itself goes to launcher.log only).
+ *  "cannotEnd": not an error line but the step that says to close it by hand (the system refused to end it). */
+export function peerErrorKey(action: PeerAction, e: unknown): string {
+  const code = api.toKilnError(e).code;
+  if (code === "not_found") return "shell.alreadyRunning.errGone";
+  if (code === "conflict") return "shell.alreadyRunning.errNotWaiting";
+  switch (action) {
+    case "retry": return code === "busy" ? "shell.alreadyRunning.errStillHeld" : "shell.alreadyRunning.errFailed";
+    case "end": return code === "refused" || code === "unsupported" ? "cannotEnd" : "shell.alreadyRunning.errEndFailed";
+    default: return "shell.alreadyRunning.errUnreachable";
+  }
 }
 
 export function peerTitle(t: TFunction, holders: api.LauncherHolder[] | undefined): string {
@@ -77,8 +95,10 @@ export function AlreadyRunningFooter({ holders, step, on }: { holders?: api.Laun
 export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartup; refresh: () => void }) {
   const t = useT();
   const [step, setStep] = useState<PeerStep>("ask");
+  // a key of the screen's own words (peerErrorKey), translated when shown
   const [error, setError] = useState<string | null>(null);
-  const { target } = peerChoices(status.holders);
+  const holders = status.holders;
+  const { target } = peerChoices(holders);
   // the other launcher may close by itself (its window's own close, the old one after an update's restart): the start
   // goes on without a click. Quietly, every few seconds, while nothing else is asked of it.
   const quiet = useRef(step);
@@ -90,10 +110,14 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     }, AUTO_RETRY_MS);
     return () => clearInterval(timer);
   }, [refresh]);
-  const fail = (e: unknown) => { setError(errorText(e)); setStep("ask"); refresh(); };
+  const fail = (action: PeerAction) => (e: unknown) => {
+    const key = peerErrorKey(action, e);
+    if (key === "cannotEnd") { setError(null); setStep("cannotEnd"); } else { setError(key); setStep("ask"); }
+    refresh();
+  };
   const goOn = async () => {
     try { await api.launcherPeerRetry(); setError(null); setStep("ask"); }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { setError(peerErrorKey("retry", e)); }
     refresh();
   };
   const after = async (r: api.LauncherPeerClosed) => {
@@ -106,24 +130,24 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     show: async () => {
       if (!target) return;
       setError(null);
-      try { if (await api.launcherPeerShow(target.pid)) void api.deckQuit(); else setStep("notShown"); } catch (e) { fail(e); }
+      try { if (await api.launcherPeerShow(target.pid)) void api.deckQuit(); else setStep("notShown"); } catch (e) { fail("show")(e); }
     },
     close: async () => {
       if (!target) return;
       setError(null);
       setStep("closing");
-      try { await after(await api.launcherPeerClose(target.pid, false)); } catch (e) { fail(e); }
+      try { await after(await api.launcherPeerClose(target.pid, false)); } catch (e) { fail("close")(e); }
     },
     end: async () => {
       if (!target) return;
       setStep("ending");
-      try { await after(await api.launcherPeerClose(target.pid, true)); } catch (e) { fail(e); }
+      try { await after(await api.launcherPeerClose(target.pid, true)); } catch (e) { fail("end")(e); }
     },
     back: () => setStep("ask"),
     retry: () => void goOn(),
   };
-  return <Modal open locked onClose={() => {}} title={peerTitle(t, status.holders)}
-    footer={<AlreadyRunningFooter holders={status.holders} step={step} on={on} />}>
-    <AlreadyRunningBody holders={status.holders} step={step} error={error} />
+  return <Modal open locked onClose={() => {}} title={peerTitle(t, holders)}
+    footer={<AlreadyRunningFooter holders={holders} step={step} on={on} />}>
+    <AlreadyRunningBody holders={holders} step={step} error={error ? t(error) : null} />
   </Modal>;
 }

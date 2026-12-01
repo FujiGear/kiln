@@ -4497,7 +4497,13 @@
       "endIt": "L’arrêter et continuer",
       "cannotEnd": "Fermez-le vous-même (cherchez-le dans la barre des tâches ou la zone de notification), puis choisissez Réessayer.",
       "stillRunning": "L’autre launcher est toujours ouvert. Il vous pose peut-être une question dans sa fenêtre : répondez-y, puis choisissez Réessayer.",
-      "notShown": "L’autre launcher n’est pas passé au premier plan. Cherchez-le dans la barre des tâches, ou fermez-le ici."
+      "notShown": "L’autre launcher n’est pas passé au premier plan. Cherchez-le dans la barre des tâches, ou fermez-le ici.",
+      "errGone": "L’autre launcher s’est fermé ou a changé entre-temps. Kiln regarde à nouveau.",
+      "errNotWaiting": "Ce launcher n’attend plus un autre.",
+      "errUnreachable": "Kiln n’a pas pu joindre l’autre launcher. Fermez-le vous-même, puis choisissez Réessayer.",
+      "errEndFailed": "Kiln n’a pas pu arrêter l’autre launcher. Fermez-le vous-même, puis choisissez Réessayer.",
+      "errStillHeld": "L’autre launcher utilise encore vos réglages, profils et mods. Fermez-le, puis choisissez Réessayer.",
+      "errFailed": "Ce launcher n’a pas pu continuer. Les détails sont dans le journal du launcher."
     },
     "snapshotGate": {
       "title": "La copie d'avant la bêta n'a pas pu être terminée",

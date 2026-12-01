@@ -51,7 +51,9 @@ test("where it cannot be ended from here: close it yourself, then Try again", as
   await expect(dialog(page)).toContainText("Close it yourself");
   await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Try again"]);
   await dialog(page).getByRole("button", { name: "Try again" }).click();
-  await expect(dialog(page)).toContainText("Another Kiln Launcher uses the data folder");
+  // the screen's own words, not the backend's message
+  await expect(dialog(page)).toContainText("The other launcher still uses your settings, profiles and mods.");
+  await expect(dialog(page)).not.toContainText("Another Kiln Launcher uses the data folder");
   await dialog(page).getByRole("button", { name: "Quit" }).click();
   await expect.poll(() => calls(page)).toContain("deck_quit");
 });

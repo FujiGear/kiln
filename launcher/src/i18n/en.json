@@ -5660,7 +5660,13 @@
       "endIt": "End it and continue",
       "cannotEnd": "Close it yourself (look for it in your taskbar or tray), then choose Try again.",
       "stillRunning": "The other launcher is still open. It may be asking you something in its window: answer it there, then choose Try again.",
-      "notShown": "The other launcher did not come forward. Look for it in your taskbar, or close it here."
+      "notShown": "The other launcher did not come forward. Look for it in your taskbar, or close it here.",
+      "errGone": "The other launcher closed or changed in the meantime. Kiln looks again.",
+      "errNotWaiting": "This launcher no longer waits for another one.",
+      "errUnreachable": "Kiln could not reach the other launcher. Close it yourself, then choose Try again.",
+      "errEndFailed": "Kiln could not end the other launcher. Close it yourself, then choose Try again.",
+      "errStillHeld": "The other launcher still uses your settings, profiles and mods. Close it, then choose Try again.",
+      "errFailed": "This launcher could not go on. The details are in the launcher's log."
     },
     "snapshotGate": {
       "title": "The copy from before the beta could not be completed",
