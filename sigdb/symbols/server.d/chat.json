@@ -40,7 +40,7 @@
     "@chat.players": {
       "find": [
         {"pattern": "48 69 C8 {chat/gs.player_stride:d32} 48 81 C1 {chat/gs.players:d32} 48 03 CF 39 11"},
-        {"pattern": "48 81 C7 {chat/gs.player_stride:d32} 48 81 FF {chat/gs.players_size:d32} 0F 82"},
+        {"pattern": "48 81 C7 {chat/gs.player_stride:d32} 48 81 FF {chat/gs.players_size:d32} 0F 82 ?? ?? ?? ?? ?? 8B ?? 24 50"},
         {"pattern": "80 79 {chat/player.state:d8} 02 0F 85 ?? ?? ?? ?? 8B 41 {chat/player.peer:d8} 4C 8D 44 24 50 0F 10 05 ?? ?? ?? ?? 83 E0 7F"},
         {"pattern": "41 F6 46 {chat/player.permissions:d8} 01 74 ?? 4C 8D 0D ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 55 ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 59 96 9B 15"},
         {"pattern": "49 8D 46 {chat/player.name:d8} 41 B9 01 00 00 00 F2 0F 10 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? B1 03 F2 0F 11 45 ?? C7 44 24 ?? 27 00 00 00 48 89 5C 24 ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 41 8B 56 {chat/player.entity:d8} 45 33 C0"},
