@@ -29,7 +29,7 @@ Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
    → "Use my installed ShroudForge"** in the launcher (in the file: `"shroudforge": {"useInstalled": true}`), then
    restart the game. If your copy is missing or broken, Kiln uses its own and says so in `kiln.log`.
 5. Start the game or the server through Kiln. `kiln/logs/kiln.log` names the runtime that runs
-   (`ShroudForge runtime: bundled 1.8.1 ...` or `installed ...`) and shows ShroudForge's log as `[sf] ...` lines, with
+   (`ShroudForge runtime: bundled 1.8.2 ...` or `installed ...`) and shows ShroudForge's log as `[sf] ...` lines, with
    ShroudForge's own errors and warnings as kiln.log errors and warnings (0.2.0-dev.29.18; before, every `[sf]` line was
    logged as info, and the support report's count of errors left them out).
    `kiln/state/shroudforge.json` says how ShroudForge ran:
