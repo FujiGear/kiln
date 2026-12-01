@@ -48,6 +48,7 @@
 #include "services/kiln_saves.h"
 #include "services/kiln_types.h"
 #include "wear.h"
+#include "item_info.h"
 
 namespace kitems {
 void items_log(int level, const char* fmt, ...);
@@ -202,8 +203,10 @@ bool resolve_layout(char* why, size_t cap) {
         return std::snprintf(why, cap, "this build's ItemInfo.rarity is not at 0x17 (1 byte)"), false;
     if (!field(t, info, "perkIds", &F.info_perk_ids, &s) || s != 4 * gear::kPerkSlots)
         return std::snprintf(why, cap, "this build's ItemInfo.perkIds is not 5 x 4 bytes"), false;
-    if (!field(t, info, "itemLevelRange", &F.info_levels, &s) || s != 8 || F.info_levels != 0x674)
-        return std::snprintf(why, cap, "this build's ItemInfo.itemLevelRange is not at 0x674 (8 bytes)"), false;
+    // where the items catalog reads it too (item_info.h): 0x674 on 26430253 / client 26430625, 0x678 on 27054986
+    if (!field(t, info, "itemLevelRange", &F.info_levels, &s) || s != 8 ||
+        static_cast<int64_t>(F.info_levels) != kitems::item_info::level_range(t))
+        return std::snprintf(why, cap, "this build's ItemInfo.itemLevelRange is not 8 bytes where the items catalog reads it"), false;
     const KilnType* state = ty("keen::ecs::ItemState");
     if (!field(t, state, "itemId", &F.state_item, &s) || s != 4 || !field(t, state, "itemState", &F.state_bits, &s) || s != 2 ||
         F.state_bits != 0x0E || F.state_item + 4 > kItemStateSize || !field(t, state, "itemRarityUi", &F.state_rarity, &s) || s != 1 ||
