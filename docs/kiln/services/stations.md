@@ -31,7 +31,8 @@ Capabilities (sigdb features, `server.d/stations.json`, the client's hosted worl
 | `stations.fill_items` | the server runs a production station row's per-ingredient "+1" / "+n" (the game's item transfer) as Kiln's item fill when only the player's fill-opted links cover it ([Fills from linked sources](#fills-from-linked-sources), `server.d/stations.json`, since 0.2.0-dev.31.16); off with `stations.fill` |
 | `stations.fill_ui` | a Kiln client's station screen offers its "+1" / "+10" fill when only those outputs can cover it ([The station screen's fill button](#the-station-screens-fill-button), `client.d/stations-fill-ui.json`, since 0.2.0-dev.29.19); its hook goes in only once a Kiln server's craft-stock snapshot is on. A vanilla client has none |
 | `stations.client_view` | `ClientStations` (since 0.2.0-dev.31.13, mod API 0.2.22): a game client's own station cache, read-only, also on a joined client ([On a joined client: the client's own station view](#on-a-joined-client-the-clients-own-station-view), `client.d/stations-client-view.json`). Off on a dedicated server, on a build sigdb does not qualify, after a fault |
-| `stations.stock_overlay` | Kiln-internal, no mod API (since 0.2.0-dev.32.3): the live overlay of the bases' crafting stock lists the storage registry's `craftingStock` will apply after the start through ([Crafting stock after the start](#crafting-stock-after-the-start)); lowered (`faulted`) when another module patched the code it needs or a hook could not go in |
+| `stations.stock_overlay` | Kiln-internal, no mod API (since 0.2.0-dev.32.3): the live overlay through which the storage registry's `craftingStock` applies after the start ([Crafting stock after the start](#crafting-stock-after-the-start)); lowered (`faulted`) when another module patched RebuildBaseStock or AddToBaseStock, the post-hook could not go in, or the pass faulted |
+| `stations.stock_overlay_guard` | Kiln-internal (since 0.2.0-dev.32.3): prevents live-added containers reaching the game's unchecked area-deposit reads. Without it the overlay applies removals only; templates made crafting stock after the start are refused per entry. Separate from `stations.stock_overlay` ([caps.md](caps.md)) |
 
 Where: the server world, on its tick thread: a dedicated server, or a game client while it hosts. A client that joined
 another's world has no server world: `Stations.Available` is false there and every call throws `KilnUnavailableException`. What the
@@ -43,10 +44,11 @@ every server frame (`PlayerBasesSystemServer`, up to 16) with, for each, the con
 
 - **Magic storage chests** (`Prop_Decoration_T1_Storage_24_Magic` and the T2, T3, T4, T6 Magic chests) and the
   player-planted refilling fruit trees and palms: the containers with the game's `InventoryCraftingStock`. **Ordinary
-  chests are never in it**: the game's "fill from chests" button and crafting from base storage never use them, neither
-  does Kiln, and `Bases.Stock` does not count them (players will expect it to: say so in your mod). Since 0.2.0-dev.32 the
-  `storage` registry decides which templates are crafting stock (`storage.craftingStock`, from the next start; an ordinary
-  chest made so is in the list like a Magic chest) and which take area deposits (`storage.areaDeposit`):
+  chests are not stock by default**: without a registry edit, the game's "fill from chests" button, crafting from base storage
+  and `Bases.Stock` do not use them. Since 0.2.0-dev.32 the `storage` registry decides which templates are crafting stock;
+  since 0.2.0-dev.32.3 `storage.craftingStock` also applies after the start through the live overlay (an ordinary chest made
+  so is in the list like a Magic chest, but takes no area deposits). Start-time edits keep the template path and can also
+  enable area deposits with `storage.areaDeposit`:
   [registries/storage.md](../modding/registries/storage.md).
 - **Water sources**: wells and water barrels that hold water now.
 
@@ -339,6 +341,10 @@ game's facts: [docs/re/stations.md](../../re/stations.md) 16.1. Where another mo
 no value applies. Where only the area deposit's guard cannot go in (Unified Tweaks Live's hook inside BaseStockForPlayer,
 another module at the deposit's call, capability `stations.stock_overlay_guard` off), templates taken out of crafting stock
 still apply and templates made crafting stock are refused per entry with that reason.
+
+Validation so far is host/fake-world tests and static signature qualification, **not a lab or game proof**. The live storage
+lab phase, the updated `craftingStock` regproof, hosted-world behavior and a joined client's actual inventory/count visibility
+remain follow-ups; see [the release-note fragment](../release-notes/0.2.0-dev.32.3.next-cstock-live.md).
 
 ## Ordinary chests
 
