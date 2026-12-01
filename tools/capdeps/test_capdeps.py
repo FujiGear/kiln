@@ -161,6 +161,33 @@ class Names(Fixture):
         self.manifest["items.read"]["inputs"] = {"features": ["ui.frame"]}
         self.assertError("sigdb feature ui.frame: not declared on server")
 
+    def test_pattern_captures_declare_names(self):
+        write(self.root, "sigdb/symbols/server.d/caps.json", {
+            "format": 1, "comment": "{items/in_comment:d32} is no declaration",
+            "symbols": {"items/Scan": {"find": [{"pattern": "48 8B 81 {items/scan.off:d32} E8 {items/Callee:rel32}"},
+                                                {"scope": "items/Read", "pattern": "41 8B 4A {items/scan.small:d8}"}]}}})
+        self.manifest["items.read"]["inputs"] = {"symbols": ["items/Callee"],
+                                                 "constants": ["items/scan.off", "items/scan.small"]}
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.manifest["items.read"]["inputs"] = {"constants": ["items/Callee"]}
+        self.assertError("sigdb constant items/Callee: not declared")  # a rel32 hole names a symbol, not a constant
+        self.manifest["items.read"]["inputs"] = {"constants": ["items/in_comment"]}
+        self.assertError("sigdb constant items/in_comment: not declared")  # only "pattern" strings count
+        self.manifest["items.read"]["inputs"] = {"symbols": ["items/scan.off"]}
+        self.assertError("sigdb symbol items/scan.off: not declared")
+
+    def test_a_features_own_lists_declare_names(self):
+        write(self.root, "sigdb/symbols/server.d/listed.json", {
+            "format": 1, "features": {"items.listed": {"symbols": ["items/OnlyListed"],
+                                                       "constants": ["items/only.listed"]}}})
+        self.manifest["items.listed"] = entry()
+        self.manifest["items.read"]["inputs"] = {"symbols": ["items/OnlyListed"], "constants": ["items/only.listed"]}
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.manifest["items.read"]["sides"] = ["server", "client"]
+        self.manifest["items.read"]["kind"] = "service-row"
+        self.manifest["items.read"]["inputs"] = {"symbols": ["items/OnlyListed"]}
+        self.assertEqual(self.run_check(), 0, self.out)  # declared on one of the entry's sides is enough
+
     def test_a_feature_entry_must_exist_on_each_of_its_sides(self):
         self.manifest["items.read"]["sides"] = ["server", "client"]
         self.assertError("no sigdb feature of this name on the client side")

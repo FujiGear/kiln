@@ -65,8 +65,28 @@ class Report:
 
 
 # ---- what the repository declares ----
+CAPTURE = re.compile(r"\{([^{}:\s]+):([a-z0-9_]+)\}")
+
+
+def pattern_captures(node):
+    """(name, kind) of every {name:kind} hole in every "pattern" string under a sigdb JSON node."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "pattern" and isinstance(v, str):
+                yield from ((m.group(1), m.group(2)) for m in CAPTURE.finditer(v))
+            else:
+                yield from pattern_captures(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from pattern_captures(v)
+
+
 def load_sigdb(root):
-    """side -> {"symbols": set, "constants": set, "features": {name: requires}}"""
+    """side -> {"symbols": set, "constants": set, "features": {name: requires}}
+
+    A name is declared by a top-level "symbols"/"constants" key, by a {name:kind} capture in a pattern (a rel32 hole
+    names a symbol, d8/d16/d32/s32 and the rest a constant: the loader resolves both), or by a feature's own
+    "symbols"/"constants" list."""
     out = {}
     for side in SIDES:
         s = {"symbols": set(), "constants": set(), "features": {}}
@@ -79,8 +99,12 @@ def load_sigdb(root):
                 d = json.load(fh)
             s["symbols"].update(d.get("symbols", {}))
             s["constants"].update(d.get("constants", {}))
+            for name, kind in pattern_captures(d):
+                s["symbols" if kind == "rel32" else "constants"].add(name)
             for k, v in d.get("features", {}).items():
                 s["features"].setdefault(k, set()).update(v.get("requires", []))
+                s["symbols"].update(v.get("symbols", []))
+                s["constants"].update(v.get("constants", []))
         out[side] = s
     return out
 
