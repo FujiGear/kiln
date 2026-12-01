@@ -329,6 +329,18 @@ internal static unsafe class VillagerCombatCaps
     }
 }
 
+/// <summary>Started by Kiln at its first service tick (ServiceTick.AutoStart; since 0.2.0-dev.32.3, Living Legends #52): the
+/// row <c>villagers.combat</c> is there from the start, also when no mod has used Kiln.Creatures yet (before, it came at
+/// Kiln.Creatures' first use, so a world whose mods only asked the row had none), and it follows the death guard, the brain
+/// gate and the worker skip every 25 steps (the brain gate's state changes after the start: kiln.world applies its stage in a
+/// later Pre). An order reports it at once as before.</summary>
+internal static class VillagerCombatStartup
+{
+    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () => VillagerCombatCaps.Report(), everySteps: 25);
+
+    static VillagerCombatStartup() => Rows.Ensure();
+}
+
 /// <summary>kiln.log's <c>villagers.combat:</c> lines (since 0.2.0-dev.32.3, LL #52): a check's refusal when it starts or
 /// its reason changes, its "ok" when it passes again, and the row's verdict when it changes; nothing for a state already
 /// said, so a mod asking <see cref="VillagerCombat.Available"/> every step writes nothing more. A warning when the start has

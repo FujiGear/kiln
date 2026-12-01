@@ -551,7 +551,9 @@ typedef struct KilnGameWrapInfo {
     uint16_t reserved;
     uint32_t running;       /* calls of the stage running now (with gone: the last ones finishing) */
     char detail[128];       /* in words, NUL-terminated: why it was refused, removed or disabled; while PENDING after a
-                               world stop (since dev.29): what the stop's drain found ("world stop: ...") */
+                               world stop (since dev.29): what the stop's drain found ("world stop: ..."); while ACTIVE and
+                               not disabled (since 0.2.0-dev.32.3): "" or, when the program has no slot view in this world
+                               (game_slice_slot / _mark refuse), "no slot view: <why>" */
 } KilnGameWrapInfo;
 
 /* ======================================================================================= the table ============= */

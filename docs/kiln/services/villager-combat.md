@@ -203,13 +203,22 @@ zone, leash and aggro range, the held target) belongs to Kiln's own owner `kiln.
 
 ## Capability `villagers.combat`
 
-Reported by Kiln.Creatures with its rows and again at each order; off with the first missing part:
+Since 0.2.0-dev.32.3 the row is always there: Kiln.Creatures reports it at Kiln's first service tick, whatever mods use it,
+then every 25 steps and at each order (Living Legends #52: before, it came with Kiln.Creatures' first use only, so a world
+whose mods had only asked the row, or never ordered a fight, had no `villagers.combat` row in `capabilities.json` at all).
+It is available, or unavailable with the reason of the first missing part:
 
 | Part | Off when |
 |---|---|
 | the villager death guard | kiln.combat's `combat.villager_guard` is off, or no villager combat bodies in this start ([villager-bodies.md](villager-bodies.md#capabilities)) |
 | the worker skip | kiln.routines older than 0.2.0-dev.31.33 (no `hold_flags`), or `routines.decisions` off |
-| the brain gate | kiln.creatures older than 0.2.0-dev.31.33, or kiln.world refused its stage on enemy01 (`faulted`; Pre still writes the switch) |
+| the brain gate | kiln.creatures older than 0.2.0-dev.31.33, or kiln.world refused its stage on enemy01, or the stage cannot reach a villager's switch (`faulted`; Pre still writes the switch) |
+
+The brain gate's reason is the gate's own words after `the villager brain gate is off:`. When kiln.world has no slot view of
+`enemy01` (its stage cannot reach `DynamicEnemy01BehaviorState`), the gate fails at once and the reason is kiln.world's, for
+example `enemy01's Before stage: no slot view: it uses other_write_unser (DynamicEnemyMarker, Velocity), which kiln.world's
+layout does not model: Pre writes only`: the game's `enemy01` declares that list on both builds (server 26430253, client
+26430625), so on them the gate is off on a dedicated server and in a hosted world alike.
 
 While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
 

@@ -1633,6 +1633,12 @@ void per_entity() {
     run_slice(wentry(0), job);
     check(g_seen4.rcs.size() == 7 && g_seen4.rcs[6] == KILN_OK && g_seen4.count == 5 && g_seen4.ids.size() == 5,
           "iterate: every entity of the slice, once");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(it, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE && wi.detail[0] == 0,
+              "wrap info: an ACTIVE stage on a program with a slot view has no detail");
+    }
     bool same = true;
     for (uint32_t r = 0; r < g_seen4.ids.size(); ++r) same &= g_seen4.ids[r] == job.ids[r * 4] && g_seen4.rows[r] == r;
     check(same, "iterate: per-entity ids equal the job's id list, in row order");
@@ -1941,6 +1947,14 @@ void per_entity() {
     run_slice(wentry(0), other);
     check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0 && g_seen4.ct == 0, "counts that differ from the view: iteration "
           "works, no slot");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(it2, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE && wi.disabled == KILN_WRAP_OK &&
+                  std::string(wi.detail) ==
+                      "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor",
+              "wrap info: an ACTIVE stage whose view the engine's counts refuted says so (since 0.2.0-dev.32.3, LL #52)");
+    }
     game_program_unwrap(it2);
     wpre();
     // a program with no view: iterate works, no slot
@@ -1949,6 +1963,16 @@ void per_entity() {
     wpre();
     run_slice(wentry(4), job);
     check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0, "a NO_VIEW program: iteration works, no slot");
+    {
+        KilnGameWrapInfo wi{};
+        wi.size = sizeof wi;
+        check(game_wrap_info(nv, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE &&
+                  std::string(wi.detail) == "no slot view: it uses other_write_unser (Health), which kiln.world's layout does not model",
+              "wrap info: an ACTIVE stage on a program with no slot view says why, naming the list and its names (since "
+              "0.2.0-dev.32.3, LL #52)");
+        check(logs_with("wraps: despawn_link has no slot view: it uses other_write_unser (Health)") == 1,
+              "kiln.log names the list the layout does not model and its names, once");
+    }
     game_program_unwrap(nv);
     wpre();
     // Attribute formulas: the program declares impact::AttributeRegistry; the Fuel block is clamped by them

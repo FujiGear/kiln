@@ -345,7 +345,10 @@ The C table appends the game-program members to kiln.world (`KILN_WORLD_VERSION 
 `game_world_session` (a lifecycle generation per world kind) and `game_program_contract` (a descriptor's contract and
 its text, since 0.2.0-dev.29). The header documents each
 (threads, results); `mods/tests/systems-test/native` uses all of them. A native stage's fault (SEH) is caught and turns
-that stage off; `KilnWrapStageFn` runs on the slice's thread.
+that stage off; `KilnWrapStageFn` runs on the slice's thread. Since 0.2.0-dev.32.3 `game_wrap_info`'s `detail` of an
+ACTIVE stage that is not disabled says why its program has no slot view in this world (`no slot view: <why>`: a list
+of the descriptor the layout does not model, an unknown name, or the engine's counts that refuted the view at the
+first slice), and is empty while it has one; kiln.creatures' villager brain gate fails closed on it (Living Legends #52).
 
 Native callback lifetime: call `game_wraps_release` and poll until `out_pending == 0` before freeing anything a stage
 uses (callback code, user data or other referenced state). Do this outside every stage. Owner retirement prevents new
