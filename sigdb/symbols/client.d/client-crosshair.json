@@ -7,7 +7,7 @@
       "comment": "client_cursor's call of the trace (rcx = the result [rbp + crosshair.hit], rdx = the camera context, r8 = the descriptor at [rbp - 0x80]) and the next call that reads the same result (the terrain query, r9 = the result): the observation is the first instruction after the trace's call, lea r9, [rbp + crosshair.hit]. rbp is client_cursor's frame base, unchanged by the trace (nonvolatile).",
       "find": [
         {
-          "pattern": "4C 8D 45 80 48 8D 95 ?? ?? ?? ?? 48 8D 8D {client/crosshair.hit:d32} E8 {client/CrosshairTrace:rel32} 4C 8D 8D {client/crosshair.hit:d32} 4C 8D 45 80 48 8D 95 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8",
+          "pattern": "4C 8D 45 ?? 48 8D 95 ?? ?? ?? ?? 48 8D 8D {client/crosshair.hit:d32} E8 {client/CrosshairTrace:rel32} 4C 8D 8D {client/crosshair.hit:d32}",
           "offset": 23
         }
       ]
@@ -50,9 +50,7 @@
     }
   },
   "constants": {
-    "client/crosshair.hit": {
-      "value": 2704
-    }
+    "client/crosshair.hit": {}
   },
   "features": {
     "client.crosshair_trace": {
