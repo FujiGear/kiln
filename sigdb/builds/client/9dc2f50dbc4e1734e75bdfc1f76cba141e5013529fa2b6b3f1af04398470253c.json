@@ -8,7 +8,7 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1542,
+    "symbols": 1545,
     "constants": 1480,
     "features": 352
   },
@@ -1184,6 +1184,7 @@
     "ui/DetailHeaderModel": "0xc1c940",
     "ui/DetailLinesAppend": "0xc1dc05",
     "ui/DetailStatsBlockCall": "0xc1d3a9",
+    "ui/DetailStatsBuild": "0xb245d0",
     "ui/DetailStatsModel": "0xc1cae1",
     "ui/EntityAltarGate": "0xbcef54",
     "ui/EntityAltarGateExit": "0xbd1d7a",
@@ -4771,13 +4772,16 @@
       "symbols": {
         "@ui/DetailCompact.fields": "static",
         "@ui/DetailMode.fields": "static",
+        "@ui/DetailStatsBuild.fields": "static",
         "@ui/TooltipBuffTints.fields": "static",
         "@ui/TooltipPalette.fields": "static",
         "@ui/TooltipSmall.fields": "static",
+        "@ui/ViewFill.detailBytes": "static",
         "ui/DetailAfterStats": "static",
         "ui/DetailContentEnd": "static",
         "ui/DetailHeaderModel": "static",
         "ui/DetailStatsBlockCall": "static",
+        "ui/DetailStatsBuild": "static",
         "ui/DetailStatsModel": "static",
         "ui/StatValueDraw": "static",
         "ui/TooltipColorRecipe": "static",

@@ -30,8 +30,39 @@
     "ui/DetailStatsModel": {
       "find": [
         {
-          "pattern": "4C 8B 86 ?? ?? ?? ?? 48 8D 8D 10 08 00 00 48 8B D6 E8 ?? ?? ?? ?? 83",
+          "pattern": "4C 8B 86 ?? ?? ?? ?? 48 8D 8D 10 08 00 00 48 8B D6 E8 {ui/DetailStatsBuild:rel32} 83",
           "offset": 22
+        }
+      ]
+    },
+    "@ui/DetailStatsBuild.fields": {
+      "comment": "The tooltip probe's reads of ItemDetail's stats model (only the guided client session's logs): ui/DetailStatsBuild (the call before ui/DetailStatsModel) zeroes the model's available and unlocked qwords and its base level, and places stat row i at the model + ui/statsModel.rows + i * ui/statsModel.rowStride (imul rbx, rax, stride; add rbx, rows; add rbx, rdi). The same on clients 26430625 and 27054636",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 1536
+          },
+          "pattern": "44 88 A7 ?? ?? 00 00 4C 89 A7 {ui/statsModel.available:d32} 4C 89 A7 {ui/statsModel.unlocked:d32} 44 88 A7 ?? ?? 00 00 4C 89 A7 {ui/statsModel.baseLevel:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DetailStatsBuild",
+            "size": 1536
+          },
+          "pattern": "48 6B D8 {ui/statsModel.rowStride:d8} 48 8D 55 20 48 81 C3 {ui/statsModel.rows:d32} 48 03 DF"
+        }
+      ]
+    },
+    "@ui/ViewFill.detailBytes": {
+      "comment": "The tooltip probe's two bytes of the detail record's view (only the guided client session's logs): ui/ViewFill copies them from one game record (movzx eax, byte [rcx]; mov [view + ui/detail.available], al; the next byte to + ui/detail.unlocked). The same on both clients",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "48 8B 08 48 85 C9 74 0F 0F B6 01 41 88 ?? {ui/detail.available:d8} 0F B6 41 01 41 88 ?? {ui/detail.unlocked:d8}"
         }
       ]
     },
@@ -193,10 +224,10 @@
       "min_votes": 1
     },
     "ui/detail.available": {
-      "value": 45
+      "min_votes": 1
     },
     "ui/detail.unlocked": {
-      "value": 46
+      "min_votes": 1
     },
     "ui/detail.headerModel": {
       "min_votes": 1
@@ -211,19 +242,19 @@
       "min_votes": 1
     },
     "ui/statsModel.rows": {
-      "value": 1408
+      "min_votes": 1
     },
     "ui/statsModel.rowStride": {
-      "value": 112
+      "min_votes": 1
     },
     "ui/statsModel.available": {
-      "value": 1976
+      "min_votes": 1
     },
     "ui/statsModel.unlocked": {
-      "value": 1984
+      "min_votes": 1
     },
     "ui/statsModel.baseLevel": {
-      "value": 1996
+      "min_votes": 1
     }
   },
   "features": {
