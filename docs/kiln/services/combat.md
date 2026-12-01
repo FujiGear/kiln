@@ -14,6 +14,7 @@ killing blow, hit reaction, damage number on clients, kill credit / XP for the a
 | Test mod | `mods/tests/combat-test/` (player-free) |
 | Evidence | `docs/re/combat.md` |
 | Action speed | `kiln.combat.speed` (`kiln_action_speed.h`), `native/services/combat/action_speed.cpp`, `sigdb/symbols/{server,client}.d/combat-speed.json`, `Kiln.ActionSpeed`; evidence `docs/re/action-speed.md` ([below](#action-speed)) |
+| Damage calculation | `kiln.combat.damage` (`kiln_combat_damage.h`), `native/services/combat/damage.cpp` / `damage_core.h`, `sigdb/symbols/server.d/combat-damage.json` (shared with the client), `Combat.OnDamageCalculated`; evidence `docs/re/combat.md` "Damage computation" ([below](#damage-calculation)) |
 | Player against player | `kiln.combat.hostility` (`kiln_combat_hostility.h`), `native/services/combat/hostility.cpp` / `hostility_core.h`, `sigdb/symbols/server.d/combat-pvp.json` (shared with the client), `Kiln.PlayerHostility`; evidence `docs/re/admin-protect.md` ([below](#player-against-player)) |
 
 Fails soft: the service is always published; a part that does not resolve on a build makes its functions return
@@ -660,3 +661,75 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   it landed, no tick landed, and the debuff ran out. kiln.abilities logged the attachment at the hold (`attachment 1: native
   0x91f30b26, Before, ...`) and again at the later one after the 30 s let-go. Not seen: a real enemy's area attack aimed at
   someone else, a real lingering pool an enemy left, and a hosted game.
+
+## Damage calculation
+
+Since 0.2.0-dev.32.9 (kiln#174). `Abilities.OnDamage` runs before the game computes a hit (it can scale `AttackMod` or the
+damage config), `EntityHurtEvent` after (one finished number). `Combat.OnDamageCalculated` sits between: at the end of the
+game's damage computation, with every part the game built the hit from, and the final amount and crit flag writable. A
+mod applies its own formula there: change the order of the parts, make them add or multiply, cap them, add new ones.
+
+```csharp
+// every percent bonus multiplies with a crit: crit = hit x crit damage, the target's factors kept
+Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+{
+    if (!hit.GameCrit || hit.IsHealing) return;
+    var total = 0f;
+    foreach (var t in DamageTypes.All) total += hit.Hit[t] * hit.CritFactor * hit.TargetFactor(t);
+    hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
+});
+```
+
+- **What the game computes** (the Impact native applyDamage, every hit: weapon swings, projectiles, explosions, creature
+  attacks and the ticks of zone spells such as Blizzard), per damage type (`DamageType`, the game's DamageSetup order: Cut,
+  Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Stone, Metal, Explosion), each stage a `DamageVector`:
+
+  | Stage | Value |
+  |---|---|
+  | `Raw` | the call's damage config: the weapon's or spell's power times its type distribution |
+  | `Base` | Raw x `StatScale` (1 + the damage-scale attribute's points x the balancing table's damage per point) x `WeaponScale` (the attacker's attribute the weapon category names) x `AttackMod`: the part a crit multiplies |
+  | `Hit` | Base + every percent bonus, each added as (bonus - 1) x Base: DamageMod (players), the Melee, Ranged or Magic DamageMod of the attack's category and its per-type parts, ToolDamageMod (wood, stone, metal), the skill-shot bonus, DamageModAgainst (melee, ranged or mage enemies, flying, a faction). `HitAmount` is its sum |
+  | `PreTarget` | Hit + (`CritFactor` - 1) x Base when the crit roll landed, + the backstab, sneak or merciless increment |
+  | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
+  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
+
+  The game crits the base only (cykel-far's measurement, confirmed in the code): with bonuses, a crit is worth less than
+  `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded half away from zero (`DamageCalculation.HealthChangeOf`).
+  `CritChance` is what the roll was compared with, `GameCrit` whether it landed on a type the target does not negate;
+  `TargetFactor(type)` is Final / PreTarget for one type (1 when the type had no damage).
+- **What a handler changes.** `Amount` (positive health points; `HealthChange` is the same value signed as the game counts
+  it: negative for damage) and `Crit` (the hit's critical flag: what clients show as a critical number). Both start at the
+  game's; nothing changed = the game's result byte for byte. The game uses the new amount from there on: its ineffective
+  test, the hit record `EntityHurtEvent` and `EntityDamagedEvent` are built from, the target's health. A target the game
+  makes immune (`TargetImmune`) takes 0 whatever `Amount` says, and a hit the target blocks takes no health (the block is
+  decided after this point).
+- **Several mods** chain by priority (highest first, then the order they were added). Each sees what the one before left in
+  `Amount` and `Crit`; the vectors and the `Game*` values stay the game's. A handler that throws is skipped for that hit and
+  logged three times; the chain goes on.
+- **Threads.** The handler runs synchronously on the thread that runs the game's Impact programs (the server world's
+  thread on a dedicated server), inside the simulation step: keep it short, no blocking, no tick-thread API (queue with
+  `Context.Scheduler.Post`). `OnDamageCalculated` itself is called on the tick thread; dispose its handle to stop, or it
+  ends when the mod unloads.
+- **Not seen:** `Combat.Damage` / `Kill` (Kiln's own true damage), falls, drowning, regeneration (no hit), and calls the
+  game stops before computing (player against player off, a repeat hit of the same swing). Server worlds only (a
+  dedicated server, or the host of a local game); on a joined client the handler is kept and never called.
+- **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
+  them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
+  here.
+- **Capability** `combat.damage_calc` (kiln-combat.dll at its load): off with the reason when the build's applyDamage does
+  not match (sigdb), or with a kiln-combat.dll older than 0.2.0-dev.32.9. kiln.log: `damage: applyDamage sites resolved
+  (frame: ...)` at boot, `damage: links in: ...` with the first handler (four kiln.hooks mid links inside applyDamage,
+  installed then and never before), a dispatcher fault or a call over 0.2 ms (the first few).
+- **C table** `kiln.combat.damage` v1 (`native/core/abi/services/kiln_combat_damage.h`): `set_dispatcher(fn, user)` (tick;
+  one dispatcher, Kiln.Combat's) and `status` (`available`, `installed`, `dispatcher`, counters `calls`, `dispatched`,
+  `amount_changed`, `crit_changed`, `partial`, `faults`, `slow`, and `detail`). The dispatcher gets a `KilnDamageHit` (384
+  bytes) per hit: the six vectors, the scales, crit chance and factor, the game's sums and crit flag, in/out `amount` and
+  `crit`.
+- **Per build** (sigdb feature `combat.damage_calc`): applyDamage, its four mid sites (after the raw sum, after the hit
+  sum, before the target, after the final sum), the frame slots they read and the registers (fixed in the patterns: a
+  build that reallocates them turns only this feature off). Qualified statically on servers 27054986 and 26430253 and
+  clients 26430625, 27054636 and 27063612 (`native/services/combat/tests/damage_sigdb_test.py`).
+- **Tests.** Host: `native/services/combat/tests/run.sh` (`damage_test.cpp`: the four sites over a fake frame, what is
+  written back and what never is). Managed: `managed/tests/Kiln.Contract.Tests/DamageCalculationTests.cs` (fake table:
+  parts, the chain, a throwing handler, unload, the joined client, the capability; kiln#174's Blizzard numbers). Lab:
+  `mods/tests/damage-lab` (`/dmg run`, typed by a lab bot; lab servers only). Sample: `mods/samples/CritMultiplies`.

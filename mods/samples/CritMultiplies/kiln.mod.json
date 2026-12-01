@@ -1,0 +1,10 @@
+{
+  "id": "crit-multiplies",
+  "name": "Crit multiplies every bonus sample",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "license": "MIT",
+  "entryAssembly": "CritMultiplies.dll",
+  "side": "server",
+  "description": "A critical hit multiplies the whole hit, percent bonuses included (crit = hit x crit damage), instead of the game's crit on the base damage only. Shows Combat.OnDamageCalculated: the parts of a hit at the end of the game's damage computation, and the final amount a mod sets."
+}

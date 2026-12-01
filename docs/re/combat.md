@@ -329,3 +329,49 @@ mark can clear Dead **and still emit the pending death**; with allowDeathSequenc
 OxygenUpdate S `0x59210` / C `0x23c340` debits Health storage directly and refreshes attributes, no ApplyHit.
 Thus hurt listeners alone are not universal survival/downed interception. Pet safety/retirement probe limits are
 in [creatures.md](creatures.md) §15; carried-player fall detection/reset is in [players.md](players.md).
+
+## Damage computation (kiln#174; servers 27054986 / 26430253, clients 26430625 / 27054636 / 27063612)
+
+Static (capstone + Ghidra decompiles of the functions named; both servers byte-identical in this code apart from call
+targets, frame offsets equal). Kiln's use: `kiln.combat.damage` (`native/services/combat/damage.cpp`), sigdb
+`server.d/combat-damage.json`, qualified by `native/services/combat/tests/damage_sigdb_test.py`.
+
+| What | 27054986 | 26430253 |
+|---|---|---|
+| applyDamage native (hash 0xb04d0e7a, argc 25; registered at) | `0x17ff50` (`0x23a461`) | `0x17cf80` (`0x236b71`) |
+| Sum(vec) = round_half_away(abs(v[7]) - (v[0..6] + v[8..12])) | `0x189f00` | `0x186ed0` |
+| Step(u16* changed, A, B, F in xmm3): A[k] += (F - 1) x B[k], k = 0..6, 8 | `0x1828f0` | `0x17f8f0` |
+| category bit 3 ToolDamageMod / 0 Melee / 1 Ranged / 2 Magic | `0x183c60` / `0x182de0` / `0x183390` / `0x182a60` | `0x180c60` / `0x17fde0` / `0x180390` / `0x17fa60` |
+| crit chance helper (CritChance + category and soaked adders) | `0x189750` | `0x186720` |
+| susceptibility (A[k] x= DamageSusceptibility_{Physical,Magical} x _{type}) | `0x183710` | `0x180710` |
+| armour (A[k] - A[k] x Armor_*_Mod - ArmorPoints_{type}, floor 0) | `0x17f190` | `0x17c1c0` |
+| mid sites: raw sum / hit sum / before target / final sum | `0x1813ee` / `0x1819a7` / `0x181bac` / `0x181c38` | `0x17e3f4` / `0x17e9ad` / `0x17ebac` / `0x17ec38` |
+
+Frame (`lea rbp,[entry rsp - 0x708]`): the 13-float vectors V at `[rbp+0x90]` and A at `[rbp-0x10]`, the raw sum
+`[rbp-0x60]`, the hit sum `[rbp-0x38]`, AttackMod's float* `[rbp+0x38]` (used when the byte `[rbp-0x5c]` is 0), the
+healing byte `[rbp+0x728]`, the NativeCtx* `[rbp+0x720]` (impact id +0x40, program id +0x54), the crit byte
+`[rsp+0x41]`, the immune byte `[rsp+0x48]`. Registers: r12d root source, r15d target, sil attack category mask, xmm11 crit
+chance, xmm13 crit factor, xmm14 weapon-category scale, xmm15 stat scale.
+
+The order (attribute names from `keen::AttributeContainerResource` 8f1fd455-…):
+1. V = abs(Damage config); `raw = Sum(V)`.
+2. Step(V, V, StatScale) (`1 + attribute(damageScaleAttribute) x BalancingTable+0xd0`, `0x947310`), Step(V, V, WeaponScale)
+   (the attacker's float attribute the weapon category names, `0x17c8d0`), Step(V, V, AttackMod) (healing: heal x AttackMod).
+   V is now **B**, the reference ("base") vector.
+3. A = B; additive steps A += (f - 1) x B: DamageMod (root source a player, ids 1..1023), the category functions
+   (`<Cat>DamageMod - 1 + <Cat>DamageMod_<type> - 1` per type), SkillShot (DamageModSkillShot, the target's
+   DamageSusceptibility_SkillShot), DamageModAgainst_{Melee|Ranged|Mage by the target's kind, Flying, Faction_*}.
+   `hit = Sum(A)`.
+4. The roll (MWC 0x9069 / 0x4650 -> u32 x 2^-32; crit when xmm11 >= u). Damage: Step(&mask, A, B, CritFactor), then per
+   changed type the target's susceptibility must not be 0 for the crit byte; healing: heal += (F - 1) x heal.
+   **A crit adds (F - 1) x B: the percent bonuses of step 3 are not critted.**
+5. Backstab / sneak / merciless (DamageModBackstab | DamageModSneak | DamageModMerciless): Step(A, B, f).
+6. Susceptibility, B = A (the pre-armour copy), armour; `final = Sum(A)`, 0 when the target is immune.
+7. After: ineffective (final 0, raw not), visceral kill rule (hit x 9 >= the target's health), block (health 0, stamina
+   from Sum(B)), aggro from final; the HitCandidate (rootSource r12d, target r15d, flags with 8 from the crit byte,
+   healthChange final, category sil) pushed through AllocPendingHit.
+
+Zone spells: Blizzard (`Ammo_T*_Spell_Ice_Blizzard_*` -> placedEntity `Zone_Spell_Blizzard_2`, program 62b4d50e-… id
+0x396274c4) loops clearConsecutiveHits / filterFriends / filterConsecutiveHits / forEachCollisionInStream -> applyDamage
+(ignoreConsecutiveHits true: record +0x14D) -> applyBuff. Its ticks are ordinary applyDamage calls: `Abilities.OnDamage`
+and `Combat.OnDamageCalculated` see them.
