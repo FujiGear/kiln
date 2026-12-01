@@ -1401,6 +1401,29 @@ down a random duration (template `+0x48..+0x50`) and finishes to DecideTask. Sin
 SleepCheck (before Roam's update), a Roam with a cleared target into Idle; Kiln's Follow teleports a follower who made no
 headway for 6 s toward a target beyond his start distance. Not seen in a game yet.
 
+**The game's base adoption: why a follower's home moved inside a base (0.2.0-dev.32.3, lane lv-follow; Living Legends
+#51) [dis].** In the worker's player-near branch, before the interrupt pass and the state machine, `0x1f55f0` runs every
+update: it returns in Start; clears ActiveNpcStateSaved `+0xd` (the byte Sleep's update sets); then, with a nonzero home,
+**when he stands more than 150 m from his home** (squared distance against 22500.0 at `0xbe8b3c`) **and inside a player
+base** (`0x208560` -> `0x208c60`: the first base whose box, `+0x120..+0x134` of a 0x130-byte entry, and then one of its
+sub-boxes contain the position; status 0 found, 0x1f none), **it writes his position into spawnPosition** (`0x1f5908`,
+through the tracked getter `0x1ef500`). Then it clears NpcCommon.bedId when `0x6451f0` says that entity is not there (not
+identified further). The client 26430625 has the same branch (the compare at `0x45915f`, 22500.0 at `0x13d5294`), so a
+solo or hosted world does the same. Consequences:
+- a vanilla villager never meets it: his 51 m leash takes him home long before 150 m; a Kiln follower or waiter (wider
+  leash) does, at the first update with a player near after he is in a base more than 150 m from home, **whether he walked
+  in or a teleport put him there** (Cade beside the player at a Flame Altar; Braelyn at her own base's edge, 46 m from
+  her real home, so her home had moved once before, somewhere out of the desert trip); in the open (RR1) nothing moves;
+- it fires **again at every update** while he stays there: a put-back is overwritten at once (R5: `Villager.SetHome`
+  answered OK and the bed request still measured from the altar; a Reset to the far home, whose deferred teleport lands
+  after Start has ended, was overwritten 3 s later because the rule skips only Start);
+- while a Follow or HoldAt runs, Kiln's wider bed radius keeps the bed; it goes when that ends (the layer off, the bed
+  beyond 50 m of the new home), or when a HoldAt at the new home needs no wider leash (a "Wait here" 1 s bed loss).
+Not fixed in 0.2.0-dev.32.3: keeping the home needs the rule kept off while he is there, in the update itself (a
+write-back in kiln.routines' worker hooks before the state machine and `npc_bed` read the home; ActiveNpcStateSaved is
+worker ctx `+0x1e0` with its tracker at `+0x208`, as ProcessCommands' Reset writes it at `0x1f35fe..0x1f3664`, not yet a
+sigdb constant), and a decision on when it applies (the lane's report).
+
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
 AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):
