@@ -48,6 +48,8 @@ const char kEmpty[] = "";
 struct Layout {
     uintptr_t update_site = 0, draw_site = 0, update_fn = 0, draw_fn = 0;  // the targets the sites' bytes name
     uintptr_t child = 0, plate = 0, margins_fn = 0, line = 0, text_draw = 0, frame_end = 0, ui_app = 0, push = 0;
+    uintptr_t child_ret = 0, setup_ret = 0;  // NativeTextLine's child frame interval (a fault's unwind)
+    int32_t frame_open = 0, frame_closed = 0;
     int64_t config = 0, data = 0, style = 0, shown = 0, small = 0, node = 0, flags = 0, size = 0;
     int64_t ring = 0, head = 0, tail = 0, capacity = 0, door_type = 0, door_sound = 0;
     uint8_t margins[16] = {};
@@ -159,6 +161,15 @@ bool load_lines(std::string* why) {
         return *why = "a field of the label's recipe lies outside the text object", false;
     if (!env().read || !env().read(l.margins, margins, sizeof l.margins))
         return *why = "the label's margins (ui/XpLabelMargins) cannot be read", false;
+    // a fault inside a row unwinds NativeTextLine's own child frame only where the build says it is open
+    int64_t open = 0, closed = 0;
+    if (!sig_symbol("ui/NativeTextLineChildRet", &l.child_ret) || !sig_symbol("ui/NativeTextLineSetupRet", &l.setup_ret) ||
+        !sig_constant("ui/frame.open", &open) || !sig_constant("ui/textline.closed", &closed))
+        return *why = "NativeTextLine's child frame interval or flags did not resolve", false;
+    if (l.child_ret <= l.line || l.setup_ret <= l.child_ret || l.setup_ret - l.line > 0x1000 || open < 0 ||
+        open >= kTextObjectBytes || closed < 0 || closed >= kTextObjectBytes || open == closed)
+        return *why = "NativeTextLine's child frame interval or flags are not ones Kiln can unwind", false;
+    l.frame_open = static_cast<int32_t>(open), l.frame_closed = static_cast<int32_t>(closed);
     return true;
 }
 
@@ -233,6 +244,7 @@ bool draw_row(const hudline::Row& r, uintptr_t cfg) {
     d.text = text::GameText{r.p, r.n, r.fnv};
     d.shown = static_cast<int32_t>(g_l.shown), d.node = static_cast<int32_t>(g_l.node);
     d.flags = static_cast<int32_t>(g_l.flags), d.size_field = static_cast<int32_t>(g_l.size);
+    d.child_ret = g_l.child_ret, d.setup_ret = g_l.setup_ret, d.frame_open = g_l.frame_open, d.frame_closed = g_l.frame_closed;
     std::memcpy(d.margins, g_l.margins, sizeof d.margins);
     if (!env().read || !env().read(&d.small_size, cfg + static_cast<uintptr_t>(g_l.small), 4)) return false;
     return env().draw_hud_line && env().draw_hud_line(&d);

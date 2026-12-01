@@ -497,17 +497,22 @@ struct HudLineDraw {
     int32_t shown = 0, node = 0, flags = 0, size_field = 0;
     float small_size = 0;
     uint8_t margins[16] = {};
+    // NativeTextLine's own child frame, for a fault's unwind (sigdb, per build): the return point of its ChildFrame call
+    // (ui/NativeTextLineChildRet), that of its style and text setup, where its cleanup begins (ui/NativeTextLineSetupRet),
+    // and the frame's two flags in the text object: begun, owning its layout stack entry (ui/frame.open), and closed by
+    // the cleanup (ui/textline.closed). Client 26430625 and 27054636: +0x29, +0x17a, 0x14, 0x16.
+    uintptr_t child_ret = 0, setup_ret = 0;
+    int32_t frame_open = 0, frame_closed = 0;
 };
 // NativeTextLine opens a child on its text object and closes it before returning. Only unwind that child
 // for a fault after its begin returned and before its end began. Never retry a partially executed pop.
-// The measured constructor interval and frame flags are pinned by test_xp_line.py for this client.
 inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj, const uintptr_t* stack, size_t depth,
                                 bool (*end)(uintptr_t, void*)) {
-    if (obj[0x14] && !obj[0x16]) {
+    if (obj[d.frame_open] && !obj[d.frame_closed]) {
         for (size_t i = 0; i < depth; ++i) {
-            const uintptr_t offset = stack[i] - d.line_fn;
-            // A caller return address at +0x29 means the child constructor is still running.
-            if (offset >= (i == 0 ? 0x29u : 0x2au) && offset <= 0x17au) {
+            const uintptr_t at = stack[i];
+            // A caller return address at the child's return point means the child constructor is still running.
+            if ((i == 0 ? at >= d.child_ret : at > d.child_ret) && at <= d.setup_ret) {
                 if (end(d.end_fn, obj)) end(d.end_fn, row);
                 return;
             }
