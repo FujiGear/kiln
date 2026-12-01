@@ -48,6 +48,6 @@ compare the two leaf by leaf and take ShroudForge's.
   changed: the world's program table entries grew by 8 bytes (`serviceLayout.systemStride` 7976 -> 7984, the four
   binding offsets inside an entry +8, `systemCountOffset`, `executionEntityManagerOffset` and `executionModeOffset`
   +0x1c00), the building query context's source entity list moved by 8 (`sourceEntityIdsOffset` 2096 -> 2104), the
-  GameSettings contract's four addresses and 12 other function, data and vtable addresses. Fork commit 03dd54ff
+  GameSettings contract's four addresses and 13 other function, data and vtable addresses. Fork commit 03dd54ff
   (branch kiln-dev32.4 on kiln-dev32.1 6df0a6ec), evidence `docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
   there. Statically checked; the three attribute-program interpreters are code-identical, so the attribute model stays.
