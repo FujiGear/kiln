@@ -414,6 +414,14 @@ public sealed class MenuSectionTests : IDisposable
     }
 
     [Fact]
+    public void ATitleIsShownOnOneLine()
+    {
+        using var a = UiApi.AddMenuSection("lantern-keeper", Section("  Lantern\n\tmap  "));
+        KilnShell.SyncMenuSections();
+        Assert.Equal("Lantern map", KilnShell.SectionName(SlotOf("lantern-keeper")));
+    }
+
+    [Fact]
     public void ThePageContextActsOnlyWhileItsSectionShows()
     {
         UiMenuPageContext? page = null;

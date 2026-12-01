@@ -296,7 +296,7 @@ internal static class MenuSections
         {
             ModId = modId;
             Id = id;
-            Title = s.Title.Trim();
+            Title = OneLine(s.Title);
             Icon = s.Icon;
             Order = s.Order;
             Panel = s.Panel;
@@ -493,6 +493,10 @@ internal static class MenuSections
             if (e.Seq == seq) return e.Removed ? null : e.Page;
         return null;
     }
+
+    // A title on one line: runs of white space (a line break, a tab) as one space.
+    private static string OneLine(string title) =>
+        string.Join(' ', title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
     /// <summary>The section's picture: its own icon, else its mod's (read once, off the rail's per-frame path after that).</summary>
     internal static ModIcon? PictureOf(Entry e)
