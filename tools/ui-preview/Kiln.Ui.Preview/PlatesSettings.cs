@@ -223,22 +223,40 @@ internal static unsafe class PlatesSettings
         public int Count { get; set; } = 3;
     }
 
-    /// <summary>The Settings directory with the fixture's mods, Unified Tweaks and twelve more (one of them changed).</summary>
-    internal static void DirectoryScene(PlateRun r)
+    /// <summary>The Settings directory with the fixture's mods, Unified Tweaks and thirteen more (two of them changed, one with a
+    /// long name); with <paramref name="key"/> (an ImGuiKey) pressed once when it shows (the focus starts on Kiln's tile).</summary>
+    internal static void DirectoryScene(PlateRun r) => DirectoryScene(r, 0);
+
+    internal static void DirectoryScene(PlateRun r, int key)
     {
         Fixture(r);
         var root = Path.Combine(r.Work, "session");
         Register<TweaksConfig>("unified-tweaks", "Unified Tweaks", root);
-        string[] some = ["Busy Hands", "Kiln Auto Loot", "More Flame Altars", "Flamebound Ledger", "Living Legends", "Kiln Equipment"];
+        string[] some = ["Busy Hands", "Kiln Auto Loot", "More Flame Altars", "Flamebound Ledger", "Living Legends", "Kiln Equipment",
+            LongName];
         string[] few = ["Q Toggle", "Dressed to Kill", "Kilnwarden", "War Horse", "Multi Planter", "Smart Chests"];
         foreach (var n in some)
         {
-            var c = Register<SomeSettings>(n.ToLowerInvariant().Replace(' ', '-'), n, root);
-            if (n == "Kiln Auto Loot") c.TrySet("range", 24, out _);  // a Modified badge in the list
+            var c = Register<SomeSettings>(IdOf(n), n, root);
+            if (n is "Kiln Auto Loot" or LongName) c.TrySet("range", 24, out _);  // a Modified badge in the list
         }
-        foreach (var n in few) Register<FewSettings>(n.ToLowerInvariant().Replace(' ', '-'), n, root);
+        foreach (var n in few) Register<FewSettings>(IdOf(n), n, root);
+        // the focus as a player who opens Settings finds it (an earlier scene left it on Unified Tweaks' row): on Kiln's tile
+        KilnShell.Nav.Go(ShellSection.Settings);
+        KilnShell.Nav.PopToRoot();
+        KilnShell.Nav.Focused("owner:" + SettingsOwners.KilnId);
         Scene(r, null, null, fixture: false);
+        if (key == 0) return;
+        Plates.Key(key, 1);
+        r.Frame();
+        Plates.Key(key, 0);
+        r.Settle(4);
     }
+
+    // a mod's name long enough to be cut in its row (the badge and the setting count beside it), with a Modified badge
+    private const string LongName = "Ashen Roads: Inventory, Crafting and Storage Overhaul";
+
+    private static string IdOf(string name) => new([.. name.ToLowerInvariant().Where(c => c is (>= 'a' and <= 'z') or ' ').Select(c => c == ' ' ? '-' : c)]);
 
     private static readonly Dictionary<string, ModContext> Contexts = [];
     private static IDisposable? _actions;

@@ -17,6 +17,8 @@ internal static unsafe class ShellScenes
     {
         public float? UiScale { get; init; }
         public string? Input { get; init; }
+        // the player's text scale (Kiln settings: 80 to 140 %; null: 100 %)
+        public float? TextScale { get; init; }
     }
 
     private static readonly Dictionary<string, ShellScene> All = new(StringComparer.Ordinal)
@@ -41,15 +43,24 @@ internal static unsafe class ShellScenes
         // need a scroll bar on occasion"), at 100 % and at the player's Kiln size 150 %
         ["settings-details"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")),
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
-        // the Keys page with fifteen bindings in eight groups, three sharing F6 (HadToRegister 12-01: "a lot of vertical space in
-        // each entry that causes more scrolling than necessary"), at 100 % and at the player's Kiln size 150 %
-        // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %
-        // and at the player's Kiln size 150 %
+        // ... and at the largest Kiln size and text scale (150 % and 140 %): the name and what it does never run into each other
+        ["settings-details-max"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %,
+        // at the player's Kiln size 150 %, at the largest Kiln size and text scale, and on a controller (the focus on Graphics'
+        // tile, moved there from Kiln's with the d-pad)
         ["settings-directory-many"] = new(1920, 1080, PlatesSettings.DirectoryScene),
         ["settings-directory-many-large"] = new(1920, 1080, PlatesSettings.DirectoryScene) { UiScale = 1.5f },
+        ["settings-directory-many-max"] = new(1920, 1080, PlatesSettings.DirectoryScene) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-directory-controller"] = new(1920, 1080, r => PlatesSettings.DirectoryScene(r, ImGuiKeyRight)) { Input = "xbox" },
+        // the Keys page with fifteen bindings in eight groups, three sharing F6 (HadToRegister 12-01: "a lot of vertical space in
+        // each entry that causes more scrolling than necessary"), at 100 %, at the player's Kiln size 150 % (the inspector's
+        // text never runs under its buttons) and at the largest Kiln size and text scale
         ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
         ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
+        ["keys-many-max"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f, TextScale = 1.4f },
     };
+
+    private const int ImGuiKeyRight = 514;
 
     /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
     /// <paramref name="outDir"/>. 0: at least one rendered.</summary>
@@ -73,6 +84,11 @@ internal static unsafe class ShellScenes
             using (var run = new PlateRun(spec, work, w, h, mock))
             {
                 Plates.Reset(spec);
+                if (scene.TextScale is { } ts)
+                {
+                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts });
+                    UiGameLook.SetPlayer(ts, false, false);
+                }
                 Plates.SetInput(Plates.Lib, glyphs ?? scene.Input ?? "keyboard");
                 scene.Draw(run);
                 var png = Path.Combine(outDir, name + ".png");
