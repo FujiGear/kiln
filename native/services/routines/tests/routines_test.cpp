@@ -1465,6 +1465,26 @@ void test_no_roam_hold_stands_where_a_walk_dropped_its_target() {
 }
 
 
+void test_no_roam_preserves_targets_the_game_does_not_consider_zero() {
+    World w;
+    Villager v(7);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_NO_ROAM);
+    w.pre();
+    v.trackers(true);
+    // The game's float comparison against zero uses FLT_EPSILON (S 0x47680), not a millimetre. A nonzero command
+    // target near the world origin is still a walk: only the game's own "no point" is allowed to become Idle.
+    for (float x : {0.0001f, 0x1p-22f}) {
+        v.state() = native::Roam;
+        v.target(x, 0, 0);
+        w.run(v, &interrupt_pass);
+        CHECK(v.state() == native::Roam);
+    }
+    v.state() = native::Roam;
+    v.target(0x1p-23f, 0, 0);  // equality is included by the game's compare
+    w.run(v, &interrupt_pass);
+    CHECK(v.state() == native::Idle);
+}
+
 // ------------------------------ since 0.2.0-dev.32.3 (Living Legends #51): a hold that keeps his home in a player base ----
 
 // The game's base adoption (S 0x1f55f0, C 0x458e90), in the worker's player-near branch before the interrupt pass: more
@@ -1778,6 +1798,7 @@ int main(int argc, char** argv) {
     test_get_up_hold_leaves_other_states_alone();
     test_no_roam_hold_stands_instead_of_the_games_own_roam();
     test_no_roam_hold_stands_where_a_walk_dropped_its_target();
+    test_no_roam_preserves_targets_the_game_does_not_consider_zero();
     test_keep_home_puts_the_home_back_in_the_same_update();
     test_keep_home_precedes_the_fsm_when_the_interrupt_pass_returns_early();
     test_keep_home_takes_a_reset_and_a_mods_home();

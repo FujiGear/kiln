@@ -41,6 +41,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace kroutines {
 
@@ -241,7 +242,9 @@ bool Engine::target_dropped(void* ctx) const noexcept {
     if (!common) return false;
     float t[3];
     std::memcpy(t, static_cast<const char*>(common) + layout.common_target, sizeof t);
-    return std::fabs(t[0]) < 1e-3f && std::fabs(t[1]) < 1e-3f && std::fabs(t[2]) < 1e-3f;
+    // The game's relative/absolute float comparison (S 0x47680 / C 0x11f2c0) reduces to <= FLT_EPSILON against zero.
+    constexpr float epsilon = std::numeric_limits<float>::epsilon();
+    return std::fabs(t[0]) <= epsilon && std::fabs(t[1]) <= epsilon && std::fabs(t[2]) <= epsilon;
 }
 
 void Engine::on_worker(void* ctx) {
