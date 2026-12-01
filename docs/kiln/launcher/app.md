@@ -653,6 +653,39 @@ after a second confirmation, with SIGTERM, only on Linux and only when the kerne
 chooses Try again. The wait is written to `launcher.log` at once (both launchers share the folder then), with the start's
 earlier lines.
 
+- *Which launchers hold the folder* (`launcher_peers::holders`): on Linux, the processes the kernel lists in
+  `/proc/locks` with an `FLOCK` on the very lock file this start holds (its device and inode, from the open file, never
+  what the path names now), each confirmed by one of its open files (`/proc/<pid>/fd`) being that file, then kept only
+  when it runs as the same user (`/proc/<pid>` is owned by this user's uid) and its program (`/proc/<pid>/exe`) is
+  `kiln-launcher`; a start that holds no lock names none. Its version comes from its presence; without one it is "an
+  older launcher" (no Show it, Close it ends it after the confirmation). On Windows and macOS the holders are the
+  launchers with a live presence (their `<pid>.alive` file is locked): they answer requests and none can be ended from
+  here. Show it and Close it act only on a pid that is a holder at that moment, and only while this start waits (phase
+  `elsewhere`; any other time `conflict`).
+- *The pidfd-pinned ending* (`launcher_peers::terminate`): the process is pinned first with `pidfd_open` (Linux 5.3 and
+  later), then the holder, same-user and program checks run again, and SIGTERM goes through `pidfd_send_signal` to the
+  pinned process: a pid that ends and is given to another process after the checks is never signalled. Where
+  `pidfd_open` is not there (a kernel older than 5.3, a sandbox that blocks it) the ending is refused (`unsupported`),
+  as it is for a pid that fails a check (`refused`); the screen then says to close it by hand and choose Try again.
+- *Trusting the peers folder* (`launcher_peers::trusted`): on Unix the peers folder and the two folders above it
+  (`<base>/kiln-launcher/<hash>`) must be real folders, not links, owned by this user and writable by no one else (no
+  group or other write bit). They are made with mode 0700; without `$XDG_RUNTIME_DIR` the base is a folder of the
+  user's own in the temp folder (`kiln-launcher-<uid>`), so a base another user made first in a shared temp folder is
+  refused. A folder that fails the check is never written (no presence, no request: `refused`) and never read: no
+  presence in it counts (Linux still names the lock holders, as older launchers; Windows and macOS name none). Its files are opened without following links (`O_NOFOLLOW`, Windows: the reparse point itself),
+  never a pipe or a device (`O_NONBLOCK`, regular files only), at most 4 KiB; a request older than 10 s is dropped
+  unread. On Windows the folder must only be a folder, not a link.
+- *What the screen says*: only its own words. A failed request shows a line chosen by its error code
+  (`peerErrorKey`: the launcher closed meanwhile, this start no longer waits, could not reach it, could not end it,
+  still in use, could not go on); a refused or unsupported ending moves to the "close it yourself" step. The backend's
+  message, which may name a process id or a file, goes to `launcher.log` only (`commands/snapshot.rs`; the usual "still
+  held" answer of the automatic retry is not repeated there). Focus moves to each step's main button, and the controller
+  works on it as on the other start screens (deck.md "The start's own screens").
+- *A launcher that is closing* drops its presence at its exit, a moment before the system lets its lock go: for that
+  moment Windows and macOS name no holder and Linux names an older launcher. The screen keeps showing the launcher it
+  named for up to one more retry (`HOLD_GONE_MS`, 4.5 s) and only then says "Kiln cannot tell which program it is" (or
+  "older launcher"); a holder that is unnamed from the start shows at once.
+
 **The process's data folder (`src-tauri/src/folder.rs`):** found once, the first time anything asks, and kept until
 the process ends. `state::dirs()` refuses while it is held: a broken pointer (the crate's `data_folder` error), another
 launcher's exclusive lock (`busy`), a move of this process (`busy`, until it fails or is canceled), or a committed move
