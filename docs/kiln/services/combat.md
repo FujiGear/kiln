@@ -693,10 +693,15 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
   | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
 
-  So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus), with crit 1 or `CritFactor`:
-  the crit multiplies the base, the main stat and the weapon-type bonus (Warrior's Path), and the per-type bonuses
-  (Slasher's cut, Iceman's ice, elemental and buff bonuses) are added next to it (cykel-far's measurements A-G, confirmed
-  in the code). With bonuses, a crit is worth less than `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded
+  So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus + backstab), with crit 1 or
+  `CritFactor`. What multiplies with the crit: the main stat (`StatScale`), the weapon category's attribute (`WeaponScale`:
+  Warrior's Path, Barbarian's Path, Titan Edge, Wand Mastery) and `AttackMod` (a melee combo's factor: a hammer's x1 /
+  x1.3 / x2, a greatsword's x1 / x1 / x1.5). What is added next to it: the attribute groups the code adds, DamageMod,
+  Melee/Ranged/MagicDamageMod and their per-type parts (Slasher, Brute, Iceman, Arsonist, and Mage Apprentice, which feeds
+  MagicDamageMod although it reads as a weapon bonus), DamageModAgainst, and the backstab (+10 %) or a visceral attack's
+  sneak / merciless bonus (`BackstabBonus(type)`, `IsBackstab`, `IsVisceral`). The split follows the attribute a skill
+  feeds, not its description (cykel-far's runs A-P, confirmed in the code). With added bonuses, a crit is worth less than
+  `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded
   half away from zero (`DamageCalculation.HealthChangeOf`). `Bonus(type)` is a type's percent bonuses together
   ((Hit - Base) / Base), `CritChance` what the roll was compared with, `GameCrit` whether it landed on a type the target
   does not negate, `TargetFactor(type)` Final / PreTarget for one type (1 when the type had no damage).
