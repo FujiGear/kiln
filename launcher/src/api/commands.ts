@@ -344,7 +344,12 @@ export interface GameStatus {
   pid: number | null;
   /** When the running game's process started (RFC 3339 UTC), however it was started; null when stopped or unknown. */
   started?: string | null;
+  /** Steam is changing the game's files right now (an update downloading, staging, committing, paused; validating; files
+   *  missing or locked): installs, repairs and Play wait. */
   steamUpdating: boolean;
+  /** Steam only has an update queued (nothing downloaded yet; Steam installs it when the game starts through Steam):
+   *  nothing waits, a neutral line says it. Never true together with steamUpdating. Absent from older backends. */
+  steamUpdateQueued?: boolean;
   runtime: InstallState;
   activeProfile: ProfileId | null;
   playOncePending: boolean;
