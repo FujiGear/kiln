@@ -575,6 +575,10 @@ internal sealed class BuffGrants
         ReadRejoins();
         if (_rejoins.Count == 0 || _game.CharacterOf(key.Target) is not { } c || c == Guid.Empty) return null;
         if (!_rejoins.TryGetValue((c, key.Id), out var r)) return null;
+        // removeBuff is staged and takes a few steps. A grant written before it runs would be removed with the
+        // leftover: the same retry contract as a pending BuffGrant.Remove, before adding any new share.
+        if (r.Cleaning is Task<BuffRemoveResult> { IsCompleted: false })
+            throw new InvalidOperationException($"the previous rejoin removal of buff 0x{key.Id:x8} on {key.Target} is still running; retry after it completes");
         var cap = r.Note.KeepMs > 0 ? now + r.Note.KeepMs : -1;
         if (s.ForeignEndMs != Forever && s.ForeignEndMs > cap) s.ForeignEndMs = cap;
         return r.Cleaning is null ? (c, key.Id) : null;
@@ -925,7 +929,7 @@ public static partial class Abilities
     /// does not have (no buff type of the game and no buff clone registered in this world: the message names the id; while
     /// kiln.gamedata cannot say, not loaded or not ready, the grant is made as before). Tick thread, server: a dedicated
     /// server, and a game that hosts its world (a solo world too).
-    /// If the last grant's <see cref="BuffGrant.Remove"/> is still running, the task faults with an
+    /// If the last grant's <see cref="BuffGrant.Remove"/> or a previous grant's rejoin removal is still running, the task faults with an
     /// <see cref="InvalidOperationException"/>. Retry after the game has finished that removal.
     /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
     /// <example><code>

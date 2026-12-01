@@ -339,7 +339,10 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
     buff and what the other shares still had (another mod's grant without the option, the game's own buff: the "keep");
     the notes are kept in `kiln/data/abilities/buff-rejoins.json` (at most 4096), so a restart keeps them. At that
     character's next join here, Kiln's look (about once a second) takes the buff off, or shortens it to the keep; a grant
-    made at the join before that look counts the leftover as no share, so the buff gets the shares' end. A note whose
+    made at the join before that look counts the leftover as no share, so the buff gets the shares' end. If the rejoin
+    removal is already running, a new grant faults with `InvalidOperationException` until it finishes (retry then, as
+    for a pending `BuffGrant.Remove`), so the old removal cannot take the new grant off. A refused cleanup keeps its
+    note for another try. A note whose
     buff has not come back 30 s after the character is in the world goes (it ran out on another server, or was never
     saved). A buff type the game does not save is never noted. Kiln cannot reach a join to another server or a world
     without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults

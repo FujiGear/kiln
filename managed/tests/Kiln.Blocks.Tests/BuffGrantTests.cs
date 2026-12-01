@@ -434,6 +434,29 @@ public sealed class BuffGrantTests
         Assert.Empty(g.Stored);
     }
 
+    [Fact]
+    public void ANewGrantWaitsUntilThePendingRejoinRemovalHasFinished()
+    {
+        var (g, l, a, _) = Setup();
+        g.Stored = [new RejoinNote(Hero, Aura, 0, "living-legends", DateTime.UtcNow)];
+        g.Ends[(Player, Aura)] = g.Now + 7_000_000;
+        g.PendingRemoval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        l.Sweep();
+        Assert.False(g.PendingRemoval.Task.IsCompleted);
+        var granting = l.Grant(Player, Aura, S(600), Player, a);
+        var refused = Assert.IsType<InvalidOperationException>(granting.Exception?.GetBaseException());
+        Assert.Contains("removal", refused.Message);
+        Assert.Equal(0, l.Count);
+        g.Ends.Remove((Player, Aura));
+        g.PendingRemoval.SetResult(new BuffRemoveResult(Player, Aura, true, null));
+        g.PendingRemoval = null;
+        var ours = Done(l.Grant(Player, Aura, S(600), Player, a));
+        l.Sweep();
+        Assert.True(ours.Active);
+        Assert.Equal(g.Now + 600_000, g.EndOf(Player, Aura));
+        Assert.Empty(g.Stored);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
