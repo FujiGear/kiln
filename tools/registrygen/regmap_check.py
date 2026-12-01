@@ -49,11 +49,12 @@ LIVE_OVERLAY_ROWS = {("storage", "craftingStock"): "baseStock"}
 
 def row_live(registry, field, row):
     """The Kiln overlay a row's later values go through: its "live" key, else the table's for a boot hasComponent row."""
+    registered = LIVE_OVERLAY_ROWS.get((registry, field))
+    if row.get("conv") != "hasComponent" or row.get("backend") != "boot":
+        return None
     if "live" in row:
-        return row["live"]
-    if row.get("conv") == "hasComponent" and row.get("backend") == "boot":
-        return LIVE_OVERLAY_ROWS.get((registry, field))
-    return None
+        return registered if row["live"] == registered else None
+    return registered
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks",
          "toolWear")
@@ -945,8 +946,8 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                 elif backend != "none":
                     errs.append(f"{q}: a numRange ref row is read-only (backend none)")
             # 0.2.0-dev.32.3 (cstock-live step 2): "live" names a Kiln overlay of a boot hasComponent row (regmap.cpp load_common)
-            if "live" in row and (row["live"] not in LIVE_OVERLAYS or conv != "hasComponent" or backend != "boot"):
-                errs.append(f"{q}: live names a Kiln overlay (baseStock) of a boot hasComponent row")
+            if "live" in row and row_live(name, path, row) not in LIVE_OVERLAYS:
+                errs.append(f"{q}: live names a Kiln overlay (baseStock) of its registered boot hasComponent row (storage.craftingStock)")
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")

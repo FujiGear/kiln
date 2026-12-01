@@ -305,8 +305,8 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         if (j.contains("live")) {
             const std::string live = j["live"].is_string() ? j["live"].get<std::string>() : std::string();
             if (std::none_of(std::begin(kLiveOverlays), std::end(kLiveOverlays), [&](const char* x) { return live == x; }) ||
-                row.conv != "hasComponent" || row.backend != Backend::Boot)
-                errs->push_back(q + ": live names a Kiln overlay (baseStock) of a boot hasComponent row"), ok = false;
+                row.conv != "hasComponent" || row.backend != Backend::Boot || !live_overlay_row(r, field, live))
+                errs->push_back(q + ": live names a Kiln overlay (baseStock) of its registered boot hasComponent row (storage.craftingStock)"), ok = false;
             else
                 row.live = live;
         } else if (row.conv == "hasComponent" && row.backend == Backend::Boot) {
@@ -556,19 +556,20 @@ std::vector<std::string> check_routing(const RegistryMap& m) {
         check_source(m.entries);
         for (const EntrySource& s : m.entries.sources) check_source(s);
         const int applies = f->applies == gen::Applies::Now ? 0 : f->applies == gen::Applies::WorldLoad ? 1 : 2;
+        const bool overlay = is_live_overlay(row) && row.backend == Backend::Boot && row.conv == "hasComponent" &&
+                             live_overlay_row(m.registry, field, row.live);
         if (row.read == Read::Unknown) {
             if (row.state != RowState::Unproven) out.push_back(q + ": the game's read time is not traced: the row is unproven until it is");
             if (applies == 0) out.push_back(q + ": the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now");
         } else {
             const int read = row.read == Read::Now ? 0 : row.read == Read::WorldLoad ? 1 : 2;
             // a live overlay's row: its own read is the template's at the start; the overlay applies a later value now
-            if (read > applies && !(is_live_overlay(row) && row.backend == Backend::Boot))
+            if (read > applies && !overlay)
                 out.push_back(q + ": the schema promises it applies " + (applies == 0 ? "now" : "at world load") + " but the game reads it at " +
                               read_name(row.read) + " only");
         }
         // the one exception (regmap.h kLiveOverlays): a boot row with a live overlay serves a now field, its start value in the
         // join as before, a later value through the overlay; it needs no joinedClient restart
-        const bool overlay = is_live_overlay(row) && row.backend == Backend::Boot;
         if (!f->read_only) {
             const bool in_join = (row.backend == Backend::Boot || row.backend == Backend::Hook) && row.client_needs;
             const bool personal = field_side == "client" && joined == "localOnly";

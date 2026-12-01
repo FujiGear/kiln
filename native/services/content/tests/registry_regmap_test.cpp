@@ -458,10 +458,19 @@ int main(int argc, char** argv) {
         CHECK(has(errs, "storage.craftingStock: live names a Kiln overlay") && !wrong.rows.count("craftingStock"));
         doc["rows"]["craftingStock"].erase("live");
         doc["rows"]["water"]["live"] = "baseStock";
+        doc["rows"]["water"]["backend"] = "boot";  // the exception is storage.craftingStock's, not every hasComponent row's
         map::RegistryMap water;
         errs.clear();
         map::load_common(doc, &water, &errs);
         CHECK(has(errs, "storage.water: live names a Kiln overlay"));
+        // check_routing itself must not trust a forged tag on another now field, even without load_common's validation.
+        auto forged = m;
+        auto& deposit = forged.rows.at("areaDeposit");
+        deposit.live = "baseStock";
+        deposit.conv = "hasComponent";
+        deposit.backend = map::Backend::Boot;
+        deposit.read = map::Read::Restart;
+        CHECK(has(map::check_routing(forged), "storage.areaDeposit: a boot back-end write acts only after a restart"));
     }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {

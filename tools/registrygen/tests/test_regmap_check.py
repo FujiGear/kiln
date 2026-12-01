@@ -908,9 +908,9 @@ class TemplateRoots(unittest.TestCase):
 
     # 0.2.0-dev.32.3 (cstock-live step 2, storage.craftingStock): "live": "baseStock" lets a boot hasComponent row serve a now
     # field: the boot back-end writes the start's value (the join compares it), a value after the start goes through kiln-items'
-    # crafting stock overlay; no joinedClient restart (regmap.cpp check_routing's one exception). "live" names that overlay only,
-    # on a boot hasComponent row only.
-    def test_a_live_overlay_lets_a_boot_has_component_row_serve_a_now_field(self):
+    # crafting stock overlay; no joinedClient restart (regmap.cpp check_routing's one exception). The explicit key, like the
+    # implicit table, is restricted to storage.craftingStock, never an unrelated boot hasComponent row.
+    def test_a_live_overlay_is_restricted_to_its_registered_boot_row(self):
         beasts = copy.deepcopy(BEASTS)
         beasts["fields"]["herds"] = {"type": "bool", "applies": "now", "ops": "set", "joinedClient": "serverOnly"}
         rows = copy.deepcopy(BEAST_ROWS)
@@ -925,7 +925,10 @@ class TemplateRoots(unittest.TestCase):
                 return self.run_beasts(rows).errors
             finally:
                 BEASTS = keep
-        self.assertEqual(errs(rows), [])
+        e = errs(rows)
+        self.assertTrue(any("beasts.herds" in x and "live names a Kiln overlay" in x for x in e), e)
+        self.assertTrue(any("beasts.herds" in x and "only after a restart" in x for x in e), e)
+        self.assertIsNone(rc.row_live("beasts", "herds", rows["herds"]))
         bad = copy.deepcopy(rows)
         del bad["herds"]["live"]                                  # without the overlay: a boot row of a now field, joined
         e = errs(bad)
@@ -941,6 +944,8 @@ class TemplateRoots(unittest.TestCase):
         # (a regmap/common edit turns every row of the proven records off)
         boot = {"paths": ["InventoryCraftingStock"], "conv": "hasComponent", "read": "restart", "backend": "boot"}
         self.assertEqual(rc.row_live("storage", "craftingStock", boot), "baseStock")
+        self.assertEqual(rc.row_live("storage", "craftingStock", dict(boot, live="baseStock")), "baseStock")
+        self.assertIsNone(rc.row_live("storage", "water", dict(boot, live="baseStock")))
         self.assertIsNone(rc.row_live("storage", "craftingStock", dict(boot, backend="none")))
         self.assertIsNone(rc.row_live("storage", "water", boot))
         common = json.loads((REPO / "regmap" / "common" / "storage.json").read_text())

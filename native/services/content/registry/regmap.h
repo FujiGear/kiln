@@ -96,6 +96,11 @@ struct Row {
 };
 
 inline bool is_live_overlay(const Row& r) { return r.live == "baseStock"; }
+inline bool live_overlay_row(const std::string& registry, const std::string& field, const std::string& overlay) {
+    for (const LiveOverlayRow& o : kLiveOverlayRows)
+        if (registry == o.registry && field == o.field && overlay == o.overlay) return true;
+    return false;
+}
 
 struct EntrySource {
     std::string side = "both";  // process availability, separate from a field's personal/shared ownership
