@@ -420,13 +420,13 @@ mod tests {
 
     #[test]
     fn catalog_refusals_are_surfaced_and_nothing_is_written() {
-        // Steam updating, seen in the game's own library (the launcher's check)
+        // Steam updating (downloading, StateFlags 0x100006), seen in the game's own library (the launcher's check)
         let lib = tmp("lib");
         let game = lib.join("steamapps/common/Enshrouded");
         std::fs::create_dir_all(&game).unwrap();
         std::fs::write(game.join("enshrouded.kfc"), b"not read").unwrap();
         std::fs::write(lib.join(format!("steamapps/appmanifest_{}.acf", kiln_manage::CLIENT_APP_ID)),
-            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{}\"\n\t\"StateFlags\"\t\t\"6\"\n\t\"installdir\"\t\t\"Enshrouded\"\n}}\n", kiln_manage::CLIENT_APP_ID)).unwrap();
+            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{}\"\n\t\"StateFlags\"\t\t\"1048582\"\n\t\"installdir\"\t\t\"Enshrouded\"\n}}\n", kiln_manage::CLIENT_APP_ID)).unwrap();
         let dest = tmp("dest");
         let auto = AutoCatalog::new();
         assert!(auto.begin());

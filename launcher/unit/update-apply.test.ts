@@ -49,6 +49,8 @@ describe("the Kiln the update brought", () => {
     expect(applyWait(undefined)).toBe("loading");
     expect(applyWait(status({ running: true }))).toBe("running");
     expect(applyWait(status({ steamUpdating: true }))).toBe("steam");
+    // only queued (StateFlags 6): Kiln goes in now, Steam installs its update when the game starts
+    expect(applyWait(status({ steamUpdateQueued: true }))).toBeNull();
     expect(applyWait(status({}))).toBeNull();
   });
 });

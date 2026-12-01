@@ -31,3 +31,10 @@ test("no verdict without a process start time, or when stopped, or without a fla
   expect(playOnceMissed(status({ playOncePending: false }), far)).toBe(false);
   expect(gameState(status({}), null, false, far).label).toBe("Running");
 });
+
+test("an update Steam only queued (StateFlags 6) is not 'updating': the game shows as it is", () => {
+  expect(gameState(status({ running: false, steamUpdateQueued: true }), null, false, t0).phase).toBe("stopped");
+  expect(gameState(status({ running: false, steamUpdating: true }), null, false, t0).phase).toBe("updating");
+  const boot = { pid: 4242 } as GameStatus["boot"];
+  expect(gameState(status({ steamUpdateQueued: true, boot }), null, false, t0).phase).not.toBe("updating");
+});

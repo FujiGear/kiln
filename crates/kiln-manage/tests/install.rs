@@ -622,7 +622,14 @@ fn refuses_while_steam_updates_the_game() {
     let e = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::SteamUpdating, "{e}");
     assert!(!game.join("kiln").exists());
-    put(&lib, "steamapps/appmanifest_1203620.acf", acf(4).as_bytes());
+    // downloading (0x100000) holds too
+    put(&lib, "steamapps/appmanifest_1203620.acf", acf(0x100006).as_bytes());
+    assert_eq!(install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap_err().code, ErrorCode::SteamUpdating);
+    // an update due on files Steam does not count as fully installed (StateFlags 2) holds as well
+    put(&lib, "steamapps/appmanifest_1203620.acf", acf(2).as_bytes());
+    assert_eq!(install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap_err().code, ErrorCode::SteamUpdating);
+    // an update only queued (StateFlags 6, nothing downloaded yet) holds nothing: Kiln's files are not Steam's
+    put(&lib, "steamapps/appmanifest_1203620.acf", acf(6).as_bytes());
     install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
 }
 

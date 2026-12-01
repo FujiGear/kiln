@@ -249,11 +249,9 @@ pub fn forget_install_states() {
 pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatus, Error> {
     let roots = steam_roots();
     let proc = kiln_manage::proc::find_game(install).ok().flatten();
-    let steam_updating = install
-        .library
-        .as_deref()
-        .and_then(|l| kiln_manage::steam::app_manifest(l, install.app_id).ok().flatten())
-        .is_some_and(|m| m.updating);
+    let manifest = install.library.as_deref().and_then(|l| kiln_manage::steam::app_manifest(l, install.app_id).ok().flatten());
+    let steam_updating = manifest.as_ref().is_some_and(|m| m.updating);
+    let steam_update_queued = manifest.as_ref().is_some_and(|m| m.update_queued);
     let runtime = install_state(install, false)?;
     // this data folder's profile, or another data folder's (a launcher before dev.26 after a move, KILN_DATA_DIR,
     // another launcher): that one is said, never shown as loaded
@@ -276,6 +274,7 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
         pid: proc.as_ref().map(|p| p.pid),
         started: proc.as_ref().and_then(|p| kiln_manage::proc::start_rfc3339(p.pid)),
         steam_updating,
+        steam_update_queued,
         runtime,
         active_profile,
         other_folder_profile,
