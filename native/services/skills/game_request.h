@@ -116,7 +116,7 @@ inline std::string input(const KilnTypesApi* t, Input* out) {
     std::string data, act;
     if (!field(t, kInput, "fromClient", &from, &n, &data) || from + n > size)
         return "this build's keen::ecs::PlayerInput has no fromClient inside its " + std::to_string(size) + " bytes";
-    if (!field(t, data, "unlockSkillAction", &action, &n, &act) || action + n > size)
+    if (!field(t, data, "unlockSkillAction", &action, &n, &act) || from + action + n > size)
         return "this build's " + data + " (PlayerInput.fromClient) has no unlockSkillAction";
     const uint64_t base = from + action;
     Input L;
