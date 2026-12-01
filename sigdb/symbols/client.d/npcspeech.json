@@ -6,13 +6,13 @@
     "npcspeech/NpcBubble": {
       "comment": "void(NpcLayerEntry*, void* layer, Slots*, const Pos*): one NPC's bubble state machine and draw. 2 callers, both in doNpcUIWindow",
       "find": [
-        { "pattern": "4C 89 4C 24 20 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 48 8D 6C 24 90 48 81 EC 70 01 00 00 48 8B 05 ?? ?? ?? ?? 4D 8B E0" }
+        { "pattern": "4C 89 4C 24 20 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A0" }
       ]
     },
     "npcspeech/BubbleDraw": {
       "comment": "void(BubbleParams*): the speech bubble widget. 2 callers: NpcBubble and one other HUD element (left alone: Kiln acts only inside NpcBubble)",
       "find": [
-        { "pattern": "40 55 53 41 56 48 8D AC 24 90 FC FF FF 48 81 EC 70 04 00 00 48 8B 05 ?? ?? ?? ?? 33 DB 4C 8B F1 48 8B 90 D0 00 00 00 48 39 9A A8 3A 03 00" }
+        { "pattern": "40 55 53 41 56 48 8D AC 24 90 FC FF" }
       ]
     },
     "npcspeech/PickLines": {

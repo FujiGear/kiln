@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/gameplay-protect.json",
+  "comment": "sigport: client overlay of server.d/gameplay-protect.json",
+  "symbols": {
+    "gameplay/TransferEndsRead": {
+      "find": [
+        {"scope": {"symbol": "gameplay/InventoryTransfer", "size": 2048}, "pattern": "40 F6 C7 02 0F 84 ?? ?? ?? ?? 49 8B 87 D8 00 00 00 45 33 F6 8B 7E {gameplay/pi.transfer.target:d8} 0F 57 C0 8B 5E {gameplay/pi.transfer.source:d8}"},
+        {"scope": {"symbol": "gameplay/InventoryTransfer", "size": 2048}, "pattern": "40 F6 C7 02 0F 84 ?? ?? ?? ?? 49 8B 87 D8 00 00 00 45 33 F6 8B 7E {gameplay/pi.transfer.target:d8} 0F 57 C0 8B 5E {gameplay/pi.transfer.source:d8}"}
+      ]
+    },
+    "gameplay/TransferSlotRead": {
+      "find": [
+        {"scope": {"symbol": "gameplay/InventoryTransfer", "size": 2048}, "pattern": "44 8B 46 {gameplay/pi.transfer.target:d8} 45 85 C0 75 ?? 4D 8B 87 78 01 00 00 48 8D 4C 24 40 48 8B 56 {gameplay/pi.transfer.to_slot:d8}"},
+        {"scope": {"symbol": "gameplay/InventoryTransfer", "size": 2048}, "pattern": "44 8B 46 {gameplay/pi.transfer.target:d8} 45 85 C0 75 ?? 4D 8B 87 78 01 00 00 48 8D 4C 24 40 48 8B 56 {gameplay/pi.transfer.to_slot:d8}"}
+      ]
+    }
+  }
+}

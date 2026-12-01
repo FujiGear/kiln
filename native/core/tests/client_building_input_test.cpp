@@ -7,6 +7,8 @@
 // test-client-building-input.sh (asan, tsan).
 #include "services/client_building_input.h"
 
+#include "../../services/rules/tests/stubs/fake_game_types.h"
+
 #include <sanitizer/allocator_interface.h>
 
 #include <array>
@@ -46,9 +48,10 @@ __attribute__((no_sanitize("address", "thread", "undefined"))) void on_free(cons
 // The layout of keen::ecs::ClientPlayerInput on client 26430625 as its reflection describes it (sigdb/types/client/
 // 5d9ef2f1...: ClientPlayerInputData.cursorInput 760, digitalInput 936, createBuildingItemAction 500,
 // buildingStockCycleAction 160; PlayerInputType MainhandAction 0, _Tap 1, _Hold 2, _Release 3, SecondaryBuildingAction 4,
-// ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40): the values sigdb's client.input_observation fixes; and
-// cursorInput's primaryFlags 872 (secondaryFlags at +4), sigdb's client.cursor_verdict.
-constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872};
+// ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40): the offsets sigdb's client.input_observation gives, the
+// bits resolve_names reads from kiln.types; and cursorInput's primaryFlags 872 (secondaryFlags at +4), sigdb's
+// client.cursor_verdict, with the four CursorFlag bits its server merges (0, 8, 10, 15).
+constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872, 0x8501};
 constexpr size_t kRecord = 1536;
 constexpr uint64_t bit(unsigned n) { return uint64_t{1} << n; }
 
@@ -1200,6 +1203,93 @@ void lazy_install_edges() {
     bi::reset_for_tests();
 }
 
+// The build's own numbers by name (0.2.0-dev.32.5): game update 27054636 inserted BuildingModeFlyHorizonLock at 40
+// into keen::ecs::PlayerInputType (BuildingUndo 40 -> 41) and split CursorFlag's NoPermission (DisableCursor 15 -> 16). The
+// numbers compiled in before would press BuildingModeFlyHorizonLock for an undo there, and clear NoPermissionMaterial
+// (15) while DisableCursor stays set; resolve_names reads every one by name.
+void names_per_build() {
+    // the offsets from sigdb (client.input_observation, client.cursor_verdict) with the bits its server merges
+    const auto from_sigdb = [](uint32_t verdict) {
+        bi::Layout l{};
+        l.cursor = 760;
+        l.digital = 936;
+        l.create = 500;
+        l.stock = 160;
+        l.cursor_flags = 872;
+        l.verdict = verdict;
+        return l;
+    };
+    std::string missing;
+    const char* vwhy = "unset";
+    fake_types::present = true;
+    fake_types::use(fake_types::kOld);  // client 26430625
+    bi::Layout old = from_sigdb(0x8501);
+    const char* why = bi::resolve_names(fake_types::types(), &old, &missing, &vwhy);
+    check(!why && missing.empty() && !vwhy && old.undo == 40 && old.mainhand == 0 && old.mainhand_release == 3 &&
+              old.secondary == 4 && old.contextual == 5 && old.contextual_hold == 7 && old.verdict == 0x8501 &&
+              old.cursor_flags == 872,
+          "names: client 26430625: BuildingUndo 40, verdict bits 0, 8, 10, 15", why ? why : "");
+    fake_types::use(fake_types::kNew);  // client 27054636 (= server 27054986's reflection)
+    bi::Layout cur = from_sigdb(0x10501);  // its server merges DisableCursor 16
+    missing.clear();
+    vwhy = "unset";
+    why = bi::resolve_names(fake_types::types(), &cur, &missing, &vwhy);
+    check(!why && !vwhy && cur.undo == 41 && cur.verdict == 0x10501 && cur.cursor_flags == 872,
+          "names: client 27054636: BuildingUndo 41 (40 is BuildingModeFlyHorizonLock), DisableCursor 16", why ? why : "");
+    // Press an undo with the new numbers: bit 41, never 40.
+    fresh();
+    cur.cursor = 760;
+    bi::bind(&cur);
+    const uint32_t id = submit_ok(A, request(KILN_BUILDING_ACTION_UNDO));
+    Record r;
+    visit(r, 1);
+    check(id && r.digital() == bit(41), "names: an undo on 27054636 presses BuildingUndo 41");
+    visit(r, 2);
+    // A place clears bit 16 (DisableCursor), keeps bit 15 (NoPermissionMaterial): the server refuses for that.
+    const uint32_t place = submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
+    r.set_u32(872, (1u << 15) | (1u << 16) | 1u);
+    r.set_u32(876, (1u << 16) | (1u << 8));
+    visit(r, 3);
+    check(place && r.u32(872) == (1u << 15) && r.u32(876) == 0,
+          "names: a place on 27054636 clears DisableCursor 16 and keeps NoPermissionMaterial 15");
+    // The old sigdb merge bits (15) against the new names: the verdict is the player's own, building input still binds.
+    bi::Layout mixed = from_sigdb(0x8501);
+    vwhy = nullptr;
+    why = bi::resolve_names(fake_types::types(), &mixed, &missing, &vwhy);
+    check(!why && vwhy && mixed.cursor_flags == 0 && mixed.verdict == 0 && mixed.undo == 41,
+          "names: merged bits that are not the build's four names keep the player's verdict");
+    // No kiln.types: nothing binds (no number is guessed).
+    bi::Layout none = from_sigdb(0x8501);
+    why = bi::resolve_names(nullptr, &none, &missing, &vwhy);
+    check(why && vwhy && none.cursor_flags == 0, "names: without kiln.types building input stays off");
+    // A build without BuildingUndo: off, and the name is said.
+    static const std::vector<fake_types::Enum> kNoUndo = {
+        {"keen::ecs::ClientPlayerInput", {}, 1544, KILN_TYPE_STRUCT},
+        {"keen::ecs::PlayerInputType", {{"MainhandAction", 0}, {"MainhandAction_Tap", 1}, {"MainhandAction_Hold", 2},
+                                        {"MainhandAction_Release", 3}, {"SecondaryBuildingAction", 4},
+                                        {"ContextualAction", 5}, {"ContextualAction_Hold", 7}}},
+        fake_types::kNew[2],  // CursorFlag
+    };
+    fake_types::use(kNoUndo);
+    missing.clear();
+    bi::Layout gone = from_sigdb(0x10501);
+    why = bi::resolve_names(fake_types::types(), &gone, &missing, &vwhy);
+    check(why && missing.find("PlayerInputType.BuildingUndo") != std::string::npos,
+          "names: a build without BuildingUndo leaves building input off and names it", missing);
+    // Offsets outside the build's ClientPlayerInput: off.
+    fake_types::use(fake_types::kNew);
+    bi::Layout far = from_sigdb(0x10501);
+    far.digital = 1540;
+    why = bi::resolve_names(fake_types::types(), &far, &missing, &vwhy);
+    check(why != nullptr, "names: digitalInput outside the reflected ClientPlayerInput (1544) leaves building input off");
+    bi::Layout far_flags = from_sigdb(0x10501);
+    far_flags.cursor_flags = 1540;
+    why = bi::resolve_names(fake_types::types(), &far_flags, &missing, &vwhy);
+    check(!why && vwhy && far_flags.cursor_flags == 0, "names: verdict words outside the record keep the player's verdict");
+    fake_types::use(fake_types::kOld);
+    bi::bind(nullptr);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // a hang (the script's time limit) still shows how far it got
     unbound_reasons();
@@ -1212,6 +1302,7 @@ int main() {
     select_sequence();
     undo_and_layout_bits();
     cursor_verdict();
+    names_per_build();
     cancels();
     dismantle();
     timeouts();

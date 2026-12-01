@@ -7,7 +7,7 @@
       "comment": "the material selector's gatherer: its prologue, then lea r15,[rcx+0x638] (the first group's mode byte; 0x638 + 0x10 = 0x648, the group stride). Client 0x40e5d0",
       "find": [
         {
-          "pattern": "48 89 5C 24 08 44 88 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 90 01 00 00 33 ED 4C 8D B9 38 06 00 00"
+          "pattern": "48 89 5C 24 08 44 88 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81"
         }
       ]
     },
@@ -16,7 +16,7 @@
       "find": [
         {
           "scope": { "symbol": "build/client.MaterialRows", "size": 64 },
-          "pattern": "48 81 EC 90 01 00 00 33 ED 4C 8D B9 38 06 00 00 48 8B DA 44 8B F5",
+          "pattern": "48 81 EC 90 01 00 00 33 ED 4C",
           "offset": 9
         }
       ]
@@ -36,7 +36,7 @@
       "find": [
         {
           "scope": { "symbol": "build/client.MaterialRows", "size": 2876 },
-          "pattern": "44 8B 05 {build/client.NoContainerKey:rel32} 49 8D 8F C8 F9 FF FF 33 C0 89 5C 24 30 45 33 C9 48 89 44 24 34 48 8D 54 24 30 C6 44 24 20 01 E8 {build/client.MaterialRowAdd:rel32}"
+          "pattern": "44 8B 05 {build/client.NoContainerKey:rel32} 49 8D 8F ?? ?? ?? ?? 33 C0 89 5C 24 30 45 33 C9 48 89 44 24 34 48 8D 54 24 30 C6 44 24 20 01 E8 {build/client.MaterialRowAdd:rel32}"
         }
       ]
     },
@@ -48,7 +48,7 @@
             "symbol": "build/client.MaterialRows",
             "size": 2876
           },
-          "pattern": "89 44 24 30 48 8D 54 24 30 41 0F B7 00 89 44 24 34 C7 44 24 38 00 00 00 00 45 0F B6 48 03 45 8B 40 04 41 0F B6 C4 48 69 C8 48 06 00 00 C6 44 24 20 00 48 03 CE E8 {build/client.MaterialRowAdd:rel32} 41 8B 47 0C 49 FF C6 4C 3B F0 0F 82",
+          "pattern": "89 44 24 30 48 8D 54 24 30 41 0F B7 00 89 44 24 34 C7 44 24 38 00 00 00 00 45 0F B6 48 03 45 8B 40 04 41 0F B6 C4 48 69 C8 ?? ?? ?? ?? C6 44 24 20 00 48 03 CE E8 {build/client.MaterialRowAdd:rel32} 41",
           "offset": 58
         }
       ]

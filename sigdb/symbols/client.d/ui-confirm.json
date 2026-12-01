@@ -7,7 +7,7 @@
       "comment": "Client 26430625 RVA 0xb8e960, size 0x741. Not a fallback RVA. Step 2: kiln.ui.confirm's raw hook on this entry (counts the game's own calls; Kiln calls it through the entry). Win64: RCX answer*, RDX title, R8 body, R9 yes, entry RSP+0x28 no; four borrowed 24-byte GameText tuples. Entry saves r9 in rdi and r8 in rsi; Window pins r14=rdx and rbx=rcx.",
       "find": [
         {
-          "pattern": "48 8B C4 48 89 58 08 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 88 F8 FF FF 48 81 EC 60 08 00 00 0F 29 70 D8 49 8B F9 0F 29 78 C8 49 8B F0"
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 0F 29 70 D8 49"
         }
       ]
     },
@@ -19,7 +19,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "48 8D 05 {ui/ConfirmWindowName:rel32} C7 44 24 28 01 00 00 00 4C 8B F2 48 89 45 D0 48 8B D9 48 C7 45 D8 0B 00 00 00 41 B9 1C 00 00 00 C7 44 24 20 FF FF FF FF 41 B0 01 48 8D 55 D0 48 8D 8D 80 01 00 00 E8 5E 0B EB FF"
+          "pattern": "48 8D 05 {ui/ConfirmWindowName:rel32} C7 44 24"
         }
       ]
     },
@@ -31,7 +31,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "48 8B 05 12 0A CB 01 45 33 FF 48 8B 88 D0 00 00 00",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 45 33 FF",
           "offset": 7
         }
       ]
@@ -44,7 +44,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "41 0F 10 06 48 8D 8D C0 01 00 00 41 B1 01 F2 41 0F 10 4E 10 4C 8B 80 C8 00 00 00 49 81 C0 44 1D 01 00 0F 29 44 24 30 F2 0F 11 4C 24 40 E8 79 EE F8 FF"
+          "pattern": "41 0F 10 06 48 8D"
         }
       ]
     },
@@ -56,7 +56,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "F2 0F 10 4E 10 48 8D 8D 10 03 00 00 41 B1 01 F2 0F 11 4C 24 40 49 8B 80 C8 00 00 00 F3 0F 10 80 B4 0B 01 00 66 83 8D 50 02 00 00 08 F3 0F 11 85 3C 02 00 00 0F 10 06 4D 8B 80 C8 00 00 00 49 81 C0 6C 0C 01 00 0F 29 44 24 30 E8 D6 ED F8 FF"
+          "pattern": "F2 0F 10 4E 10 48"
         }
       ]
     },
@@ -68,7 +68,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "F2 0F 10 4F 10 48 8D 54 24 30 F3 0F 59 35 9C B9 99 00 48 8D 8D C0 00 00 00 44 88 7C 24 68 F2 0F 11 4C 24 40 0F 57 C0 0F 11 44 24 6C C7 44 24 60 02 00 00 00 0F 10 07 44 89 7C 24 50 0F 10 4C 24 60 C7 44 24 54 02 02 01 00 0F 29 44 24 30"
+          "pattern": "F2 0F 10 4F 10 48"
         }
       ]
     },
@@ -80,7 +80,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "E8 F2 DF FD FF 84 C0 74 07 B0 01 E9 EF 00 00 00"
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 74 ?? B0 01"
         }
       ]
     },
@@ -92,7 +92,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "48 8B 85 A0 07 00 00 48 8D 54 24 30 0F 57 C0 44 88 7C 24 68 0F 11 44 24 6C C7 44 24 60 02 00 00 00 48 8D 8D C0 00 00 00 F2 0F 10 48 10 0F 10 00 44 89 7C 24 50 F2 0F 11 4C 24 40 0F 10 4C 24 60 C7 44 24 54 02 02 01 00 0F 29 44 24 30"
+          "pattern": "48 8B 85 ?? ?? ?? ?? 48 8D 54"
         }
       ]
     },
@@ -104,7 +104,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "E8 FE DE FD FF 84 C0 74 41 32 C0 48 8D 4D 70 88 03"
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 74 ?? 32 C0"
         }
       ]
     },
@@ -116,7 +116,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "48 8D 4D 70 88 03 E8 0D 11 EB FF",
+          "pattern": "48 8D 4D ?? 88 03 E8",
           "offset": 4
         }
       ]
@@ -129,7 +129,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "32 DB E9 B8 00 00 00"
+          "pattern": "32 DB E9 ?? ?? ?? ?? 33 D2 48"
         }
       ]
     },
@@ -141,7 +141,7 @@
             "symbol": "ui/ConfirmRenderer",
             "size": 1857
           },
-          "pattern": "E8 FB 77 21 00 84 C0 74 18 48 8B 4D 78 48 85 C9 74 14 44 38 39 0F 94 C0 88 01 44 88 3B 32 DB EB 0E 40 84 FF 74 07 44 88 3B 32 DB EB 02 B3 01 48 8D 8D 98 01 00 00 E8 15 10 EB FF 48 8D 8D 80 01 00 00 E8 19 0A EB FF 4C 8D 9C 24 60 08 00 00 0F B6 C3 49 8B 5B 20 49 8B 73 30 49 8B 7B 38 41 0F 28 73 F0 41 0F 28 7B E0 49 8B E3 41 5F 41 5E 5D C3"
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B"
         }
       ]
     },
@@ -149,7 +149,7 @@
       "comment": "Independent confirmation scope anchor for GameUiFrame (client RVA 0xbd0f90). Its Windows unwind records are chained; insertion +0x69b belongs to the same parent. No hook on this entry (kiln.ui has its own); coexistence with other modals is not proven in a real game.",
       "find": [
         {
-          "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 1B 03 CD FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 2B BA E6 FF"
+          "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48"
         }
       ]
     },
@@ -161,7 +161,7 @@
             "symbol": "ui/ConfirmFrame",
             "size": 1856
           },
-          "pattern": "F3 0F 10 3D 91 FC 7F 00 45 33 E4 C7 85 B0 00 00 00 00 00",
+          "pattern": "F3 0F 10 3D ?? ?? ?? ?? 45 33",
           "offset": 8
         }
       ]
@@ -174,7 +174,7 @@
             "symbol": "ui/ConfirmFrame",
             "size": 1856
           },
-          "pattern": "48 8D 4C 24 60 E8 2F FD E7 FF 48 8D 44 24 60 48 89 05 {ui/ConfirmUiApp:rel32} E8 DE 0F 1D 00",
+          "pattern": "48 8D 4C 24 60 E8 ?? ?? ?? ?? 48 8D 44 24 60 48 89 05 {ui/ConfirmUiApp:rel32}",
           "offset": 15
         }
       ]
@@ -187,7 +187,7 @@
             "symbol": "ui/ConfirmFrame",
             "size": 1856
           },
-          "pattern": "48 8D 4C 24 60 E8 2D AA E7 FF 48 8B C8 E8 85 CE FD FF 48 8D 8D B0 00 00 00 E8 39 EA E6 FF",
+          "pattern": "48 8D 4C 24 60 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48",
           "offset": 18
         }
       ]
@@ -200,7 +200,7 @@
             "symbol": "ui/ConfirmFrame",
             "size": 1856
           },
-          "pattern": "33 C9 4C 89 25 {ui/ConfirmUiApp:rel32} E8 FB F7 E7 FF",
+          "pattern": "33 C9 4C 89 25 {ui/ConfirmUiApp:rel32} E8",
           "offset": 2
         }
       ]
@@ -221,7 +221,7 @@
             "symbol": "ui/ConfirmCaller1",
             "size": 742
           },
-          "pattern": "0F 29 45 B0 F2 0F 10 45 38 F2 0F 11 45 C0 E8 FE 4D 05 00 84 C0 75 15 C6 87 D8 00 00 00 0F",
+          "pattern": "0F 29 45 B0 F2 0F 10 45 38 F2 0F 11 45 C0 E8",
           "offset": 14
         }
       ]
@@ -230,7 +230,7 @@
       "comment": "Vanilla confirm caller 2, parent entry 0xb541a0; chained unwind chunks are not separate callers. Required only by ui.confirm.",
       "find": [
         {
-          "pattern": "48 89 54 24 10 48 89 4C 24 08 55 53 57 41 54 41 56 41 57 48 8D AC 24 E8 F6 FF FF 48 81 EC 18 0A"
+          "pattern": "48 89 54 24 10 55 53 57 41 55 41 56 48 8D AC 24 D0"
         }
       ]
     },
@@ -242,8 +242,8 @@
             "symbol": "ui/ConfirmCaller2",
             "size": 8565
           },
-          "pattern": "0F 29 44 24 50 F2 0F 11 4C 24 60 E8 1E 8A 03 00 84 C0 75 07 C6 86 D8 00 00 00 0F",
-          "offset": 11
+          "pattern": "0F 29 85 80 00 00 00 F2 0F 11 8D 90 00 00 00 E8",
+          "offset": 15
         }
       ]
     },
@@ -251,7 +251,7 @@
       "comment": "Vanilla confirm caller 3, parent entry 0xc1e320; chained unwind chunks are not separate callers. Required only by ui.confirm.",
       "find": [
         {
-          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 DA FF FF B8 F8 26 00 00 E8 FE C2"
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48"
         }
       ]
     },
@@ -263,8 +263,8 @@
             "symbol": "ui/ConfirmCaller3",
             "size": 5827
           },
-          "pattern": "F2 0F 11 4C 24 70 0F 29 7D 90 F2 0F 11 75 A0 E8 06 F7 F6 FF 84 C0 75 04 41 88 45 04",
-          "offset": 15
+          "pattern": "F2 0F 11 4C 24 50 F2 0F 10 8D 80 00 00 00 0F 29 44 24 70 F2 0F 11 4D 80 0F 29 7D 70 F2 0F 11 B5 80 00 00 00 E8",
+          "offset": 36
         }
       ]
     },
@@ -293,7 +293,7 @@
       "comment": "Vanilla confirm caller 5, parent entry 0xc7d730; chained unwind chunks are not separate callers. Required only by ui.confirm.",
       "find": [
         {
-          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 EE FF FF B8 E8 12 00 00 E8 F1 CE 6C 00 48"
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 F3 0F 10 0D"
         }
       ]
     },
@@ -305,7 +305,7 @@
             "symbol": "ui/ConfirmCaller5",
             "size": 5541
           },
-          "pattern": "F2 0F 10 4D 90 0F 29 45 A0 F2 0F 11 4D B0 E8 5F FD F0 FF 0F B6 C8 FF C1",
+          "pattern": "F2 0F 10 4D ?? 0F 29 45 ?? F2 0F 11 4D ?? E8",
           "offset": 14
         }
       ]
@@ -314,7 +314,7 @@
       "comment": "Vanilla confirm caller 6, parent entry 0xc7ece0; chained unwind chunks are not separate callers. Required only by ui.confirm.",
       "find": [
         {
-          "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D AE 07 BC 01 48 8B 81 D0 00 00"
+          "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF"
         }
       ]
     },
@@ -326,7 +326,7 @@
             "symbol": "ui/ConfirmCaller6",
             "size": 3907
           },
-          "pattern": "F2 0F 11 4D 80 48 8D 54 24 70 48 8D 8D E0 05 00 00 E8 EC ED F0 FF 84 C0 75 61 48 8D 54 24 30",
+          "pattern": "F2 0F 11 4D 80 48 8D 54 24 70 48 8D 8D E0 05 00 00 E8",
           "offset": 17
         }
       ]

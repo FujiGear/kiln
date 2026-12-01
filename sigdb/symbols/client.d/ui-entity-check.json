@@ -11,6 +11,24 @@
           "pattern": "81 F9 {ui/entity_check.open_hud:d32} 0F 85 ?? ?? ?? ?? 48 63 48 04 85 C9 75 07 BE {ui/entity_check.open_hud_screen:d32} EB 07 48 8D 71 64 48 03 F0 48 8B 7D A0 48 8B CF E8 ?? ?? ?? ?? 48 8B CF 0F B7 D8 E8 ?? ?? ?? ?? 44 0F B7 CB BA FC 77 60 FE 41 B8 18 00 00 00"
         }
       ]
+    },
+    "ui/EntityCheckQueryHook": {
+      "find": [
+        {"scope": {"symbol": "ui/EntityCheckQuery", "size": 2891}, "offset": 64, "pattern": "48 8B 45 20 48 8D 95 {ui/entity_check.player:d32} 49 8B CE 44 88 78 04 48 8B 9D B8 00 00 00 E8 {ui/EntityCheckIterEntity:rel32} 4C 8B C3 48 8D 8D {ui/entity_check.perm:d32} 8B 10 E8 {ui/EntityCheckPermissionsCall:rel32} 48 8B 45 F8 48 8B 4D 10 F3 44 0F 10 15 ?? ?? ?? ?? 44"},
+        {"scope": {"symbol": "ui/EntityCheckQuery", "size": 2998}, "offset": 60, "pattern": "48 8D 95 {ui/entity_check.player:d32} 49 8B CE 44 88 78 04 48 8B 9D B8 00 00 00 E8 {ui/EntityCheckIterEntity:rel32} 4C 8B C3 48 8D 8D {ui/entity_check.perm:d32} 8B 10 E8 {ui/EntityCheckPermissionsCall:rel32} 48 8B 45 F8 48 8B 4D 10 F3 44 0F 10 15 ?? ?? ?? ?? 44 0F 10 28 44 0F 10 70 10 44 0F 10 78 20"}
+      ]
+    },
+    "ui/EntityCheckCandidateCall": {
+      "find": [
+        {"scope": {"symbol": "ui/EntityCheckQuery", "size": 2891}, "offset": 63, "pattern": "0F B6 85 {ui/entity_check.perm:d32} 4C 8D 85 70 02 00 00 F3 44 0F 11 ?? 24 38 48 8D 55 {ui/entity_check.block:d8} 88 44 24 30 48 8D 8D ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 44 8B CB 48 89 44 24 28 48 8D 85 ?? ?? ?? ?? 48 89 44 24 20 E8 {ui/EntityCheckCandidateCallee:rel32}"},
+        {"scope": {"symbol": "ui/EntityCheckQuery", "size": 2998}, "offset": 63, "pattern": "0F B6 85 {ui/entity_check.perm:d32} 4C 8D 85 70 02 00 00 F3 44 0F 11 54 24 38 48 8D 55 {ui/entity_check.block:d8} 88 44 24 30 48 8D 8D C8 01 00 00 48 8D 85 60 01 00 00 44 8B CB 48 89 44 24 28 48 8D 85 E0 01 00 00 48 89 44 24 20 E8 {ui/EntityCheckCandidateCallee:rel32}"}
+      ]
+    },
+    "ui/EntityCheckGeometry": {
+      "find": [
+        {"scope": {"symbol": "ui/EntityCheckCandidate", "size": 2467}, "offset": 79, "pattern": "49 8B 94 24 00 01 00 00 48 8B CF 48 8B 18 E8 ?? ?? ?? ?? 48 85 DB 0F 85 {ui/EntityCheckGeometryExit:rel32} 48 85 C0 74 ?? F6 40 14 04 0F 85 {ui/EntityCheckGeometryExit:rel32} 4D 8B 84 24 48 01 00 00 44 8B CE 49 8B 94 24 28 01 00 00 49 8B 0C 24 E8 ?? ?? ?? ?? F3 0F 10 05 ?? ?? ?? ?? 44"},
+        {"scope": {"symbol": "ui/EntityCheckCandidate", "size": 2499}, "offset": 43, "pattern": "49 8B 94 24 00 01 00 00 48 8B CF 48 8B 18 E8 ?? ?? ?? ?? 48 85 DB 0F 85 {ui/EntityCheckGeometryExit:rel32} 48 85 C0 74 0A F6 40 14 04 0F 85 {ui/EntityCheckGeometryExit:rel32} 4D 8B 84 24 48 01 00 00 44 8B CE 49 8B 94 24 28 01 00 00 49 8B 0C 24 E8 ?? ?? ?? ?? F3 0F 10 05 ?? ?? ?? ?? 44 8B C8"}
+      ]
     }
   },
   "constants": {

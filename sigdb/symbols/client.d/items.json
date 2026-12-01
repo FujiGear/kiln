@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/items.json",
+  "comment": "sigport: client overlay of server.d/items.json",
+  "symbols": {
+    "items/InventoryTxCtor": {
+      "find": [
+        {"pattern": "33 D2 48 8D 81 18 01 00 00 88 91 8C"},
+        {"pattern": "33 D2 48 8D 81 18 01 00 00 88 91 8C"}
+      ]
+    },
+    "items/SortTxReady": {
+      "find": [
+        {"scope": {"symbol": "gameplay/InventorySort", "size": 2600}, "offset": 23, "pattern": "66 0F 7F 85 30 01 00 00 88 9D 4C 01 00 00 48 89 7D 68 E8 {items/InventoryTxInit:rel32} 48"},
+        {"scope": {"symbol": "gameplay/InventorySort", "size": 2600}, "offset": 23, "pattern": "66 0F 7F 85 30 01 00 00 88 9D 4C 01 00 00 48 89 7D 68 E8 {items/InventoryTxInit:rel32} 48"}
+      ]
+    }
+  }
+}

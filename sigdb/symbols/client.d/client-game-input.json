@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.client.game_input on the game client (docs/kiln/services/client.md 'Game input'; docs/re/game-input.md). The samples come from kiln.client's observation of the local input writer (client-input.json, client.input_observation: one shared kiln.hooks link at client/InputObserved); this fragment adds what game input needs besides: the held item at that same point (the play state's held item id, the key of the writer's own item lookup), the input message's last instruction before it copies the record (the stale press guard's link), the client world's time getter (its step period), the keen::ecs::PlayerInputType bits of the actions Kiln names, and the keen::ecs::NetworkRangedWeapon fields the bow's draw is read from. The bits and the component layout are the reflected values on client 26430625 (sigdb/types/client/5d9ef2f1...); tools/sigport/tests/test_client_game_input.py checks each against the reflection and every pattern and call target against the exe. Found on client 26430625 (5d9ef2f1...); every pattern is pinned to its function and every constant is fixed, so another build refuses the feature instead of hooking the wrong place. Client only: the dedicated server has no local input writer and no outbound input message.",
+  "comment": "kiln.client.game_input on the game client (docs/kiln/services/client.md 'Game input'; docs/re/game-input.md). The samples come from kiln.client's observation of the local input writer (client-input.json, client.input_observation: one shared kiln.hooks link at client/InputObserved); this fragment adds what game input needs besides: the held item at that same point (the play state's held item id, the key of the writer's own item lookup), the input message's last instruction before it copies the record (the stale press guard's link), the client world's time getter (its step period), and the keen::ecs::NetworkRangedWeapon fields the bow's draw is read from (the keen::ecs::PlayerInputType bits of the actions Kiln names are read by name from the build's reflection, kiln.types, at the first use: none is fixed here since 0.2.0-dev.32.5; game update 27054636 renumbered them). The component layout is the reflected values on client 26430625 (sigdb/types/client/5d9ef2f1...); tools/sigport/tests/test_client_game_input.py checks each against the reflection and every pattern and call target against the exe. Found on client 26430625 (5d9ef2f1...); every pattern is pinned to its function and every constant is fixed, so another build refuses the feature instead of hooking the wrong place. Client only: the dedicated server has no local input writer and no outbound input message.",
   "symbols": {
     "@client/InputObserved.held": {
       "comment": "the observation point itself (rbp = the client game's input object): rcx = [rbp + input.play], the play state, whose u32 at + play.held_item is the held item id the writer hands to the item registry's find (ItemRegistryFind 0xe94470, checked by the sigport test) right after; then the rdi it gets back is the held ItemInfo the writer's last mask store tests",
@@ -19,7 +19,7 @@
       "comment": "the input message (the client frame's call after the local input writer, 'Input Message error' right after it): rcx = the result, rdx = its stream, r8d = the step it sends (the client world's step counter, the version the writer stamped), r9 = the client game's input object, whose local slot at + input.slot holds the last step sent (+0xc) and the local player's entity (+4, = input.entity)",
       "find": [
         {
-          "pattern": "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 8B 9D ?? ?? ?? ?? 4D 8D A1 {client/input.slot:d32} 4D 8B F9 45 8B F0 48 8B F1 4C 89 65 ?? 41 39 1C 24"
+          "pattern": "4C 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 8B 9D ?? ?? ?? ?? 4D 8D ?? {client/input.slot:d32}"
         }
       ]
     },
@@ -31,8 +31,8 @@
             "symbol": "client/InputMessage",
             "size": 256
           },
-          "pattern": "41 8B 7C 24 04 48 8D 4D ?? 44 8B 05 ?? ?? ?? ?? 44 8B CF 49 8B 57 08 E8 ?? ?? ?? ?? 4C 8B 28 4D 85 ED 0F 84 ?? ?? ?? ?? 45 3B 74 24 0C 75 08 C6 06 01 E9 ?? ?? ?? ?? 48 8D 4D ?? 0F 29 B4 24 ?? ?? ?? ??",
-          "offset": 55
+          "pattern": "41 8B 7F 04 48 8D 4D 88 44 8B 05 ?? ?? ?? ?? 44 8B CF 49 8B 56 08 E8 ?? ?? ?? ?? 4C 8B 28 4D 85 ED 0F 84 ?? ?? ?? ?? 45 3B 67 0C 75 ?? C6 06 01 E9 ?? ?? ?? ?? 48",
+          "offset": 53
         }
       ]
     },
@@ -47,8 +47,7 @@
   },
   "constants": {
     "client/input.play": {
-      "comment": "the client game's input object: its play state (the UI play data: the HUD screen at +0x1cd8, the held item id at + play.held_item)",
-      "value": 15784
+      "comment": "the client game's input object: its play state (the UI play data: the HUD screen at +0x1cd8, the held item id at + play.held_item)"
     },
     "client/play.held_item": {
       "value": 85864
@@ -57,30 +56,7 @@
       "comment": "the input object's local slot (the input message's): +4 the local player's entity (input.entity), +0xc the last step sent",
       "value": 1624
     },
-    "client/world.period": {
-      "value": 14777984
-    },
-    "client/pit.contextual_tap": {
-      "value": 6
-    },
-    "client/pit.block": {
-      "value": 30
-    },
-    "client/pit.evade": {
-      "value": 31
-    },
-    "client/pit.jump": {
-      "value": 32
-    },
-    "client/pit.ranged_arm": {
-      "value": 50
-    },
-    "client/pit.ranged_shoot": {
-      "value": 51
-    },
-    "client/pit.ranged_shoot_tap": {
-      "value": 52
-    },
+    "client/world.period": {},
     "client/nrw.hash": {
       "comment": "keen::ecs::NetworkRangedWeapon's type hash (GetComponent's key)",
       "value": 2509838532
@@ -128,19 +104,6 @@
         "client/play.held_item",
         "client/input.slot",
         "client/world.period",
-        "client/pit.mainhand",
-        "client/pit.mainhand_tap",
-        "client/pit.mainhand_hold",
-        "client/pit.mainhand_release",
-        "client/pit.contextual",
-        "client/pit.contextual_tap",
-        "client/pit.contextual_hold",
-        "client/pit.block",
-        "client/pit.evade",
-        "client/pit.jump",
-        "client/pit.ranged_arm",
-        "client/pit.ranged_shoot",
-        "client/pit.ranged_shoot_tap",
         "client/nrw.hash",
         "client/nrw.size",
         "client/nrw.state",

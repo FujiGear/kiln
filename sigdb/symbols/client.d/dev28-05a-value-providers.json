@@ -22,7 +22,7 @@
     "ui/PlayerUiUpdate": {
       "find": [
         {
-          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 38 2A FD FF B8 C8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 C8 03 00 00 48 8D 55 70 48 8B F9 E8 ?? ?? ?? ??",
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 ?? ?? ?? ?? B8",
           "offset": 0
         }
       ]
@@ -30,7 +30,7 @@
     "ui/PlayerUiPlayCapture": {
       "find": [
         {
-          "pattern": "0F B7 88 84 00 00 00 89 8E {ui/play.health:d32} 48 8B 85 D0 00 00 00 0F B7 88 86 00 00 00 89 8E {ui/play.healthMax:d32}",
+          "pattern": "0F B7 88 84 00 00 00 89 8E {ui/play.health:d32} 48 8B 85 ?? ?? ?? ?? 0F B7 88 86 00 00 00 89 8E {ui/play.healthMax:d32}",
           "offset": 7
         }
       ]
@@ -38,7 +38,7 @@
     "@ui/Stamina.fields": {
       "find": [
         {
-          "pattern": "0F B7 88 8C 00 00 00 89 8E {ui/play.stamina:d32} 48 8B 85 D0 00 00 00 0F B7 88 8E 00 00 00 89 8E {ui/play.staminaMax:d32}",
+          "pattern": "0F B7 88 8C 00 00 00 89 8E {ui/play.stamina:d32} 48 8B 85 ?? ?? ?? ?? 0F B7 88 8E 00 00 00 89 8E {ui/play.staminaMax:d32}",
           "offset": 0
         }
       ]
@@ -46,7 +46,7 @@
     "@ui/Mana.fields": {
       "find": [
         {
-          "pattern": "0F B7 88 94 00 00 00 89 8E {ui/play.mana:d32} 48 8B 85 D0 00 00 00 0F B7 88 96 00 00 00 89 8E {ui/play.manaMax:d32}",
+          "pattern": "0F B7 88 94 00 00 00 89 8E {ui/play.mana:d32} 48 8B 85 ?? ?? ?? ?? 0F B7 88 96 00 00 00 89 8E {ui/play.manaMax:d32}",
           "offset": 0
         }
       ]
@@ -54,8 +54,8 @@
     "ui/HeldItemCapture": {
       "find": [
         {
-          "pattern": "48 8B 95 B8 03 00 00 44 8B C7 48 8B 8D E0 D5 02 00 48 89 44 24 68 E8 ?? ?? ?? ?? 48 8B D8 48 85 DB 74 ?? 0F B7 0B",
-          "offset": 30
+          "pattern": "48 8B BD 00 D6 02 00 48 8B B5 D8 03 00 00 48 8B CF 48 89 44 24 60 E8 ?? ?? ?? ?? 48 8B 0F 0F B6 D8 E8 ?? ?? ?? ?? 48 8B F8 48 8B 85 00 D6 02 00 48 8B 08 E8 ?? ?? ?? ?? 4C 8B 4D C0 48 8D 8D B8 0C 00 00 4C 8B C7 88 5C 24 28 48 8B D0 48 89 74 24 20 E8 ?? ?? ?? ?? 48 8B 75 20 48 8B 18 48 8B CE 48",
+          "offset": 97
         }
       ]
     },
@@ -70,7 +70,7 @@
     "@ui/Models.fields": {
       "find": [
         {
-          "pattern": "48 8D 8E 60 30 00 00 BA 01 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 69 8E {ui/play.modelsCount:d32} 70 8F 00 00 48 03 8E {ui/play.models:d32} E8 ?? ?? ?? ?? 48 FF 86 68 30 00 00 48 8B F8 48 8B 8D E0 D5 02 00",
+          "pattern": "48 8D 8E 60 30 00 00 BA 01 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 69 8E {ui/play.modelsCount:d32} 70 8F 00 00 48 03 8E {ui/play.models:d32}",
           "offset": 0
         }
       ]
@@ -78,7 +78,7 @@
     "@ui/Views.fields": {
       "find": [
         {
-          "pattern": "40 32 ED 49 8D 9D {ui/model.views:d32} 40 88 AC 24 60 01 00 00 66 0F 1F 44 00 00 48 8B 53 08 48 FF C2",
+          "pattern": "40 32 ED 49 8D 9E {ui/model.views:d32} 40 88 AC 24 70 01",
           "offset": 0
         }
       ]
@@ -86,7 +86,7 @@
     "@ui/ViewPide.fields": {
       "find": [
         {
-          "pattern": "41 89 5E {ui/view.pide:d8} 48 8B 09 49 8B BC 24 90 02 00 00 E8 ?? ?? ?? ??",
+          "pattern": "41 89 5F {ui/view.pide:d8} 49 8B 0E 49 8B BD A0 02 00",
           "offset": 0
         }
       ]
@@ -102,7 +102,7 @@
     "ui/ItemDetail": {
       "find": [
         {
-          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 E7 FF FF B8 E8 19 00 00 E8 ?? ?? ?? ?? 48 2B E0 8B B9 BC 00 00 00 48 8B F1 0F 29 B4 24 D0 19 00 00",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 8B B9",
           "offset": 0
         }
       ]
@@ -118,7 +118,7 @@
     "ui/SlotGeometry": {
       "find": [
         {
-          "pattern": "48 8B 4D B0 E8 ?? ?? ?? ?? 0F 10 00 0F 11 44 24 50 E8 ?? ?? ?? ?? F3 41 0F 10 8F 88 00 00 00",
+          "pattern": "48 8B 4D B0 E8 ?? ?? ?? ?? 0F 10 00 0F 11 44 24",
           "offset": 9
         }
       ]
@@ -126,7 +126,7 @@
     "ui/ItemSlot": {
       "find": [
         {
-          "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 56 57 41 55 41 56 41 57 48 8D A8 A8 FD FF FF 48 81 EC 20 03 00 00 4C 8B FA 0F 29 70 A8 33 D2 48 8D 4D 90 4D 8B F1 E8 ?? ?? ?? ??",
+          "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 57",
           "offset": 0
         }
       ]
@@ -237,9 +237,7 @@
     "ui/slot.hoverCandidate": {
       "value": 16
     },
-    "ui/play.localEntity": {
-      "value": 24
-    },
+    "ui/play.localEntity": {},
     "ui/model.owner": {
       "value": 0
     },

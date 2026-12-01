@@ -5,7 +5,7 @@
   "symbols": {
     "net/CreateTemplateCall": {
       "find": [
-        {"offset": 24, "pattern": "4C 89 75 B0 48 8D 55 A0 48 89 45 A0 48 8D 4D 10 44 88 6D B8 4C 89 7D A8 E8 ?? ?? ?? ?? 4C 8B 08 4D 85 C9 0F 85 ?? ?? ?? ?? 48 8B 4C 24 40 0F 57 F6"}
+        {"offset": 24, "pattern": "4C 89 75 B0 48 8D 55 A0 48 89 45 A0 48 8D 4D ?? 44 88 6D B8 4C 89 7D A8 E8"}
       ]
     },
     "@net.create_fields": {
@@ -125,7 +125,7 @@
     "@net.channel_modes": {
       "find": [
         {
-          "pattern": "C6 41 01 02 C6 41 03 02 C6 41 05 02 C6 41 07 02 C6 41 09 01 C6 41 0B 01 C6 41 0D 00 C6 41 0F 00 C6 41 11 00 C6 41 13 02 C6 41 15 02 C6 41 17 02 C6 41 19 {net/channel.mode:d8} C6 41 1B 00 C6 41 1D 00 C6 41 1F 02 C6 41 21 01 C6 41 23 03 C6 41 25 02 C6 41 27 02 C6 41 29 02 C6 41 2B 02 C6 41 2D 01 C6 41 2F 01 C6 41 31 02 C3"
+          "pattern": "C6 41 01 02 C6 41 03 02 C6 41 05 02 C6 41 07 02 C6 41 09 01 C6 41 0B 01 C6 41 0D 00 C6 41 0F 00 C6 41 11 00 C6 41 13 02 C6 41 15 02 C6 41 17 ?? C6 41 19 {net/channel.mode:d8}"
         }
       ]
     },

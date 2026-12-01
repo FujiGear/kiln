@@ -35,7 +35,7 @@
     "emf/CharacterSelected": {
       "find": [
         {
-          "pattern": "40 53 48 83 EC 20 8B 82 E8 27 00 00 4C 8B C2"
+          "pattern": "40 53 48 83 EC 20 8B 82 ?? ?? ?? ?? 4C 8B C2 48"
         }
       ]
     }
