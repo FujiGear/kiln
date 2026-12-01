@@ -246,7 +246,12 @@ members). Every other mapped row is `unproven`: with the server's reason where t
 (`"provenBy": "lab"`, which kilnctl regproof writes only when it judged fresh lab evidence: the gate copy's reflection-only
 candidate never qualifies; review3 S5) and of the same game build and both reflections are of the two exes; its layouts and aliases are the client exe's own (regmap_check.py,
 the aliases carried from the tree's record of that exe). Commit `regmap-client-<sha>.json` from `<dir>` as
-`regmap/client/<sha>.json`, and mirror again whenever the server record changes.
+`regmap/client/<sha>.json`, and mirror again whenever the server record changes. Client 27054636 (`9dc2f50d`, game build
+1313305, 2026-12-01) is mirrored from server 27054986's lab-proven record, with a read-only copy of the client's exe and
+archive as `--new-exe` and `--archive`: 506 of 527 rows ok, 21 unproven (26430625's 20 and fishingDifficulty, unmapped on
+the server build), the client offline proof 50 of 54 client-local rows. The first mirror of a client exe the tree has no
+record of carries no alias pins (kilnctl hands regmap_check only that exe's own record): 26430625's record has 81
+template pins, 27054636's none.
 
 **Id tables kept per build.** kilnctl keeps one id table per game build in a maintainer folder, `$KILN_REGMAP_IDS`
 (default `~/.local/state/kiln/regmap-ids/<side>/ids-<side>-<exe sha256>.json`, beside each proven build's values export
