@@ -52,7 +52,7 @@ void widgets_unwind(const WidgetsMark& mark);
 void widgets_window_begun();
 void widgets_window_ending();
 
-// ---- lane B2's list stack, for widgets_unwind (widgets_list.cpp; trivial stand-ins in widgets_list_flat.cpp) ----
+// ---- lane B2's list stack, for widgets_unwind (widgets_list.cpp) ----
 // lists_open: how many lists are open now: list_begin answered true and list_end has not been called, in this frame (a
 //   list of an earlier frame never counts). Render thread; 0 outside a frame.
 // lists_end_to: ends open lists, innermost first, until `depth` remain open, each exactly as list_end(nullptr) ends it
@@ -157,7 +157,7 @@ uint32_t hint_one(const KilnUiHint& h);
 
 }  // namespace w
 
-// ---- lane B2's calls (widgets_list.cpp; flat stand-ins in widgets_list_flat.cpp until it lands) ----
+// ---- lane B2's calls (widgets_list.cpp) ----
 bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiListState* state);
 void KILN_CALL w_list_end(KilnUiListState* state);
 uint32_t KILN_CALL w_list_row(KilnStr id, const KilnUiRow* row, uint32_t flags);

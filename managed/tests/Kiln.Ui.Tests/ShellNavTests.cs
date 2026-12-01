@@ -416,6 +416,20 @@ public sealed class HintTests
     }
 
     [Fact]
+    public void SectionsDimsWhileThePageHoldsTheKeys()
+    {
+        // a key capture (or a text field) holds the keys: Q / E and LB / RB are its own, so Sections shows but dimmed
+        var page = new ShellHintList().Add(ShellHintAction.Back, "Cancel");
+        var bar = ShellHints.Compose(ShellDevice.Keyboard, page, Words, held: true);
+        Assert.Equal("Sections | Choose | Cancel", Line(bar));
+        Assert.Equal((true, false, false), (bar[0].Disabled, bar[1].Disabled, bar[2].Disabled));
+        var list = new List<UiHint>();
+        ShellHints.ToWidgets(bar, list);
+        Assert.True(list[0].Disabled && list[1].Disabled);  // both halves of the pair
+        Assert.False(ShellHints.Compose(ShellDevice.Keyboard, page, Words)[0].Disabled);
+    }
+
+    [Fact]
     public void TheWidgetSetsHintsPairSectionsAndJoinCaps()
     {
         var page = new ShellHintList().Add(ShellHintAction.Search, "Search").Add(ShellHintAction.Alt, "Settings", "S");
