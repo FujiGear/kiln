@@ -3028,7 +3028,9 @@ void tpl_call_impl(void* p) {
     c->bytes = static_cast<const uint8_t*>(G.get_template(c->world, c->hash, c->entity));
 }
 
-// The template's canReceiveAreaDeposit when it can be read. A fault or a missing reader leaves the bit unknown.
+// The template's canReceiveAreaDeposit when it can be read. A fault, a missing reader or an entity whose archetype lacks
+// the component (GetTemplateComponent answers null: a container only the live crafting-stock overlay lists) leaves the bit
+// unknown, and takes_deposits gives such a container no deposits.
 bool template_deposit(KilnEntity e, bool* on) {
     TplCall c{items_server_world(), H_STOCK, e, nullptr};
     unsigned long code = 0;
@@ -3045,7 +3047,7 @@ bool chest_takes_deposits(const Run& run, KilnEntity e) {
         d.override_set = dep[0] != 0;
         d.override_on = dep[1] != 0;
     }
-    if (!(d.component && d.override_set)) d.template_known = template_deposit(e, &d.template_on);
+    d.template_known = template_deposit(e, &d.template_on);  // always: the override can only switch deposits off
     return takes_deposits(d);
 }
 

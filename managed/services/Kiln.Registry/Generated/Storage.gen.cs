@@ -33,7 +33,7 @@ public sealed partial class StorageEntry : IRegistryEntry
     [RegistryField("storage.craftingStock", RegistryApplies.Restart, JoinedClient = "restart")]
     public bool CraftingStock { get => RegistryCells.Bool(_c, StorageFields.CraftingStock, _i); set => RegistryCells.Set(_c, StorageFields.CraftingStock, _i, value); }
 
-    /// <summary>A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched it off on that container: a player's own switch on one container decides for that container. Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first).</summary>
+    /// <summary>A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched them off on that container: a player's own switch on one container can only turn them off, never on (with this false the container takes none, whatever its switch says). Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first).</summary>
     [RegistryField("storage.areaDeposit", RegistryApplies.Now, JoinedClient = "now")]
     public bool AreaDeposit { get => RegistryCells.Bool(_c, StorageFields.AreaDeposit, _i); set => RegistryCells.Set(_c, StorageFields.AreaDeposit, _i, value); }
 

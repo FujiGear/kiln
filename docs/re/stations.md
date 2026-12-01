@@ -95,7 +95,8 @@ palm, date palm). `InventoryCraftingStock {bool canReceiveAreaDeposit}`, overrid
 canReceiveAreaDepositOverride`). By the programs' access lists, `area_deposit_trigger` (S update `0x88a50`) reads the
 template's `InventoryCraftingStock` and the entity's `DynamicInventoryCraftingStock`, and `inventory_actions` (S
 `0x1a5af0`, a player's inventory input) writes the latter: the per-chest deposit switch is taken to be that write [refl],
-not seen in a game. Templates with `FuelCraftingStock` (13):
+not seen in a game. The deposit takes from an entity only when the template byte is true **and** the override is not set
+to off (S `0x1b2f04`..`0x1b2f2c`, C `0x413364`..`0x41338c`, section 16): the override can switch deposits off, never on. Templates with `FuelCraftingStock` (13):
 wells (`Prop_NPC_Water_Well_a/b/c`, desert/wetland wells) and the two water barrels.
 
 Ordinary chests (`Prop_Decoration_T1_Storage_24`, …) have no `InventoryCraftingStock`: **the game's fill never uses them**,
@@ -1403,7 +1404,9 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
     (Kiln.Blocks `Bases.Storage`, RebuildBaseStock's list A) holds the ordinary chest and not the Tier 2 Magic chest; with
     `areaDeposit` true the ordinary chest's switch is on and `Bases.Storage(deposit: true)` lists it. **[dis][kiln][lab]**
   - *Area deposit* is a byte of template-only data, read through the template at every deposit (and by the inventory screen):
-    `now`. The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
+    `now`. The deposit takes from an entity only when that byte is true and the entity's override is not set to off
+    (`cmp byte [template], 0` at S `0x1b2f04` / C `0x413364`, then the override's two bytes at S `0x1b2f20`..`0x1b2f2c` /
+    C `0x413380`..`0x41338c`): a player's switch can turn deposits off, never on. **[dis]** (0.2.0-dev.32.3, cstock-live.) The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
     store kind as the creatures registry); a template that does not hold the component has no value. **[dis][kiln]**
   - *Water* (`FuelCraftingStock`): read-only. Wells are not containers (no inventory), so this registry gives no write of it.
 - **Reach.** A crafting stock container counts for the base whose zone holds its position (1.2: `AddToBaseStock` by
@@ -1425,7 +1428,9 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
     server log shows nothing but the vanilla lines), both chests stand where they stood and keep their items, the Magic chest is
     out of the base's stock and has no switch any more (`none`), the saved ordinary chest is in the stock, takes no area deposits
     (the component is zeroed) and has the switch (`0000`), and so has one placed then; a write of "override, on" to it (`0101`)
-    puts it in `Bases.Storage(deposit: true)`: a player's own switch works on a container made crafting stock;
+    put it in `Bases.Storage(deposit: true)` under the rule Kiln had then. **Correction (0.2.0-dev.32.3):** the game's own
+    deposit would still skip it, its template byte being false (the override only switches deposits off, above); since
+    0.2.0-dev.32.3 `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's rule and leave it out;
   - start C (no section again): the world saved in B loads, both chests keep their items, the stock lists are the game's again;
     the Magic chest has the switch again but at `0000` (the `0100` written in A is gone: the save B wrote had no such component
     for it), so it takes area deposits by its template again; the ordinary chest's `0101` is gone with its component.

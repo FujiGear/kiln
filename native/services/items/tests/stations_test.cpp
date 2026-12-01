@@ -802,18 +802,34 @@ int main() {
         CHECK(collect_status(1, 0, false) == KILN_STATION_NO_ROOM);
         // no base: the managed CollectToBase answered NoRoom
         CHECK(collect_without_base() == KILN_STATION_NO_ROOM);
-        // override unset: the template deposit bit. Unknown stays allowed. A set override wins.
+        // The game's area deposit (S 0x1b2f04..0x1b2f2c, C 0x413364..0x41338c): the template's canReceiveAreaDeposit must be
+        // true, and the entity's override can only switch deposits off. Unknown (a missing component, an unreadable flag)
+        // takes none (0.2.0-dev.32.3: until then unknown was allowed and a set override decided either way).
         DepositRead dep;
-        CHECK(takes_deposits(dep));
+        CHECK(!takes_deposits(dep));
+        dep.component = true;
+        dep.override_set = true;
+        dep.override_on = true;
+        CHECK(!takes_deposits(dep));  // "override, on" over an unknown template: still none
+        dep = DepositRead{};
         dep.template_known = true;
         dep.template_on = false;
         CHECK(!takes_deposits(dep));
-        dep.template_on = true;
-        CHECK(takes_deposits(dep));
         dep.component = true;
         dep.override_set = true;
+        dep.override_on = true;
+        CHECK(!takes_deposits(dep));  // the override never switches them on
+        dep = DepositRead{};
+        dep.template_known = true;
+        dep.template_on = true;
+        CHECK(takes_deposits(dep));
+        dep.component = true;  // the entity's switch, not set: the template's value
+        CHECK(takes_deposits(dep));
+        dep.override_set = true;
+        dep.override_on = true;
+        CHECK(takes_deposits(dep));
         dep.override_on = false;
-        CHECK(!takes_deposits(dep));
+        CHECK(!takes_deposits(dep));  // switched off on this container
         // a partial stack is preferred to an empty slot in another chest; a chest with neither is not used
         const std::vector<ChestOffer> offers = {{7, false, true}, {9, true, true}, {8, false, false}};
         const std::vector<uint32_t> ord = collect_chest_order(offers);

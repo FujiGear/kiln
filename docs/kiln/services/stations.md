@@ -77,11 +77,13 @@ a base's id: an id read from `Bases.All` a moment ago may name no base by the ne
 0.2.0-dev.29.15 they threw `KeyNotFoundException`). `Bases.Get`, `Of` and `At` answer null as before. Kiln reads a base by
 its id and then by the game's record index; when the record was rebuilt in between it finds the base again once.
 
-`Storage(id, deposit: true)` keeps the containers that take deposits, by the two values the game's area deposit
-(`area_deposit_trigger`) reads: the entity's `DynamicInventoryCraftingStock` override when it is set
-(`{bool canReceiveAreaDepositOverrideIsSet, bool canReceiveAreaDepositOverride}`, from the game's type table), else the
-template's `InventoryCraftingStock.canReceiveAreaDeposit`. The lab wrote that override through the game's tracked write
-and `Storage(deposit)` followed it. That a player's per-chest switch at the quick-stack station is what writes it (the
+`Storage(id, deposit: true)` keeps the containers that take deposits, by the game's own rule for the two values its area
+deposit (`area_deposit_trigger`) reads: the template's `InventoryCraftingStock.canReceiveAreaDeposit` must be true, and
+the entity's `DynamicInventoryCraftingStock` override (`{bool canReceiveAreaDepositOverrideIsSet, bool
+canReceiveAreaDepositOverride}`, from the game's type table), when set, can only switch deposits off. A container whose
+template value is false, or has none (a container only the live crafting-stock overlay lists), takes none whatever its
+override says (since 0.2.0-dev.32.3; until then a set override decided either way and an unknown value counted as on).
+The lab wrote that override ("off") through the game's tracked write and `Storage(deposit)` followed it. That a player's per-chest switch at the quick-stack station is what writes it (the
 game's `inventory_actions` writes the component from a player's input) has not been seen in a game: real-client check C6.
 `FindRoomFor` and `CollectToBase` use only those containers.
 

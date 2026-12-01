@@ -21,7 +21,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
 | `craftingStock` | bool | restart | set | 0.1.0 | mapped | restart | The container counts as its base's crafting stock (its linked storage): a station's fill and crafting from base storage take from it. The game's Magic chests and the refilling fruit plants a player plants are; ordinary chests are not. Only a container can be made crafting stock (an entry without an inventory is refused). One made crafting stock starts with area deposits off: areaDeposit turns them on. False takes any container out, the game's own Magic chests too: what it holds stays in it and a saved world loads as before, but a player's own deposit switch on such a container goes with it (once it is crafting stock again, it follows areaDeposit). Every placed container of the entry follows from the next start, also those in a saved world. |
-| `areaDeposit` | bool | now | set | 0.1.0 | mapped | now | A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched it off on that container: a player's own switch on one container decides for that container. Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first). |
+| `areaDeposit` | bool | now | set | 0.1.0 | mapped | now | A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched them off on that container: a player's own switch on one container can only turn them off, never on (with this false the container takes none, whatever its switch says). Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first). |
 | `water` | bool | restart | read-only | 0.1.0 | mapped | serverOnly | The entry is one of its base's water sources while it holds water (the game's wells and water barrels): a seedling bed's or a recipe's water comes from it. |
 
 ## Traits
@@ -56,7 +56,8 @@ A container's id is its template's: `game:prop_decoration_t1_storage_24` (an ord
 - `"field": "areaDeposit", "op": true`: a crafting stock container takes the quick stack station's area deposits (read at every
   deposit). A container newly made crafting stock starts with it **off**; a container that is not crafting stock has none (it reads
   `null` and an edit of it is refused for that entry), so make a container crafting stock and give it area deposits in one section
-  (two edits). A player's own switch on one placed container still decides for that container.
+  (two edits). A player's own switch on one placed container can still turn its deposits off, never on: with `areaDeposit`
+  false the container takes none, whatever its switch says.
 - `water` is read-only: the wells and water barrels a base's seedling beds and recipes draw water from.
 - A crafting stock container counts for the base whose build zone it stands in; the zone sizes are
   [balance](balance.md) `buildzoneSizesPerAltarLevel`.

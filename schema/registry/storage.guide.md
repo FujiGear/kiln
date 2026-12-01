@@ -11,7 +11,8 @@ A container's id is its template's: `game:prop_decoration_t1_storage_24` (an ord
 - `"field": "areaDeposit", "op": true`: a crafting stock container takes the quick stack station's area deposits (read at every
   deposit). A container newly made crafting stock starts with it **off**; a container that is not crafting stock has none (it reads
   `null` and an edit of it is refused for that entry), so make a container crafting stock and give it area deposits in one section
-  (two edits). A player's own switch on one placed container still decides for that container.
+  (two edits). A player's own switch on one placed container can still turn its deposits off, never on: with `areaDeposit`
+  false the container takes none, whatever its switch says.
 - `water` is read-only: the wells and water barrels a base's seedling beds and recipes draw water from.
 - A crafting stock container counts for the base whose build zone it stands in; the zone sizes are
   [balance](balance.md) `buildzoneSizesPerAltarLevel`.

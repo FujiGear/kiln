@@ -29,7 +29,7 @@
       "type": "bool",
       "applies": "now",
       "ops": "set",
-      "doc": "A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched it off on that container: a player's own switch on one container decides for that container. Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first).",
+      "doc": "A crafting stock container takes area deposits (the quick stack station's deposit into the base's storage) unless a player switched them off on that container: a player's own switch on one container can only turn them off, never on (with this false the container takes none, whatever its switch says). Read at every deposit. Only crafting stock has the value: an entry that is not reads null and an edit of it is refused for that entry (make it crafting stock first).",
       "joinedClient": "now"
     },
     "water": {

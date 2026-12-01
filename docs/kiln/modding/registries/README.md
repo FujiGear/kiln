@@ -734,8 +734,9 @@ base's crafting stock (the Magic chests) and which take area deposits are the co
   (`now`). A container newly made crafting stock starts with it **off** (as the game's refilling plants are); turn it on with
   `areaDeposit`. A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
   pack makes a container crafting stock and gives it area deposits in one section (two edits, as the example below and the
-  BaseStorage sample do). A player's own switch on one placed container still decides for that container (it works on a
-  container made crafting stock too).
+  BaseStorage sample do). A player's own switch on one placed container can still turn its deposits off, never on: with
+  `areaDeposit` false the container takes none, whatever its switch says (the game's own rule; before 0.2.0-dev.32.3 Kiln's
+  `Bases.Storage(deposit: true)` let a switch set on count).
 - `water` (read-only): the wells and water barrels a base's seedling beds and recipes draw water from.
 - A crafting stock container counts for the base whose build zone it stands in; the zone sizes are `balance.buildzoneSizesPerAltarLevel`.
 

@@ -343,8 +343,12 @@ inline int32_t collect_fault_status(bool any_moved_before) {
     return any_moved_before ? KILN_STATION_PARTIAL : KILN_STATION_UNAVAILABLE;
 }
 
-// DynamicInventoryCraftingStock when the override is set (byte 0, byte 1), else the template's
-// InventoryCraftingStock.canReceiveAreaDeposit. Unknown (no template bit) stays allowed, as the managed TakesDeposits.
+// The game's own rule (the area deposit's core, S 0x1b2f04..0x1b2f2c / C 0x413364..0x41338c; docs/re/stations.md section
+// 16): a container takes area deposits when its template's InventoryCraftingStock.canReceiveAreaDeposit is true and its
+// DynamicInventoryCraftingStock override (byte 0 set, byte 1 the value) does not switch them off. The override can only
+// switch them off: over a template byte of false it changes nothing. Unknown (the template's component missing, as on a
+// container only the live crafting-stock overlay lists, or its byte unreadable) takes none. The managed TakesDeposits
+// (Kiln.Blocks) is the same rule. Until 0.2.0-dev.32.3 unknown was allowed and a set override decided either way.
 struct DepositRead {
     bool component = false;
     bool override_set = false;
@@ -353,9 +357,8 @@ struct DepositRead {
     bool template_on = false;
 };
 inline bool takes_deposits(const DepositRead& d) {
-    if (d.component && d.override_set) return d.override_on;
-    if (d.template_known) return d.template_on;
-    return true;
+    if (!d.template_known || !d.template_on) return false;
+    return !(d.component && d.override_set && !d.override_on);
 }
 
 // FindRoomFor's order: a chest that already holds the item with room, else one with a free slot. A chest with neither
