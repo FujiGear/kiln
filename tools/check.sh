@@ -41,6 +41,12 @@
 #           process plumbing, kiln record, offline cook, lab tier), or a row of the inventory a round-3 lane still has to move
 #           behind the Gate (pending, counted per lane). A new file that touches game data outside the Gate fails here;
 #           KILN_GATE_STRICT=1 fails the pending rows too (TM3/INT3, once every lane landed)
+#   values  tools/gate/game_values.py (a few seconds): no game value compiled into the game-binding code (native core services,
+#           services and plugins, ShroudLink's Rust, the managed services): a struct offset or size, an enum number, an exact
+#           build hash/stamp list or a byte pattern outside sigdb comes from sigdb or kiln.types per build, or carries a
+#           reviewed exemption ("// kiln-game-value: <source or reason>", or a row of tools/gate/game_values.tsv, which holds
+#           the 12-01 inventory). A new one fails here (owner 12-01); KILN_GAME_VALUES_WARN=1 downgrades the stage to a
+#           warning for an emergency hotfix (docs/kiln/sigport.md, "Game values come from the build")
 #   build   every managed project with a PublicAPI.Shipped.txt (found by that file, so gate 1, the PublicApiAnalyzers
 #           record, runs), Kiln.Host and the unit test projects: one Release build of one generated solution
 #           ($KILN_OUT/check/check.slnx), so each project is built once
@@ -222,6 +228,25 @@ case $rc in
   *) result gate FAILED $((SECONDS - t)) "gate_check.py could not run (exit $rc):"
      tail -10 "$work/gate.log"
      failed+=(gate) ;;
+esac
+
+# values
+t=$SECONDS
+python3 -I "$repo/tools/gate/game_values.py" >"$work/values.log" 2>&1
+rc=$?
+case $rc in
+  0) if grep -q '^game-values: WARN:' "$work/values.log"; then
+       result values WARN $((SECONDS - t)) "new game values, not blocking (KILN_GAME_VALUES_WARN=1): $(tail -1 "$work/values.log" | sed -E 's/^game-values: WARN: //')"
+       grep -E '^game-values: WARN ' "$work/values.log" | head -40
+     else
+       result values OK $((SECONDS - t)) "$(tail -1 "$work/values.log" | sed -E 's/^game-values: OK: //')"
+     fi ;;
+  1) result values FAILED $((SECONDS - t)) "a game value compiled in (tools/gate/game_values.py; source it per build, or exempt it with a reason; KILN_GAME_VALUES_WARN=1 for an emergency hotfix):"
+     grep -E '^game-values: FAIL' "$work/values.log" | head -40
+     failed+=(values) ;;
+  *) result values FAILED $((SECONDS - t)) "game_values.py could not run (exit $rc):"
+     tail -10 "$work/values.log"
+     failed+=(values) ;;
 esac
 
 # build
