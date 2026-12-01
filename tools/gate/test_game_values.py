@@ -27,7 +27,7 @@ class Lines(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         game_values.GAME_ENUMS.clear()
-        game_values.GAME_ENUMS.update({'PlayerInputType', 'FactionType'})
+        game_values.GAME_ENUMS.update({'PlayerInputType', 'FactionType', 'CursorFlag'})
         game_values.GAME_STRUCTS.clear()
         game_values.GAME_STRUCTS.update({'ItemInfo', 'DynamicAggro'})
 
@@ -102,6 +102,10 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.line('static_assert(sizeof(WorldTransform) == 56);'), [('layout', 'sizeof(WorldTransform)==56')])
         self.assertEqual(self.line('alignas(16) uint8_t buf[0x68];'), [('layout', '[0x68]')])
         self.assertEqual(self.line('const DESCRIPTOR: usize = 0xf0;'), [('layout', 'DESCRIPTOR=0xf0')])
+        # a negative frame slot (ui_entity_check.cpp before b48d6b80); a negative sentinel is not one
+        self.assertEqual(self.line('constexpr int64_t kBlock = -0x60;  // the iterator block, rbp-relative'),
+                         [('layout', 'kBlock=-0x60')])
+        self.assertEqual(self.line('constexpr int32_t kAttemptFault = -0x7fffffff;'), [])
 
     def test_enums_by_game_type_names(self):
         self.assertEqual(self.line('constexpr int kSprint = 53;  // PlayerInputType.Sprint'), [('enum', 'kSprint=53')])
@@ -112,9 +116,15 @@ class Lines(unittest.TestCase):
         # a bit constant whose comment sits above it
         self.assertEqual(self.hits('constexpr uint32_t kNoPermission = 1u << 14;', '', ' CursorFlag bits: PlayerInputType'),
                          [('enum', 'kNoPermission=1u<<14')])
+        # bits ORed together under a comment naming the game's enum (client_building_input.cpp's kVerdictBits before
+        # a4bfe820: DisableCursor 15 became 16): the whole expression is the literal, so a moved bit is a new one
+        self.assertEqual(self.hits('constexpr uint32_t kVerdictBits = (1u << 0) | (1u << 8) | (1u << 15);', '',
+                                   ' The four keen::ecs::CursorFlag bits the game\'s server takes'),
+                         [('enum', 'kVerdictBits=(1u<<0)|(1u<<8)|(1u<<15)')])
         # no game enum named: Kiln's own constants
         self.assertEqual(self.line('constexpr uint32_t kSlots = 64;'), [])
         self.assertEqual(self.line('constexpr uint32_t kFlagStop = 1u << 3;'), [])
+        self.assertEqual(self.line('constexpr uint32_t kStops = (1u << 3) | (1u << 4);'), [])
         self.assertEqual(self.line('new Color(0xa1, 0xae, 0x96),  // ItemRarity'), [])
 
     def test_build_lists(self):

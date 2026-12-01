@@ -73,6 +73,10 @@ HEX = r'0[xX][0-9a-fA-F]+'
 NUM = r'(?:0[xX][0-9a-fA-F]+|\d+)(?![.\w\'])'
 NONZERO = r'(?!0(?:[xX]0*)?(?![0-9a-fA-F.\w\']))'  # before NUM: not 0 (an offset or cell compared with 0 is a presence test)
 BIT = r'(?:1u?l{0,2}\s*<<\s*\d+)'
+# a constant's value: a number (a negative hex one too: a frame slot, `kBlock = -0x60`), a bit, or bits ORed together
+# (`(1u << 0) | (1u << 8)`: the whole expression is the literal, so a moved bit is a new literal)
+BITS = r'\(?\s*' + BIT + r'\s*\)?(?:\s*\|\s*\(?\s*' + BIT + r'\s*\)?)*'
+CONST_VALUE = r'(' + BITS + r'|-\s*0[xX][0-9a-fA-F]+(?![.\w\'])|' + NUM + r')'
 # names of constants: a layout constant by its name; Kiln's own limits by theirs
 LAYOUT_NAME = re.compile(r'(?i:offset|off$|off_|stride|size|bytes|block|pitch)|^k?_?Off(?=[A-Z0-9_])')
 DECIMAL_LAYOUT_NAME = re.compile(r'(?i:offset|off$|off_|stride)|^k?_?Off(?=[A-Z0-9_])')
@@ -116,8 +120,8 @@ ACCESSOR = re.compile(r'(?<![\w.:>])((?:rd|rdv|wr|wrv|at|get|set|field|read|writ
 TYPES_DUMP = re.compile(r'sigdb/types')
 # named constants (C/C++ constexpr/const, Rust const, C# const): kind by name, hex any name
 CONST = re.compile(r'\b(?:constexpr|const)\s+(?:static\s+)?(?:inline\s+)?(?:constexpr\s+)?(?:[\w:]+(?:<[^<>]*>)?\s+)?'
-                   r'(k[A-Z]\w*|[A-Z][A-Z0-9_]{2,}|[A-Z]\w*)\s*(?::\s*\w+\s*)?=\s*(?:static_cast<[^<>]*>\()?\s*(' + BIT + '|' + NUM + r')')
-MORE_CONST = re.compile(r',\s*(k[A-Z]\w*|[A-Z]\w*)\s*=\s*(' + BIT + '|' + NUM + r')')
+                   r'(k[A-Z]\w*|[A-Z][A-Z0-9_]{2,}|[A-Z]\w*)\s*(?::\s*\w+\s*)?=\s*(?:static_cast<[^<>]*>\()?\s*' + CONST_VALUE)
+MORE_CONST = re.compile(r',\s*(k[A-Z]\w*|[A-Z]\w*)\s*=\s*' + CONST_VALUE)
 GAME_TYPE = re.compile(r'\b(?:keen|ecs)::[A-Z]\w*')
 CAMEL = re.compile(r'\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*\b')
 # the game's own type names, from the committed reflection dumps (sigdb/types/<side>/*.json): a line that names one of the
@@ -239,9 +243,9 @@ def hits_in(code, comment, above='', cont=None):
     enum_decl = enum_here or names_game(above + ' ' + opened, GAME_ENUMS) or bool(TYPES_DUMP.search(above + ' ' + opened))
 
     def constant(name, value, span):
-        is_hex = value.lower().startswith('0x')
+        is_hex = value.lstrip('- \t').lower().startswith('0x')
         taken.append(span)
-        if KILN_LIMIT_NAME.search(name) or HASH_LIKE.match(value):
+        if KILN_LIMIT_NAME.search(name) or HASH_LIKE.match(value.lstrip('- \t')):
             return
         if '<<' in value:
             if not enum_decl:
