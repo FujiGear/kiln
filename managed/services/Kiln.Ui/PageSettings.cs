@@ -1205,7 +1205,7 @@ internal static class SettingsIcons
             // the mod's folder from Kiln's mod list, else from the Mods page's catalog (a mod of another engine, the preview),
             // so its own icon or its engine's emblem shows
             var (engine, folder) = FolderOf(modId);
-            image = ModIcons.Texture(ModIcons.For(engine, folder));
+            image = ModIcons.Image(ModIcons.For(engine, folder));
         }
         catch (Exception e) { UiEngine.Log(LogLevel.Debug, $"settings: {modId}'s icon: {e.Message}"); }
         if (ModImages.Count > 512) ModImages.Clear();

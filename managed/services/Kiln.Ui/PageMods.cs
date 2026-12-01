@@ -412,7 +412,7 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>A mod's picture for Kiln's own pages: its icon, or its engine's emblem (null without an overlay).</summary>
     internal static UiImage? IconOf(CatalogMod m)
     {
-        try { return ModIcons.Texture(m.Icon ?? ModIcons.Default(m.Engine)); }
+        try { return ModIcons.Image(m.Icon ?? ModIcons.Default(m.Engine)); }
         catch (Exception) { return null; }
     }
 

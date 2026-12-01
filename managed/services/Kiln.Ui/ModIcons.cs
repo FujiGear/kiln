@@ -296,13 +296,28 @@ public static class ModIcons
         return m.ToArray();
     }
 
-    // ---- for Kiln's own menus (render thread) ----
+    // ---- the picture as an image (render thread) ----
 
     private static readonly Dictionary<ModIcon, UiImage?> Textures = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The texture of <paramref name="icon"/> for Kiln's own pages (render thread): made once per picture and kept
-    /// by Kiln, never by a mod (a mod loads its own with <see cref="Ui.LoadImage(byte[])"/> from <see cref="ModIcon.Png"/>).
-    /// A picture the overlay cannot decode falls back to its engine's emblem. Null without an overlay.</summary>
+    /// <summary>
+    /// <paramref name="icon"/> as an image to draw (a <see cref="UiRowContent.Icon"/>, <see cref="UiDraw.NineSliceImage"/>,
+    /// <see cref="UiKit.ModPicture"/>): the same image Kiln's Mods and Settings pages draw, made once per picture and owned by
+    /// Kiln (its <see cref="UiImage.Dispose"/> does nothing). A picture the overlay cannot decode gives its engine's emblem.
+    /// Ask again each frame (it is a dictionary look-up): Kiln may let a picture go that was not asked for in a while. Null
+    /// without an overlay (a server, drawing off). Since 0.2.0-dev.32.9.
+    /// </summary>
+    /// <example><c>new UiRowContent { Title = "Flamebound Ledger", Icon = ModIcons.Image(ModIcons.Of(Context.Id)) }</c></example>
+    [RenderThread]
+    public static UiImage? Image(ModIcon icon)
+    {
+        ArgumentNullException.ThrowIfNull(icon);
+        return Texture(icon);
+    }
+
+    /// <summary>The image of <paramref name="icon"/> for Kiln's own pages and <see cref="Image"/> (render thread): made once
+    /// per picture and kept by Kiln, never freed by a mod (<see cref="UiImage.KilnOwned"/>). A picture the overlay cannot
+    /// decode falls back to its engine's emblem. Null without an overlay.</summary>
     internal static UiImage? Texture(ModIcon icon)
     {
         if (!UiNative.HasGameUi) return null;
@@ -315,13 +330,14 @@ public static class ModIcons
                 if (Textures.Count >= 256)
                     foreach (var old in Textures.Keys.Where(k => !k.IsDefault).ToList())
                     {
-                        Textures[old]?.Dispose();
+                        Textures[old]?.Free();
                         Textures.Remove(old);
                     }
                 var saved = ModContext.CurrentMod;
                 ModContext.CurrentMod = null;  // Kiln's own picture: no mod's unload frees it
                 try { t = Ui.LoadImage(icon.PngArray); }
                 finally { ModContext.CurrentMod = saved; }
+                if (t is not null) t.KilnOwned = true;  // a mod's Dispose of the shared image does nothing
                 Textures[icon] = t;
             }
             return t ?? (icon.IsDefault ? null : Texture(Defaults[icon.Emblem]));

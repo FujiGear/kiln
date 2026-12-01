@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: MIT
+// UiKit: the drawing kit Kiln's own pages are made of (0.2.0-dev.32.9, docs/kiln/modding/ui-kit.md), public so a mod's window
+// can look exactly like them. The Kiln shell's Keys, Server, Conflicts, Tools and Commands pages draw through it
+// (SystemDraw, SystemPages.cs, forwards every piece here), so Kiln's pages and a mod's cannot drift apart: the book and
+// inspector split (style.css .system-split), the book's head, the inspector's motif, captions with the diamond-tipped rule,
+// key and value pairs, wrapped and cut styled text in any colour token, the cut-name tip, the game's icons with Kiln's own
+// emblem where the art is missing, a mod's icon, state badges at a place, the thin scroll rail, clickable hand-drawn areas
+// with the game's hover and focus sounds, the boxed record tile, the focus ring and fill rules, and the empty state.
+// Sizes are UI units (1920x1080 = 1 unit a pixel) times the scale Begin takes; colours are the tokens in effect (a window's
+// UiDraw.TokenOverride included). Where the game's art or font is not there (a build without it, the first frames) every
+// piece draws Kiln's flat fallback. Render thread only, inside a draw callback.
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+#pragma warning disable KILNX033 // this file defines part of the experimental surface
+
+namespace Kiln;
+
+/// <summary>
+/// The drawing kit Kiln's own menu pages are made of, for a mod's window or screen that should look exactly like them: the
+/// list "book" beside a framed inspector, the book's head, captions with the diamond-tipped rule, key and value pairs, wrapped
+/// and cut text in the game's type styles, the game's icons (with Kiln's emblem where the art is missing), your mod's icon,
+/// badges, the thin scroll rail, clickable rows drawn by hand (with the game's hover and focus sounds), boxed record tiles,
+/// the focus ring and the empty state. Kiln's Keys, Server, Conflicts, Tools and Commands pages draw through this same
+/// class. Keep one per window and start it every frame:
+/// <code>
+/// private readonly UiKit _kit = new();
+/// void Draw(UiDraw ui)
+/// {
+///     var k = _kit.Begin(ui);
+///     var (book, info) = k.Split(k.ContentArea);
+///     var top = k.BookHead(book, "Altars", "3 of 6");
+///     // ... rows (UiScrollList + ui.ListRow), then the inspector:
+///     var y = k.InspectorTop(info, "icons.baseInfo.iconFlameAltar", "Altar", "Cinderwatch");
+///     y = k.Divider(info.X + k.U(35), info.X + info.Width - k.U(35), y, "Where");
+/// }
+/// </code>
+/// Sizes are UI units (pixels at 1920x1080) times <see cref="Scale"/>; positions are screen pixels. The game-look widgets
+/// (<see cref="UiDraw.ActionButton"/>, <see cref="UiDraw.ListRow"/>, ...) and <see cref="UiScrollList"/> go with it.
+/// </summary>
+/// <remarks>Render thread, inside a draw callback, after <see cref="Begin(UiDraw)"/>. Without kiln.ui.theme (an older Kiln, a
+/// server) the text and art calls draw nothing and the shapes still draw. Since 0.2.0-dev.32.9 (mod API 0.2.36).</remarks>
+[ClientOnly]
+[RenderThread]
+[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public sealed class UiKit
+{
+    private UiDraw? _ui;
+    private (float X, float Y)? _pointerWas;
+    private string? _hoverWas, _hoverNow, _focusWas, _focusNow;
+
+    /// <summary>A kit; start it each frame with <see cref="Begin(UiDraw)"/>.</summary>
+    public UiKit() { }
+
+    /// <summary>Kiln's own pages: the shell already plays the sounds its pages want (SystemDraw clears this).</summary>
+    internal bool PlaysSounds { get; set; } = true;
+
+    // ---- the frame ----
+
+    /// <summary>
+    /// Starts a frame in a window or screen of your own: the window's game-look scale (<see cref="UiDraw.Scale"/>), the tokens
+    /// in effect now, and whether keyboard or controller navigation shows (<see cref="NavVisible"/>, the rule Kiln's menu
+    /// uses: a controller button or a navigation key shows it, moving or clicking the mouse hides it). Answers the kit.
+    /// </summary>
+    public UiKit Begin(UiDraw ui)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        Start(ui, ui.Scale);
+        var input = UiWidgets.Input;
+        var pad = input is { Live: true, Device: UiInputDevice.Gamepad } && (input.PadHeld != PadButtons.None || input.DeviceFrame == input.Frame);
+        NavVisible = NavCue.Next(NavVisible, pad, NavCue.NavKeys(ui), NavCue.PointerMoved(ui, input, ref _pointerWas));
+        return this;
+    }
+
+    /// <summary>Starts a frame of your section in Kiln's menu (<see cref="Ui.AddMenuSection"/>): the shell's scale and its
+    /// navigation state (<see cref="UiMenuPageContext.Scale"/>, <see cref="UiMenuPageContext.NavVisible"/>), so your page
+    /// matches the pages around it. Answers the kit.</summary>
+    public UiKit Begin(UiDraw ui, UiMenuPageContext page)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(page);
+        Start(ui, page.Scale);
+        NavVisible = page.NavVisible;
+        return this;
+    }
+
+    /// <summary>Kiln's own pages (SystemDraw): the shell's scale and navigation state.</summary>
+    internal UiKit BeginFor(UiDraw ui, float scale, bool navVisible)
+    {
+        Start(ui, scale);
+        NavVisible = navVisible;
+        return this;
+    }
+
+    private void Start(UiDraw ui, float scale)
+    {
+        _ui = ui;
+        Scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
+        Tokens = UiGameLook.Tokens;
+        (_hoverWas, _hoverNow, _focusWas, _focusNow) = (_hoverNow, null, _focusNow, null);
+    }
+
+    /// <summary>The draw callback's <see cref="UiDraw"/> of this frame (<see cref="Begin(UiDraw)"/>).</summary>
+    /// <exception cref="InvalidOperationException">Before the first <see cref="Begin(UiDraw)"/>.</exception>
+    public UiDraw Draw => _ui ?? throw new InvalidOperationException("Call UiKit.Begin(ui) first, in the draw callback.");
+
+    /// <summary>Pixels per UI unit this frame.</summary>
+    public float Scale { get; internal set; } = 1;
+
+    /// <summary>The tokens in effect when the frame began (<see cref="UiGameLook.Tokens"/>).</summary>
+    public UiTokens Tokens { get; internal set; } = UiGameLook.Tokens;
+
+    /// <summary>Keyboard or controller navigation shows: a focused row draws the cream focus fill (<see cref="FillShown"/>)
+    /// and <see cref="Focus"/> its outline. Kept by <see cref="Begin(UiDraw)"/>; set it to drive it yourself.</summary>
+    public bool NavVisible { get; set; }
+
+    /// <summary>How much the player's text scale grows rows that hold text: 1 at 100 % and below, 1.4 at 140 %. Kiln's
+    /// settings and keys rows are their height in units times this.</summary>
+    public float TextGrow => Math.Max(1f, Tokens.TextScale > 0 ? Tokens.TextScale : 1f);
+
+    /// <summary>The space left in the current window or child region at the cursor, in screen pixels (where your page's
+    /// layout goes).</summary>
+    public UiRect ContentArea
+    {
+        get
+        {
+            var c = Draw.Cursor;
+            return new UiRect(c.ScreenX, c.ScreenY, Math.Max(0, c.AvailWidth), Math.Max(0, c.AvailHeight));
+        }
+    }
+
+    /// <summary><paramref name="units"/> UI units in pixels.</summary>
+    public float U(float units) => units * Scale;
+
+    /// <summary>A colour token's colour, its alpha times <paramref name="alpha"/> (0 to 1).</summary>
+    public Color TokenColor(UiToken token, float alpha = 1)
+    {
+        var c = Tokens[token];
+        return alpha >= 0.999f ? c : c.WithAlpha((byte)Math.Clamp(MathF.Round(c.A * alpha), 0, 255));
+    }
+
+    // ---- text ----
+
+    private static readonly Dictionary<(GameTextStyle, UiToken), UiTokenOverride> Inks = [];
+    private static uint _inksRevision = uint.MaxValue;
+
+    /// <summary>Styled text in the game's type (<see cref="UiDraw.StyledText"/>) at (<paramref name="x"/>, <paramref
+    /// name="y"/>) screen pixels, its top; <paramref name="size"/> in units (0: the style's); <paramref name="ink"/> another
+    /// colour token than the style's (null: the style's). Nothing for null or empty text.</summary>
+    public void Text(float x, float y, string? text, GameTextStyle style, float size = 0, UiToken? ink = null,
+        TextAlign align = TextAlign.Left, UiLayer layer = UiLayer.Window)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var ui = Draw;
+        var type = Tokens.TypeOf(style);
+        if (ink is null || ink == type.Color)
+        {
+            ui.StyledText(x, y, text, style, size, align, layer);
+            return;
+        }
+        using (ui.TokenOverride(InkOf(Tokens, style, ink.Value))) ui.StyledText(x, y, text, style, size, align, layer);
+    }
+
+    /// <summary>The override that draws <paramref name="style"/> in <paramref name="ink"/> under tokens <paramref name="t"/>
+    /// (made once per tokens' revision). Render thread.</summary>
+    internal static UiTokenOverride InkOf(UiTokens t, GameTextStyle style, UiToken ink)
+    {
+        if (t.Revision != _inksRevision)
+        {
+            Inks.Clear();
+            _inksRevision = t.Revision;
+        }
+        if (!Inks.TryGetValue((style, ink), out var o))
+            Inks[(style, ink)] = o = new UiTokenOverride().SetType(style, t.TypeOf(style) with { Color = ink });
+        return o;
+    }
+
+    /// <summary>The size of styled text in pixels ((0, 0) for null or empty text).</summary>
+    public (float Width, float Height) Measure(string? text, GameTextStyle style, float size = 0) =>
+        string.IsNullOrEmpty(text) ? (0, 0) : Draw.MeasureStyledText(text, style, size);
+
+    /// <summary>The face's line: 1.2 em, what the game's Harmonique measures at every size.</summary>
+    internal const float LineEm = 1.2f;
+
+    /// <summary>The height a line of <paramref name="style"/> at <paramref name="size"/> units (0: the style's) takes in a
+    /// stack of rows, in pixels: the face's line (1.2 em), not the measured text, so rows keep Kiln's rhythm with any
+    /// font.</summary>
+    public float LineHeight(GameTextStyle style, float size = 0) => U((size > 0 ? size : Tokens.TypeOf(style).Size) * LineEm);
+
+    /// <summary><paramref name="text"/>, or its start and "…" when it is wider than <paramref name="width"/> pixels.</summary>
+    public string Fit(string text, GameTextStyle style, float size, float width)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return TextFit.Ellipsize(text, width, t => Measure(t, style, size).Width);
+    }
+
+    private readonly Dictionary<(string, GameTextStyle, float, int), string[]> _wrapped = [];
+    private uint _wrappedRevision = uint.MaxValue;
+
+    /// <summary>A paragraph wrapped at <paramref name="width"/> pixels from (<paramref name="x"/>, <paramref name="y"/>);
+    /// answers its height in pixels. <paramref name="maxLines"/> cuts it (the last line ends in "…"); <paramref
+    /// name="lineGap"/> is the line advance as a multiple of the size. New lines in the text are kept.</summary>
+    public float Paragraph(float x, float y, float width, string? text, GameTextStyle style, float size = 0, UiToken? ink = null,
+        int maxLines = int.MaxValue, float lineGap = 1.3f)
+    {
+        if (string.IsNullOrEmpty(text) || width <= 0) return 0;
+        var lines = Wrap(text, style, size, width);
+        var h = LineHeight(style, size);
+        // style.css line-height: the font size times lineGap (the measured height carries the face's own leading)
+        var step = (size > 0 ? U(size) : h) * lineGap;
+        var n = Math.Min(lines.Length, maxLines);
+        for (var i = 0; i < n; i++)
+        {
+            var line = i == n - 1 && n < lines.Length ? Fit(lines[i] + " …", style, size, width) : lines[i];
+            Text(x, y + i * step, line, style, size, ink);
+        }
+        return n == 0 ? 0 : (n - 1) * step + h;
+    }
+
+    /// <summary>How many lines of a <see cref="Paragraph"/> in <paramref name="style"/> at <paramref name="size"/> units fit
+    /// in <paramref name="height"/> pixels (0 when not one): give it as <c>maxLines</c> to keep text over a foot.</summary>
+    public int LinesIn(float height, GameTextStyle style, float size = 0, float lineGap = 1.3f)
+    {
+        var h = LineHeight(style, size);
+        var step = (size > 0 ? U(size) : h) * lineGap;
+        if (height < h || step <= 0) return 0;
+        return (int)Math.Min(int.MaxValue - 1, MathF.Floor((height - h) / step)) + 1;
+    }
+
+    /// <summary>The lines of a wrapped paragraph (cached per text, style and width).</summary>
+    internal string[] Wrap(string text, GameTextStyle style, float size, float width)
+    {
+        if (Tokens.Revision != _wrappedRevision || _wrapped.Count > 512)
+        {
+            _wrapped.Clear();
+            _wrappedRevision = Tokens.Revision;
+        }
+        var key = (text, style, size, (int)width);
+        if (!_wrapped.TryGetValue(key, out var lines))
+            _wrapped[key] = lines = TextFit.Wrap(text, width, t => Measure(t, style, size).Width);
+        return lines;
+    }
+
+    /// <summary>A tip with <paramref name="text"/> whole, over everything, its top left at (<paramref name="x"/>, <paramref
+    /// name="y"/>) and kept left of <paramref name="right"/>: the name a row had to cut (<see cref="Fit"/>), shown while the
+    /// pointer is on the row or it has the focus. For a tip over a widget use <see cref="UiDraw.InfoTip"/>.</summary>
+    public void Tip(float x, float y, string text, float right)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var ui = Draw;
+        var (tw, th) = Measure(text, GameTextStyle.UiControl, 21);
+        float pad = U(10), w = tw + 2 * pad, h = th + U(12);
+        x = Math.Max(U(4), Math.Min(x - pad, right - w));
+        y -= U(6);
+        ui.DrawRect(UiLayer.Foreground, x, y, x + w, y + h, TokenColor(UiToken.Tooltip));
+        ui.DrawRect(UiLayer.Foreground, x, y, x + w, y + h, TokenColor(UiToken.TooltipEdge), 0, Math.Max(1, U(1)));
+        using (ui.TokenOverride(InkOf(Tokens, GameTextStyle.UiControl, UiToken.Ink)))
+            ui.StyledText(x + pad, y + U(6), text, GameTextStyle.UiControl, 21, TextAlign.Left, UiLayer.Foreground);
+    }
+
+    // ---- shapes and art ----
+
+    /// <summary>A rectangle filled with <paramref name="color"/>, or its outline <paramref name="thickness"/> pixels wide.
+    /// Square corners, as every surface of the design.</summary>
+    public void Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 0) =>
+        Draw.DrawRect(UiLayer.Window, x0, y0, x1, y1, color, 0, thickness);
+
+    /// <summary>A hairline (one unit, at least one pixel) across (<paramref name="x0"/>, <paramref name="x1"/>) at
+    /// <paramref name="y"/>.</summary>
+    public void Rule(float x0, float x1, float y, UiToken token = UiToken.Rule, float alpha = 1) =>
+        Rect(x0, y, x1, y + Math.Max(1, U(1)), TokenColor(token, alpha));
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    /// <summary>A white-mask icon of the game's UI art by its configuration's field path ("icons.genericIcons.settings",
+    /// <see cref="UiGameLook.ArtAt"/>), <paramref name="size"/> pixels square, tinted. False when it is not ready (loading,
+    /// or not in this game build).</summary>
+    public bool Icon(string path, float x, float y, float size, Color tint)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var art = UiGameLook.ArtAt(path);
+        return art is { State: UiArtState.Ready } && Draw.NineSlice(art, x, y, x + size, y + size, tint, UiLayer.Window, Stretched);
+    }
+
+    /// <summary><see cref="Icon"/>, or Kiln's own emblem in its place (a diamond in a diamond, tinted) when this game build
+    /// has no such art or it is not read yet: never a blank.</summary>
+    public void IconOr(string path, float x, float y, float size, Color tint)
+    {
+        if (Icon(path, x, y, size, tint)) return;
+        float cx = x + size / 2, cy = y + size / 2;
+        Diamond(cx, cy, size * 0.62f, tint);
+        Diamond(cx, cy, size * 0.62f - U(4), TokenColor(UiToken.Panel));
+        Diamond(cx, cy, size * 0.26f, tint);
+    }
+
+    /// <summary>The design's small diamond, <paramref name="size"/> pixels across (the game's art, or a square).</summary>
+    public void Diamond(float cx, float cy, float size, Color fill)
+    {
+        var art = UiGameLook.Art(UiArt.Diamond);
+        var h = size / 2;
+        if (art is { State: UiArtState.Ready } && Draw.NineSlice(art, cx - h, cy - h, cx + h, cy + h, fill, UiLayer.Window, Stretched)) return;
+        var q = h * 0.72f;
+        Draw.DrawRect(UiLayer.Window, cx - q, cy - q, cx + q, cy + q, fill);
+    }
+
+    /// <summary>The picture of Kiln mod <paramref name="modId"/> (<see cref="ModIcons.Of"/>: its icon, or the Kiln emblem),
+    /// <paramref name="size"/> pixels square at (<paramref name="x"/>, <paramref name="y"/>), as Kiln's Mods and Settings
+    /// pages show it. False without an overlay.</summary>
+    public bool ModPicture(string modId, float x, float y, float size)
+    {
+        ArgumentNullException.ThrowIfNull(modId);
+        return ModIcons.Image(ModIcons.Of(modId)) is { } img && Draw.NineSliceImage(img, x, y, x + size, y + size, Stretched);
+    }
+
+    // ---- placing widgets, hand-drawn controls ----
+
+    /// <summary>The cursor at (<paramref name="x"/>, <paramref name="y"/>) screen pixels in the current window or child
+    /// region (its scroll included): the next widget goes there.</summary>
+    public void At(float x, float y)
+    {
+        var c = Draw.Cursor;
+        Draw.SetCursor(x - c.WindowX, y - c.WindowY + c.ScrollY);
+    }
+
+    /// <summary>A state badge (<see cref="UiDraw.StateBadge"/>) whose right edge is at <paramref name="right"/>, centred on
+    /// <paramref name="cy"/>; answers its left edge (where the text before it must end).</summary>
+    public float Badge(float right, float cy, string text, UiTone tone)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        // kiln.ui.widgets' badge: 9-unit padding, an 11-unit glyph, a 7-unit gap, the words at 17 units (widgets_state.h)
+        var (tw, th) = Measure(text, GameTextStyle.UiSecondary, 17);
+        var w = U(2 * 9 + 11 + 7) + tw;
+        var h = U(8) + Math.Max(th * 1.12f, U(11));
+        Draw.PlaceNextWidget(right - w, cy - h / 2, right, cy + h / 2);
+        Draw.StateBadge(text, tone);
+        return right - w;
+    }
+
+    /// <summary>The thin scroll rail with the game's gold thumb at <paramref name="x"/> (its left) beside a region you scroll
+    /// yourself, from <paramref name="y0"/> to <paramref name="y1"/>; nothing when <paramref name="scrollMax"/> is 0. A
+    /// <see cref="UiScrollList"/> draws its own.</summary>
+    public void ScrollRail(float x, float y0, float y1, float scroll, float scrollMax)
+    {
+        if (scrollMax <= 0.5f || y1 <= y0) return;
+        var w = U(4);
+        Rect(x, y0, x + w, y1, TokenColor(UiToken.Field));
+        var view = y1 - y0;
+        var thumb = Math.Max(U(36), view * view / (view + scrollMax));
+        var t = y0 + (view - thumb) * Math.Clamp(scroll / scrollMax, 0, 1);
+        var art = UiGameLook.Art(UiArt.ScrollThumb);
+        if (!(art is { State: UiArtState.Ready } && Draw.NineSlice(art, x - U(2), t, x + w + U(2), t + thumb, TokenColor(UiToken.ScrollThumb))))
+            Rect(x, t, x + w, t + thumb, TokenColor(UiToken.ScrollThumb));
+    }
+
+    /// <summary>
+    /// A clickable area over (<paramref name="x0"/>, <paramref name="y0"/>)-(<paramref name="x1"/>, <paramref name="y1"/>)
+    /// screen pixels that draws nothing itself (you draw the row, then <see cref="Focus"/>): mouse, keyboard and controller
+    /// reach it like any widget. <paramref name="focusNow"/> gives it the keyboard and controller focus this frame. It plays
+    /// the game's hover sound when the pointer arrives and its focus sound when navigation lands on it. Answers the click
+    /// (also A / Enter) and its state (hover, focus).
+    /// </summary>
+    public (bool Clicked, UiItem Item) Hit(string id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var ui = Draw;
+        At(x0, y0);
+        var clear = Color.Black.WithAlpha(0);
+        bool clicked;
+        using (ui.PushColor(UiColorSlot.Header, clear))
+        using (ui.PushColor(UiColorSlot.HeaderHovered, clear))
+        using (ui.PushColor(UiColorSlot.HeaderActive, clear))
+        using (ui.PushColor(UiColorSlot.NavCursor, clear))  // the page draws the focus outline (FocusRing)
+        {
+            if (focusNow) ui.FocusKeyboardHere();
+            clicked = ui.Selectable(id, false, Math.Max(1, x1 - x0), Math.Max(1, y1 - y0),
+                UiSelectableFlags.AllowOverlap | (disabled ? UiSelectableFlags.Disabled : 0));
+        }
+        var item = ui.LastItem;
+        if (PlaysSounds) Sounds(id, item);
+        return (clicked && !disabled, item);
+    }
+
+    // The game's hover sound when the pointer reaches a hand-drawn area, its focus sound when navigation lands on one (once
+    // per arrival: the area hovered or focused in the frame before stays silent).
+    private void Sounds(string id, in UiItem item)
+    {
+        if (item.Hovered)
+        {
+            if (_hoverNow is null && !string.Equals(id, _hoverWas, StringComparison.Ordinal)) UiGameLook.PlaySound(UiSound.Hover);
+            _hoverNow ??= id;
+        }
+        if (item.Focused)
+        {
+            if (_focusNow is null && NavVisible && !string.Equals(id, _focusWas, StringComparison.Ordinal)) UiGameLook.PlaySound(UiSound.Focus);
+            _focusNow ??= id;
+        }
+    }
+
+    /// <summary>The focus outline (gold, outside the rectangle) around a hand-drawn control, only while keyboard or
+    /// controller navigation shows (<see cref="NavVisible"/>).</summary>
+    public void Focus(float x0, float y0, float x1, float y1)
+    {
+        if (!NavVisible) return;
+        Draw.FocusRing(x0, y0, x1, y1);
+    }
+
+    /// <summary>The cream focus fill shows on this row (it has the focus and navigation shows): draw its text in
+    /// <see cref="UiToken.FocusInk"/> and <see cref="UiToken.FocusSub"/> (<see cref="RowInk"/>). For content you draw over a
+    /// <see cref="UiDraw.ListRow"/> or <see cref="UiDraw.Card"/> (pass <see cref="UiDraw.LastWidget"/>).</summary>
+    public bool FillShown(in UiWidgetState row) => row.Focused && NavVisible;
+
+    /// <summary>The colour token for text you draw over a row (<see cref="FillShown"/>): <paramref name="normal"/> on the
+    /// plain row; on the cream focus fill <see cref="UiToken.FocusInk"/> for <see cref="UiToken.Ink"/> and
+    /// <see cref="UiToken.FocusSub"/> for every other.</summary>
+    public UiToken RowInk(in UiWidgetState row, UiToken normal = UiToken.Ink) =>
+        !FillShown(row) ? normal : normal == UiToken.Ink ? UiToken.FocusInk : UiToken.FocusSub;
+
+    /// <summary>
+    /// A boxed record tile drawn by hand (Kiln's Conflicts and Server records): the panel ground, hover and selected grounds,
+    /// the cream fill while it has the focus and navigation shows, its edge, the selected row's gold bar on the left and the
+    /// focus outline. Give it a <see cref="Hit"/>'s state. Answers whether the cream fill shows (draw the text in
+    /// <see cref="UiToken.FocusInk"/> then).
+    /// </summary>
+    public bool Tile(float x0, float y0, float x1, float y1, bool selected, in UiItem item)
+    {
+        var fill = item.Focused && NavVisible;
+        Rect(x0, y0, x1, y1, TokenColor(fill ? UiToken.FocusFill : selected ? UiToken.Selected : item.Hovered ? UiToken.Hover : UiToken.Panel));
+        Rect(x0, y0, x1, y1, TokenColor(UiToken.Edge), U(1));
+        if (selected) Rect(x0, y0, x0 + U(3), y1, TokenColor(UiToken.SelectedBar));
+        if (item.Focused) Focus(x0, y0, x1, y1);
+        return fill;
+    }
+
+    // ---- the page's layout: a book and an inspector ----
+
+    /// <summary>The book's share and the inspector's of <see cref="Split"/> (style.css .system-split: 1.46fr : 0.87fr) and
+    /// the gap between them in units.</summary>
+    internal const float BookShare = 1.46f, InfoShare = 0.87f, SplitGap = 22;
+
+    /// <summary>Units from the inspector's bottom edge to its foot buttons' bottom (<see cref="InspectorFootBottom"/>): more
+    /// than the framed panel's padding, so the panel never scrolls.</summary>
+    public const float InspectorFootUnits = 34;
+
+    /// <summary>Units between an inspector's paragraph and its next <see cref="Divider"/>.</summary>
+    public const float SectionGapUnits = 13;
+
+    /// <summary>Kiln's split of a work area: the list book on the left and the framed inspector on the right (1.46 : 0.87 with
+    /// a 22-unit gap, Kiln's Keys, Server, Conflicts, Tools and Commands pages). Draw each on a <see cref="UiDraw.BeginGamePanel"/>
+    /// (<see cref="UiPanelStyle.Book"/>, <see cref="UiPanelStyle.Framed"/>) of its size (<c>rect.Width / kit.Scale</c>
+    /// units).</summary>
+    public (UiRect Book, UiRect Inspector) Split(UiRect area)
+    {
+        var (bx, by, bw, bh, ix, iw) = SplitOf(area.X, area.Y, area.Width, area.Height, Scale);
+        return (new UiRect(bx, by, bw, bh), new UiRect(ix, by, iw, bh));
+    }
+
+    /// <summary>The split's numbers (SystemSplit and <see cref="Split"/>): the book's rectangle, the inspector's left and width.</summary>
+    internal static (float X, float Y, float BookW, float H, float InfoX, float InfoW) SplitOf(float x, float y, float width, float height, float s)
+    {
+        var gap = SplitGap * s;
+        var w = Math.Max(0, width - gap);
+        var book = MathF.Round(w * BookShare / (BookShare + InfoShare));
+        return (x, y, book, height, x + book + gap, w - book);
+    }
+
+    /// <summary>The book's head: the screen title in capitals (46 units) and a counter on its right (a plain warm caption, or
+    /// a badge of <paramref name="counterTone"/>). Answers where the book's content starts (screen pixels).</summary>
+    public float BookHead(UiRect book, string title, string? counter = null, UiTone? counterTone = null)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        float x = book.X + U(33), y = book.Y + U(26), right = book.X + book.Width - U(33);
+        Text(x, y, title.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiScreenTitle, 46);
+        var th = LineHeight(GameTextStyle.UiScreenTitle, 46);
+        if (!string.IsNullOrEmpty(counter))
+        {
+            var cy = y + th / 2 + U(4);
+            if (counterTone is { } tone) Badge(right, cy, counter, tone);
+            else
+            {
+                // style.css .counter: 19 units, #d3c7a9 (the warm caption's colour, not the frames' gold)
+                var (_, ch) = Measure(counter, GameTextStyle.UiSecondary, 19);
+                Text(right, cy - ch / 2, counter, GameTextStyle.UiSecondary, 19, UiToken.CaptionGold, TextAlign.Right);
+            }
+        }
+        return y + th + U(30);
+    }
+
+    /// <summary>The book's numbers in units (the Mods and Commands pages: style.css .searchline, .listwindow, .listfoot).</summary>
+    internal const float BookLineX = 30, BookSearchTop = 108, BookControlH = 47, BookListTop = 168, BookListLeft = 24, BookListRight = 21,
+        BookFootH = 60, BookFootMid = 27, BookFootSize = 17;
+
+    /// <summary>The parts of a book under its <see cref="BookHead"/>, as Kiln's Mods and Commands pages place them: the search
+    /// line (a <see cref="UiDraw.SearchField"/> and maybe a <see cref="UiDraw.Dropdown"/> beside it: <see
+    /// cref="UiDraw.PlaceNextWidget"/>), the list (a child region for a <see cref="UiScrollList"/> of <see
+    /// cref="UiDraw.ListRow"/>s, or <see cref="EmptyState"/>) and the foot (<see cref="BookFoot"/>), in screen pixels.</summary>
+    public (UiRect Search, UiRect List, UiRect Foot) BookLayout(UiRect book)
+    {
+        float right = book.X + book.Width, bottom = book.Y + book.Height;
+        var search = new UiRect(book.X + U(BookLineX), book.Y + U(BookSearchTop), Math.Max(0, book.Width - U(2 * BookLineX)), U(BookControlH));
+        var list = new UiRect(book.X + U(BookListLeft), book.Y + U(BookListTop), Math.Max(0, book.Width - U(BookListLeft + BookListRight)),
+            Math.Max(0, book.Height - U(BookListTop + BookFootH)));
+        var foot = new UiRect(book.X + U(BookLineX), bottom - U(BookFootH), Math.Max(0, right - U(BookLineX) - (book.X + U(BookLineX))), U(BookFootH));
+        return (search, list, foot);
+    }
+
+    /// <summary>A book's foot (<see cref="BookLayout"/>): the hairline over it and <paramref name="counter"/> on its left in
+    /// muted type ("12–19 of 46": <see cref="RangeText"/>; null: none). Answers the foot's middle line (screen pixels), for a
+    /// compact button at its right end.</summary>
+    public float BookFoot(UiRect foot, string? counter)
+    {
+        Rule(foot.X, foot.X + foot.Width, foot.Y);
+        var mid = foot.Y + U(BookFootMid);  // .listfoot: 17 units over the text, 18 under
+        if (!string.IsNullOrEmpty(counter))
+        {
+            var (_, rh) = Measure(counter, GameTextStyle.UiSecondary, BookFootSize);
+            Text(foot.X, mid - rh / 2, counter, GameTextStyle.UiSecondary, BookFootSize, UiToken.Muted);
+        }
+        return mid;
+    }
+
+    /// <summary>The range counter of a list in the player's language, as Kiln's lists show it: "12–19 of 46" for the rows in
+    /// view (after its <see cref="UiScrollList.End"/>), "0 of 46" when none is. A new string each
+    /// call: keep it while the range stays the same.</summary>
+    public string RangeText(UiScrollList list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        var v = list.Visible;
+        return ModsRules.RangeText(v.First, v.Last, list.Count);
+    }
+
+    /// <summary>Where the inspector's foot buttons end (screen pixels): <see cref="InspectorFootUnits"/> over its bottom.</summary>
+    public float InspectorFootBottom(UiRect inspector) => inspector.Y + inspector.Height - U(InspectorFootUnits);
+
+    /// <summary>The inspector's head: the motif (the game icon at <paramref name="iconPath"/>, or Kiln's emblem, over a warm
+    /// rule), a gold caption in capitals and the heading (43 units, up to two lines). Answers where its body starts.</summary>
+    public float InspectorTop(UiRect inspector, string iconPath, string caption, string heading)
+    {
+        ArgumentNullException.ThrowIfNull(iconPath);
+        ArgumentNullException.ThrowIfNull(caption);
+        ArgumentNullException.ThrowIfNull(heading);
+        float x0 = inspector.X + U(35), x1 = inspector.X + inspector.Width - U(35), y = inspector.Y + U(30);
+        var motif = U(102);
+        IconOr(iconPath, x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61), TokenColor(UiToken.Trim));
+        Rule(x0, x1, y - U(4) + motif, UiToken.Divider, 0.8f);
+        y += motif + U(12);
+        Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+        y += LineHeight(GameTextStyle.UiCaption, 16) + U(9);
+        y += Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f) + U(12);
+        return y;
+    }
+
+    /// <summary>A gold caption in capitals with the diamond-tipped rule across (<paramref name="x0"/>, <paramref name="x1"/>)
+    /// at <paramref name="y"/> and a muted note at its right end (style.css .divider); answers the bottom. At the cursor
+    /// instead: <see cref="UiDraw.SectionDivider"/>.</summary>
+    public float Divider(float x0, float x1, float y, string caption, string? trailing = null)
+    {
+        ArgumentNullException.ThrowIfNull(caption);
+        y += U(16);
+        var cap = caption.ToUpper(CultureInfo.CurrentCulture);
+        var cw = Measure(cap, GameTextStyle.UiCaption, 16).Width;
+        var ch = LineHeight(GameTextStyle.UiCaption, 16);
+        Text(x0, y, cap, GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+        var cy = y + ch / 2;
+        var lx = x0 + cw + U(12);
+        var rx = x1;
+        if (!string.IsNullOrEmpty(trailing))
+        {
+            var (tw, th) = Measure(trailing, GameTextStyle.UiSecondary, 17);
+            Text(x1, cy - th / 2, trailing, GameTextStyle.UiSecondary, 17, UiToken.Muted, TextAlign.Right);
+            rx = x1 - tw - U(12);
+        }
+        if (rx - lx > U(8))
+        {
+            Rule(lx, rx, cy, UiToken.Divider, 0.6f);
+            Diamond(lx + U(2), cy, U(5), TokenColor(UiToken.Trim, 0.8f));
+        }
+        return y + ch + U(10);
+    }
+
+    /// <summary>A key on the left (secondary colour) and a value on the right over a hairline, <paramref name="height"/>
+    /// units tall (style.css .pair); both cut with "…" to fit. Answers the bottom. At the cursor instead:
+    /// <see cref="UiDraw.ValueRow"/>.</summary>
+    public float Pair(float x0, float x1, float y, string key, string value, UiToken valueInk = UiToken.Ink, float height = 42)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
+        var h = U(height);
+        var (_, kh) = Measure(key, GameTextStyle.UiControl, 21);
+        var (vw, _) = Measure(value, GameTextStyle.UiControl, 21);
+        var cy = y + h / 2;
+        var keyRoom = Math.Max(U(40), x1 - x0 - vw - U(18));
+        Text(x0, cy - kh / 2, Fit(key, GameTextStyle.UiControl, 21, keyRoom), GameTextStyle.UiControl, 21, UiToken.Sub);
+        Text(x1, cy - kh / 2, Fit(value, GameTextStyle.UiControl, 21, x1 - x0 - U(60)), GameTextStyle.UiControl, 21, valueInk, TextAlign.Right);
+        Rule(x0, x1, y + h - U(1), UiToken.Rule, 0.4f);
+        return y + h;
+    }
+
+    /// <summary>
+    /// The empty state of a list (Kiln's Mods and Commands pages): <paramref name="title"/> in the subsection style, a hint
+    /// under it (null: none) and, when <paramref name="action"/> is given, a main button under them ("Clear filters"; Dear
+    /// ImGui's id rules apply, "Retry##mylist"). Placed at the list's padding inside <paramref name="area"/>. True on the
+    /// frame the button is activated; <see cref="UiDraw.LastWidget"/> is the button after it.
+    /// </summary>
+    public bool EmptyState(UiRect area, string title, string? hint = null, string? action = null, UiWidgetOptions actionOptions = default)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var x = area.X + U(5 + 34);
+        var y = area.Y + U(2 + 34);
+        var w = area.Width - U(76);
+        y += Paragraph(x, y, w, title, GameTextStyle.UiSubsection, 0, UiToken.Ink, lineGap: 1.25f);
+        if (!string.IsNullOrEmpty(hint)) y += U(12) + Paragraph(x, y + U(12), w, hint, GameTextStyle.UiBody, 21, UiToken.Sub);
+        if (string.IsNullOrEmpty(action)) return false;
+        At(x, y + U(24));
+        return Draw.ActionButton(action, UiButtonKind.Primary, actionOptions);
+    }
+}
+
+/// <summary>Whether keyboard or controller navigation shows (the focus outline, the cream focus fill): the rule of Kiln's
+/// menu (KilnShell) and of <see cref="UiKit"/>. A controller button or a navigation key shows it; moving the mouse or holding
+/// a mouse button hides it; a frame with neither keeps it.</summary>
+internal static class NavCue
+{
+    /// <summary>The next state from this frame's facts.</summary>
+    internal static bool Next(bool visible, bool pad, bool keys, bool mouse) => pad || keys || (!mouse && visible);
+
+    /// <summary>A navigation key went down (or repeated) this frame: the arrows, Tab, Enter. Nothing is claimed.</summary>
+    internal static bool NavKeys(UiDraw ui) =>
+        ui.KeyPressed(UiKey.Up, true) || ui.KeyPressed(UiKey.Down, true) || ui.KeyPressed(UiKey.Left, true) ||
+        ui.KeyPressed(UiKey.Right, true) || ui.KeyPressed(UiKey.Tab) || ui.KeyPressed(UiKey.Enter);
+
+    /// <summary>The mouse moved (kiln.ui's live input, or more than 3 pixels since <paramref name="was"/>) or a mouse button is
+    /// held this frame.</summary>
+    internal static bool PointerMoved(UiDraw ui, in UiWidgetInput input, ref (float X, float Y)? was)
+    {
+        var mouse = input.Live && input.PointerMoved;
+        if (ui.Pointer is { } p)
+        {
+            if (was is { } w && (MathF.Abs(p.X - w.X) > 3 || MathF.Abs(p.Y - w.Y) > 3)) mouse = true;
+            was = (p.X, p.Y);
+        }
+        return mouse || ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right);
+    }
+}

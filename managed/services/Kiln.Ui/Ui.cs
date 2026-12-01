@@ -1010,8 +1010,20 @@ public sealed class UiImage : IDisposable
     /// Since 0.2.0-dev.29.15.</summary>
     public ItemId? Item { get; internal init; }
 
-    /// <summary>Frees the image. Does nothing for an item's icon (<see cref="Ui.ItemImage"/>), which Kiln owns.</summary>
-    public unsafe void Dispose()
+    /// <summary>Frees the image. Does nothing for an item's icon (<see cref="Ui.ItemImage"/>) or a mod's icon
+    /// (<see cref="ModIcons.Image"/>), which Kiln owns.</summary>
+    public void Dispose()
+    {
+        if (KilnOwned) return;
+        Free();
+    }
+
+    /// <summary>Shared and kept by Kiln (a mod icon's image, ModIcons.Image): <see cref="Dispose"/> does nothing; Kiln frees
+    /// it with <see cref="Free"/>.</summary>
+    internal bool KilnOwned;
+
+    /// <summary>Frees the image whoever owns it (Kiln's own clean-up; a mod's goes through <see cref="Dispose"/>).</summary>
+    internal unsafe void Free()
     {
         if (Handle == 0) return;
         if (UiNative.HasGameUi) UiNative.T->ImageFree(Handle);

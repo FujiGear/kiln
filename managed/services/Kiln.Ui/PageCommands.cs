@@ -126,7 +126,7 @@ internal sealed class PageCommands : IKilnPage
 
     // the list book in UI units (the Mods page's library: style.css .panelhead, .searchline, .listwindow, .listfoot)
     private const float LineX = 30, SearchTop = 108, ControlH = 47, SelectGap = 12, SelectMinW = 152, NoteTop = 168, ListTop = 168,
-        ListTopNoted = 222, ListLeft = 24, ListRight = 21, FootH = 60, FootSize = 17;
+        ListTopNoted = 222, ListLeft = 24, ListRight = 21, FootH = 60;
     // the detail: 35 in from the frame's sides (style.css .info), the scroll rail's column, the chips
     private const float InfoX = 35, RailCol = 14, ChipPadX = 11, ChipPadY = 6, ChipGap = 8, RowGap = 12;
     private const string Icon = "icons.genericIcons.textEnabled";
@@ -344,7 +344,7 @@ internal sealed class PageCommands : IKilnPage
     {
         if (_icons.TryGetValue(modId, out var image)) return image;
         if (_icons.Count >= 128) _icons.Clear();
-        try { image = ModIcons.Texture(modId == "kiln" ? ModIcons.Default("kiln") : ModIcons.Of(modId)); }
+        try { image = ModIcons.Image(modId == "kiln" ? ModIcons.Default("kiln") : ModIcons.Of(modId)); }
         catch (Exception) { image = null; }
         _icons[modId] = image;
         return image;
@@ -361,16 +361,11 @@ internal sealed class PageCommands : IKilnPage
     // No rows: no world, a server without the list, waiting, no answer (with Retry), or no match.
     private static void Empty(SystemDraw d, PageRect r, CommandBrowserModel model)
     {
-        var x = r.X + d.U(5 + 34);
-        var y = r.Y + d.U(2 + 34);
-        var w = r.Width - d.U(76);
+        // UiKit's empty state (the one mods draw): the words, and Retry after no answer
         var words = KilnText.T(CommandBrowserModel.EmptyKey(model.Status));
-        y += d.Paragraph(x, y, w, words, GameTextStyle.UiSubsection, 0, UiToken.Ink, lineGap: 1.25f);
-        if (model.Status != CommandIndexStatus.NoAnswer) return;
+        var retry = model.Status == CommandIndexStatus.NoAnswer ? KilnText.T("commands.retry") + "##kiln.commands.retry" : null;
         var now = Environment.TickCount64;
-        d.At(x, y + d.U(24));
-        if (d.Ui.ActionButton(KilnText.T("commands.retry") + "##kiln.commands.retry", UiButtonKind.Primary,
-                new UiWidgetOptions { Disabled = !model.CanRefresh(now) }))
+        if (d.Kit.EmptyState(new UiRect(r.X, r.Y, r.Width, r.Height), words, null, retry, new UiWidgetOptions { Disabled = !model.CanRefresh(now) }))
             model.Refresh(now, CommandBrowser.Ask);
     }
 
@@ -380,14 +375,7 @@ internal sealed class PageCommands : IKilnPage
         var ui = d.Ui;
         var y = r.Bottom - d.U(FootH);
         float x0 = r.X + d.U(LineX), x1 = r.Right - d.U(LineX);
-        d.Rule(x0, x1, y);
-        var mid = y + d.U(27);  // .listfoot: 17 units over the text, 18 under
-        if (reply is not null)
-        {
-            var range = Range();
-            var (_, rh) = d.Measure(range, GameTextStyle.UiSecondary, FootSize);
-            d.Text(x0, mid - rh / 2, range, GameTextStyle.UiSecondary, FootSize, UiToken.Muted);
-        }
+        var mid = d.Kit.BookFoot(new UiRect(x0, y, x1 - x0, d.U(FootH)), reply is null ? null : Range());  // UiKit's book foot
         if (model.Status is CommandIndexStatus.NoWorld or CommandIndexStatus.Unsupported) return;  // nothing to ask
         var now = Environment.TickCount64;
         var label = KilnText.T(model.Status == CommandIndexStatus.NoAnswer ? "commands.retry" : "commands.refresh");

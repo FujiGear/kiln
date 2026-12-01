@@ -106,7 +106,7 @@ internal static unsafe class PlatesChrome
             Thread.Sleep(10);
         }
         if (UiGameLook.ArtAt(AltarIcon) is { State: UiArtState.Ready } art)
-            target.Icon = new UiImage { Handle = art.Handle, Width = art.Width, Height = art.Height };  // Kiln's: never disposed
+            target.Icon = art.Image;  // Kiln's game art as an image (UiGameArt.Image), as a mod sets it
         else r.Notes.Add("the HUD line's icon (" + AltarIcon + ") was not read: drawn without it");
         // the toasts enter one after another (the design's stagger): frames until the last one is in
         var sw = System.Diagnostics.Stopwatch.StartNew();
