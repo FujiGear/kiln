@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
 from peimg import Image  # noqa: E402
 from sides import compose, merged  # noqa: E402
-from sigdb_check import HOLE, Resolver  # noqa: E402
+from sigdb_check import HOLE, Resolver, parse  # noqa: E402
 
 checks = 0
 
@@ -92,6 +92,22 @@ def unwind_covers(raw, start, size):
     return False
 
 
+def pdata_entry(raw, rva):
+    """The .pdata entry (begin, end) holding rva, or None."""
+    pe = struct.unpack_from('<I', raw, 0x3c)[0]
+    section = pe + 24 + struct.unpack_from('<H', raw, pe + 20)[0]
+    for n in range(struct.unpack_from('<H', raw, pe + 6)[0]):
+        at = section + n * 40
+        if raw[at:at + 8].rstrip(b'\0') != b'.pdata':
+            continue
+        length, offset = struct.unpack_from('<II', raw, at + 16)
+        for at in range(offset, offset + length - 11, 12):
+            lo, hi, _ = struct.unpack_from('<III', raw, at)
+            if lo <= rva < hi:
+                return lo, hi
+    return None
+
+
 def altered(image, at, xor=0x01):
     out = copy.copy(image)
     b = bytearray(image.img)
@@ -106,9 +122,14 @@ def main():
     args.add_argument('--server', required=True)
     args = args.parse_args()
     paths = {'server': Path(args.server), 'client': Path(args.client)}
-    src = (ROOT / 'native/services/items/basestock.cpp').read_text()
-    sizes = {k: int(v, 16) for k, v in re.findall(r'\b(k(?:Rebuild|Add|Stock|DepositBefore|Deposit)Size|kDepositBefore) = (0x[0-9a-f]+)', src)}
-    check(set(sizes) == {'kRebuildSize', 'kAddSize', 'kStockSize', 'kDepositBefore', 'kDepositSize'}, 'basestock.cpp names its code ranges')
+    src = (ROOT / 'native/services/items/basestock_logic.h').read_text()
+    sizes = {k: int(v, 16) for k, v in re.findall(r'constexpr uint32_t (k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)) = (0x[0-9a-f]+)', src)}
+    check(set(sizes) == {'kRebuildReach', 'kAddReach', 'kStockReach', 'kDepositBefore', 'kDepositSize'},
+          'basestock_logic.h names the patterns\' reach and the deposit range')
+    # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); these are what each function's
+    # sigdb patterns reach, which the extent must cover
+    reach_of = {'stations/RebuildBaseStock': 'kRebuildReach', 'stations/AddToBaseStock': 'kAddReach', 'stations/BaseStockForPlayer': 'kStockReach'}
+    PDATA = {'stations/RebuildBaseStock': 0x18b, 'stations/AddToBaseStock': 0x174, 'stations/BaseStockForPlayer': 0x174}
     stations = json.loads((ROOT / 'sigdb/symbols/server.d/stations.json').read_text())
     for name in OWN:
         for f in stations['symbols'][name]['find']:
@@ -163,16 +184,30 @@ def main():
         check(img[gtc + 0x1d:gtc + 0x21] == bytes.fromhex('4883C130') and img[gtc + 0x24] == 0xe8 and rel(gtc + 0x24) == e['items/ComponentMapFind'],
               f'{side}: GetTemplateComponent looks the hash up with ComponentMapFind at registry+0x30')
         # the code ranges basestock.cpp checks for foreign patches
-        check(unwind_covers(raw, rebuild, sizes['kRebuildSize']), f'{side}: RebuildBaseStock is {sizes["kRebuildSize"]:#x} bytes (.pdata)')
-        check(unwind_covers(raw, add, sizes['kAddSize']), f'{side}: AddToBaseStock is {sizes["kAddSize"]:#x} bytes (.pdata)')
-        check(unwind_covers(raw, stock, sizes['kStockSize']), f'{side}: BaseStockForPlayer is {sizes["kStockSize"]:#x} bytes (.pdata)')
+        for fn, kname in reach_of.items():
+            at = e[fn]
+            reach = 0
+            for n in [fn] + [x for x in stations['symbols'] if x.startswith('@' + fn + '.')]:
+                for f in stations['symbols'][n]['find']:
+                    if 'scope' in f and f['scope']['symbol'] != fn:
+                        continue
+                    rx, _, length = parse(f['pattern'])
+                    m = rx.search(img, at, at + (f['scope']['size'] if 'scope' in f else length))
+                    if m:
+                        reach = max(reach, m.start() + length - at)
+            check(reach == sizes[kname], f'{side}: {fn}\'s patterns reach {reach:#x} ({kname})')
+            check(unwind_covers(raw, at, PDATA[fn]) and PDATA[fn] >= reach,
+                  f'{side}: {fn} is {PDATA[fn]:#x} bytes in .pdata, covering its patterns')
         if side == 'client':  # Unified Tweaks Live's known hook inside BaseStockForPlayer (docs/re/stations.md 10.2)
-            check(stock <= 0x46fb65 < stock + sizes['kStockSize'], f'{side}: the checked range holds Unified Tweaks Live\'s site 0x46fb65')
+            check(stock <= 0x46fb65 < stock + PDATA['stations/BaseStockForPlayer'],
+                  f'{side}: the checked range holds Unified Tweaks Live\'s site 0x46fb65')
         pattern = stations['symbols']['stations/AreaDepositStockRet']['find'][0]
-        from sigdb_check import parse
         _, _, length = parse(pattern['pattern'])
         check(pattern['offset'] == sizes['kDepositBefore'] and length == sizes['kDepositSize'],
               f'{side}: the deposit range ({sizes["kDepositBefore"]:#x} before the return, {sizes["kDepositSize"]:#x} bytes) is the pattern')
+        frag = pdata_entry(raw, ret - sizes['kDepositBefore'])
+        check(frag is not None and frag[1] >= ret - sizes['kDepositBefore'] + sizes['kDepositSize'],
+              f'{side}: the deposit range lies inside one .pdata fragment ({frag[0]:#x}..{frag[1]:#x})' if frag else f'{side}: no fragment')
         # a changed byte at any site disables the new rows (the fast subset)
         od = own_doc(side)
         check(Resolver(image, od).run()[2]['own'], f'{side}: the new rows resolve alone')

@@ -57,11 +57,10 @@ constexpr const char* kCap = "stations.stock_overlay";
 constexpr uint32_t kHashStock = 0xe41a0d1fu;      // keen::ecs::InventoryCraftingStock
 constexpr uint32_t kHashTransform = 0x027ac564u;  // keen::ecs::CurrentTransform
 constexpr uint64_t kTransformSize = 0x38;         // WorldTransform (docs/re/spawn.md): i64 pos[3], f32 rot[4], f32 scale[3], pad
-// The code the overlay relies on, in bytes from each symbol: RebuildBaseStock's and AddToBaseStock's whole functions,
-// BaseStockForPlayer's (Unified Tweaks Live hooks inside it, C 0x46fb65), and the area deposit's call from its lea of the view
-// (the return address - 0x60) to its loop's first read of the ids (+ 0x3d). basestock_sigdb_test.py checks these against both
-// pinned exes' .pdata and the pattern.
-constexpr size_t kRebuildSize = 0x18b, kAddSize = 0x174, kStockSize = 0x174, kDepositBefore = 0x60, kDepositSize = 0x9d;
+// The code the overlay relies on: RebuildBaseStock's and AddToBaseStock's whole functions, BaseStockForPlayer's (Unified Tweaks
+// Live hooks inside it, C 0x46fb65), their lengths read from the loaded image's own .pdata at resolve (function_extent), and
+// the area deposit's call from its lea of the view (the return - kDepositBefore) over the pattern's kDepositSize bytes, which
+// must lie inside one function (range_in_function). basestock_logic.h has the patterns' reach the extents must cover.
 constexpr uint64_t kRecheckEvery = 256;           // steps between code-state checks while the hooks are in
 
 template <typename T>
@@ -96,6 +95,7 @@ struct Layout {
     AddFn add_fn = nullptr;
     MapFindFn map_find = nullptr;
     GetComponentFn get_component = nullptr;
+    uint32_t rebuild_size = 0, add_size = 0, stock_size = 0;  // from the loaded image's .pdata (resolve)
     int64_t bases_count = 0, stride = 0, items = 0, items_count = 0, view = 0, view_count = 0, tpl_components = 0,
             dyn_components = 0, entity_map = 0, entity_cap = 0, entity_records = 0, rec_id = 0, rec_template = 0, tmap = 0,
             tmap_cap = 0, tmap_values = 0, tpl_bits = 0, hmap_bits = 0, hmap_keys = 0, hmap_count = 0, world_storage = 0;
@@ -447,6 +447,77 @@ void hk_deposit(KilnRegisters& r) {
     g_cuts.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- the loaded image's .pdata (function_extent, range_in_function) ----
+bool copy_guarded(void* dst, const void* src, size_t n) {
+    __try {
+        std::memcpy(dst, src, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+struct LoadedImage {
+    const uint8_t* base = nullptr;
+    uint32_t image_size = 0, table = 0, n = 0;
+    uint32_t count() const { return n; }
+    bool read(uint32_t rva, void* out, size_t len) const {
+        return base && rva < image_size && len <= image_size - rva && copy_guarded(out, base + rva, len);
+    }
+    bool entry(uint32_t i, RuntimeFunction* out) const { return i < n && read(table + i * sizeof *out, out, sizeof *out); }
+    // the game's exe: its headers, then the exception directory (the RUNTIME_FUNCTION table)
+    bool open() {
+        base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+        IMAGE_DOS_HEADER dos{};
+        IMAGE_NT_HEADERS64 nt{};
+        if (!base || !copy_guarded(&dos, base, sizeof dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+            !copy_guarded(&nt, base + dos.e_lfanew, sizeof nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
+            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+            nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXCEPTION)
+            return false;
+        image_size = nt.OptionalHeader.SizeOfImage;
+        const IMAGE_DATA_DIRECTORY d = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+        if (!d.VirtualAddress || d.Size < sizeof(RuntimeFunction) || d.VirtualAddress >= image_size || d.Size > image_size - d.VirtualAddress)
+            return false;
+        table = d.VirtualAddress;
+        n = d.Size / sizeof(RuntimeFunction);
+        return true;
+    }
+};
+// The three functions' lengths and the deposit range, from the loaded image. False: why says which and what (stand-down).
+bool read_extents(std::string* why) {
+    LoadedImage img;
+    if (!img.open()) {
+        *why = "the game's exe has no readable .pdata (exception directory)";
+        return false;
+    }
+    const auto base = reinterpret_cast<uintptr_t>(img.base);
+    const auto rva = [&](uintptr_t a) { return a > base && a - base < img.image_size ? static_cast<uint32_t>(a - base) : 0u; };
+    struct Fn {
+        const char* name;
+        uintptr_t at;
+        uint32_t reach;
+        uint32_t* out;
+    } const fns[3] = {{"RebuildBaseStock", L.rebuild, kRebuildReach, &L.rebuild_size},
+                      {"AddToBaseStock", L.add, kAddReach, &L.add_size},
+                      {"BaseStockForPlayer", L.stock_fn, kStockReach, &L.stock_size}};
+    for (const Fn& f : fns) {
+        const Extent e = rva(f.at) ? function_extent(img, rva(f.at), f.reach) : Extent{false, 0, "not in the game's exe"};
+        if (!e.ok) {
+            char b[256];
+            std::snprintf(b, sizeof b, "%s: %s (%u bytes, the pattern reaches %u)", f.name, e.why ? e.why : "?", e.size, f.reach);
+            *why = b;
+            return false;
+        }
+        *f.out = e.size;
+    }
+    const uint32_t lo = rva(L.deposit_ret) >= kDepositBefore ? rva(L.deposit_ret) - kDepositBefore : 0;
+    if (!lo || !range_in_function(img, lo, lo + kDepositSize)) {
+        *why = "the area deposit's base-stock call does not lie inside one function (.pdata)";
+        return false;
+    }
+    return true;
+}
+
 // ---- stand-down and installation ----
 std::string code_note(const Dep& d, uintptr_t at, size_t size) {
     char detail[384] = "";
@@ -472,9 +543,9 @@ int code_check(std::string* note) {
         const char* name;
         uintptr_t at;
         size_t size;
-    } const ranges[4] = {{"RebuildBaseStock", L.rebuild, kRebuildSize},
-                         {"AddToBaseStock", L.add, kAddSize},
-                         {"BaseStockForPlayer", L.stock_fn, kStockSize},
+    } const ranges[4] = {{"RebuildBaseStock", L.rebuild, L.rebuild_size},
+                         {"AddToBaseStock", L.add, L.add_size},
+                         {"BaseStockForPlayer", L.stock_fn, L.stock_size},
                          {"the area deposit's base-stock call", L.deposit_ret - kDepositBefore, kDepositSize}};
     Dep deps[4];
     for (int i = 0; i < 4; ++i) {
@@ -488,7 +559,7 @@ int code_check(std::string* note) {
     if (bad >= 0) *note = code_note(deps[bad], ranges[bad].at, ranges[bad].size);
     return bad;
 }
-void stand_down(const std::string& why, const char* row) {
+void stand_down(const std::string& why, const char* row, uint32_t reason = KILN_CAP_REASON_FAULTED) {
     g_off.store(true);
     {
         std::lock_guard lock(g_mu);
@@ -497,7 +568,7 @@ void stand_down(const std::string& why, const char* row) {
     set_status(KILN_BASESTOCK_STOOD_DOWN, why);
     LOGW("stations: the live crafting-stock overlay stands down: %s. storage.craftingStock values set after the start do not "
          "apply until a restart (start-time values still do)", why.c_str());
-    lower(KILN_CAP_REASON_FAULTED, row);
+    lower(reason, row);
 }
 bool install() {
     std::lock_guard il(g_install_mu);
@@ -769,6 +840,12 @@ void basestock_resolve() {
     L.map_find = reinterpret_cast<MapFindFn>(map_find);
     L.get_component = reinterpret_cast<GetComponentFn>(get_component);
     L.add = add;
+    std::string why;
+    if (!read_extents(&why)) {
+        stand_down(why, "the live crafting-stock overlay's code ranges do not check out on this build (see kiln.log)",
+                   KILN_CAP_REASON_SYMBOL_MISSING);
+        return;
+    }
     g_feat = true;
     set_status(KILN_BASESTOCK_READY, "values apply: the hooks go in when a world first has an overlay entry");
     LOGI("stations: the live crafting-stock overlay is ready (kiln.internal.basestock; hooks on demand)");

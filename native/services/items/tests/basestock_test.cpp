@@ -283,6 +283,87 @@ void cadence() {
     CHECK(kCacheEvery == 30);
 }
 
+// ---- the checked code ranges from the image's own .pdata (follow-up A) ----
+// A fake loaded image: a RUNTIME_FUNCTION table (sorted by begin) and the unwind infos it names.
+struct FakeImage {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(0x10000, 0);
+    std::vector<RuntimeFunction> table;
+    bool fail_reads = false;
+    uint32_t next_unwind = 0x9000;
+    // an unwind info: version 1, `codes` unwind codes, chained to `parent` when it is not null
+    uint32_t unwind(uint8_t codes, const RuntimeFunction* parent) {
+        const uint32_t at = next_unwind;
+        bytes[at] = static_cast<uint8_t>(1 | ((parent ? kUnwChainInfo : 0) << 3));
+        bytes[at + 2] = codes;
+        uint32_t end = at + 4 + ((codes + 1u) & ~1u) * 2;
+        if (parent) {
+            std::memcpy(&bytes[end], parent, sizeof *parent);
+            end += sizeof *parent;
+        }
+        next_unwind = (end + 3) & ~3u;
+        return at;
+    }
+    void fn(uint32_t begin, uint32_t end, const RuntimeFunction* parent = nullptr, uint8_t codes = 3) {
+        table.push_back(RuntimeFunction{begin, end, unwind(codes, parent)});
+    }
+    uint32_t count() const { return static_cast<uint32_t>(table.size()); }
+    bool entry(uint32_t i, RuntimeFunction* out) const {
+        if (fail_reads || i >= table.size()) return false;
+        *out = table[i];
+        return true;
+    }
+    bool read(uint32_t rva, void* out, size_t n) const {
+        if (fail_reads || rva + n > bytes.size()) return false;
+        std::memcpy(out, &bytes[rva], n);
+        return true;
+    }
+};
+void image_ranges() {
+    FakeImage img;
+    img.fn(0x1000, 0x118b);  // RebuildBaseStock's shape: one fragment
+    img.fn(0x2000, 0x2100, nullptr, 0);
+    const RuntimeFunction root = img.table.back();
+    img.fn(0x2100, 0x2180, &root, 1);  // two chained fragments: one function of 0x1c0 bytes
+    img.fn(0x2180, 0x21c0, &root, 2);
+    img.fn(0x3000, 0x3010);
+    img.fn(0x4000, 0x4100);
+    img.fn(0x4100, 0x4200);  // the next function, right after: not part of 0x4000
+    const RuntimeFunction other = img.table.back();
+    img.fn(0x4200, 0x4240, &other);  // chained to 0x4100, not to 0x4000
+    // an indirect entry (RUNTIME_FUNCTION_INDIRECT): its unwind field names 0x4100's entry, stored at 0x8000
+    std::memcpy(&img.bytes[0x8000], &other, sizeof other);
+    img.table.push_back(RuntimeFunction{0x4240, 0x4280, 0x8001});
+    Extent e = function_extent(img, 0x1000, 0xde);
+    CHECK(e.ok && e.size == 0x18b && e.why == nullptr);
+    e = function_extent(img, 0x2000, 0x150);
+    CHECK(e.ok && e.size == 0x1c0);  // the chained fragments count
+    e = function_extent(img, 0x4000, 0x80);
+    CHECK(e.ok && e.size == 0x100);  // the next function does not
+    e = function_extent(img, 0x4100, 0x80);
+    CHECK(e.ok && e.size == 0x180);  // its chained fragment and the indirect one
+    e = function_extent(img, 0x3000, 0x40);  // shorter than its patterns reach: disagrees with the pattern
+    CHECK(!e.ok && e.size == 0x10 && e.why && std::string(e.why).find("pattern") != std::string::npos);
+    e = function_extent(img, 0x1004, 0x10);  // no entry starts there
+    CHECK(!e.ok && e.why && std::string(e.why).find("no .pdata entry") != std::string::npos);
+    e = function_extent(img, 0x2100, 0x10);  // a chained fragment is not a function's start
+    CHECK(!e.ok && e.why);
+    e = function_extent(img, 0x5000, 0x10);
+    CHECK(!e.ok && e.why);
+    CHECK(range_in_function(img, 0x2050, 0x2150) && range_in_function(img, 0x1000, 0x118b) && range_in_function(img, 0x2170, 0x21c0));
+    CHECK(!range_in_function(img, 0x40f0, 0x4110));  // into the next function
+    CHECK(!range_in_function(img, 0x1100, 0x1200));  // past the function's end, into no entry
+    CHECK(!range_in_function(img, 0x6000, 0x6010) && !range_in_function(img, 0x1100, 0x1100));
+    CHECK(range_in_function(img, 0x4180, 0x4240));  // 0x4100's fragments
+    img.fail_reads = true;  // an unreadable table: a missing entry
+    e = function_extent(img, 0x1000, 0xde);
+    CHECK(!e.ok && e.why);
+    CHECK(!range_in_function(img, 0x1000, 0x1010));
+    FakeImage empty;
+    CHECK(!function_extent(empty, 0x1000, 1).ok && !range_in_function(empty, 0x1000, 0x1001));
+    // the patterns' reach on the pinned builds (basestock_sigdb_test.py checks them against sigdb)
+    CHECK(kRebuildReach == 0xde && kAddReach == 0x14a && kStockReach == 0xbc && kDepositBefore == 0x60 && kDepositSize == 0x9d);
+}
+
 // ---- kiln.internal.basestock v1: the consumer's table checks ----
 KilnResult KILN_CALL t_set(const uint8_t*, int32_t) { return KILN_OK; }
 void KILN_CALL t_clear() {}
@@ -315,7 +396,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"values_table", values_table}, {"plan_entries", plan_entries}, {"compaction", compaction},
         {"pass_after_rebuild", pass_after_rebuild}, {"guard_cut", guard_cut}, {"list_limit", list_limit},
-        {"stand_down", stand_down}, {"cadence", cadence}, {"internal_table", internal_table},
+        {"stand_down", stand_down}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
     };
     for (const auto& [name, fn] : tests) {
         const int before = fail;

@@ -1486,8 +1486,12 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   it (its entries come last). So a container the overlay adds takes no area deposits, and the unchecked reads never see it.
   The guard goes in before the post-hook.
 - **Stand-down.** Before the hooks go in, and every 256 steps while they are in, kiln.hooks' code-state check covers
-  RebuildBaseStock and AddToBaseStock (whole functions), BaseStockForPlayer (`0x174`; Unified Tweaks Live hooks inside it, C
-  `0x46fb65`) and the deposit's call (from the view's lea, the return - 0x60, `0x9d` bytes): another module's bytes there
+  RebuildBaseStock and AddToBaseStock (whole functions), BaseStockForPlayer (Unified Tweaks Live hooks inside it, C
+  `0x46fb65`) and the deposit's call (from the view's lea, the return - 0x60, `0x9d` bytes: the pattern's own range). The
+  functions' lengths come from the loaded image's own .pdata at resolve (the primary RUNTIME_FUNCTION and the contiguous
+  fragments chained to it: `0x18b`, `0x174`, `0x174` on both pinned builds); a missing entry, an extent shorter than the
+  function's sigdb patterns reach (`0xde`, `0x14a`, `0xbc`), or a deposit range outside one function stands the overlay
+  down with the reason (since 0.2.0-dev.32.3 follow-up A; step 1 had the three lengths fixed). Another module's bytes there
   (Cross-Base Storage rewriting the lists, Unified Tweaks Live) stand the overlay down with the capability row's reason, and no
   value applies. A fault in the pass does the same; the marks the guard reads stay until that world's next rebuild.
 - **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,

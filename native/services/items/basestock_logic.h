@@ -181,6 +181,96 @@ inline int first_refused(const Dep* deps, uint32_t n) {
     return -1;
 }
 
+// ---- the checked code ranges, from the loaded image's own .pdata (0.2.0-dev.32.3 follow-up A) ----
+// kiln.hooks' code-state check needs each range's length. They come from the image's RUNTIME_FUNCTION entries (the function's
+// primary entry and the contiguous fragments whose unwind info chains back to it), not from numbers fixed for one build. The
+// sigdb patterns of each function reach this far into it (basestock_sigdb_test.py checks them on both pinned builds): an
+// extent shorter than that disagrees with the pattern. The area deposit's range is the AreaDepositStockRet pattern's own
+// (the return - kDepositBefore, kDepositSize bytes) and must lie inside one function.
+struct RuntimeFunction {
+    uint32_t begin, end, unwind;  // RVAs, as IMAGE_RUNTIME_FUNCTION_ENTRY
+};
+static_assert(sizeof(RuntimeFunction) == 12, "IMAGE_RUNTIME_FUNCTION_ENTRY");
+constexpr uint8_t kUnwChainInfo = 0x4;   // UNW_FLAG_CHAININFO: the fragment continues the function its chained entry names
+constexpr uint32_t kRebuildReach = 0xde;  // @stations/RebuildBaseStock.calls' add loop ends there
+constexpr uint32_t kAddReach = 0x14a;     // @stations/AddToBaseStock.fields' append ends there
+constexpr uint32_t kStockReach = 0xbc;    // @stations/BaseStockForPlayer.fields' list copy ends there
+constexpr uint32_t kDepositBefore = 0x60; // stations/AreaDepositStockRet's pattern starts this far before the return
+constexpr uint32_t kDepositSize = 0x9d;   // and is this long
+constexpr uint32_t kMaxFragments = 64;
+struct Extent {
+    bool ok = false;
+    uint32_t size = 0;
+    const char* why = nullptr;
+};
+// Img: uint32_t count(); bool entry(i, RuntimeFunction*); bool read(rva, void*, n). The table is sorted by begin.
+// The index of the entry holding rva (begin <= rva < end), or -1.
+template <class Img>
+int64_t entry_at(const Img& img, uint32_t rva, RuntimeFunction* out) {
+    uint32_t lo = 0, hi = img.count();
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2;
+        RuntimeFunction e{};
+        if (!img.entry(mid, &e)) return -1;
+        if (e.end <= rva) lo = mid + 1;
+        else if (e.begin > rva) hi = mid;
+        else {
+            *out = e;
+            return mid;
+        }
+    }
+    return -1;
+}
+// The primary entry's begin of a fragment (its chain followed), 0 when it cannot be read.
+template <class Img>
+uint32_t root_of(const Img& img, RuntimeFunction e) {
+    for (uint32_t step = 0; step < 8; ++step) {
+        if (e.unwind & 1u) {  // RUNTIME_FUNCTION_INDIRECT: the field names the entry whose unwind data this fragment uses
+            if (!img.read(e.unwind & ~1u, &e, sizeof e)) return 0;
+            continue;
+        }
+        uint8_t head[4] = {};
+        if (!img.read(e.unwind, head, sizeof head)) return 0;
+        if (!((head[0] >> 3) & kUnwChainInfo)) return e.begin;
+        const uint32_t at = e.unwind + 4 + ((head[2] + 1u) & ~1u) * 2;
+        if (!img.read(at, &e, sizeof e)) return 0;
+    }
+    return 0;
+}
+template <class Img>
+Extent function_extent(const Img& img, uint32_t rva, uint32_t reach) {
+    RuntimeFunction e{};
+    const int64_t i = entry_at(img, rva, &e);
+    if (i < 0 || e.begin != rva) return {false, 0, "no .pdata entry starts at the function"};
+    if (root_of(img, e) != rva) return {false, 0, "the address is inside a function, not at its start (.pdata)"};
+    uint32_t end = e.end;
+    for (uint32_t j = static_cast<uint32_t>(i) + 1, n = 0; j < img.count() && n < kMaxFragments; ++j, ++n) {
+        RuntimeFunction f{};
+        if (!img.entry(j, &f) || f.begin != end || root_of(img, f) != rva) break;
+        end = f.end;
+    }
+    const uint32_t size = end - rva;
+    if (size < reach) return {false, size, "the function is shorter than its sigdb pattern reaches (.pdata)"};
+    if (size > KILN_HOOKS_CODE_RANGE_MAX) return {false, size, "the function is longer than kiln.hooks checks at once (.pdata)"};
+    return {true, size, nullptr};
+}
+// Every byte of [lo, hi) lies in fragments of one function.
+template <class Img>
+bool range_in_function(const Img& img, uint32_t lo, uint32_t hi) {
+    if (hi <= lo) return false;
+    RuntimeFunction e{};
+    int64_t i = entry_at(img, lo, &e);
+    if (i < 0) return false;
+    const uint32_t root = root_of(img, e);
+    if (!root) return false;
+    for (uint32_t n = 0; e.end < hi; ++n) {
+        RuntimeFunction f{};
+        if (n >= kMaxFragments || !img.entry(static_cast<uint32_t>(++i), &f) || f.begin != e.end || root_of(img, f) != root) return false;
+        e = f;
+    }
+    return true;
+}
+
 // ---- the entity cache's cadence: rebuilt when a set changed, and every kCacheEvery steps ----
 inline bool cache_due(uint64_t step, uint64_t last, bool dirty) {
     return dirty || last == 0 || step < last || step - last >= kCacheEvery;
