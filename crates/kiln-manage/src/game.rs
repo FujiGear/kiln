@@ -736,15 +736,19 @@ pub fn steam_build_now(install: &GameInstall) -> Option<String> {
 
 /// (0.2.0-dev.32.7) The install with the build id its app manifest gives now ([`steam_build_now`]): the record is
 /// written again when they differ (a game update since the folder was added). Kept as it is when no manifest says.
+/// Only the build id changes, on the record as it is now (not the caller's copy, read when the list was): a start
+/// choice or a Kiln install written since then stays.
 pub fn refresh_build(dirs: &DataDirs, install: &GameInstall) -> Result<GameInstall> {
     let Some(now) = steam_build_now(install) else { return Ok(install.clone()) };
     if install.build_id.as_deref() == Some(now.as_str()) {
         return Ok(install.clone());
     }
     let Some(rec) = record(dirs, &install.id)? else { return Ok(install.clone()) };
-    let mut g = install.clone();
-    g.build_id = Some(now);
-    write_record(dirs, &g, rec.receipt)?;
+    let mut g = rec.install;
+    if g.build_id.as_deref() != Some(now.as_str()) {
+        g.build_id = Some(now);
+        write_record(dirs, &g, rec.receipt)?;
+    }
     Ok(g)
 }
 

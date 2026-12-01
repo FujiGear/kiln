@@ -125,3 +125,29 @@ fn the_build_now_needs_a_manifest_that_names_the_folder() {
     assert_eq!(game::steam_build_now(&kept), None);
     assert_eq!(game::refresh_build(&dirs, &kept).unwrap().build_id.as_deref(), Some("26430625"));
 }
+
+#[test]
+fn the_build_refresh_keeps_what_another_writer_changed_since_the_list_was_read() {
+    let t = tmp("writer");
+    let lib = t.0.join("SteamLibrary");
+    let folder = lib.join("steamapps/common/Enshrouded");
+    put(&folder.join("enshrouded.exe"), b"MZ the game");
+    manifest(&lib, "26430625");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let roots = vec![SteamRoot { path: lib.clone(), flavor: SteamFlavor::Native }];
+    let g = game::add_on(&dirs, &folder, &roots, &host(&t.0)).unwrap();
+
+    // the game list reads the records, Steam has updated the game since
+    manifest(&lib, "27063612");
+    let listed = game::known(&dirs).unwrap().into_iter().find(|k| k.id == g.id).unwrap();
+    // another writer (a start choice, a Kiln install) writes the record before the list's refresh does
+    let prefix = t.0.join("own-prefix/pfx");
+    let changed = game::GameInstall { prefix: Some(prefix.clone()), ..listed.clone() };
+    game::write_record(&dirs, &changed, None).unwrap();
+
+    let fresh = game::refresh_build(&dirs, &listed).unwrap();
+    let rec = game::record(&dirs, &g.id).unwrap().unwrap().install;
+    assert_eq!(rec.build_id.as_deref(), Some("27063612"));
+    assert_eq!(rec.prefix.as_deref(), Some(prefix.as_path()), "the other writer's change stays");
+    assert_eq!(fresh, rec);
+}
