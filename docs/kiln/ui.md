@@ -1947,24 +1947,31 @@ A game that stalls after the overlay's first frame is not an overlay failure (si
 overlay drew and presented its first frame, then the game froze in Wine/Xwayland's swapchain (`vkAcquireNextImageKHR`
 returning `VK_TIMEOUT`; the game froze the same way with Kiln not loaded), and the player killed it. Before, the record
 still read "the overlay's first draw", so two such kills turned the overlay off ("it failed twice") until the record was
-deleted. Now the guard judges each 20 second window after the overlay's first frame. A window in which the game presented
-fewer than 60 frames, and in which none of Kiln's drawing began or was still running, means the game itself stalled. The
-record moves to stage "the game stalled after the overlay's first frame", and kiln.log warns "the game has stalled ... if
-the game is closed or ends now, it is not counted against Kiln's overlay". A start that ends at that stage is neither
-counted nor guarded. The next start draws the overlay as usual and keeps the failure history as it was. kiln.log then
-says "during the last start the game stalled after Kiln's overlay had presented its first frame ... not an overlay
-failure, so it is not counted". The overlay's next draw moves the record back to "the overlay's first draw" before any
-of its work, and so does its drawing turning off for a failure of its own. So a crash in Kiln's drawing after a stall
-still counts, and kiln.log says "Kiln's overlay draws again after the game's stall". These still count as before:
+deleted. Now the guard judges each 20 second window after the overlay's first frame. A window in which the game
+presented no frame at all, and in which none of Kiln's drawing began or was still running, means the game itself
+stalled. The record moves to stage "the game stalled after the overlay's first frame", and kiln.log warns "the game has
+stalled ... if the game is closed or ends while it is stuck, that is not counted against Kiln's overlay". A start that
+ends at that stage is neither counted nor guarded. The next start keeps the failure history as it was, and kiln.log then
+says "during the last start the game stalled after Kiln's overlay had presented its first frame ... it is not counted as
+an overlay failure". The overlay's next draw moves the record back to "the overlay's first draw" before any of its work,
+and so does its drawing turning off for a failure of its own. So a crash in Kiln's drawing after a stall still counts,
+and kiln.log says "Kiln's overlay draws again after the game's stall". A window with frames in it ends the stall too,
+since each frame went through Kiln's present hook: kiln.log says "the game presents frames again after its stall". These
+still count as before:
 
 - a death during the overlay's first draw, before its first frame is presented;
-- a death in the first window after the first frame (a quick end), or in any window where Kiln's overlay drew;
-- a window that is slow because Kiln's own drawing never returned.
+- a death in any window with frames in it: quickly after the first frame, while the game loads slowly, or while Kiln's
+  overlay draws;
+- a window without frames because Kiln's own drawing never returned.
 
-Two such deaths at the first draw still keep the drawing off. A stall is noticed after one whole window without
-Kiln's drawing: 20 to 40 seconds after the overlay's last draw. A game killed sooner counts as before. One limit: when
-Kiln's own GPU work hangs the device after its submit, the game's later presents stall the same way, and the guard reads
-that as the game's stall too.
+Two such deaths at the first draw still keep the drawing off. A stall is noticed after one whole window without a
+frame: 20 to 40 seconds after the game's last frame. A game killed sooner counts as before. The limits: the guard sees
+the game's frames, Kiln's draws and whether a draw is running, nothing else. So a hang of Kiln's own outside its drawing
+reads as the game's stall too: Kiln's GPU work that hangs the device after its submit (the game's next frames never
+come), or the game's present call stuck in Kiln's hook before the drawing (a mod's work before the overlay, the wait for
+Kiln's lock). A death in the first frames after a stall, before that window ends, is not counted either. If the game
+stalls this way at every start and the log names the stall each time, turn the overlay's drawing off in Kiln's settings
+(kiln.json `ui.overlay` "off") to see whether the game still stalls without it.
 
 On the next start only overlay drawing steps aside. Keys, native game-menu rows and
 `kiln.ui.tick` remain available. The drawing capability rows in
