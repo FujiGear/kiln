@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 
 const OUT = process.env.SHOTS ?? "";
 
-test("names each mod with one line, and Dismiss hides it for that start", async ({ page }) => {
+test("names each mod with one line, and OK hides it for that start", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?mock=1&modsFailed#/");
   // the mock's seeded refusal is another strip: out of the way
@@ -23,6 +23,8 @@ test("names each mod with one line, and Dismiss hides it for that start", async 
     await page.locator(".k-hero-banner").screenshot({ path: `${OUT}/play-mod-start-notice.png` });
     await page.screenshot({ path: `${OUT}/play-mod-start-notice-page.png` });
   }
+  // HadToRegister found "Dismiss" unclear on this strip: it says OK
+  await expect(page.getByTestId("mod-start-dismiss")).toHaveText("OK");
   await page.getByTestId("mod-start-dismiss").click();
   await expect(notice).toHaveCount(0);
   await page.reload();

@@ -64,7 +64,12 @@ export function dismissStart(gameId: string, key: string) {
   for (const l of listeners) l();
 }
 
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+
 /** The start whose notice the player dismissed for this game. */
 export function useDismissedStart(gameId: string): string | null {
-  return useSyncExternalStore((cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => read(gameId), () => null);
+  return useSyncExternalStore(subscribe, () => read(gameId), () => null);
 }
