@@ -4877,8 +4877,38 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.6",
       "status": "next",
+      "title": "More of Kiln on the updated client",
+      "summary": "ShroudForge mods' in-game features, map markers from servers and Kiln's game data work again on the updated game client; mods can set enemy targets again on updated servers; the launcher no longer waits on a game update Steam has only queued. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "ShroudForge and markers on the updated client",
+          "text": "ShroudForge mods' in-game features and map markers sent from servers work on client build 27054636.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Enemy targets on the updated server",
+          "text": "Mods can set and clear an enemy's target again on dedicated server 27054986, and freshly spawned creatures can be targeted on every build.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Play while an update is queued",
+          "text": "The launcher no longer holds Play and Kiln installs while Steam only has a game update queued. Thanks HadToRegister.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
