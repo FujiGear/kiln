@@ -9,12 +9,46 @@
         "server"
       ],
       "producer": "kiln.types",
-      "class": 1,
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "types.events",
+          "types.systems"
+        ]
+      },
+      "writes": [
+        {
+          "what": "event_post / event_post_by: an ECS event appended to a world's event stream (types.events' write)",
+          "literals": [
+            "native/services/types/types.cpp:111 kStreamStride 0x48, kStreamCount 8, kPosters 0x70 (the event stream table and its posters)"
+          ],
+          "at": "native/services/types/types.cpp:683-700"
+        },
+        {
+          "what": "system_set_enabled: a game ECS system switched off or on for the asking mod (the runner skips it while any owner wants it off); system_hook: before/after callbacks around a system's update (types.systems' runner detour)",
+          "via": [
+            "types/ProgramRunner"
+          ],
+          "at": "native/services/types/types.cpp:499-513"
+        }
+      ],
+      "api": [
+        "GameTypes",
+        "GameSystems.SetEnabled",
+        "GameSystems.Hook",
+        "GameEvents.Post",
+        "GameEvents.Each"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_types.h:27"
+        "native/core/abi/services/kiln_types.h:27",
+        "native/core/abi/services/kiln_types.h:150",
+        "native/core/abi/services/kiln_types.h:160",
+        "native/core/abi/services/kiln_types.h:167-172",
+        "native/core/abi/services/kiln_types.h:203",
+        "native/services/types/types.cpp:866-871"
       ],
       "confidence": "checked",
-      "note": "the game's reflection by name (types, fields, enums): reads"
+      "note": "The table is not only the reflection by name (types, fields, enums: reads): it also has system_set_enabled and system_hook (steering through types.systems' ProgramRunner detour) and event_post / event_post_by (writes into the game's event streams through compiled-in stream offsets, types.events). A service row carries its table's highest class: 4. The type table itself is read through compiled-in TypeMetadata offsets (native/services/types/scan.h:67-72)."
     },
     "types.events": {
       "kind": "sigdb-feature",
@@ -22,17 +56,42 @@
         "server"
       ],
       "producer": "core",
-      "class": 1,
+      "class": 4,
       "inputs": {
         "constants": [
           "world.storage"
         ]
       },
-      "evidence": [
-        "native/services/types/types.cpp:965-970"
+      "writes": [
+        {
+          "what": "event_post / event_post_by: one event record (hash at +0, size byte at +6, payload at +8, 8-byte aligned) appended to the stream's poster buffer and the poster's used count raised, on the world's own tick thread; the payload is checked against the event type's reflected size first",
+          "constants": [
+            "types/events.map",
+            "types/events.streams",
+            "world.storage"
+          ],
+          "literals": [
+            "native/services/types/types.cpp:111 kStreamStride 0x48, kStreamCount 8, kPosters 0x70 (the stream table, its count and the posters pointer)",
+            "native/services/types/types.cpp:971 the streams start 0x28 after the captured displacement",
+            "native/services/types/runtime.h:111 a stream's element stride at +0x14",
+            "native/services/types/runtime.h:112-113 a poster's buffer +0, capacity +8, used count +0x10",
+            "native/services/types/runtime.h:118-120 the event record layout (hash +0, size +6, payload +8)"
+          ],
+          "at": "native/services/types/runtime.h:106-123"
+        }
       ],
-      "confidence": "guess",
-      "note": "the ECS event streams and map read from the world's storage"
+      "api": [
+        "GameEvents.Post",
+        "GameEvents.Each"
+      ],
+      "evidence": [
+        "native/services/types/types.cpp:965-972",
+        "native/services/types/types.cpp:646-670",
+        "native/services/types/types.cpp:683-700",
+        "native/services/types/runtime.h:106-123"
+      ],
+      "confidence": "checked",
+      "note": "g_events_ok (this feature and its two constants) gates both event_each (a copy of a stream's events: a read) and event_post / event_post_by (a write into the game's event stream). The write goes through compiled-in stream and poster offsets: class 4."
     },
     "types.impact_names": {
       "kind": "service-row",
