@@ -532,6 +532,27 @@ int main() {
         expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
     });
 
+    // The overlay's own work fails during a stall (ui.cpp overlay_turned_off, an error outside a draw): no longer the
+    // game's stall alone. The record goes back to the overlay's first draw, and a death in the failure's window counts.
+    reset();
+    start("stalled, then the overlay's own work fails, killed", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "stalled, got " + record_text());
+        kui::overlay_guard_failed();
+        expect(record_text() == rec("1 5 0 0 0"), "back at the overlay's first draw, got " + record_text());
+        expect(logged("if the game closes in the next 30 s, the next start leaves the overlay's drawing off"), "the failure's window");
+        kui::overlay_guard_first_draw();  // a later draw finds no stall to undo
+        expect(record_text() == rec("1 5 0 0 0") && !logged("draws again after the game's stall"), "nothing more, got " + record_text());
+    });
+    start("guarded after the death in the failure's window", [&] {
+        expect(kui::overlay_guard_start(), "counted");
+        expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
+    });
+
     // Real overlay crashes still end with the overlay off after two: a crash during the overlay's first draw (before its
     // first present completed), then one right after its first frame (within the first window, the game still presenting).
     reset();
