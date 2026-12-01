@@ -1,3 +1,5 @@
 #nullable enable
 Kiln.ResourcePatchBlock.Personal.get -> bool
 Kiln.ResourcePatchBlock.Personal.init -> void
+static Kiln.Places.Ready.get -> bool
+static Kiln.Places.WhenReady.get -> System.Threading.Tasks.Task<bool>!

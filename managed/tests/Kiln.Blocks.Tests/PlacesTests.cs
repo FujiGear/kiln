@@ -19,6 +19,13 @@ public sealed class PlacesTests : IDisposable
     {
         DisplayNames.EnglishOverride = tag => tag == Tag("Thornhold") ? "<location>Thornhold</location>" : null;
         Places.Forget();
+        // the read runs where it is started: a test sees its answer at once (TheTickThreadNeverReadsOrWaitsForThePlaces
+        // queues it instead)
+        Places.Background = static work =>
+        {
+            work();
+            return Task.CompletedTask;
+        };
     }
 
     public void Dispose()
@@ -26,6 +33,7 @@ public sealed class PlacesTests : IDisposable
         DisplayNames.EnglishOverride = null;
         PlaceTable.TypeOf = PlaceTable.RefIdOf;
         Places.Read = static key => Assets.ReadResource(key);
+        Places.Background = Places.OnThePool;
         Places.Forget();
     }
 
@@ -290,6 +298,93 @@ public sealed class PlacesTests : IDisposable
         Places.Read = static _ => throw new IndexOutOfRangeException("a layout this Kiln does not know");
         Assert.False(Places.Available);
         Assert.Contains("layout this Kiln does not know", Assert.Throws<KilnUnavailableException>(() => Places.All).Message);
+    }
+
+    // Living Legends' ask (PR #47 review): the first Places.At read the place table (the global chunk and about 600 templates)
+    // on the tick thread, a hitch mid-play. Kiln reads it off the tick thread from the world's start and publishes it whole;
+    // the tick thread never reads it and never waits for it: before it is ready a call there says so (world.places, pending),
+    // and Places.WhenReady completes when it is.
+    [Fact]
+    public void TheTickThreadNeverReadsOrWaitsForThePlaces()
+    {
+        var queued = new List<Action>();
+        Places.Background = work =>
+        {
+            queued.Add(work);
+            return Task.CompletedTask;
+        };
+        var reads = 0;
+        var inner = Reader(World());
+        Places.Read = key =>
+        {
+            reads++;
+            return inner(key);
+        };
+        Assert.True(Game.IsTickThread);
+        Assert.False(Places.Ready);
+        var ready = Places.WhenReady;
+        var e = Assert.Throws<KilnUnavailableException>(() => Places.At(new WorldPosition(1000, 50, 970)));
+        Assert.Equal(Places.Capability, e.Capability);
+        Assert.Contains("WhenReady", e.Message);
+        Assert.False(Places.Available);
+        Assert.Throws<KilnUnavailableException>(() => Places.All);
+        Assert.Equal(0, reads);  // nothing read on this thread
+        Assert.Single(queued);   // one read, however many calls
+        Assert.False(ready.IsCompleted);
+        queued[0]();             // the read, off the tick thread
+        Assert.True(Places.Ready);
+        Assert.True(ready.IsCompletedSuccessfully && ready.Result);
+        Assert.Equal("area", Places.At(new WorldPosition(1000, 50, 970))!.Category);
+        Assert.Single(queued);
+    }
+
+    private sealed class OffTick : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => false;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    // a mod's worker thread may wait: there a call before the read is done waits for it, as every call did before
+    [Fact]
+    public void OffTheTickThreadACallWaitsForTheRead()
+    {
+        Places.Background = Places.OnThePool;
+        Places.Read = Reader(World());
+        var backend = Backend.Current;
+        Backend.Current = new OffTick();
+        try
+        {
+            Assert.Equal("area", Places.At(new WorldPosition(1000, 50, 970))!.Category);
+            Assert.True(Places.Ready);
+        }
+        finally
+        {
+            Backend.Current = backend;
+        }
+    }
+
+    [Fact]
+    public void WhenReadyIsFalseForDataOfAnotherShape()
+    {
+        Places.Read = static key => key.Type == PlaceTable.ChunkType ? new byte[64] : null;
+        var ready = Places.WhenReady;
+        Assert.True(ready.IsCompletedSuccessfully);
+        Assert.False(ready.Result);
+    }
+
+    // Kiln's own step starts the read when a world is there (a server world starting or running: a dedicated server, a game
+    // that hosts; a joined game), never in the main menu
+    [Fact]
+    public void TheReadStartsWithTheWorld()
+    {
+        Assert.False(PlacesWarmup.WorldIsThere(ServerPhase.Booting, clientInGame: false));
+        Assert.True(PlacesWarmup.WorldIsThere(ServerPhase.Starting, clientInGame: false));
+        Assert.True(PlacesWarmup.WorldIsThere(ServerPhase.Running, clientInGame: false));
+        Assert.False(PlacesWarmup.WorldIsThere(ServerPhase.Idle, clientInGame: false));
+        Assert.True(PlacesWarmup.WorldIsThere(ServerPhase.Idle, clientInGame: true));
     }
 
     [Fact]
