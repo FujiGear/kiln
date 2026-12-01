@@ -451,7 +451,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof --mirror (2026-12-01 01:37:40Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 473 rows the same as the server build's, 0 differ; rows ok 505/527 (21 unproven); client offline 49/54 client-local rows (provenance client-offline)",
+  "proof": "kilnctl regproof --mirror (2026-12-01 03:26:42Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 473 rows the same as the server build's, 0 differ; rows ok 507/527 (20 unproven); client offline 50/54 client-local rows (provenance client-offline)",
   "provenBy": "mirror",
   "provenance": {
     "difficultyUi.bodyHeat": "client-offline",
@@ -502,12 +502,12 @@
     "intro.menuFade": "client-offline",
     "mapMarkerLooks.fastTravelAction": "client-offline",
     "mapZoom.levels": "client-offline",
-    "mapZoom.levels[].scale": "client-offline"
+    "mapZoom.levels[].scale": "client-offline",
+    "recipes.unlock": "client-offline"
   },
   "reasons": {
     "abilities.costs[].fuel": "no lab round trip of it on this build yet",
     "abilities.costs[].fuelCharges": "no lab round trip of it on this build yet",
-    "abilities.costs[].mana": "not proven on the server build (changed there)",
     "abilities.costs[].specialAbility": "no lab round trip of it on this build yet",
     "abilities.costs[].stamina": "no lab round trip of it on this build yet",
     "difficultyUi.durability": "no game code is known to read this list on this build, so an edit of it would change nothing",
@@ -537,7 +537,7 @@
     "abilities.costs[].fuel": "unproven",
     "abilities.costs[].fuelCharges": "unproven",
     "abilities.costs[].ignore": "ok",
-    "abilities.costs[].mana": "unproven",
+    "abilities.costs[].mana": "ok",
     "abilities.costs[].specialAbility": "unproven",
     "abilities.costs[].stamina": "unproven",
     "abilities.costs[].time": "ok",
@@ -1014,7 +1014,7 @@
     "recipes.outputs[].count": "ok",
     "recipes.outputs[].item": "ok",
     "recipes.station": "ok",
-    "recipes.unlock": "changed",
+    "recipes.unlock": "ok",
     "skills.amount": "ok",
     "skills.amountPerLevel": "ok",
     "skills.class": "ok",
