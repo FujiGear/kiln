@@ -33,12 +33,15 @@ internal static partial class EcsAliases
     /// <summary>After a typed read of <typeparamref name="T"/>: where its alias falls back and the value read holds zero
     /// in the fallback's bytes, the entity's template value of the fallback's component instead (the first-use check
     /// compared that type with the game's too). Tick thread, as the read.</summary>
-    internal static unsafe void Apply<T>(global::Kiln.EntityId entity, ref T value) where T : unmanaged
+    internal static unsafe bool Apply<T>(global::Kiln.EntityId entity, ref T value) where T : unmanaged
     {
-        if (Of(typeof(T)) is not { } f || f.When < 0 || f.When + f.WhenSize > sizeof(T)) return;
+        if (Of(typeof(T)) is not { } f) return true;
+        if (f.When < 0 || f.WhenSize <= 0 || f.When > sizeof(T) - f.WhenSize) return false;
         fixed (T* p = &value)
-            if (new ReadOnlySpan<byte>((byte*)p + f.When, f.WhenSize).ContainsAnyExcept((byte)0)) return;
-        if (global::Kiln.World.TryReadTemplate(entity, f.Template, out T template)) value = template;
+            if (new ReadOnlySpan<byte>((byte*)p + f.When, f.WhenSize).ContainsAnyExcept((byte)0)) return true;
+        if (!global::Kiln.World.TryReadTemplate(entity, f.Template, out T template)) return false;
+        value = template;
+        return true;
     }
 
     /// <summary>Why World.Update cannot change <paramref name="type"/> on this build, or null. Update edits the entity's

@@ -15,6 +15,14 @@ public static class Probe
         return $"itemId={id} rarity={p.rarity} amount={p.pickupAmount}";
     }
 
+    /// <summary>The real typed read, including a per-build alias's template fallback.</summary>
+    public static string TryGet(byte[] _)
+    {
+        var ok = Ecs.TryGet(new EntityId(17), out Ecs.PickupItem p);
+        uint id = p.itemId;
+        return $"{ok} itemId={id} rarity={p.rarity} amount={p.pickupAmount}";
+    }
+
     /// <summary>The component typed access reads for Ecs.PickupItem (Ecs.TryGet goes to World by this name).</summary>
     public static string Target(byte[] _) => Of<Ecs.PickupItem>();
 

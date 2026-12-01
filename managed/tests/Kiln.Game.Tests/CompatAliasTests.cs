@@ -10,13 +10,96 @@
 using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Kiln.Game.Tests;
 
-public class CompatAliasTests
+[CollectionDefinition("typed alias backend", DisableParallelization = true)]
+public sealed class AliasBackendCollection;
+
+[Collection("typed alias backend")]
+public unsafe class CompatAliasTests
 {
+    sealed class TableBackend(nint world) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => name == WorldNative.Name && minVersion <= 1 ? world : 0;
+    }
+
+    static byte* _dynamic, _template;
+    static uint _templateSize;
+    static int _templateCalls;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void* Component(uint entity, uint hash, uint* size)
+    {
+        *size = 8;
+        return entity == 17 && hash == World.ComponentHash("DynamicRuntimePickupItem") ? _dynamic : null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void* Template(uint entity, uint hash, uint* size)
+    {
+        _templateCalls++;
+        *size = _templateSize;
+        return entity == 17 && hash == World.ComponentHash("RuntimePickupItem") ? _template : null;
+    }
+
+    [Theory]
+    [InlineData("old-table", false)]
+    [InlineData("null-function", false)]
+    [InlineData("no-template", false)]
+    [InlineData("short-template", false)]
+    [InlineData("template", true)]
+    [InlineData("dynamic", true)]
+    public void A_required_template_fallback_must_succeed_for_TryGet_to_succeed(string scenario, bool expected)
+    {
+        var table = (TemplateComponentTable*)NativeMemory.AllocZeroed((nuint)sizeof(TemplateComponentTable));
+        var world = (WorldNative.Table*)table;
+        world->Header = new ServiceHeader { Size = (uint)(scenario == "old-table" ? 664 : sizeof(TemplateComponentTable)), Version = 1 };
+        world->Component = &Component;
+        table->TemplateComponent = scenario == "null-function" ? null : &Template;
+        var old = Backend.Current;
+        Backend.Current = new TableBackend((nint)table);
+        WorldNative.Reset();
+        _templateCalls = 0;
+        _templateSize = scenario == "short-template" ? 7u : 8u;
+        try
+        {
+            var dynamic = scenario == "dynamic" ? NewPickup() : new byte[8];
+            var template = NewPickup();
+            fixed (byte* dp = dynamic, tp = template)
+            {
+                _dynamic = dp;
+                _template = scenario == "no-template" ? null : tp;
+                var read = With("dump-server-d6037fd60049", (game, mod) =>
+                {
+                    // Layouts are tested independently. Seed this isolated variant's first-use cache so this test
+                    // exercises the actual Ecs.TryGet + World read path with only a fake kiln.world table.
+                    var support = game.GetType("Kiln.EcsSupport", throwOnError: true)!;
+                    var cache = (System.Collections.IDictionary)support.GetField("_why", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+                    cache[game.GetType("Kiln.Ecs+PickupItem", throwOnError: true)!] = null;
+                    return Call(mod, "TryGet", []);
+                });
+                Assert.Equal(expected ? "True " + Expected : "False itemId=0 rarity=Common amount=0", read);
+                Assert.Equal(scenario is "old-table" or "null-function" or "dynamic" ? 0 : 1, _templateCalls);
+            }
+        }
+        finally
+        {
+            Backend.Current = old;
+            WorldNative.Reset();
+            NativeMemory.Free(table);
+            _dynamic = _template = null;
+        }
+    }
+
     // The variants of the builds of game svn 1313305 and of the reference build (server 26430253, the default dump).
     public static TheoryData<string, string> NewBuilds() => new()
     {

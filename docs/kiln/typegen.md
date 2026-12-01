@@ -804,7 +804,9 @@ SDK, generated from the reference dump itself, have none) changes three things:
   written only when a table has one): after `Ecs.TryGet`/`Get` read the storage component, a value whose `when` bytes are
   all zero is replaced by the entity's template value of the fallback's component (kiln.world's `template_component`,
   [services/world.md](services/world.md), since 0.2.0-dev.32.9), and the first-use check compares that type with the
-  game's too. `World.Update` of such a struct answers `LayoutMismatch` with the reason (it edits the entity's own
+  game's too. If that required template read cannot be made (no value, a short value, an older kiln.world table or no
+  reader), `TryGet` returns false with a default value and `Get` returns null, never a successful zero-valued pickup.
+  `World.Update` of such a struct answers `LayoutMismatch` with the reason (it edits the entity's own
   component in place, inside the game's step, and cannot see the template); `World.Write` of a value read with
   `Ecs.TryGet` writes it whole into the entity's own component, which the game then reads (as it read the old per-entity
   `PickupItem`).
