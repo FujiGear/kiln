@@ -895,7 +895,7 @@ pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `no-game`, `sf-startup-failed`, `sf-startup-skipped`,
-    /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`,
+    /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `optiscaler`, `install-blocked`; from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`.
     pub id: String,
     pub level: Level,
@@ -2297,6 +2297,7 @@ pub fn build(input: &ReportInput) -> Report {
     for name in OTHER_MOD_LOGS {
         cx.add_tail(name, SMALL_LOG_MAX);
     }
+    check_auto_loot_double(&mut cx, game, profile.as_ref());
     // the profile's Kiln mods that need a newer Kiln (game::newer_mods, as on Play)
     if let (Some(d), Some(i)) = (dirs.as_ref(), install.as_ref()) {
         if let Ok(st) = crate::install::status(d, i) {
@@ -2654,6 +2655,75 @@ fn mod_data_logs(game: &Path, install: Option<&GameInstall>, profile: Option<&Pr
         }
     }
     out
+}
+
+/// Other auto loot mods that smash and loot what Kiln Auto Loot does: (profile id, name, folder names of a copy installed
+/// by hand in the game's mods/, its mod.json id there, its own log in the game folder). Auto Loot Plus: imported from its
+/// package a native `auto-loot-plus` (dinput8.dll) and an EML `auto-loot-plus`; installed by hand mods/AutoLootPlus
+/// (mod.json id auto-loot-plus), its native part writing auto-loot-plus.log next to the game. XHL Auto Loot: XHL's Kiln
+/// build or his XHL-Core plugin, `xhl-auto-loot` in the Library, mods/XHL-Auto-Loot (mod.json id XHL-Auto-Loot).
+const OTHER_AUTO_LOOT: [(&str, &str, &[&str], &str, Option<&str>); 2] = [
+    ("auto-loot-plus", "Auto Loot Plus", &["AutoLootPlus", "auto-loot-plus"], "auto-loot-plus", Some("auto-loot-plus.log")),
+    ("xhl-auto-loot", "XHL Auto Loot", &["XHL-Auto-Loot"], "XHL-Auto-Loot", None),
+];
+
+/// Kiln's own auto loot mod.
+const KILN_AUTO_LOOT: &str = "kiln-auto-loot";
+
+/// When the last start began, for "written at the last start": the proxy writes kiln/logs/proxy.log anew in the first
+/// milliseconds of every start (before any chained DLL loads); without it, kiln/state/boot.json. Two minutes earlier, so
+/// that a log a chained DLL finished before the proxy's last line still counts.
+fn last_start(game: &Path) -> Option<SystemTime> {
+    let at = [crate::paths::game::PROXY_LOG, crate::paths::game::BOOT_JSON].iter()
+        .find_map(|r| std::fs::metadata(rel(game, r)).and_then(|m| m.modified()).ok())?;
+    at.checked_sub(std::time::Duration::from_secs(120))
+}
+
+/// (0.2.0-dev.32.3, HTR's barrel case) `auto-loot-double`: Kiln Auto Loot is on in the profile and another auto loot mod
+/// ([`OTHER_AUTO_LOOT`]) runs beside it: on in the profile (any kind), its own folder in the game's mods/ (by name or by its
+/// mod.json id; only when the profile does not list it, else the profile's switch decides and the folder is Kiln's copy),
+/// or its own log written at the last start ([`last_start`]).
+fn check_auto_loot_double(cx: &mut Ctx, game: &Path, profile: Option<&ProfileFile>) {
+    let Some(p) = profile else { return };
+    if !p.mods.kiln.iter().any(|m| m.enabled && m.id == KILN_AUTO_LOOT) { return; }
+    // the profile's switches for an id, every kind
+    let switches = |id: &str| -> Vec<bool> {
+        ModKind::ALL.iter().flat_map(|k| match p.mods.folders(*k) {
+            Some(l) => l.iter().filter(|m| m.id == id).map(|m| m.enabled).collect::<Vec<_>>(),
+            None => p.mods.plugin.iter().filter(|m| m.id.as_deref() == Some(id)).map(|m| m.enabled).collect(),
+        }).collect()
+    };
+    let folders: Vec<PathBuf> = std::fs::read_dir(game.join("mods")).into_iter().flatten().flatten()
+        .filter(|e| std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir()))
+        .map(|e| e.path()).collect();
+    let folder_name = |f: &Path| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let manifest_id = |f: &Path| match head(&f.join("mod.json"), 64 * 1024) {
+        Ok(Some((b, false))) => serde_json::from_slice::<serde_json::Value>(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b)).ok()
+            .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_owned)),
+        _ => None,
+    };
+    let since = last_start(game);
+    let mut found: Vec<String> = Vec::new();
+    for (id, name, own_folders, own_id, log) in OTHER_AUTO_LOOT {
+        let listed = switches(id);
+        let own = || folders.iter().find(|f| {
+            own_folders.iter().any(|x| x.eq_ignore_ascii_case(&folder_name(f)))
+                || manifest_id(f).is_some_and(|m| m.eq_ignore_ascii_case(own_id) || m.eq_ignore_ascii_case(id))
+        });
+        let fresh_log = || log.filter(|l| since.is_some_and(|s| std::fs::symlink_metadata(rel(game, l))
+            .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= s))));
+        if listed.iter().any(|on| *on) {
+            found.push(format!("{name} is on in the profile"));
+        } else if let Some(f) = listed.is_empty().then(own).flatten() {
+            found.push(format!("{name}'s own folder mods/{} is in the game folder", folder_name(f)));
+        } else if let Some(l) = fresh_log() {
+            found.push(format!("{name} wrote {l} at the last start"));
+        }
+    }
+    if found.is_empty() { return; }
+    cx.find("auto-loot-double", Level::Warning, format!(
+        "Kiln Auto Loot and {} both run in this game ({}): both smash and loot the same things. Turn one of them off.",
+        if found.len() == 1 { "another auto loot mod" } else { "other auto loot mods" }, found.join("; ")));
 }
 
 /// Identify packages without the general detector's INI/DLL probes: a report reads manifests, never native payloads.

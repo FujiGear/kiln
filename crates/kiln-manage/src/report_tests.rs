@@ -2570,3 +2570,94 @@ fn the_never_list_says_mods_logs_yes_their_data_no() {
         assert!(LEFT_OUT.contains(text), "{id}: LEFT_OUT and NEVER_COLLECTED say the same");
     }
 }
+
+// ---------------------------------------------------------------- auto-loot-double (0.2.0-dev.32.3)
+
+fn auto_loot_profile(f: &Fx, kiln_auto_loot: bool, extra: serde_json::Value) {
+    let mut mods = serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": kiln_auto_loot}]});
+    for (k, v) in extra.as_object().unwrap() {
+        if k == "kiln" {
+            mods["kiln"].as_array_mut().unwrap().extend(v.as_array().unwrap().iter().cloned());
+        } else {
+            mods[k] = v.clone();
+        }
+    }
+    f.profile(serde_json::json!(false), mods);
+}
+
+fn set_mtime(p: &Path, t: SystemTime) {
+    std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+}
+
+/// Auto Loot Plus (native or EML in the profile, its own folder in mods/, or its log written at the last start) beside
+/// Kiln Auto Loot: both smash and loot the same things.
+#[test]
+fn auto_loot_plus_beside_kiln_auto_loot_is_a_warning_in_each_shape() {
+    let alp = serde_json::json!({"id": "auto-loot-plus", "version": "1.1.8", "path": "p", "enabled": true});
+    for (shape, extra) in [("native", serde_json::json!({"native": [alp.clone()]})), ("eml", serde_json::json!({"eml": [alp.clone()]}))] {
+        let f = Fx::healthy(&format!("ald-{shape}"));
+        auto_loot_profile(&f, true, extra.clone());
+        let r = build(&f.input());
+        let x = finding(&r, "auto-loot-double");
+        assert_eq!(x.level, Level::Warning, "{shape}");
+        assert!(x.text.contains("Kiln Auto Loot") && x.text.contains("Auto Loot Plus") && x.text.contains("Turn one of them off"), "{shape}: {}", x.text);
+        // Kiln Auto Loot off: nothing
+        auto_loot_profile(&f, false, extra);
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "{shape} with Kiln Auto Loot off");
+    }
+    // Auto Loot Plus off in the profile: nothing
+    let f = Fx::healthy("ald-off");
+    auto_loot_profile(&f, true, serde_json::json!({"native": [{"id": "auto-loot-plus", "version": "1.1.8", "path": "p", "enabled": false}]}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+    // absent: nothing
+    let f = Fx::healthy("ald-none");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+
+    // hand-installed: its own folder (by name, or by its mod.json id under another name)
+    for (folder, manifest) in [("mods/AutoLootPlus", None), ("mods/My Auto Loot", Some(r#"{"id":"auto-loot-plus","name":"Auto Loot Plus","version":"1.1.8"}"#))] {
+        let f = Fx::healthy("ald-folder");
+        auto_loot_profile(&f, true, serde_json::json!({}));
+        f.w(&format!("{folder}/{}", if manifest.is_some() { "mod.json" } else { "config.txt" }), manifest.unwrap_or("radius=15"));
+        let r = build(&f.input());
+        assert!(finding(&r, "auto-loot-double").text.contains("Auto Loot Plus"), "{folder}");
+        auto_loot_profile(&f, false, serde_json::json!({}));
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "{folder} with Kiln Auto Loot off");
+    }
+    // another mod's folder: nothing
+    let f = Fx::healthy("ald-other-folder");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("mods/BetterChests/mod.json", r#"{"id":"better-chests","version":"1.0.0"}"#);
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
+
+/// auto-loot-plus.log in the game folder counts only when it was written at the last start (not before it).
+#[test]
+fn an_auto_loot_plus_log_counts_only_from_the_last_start() {
+    let f = Fx::healthy("ald-log");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("auto-loot-plus.log", "[ALP] pattern found\n");
+    let now = SystemTime::now();
+    set_mtime(&f.game.join("kiln/logs/proxy.log"), now - std::time::Duration::from_secs(600));
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(590));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("auto-loot-plus.log"));
+    // from a start an hour before the last one
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(4200));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "an old log does not fire");
+    // Kiln Auto Loot off: a fresh log does not fire either
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(590));
+    auto_loot_profile(&f, false, serde_json::json!({}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
+
+/// XHL Auto Loot (`xhl-auto-loot`: XHL's Kiln build or his XHL-Core plugin) beside Kiln Auto Loot is the same finding.
+#[test]
+fn xhl_auto_loot_beside_kiln_auto_loot_is_the_same_warning() {
+    let f = Fx::healthy("ald-xhl");
+    auto_loot_profile(&f, true, serde_json::json!({"xhl": [{"id": "xhl-auto-loot", "version": "2.1.0", "path": "p", "enabled": true}]}));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
+    auto_loot_profile(&f, true, serde_json::json!({"kiln": [{"id": "xhl-auto-loot", "version": "0.1.0", "path": "p", "enabled": true}]}));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
+    auto_loot_profile(&f, false, serde_json::json!({"kiln": [{"id": "xhl-auto-loot", "version": "0.1.0", "path": "p", "enabled": true}]}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
