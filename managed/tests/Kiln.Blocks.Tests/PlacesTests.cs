@@ -366,6 +366,26 @@ public sealed class PlacesTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StartupWaitsForMissingTemplatesAndSceneBeforePublishing(bool template)
+    {
+        var inner = Reader(World());
+        var loaded = false;
+        Places.Read = key => !loaded && (template
+            ? key.Type == PlaceTable.TemplateType && key.Guid == TVillage
+            : key.Type == PlaceTable.SceneType) ? null : inner(key);
+        var ready = Places.WhenReady;
+        Assert.False(Places.Ready);
+        Assert.False(ready.IsCompleted);
+        loaded = true;
+        Places.ExpireRetry();
+        Places.Warm();
+        Assert.True(ready.Result);
+        Assert.Equal(4, Places.All.Count);
+    }
+
     [Fact]
     public void WhenReadyIsFalseForDataOfAnotherShape()
     {

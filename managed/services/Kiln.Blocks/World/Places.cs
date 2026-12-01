@@ -336,7 +336,11 @@ public static class Places
             var chunk = Read(new AssetKey(WorldGuid, PlaceTable.ChunkType, GlobalChunkPart));
             var scene = Read(new AssetKey(WorldGuid, PlaceTable.SceneType));
             if (chunk is null) why = "the world's global chunk is not loaded here (no resource 509feadb… part 1600 of keen::SceneEntityChunkResource)";
-            else if (PlaceTable.Parse(chunk, scene, g => Read(new AssetKey(g, PlaceTable.TemplateType)), out var t, out var problem)) table = t;
+            else if (PlaceTable.Parse(chunk, scene, g => Read(new AssetKey(g, PlaceTable.TemplateType)), out var t, out var problem))
+            {
+                if (scene is null) why = "the world's scene is not loaded here (no resource 509feadb… of keen::SceneResource)";
+                else table = t;
+            }
             else
             {
                 // the bytes were there and have another shape (another game build): they will not change in this
@@ -480,8 +484,8 @@ internal sealed class PlaceTable
 
     public required IReadOnlyList<Place> All { get; init; }
 
-    /// <summary>Parse's problem when none of the chunk's templates could be read: not loaded yet, tried again later.</summary>
-    internal const string TemplatesNotLoaded = "none of its templates could be read (not loaded yet)";
+    /// <summary>Parse's problem when a referenced template could not be read: not loaded yet, tried again later.</summary>
+    internal const string TemplatesNotLoaded = "some of its templates could not be read (not loaded yet)";
 
     internal sealed record Template(string Name, bool Location, uint NameTag, uint MarkerType, uint LocaTag);
 
@@ -573,7 +577,7 @@ internal sealed class PlaceTable
 
     /// <summary>The places from the world's global chunk, the scene's playable areas (may be null) and the templates
     /// (<paramref name="template"/>: a template's bytes by GUID, null when absent). False with the problem when the chunk is
-    /// not the shape this reads; a template or a placement it cannot read is skipped.</summary>
+    /// not the shape this reads or a template is not loaded yet; a malformed template or placement is skipped.</summary>
     internal static bool Parse(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> scene, Func<Guid, byte[]?> template, out PlaceTable table,
         out string problem)
     {
@@ -587,7 +591,7 @@ internal sealed class PlaceTable
         if (eN == 0 || tN == 0) return Fail("no entities", out problem);
         var templates = new Template?[tN];
         var read = new bool[tN];
-        var found = false;
+        var missing = false;
         var places = new List<Place>();
         for (var i = 0; i < eN; i++)
         {
@@ -598,7 +602,7 @@ internal sealed class PlaceTable
             {
                 read[ti] = true;
                 var bytes = template(new Guid(chunk.Slice(tAt + 16 * ti, 16)));
-                found |= bytes is not null;
+                missing |= bytes is null;
                 templates[ti] = bytes is null ? null : ReadTemplate(bytes);
             }
             if (templates[ti] is not { Location: true } t) continue;
@@ -627,8 +631,9 @@ internal sealed class PlaceTable
             places.Add(new Place(kc.Kind, kc.Category, t.Name, nameTag, pos, center, box ? Place.Shape.Box : Place.Shape.Sphere,
                 r1, box ? r2 : r1, box ? r3 : r1, q));
         }
-        // none of the templates there: not loaded yet (never a table of the big dungeons' boxes alone)
-        if (!found) return Fail(TemplatesNotLoaded, out problem);
+        // ResourceRead serves resident resources only. At world start some may still be loading: never publish a
+        // permanently partial table (or just the big dungeons' boxes); retry once the missing templates are there.
+        if (missing) return Fail(TemplatesNotLoaded, out problem);
         if (places.Count == 0) return Fail("no named place in the world's global chunk", out problem);
         // the big dungeons' boxes (along the world's axes)
         if (scene.Length > 0 && BlobArray(scene, PlayableAreas, AreaSize, out var aAt, out var aN))
