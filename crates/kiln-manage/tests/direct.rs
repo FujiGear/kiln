@@ -395,7 +395,7 @@ fn record(sha: &str, verified: bool) -> String {
 }
 
 #[test]
-fn the_build_lookup_reads_the_games_records_then_the_bundles_index() {
+fn the_build_lookup_reads_the_game_policy_and_records_then_the_bundles_index() {
     let t = tmp("build");
     let game_dir = t.0.join("game");
     put(&game_dir.join("enshrouded.exe"), b"MZ a build kept for mods");

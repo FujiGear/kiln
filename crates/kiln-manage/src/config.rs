@@ -42,16 +42,11 @@ impl BuildPolicy {
     }
 }
 
-/// Old bundles wrote this value without recording a choice, including in files later edited by the launcher.
-pub fn legacy_build_policy(doc: &serde_json::Value) -> bool {
-    doc["policy"].as_str() == Some("verified-only") && doc["policy_explicit"].as_bool() != Some(true)
-}
-
 /// The configured build policy before the runtime makes its decision for this start.
 pub fn build_policy(text: &str, side: &str) -> BuildPolicy {
-    let Ok(doc) = jsonc::parse(text) else { return BuildPolicy::Ask };
+    let Ok(doc) = jsonc::parse(text.trim_start_matches('\u{feff}')) else { return BuildPolicy::Ask };
     let parse = |section: &serde_json::Value| section["policy"].as_str().and_then(BuildPolicy::parse);
-    let top = if legacy_build_policy(&doc) { BuildPolicy::Ask } else { parse(&doc).unwrap_or_default() };
+    let top = if parse(&doc) == Some(BuildPolicy::Any) { BuildPolicy::Any } else { BuildPolicy::Ask };
     doc.get(side).and_then(parse).unwrap_or(top)
 }
 

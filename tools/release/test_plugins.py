@@ -219,6 +219,7 @@ class WiringTests(unittest.TestCase):
             r = run_deploy(root, "--policy", "verified-only")  # the same folder made a real server: they go again
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real, "a server that is not a lab never has them")
+            self.assertEqual(json.loads((server / "kiln/kiln.json").read_text())["server"]["policy"], "verified-only")
             r = run_deploy(root)  # no --policy: the server's kiln.json decides (verified-only now)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real)
@@ -230,12 +231,13 @@ class WiringTests(unittest.TestCase):
             r = run_deploy(root)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real, "the server section's policy wins, as kiln.labbot reads it")
-        with tempfile.TemporaryDirectory() as d:  # a first deploy without --policy writes verified-only: no lab
+        with tempfile.TemporaryDirectory() as d:  # the default ask leaves lab-only parts out
             root = Path(d)
             _, _, server = deploy_fixture(root)
             r = run_deploy(root)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(deployed(server), real)
+            self.assertEqual(json.loads((server / "kiln/kiln.json").read_text())["policy"], "ask")
 
     def test_the_client_never_gets_lab_only_services(self):
         # tools/client/client.sh deploys Kiln into a game client: kiln-labbot (server side only) never goes there, and

@@ -18,8 +18,7 @@ int parse_level(const std::string& s) {
     if (s == "trace") return KILN_LOG_TRACE;
     return KILN_LOG_INFO;
 }
-// Old bundles wrote top-level "verified-only" even when nobody chose it. The explicit marker and
-// per-side overrides distinguish a deliberate opt-out from an inherited default in edited files.
+// Old bundles wrote top-level "verified-only" even when nobody chose it. A side section can opt out.
 void read_policy(const nlohmann::json& sec, const char* where, bool explicit_policy) {
     const auto it = sec.find("policy");
     if (it == sec.end()) return;
@@ -27,7 +26,7 @@ void read_policy(const nlohmann::json& sec, const char* where, bool explicit_pol
     if (p == "ask") g_config.policy = BuildPolicy::Ask;
     else if (p == "verified-only") {
         g_config.policy = explicit_policy ? BuildPolicy::VerifiedOnly : BuildPolicy::Ask;
-        if (!explicit_policy) KLOG_I("config: the unmarked legacy verified-only setting now uses policy ask");
+        if (!explicit_policy) KLOG_I("config: the top-level legacy verified-only setting now uses policy ask");
     } else if (p == "any") g_config.policy = BuildPolicy::Any;
     else KLOG_W("config: %s policy '%s' is not ask, verified-only or any; ignored", where, p.c_str());
 }
@@ -154,8 +153,7 @@ void load_config() {
     try {
         const auto doc = nlohmann::json::parse(in, nullptr, true, true);
         g_doc = doc;
-        const auto marker = doc.find("policy_explicit");
-        read_policy(doc, "kiln.json", marker != doc.end() && *marker == true);
+        read_policy(doc, "kiln.json", false);
         g_config.clr = doc.value("clr", true);
         g_config.plugins = doc.value("plugins", true);
         g_config.log_level = parse_level(doc.value("log_level", "info"));

@@ -201,69 +201,74 @@ pub fn kiln_snapshot() -> SchemaSnapshot {
     serde_json::from_str(KILN_SNAPSHOT).expect("built-in kiln.json snapshot")
 }
 
-fn kiln_json_path(game_id: &str) -> Result<PathBuf, Error> {
+fn kiln_json_path(game_id: &str) -> Result<(PathBuf, &'static str), Error> {
     let g = crate::state::game(game_id)?;
     if !g.path.join(kiln_manage::paths::game::KILN).is_dir() {
         return Err(Error::not_found("Kiln is not installed in this game."));
     }
-    Ok(g.path.join(kiln_manage::paths::game::KILN).join("kiln.json"))
+    let side = match g.kind {
+        kiln_manage::game::GameKind::Client => "client",
+        kiln_manage::game::GameKind::Server => "server",
+    };
+    Ok((g.path.join(kiln_manage::paths::game::KILN).join("kiln.json"), side))
 }
 
-fn kiln_doc(path: &std::path::Path) -> Result<ConfigDocument, Error> {
+fn kiln_doc(path: &std::path::Path, side: &str) -> Result<ConfigDocument, Error> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(Error::from(e).with_detail(path.display().to_string())),
     };
-    let mut values = if text.trim().is_empty() { serde_json::json!({}) } else { kiln_manage::jsonc::parse(&text)? };
-    if config::legacy_build_policy(&values) {
-        values["policy"] = serde_json::json!("ask");
+    let mut values = if text.trim().is_empty() { serde_json::json!({}) } else {
+        kiln_manage::jsonc::parse(text.trim_start_matches('\u{feff}'))?
+    };
+    if values.is_object() {
+        values["policy"] = serde_json::json!(config::build_policy(&text, side));
     }
     let schema = kiln_snapshot();
     let errors = config::validate(&schema, &values);
     Ok(ConfigDocument { file: "kiln.json".into(), text, values, schema: Some(schema), errors })
 }
 
-pub fn kiln_set(path: &std::path::Path, key: &str, value: Option<&serde_json::Value>) -> Result<ConfigDocument, Error> {
+pub fn kiln_set(path: &std::path::Path, side: &str, key: &str, value: Option<&serde_json::Value>) -> Result<ConfigDocument, Error> {
     let schema = kiln_snapshot();
     let entry = schema.entries.iter().find(|e| e.path == key).ok_or_else(|| Error::invalid(format!("kiln.json has no setting {key}")))?;
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let text = if text.trim().is_empty() { "{\n}\n".to_string() } else { text };
-    let text = if config::legacy_build_policy(&kiln_manage::jsonc::parse(&text)?) {
-        // Keep an inherited value on the new default even when editing a different key.
-        kiln_manage::jsonc::set_value(&text, &kiln_manage::jsonc::split_path("policy"), &serde_json::json!("ask"))?
-    } else {
-        text
-    };
-    let segs = kiln_manage::jsonc::split_path(key);
-    let mut next = match value {
+    let text = text.trim_start_matches('\u{feff}');
+    let text = if text.trim().is_empty() { "{\n}\n" } else { text };
+    let setting = if key == "policy" { format!("{side}.policy") } else { key.into() };
+    let segs = kiln_manage::jsonc::split_path(&setting);
+    let next = match value {
         Some(v) => {
             let v = config::check_value(entry, v).map_err(|m| Error::new(ErrorCode::Schema, format!("{key}: {m}")))?;
-            kiln_manage::jsonc::set_value(&text, &segs, &v)?
+            kiln_manage::jsonc::set_value(text, &segs, &v)?
         }
-        None => kiln_manage::jsonc::remove_value(&text, &segs)?,
+        None => {
+            let reset = kiln_manage::jsonc::remove_value(text, &segs)?;
+            if key == "policy" && config::build_policy(&reset, side) == config::BuildPolicy::Any {
+                kiln_manage::jsonc::set_value(&reset, &segs, &serde_json::json!("ask"))?
+            } else {
+                reset
+            }
+        }
     };
-    if key == "policy" {
-        let marker = kiln_manage::jsonc::split_path("policy_explicit");
-        next = if value.and_then(serde_json::Value::as_str) == Some("verified-only") {
-            kiln_manage::jsonc::set_value(&next, &marker, &serde_json::Value::Bool(true))?
-        } else {
-            kiln_manage::jsonc::remove_value(&next, &marker)?
-        };
-    }
     kiln_manage::util::write_atomic(path, next.as_bytes())?;
-    kiln_doc(path)
+    kiln_doc(path, side)
 }
 
 #[tauri::command]
 pub async fn config_kiln_read(game_id: String) -> Result<ConfigDocument, Error> {
-    blocking(move || kiln_doc(&kiln_json_path(&game_id)?)).await
+    blocking(move || {
+        let (file, side) = kiln_json_path(&game_id)?;
+        kiln_doc(&file, side)
+    }).await
 }
 
 #[tauri::command]
 pub async fn config_kiln_set(game_id: String, path: String, value: serde_json::Value) -> Result<ConfigDocument, Error> {
     blocking(move || {
-        let doc = kiln_set(&kiln_json_path(&game_id)?, &path, Some(&value))?;
+        let (file, side) = kiln_json_path(&game_id)?;
+        let doc = kiln_set(&file, side, &path, Some(&value))?;
         log_setting(&kiln_setting_line(&game_id, &path, Some(&value)));
         Ok(doc)
     })
@@ -273,7 +278,8 @@ pub async fn config_kiln_set(game_id: String, path: String, value: serde_json::V
 #[tauri::command]
 pub async fn config_kiln_reset(game_id: String, path: String) -> Result<ConfigDocument, Error> {
     blocking(move || {
-        let doc = kiln_set(&kiln_json_path(&game_id)?, &path, None)?;
+        let (file, side) = kiln_json_path(&game_id)?;
+        let doc = kiln_set(&file, side, &path, None)?;
         log_setting(&kiln_setting_line(&game_id, &path, None));
         Ok(doc)
     })
@@ -292,15 +298,17 @@ mod setting_line_tests {
         let file = dir.join("kiln.json");
         let legacy = "{\n  // support asked for debug logs\n  \"policy\": \"verified-only\",\n  \"log_level\": \"debug\"\n}\n";
         std::fs::write(&file, legacy).unwrap();
-        assert_eq!(kiln_doc(&file).unwrap().values["policy"], "ask");
-        kiln_set(&file, "clr", Some(&json!(false))).unwrap();
+        assert_eq!(kiln_doc(&file, "client").unwrap().values["policy"], "ask");
+        kiln_set(&file, "client", "clr", Some(&json!(false))).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(config::build_policy(&text, "client"), config::BuildPolicy::Ask);
 
         std::fs::write(&file, legacy).unwrap();
-        kiln_set(&file, "policy", Some(&json!("verified-only"))).unwrap();
+        kiln_set(&file, "client", "policy", Some(&json!("verified-only"))).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(config::build_policy(&text, "client"), config::BuildPolicy::VerifiedOnly);
+        assert_eq!(config::build_policy(&text, "server"), config::BuildPolicy::Ask);
+        assert_eq!(kiln_doc(&file, "client").unwrap().values["policy"], "verified-only");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -358,30 +366,30 @@ mod kiln_graphics_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kiln.json");
         std::fs::write(&path, "{\n  // keep me\n  \"policy\": \"verified-only\"\n}\n").unwrap();
-        let doc = kiln_set(&path, "graphics.fpsCap", Some(&json!(144))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.fpsCap", Some(&json!(144))).unwrap();
         assert_eq!(doc.values["graphics"]["fpsCap"], 144);
-        let doc = kiln_set(&path, "graphics.dlssPreset", Some(&json!("K"))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.dlssPreset", Some(&json!("K"))).unwrap();
         assert_eq!(doc.values["graphics"]["dlssPreset"], "K");
-        let doc = kiln_set(&path, "graphics.dlssScale", Some(&json!("perMode"))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.dlssScale", Some(&json!("perMode"))).unwrap();
         assert_eq!(doc.values["graphics"]["dlssScale"], "perMode");
-        let doc = kiln_set(&path, "graphics.dlssQualityScale", Some(&json!(0.75))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.dlssQualityScale", Some(&json!(0.75))).unwrap();
         assert_eq!(doc.values["graphics"]["dlssQualityScale"], 0.75);
-        let doc = kiln_set(&path, "graphics.upscaler", Some(&json!("amd"))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.upscaler", Some(&json!("amd"))).unwrap();
         assert_eq!(doc.values["graphics"]["upscaler"], "amd");
-        let doc = kiln_set(&path, "graphics.amdUpscaler", Some(&json!("fsr3"))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.amdUpscaler", Some(&json!("fsr3"))).unwrap();
         assert_eq!(doc.values["graphics"]["amdUpscaler"], "fsr3");
         // (0.2.0-dev.29.20) "fsr4": FSR 4 as an explicit, experimental choice; "auto" runs FSR 3.1
-        let doc = kiln_set(&path, "graphics.amdUpscaler", Some(&json!("fsr4"))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.amdUpscaler", Some(&json!("fsr4"))).unwrap();
         assert_eq!(doc.values["graphics"]["amdUpscaler"], "fsr4");
-        let doc = kiln_set(&path, "graphics.readout", Some(&json!(true))).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.readout", Some(&json!(true))).unwrap();
         assert!(doc.errors.is_empty(), "{:?}", doc.errors);
         assert!(doc.text.contains("// keep me"));
         for (key, bad) in [("graphics.fpsCap", json!(501)), ("graphics.fpsCap", json!(1.5)), ("graphics.dlssPreset", json!("N")),
             ("graphics.dlssRenderScale", json!(0.2)), ("graphics.dlssRenderScale", json!(1.1)), ("graphics.readout", json!(1)),
             ("graphics.upscaler", json!("dlss")), ("graphics.upscaler", json!(7)), ("graphics.amdUpscaler", json!("fsr5"))] {
-            assert!(kiln_set(&path, key, Some(&bad)).is_err(), "{key} = {bad}");
+            assert!(kiln_set(&path, "client", key, Some(&bad)).is_err(), "{key} = {bad}");
         }
-        let doc = kiln_set(&path, "graphics.fpsCap", None).unwrap();
+        let doc = kiln_set(&path, "client", "graphics.fpsCap", None).unwrap();
         assert!(doc.values["graphics"].get("fpsCap").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -402,23 +410,23 @@ mod kiln_graphics_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kiln.json");
         std::fs::write(&path, "{\n  // keep me\n  \"ui\": {\"look\": \"game\"}\n}\n").unwrap();
-        let doc = kiln_set(&path, "ui.overlay", Some(&json!("off"))).unwrap();
+        let doc = kiln_set(&path, "client", "ui.overlay", Some(&json!("off"))).unwrap();
         assert_eq!(doc.values["ui"]["overlay"], "off");
         assert_eq!(doc.values["ui"]["look"], "game");
         assert!(doc.errors.is_empty() && doc.text.contains("// keep me"), "{:?}", doc.errors);
         // (an enum also takes its option's index and any case, as Kiln.Api's ConfigSchema does: written as "off" then)
         for bad in [json!("yes"), json!(true), json!(false), json!(3)] {
-            assert!(kiln_set(&path, "ui.overlay", Some(&bad)).is_err(), "{bad}");
+            assert!(kiln_set(&path, "client", "ui.overlay", Some(&bad)).is_err(), "{bad}");
         }
-        assert_eq!(kiln_set(&path, "ui.overlay", Some(&json!("OFF"))).unwrap().values["ui"]["overlay"], "off");
+        assert_eq!(kiln_set(&path, "client", "ui.overlay", Some(&json!("OFF"))).unwrap().values["ui"]["overlay"], "off");
         // "on", written exactly so: kiln.ui takes the value as it is ("ON" would be Kiln deciding)
-        let doc = kiln_set(&path, "ui.overlay", Some(&json!("on"))).unwrap();
+        let doc = kiln_set(&path, "client", "ui.overlay", Some(&json!("on"))).unwrap();
         assert_eq!(doc.values["ui"]["overlay"], "on");
         assert!(doc.errors.is_empty() && doc.text.contains("// keep me") && doc.values["ui"]["look"] == "game", "{:?}", doc.errors);
-        assert_eq!(kiln_set(&path, "ui.overlay", Some(&json!("On"))).unwrap().values["ui"]["overlay"], "on");
-        assert_eq!(kiln_set(&path, "ui.overlay", Some(&json!(2))).unwrap().values["ui"]["overlay"], "on");
+        assert_eq!(kiln_set(&path, "client", "ui.overlay", Some(&json!("On"))).unwrap().values["ui"]["overlay"], "on");
+        assert_eq!(kiln_set(&path, "client", "ui.overlay", Some(&json!(2))).unwrap().values["ui"]["overlay"], "on");
         assert_eq!(kiln_setting_line("g", "ui.overlay", Some(&json!("on"))), "kiln.json of g: ui.overlay = on");
-        let doc = kiln_set(&path, "ui.overlay", None).unwrap();
+        let doc = kiln_set(&path, "client", "ui.overlay", None).unwrap();
         assert!(doc.values["ui"].get("overlay").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -442,16 +450,16 @@ mod developer_debugging_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kiln.json");
         std::fs::write(&path, "{\n  // keep me\n  \"policy\": \"verified-only\"\n}\n").unwrap();
-        let doc = kiln_set(&path, "developer_debugging", Some(&json!(true))).unwrap();
+        let doc = kiln_set(&path, "client", "developer_debugging", Some(&json!(true))).unwrap();
         assert_eq!(doc.values["developer_debugging"], true);
         assert!(doc.errors.is_empty() && doc.text.contains("// keep me"), "{:?}", doc.errors);
         // the schema's text forms ("on", "true") are written as a JSON bool, which is all the core reads
-        assert_eq!(kiln_set(&path, "developer_debugging", Some(&json!("on"))).unwrap().values["developer_debugging"], json!(true));
+        assert_eq!(kiln_set(&path, "client", "developer_debugging", Some(&json!("on"))).unwrap().values["developer_debugging"], json!(true));
         for bad in [json!("maybe"), json!(1), json!(null), json!({"a": 1})] {
-            assert!(kiln_set(&path, "developer_debugging", Some(&bad)).is_err(), "{bad}");
+            assert!(kiln_set(&path, "client", "developer_debugging", Some(&bad)).is_err(), "{bad}");
         }
         assert_eq!(kiln_setting_line("g", "developer_debugging", Some(&json!(true))), "kiln.json of g: developer_debugging = true");
-        let doc = kiln_set(&path, "developer_debugging", None).unwrap();
+        let doc = kiln_set(&path, "client", "developer_debugging", None).unwrap();
         assert!(doc.values.get("developer_debugging").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }

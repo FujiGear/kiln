@@ -7,8 +7,8 @@
 // The "server" / "client" section, when present, overrides the top-level keys on that side (apply_side, once the
 // exe's identity is known), so one kiln.json can say e.g. verified-only for servers and any for a test client.
 // policy "ask" (default): on an unverified build, the client asks and the dedicated server warns and continues.
-// "any" continues without asking. "verified-only" in a side section or with top-level "policy_explicit": true
-// keeps Kiln idle on an unverified build. Older unmarked top-level "verified-only" is treated as "ask".
+// "any" continues without asking. "verified-only" in a side section keeps Kiln idle on an unverified build.
+// Top-level "verified-only" is treated as "ask".
 // native.policy (docs/kiln/native-mods.md): "always" (default), "verified-only" (follows an allowed unverified
 // session), or "never". An idle session loads no native mods.
 // preview: lifts the client gate (gates.h): true (or "all") for every capability that is held until its game test, or

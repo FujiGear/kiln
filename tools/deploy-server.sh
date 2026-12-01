@@ -116,10 +116,15 @@ if not isinstance(cfg, dict):
     print("unreadable")
 else:
     top = given or cfg.get("policy") or "ask"
-    if not given and top == "verified-only" and cfg.get("policy_explicit") is not True:
+    if not given and top == "verified-only":
         top = "ask"
     server = cfg.get("server")
-    print(server["policy"] if isinstance(server, dict) and isinstance(server.get("policy"), str) else top)
+    if given == "verified-only":
+        print(given)
+    elif isinstance(server, dict) and isinstance(server.get("policy"), str):
+        print(server["policy"])
+    else:
+        print(top)
 PY
 )
 lab=0
@@ -204,15 +209,17 @@ if [[ -n $policy && -f $k/kiln.json ]]; then  # change only the policy key, keep
 import json, sys
 path, policy = sys.argv[1:]
 cfg = json.load(open(path))
-cfg["policy"] = policy
 if policy == "verified-only":
-    cfg["policy_explicit"] = True
+    server = cfg.get("server")
+    if not isinstance(server, dict):
+        server = cfg["server"] = {}
+    server["policy"] = policy
 else:
-    cfg.pop("policy_explicit", None)
+    cfg["policy"] = policy
 json.dump(cfg, open(path, "w"), indent=2)
 PY
 elif [[ $policy == verified-only ]]; then
-  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "verified-only",\n  "policy_explicit": true\n}\n' > "$k/kiln.json"
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask",\n  "server": { "policy": "verified-only" }\n}\n' > "$k/kiln.json"
 elif [[ -n $policy ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "%s"\n}\n' "$policy" > "$k/kiln.json"
 elif [[ ! -f $k/kiln.json ]]; then
@@ -237,4 +244,4 @@ if [[ ${KILN_NO_BOOT_SNAPSHOT:-} != 1 ]] && ! python3 -I "$repo/tools/bootsnap/b
   warn "the game data for OnBoot mods was not made (see above): the server starts without it"
 fi
 shown=$(grep -o '"cooked": "[^"]*"' "$k/kiln.json" | cut -d'"' -f4 || true)
-echo "Kiln deployed to $server (policy: $(grep -o '"policy": "[^"]*"' "$k/kiln.json" | cut -d'"' -f4), cooked: ${shown:-warn, the default})"
+echo "Kiln deployed to $server (policy: $effective_policy, cooked: ${shown:-warn, the default})"

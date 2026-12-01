@@ -80,16 +80,11 @@ pub fn set_deploy_policy(text: &str, policy: Policy) -> Result<Option<String>> {
     set_policy(text, policy.as_str())
 }
 
-/// Update the configuration and record a deliberate verified-only choice.
+/// An explicit verified-only policy belongs in the server section.
 pub fn set_policy(text: &str, policy: &str) -> Result<Option<String>> {
-    use kiln_manage::jsonc::{remove_value, set_value, split_path};
-    let next = set_value(text, &split_path("policy"), &serde_json::json!(policy)).km()?;
-    let marker = split_path("policy_explicit");
-    let next = if policy == "verified-only" {
-        set_value(&next, &marker, &serde_json::Value::Bool(true)).km()?
-    } else {
-        remove_value(&next, &marker).km()?
-    };
+    use kiln_manage::jsonc::{set_value, split_path};
+    let path = if policy == "verified-only" { "server.policy" } else { "policy" };
+    let next = set_value(text, &split_path(path), &serde_json::json!(policy)).km()?;
     Ok((next != text).then_some(next))
 }
 
@@ -337,7 +332,8 @@ mod tests {
         assert_eq!(n, t.replace("verified-only", "any"));
         let compact = r#"{"clr":false,"policy":"any"}"#;
         let n: serde_json::Value = serde_json::from_str(&set_policy(compact, "verified-only").unwrap().unwrap()).unwrap();
-        assert_eq!(n["policy"], "verified-only");
+        assert_eq!(n["server"]["policy"], "verified-only");
+        assert_eq!(n["policy"], "any");
         assert_eq!(n["clr"], false);
         let n: serde_json::Value = serde_json::from_str(&set_policy("{\"clr\": true}", "any").unwrap().unwrap()).unwrap();
         assert_eq!(n["policy"], "any");

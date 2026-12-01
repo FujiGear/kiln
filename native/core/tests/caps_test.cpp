@@ -1752,8 +1752,8 @@ void build_policy_config(const std::filesystem::path& dir) {
     CHECK(logged("section: policy=verified-only"), "policy: preserve an explicit server override");
     read(R"({"policy":"verified-only","log_level":"debug"})", KILN_SIDE_CLIENT);
     CHECK(logged("policy=ask"), "policy: edits to other settings do not make the legacy default explicit");
-    read(R"({"policy":"verified-only","policy_explicit":true,"log_level":"debug"})", KILN_SIDE_CLIENT);
-    CHECK(logged("policy=verified-only"), "policy: preserve a marked top-level opt-out");
+    read("\xef\xbb\xbf{\r\n\"policy\":\"verified-only\",\r\n\"ui\":{\"language\":\"pl\"}\r\n}", KILN_SIDE_CLIENT);
+    CHECK(logged("policy=ask"), "policy: top-level verified-only uses ask after a Windows rewrite with a BOM");
     read(R"({"policy":"any","client":{"policy":"verified-only"}})", KILN_SIDE_CLIENT);
     CHECK(logged("section: policy=verified-only"), "policy: preserve a client override");
     read(R"({"policy":"verified-only","server":{"policy":"ask"}})", KILN_SIDE_SERVER);
