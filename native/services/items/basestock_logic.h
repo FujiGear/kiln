@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "basestock_internal.h"
 #include "kiln_api.h"
 #include "services/kiln_hooks.h"
 
@@ -102,6 +103,7 @@ struct Sets {
     std::vector<uintptr_t> add, remove;  // template infos, sorted and unique
     uint32_t unknown = 0;                // values of templates this world does not have
     uint32_t unchanged = 0;              // values equal to the world's own component (no entry)
+    uint32_t refused = 0;                // templates made crafting stock while the area deposit's guard cannot go in
     bool empty() const { return add.empty() && remove.empty(); }
     bool adds(uintptr_t t) const { return t && std::binary_search(add.begin(), add.end(), t); }
     bool removes(uintptr_t t) const { return t && std::binary_search(remove.begin(), remove.end(), t); }
@@ -110,9 +112,9 @@ inline void sort_unique(std::vector<uintptr_t>* v) {
     std::sort(v->begin(), v->end());
     v->erase(std::unique(v->begin(), v->end()), v->end());
 }
-// resolve(guid) -> Facts, for this world
+// resolve(guid) -> Facts, for this world. adds: the area deposit's guard can go in (else an add entry is refused, counted)
 template <class Resolve>
-Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve) {
+Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve, bool adds = true) {
     Sets s;
     for (const auto& [g, v] : values) {
         if (v < 0) continue;
@@ -123,6 +125,10 @@ Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve) {
         }
         if ((v != 0) == f.has) {
             ++s.unchanged;
+            continue;
+        }
+        if (v && !adds) {
+            ++s.refused;
             continue;
         }
         (v ? s.add : s.remove).push_back(f.info);
@@ -171,6 +177,7 @@ struct Dep {
     const char* name;
     uint32_t state;
     KilnResult rc;
+    bool guard = false;  // part of the area deposit's guard (BaseStockForPlayer, the deposit's call), not of the pass
 };
 // The first dependency whose live code is neither the exe file's nor kiln.hooks' own (another module's hook or patch, e.g.
 // Cross-Base Storage's or Unified Tweaks Live's), or could not be read: -1 when there is none.
@@ -180,6 +187,30 @@ inline int first_refused(const Dep* deps, uint32_t n) {
             return static_cast<int>(i);
     return -1;
 }
+// Follow-up B (research section 4.3): only the guard's code refused (Unified Tweaks Live inside BaseStockForPlayer, another
+// module at the deposit's call) keeps removals working and refuses adds; RebuildBaseStock or AddToBaseStock refused stands
+// everything down. `first` names the dependency the verdict rests on (the first core one when the core is refused).
+enum class Verdict : uint8_t { Ok, RemovalsOnly, StandDown };
+struct CodeVerdict {
+    Verdict verdict = Verdict::Ok;
+    int first = -1;
+};
+inline CodeVerdict code_verdict(const Dep* deps, uint32_t n) {
+    CodeVerdict v;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (first_refused(&deps[i], 1) < 0) continue;
+        if (!deps[i].guard) return {Verdict::StandDown, static_cast<int>(i)};
+        if (v.verdict == Verdict::Ok) v = {Verdict::RemovalsOnly, static_cast<int>(i)};
+    }
+    return v;
+}
+// kiln.internal.basestock's status (basestock_internal.h) and what it allows: set() takes a value while the overlay can apply
+// it (a drop always); a template made crafting stock applies only while the guard can go in; removals while the pass can run.
+inline bool set_accepts(uint32_t status, int32_t value) {
+    return value < 0 || (status != KILN_BASESTOCK_UNAVAILABLE && status != KILN_BASESTOCK_STOOD_DOWN);
+}
+inline bool adds_apply(uint32_t status) { return status == KILN_BASESTOCK_READY || status == KILN_BASESTOCK_ACTIVE; }
+inline bool removals_apply(uint32_t status) { return adds_apply(status) || status == KILN_BASESTOCK_REMOVALS_ONLY; }
 
 // ---- the checked code ranges, from the loaded image's own .pdata (0.2.0-dev.32.3 follow-up A) ----
 // kiln.hooks' code-state check needs each range's length. They come from the image's RUNTIME_FUNCTION entries (the function's
@@ -290,9 +321,10 @@ struct Pass {
 // Env: uint32_t bases(); bool list(i, uint32_t** ids, uint64_t* n); void set_count(i, n); void game_count(i, n) (the base's
 // own count once its removals are done: the caller's marks if the pass stops on a fault); uintptr_t template_of(id);
 // bool record(id, uint8_t rec[kRecordSize]); uint8_t add(const uint8_t* rec) (AddToBaseStock's error byte).
-// marks: kMaxBases entries; *nmarks: the bases read.
+// marks: kMaxBases entries; *nmarks: the bases read. adds: the area deposit's guard is in (false: removals only, whatever
+// the add set says: it may have been planned before the guard went off).
 template <class Env>
-Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* marks, uint32_t* nmarks) {
+Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* marks, uint32_t* nmarks, bool adds = true) {
     Pass p;
     *nmarks = 0;
     const uint32_t nb = std::min(env.bases(), kMaxBases);
@@ -310,9 +342,9 @@ Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* mark
         }
         game[i] = kept;
         env.game_count(i, kept);
-        if (!s.add.empty()) listed.insert(listed.end(), ids, ids + kept);
+        if (adds && !s.add.empty()) listed.insert(listed.end(), ids, ids + kept);
     }
-    if (!s.add.empty() && !cache.empty()) {
+    if (adds && !s.add.empty() && !cache.empty()) {
         std::sort(listed.begin(), listed.end());
         uint8_t rec[kRecordSize];
         for (uint32_t id : cache) {

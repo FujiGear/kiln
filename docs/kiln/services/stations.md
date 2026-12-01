@@ -330,8 +330,10 @@ deposits). Nothing is written to a template, a component or the save. Its values
 `kiln.internal.basestock` v1 (`native/services/items/basestock_internal.h`); the registry binder that hands it
 `craftingStock` edits made after the start is the next step of the same wave. Capability `stations.stock_overlay`; the
 game's facts: [docs/re/stations.md](../../re/stations.md) 16.1. Where another module patched the code it needs
-(Cross-Base Storage's list rewrite, Unified Tweaks Live's hook inside BaseStockForPlayer), the overlay stands down with one
-kiln.log line and no value applies.
+(Cross-Base Storage's list rewrite in RebuildBaseStock or AddToBaseStock), the overlay stands down with one kiln.log line and
+no value applies. Where only the area deposit's guard cannot go in (Unified Tweaks Live's hook inside BaseStockForPlayer,
+another module at the deposit's call, capability `stations.stock_overlay_guard` off), templates taken out of crafting stock
+still apply and templates made crafting stock are refused per entry with that reason.
 
 ## Ordinary chests
 
@@ -671,7 +673,8 @@ line naming the function, its state (`FOREIGN` / `UNKNOWN`), the first differing
   count alone.
 - Fills run inside Kiln's own program through the game's `AutoTransferRecipe`; nothing of the game's is patched.
 - The crafting stock overlay (since 0.2.0-dev.32.3): RebuildBaseStock, AddToBaseStock, BaseStockForPlayer and the area
-  deposit's call, checked before its hooks go in and every 256 steps after; a foreign patch there stands it down
+  deposit's call, checked before its hooks go in and every 256 steps after; a foreign patch in the first two stands it down,
+  one in the last two (Unified Tweaks Live) leaves removals only
   ([Crafting stock after the start](#crafting-stock-after-the-start)).
 
 ### Dyes from the same links

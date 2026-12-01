@@ -1491,9 +1491,14 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   functions' lengths come from the loaded image's own .pdata at resolve (the primary RUNTIME_FUNCTION and the contiguous
   fragments chained to it: `0x18b`, `0x174`, `0x174` on both pinned builds); a missing entry, an extent shorter than the
   function's sigdb patterns reach (`0xde`, `0x14a`, `0xbc`), or a deposit range outside one function stands the overlay
-  down with the reason (since 0.2.0-dev.32.3 follow-up A; step 1 had the three lengths fixed). Another module's bytes there
-  (Cross-Base Storage rewriting the lists, Unified Tweaks Live) stand the overlay down with the capability row's reason, and no
-  value applies. A fault in the pass does the same; the marks the guard reads stay until that world's next rebuild.
+  down with the reason (since 0.2.0-dev.32.3 follow-up A; step 1 had the three lengths fixed). Another module's bytes in
+  RebuildBaseStock or AddToBaseStock (Cross-Base Storage rewriting the lists) stand the overlay down with the capability row's
+  reason, and no value applies. **Follow-up B** (research 4.3): the guard's own dependencies apart. Another module's bytes in
+  BaseStockForPlayer (Unified Tweaks Live) or at the deposit's call, its sigdb feature `stations.stock_overlay_guard` off, its
+  range outside one function or its hook refused leave the overlay on for **removals only**: templates taken out still apply,
+  templates made crafting stock make no entry (kiln.internal.basestock's status `REMOVALS_ONLY` with the reason; the storage
+  binder refuses such an edit per entry), and the pass never adds without the guard's hook in. A fault in the pass stands
+  everything down; a fault in the guard leaves removals only. The marks the guard reads stay until that world's next rebuild.
 - **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,
   `@stations/RebuildBaseStock.calls`, `stations/AreaDepositStockRet` (constants `stations/deposit.view` 0x60,
   `stations/deposit.view_count` 0x68), `@stations/TemplateComponentMap` (`stations/registry.tpl_components` 0x30). The new

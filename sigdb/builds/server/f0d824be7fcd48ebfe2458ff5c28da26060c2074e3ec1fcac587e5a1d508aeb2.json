@@ -11,7 +11,7 @@
   "declared": {
     "symbols": 878,
     "constants": 945,
-    "features": 239
+    "features": 240
   },
   "features": {
     "abilities.attributes": true,
@@ -220,6 +220,7 @@
     "stations.output_sources": true,
     "stations.read": true,
     "stations.stock_overlay": true,
+    "stations.stock_overlay_guard": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
     "taming.native_flow": true,
@@ -4256,7 +4257,8 @@
         "stations.fill_items": "static",
         "stations.output_sources": "static",
         "stations.read": "lab",
-        "stations.stock_overlay": "static"
+        "stations.stock_overlay": "static",
+        "stations.stock_overlay_guard": "static"
       }
     },
     "taming": {

@@ -30,6 +30,7 @@ from sigdb_check import HOLE, Resolver, parse  # noqa: E402
 checks = 0
 
 FEATURE = 'stations.stock_overlay'
+GUARD = 'stations.stock_overlay_guard'  # follow-up B: the area deposit's guard apart: without it removals only
 OWN = ['stations/RebuildBaseStock', '@stations/RebuildBaseStock.calls', 'stations/AddToBaseStock', '@stations/AddToBaseStock.fields',
        'stations/AreaDepositStockRet', '@stations/TemplateComponentMap']
 # names the new rows may capture: their own (a changed build must not take a shared constant or symbol down with them)
@@ -147,7 +148,11 @@ def main():
         rel = lambda at: at + 5 + struct.unpack_from('<i', img, at + 1)[0]  # noqa: E731
         doc = full_doc(side)
         symbols, consts, features = Resolver(image, doc).run()
-        check(features[FEATURE], f'{side}: {FEATURE} resolves on the full composed set')
+        check(features[FEATURE] and features[GUARD], f'{side}: {FEATURE} and {GUARD} resolve on the full composed set')
+        feats = doc['features']
+        check('stations/AreaDepositStockRet' in feats[GUARD]['symbols'] and 'stations/AreaDepositStockRet' not in feats[FEATURE]['symbols']
+              and 'stations/deposit.view' in feats[GUARD]['constants'] and 'stations/AddToBaseStock' in feats[FEATURE]['symbols'],
+              f'{side}: the guard\'s rows are its own feature; the pass\'s (RebuildBaseStock, AddToBaseStock) the overlay\'s')
         for name in ('stations/RebuildBaseStock', 'stations/AddToBaseStock', 'stations/AreaDepositStockRet', 'stations/BaseStockForPlayer',
                      'GetTemplateComponent', 'items/ComponentMapFind', 'GetComponent'):
             check(symbols[name]['ok'] and symbols[name]['rva'] == e[name], f'{side}: {name} = {e[name]:#x}')
@@ -216,12 +221,15 @@ def main():
                          (rebuild + 0x1f, 'RebuildBaseStock\'s count reset'), (gtc + 0x1e, 'GetTemplateComponent\'s map lookup')):
             check(not Resolver(altered(image, at), od).run()[2]['own'], f'{side}: a changed byte at {at:#x} ({what}) disables the rows')
         if side == 'server':
-            # a changed build disables this feature alone: three sites changed at once, every other feature as before
-            changed = altered(altered(altered(image, ret - 5), add + 0x101), rebuild + 0xc1)
+            # a changed build disables only what it touches: the deposit's call changed takes the guard alone (removals keep
+            # working); AddToBaseStock and RebuildBaseStock changed take the overlay alone; every other feature as before
+            guardless = Resolver(altered(image, ret - 5), full_doc(side)).run()[2]
+            diff = sorted(n for n in features if features[n] != guardless.get(n))
+            check(diff == [GUARD], f'{side}: the deposit\'s call changed: only {GUARD} goes off ({diff})')
+            changed = altered(altered(image, add + 0x101), rebuild + 0xc1)
             other = Resolver(changed, full_doc(side)).run()[2]
-            check(not other[FEATURE], f'{side}: the changed image has no {FEATURE}')
             diff = sorted(n for n in features if features[n] != other.get(n))
-            check(diff == [FEATURE], f'{side}: only {FEATURE} changed ({diff})')
+            check(diff == [FEATURE], f'{side}: AddToBaseStock and RebuildBaseStock changed: only {FEATURE} goes off ({diff})')
     print(f'basestock sigdb: {checks} passed, 0 failed')
 
 

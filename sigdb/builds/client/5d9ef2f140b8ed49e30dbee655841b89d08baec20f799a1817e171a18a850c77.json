@@ -11,7 +11,7 @@
   "declared": {
     "symbols": 1459,
     "constants": 1449,
-    "features": 344
+    "features": 345
   },
   "features": {
     "abilities.attributes": true,
@@ -280,6 +280,7 @@
     "stations.output_sources": true,
     "stations.read": true,
     "stations.stock_overlay": true,
+    "stations.stock_overlay_guard": true,
     "stations.stock_ui": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
@@ -6376,7 +6377,8 @@
         "stations.fill_items": "static",
         "stations.output_sources": "static",
         "stations.read": "static",
-        "stations.stock_overlay": "static"
+        "stations.stock_overlay": "static",
+        "stations.stock_overlay_guard": "static"
       }
     },
     "stations-client-view": {

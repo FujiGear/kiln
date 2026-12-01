@@ -273,6 +273,57 @@ void stand_down() {
     CHECK(first_refused(unread, 4) == 1);
 }
 
+// ---- follow-up B: a foreign guard site keeps removals working ----
+void guard_split() {
+    // the area deposit's guard: BaseStockForPlayer and the deposit's call; the core: RebuildBaseStock and AddToBaseStock
+    const Dep core_ok[2] = {{"RebuildBaseStock", KILN_CODE_MANAGED, KILN_OK, false}, {"AddToBaseStock", KILN_CODE_ORIGINAL, KILN_OK, false}};
+    const Dep guard_ok[2] = {{"BaseStockForPlayer", KILN_CODE_ORIGINAL, KILN_OK, true},
+                             {"the area deposit's base-stock call", KILN_CODE_MANAGED, KILN_OK, true}};
+    Dep d[4] = {core_ok[0], core_ok[1], guard_ok[0], guard_ok[1]};
+    CodeVerdict v = code_verdict(d, 4);
+    CHECK(v.verdict == Verdict::Ok && v.first == -1);
+    d[2].state = KILN_CODE_FOREIGN;  // Unified Tweaks Live inside BaseStockForPlayer: adds refused, removals kept
+    v = code_verdict(d, 4);
+    CHECK(v.verdict == Verdict::RemovalsOnly && v.first == 2);
+    d[3].rc = KILN_ERR_UNAVAILABLE;  // and the deposit's call unreadable: still the guard alone
+    v = code_verdict(d, 4);
+    CHECK(v.verdict == Verdict::RemovalsOnly && v.first == 2);
+    d[1].state = KILN_CODE_FOREIGN;  // AddToBaseStock patched: everything stands down, whatever came before
+    v = code_verdict(d, 4);
+    CHECK(v.verdict == Verdict::StandDown && v.first == 1);
+    Dep r[4] = {core_ok[0], core_ok[1], guard_ok[0], guard_ok[1]};
+    r[0].state = KILN_CODE_UNKNOWN;  // RebuildBaseStock unknown: stand down
+    v = code_verdict(r, 4);
+    CHECK(v.verdict == Verdict::StandDown && v.first == 0);
+    // the plan without the guard: a template made crafting stock is refused (counted), one taken out still applies
+    const std::vector<std::pair<Guid, int8_t>> values = {{guid(1), 0}, {guid(2), 1}, {guid(3), 1}, {guid(4), 1}};
+    const Sets with = plan(values, facts_of, true);
+    CHECK(with.add.size() == 2 && with.remove.size() == 1 && with.refused == 0);
+    const Sets without = plan(values, facts_of, false);
+    CHECK(without.add.empty() && without.remove.size() == 1 && without.remove[0] == kMagic && without.refused == 2 &&
+          without.unchanged == 1 && !without.empty());
+    // the pass without the guard hooked: removals happen, no add even from an add set (planned before the guard went off)
+    FakeBases f;
+    f.base({100, 101}, 0, 10);
+    f.templates = {{100, kMagic2}, {101, kMagic}, {300, kChest}};
+    f.positions = {{300, 5}};
+    Mark marks[kMaxBases];
+    uint32_t n = 0;
+    FakeEnv env{&f};
+    const Pass p = run(env, with, {300}, marks, &n, false);
+    CHECK(f.list(0) == (std::vector<uint32_t>{100}) && p.removed == 1 && p.added == 0 && f.adds == 0);
+    CHECK(n == 1 && marks[0].game == 1 && marks[0].total == 1 && guard_count(marks[0].list, 1, marks, n) == 1);
+    // what kiln.internal.basestock's set takes in each state: nothing but drops while off; every value with removals only
+    CHECK(set_accepts(KILN_BASESTOCK_READY, 1) && set_accepts(KILN_BASESTOCK_ACTIVE, 0) && set_accepts(KILN_BASESTOCK_REMOVALS_ONLY, 1) &&
+          set_accepts(KILN_BASESTOCK_REMOVALS_ONLY, 0));
+    CHECK(!set_accepts(KILN_BASESTOCK_UNAVAILABLE, 0) && !set_accepts(KILN_BASESTOCK_STOOD_DOWN, 1) && set_accepts(KILN_BASESTOCK_STOOD_DOWN, -1) &&
+          set_accepts(KILN_BASESTOCK_UNAVAILABLE, -1));
+    // a template made crafting stock applies only where the guard is in (the binder refuses such an entry per entry otherwise)
+    CHECK(adds_apply(KILN_BASESTOCK_READY) && adds_apply(KILN_BASESTOCK_ACTIVE) && !adds_apply(KILN_BASESTOCK_REMOVALS_ONLY) &&
+          !adds_apply(KILN_BASESTOCK_STOOD_DOWN) && !adds_apply(KILN_BASESTOCK_UNAVAILABLE));
+    CHECK(removals_apply(KILN_BASESTOCK_REMOVALS_ONLY) && removals_apply(KILN_BASESTOCK_READY) && !removals_apply(KILN_BASESTOCK_STOOD_DOWN));
+}
+
 void cadence() {
     CHECK(cache_due(100, 0, false));    // never built
     CHECK(cache_due(100, 99, true));    // a set changed
@@ -396,7 +447,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"values_table", values_table}, {"plan_entries", plan_entries}, {"compaction", compaction},
         {"pass_after_rebuild", pass_after_rebuild}, {"guard_cut", guard_cut}, {"list_limit", list_limit},
-        {"stand_down", stand_down}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
+        {"stand_down", stand_down}, {"guard_split", guard_split}, {"cadence", cadence}, {"image_ranges", image_ranges}, {"internal_table", internal_table},
     };
     for (const auto& [name, fn] : tests) {
         const int before = fail;

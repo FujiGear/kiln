@@ -586,15 +586,12 @@
       ]
     },
     "stations.stock_overlay": {
-      "comment": "0.2.0-dev.32.3 (cstock-live step 1): the live overlay of crafting stock per template (kiln.internal.basestock v1, kiln-items basestock.cpp): a post-hook on RebuildBaseStock takes the entities of templates taken out of crafting stock off each base's list A and appends those of templates made crafting stock through the game's own AddToBaseStock; a mid hook at the area deposit's base-stock call (stations/AreaDepositStockRet) cuts its view back to the game's own entries. Templates by GUID in the registry's template map, their component set at spawn/template.components, entities by the storage's entity map. docs/re/stations.md 16.1.",
+      "comment": "0.2.0-dev.32.3 (cstock-live step 1): the live overlay of crafting stock per template (kiln.internal.basestock v1, kiln-items basestock.cpp): a post-hook on RebuildBaseStock takes the entities of templates taken out of crafting stock off each base's list A and appends those of templates made crafting stock through the game's own AddToBaseStock. Templates by GUID in the registry's template map, their component set at spawn/template.components, entities by the storage's entity map. Adds also need stations.stock_overlay_guard; without it only removals apply (follow-up B). docs/re/stations.md 16.1.",
       "symbols": [
         "stations/RebuildBaseStock",
         "@stations/RebuildBaseStock.calls",
         "stations/AddToBaseStock",
         "@stations/AddToBaseStock.fields",
-        "stations/AreaDepositStockRet",
-        "stations/BaseStockForPlayer",
-        "@stations/BaseStockForPlayer.fields",
         "@stations/TemplateComponentMap",
         "GetTemplateComponent",
         "items/ComponentMapFind",
@@ -605,8 +602,6 @@
         "stations/bases.stride",
         "stations/stock.items",
         "stations/stock.items_count",
-        "stations/deposit.view",
-        "stations/deposit.view_count",
         "stations/registry.tpl_components",
         "spawn/storage.entity_map",
         "spawn/storage.entity_map_cap",
@@ -622,6 +617,18 @@
         "items/hmap.keys",
         "items/hmap.count",
         "world.storage"
+      ]
+    },
+    "stations.stock_overlay_guard": {
+      "comment": "0.2.0-dev.32.3 follow-up B: the area deposit's guard of the live crafting-stock overlay: a mid hook at the deposit core's base-stock call (stations/AreaDepositStockRet) cuts its view {list A, count} at rbp + stations/deposit.view back to the game's own entries, so a container the overlay adds never reaches the deposit's unchecked InventoryCraftingStock read. Without it (this feature off, or another module's code at BaseStockForPlayer or the call) the overlay applies removals only and refuses templates made crafting stock. docs/re/stations.md 16.1.",
+      "symbols": [
+        "stations/AreaDepositStockRet",
+        "stations/BaseStockForPlayer",
+        "@stations/BaseStockForPlayer.fields"
+      ],
+      "constants": [
+        "stations/deposit.view",
+        "stations/deposit.view_count"
       ]
     }
   }

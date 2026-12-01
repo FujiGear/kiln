@@ -11,8 +11,10 @@
 //    add and remove sets (template infos); only a difference makes an entry. While its add set is not empty, the entities of
 //    those templates are cached (one walk of the entity map) when a set changed and every 30 steps. The hooks go in the
 //    first time a world has an entry, after kiln.hooks' code-state check of everything they rely on: RebuildBaseStock,
-//    AddToBaseStock, BaseStockForPlayer and the area deposit's call. Code another module patched there (Cross-Base Storage,
-//    Unified Tweaks Live) stands the overlay down: no hook, the capability row says why, no value applies.
+//    AddToBaseStock, BaseStockForPlayer and the area deposit's call. Code another module patched in the first two (Cross-Base
+//    Storage) stands the overlay down: no hook, the capability row says why, no value applies. Code patched in the last two
+//    (Unified Tweaks Live inside BaseStockForPlayer), the guard's sigdb feature off or its hook refused leaves removals only
+//    (follow-up B, research 4.3): templates made crafting stock make no entry and the pass adds nothing without the guard.
 //  - The post-hook on RebuildBaseStock (every frame, each world's frame thread): after the game's rebuild, basestock::run()
 //    over that world's lists, guarded; the marks (each list's game count and total) go to the guard.
 //  - The mid hook at the area deposit's base-stock call (stations/AreaDepositStockRet): the view {list A, count} at
@@ -54,6 +56,7 @@ using namespace basestock;
 #define LOGE(...) items_log(KILN_LOG_ERROR, __VA_ARGS__)
 
 constexpr const char* kCap = "stations.stock_overlay";
+constexpr const char* kGuardCap = "stations.stock_overlay_guard";  // follow-up B: without it, removals only
 constexpr uint32_t kHashStock = 0xe41a0d1fu;      // keen::ecs::InventoryCraftingStock
 constexpr uint32_t kHashTransform = 0x027ac564u;  // keen::ecs::CurrentTransform
 constexpr uint64_t kTransformSize = 0x38;         // WorldTransform (docs/re/spawn.md): i64 pos[3], f32 rot[4], f32 scale[3], pad
@@ -121,12 +124,21 @@ std::atomic<bool> g_marks_any{false};    // a world's marks name a cut (the guar
 std::atomic<bool> g_fault_report{false};  // the post-hook or the guard faulted: Pre lowers the row and logs once
 std::atomic<unsigned long> g_fault_code{0};
 std::atomic<uint64_t> g_cuts{0};         // area deposits whose view the guard cut
+// follow-up B (research 4.3): the area deposit's guard apart from the pass. Without it (its sigdb feature, its code ranges, its
+// code state, its hook) templates taken out still apply and templates made crafting stock are refused.
+bool g_guard_feat = false;                // stations.stock_overlay_guard resolved and checked (resolve)
+std::atomic<bool> g_guard_on{false};      // the guard's hook is in: the pass may add
+std::atomic<bool> g_guard_off{false};     // the guard cannot go in (or faulted): no adds from the next rebuild on
+std::atomic<uint32_t> g_guard_gen{0};     // raised when the guard goes off: the worlds plan again without adds
+std::atomic<bool> g_guard_fault{false};   // the guard faulted: Pre says it once
+std::atomic<bool> g_guard_said{false};    // guard_off's line and capability row, once
 
 // One world of this process: the server world [0], a client world [1].
 struct World {
     const char* label = "";
     uintptr_t world = 0, storage = 0;  // storage = world + world.storage: RebuildBaseStock's second argument
     uint64_t version = UINT64_MAX;     // the values' version its sets come from
+    uint32_t guard_gen = 0;            // g_guard_gen its sets were planned with
     Sets sets;
     std::vector<uint32_t> cache;       // entities of `add` templates, sorted
     uint64_t steps = 0, cache_step = 0, checked_step = 0;
@@ -145,9 +157,22 @@ void set_status(uint32_t s, const std::string& why) {
     g_status.store(s);
 }
 
-void lower(uint32_t reason, const char* why) {
+void lower(uint32_t reason, const char* why, const char* cap = kCap) {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api ? g_api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION) : nullptr);
-    if (caps && caps->report) caps->report(g_owner, str(kCap), KILN_CAP_UNAVAILABLE, reason, str(why));
+    if (caps && caps->report) caps->report(g_owner, str(cap), KILN_CAP_UNAVAILABLE, reason, str(why));
+}
+// The guard cannot go in: removals only from now on (not with g_mu held). Its hook, if in, stays: it keeps cutting the views
+// of this frame's lists until each world's next rebuild, which adds nothing.
+void guard_off(const std::string& why, uint32_t reason = KILN_CAP_REASON_FAULTED) {
+    g_guard_off.store(true);
+    g_guard_gen.fetch_add(1);
+    if (g_guard_said.exchange(true)) return;
+    if (!g_off.load())
+        set_status(KILN_BASESTOCK_REMOVALS_ONLY, "the area deposit's guard cannot go in (" + why +
+                                                     "): templates made crafting stock are refused, templates taken out apply");
+    LOGW("stations: the live crafting-stock overlay's area deposit guard cannot go in: %s. Templates taken out of crafting stock "
+         "still apply; templates made crafting stock after the start are refused until a restart", why.c_str());
+    lower(reason, "the area deposit's guard of the live crafting-stock overlay cannot go in (see kiln.log): removals only", kGuardCap);
 }
 
 // any world's marks naming a cut (g_mu held)
@@ -205,6 +230,7 @@ uintptr_t entity_template(uintptr_t storage, uint32_t id) {
 struct PlanJob {
     uintptr_t storage;
     const std::vector<std::pair<Guid, int8_t>>* values;
+    bool adds;  // the area deposit's guard can go in: a template made crafting stock makes an entry
     Sets out;
     const char* why;
     bool ok;
@@ -238,7 +264,7 @@ void plan_impl(PlanJob* j) {
         if (it == wanted.end() || !it->second) return Facts{};
         const uint64_t word = rd<uint64_t>(it->second, L.tpl_bits + (index >> 6) * 8);
         return Facts{true, reinterpret_cast<uintptr_t>(it->second), ((word >> (index & 63)) & 1) != 0};
-    });
+    }, j->adds);
     j->ok = true;
 }
 
@@ -321,8 +347,9 @@ struct PassJob {
     Mark marks[kMaxBases];
     uint32_t nmarks;
     Pass pass;
+    bool adds;  // the guard is in
 };
-void pass_impl(PassJob* j) { j->pass = run(j->env, *j->sets, *j->cache, j->marks, &j->nmarks); }
+void pass_impl(PassJob* j) { j->pass = run(j->env, *j->sets, *j->cache, j->marks, &j->nmarks, j->adds); }
 // After a fault in the pass: each list as it stands, with the game's count where the pass knew it (else 0: the area deposit
 // sees none of that base's entries in this frame).
 void fault_marks_impl(PassJob* j) {
@@ -357,6 +384,7 @@ void overlay(void* sys, void* storage) {
     j.env.world = w->world;
     j.sets = &w->sets;
     j.cache = &w->cache;
+    j.adds = g_guard_on.load() && !g_guard_off.load();
     unsigned long code = 0;
     if (!guarded(&j, &pass_impl, &code)) {
         unsigned long code2 = 0;
@@ -421,10 +449,10 @@ void hk_deposit(KilnRegisters& r) {
     ViewJob v{reinterpret_cast<uint8_t*>(r.rbp + static_cast<uintptr_t>(L.view)), 0, 0};
     unsigned long code = 0;
     if (!guarded(&v, &view_read_impl, &code)) {
-        g_off.store(true);  // no more adds from the next rebuild on
-        g_armed.store(false);
+        g_guard_off.store(true);  // no more adds from the next rebuild on; removals go on (Pre says it)
+        g_guard_gen.fetch_add(1);
         g_fault_code.store(code);
-        g_fault_report.store(true);
+        g_guard_fault.store(true);
         return;
     }
     uint64_t cut = v.count;
@@ -438,10 +466,10 @@ void hk_deposit(KilnRegisters& r) {
     if (cut >= v.count) return;
     v.count = cut;
     if (!guarded(&v, &view_write_impl, &code)) {
-        g_off.store(true);
-        g_armed.store(false);
+        g_guard_off.store(true);
+        g_guard_gen.fetch_add(1);
         g_fault_code.store(code);
-        g_fault_report.store(true);
+        g_guard_fault.store(true);
         return;
     }
     g_cuts.fetch_add(1, std::memory_order_relaxed);
@@ -483,8 +511,9 @@ struct LoadedImage {
         return true;
     }
 };
-// The three functions' lengths and the deposit range, from the loaded image. False: why says which and what (stand-down).
-bool read_extents(std::string* why) {
+// The pass's two functions' lengths (core: a failure stands down) and the guard's (BaseStockForPlayer and the deposit range: a
+// failure leaves removals only), from the loaded image. why / guard_why say which and what.
+bool read_extents(std::string* why, std::string* guard_why) {
     LoadedImage img;
     if (!img.open()) {
         *why = "the game's exe has no readable .pdata (exception directory)";
@@ -497,23 +526,29 @@ bool read_extents(std::string* why) {
         uintptr_t at;
         uint32_t reach;
         uint32_t* out;
-    } const fns[3] = {{"RebuildBaseStock", L.rebuild, kRebuildReach, &L.rebuild_size},
-                      {"AddToBaseStock", L.add, kAddReach, &L.add_size},
-                      {"BaseStockForPlayer", L.stock_fn, kStockReach, &L.stock_size}};
+        bool guard;
+    } const fns[3] = {{"RebuildBaseStock", L.rebuild, kRebuildReach, &L.rebuild_size, false},
+                      {"AddToBaseStock", L.add, kAddReach, &L.add_size, false},
+                      {"BaseStockForPlayer", L.stock_fn, kStockReach, &L.stock_size, true}};
     for (const Fn& f : fns) {
+        if (f.guard && !g_guard_feat) continue;
         const Extent e = rva(f.at) ? function_extent(img, rva(f.at), f.reach) : Extent{false, 0, "not in the game's exe"};
         if (!e.ok) {
             char b[256];
             std::snprintf(b, sizeof b, "%s: %s (%u bytes, the pattern reaches %u)", f.name, e.why ? e.why : "?", e.size, f.reach);
-            *why = b;
-            return false;
+            if (!f.guard) {
+                *why = b;
+                return false;
+            }
+            *guard_why = b;
+            continue;
         }
         *f.out = e.size;
     }
-    const uint32_t lo = rva(L.deposit_ret) >= kDepositBefore ? rva(L.deposit_ret) - kDepositBefore : 0;
-    if (!lo || !range_in_function(img, lo, lo + kDepositSize)) {
-        *why = "the area deposit's base-stock call does not lie inside one function (.pdata)";
-        return false;
+    if (g_guard_feat && guard_why->empty()) {
+        const uint32_t lo = rva(L.deposit_ret) >= kDepositBefore ? rva(L.deposit_ret) - kDepositBefore : 0;
+        if (!lo || !range_in_function(img, lo, lo + kDepositSize))
+            *guard_why = "the area deposit's base-stock call does not lie inside one function (.pdata)";
     }
     return true;
 }
@@ -532,32 +567,38 @@ std::string code_note(const Dep& d, uintptr_t at, size_t size) {
     std::snprintf(b, sizeof b, "%s is %s%s%s", d.name, state, detail[0] ? ": " : "", detail);
     return b;
 }
-// -1: every range is the game's or kiln.hooks' own; else the first refused one, with its note
-int code_check(std::string* note) {
+// The code states of what the pass relies on (RebuildBaseStock, AddToBaseStock) and, while the guard can still go in, of what
+// the guard relies on (BaseStockForPlayer, the deposit's call): code_verdict's answer, with the refused one's note.
+CodeVerdict code_check(std::string* note) {
     const auto* h = kiln::hooks_v2(g_api);
     if (!h || h->header.size < offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) || !h->code_state) {
         *note = "kiln.hooks' code-state check is not here";
-        return 0;
+        return {Verdict::StandDown, 0};
     }
     struct Range {
         const char* name;
         uintptr_t at;
         size_t size;
-    } const ranges[4] = {{"RebuildBaseStock", L.rebuild, L.rebuild_size},
-                         {"AddToBaseStock", L.add, L.add_size},
-                         {"BaseStockForPlayer", L.stock_fn, L.stock_size},
-                         {"the area deposit's base-stock call", L.deposit_ret - kDepositBefore, kDepositSize}};
+        bool guard;
+    } const all[4] = {{"RebuildBaseStock", L.rebuild, L.rebuild_size, false},
+                      {"AddToBaseStock", L.add, L.add_size, false},
+                      {"BaseStockForPlayer", L.stock_fn, L.stock_size, true},
+                      {"the area deposit's base-stock call", L.deposit_ret ? L.deposit_ret - kDepositBefore : 0, kDepositSize, true}};
+    const bool guard = g_guard_feat && !g_guard_off.load();
+    Range ranges[4];
     Dep deps[4];
-    for (int i = 0; i < 4; ++i) {
+    uint32_t n = 0;
+    for (const Range& r : all) {
+        if (r.guard && !guard) continue;
         uint32_t state = KILN_CODE_UNKNOWN;
         uint64_t generation = 0;
-        deps[i] = Dep{ranges[i].name, KILN_CODE_UNKNOWN, ranges[i].at ? h->code_state(ranges[i].at, ranges[i].size, &state, &generation)
-                                                                     : KILN_ERR_INVALID_ARGUMENT};
-        deps[i].state = state;
+        const KilnResult rc = r.at && r.size ? h->code_state(r.at, r.size, &state, &generation) : KILN_ERR_INVALID_ARGUMENT;
+        ranges[n] = r;
+        deps[n++] = Dep{r.name, state, rc, r.guard};
     }
-    const int bad = first_refused(deps, 4);
-    if (bad >= 0) *note = code_note(deps[bad], ranges[bad].at, ranges[bad].size);
-    return bad;
+    const CodeVerdict v = code_verdict(deps, n);
+    if (v.first >= 0) *note = code_note(deps[v.first], ranges[v.first].at, ranges[v.first].size);
+    return v;
 }
 void stand_down(const std::string& why, const char* row, uint32_t reason = KILN_CAP_REASON_FAULTED) {
     g_off.store(true);
@@ -574,31 +615,43 @@ bool install() {
     std::lock_guard il(g_install_mu);
     if (g_hooks_on.load() || g_off.load()) return g_hooks_on.load();
     std::string note;
-    if (code_check(&note) >= 0) {
+    const CodeVerdict v = code_check(&note);
+    if (v.verdict == Verdict::StandDown) {
         stand_down(note, "another module patched the code the live crafting-stock overlay needs (see kiln.log)");
         return false;
     }
+    if (v.verdict == Verdict::RemovalsOnly) guard_off(note);
     // the guard first: no container is added before the area deposit's view can be cut back
-    if (!h_deposit.install(g_api, g_owner, L.deposit_ret, &hk_deposit, "stations/AreaDepositStockRet")) {
-        stand_down(std::string("the area deposit's guard (stations/AreaDepositStockRet) could not be hooked: ") +
-                       (h_deposit.error() ? h_deposit.error() : "refused"),
-                   "the live crafting-stock overlay's hook could not be installed (see kiln.log)");
-        return false;
+    if (g_guard_feat && !g_guard_off.load()) {
+        if (h_deposit.install(g_api, g_owner, L.deposit_ret, &hk_deposit, "stations/AreaDepositStockRet"))
+            g_guard_on.store(true);
+        else
+            guard_off(std::string("stations/AreaDepositStockRet could not be hooked: ") + (h_deposit.error() ? h_deposit.error() : "refused"));
     }
     if (!h_rebuild.install(g_api, g_owner, L.rebuild, reinterpret_cast<void*>(&hk_rebuild), "stations/RebuildBaseStock")) {
-        h_deposit.revoke();
+        if (g_guard_on.exchange(false)) h_deposit.revoke();
         stand_down(std::string("stations/RebuildBaseStock could not be hooked: ") + (h_rebuild.error() ? h_rebuild.error() : "refused"),
                    "the live crafting-stock overlay's hook could not be installed (see kiln.log)");
         return false;
     }
     g_hooks_on.store(true);
-    set_status(KILN_BASESTOCK_ACTIVE, "the hooks are in (RebuildBaseStock post-hook, the area deposit's guard)");
-    LOGI("stations: the live crafting-stock overlay is on: a post-hook on RebuildBaseStock edits the bases' crafting stock lists "
-         "after the game's rebuild, and the area deposit's view is cut back to the game's own entries");
+    if (g_guard_on.load() && !g_guard_off.load()) {
+        set_status(KILN_BASESTOCK_ACTIVE, "the hooks are in (RebuildBaseStock post-hook, the area deposit's guard)");
+        LOGI("stations: the live crafting-stock overlay is on: a post-hook on RebuildBaseStock edits the bases' crafting stock lists "
+             "after the game's rebuild, and the area deposit's view is cut back to the game's own entries");
+    } else {
+        LOGI("stations: the live crafting-stock overlay is on for templates taken out of crafting stock only (a post-hook on "
+             "RebuildBaseStock; the area deposit's guard cannot go in)");
+    }
     return true;
 }
 
 void fault_pre() {
+    if (g_guard_fault.exchange(false)) {
+        char b[96];
+        std::snprintf(b, sizeof b, "the area deposit's guard faulted (0x%08lx)", g_fault_code.load());
+        guard_off(b);  // the hook already stopped the adds; this says it
+    }
     if (!g_fault_report.exchange(false)) return;
     const unsigned long code = g_fault_code.load();
     set_status(KILN_BASESTOCK_STOOD_DOWN, "the overlay faulted (see kiln.log)");
@@ -627,9 +680,10 @@ void world_pre(int kind, uintptr_t world) {
         if (!world) return;
         ++w.steps;
         const uint64_t v = g_values.version();
-        if (v != w.version) {
+        const uint32_t gen = g_guard_gen.load();
+        if (v != w.version || gen != w.guard_gen) {
             const auto values = g_values.list();
-            PlanJob j{w.storage, &values, {}, nullptr, false};
+            PlanJob j{w.storage, &values, !g_guard_off.load(), {}, nullptr, false};
             unsigned long code = 0;
             const bool read = values.empty() || guarded(&j, &plan_impl, &code);
             if (!values.empty() && (!read || !j.ok)) {
@@ -647,12 +701,14 @@ void world_pre(int kind, uintptr_t world) {
             const bool was = !w.sets.empty();
             w.sets = std::move(j.out);
             w.version = v;
+            w.guard_gen = gen;
             w.dirty = true;
             armed_changed();
-            if (!w.sets.empty() || was)
+            if (!w.sets.empty() || was || w.sets.refused)
                 LOGI("stations: crafting stock overlay (%s): %zu template(s) made crafting stock, %zu taken out (%u value(s) equal "
-                     "to the world's own, %u template(s) not in this world)",
-                     w.label, w.sets.add.size(), w.sets.remove.size(), w.sets.unchanged, w.sets.unknown);
+                     "to the world's own, %u template(s) not in this world, %u made crafting stock refused: the area deposit's "
+                     "guard cannot go in)",
+                     w.label, w.sets.add.size(), w.sets.remove.size(), w.sets.unchanged, w.sets.unknown, w.sets.refused);
         }
         if (w.sets.empty()) {
             w.cache.clear();
@@ -684,7 +740,9 @@ void world_pre(int kind, uintptr_t world) {
     }
     if (recheck) {
         std::string note;
-        if (code_check(&note) >= 0) {
+        const CodeVerdict verdict = code_check(&note);
+        if (verdict.verdict == Verdict::RemovalsOnly) guard_off(note + " (patched after the hooks went in)");
+        if (verdict.verdict == Verdict::StandDown) {
             {
                 // this frame's lists may hold Kiln's entries: the marks stay until each world's next rebuild
                 std::lock_guard lock(g_mu);
@@ -745,8 +803,7 @@ KilnResult KILN_CALL t_set(const uint8_t* guid, int32_t value) {
     if (!guid) return KILN_ERR_INVALID_ARGUMENT;
     Guid g;
     std::memcpy(g.b, guid, 16);
-    const uint32_t s = g_status.load();
-    if (value >= 0 && (s == KILN_BASESTOCK_UNAVAILABLE || s == KILN_BASESTOCK_STOOD_DOWN)) return KILN_ERR_UNAVAILABLE;
+    if (!set_accepts(g_status.load(), value)) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
     return g_values.set(g, value);
 }
@@ -801,11 +858,9 @@ void basestock_resolve() {
     }
     uintptr_t add = 0, map_find = 0, get_component = 0;
     const bool syms = sym("stations/RebuildBaseStock", &L.rebuild) && sym("stations/AddToBaseStock", &add) &&
-                      sym("stations/AreaDepositStockRet", &L.deposit_ret) && sym("stations/BaseStockForPlayer", &L.stock_fn) &&
                       sym("items/ComponentMapFind", &map_find) && sym("GetComponent", &get_component);
     const bool csts = cst("stations/bases.count", &L.bases_count) && cst("stations/bases.stride", &L.stride) &&
                       cst("stations/stock.items", &L.items) && cst("stations/stock.items_count", &L.items_count) &&
-                      cst("stations/deposit.view", &L.view) && cst("stations/deposit.view_count", &L.view_count) &&
                       cst("stations/registry.tpl_components", &L.tpl_components) && cst("items/registry.components", &L.dyn_components) &&
                       cst("spawn/storage.entity_map", &L.entity_map) && cst("spawn/storage.entity_map_cap", &L.entity_cap) &&
                       cst("spawn/storage.entity_records", &L.entity_records) && cst("spawn/record.id", &L.rec_id) &&
@@ -814,17 +869,14 @@ void basestock_resolve() {
                       cst("spawn/template.components", &L.tpl_bits) && cst("items/hmap.bits", &L.hmap_bits) &&
                       cst("items/hmap.keys", &L.hmap_keys) && cst("items/hmap.count", &L.hmap_count) &&
                       cst("world.storage", &L.world_storage);
-    // the layout the logic assumes: list A {ptr, count} records 0x130 apart, the view {ptr, count} on the deposit's frame,
-    // the call's return 5 bytes after its E8
-    const bool layout = syms && csts && L.stride == 0x130 && L.items_count == L.items + 8 && L.view_count == L.view + 8 &&
-                        L.view > 0 && L.view < 0x80 && L.bases_count > 0 && L.bases_count < L.items && L.world_storage > 0 &&
-                        L.entity_cap > L.entity_map && L.entity_records > L.entity_map && L.tmap_cap > L.tmap &&
-                        L.tmap_values > L.tmap && L.hmap_keys > 0 && L.hmap_bits > 0 && L.hmap_count > 0 &&
-                        calls(L.deposit_ret, L.stock_fn);
+    // the layout the pass assumes: list A {ptr, count} records 0x130 apart
+    const bool layout = syms && csts && L.stride == 0x130 && L.items_count == L.items + 8 && L.bases_count > 0 &&
+                        L.bases_count < L.items && L.world_storage > 0 && L.entity_cap > L.entity_map &&
+                        L.entity_records > L.entity_map && L.tmap_cap > L.tmap && L.tmap_values > L.tmap && L.hmap_keys > 0 &&
+                        L.hmap_bits > 0 && L.hmap_count > 0;
     if (!layout) {
         const char* why = !syms || !csts ? "a symbol or constant of stations.stock_overlay did not resolve"
-                                         : "a layout constant of stations.stock_overlay, or the area deposit's call of "
-                                           "BaseStockForPlayer, does not check out";
+                                         : "a layout constant of stations.stock_overlay does not check out";
         set_status(KILN_BASESTOCK_UNAVAILABLE, why);
         lower(KILN_CAP_REASON_SYMBOL_MISSING, why);
         LOGW("stations: the live crafting-stock overlay is unavailable: %s", why);
@@ -840,15 +892,30 @@ void basestock_resolve() {
     L.map_find = reinterpret_cast<MapFindFn>(map_find);
     L.get_component = reinterpret_cast<GetComponentFn>(get_component);
     L.add = add;
+    // follow-up B: the area deposit's guard on its own (its feature, its view on the deposit's frame, the call's target)
+    std::string guard_why;
+    if (!g_api->feature(str(kGuardCap)))
+        guard_why = "stations.stock_overlay_guard did not resolve on this game build";
+    else if (!sym("stations/AreaDepositStockRet", &L.deposit_ret) || !sym("stations/BaseStockForPlayer", &L.stock_fn) ||
+             !cst("stations/deposit.view", &L.view) || !cst("stations/deposit.view_count", &L.view_count))
+        guard_why = "a symbol or constant of stations.stock_overlay_guard did not resolve";
+    else if (L.view_count != L.view + 8 || L.view <= 0 || L.view >= 0x80 || !calls(L.deposit_ret, L.stock_fn))
+        guard_why = "the area deposit's view or its call of BaseStockForPlayer does not check out";
+    g_guard_feat = guard_why.empty();
     std::string why;
-    if (!read_extents(&why)) {
+    if (!read_extents(&why, &guard_why)) {
         stand_down(why, "the live crafting-stock overlay's code ranges do not check out on this build (see kiln.log)",
                    KILN_CAP_REASON_SYMBOL_MISSING);
         return;
     }
     g_feat = true;
     set_status(KILN_BASESTOCK_READY, "values apply: the hooks go in when a world first has an overlay entry");
-    LOGI("stations: the live crafting-stock overlay is ready (kiln.internal.basestock; hooks on demand)");
+    if (!guard_why.empty()) {
+        g_guard_feat = false;
+        guard_off(guard_why, KILN_CAP_REASON_SYMBOL_MISSING);
+    }
+    LOGI("stations: the live crafting-stock overlay is ready (kiln.internal.basestock; hooks on demand%s)",
+         g_guard_off.load() ? "; templates taken out only" : "");
 }
 
 KilnResult basestock_publish(const KilnApi* api, KilnOwner owner) {

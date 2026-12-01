@@ -32,8 +32,13 @@
 #define KILN_BASESTOCK_READY 0u       /* values apply: the hooks go in when a world first has an overlay entry */
 #define KILN_BASESTOCK_ACTIVE 1u      /* the hooks are in and a world has an overlay entry */
 #define KILN_BASESTOCK_UNAVAILABLE 2u /* not on this build or side (sigdb feature stations.stock_overlay, its layout, kiln.hooks) */
-#define KILN_BASESTOCK_STOOD_DOWN 3u  /* another module patched the code it needs (Cross-Base Storage, Unified Tweaks Live),
-                                         a hook could not go in, or the overlay faulted: no value applies until a restart */
+#define KILN_BASESTOCK_STOOD_DOWN 3u  /* another module patched the code the pass needs (RebuildBaseStock, AddToBaseStock:
+                                         Cross-Base Storage), its code ranges do not check out, its hook could not go in, or
+                                         the overlay faulted: no value applies until a restart */
+#define KILN_BASESTOCK_REMOVALS_ONLY 4u /* the area deposit's guard cannot go in (Unified Tweaks Live inside BaseStockForPlayer,
+                                           another module at the deposit's call, or its sigdb feature stations.stock_overlay_guard
+                                           is off): templates taken out apply, templates made crafting stock do not (the
+                                           storage binder refuses such an entry per entry with status()'s reason) */
 
 extern "C" {
 
@@ -43,7 +48,8 @@ typedef struct KilnBaseStockInternalApi {
      * value (the game's own again), 0 not crafting stock, 1 crafting stock. KILN_OK: taken (the worlds follow from their next
      * step); KILN_ERR_INVALID_ARGUMENT: a null or all-zero guid, a value outside -1..1; KILN_ERR_BUFFER_TOO_SMALL: 1024
      * templates hold a value; KILN_ERR_UNAVAILABLE: the overlay is off here (status() says why), nothing kept (-1 is always
-     * taken) */
+     * taken). With KILN_BASESTOCK_REMOVALS_ONLY a 1 is kept but makes no entry where the template lacks the component: the
+     * caller refuses such an entry itself (it knows the game's own value) */
     KilnResult(KILN_CALL* set)(const uint8_t* guid, int32_t value);
     /* Any thread: every value dropped (the server world stopped) */
     void(KILN_CALL* clear)(void);
