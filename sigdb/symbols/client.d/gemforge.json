@@ -157,6 +157,32 @@
         }
       ]
     },
+    "@ui/GemForgeGrid.state": {
+      "comment": "ui/GemForgeGrid's own accesses of its selection state (rdi = rcx) and candidate array header (r12 = rdx): the mode byte at +0 (movzx eax, byte [rdi]; ui/gemforge.mode), the selected InventorySlotId stored as one qword at +ui/gemforge.selected, the selected weapon's ItemView copied to +ui/gemforge.weapon, the array's count (+ui/gemforge.arrayCount) and data (+0, ui/gemforge.arrayData). The same bytes on clients 26430625 and 27054636. The header's capacity (+0x10, ui/gemforge.arrayCapacity) is pinned by ui/GemForgeSourceRet (the GEMS list's header built as data, count, capacity 0x100)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/GemForgeGrid",
+            "size": 2816
+          },
+          "pattern": "0F B6 07 48 8B 95 ?? ?? ?? ?? 3C 02 74 08 48 89 57 {ui/gemforge.selected:d8} 3C 03 74 ?? 0F 28 45 ?? 0F 28 4D ?? 0F 11 47 {ui/gemforge.weapon:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/GemForgeGrid",
+            "size": 2816
+          },
+          "pattern": "4D 8B 74 24 {ui/gemforge.arrayCount:d8} 0F 29 B4 24"
+        },
+        {
+          "scope": {
+            "symbol": "ui/GemForgeGrid",
+            "size": 2816
+          },
+          "pattern": "49 8B 04 24 42 0F 10 34 30"
+        }
+      ]
+    },
     "ui/GemForgeSelectResolve": {
       "comment": "ui.gemforge.sources (0.2.0-dev.29.15, GitHub issue 61): in ui/GemForgeMenu, the end of the loop that resolves the selected row's InventorySlotId (state+0x10) in the local model's main views (+0x2d8/+0x2e0) into the frame's selected view at rbp-0x20 (item at rbp-0x18); found or not, both paths meet at this mov rax,[UiApp]. Client 26430625 0xcacfa4. Kiln's mid hook fills the selected view for a chest gem the server offered (a key the model does not hold) and sets rcx to its item, as the found path does",
       "find": [
@@ -226,16 +252,16 @@
       "value": 0
     },
     "ui/gemforge.selected": {
-      "value": 16
+      "min_votes": 1
     },
     "ui/gemforge.weapon": {
-      "value": 24
+      "min_votes": 1
     },
     "ui/gemforge.arrayData": {
       "value": 0
     },
     "ui/gemforge.arrayCount": {
-      "value": 8
+      "min_votes": 1
     },
     "ui/gemforge.arrayCapacity": {
       "value": 16
@@ -260,7 +286,13 @@
         "ui/GemForgeWeaponsCall",
         "ui/GemForgeSwitch",
         "ui/GemForgeEnd",
-        "ui/GemForgeLowerBoundary"
+        "ui/GemForgeLowerBoundary",
+        "@ui/GemForgeGrid.state",
+        "@ui/gemforge.socketFields",
+        "@ui/gemforge.modelFields",
+        "@ui/PlayerUiUpdate.local",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/gemforge.sockets",
@@ -309,7 +341,11 @@
         "ui/GemForgeActions",
         "ui/GemForgeAffordSlot",
         "ui/GemForgeAffordUpgrade",
-        "@ui/GemForgeActions.call"
+        "@ui/GemForgeActions.call",
+        "@ui/GemForgeGrid.state",
+        "ui/GemForgeSourceRet",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/gemforge.selected",

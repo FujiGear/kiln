@@ -69,7 +69,7 @@
             "symbol": "ui/XpLineDraw",
             "size": 544
           },
-          "pattern": "33 D2 48 8D 4C 24 {ui/xp.frameObj:d8} E8 {ui/UiChildFrame:rel32} 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 45 33 C9 0F 29 74 24 20 48 8D 4D {ui/xp.textObj:d8} F2 0F 11 7C 24 30 4C 8B 80 C8 00 00 00 49 81 C0 {ui/xp.labelStyle:d32} E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 66 0F 6F 0D {ui/XpLabelMargins:rel32} C6 45 {ui/xp.textShown:d8} 01 0F 11 4C 24 20 48 8B 88 C8 00 00 00 F3 0F 10 81 {ui/xp.smallSize:d32} 48 8B 4D {ui/xp.textNode:d8} 66 83 8D {ui/xp.textFlags:d32} 08 F3 0F 11 85 {ui/xp.textSize:d32} E8 {ui/UiNodeMargins:rel32} 48 8D 4C 24 40 E8 {ui/UiPlate:rel32} 48 8D 4D 20 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8"
+          "pattern": "33 D2 48 8D 4C 24 {ui/xp.frameObj:d8} E8 {ui/UiChildFrame:rel32} 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 45 33 C9 0F 29 74 24 20 48 8D 4D {ui/xp.textObj:d8} F2 0F 11 7C 24 30 4C 8B 80 C8 00 00 00 49 81 C0 {ui/xp.labelStyle:d32} E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8D 54 24 20 66 0F 6F 0D {ui/XpLabelMargins:rel32} C6 45 {ui/xp.textShown:d8} 01 0F 11 4C 24 20 48 8B 88 C8 00 00 00 F3 0F 10 81 {ui/xp.smallSize:d32} 48 8B 4D {ui/xp.textNode:d8} 66 83 8D {ui/xp.textFlags:d32} 08 F3 0F 11 85 {ui/xp.textSize:d32} E8 {ui/UiNodeMargins:rel32} 48 8D 4C 24 40 E8 {ui/UiPlate:rel32} 48 8D 4D 20 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8 {ui/UiFrameEnd:rel32}"
         }
       ]
     },

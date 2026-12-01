@@ -9,7 +9,10 @@
       "symbols": [
         "ui/ItemSlot",
         "ui/SlotGeometry",
-        "ui/GameUiFrame"
+        "ui/GameUiFrame",
+        "ui/ItemSlotResult",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/slot.resultBytes",
@@ -33,7 +36,10 @@
       "symbols": [
         "ui/ItemSlot",
         "ui/SlotGeometry",
-        "ui/GameUiFrame"
+        "ui/GameUiFrame",
+        "ui/ItemSlotResult",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/slot.resultBytes",

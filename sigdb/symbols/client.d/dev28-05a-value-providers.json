@@ -19,10 +19,11 @@
     "ui/SlotBarDraw": {
       "find": [
         {
-          "pattern": "0F 10 45 80 48 8D 4D 20 F2 0F 10 4D 90 0F 11 45 58 F2 0F 11 4D 68 E8 ?? ?? ?? ?? 49 8B 07",
-          "offset": 22
+          "pattern": "0F B7 43 {ui/view.fuel:d8} 89 45 24 0F B7 43 {ui/view.fuelMax:d8} 89 45 28 48 8B 05 ?? ?? ?? ?? F3 0F 11 45 20 48 8B 88 {ui/ui.config:d32} 48 8B 81 ?? ?? ?? ?? 48 81 C1 ?? ?? ?? ?? 48 89 45 4C E8 ?? ?? ?? ?? 8B D0 48 8D 4D 80 E8 ?? ?? ?? ?? 44 88 75 2D 0F 10 45 80 48 8D 4D 20 F2 0F 10 4D 90 0F 11 45 58 F2 0F 11 4D 68 E8 ?? ?? ?? ?? 49 8B 07",
+          "offset": 93
         }
-      ]
+      ],
+      "comment": "The inventory slot's bar draw call (rcx = the temporary Bar at rbp + 0x20, rbx = the slot's ItemView). The pattern holds the fuel branch's fills on both clients: fraction at Bar +0 (movss [rbp+0x20]), the view's u16 fuel (+ui/view.fuel) and maximum (+ui/view.fuelMax) widened to the Bar's current +4 and max +8 (rbp+0x24/+0x28), the label block at +0x38/+0x48 (rbp+0x58/+0x68): ui/bar.fraction, ui/bar.current, ui/bar.max, ui/bar.label"
     },
     "ui/PlayerUiUpdate": {
       "find": [
@@ -37,6 +38,18 @@
         {
           "pattern": "0F B7 88 84 00 00 00 89 8E {ui/play.health:d32} 48 8B 85 ?? ?? ?? ?? 0F B7 88 86 00 00 00 89 8E {ui/play.healthMax:d32}",
           "offset": 7
+        }
+      ]
+    },
+    "@ui/PlayerUiUpdate.local": {
+      "comment": "The player-UI update's store of the iterated entity into the play data (mov ecx, [rax]; mov [rsi + play.localEntity], ecx) right after the iterator's entity lookup and before the pairs: 0x18 on client 26430625, 0x20 on 27054636. kiln.ui.values compares it with the local player at ui/PlayerUiPlayCapture and after the update",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlayerUiUpdate",
+            "size": 4096
+          },
+          "pattern": "48 8B CF E8 ?? ?? ?? ?? 0F 57 C0 0F 57 C9 0F 57 D2 8B 08 89 4E {ui/play.localEntity:d8}"
         }
       ]
     },
@@ -98,7 +111,7 @@
     "@ui/Models.fields": {
       "find": [
         {
-          "pattern": "48 8D 8E 60 30 00 00 BA 01 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 69 8E {ui/play.modelsCount:d32} 70 8F 00 00 48 03 8E {ui/play.models:d32}",
+          "pattern": "48 8D 8E 60 30 00 00 BA 01 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 69 8E {ui/play.modelsCount:d32} {ui/model.stride:d32} 48 03 8E {ui/play.models:d32}",
           "offset": 0
         }
       ]
@@ -106,16 +119,71 @@
     "@ui/Views.fields": {
       "find": [
         {
-          "pattern": "40 32 ED 49 8D 9E {ui/model.views:d32} 40 88 AC 24 70 01",
+          "pattern": "40 32 ED 49 8D ?? {ui/model.views:d32} 40 88 AC 24 ?? 01 00 00",
           "offset": 0
+        }
+      ],
+      "comment": "ui/ViewFill's model views array (lea rbx, [model + model.views]; its count at +8 and capacity at +0x10 follow): the same bytes on clients 26430625 and 27054636 but the model register (r13 / r14) and the frame slot"
+    },
+    "@ui/ViewFill.call": {
+      "comment": "The player-UI update's model filler (called from PlayerUiUpdate's three model passes) calls ui/ViewFill once per model: it appends every view of the model to model+model.views and fills it (the one place the game writes an ItemView's fields; client 26430625 0x2aff40, 27054636 0x2b2cc0). The same call bytes on both builds",
+      "find": [
+        {
+          "pattern": "4C 8D 4C 24 30 0F 10 44 24 30 48 89 44 24 50 48 8D 94 24 D0 01 00 00 48 8B 44 24 78 4D 8B C7 48 89 44 24 58 48 8B CB 48 8D 44 24 50 0F 29 44 24 30 48 89 44 24 20 44 89 74 24 40 E8 {ui/ViewFill:rel32} C6 83"
         }
       ]
     },
-    "@ui/ViewPide.fields": {
+    "@ui/ViewFill.fields": {
+      "comment": "ui/ViewFill's own stores of the ItemView fields, each site one pattern that matches clients 26430625 (view in r14) and 27054636 (r15): (1) the appended entry: index*9 (lea rcx, [rax+rax*8]) scaled by 8 = ui/view.stride 0x48, zeroed through +0x48; (2) the InventorySlotId as one qword (page u32 at ui/view.inventoryPage 0, slot byte at ui/view.slotIndex 4: shr rcx, 0x20; cmp cl, [rdx+4]) and the model's view count; (3) the item id; (4) count 1 and the item entity (pide); (5) the NetworkDurability pair (u16s widened); (6) level and rarity; (7) the NetworkFuel pair (u16)",
       "find": [
         {
-          "pattern": "41 89 5F {ui/view.pide:d8} 49 8B 0E 49 8B BD A0 02 00",
-          "offset": 0
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "48 8B 43 08 0F 57 C0 48 8D 0C C0 48 8B 03 0F 11 04 C8 0F 11 44 C8 10 4C 8D ?? C8 33 C0 41 0F 11 ?? 20 41 0F 11 ?? 30 49 89 ?? 40"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "48 8B C8 48 C1 E9 20 49 89 ?? 3B 02 75 ?? 3A 4A 04 75 10 41 8B ?? {ui/model.viewsCount:d32} FF C8 41 89"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "83 7C 98 04 00 0F 84 ?? ?? ?? ?? 8B 04 98 41 89 ?? {ui/view.item:d8} 45 0F B6 ?? 30"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "41 C7 ?? {ui/view.count:d8} 01 00 00 00 8B 5C 98 08 41 89 ?? {ui/view.pide:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "0F B7 01 41 89 ?? {ui/view.durability:d8} 0F B7 41 02 41 89 ?? {ui/view.durabilityMax:d8} F6 45 0E 01"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "84 C0 74 04 41 89 ?? {ui/view.level:d8} 0F B6 45 10 41 88 ?? {ui/view.rarity:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ViewFill",
+            "size": 2304
+          },
+          "pattern": "0F B7 ?? 66 41 89 ?? {ui/view.fuel:d8} 0F B7 ?? 02 66 41 89 ?? {ui/view.fuelMax:d8}"
         }
       ]
     },
@@ -152,10 +220,34 @@
       ]
     },
     "ui/ItemSlot": {
+      "comment": "ItemSlot(out32, descriptor, options, context). One strategy per build shape: client 27054636 (no push of rsi; the descriptor's fields after its view pointer moved by 8), then client 26430625",
       "find": [
         {
-          "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 57",
+          "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 57 41 55 41 56 41 57 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 4C 8B FA",
           "offset": 0
+        },
+        {
+          "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 56 57 41 55 41 56 41 57 48 8D A8 A8 FD FF FF 48 81 EC 20 03 00 00 4C 8B FA 0F 29 70 A8 33 D2 48 8D 4D 90 4D 8B F1 E8 ?? ?? ?? ??",
+          "offset": 0
+        }
+      ]
+    },
+    "ui/ItemSlotResult": {
+      "comment": "ItemSlot's copy of its 0x20-byte result through the hidden return pointer at the end: the slot's rect (16 bytes) at +0, its 16 state bytes at +ui/slot.hoverCandidate (= ui/slot.resultBytes - 16). One strategy per build shape: client 26430625 (the rect through rax), 27054636 (the rect in xmm8)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ItemSlot",
+            "size": 3328
+          },
+          "pattern": "48 8B 9D ?? ?? ?? ?? 48 8D 4D ?? 0F 10 00 0F 11 03 0F 10 44 24 ?? 0F 11 43 {ui/slot.hoverCandidate:d8} E8"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ItemSlot",
+            "size": 3328
+          },
+          "pattern": "48 8B 9D ?? ?? ?? ?? 48 8D 4D ?? 0F 10 44 24 ?? 44 0F 11 03 0F 11 43 {ui/slot.hoverCandidate:d8} E8"
         }
       ]
     },
@@ -227,22 +319,22 @@
       "min_votes": 1
     },
     "ui/model.stride": {
-      "value": 36720
+      "min_votes": 1
     },
     "ui/model.viewsCount": {
-      "value": 736
+      "min_votes": 1
     },
     "ui/view.stride": {
       "value": 72
     },
     "ui/view.fuel": {
-      "value": 32
+      "min_votes": 1
     },
     "ui/view.fuelMax": {
-      "value": 34
+      "min_votes": 1
     },
     "ui/view.item": {
-      "value": 8
+      "min_votes": 1
     },
     "ui/detail.view": {
       "value": 24
@@ -263,7 +355,7 @@
       "value": 32
     },
     "ui/slot.hoverCandidate": {
-      "value": 16
+      "min_votes": 1
     },
     "ui/play.localEntity": {},
     "ui/model.owner": {
@@ -276,19 +368,19 @@
       "value": 4
     },
     "ui/view.count": {
-      "value": 16
+      "min_votes": 1
     },
     "ui/view.durability": {
-      "value": 24
+      "min_votes": 1
     },
     "ui/view.durabilityMax": {
-      "value": 28
+      "min_votes": 1
     },
     "ui/view.level": {
-      "value": 36
+      "min_votes": 1
     },
     "ui/view.rarity": {
-      "value": 44
+      "min_votes": 1
     },
     "ui/held.pide_stack": {
       "min_votes": 2
@@ -300,7 +392,9 @@
         "ui/DetailBarDraw",
         "ui/FuelToCharges",
         "ui/WaterChargeAmount",
-        "ui/UiApp"
+        "ui/UiApp",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/detail.view",
@@ -328,7 +422,9 @@
     },
     "ui.values.slot": {
       "symbols": [
-        "ui/SlotBarDraw"
+        "ui/SlotBarDraw",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/bar.fraction",
@@ -351,7 +447,8 @@
       "symbols": [
         "ui/PlayerUiUpdate",
         "ui/PlayerUiPlayCapture",
-        "ui/HudStatus"
+        "ui/HudStatus",
+        "@ui/PlayerUiUpdate.local"
       ],
       "constants": [
         "ui/play.localEntity",
@@ -369,7 +466,13 @@
         "ui/PlayerUiPlayCapture",
         "ui/HeldItemCapture",
         "ui/HeldFuelStore",
-        "ui/HeldPideStore"
+        "ui/HeldPideStore",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields",
+        "@ui/PlayerUiUpdate.local",
+        "@ui/Views.fields",
+        "@ui/Models.fields",
+        "@ui/gemforge.modelFields"
       ],
       "constants": [
         "ui/play.localEntity",
@@ -399,7 +502,9 @@
     "ui.values.tooltip_lines": {
       "symbols": [
         "ui/ItemDetail",
-        "ui/DetailLinesAppend"
+        "ui/DetailLinesAppend",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/view.stride",
@@ -420,7 +525,10 @@
       "symbols": [
         "ui/ItemSlot",
         "ui/SlotGeometry",
-        "ui/GameUiFrame"
+        "ui/GameUiFrame",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields",
+        "ui/ItemSlotResult"
       ],
       "constants": [
         "ui/slot.resultBytes",

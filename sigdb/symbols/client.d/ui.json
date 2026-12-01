@@ -117,9 +117,17 @@
       "find": [
         {
           "pattern": "39 B8 {ui/play.target:d32} 74 ?? 8B 90 ?? ?? 00 00 85 D2 74 ?? 66 89 BD ?? ?? ?? ?? B8 ?? ?? ?? 00"
-        },
+        }
+      ]
+    },
+    "ui/HudCraftingTargetCheck": {
+      "comment": "The HUD's second test of play+ui/play.target (was the probe @ui/HudCrafting.fields' second strategy; a probe needs every strategy to match). One strategy per build shape: client 27054636 (cmp [rax + 0x2e48], edi), then client 26430625 (mov r9d, [rax + 0x2e48])",
+      "find": [
         {
           "pattern": "39 B8 {ui/play.target:d32} 0F 84 ?? ?? ?? ?? 39 B8 48 2E 00 00 0F 84"
+        },
+        {
+          "pattern": "39 B8 {ui/play.target:d32} 0F 84 ?? ?? ?? ?? 44 8B 88 ?? ?? 00 00 45 85 C9 74 ?? 66 89 BD ?? ?? ?? ?? B8 ?? ?? ?? 00"
         }
       ]
     },

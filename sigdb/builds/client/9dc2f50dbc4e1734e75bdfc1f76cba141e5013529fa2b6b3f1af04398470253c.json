@@ -50,8 +50,8 @@
     }
   ],
   "declared": {
-    "symbols": 1531,
-    "constants": 1474,
+    "symbols": 1539,
+    "constants": 1478,
     "features": 352
   },
   "features": {
@@ -63,7 +63,7 @@
     "abilities.sequences": true,
     "assets.content": true,
     "assets.resources": true,
-    "assets.ui_icons": false,
+    "assets.ui_icons": true,
     "audio.narration": true,
     "audio.play": true,
     "audio.voiceover": true,
@@ -88,7 +88,7 @@
     "chat.send": true,
     "chat.ui.completion": true,
     "chat.ui.input": true,
-    "client.crosshair_trace": false,
+    "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": true,
     "client.input_observation": true,
@@ -382,8 +382,8 @@
     "ui.system_menu": true,
     "ui.tooltip.lines": true,
     "ui.tooltip.values": true,
-    "ui.values.detail": false,
-    "ui.values.held": false,
+    "ui.values.detail": true,
+    "ui.values.held": true,
     "ui.values.hud": true,
     "ui.values.slot": true,
     "ui.values.tooltip_lines": true,
@@ -436,6 +436,7 @@
     "assets/ResourceInit": "0x10a73e0",
     "assets/ResourceKeyOf": "0x10a6d90",
     "assets/ResourcesByType": "0x10a9760",
+    "assets/UiTextureAlloc": "0xa48a00",
     "assets/UiTexturePopulate": "0xa5c840",
     "audio/InstanceLookup": "0x1082600",
     "audio/SoundIsPlaying": "0x1085960",
@@ -517,6 +518,8 @@
     "chatui/TextInputState": "0xb0ee00",
     "client/CrosshairObserved": "0x297d88",
     "client/CrosshairTrace": "0x28ed30",
+    "client/CrosshairTraceResult": "0x28f53b",
+    "client/CrosshairTraceRows": "0x28f3d6",
     "client/InputDigital": "0x2499a0",
     "client/InputMessage": "0x3ad230",
     "client/InputMessageCopy": "0x3ad2c0",
@@ -1215,6 +1218,7 @@
     "ui/ConfirmZero": "0xb98cd2",
     "ui/CraftingMenu": "0xb89d70",
     "ui/DetailAfterStats": "0xc1d3c3",
+    "ui/DetailBarDraw": "0xc1fbd2",
     "ui/DetailContentEnd": "0xc1da20",
     "ui/DetailHeaderModel": "0xc1c940",
     "ui/DetailLinesAppend": "0xc1dc05",
@@ -1305,10 +1309,14 @@
     "ui/GemForgeSwitch": "0xc71445",
     "ui/GemForgeWeaponsCall": "0xcc8283",
     "ui/GemForgeWeaponsMask": "0xcc7f39",
+    "ui/HeldFuelStore": "0x2be9a3",
     "ui/HeldItemCapture": "0x2be99e",
+    "ui/HeldPideStore": "0x2be835",
+    "ui/HudCraftingTargetCheck": "0xbf3cd9",
     "ui/HudStatus": "0xc78fe0",
     "ui/ItemDetail": "0xc1c3e0",
     "ui/ItemSlot": "0xc0f350",
+    "ui/ItemSlotResult": "0xc0ffdd",
     "ui/LootLogWindow": "0xc30d00",
     "ui/LootLogXpDrawCall": "0xc3135f",
     "ui/LootLogXpUpdateCall": "0xc31021",
@@ -1343,6 +1351,8 @@
     "ui/SystemMenuColumnOpened": "0xcee9a1",
     "ui/SystemMenuEntry": "0xcccdc0",
     "ui/SystemMenuSettings": "0xceec78",
+    "ui/TooltipColorRecipe": "0xc1d02b",
+    "ui/TooltipDescRecipe": "0xc1d3e7",
     "ui/UiApp": "0x287a4c8",
     "ui/UiChildFrame": "0xa43220",
     "ui/UiFrameEnd": "0xa466d0",
@@ -1357,6 +1367,7 @@
     "ui/UiStateIsNew": "0x11e9720",
     "ui/UiStateNop": "0xa41f50",
     "ui/UiVStack": "0xa42de0",
+    "ui/ViewFill": "0x2b2cc0",
     "ui/WaterChargeAmount": "0xebf540",
     "ui/XpLabelMargins": "0x1dcdad0",
     "ui/XpLineDraw": "0xd11580",
@@ -1426,6 +1437,7 @@
     "assets/svc.data": "0x7e8",
     "assets/svc.key_of": "0x7e0",
     "assets/svc.submit": "0x808",
+    "assets/uitex.free_count": "0x3510",
     "assets/uitex.map": "0x3548",
     "assets/uitex.populated": "0x36c0",
     "assets/uitex.resources": "0x18",
@@ -1568,6 +1580,7 @@
     "client/cpi.cursor_flags": "0x368",
     "client/cpi.digital": "0x3b0",
     "client/cpi.stock": "0xa0",
+    "client/crosshair.distance": "0x58",
     "client/crosshair.hit": "0xb00",
     "client/input.entity": "0x65c",
     "client/input.play": "0x3df8",
@@ -2655,6 +2668,7 @@
     "ui/gemforge.weapon": "0x18",
     "ui/gemforge.weaponsMask": "0x6c",
     "ui/headerModel.color": "0xa0",
+    "ui/held.pide_stack": "0x58",
     "ui/hud.no_ui": "0x33",
     "ui/model.owner": "0x0",
     "ui/model.stride": "0x8f70",
@@ -2664,6 +2678,8 @@
     "ui/play.balancing": "0x469de8",
     "ui/play.health": "0x580",
     "ui/play.healthMax": "0x584",
+    "ui/play.heldFuel": "0x2e40",
+    "ui/play.heldFuelMax": "0x2e44",
     "ui/play.hud_screen": "0x1cd8",
     "ui/play.interaction": "0x2e48",
     "ui/play.localEntity": "0x20",
@@ -2682,8 +2698,10 @@
     "ui/pregame.page_credits": "0x6",
     "ui/pregame.page_main_menu": "0x3",
     "ui/scope.node": "0x8",
+    "ui/slot.appearanceEnd": "0x94",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
+    "ui/slot.tint": "0x50",
     "ui/state.play": "0x38",
     "ui/state.ui_state": "0xc",
     "ui/statsModel.available": "0x7b8",
@@ -2964,7 +2982,6 @@
         "@assets/ResourceInit.io": "static",
         "@assets/ResourceService.slots": "static",
         "@assets/ResourceService.wrappers": "static",
-        "@assets/UiTextureAlloc.fields": "unresolved",
         "@assets/UiTexturePopulate.fields": "static",
         "assets/AsyncIoCreate": "static",
         "assets/ContentSubmit": "static",
@@ -2974,6 +2991,7 @@
         "assets/ResourceInit": "static",
         "assets/ResourceKeyOf": "static",
         "assets/ResourcesByType": "static",
+        "assets/UiTextureAlloc": "static",
         "assets/UiTexturePopulate": "static"
       },
       "constants": {
@@ -2982,7 +3000,7 @@
         "assets/svc.data": "static",
         "assets/svc.key_of": "static",
         "assets/svc.submit": "static",
-        "assets/uitex.free_count": "unresolved",
+        "assets/uitex.free_count": "static",
         "assets/uitex.map": "static",
         "assets/uitex.populated": "static",
         "assets/uitex.resources": "static"
@@ -2990,12 +3008,7 @@
       "features": {
         "assets.content": "static",
         "assets.resources": "static",
-        "assets.ui_icons": "unresolved"
-      },
-      "unresolved": {
-        "@assets/UiTextureAlloc.fields": "no match",
-        "assets.ui_icons": "needs assets/uitex.free_count",
-        "assets/uitex.free_count": "0 captures, need 2"
+        "assets.ui_icons": "static"
       }
     },
     "audio": {
@@ -3481,21 +3494,17 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@client/CrosshairTrace.miss": "static",
-        "@client/CrosshairTrace.result": "unresolved",
-        "@client/CrosshairTrace.rows": "unresolved",
         "client/CrosshairObserved": "static",
-        "client/CrosshairTrace": "static"
+        "client/CrosshairTrace": "static",
+        "client/CrosshairTraceResult": "static",
+        "client/CrosshairTraceRows": "static"
       },
       "constants": {
+        "client/crosshair.distance": "static",
         "client/crosshair.hit": "static"
       },
       "features": {
-        "client.crosshair_trace": "unresolved"
-      },
-      "unresolved": {
-        "@client/CrosshairTrace.result": "no match",
-        "@client/CrosshairTrace.rows": "no match",
-        "client.crosshair_trace": "needs @client/CrosshairTrace.rows, @client/CrosshairTrace.result"
+        "client.crosshair_trace": "static"
       }
     },
     "client-game-input": {
@@ -4137,24 +4146,29 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@ui/HeldFuel.fields": "unresolved",
         "@ui/Mana.fields": "static",
         "@ui/Models.fields": "static",
+        "@ui/PlayerUiUpdate.local": "static",
         "@ui/Stamina.fields": "static",
-        "@ui/ViewPide.fields": "static",
+        "@ui/ViewFill.call": "static",
+        "@ui/ViewFill.fields": "static",
         "@ui/Views.fields": "static",
         "@ui/WaterCharge.fields": "static",
-        "ui/DetailBarDraw": "unresolved",
+        "ui/DetailBarDraw": "static",
         "ui/DetailLinesAppend": "static",
         "ui/FuelToCharges": "static",
+        "ui/HeldFuelStore": "static",
         "ui/HeldItemCapture": "static",
+        "ui/HeldPideStore": "static",
         "ui/HudStatus": "static",
         "ui/ItemDetail": "static",
         "ui/ItemSlot": "static",
+        "ui/ItemSlotResult": "static",
         "ui/PlayerUiPlayCapture": "static",
         "ui/PlayerUiUpdate": "static",
         "ui/SlotBarDraw": "static",
         "ui/SlotGeometry": "static",
+        "ui/ViewFill": "static",
         "ui/WaterChargeAmount": "static"
       },
       "constants": {
@@ -4165,6 +4179,7 @@
         "ui/bar.label": "static",
         "ui/bar.max": "static",
         "ui/detail.view": "static",
+        "ui/held.pide_stack": "static",
         "ui/model.owner": "static",
         "ui/model.stride": "static",
         "ui/model.views": "static",
@@ -4172,8 +4187,8 @@
         "ui/play.balancing": "static",
         "ui/play.health": "static",
         "ui/play.healthMax": "static",
-        "ui/play.heldFuel": "unresolved",
-        "ui/play.heldFuelMax": "unresolved",
+        "ui/play.heldFuel": "static",
+        "ui/play.heldFuelMax": "static",
         "ui/play.localEntity": "static",
         "ui/play.mana": "static",
         "ui/play.manaMax": "static",
@@ -4198,19 +4213,11 @@
       },
       "features": {
         "ui.slots.inspect": "static",
-        "ui.values.detail": "unresolved",
-        "ui.values.held": "unresolved",
+        "ui.values.detail": "static",
+        "ui.values.held": "static",
         "ui.values.hud": "static",
         "ui.values.slot": "static",
         "ui.values.tooltip_lines": "static"
-      },
-      "unresolved": {
-        "@ui/HeldFuel.fields": "no match",
-        "ui.values.detail": "needs ui/DetailBarDraw",
-        "ui.values.held": "needs ui/play.heldFuel, ui/play.heldFuelMax",
-        "ui/DetailBarDraw": "ui/DetailBarDraw.find[0]: 0 matches",
-        "ui/play.heldFuel": "0 captures, need 1",
-        "ui/play.heldFuelMax": "0 captures, need 1"
       }
     },
     "dev28-06a-program-wraps": {
@@ -4650,13 +4657,17 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/SlotAppearance.fields": "static",
         "ui/ActionRow": "static",
         "ui/ActionRowEnd": "static",
         "ui/ChestFooter": "static",
         "ui/ChestWindow": "static",
         "ui/SlotAppearance": "static"
       },
-      "constants": {},
+      "constants": {
+        "ui/slot.appearanceEnd": "static",
+        "ui/slot.tint": "static"
+      },
       "features": {
         "ui.chest.buttons": "static",
         "ui.slots.tint": "static"
@@ -4676,6 +4687,7 @@
         "ui/LootLogXpDrawCall": "static",
         "ui/LootLogXpUpdateCall": "static",
         "ui/UiChildFrame": "static",
+        "ui/UiFrameEnd": "static",
         "ui/UiNodeMargins": "static",
         "ui/UiPlate": "static",
         "ui/XpLabelMargins": "static",
@@ -4790,8 +4802,6 @@
         "@ui/DetailCompact.fields": "static",
         "@ui/DetailMode.fields": "static",
         "@ui/TooltipBuffTints.fields": "static",
-        "@ui/TooltipColor.fields": "static",
-        "@ui/TooltipDesc.fields": "static",
         "@ui/TooltipPalette.fields": "static",
         "@ui/TooltipSmall.fields": "static",
         "ui/DetailAfterStats": "static",
@@ -4800,6 +4810,8 @@
         "ui/DetailStatsBlockCall": "static",
         "ui/DetailStatsModel": "static",
         "ui/StatValueDraw": "static",
+        "ui/TooltipColorRecipe": "static",
+        "ui/TooltipDescRecipe": "static",
         "ui/UiNodeSize": "static"
       },
       "constants": {
@@ -4999,6 +5011,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@ui/GemForgeActions.call": "static",
+        "@ui/GemForgeGrid.state": "static",
         "@ui/gemforge.modelFields": "static",
         "@ui/gemforge.socketFields": "static",
         "ui/GemForgeActions": "static",
@@ -6928,6 +6941,7 @@
         "ui/CraftingMenu": "static",
         "ui/GameUiDataGet": "static",
         "ui/GameUiFrame": "static",
+        "ui/HudCraftingTargetCheck": "static",
         "ui/MainMenuEntry": "static",
         "ui/MainMenuFooter": "static",
         "ui/MainMenuFooterBuildLine": "static",
@@ -6949,7 +6963,6 @@
         "ui/SystemMenuColumnOpened": "static",
         "ui/SystemMenuEntry": "static",
         "ui/SystemMenuSettings": "static",
-        "ui/UiFrameEnd": "static",
         "ui/UiFrameState": "static",
         "ui/UiNodeAlign": "static",
         "ui/UiPlaySound": "static",

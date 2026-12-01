@@ -51,19 +51,27 @@
         }
       ]
     },
-    "@ui/TooltipDesc.fields": {
+    "ui/TooltipDescRecipe": {
+      "comment": "The detail's description recipe (was the probe @ui/TooltipDesc.fields; a probe needs every strategy to match). One strategy per build shape: client 27054636 (xmm7 the zero), then client 26430625 (xmm9)",
       "find": [
         {
           "pattern": "48 8D 8D {ui/tt.descText:d32} 48 F7 D8 0F 29 45 C0 48 8B 05 ?? ?? ?? ?? 41 B1 01 66 1B DB F2 0F 11 4D D0 66 81 C3 02 01 4C 8B 80 C8 00 00 00 49 81 C0 {ui/tt.descStyle:d32} E8 ?? ?? ?? ?? 48 8B 8D {ui/tt.descNode:d32} 48 8D 95 60 19 00 00 C6 85 {ui/tt.descShown:d32} 01 88 9D 60 19 00 00 C6 85 61 19 00 00 01 E8 ?? ?? ?? ?? 48 8B 8D 78 05 00 00 41 0F 28 C0 0F 14 C7 66 48 0F 7E C2 66 89 9D {ui/tt.descAlign:d32} C6 85 {ui/tt.descWrap:d32} 01 E8 {ui/UiNodeSize:rel32}",
           "offset": 0
+        },
+        {
+          "pattern": "48 8D 8D {ui/tt.descText:d32} 48 F7 D8 0F 29 45 C0 48 8B 05 ?? ?? ?? ?? 41 B1 01 66 1B DB F2 0F 11 4D D0 66 81 C3 02 01 4C 8B 80 ?? ?? ?? ?? 49 81 C0 {ui/tt.descStyle:d32} E8 ?? ?? ?? ?? 48 8B 8D {ui/tt.descNode:d32} 48 8D 95 ?? ?? ?? ?? C6 85 {ui/tt.descShown:d32} 01 88 9D ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C0 41 0F 14 C1 66 48 0F 7E C2 66 89 9D {ui/tt.descAlign:d32} C6 85 {ui/tt.descWrap:d32} 01 E8 {ui/UiNodeSize:rel32}"
         }
       ]
     },
-    "@ui/TooltipColor.fields": {
+    "ui/TooltipColorRecipe": {
+      "comment": "The compact line's colour recipe (was the probe @ui/TooltipColor.fields). One strategy per build shape: client 27054636 (r13d the zero), then client 26430625 (edi)",
       "find": [
         {
           "pattern": "48 8B 85 78 19 00 00 48 8D 8D {ui/tt.colorText:d32} 80 8D {ui/tt.colorBits:d32} 01 45 33 ED 66 83 8D {ui/tt.colorFlags:d32} 40 48 89 85 {ui/tt.colorValue:d32} 66 44 89 AD {ui/tt.colorFlags2:d32}",
           "offset": 0
+        },
+        {
+          "pattern": "48 8B 85 ?? ?? ?? ?? 48 8D 8D {ui/tt.colorText:d32} 80 8D {ui/tt.colorBits:d32} 01 33 FF 66 83 8D {ui/tt.colorFlags:d32} 40 48 89 85 {ui/tt.colorValue:d32} 66 89 BD {ui/tt.colorFlags2:d32} E8"
         }
       ]
     },
@@ -228,10 +236,12 @@
         "ui/UiNodeAlign",
         "ui/UiNodeSize",
         "ui/UiApp",
-        "@ui/TooltipDesc.fields",
-        "@ui/TooltipColor.fields",
+        "ui/TooltipDescRecipe",
+        "ui/TooltipColorRecipe",
         "@ui/TooltipSmall.fields",
-        "@ui/TooltipPalette.fields"
+        "@ui/TooltipPalette.fields",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/tt.descText",
@@ -275,7 +285,9 @@
         "ui/ItemDetail",
         "ui/DetailStatsBlockCall",
         "ui/DetailAfterStats",
-        "ui/StatValueDraw"
+        "ui/StatValueDraw",
+        "@ui/ViewFill.call",
+        "@ui/ViewFill.fields"
       ],
       "constants": [
         "ui/view.stride",
