@@ -137,6 +137,14 @@ class Definitions(unittest.TestCase):
                     unchecked.append(c)
                 self.assertEqual(unchecked, [], f"{feat}: fixed values no capture of the build checks")
 
+    def test_native_text_buffers_require_constructor_extents(self):
+        for feature in ("ui.tooltip.lines", "ui.hud.lines"):
+            with self.subTest(feature=feature):
+                f = self.doc["features"][feature]
+                self.assertLessEqual({"ui/text.lastDword", "ui/frame.lastByte"}, set(f["constants"]))
+                self.assertLessEqual({"@ui/NativeTextLine.extent", "@ui/NativeTextSetup.extent",
+                                      "@ui/UiChildFrame.extent"}, set(f["symbols"]))
+
     def test_elsewhere_names_are_listed_features(self):
         self.assertLessEqual(ELSEWHERE, set(FEATURES))
 

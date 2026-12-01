@@ -46,6 +46,7 @@ constexpr uint32_t kBoth = KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER;
 const char kEmpty[] = "";
 
 struct Layout {
+    NativeTextLayout text_layout;
     uintptr_t update_site = 0, draw_site = 0, update_fn = 0, draw_fn = 0;  // the targets the sites' bytes name
     uintptr_t child = 0, plate = 0, margins_fn = 0, line = 0, text_draw = 0, frame_end = 0, ui_app = 0, push = 0;
     uintptr_t child_ret = 0, setup_ret = 0;  // NativeTextLine's child frame interval (a fault's unwind)
@@ -134,6 +135,9 @@ bool load_update(std::string* why) {
 
 bool load_lines(std::string* why) {
     Layout& l = g_l;
+    if (!load_native_text_layout(&l.text_layout))
+        return *why = "the native text/frame constructor extent is missing or too large", false;
+    const int32_t bytes = l.text_layout.text_bytes;
     uintptr_t margins = 0;
     int64_t text_obj = 0;
     uintptr_t draw_fn = 0;
@@ -155,9 +159,9 @@ bool load_lines(std::string* why) {
         return *why = "a field of the label's recipe did not resolve", false;
     // the captures are relative to XpLineDraw's frame; the fields are the object's
     l.shown -= text_obj, l.node -= text_obj, l.flags -= text_obj, l.size -= text_obj;
-    if (l.style < 0 || l.small < 0 || l.shown < 0 || l.shown >= kTextObjectBytes || l.node < 0 ||
-        l.node + 8 > kTextObjectBytes || l.flags < 0 || l.flags + 2 > kTextObjectBytes || l.size < 0 ||
-        l.size + 4 > kTextObjectBytes)
+    if (l.style < 0 || l.small < 0 || l.shown < 0 || l.shown >= bytes || l.node < 0 ||
+        l.node + 8 > bytes || l.flags < 0 || l.flags + 2 > bytes || l.size < 0 ||
+        l.size + 4 > bytes)
         return *why = "a field of the label's recipe lies outside the text object", false;
     if (!env().read || !env().read(l.margins, margins, sizeof l.margins))
         return *why = "the label's margins (ui/XpLabelMargins) cannot be read", false;
@@ -167,7 +171,7 @@ bool load_lines(std::string* why) {
         !sig_constant("ui/frame.open", &open) || !sig_constant("ui/textline.closed", &closed))
         return *why = "NativeTextLine's child frame interval or flags did not resolve", false;
     if (l.child_ret <= l.line || l.setup_ret <= l.child_ret || l.setup_ret - l.line > 0x1000 || open < 0 ||
-        open >= kTextObjectBytes || closed < 0 || closed >= kTextObjectBytes || open == closed)
+        open >= bytes || closed < 0 || closed >= bytes || open == closed)
         return *why = "NativeTextLine's child frame interval or flags are not ones Kiln can unwind", false;
     l.frame_open = static_cast<int32_t>(open), l.frame_closed = static_cast<int32_t>(closed);
     return true;
@@ -238,6 +242,7 @@ void push_banner() {
 
 bool draw_row(const hudline::Row& r, uintptr_t cfg) {
     HudLineDraw d;
+    d.layout = g_l.text_layout;
     d.child_fn = g_l.child, d.line_fn = g_l.line, d.margins_fn = g_l.margins_fn, d.plate_fn = g_l.plate;
     d.draw_fn = g_l.text_draw, d.end_fn = g_l.frame_end;
     d.style = cfg + static_cast<uintptr_t>(g_l.style);

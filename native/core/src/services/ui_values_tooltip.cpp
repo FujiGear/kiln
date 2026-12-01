@@ -32,6 +32,18 @@
 #include "ui_values_internal.h"
 
 namespace kiln::uivalues {
+
+bool load_native_text_layout(NativeTextLayout* out) {
+    int64_t text = 0, frame = 0;
+    if (!sig_constant("ui/text.lastDword", &text) || !sig_constant("ui/frame.lastByte", &frame) ||
+        text < 0 || text > kTextCopyBytes - 4 || frame < 0 || frame >= kFrameCopyBytes)
+        return false;
+    const NativeTextLayout l{static_cast<int32_t>(text + 4), static_cast<int32_t>(frame + 1)};
+    if (!l.fits()) return false;
+    *out = l;
+    return true;
+}
+
 namespace tt {  // named: the host tests compile every ui_values file into one unit
 
 constexpr const char* kLinesRow = "ui.tooltip.lines";
@@ -43,6 +55,7 @@ constexpr uint32_t kNegativeFrom = kColorDefault;
 constexpr float kScaleMax = 1000.0f;
 
 struct TtLayout {
+    NativeTextLayout layout;
     uintptr_t h1 = 0, h2 = 0, gate = 0, h3 = 0, h4 = 0, h5 = 0;
     uintptr_t line = 0, draw = 0, align = 0, size = 0, ui_app = 0, rect = 0;
     int64_t config = 0, style = 0, small_size = 0;
@@ -65,17 +78,19 @@ std::string g_lines_why, g_values_why;
 bool cst(const char* n, int64_t* out) { return sig_constant(n, out); }
 
 // An offset inside the game's text object from two captures of the same code (field minus object).
-bool field(const char* f, const char* base, int32_t width, int32_t* out) {
+bool field(const char* f, const char* base, int32_t width, int32_t* out, int32_t bytes) {
     int64_t a = 0, b = 0;
     if (!cst(f, &a) || !cst(base, &b)) return false;
     const int64_t d = a - b;
-    if (d < 0 || d + width > kTextObjectBytes) return false;
+    if (d < 0 || d + width > bytes) return false;
     *out = static_cast<int32_t>(d);
     return true;
 }
 
 bool load_lines_layout(std::string* why) {
     TtLayout l;
+    if (!load_native_text_layout(&l.layout)) return *why = "the native text/frame constructor extent is missing or too large", false;
+    const int32_t bytes = l.layout.text_bytes;
     if (!load_view_layout(&l.view)) return *why = "the item view constants did not resolve", false;
     if (!sig_symbol("ui/DetailContentEnd", &l.h1) || !sig_symbol("ui/NativeTextLine", &l.line) ||
         !sig_symbol("ui/NativeTextDraw", &l.draw) || !sig_symbol("ui/UiNodeAlign", &l.align) ||
@@ -85,18 +100,18 @@ bool load_lines_layout(std::string* why) {
     if (!sig_symbol("ui/UiNodeRect", &l.rect)) l.rect = 0;    // optional: the probe's rectangles
     int64_t small_flags = 0, small_field = 0;
     if (!cst("ui/ui.config", &l.config) || !cst("ui/tt.descStyle", &l.style) || !cst("ui/tt.smallSize", &l.small_size) ||
-        !field("ui/tt.descNode", "ui/tt.descText", 8, &l.node) || !field("ui/tt.descShown", "ui/tt.descText", 1, &l.shown) ||
-        !field("ui/tt.descAlign", "ui/tt.descText", 2, &l.align_field) ||
-        !field("ui/tt.descWrap", "ui/tt.descText", 1, &l.wrap) ||
-        !field("ui/tt.colorFlags", "ui/tt.colorText", 2, &l.flags) ||
-        !field("ui/tt.colorFlags2", "ui/tt.colorText", 2, &l.flags2) ||
-        !field("ui/tt.colorValue", "ui/tt.colorText", 8, &l.color) ||
-        !field("ui/tt.colorBits", "ui/tt.colorText", 1, &l.bits) || !cst("ui/tt.smallFlags", &small_flags) ||
+        !field("ui/tt.descNode", "ui/tt.descText", 8, &l.node, bytes) || !field("ui/tt.descShown", "ui/tt.descText", 1, &l.shown, bytes) ||
+        !field("ui/tt.descAlign", "ui/tt.descText", 2, &l.align_field, bytes) ||
+        !field("ui/tt.descWrap", "ui/tt.descText", 1, &l.wrap, bytes) ||
+        !field("ui/tt.colorFlags", "ui/tt.colorText", 2, &l.flags, bytes) ||
+        !field("ui/tt.colorFlags2", "ui/tt.colorText", 2, &l.flags2, bytes) ||
+        !field("ui/tt.colorValue", "ui/tt.colorText", 8, &l.color, bytes) ||
+        !field("ui/tt.colorBits", "ui/tt.colorText", 1, &l.bits, bytes) || !cst("ui/tt.smallFlags", &small_flags) ||
         !cst("ui/tt.smallField", &small_field))
         return *why = "a field of the detail view's text recipe did not resolve or lies outside the text object", false;
     // the small text's size field, from the small-text code's own pair (flags, size) applied to the colour's flags
     const int64_t sf = l.flags + (small_field - small_flags);
-    if (sf < 0 || sf + 4 > kTextObjectBytes) return *why = "the small text's size field lies outside the text object", false;
+    if (sf < 0 || sf + 4 > bytes) return *why = "the small text's size field lies outside the text object", false;
     l.size_field = static_cast<int32_t>(sf);
     if (l.config < 0 || l.style < 0 || l.small_size < 0) return *why = "a UI bundle offset is negative", false;
     int64_t base = 0;
@@ -209,6 +224,7 @@ void draw(DetailCopy& c, const KilnRegisters* r, bool at_after_stats) {
         const NativeLine& l = c.native[i];
         if (c.drawn[i] || (at_after_stats && !(l.flags & kLineAfterStats))) continue;
         TextDraw d;
+        d.layout = g_l.layout;
         d.line_fn = g_l.line, d.draw_fn = g_l.draw, d.align_fn = g_l.align, d.size_fn = g_l.size;
         d.style = cfg + static_cast<uintptr_t>(g_l.style);
         d.text = l.text.data(), d.text_len = l.text.size(), d.text_fnv = text::fnv64(l.text.data(), l.text.size());
@@ -705,6 +721,10 @@ uint32_t probe_key_of(const char* spec) {
 
 bool probe_start(KilnOwner, const char* spec) {
     if (!env().client_side || !env().client_side()) return false;
+    if (!env().layout_supported || !env().layout_supported()) {
+        logf(KILN_LOG_WARN, "tooltip-probe: the private UI layout is not measured for this client image; the probe stays off");
+        return false;
+    }
     const uint32_t vk = probe_key_of(spec);
     if (!vk) {
         logf(KILN_LOG_WARN, "tooltip-probe: the key '%s' is not F1..F24 or a letter; the probe stays off", spec ? spec : "");

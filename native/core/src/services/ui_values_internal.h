@@ -472,11 +472,24 @@ bool detail_hook_install();
 bool detail_wanted();                  // a copy of each detail occurrence is needed (providers or the probe)
 
 // ---- native tooltip lines and values (ui_values_tooltip.cpp) ----
+// Kiln-owned capacities, not game sizes. The complete constructor probes pin every store (and text setup),
+// capturing their furthest dword/byte. Refuse missing or oversized extents before calling either constructor.
+inline constexpr int32_t kTextCopyBytes = 0x200;
+inline constexpr int32_t kFrameCopyBytes = 0x80;
+struct NativeTextLayout {
+    int32_t text_bytes = 0, frame_bytes = 0;
+    bool fits() const {
+        return frame_bytes > 0 && frame_bytes <= kFrameCopyBytes && text_bytes >= frame_bytes &&
+               text_bytes <= kTextCopyBytes;
+    }
+};
+bool load_native_text_layout(NativeTextLayout* out);
 // One text line built as the game builds the detail's description: NativeTextLine(object, text, style, 1); the shown
 // byte; UiNodeAlign(node, align) and the same u16 in the object; the wrap byte; UiNodeSize(node, {1, 0}); optionally
 // the colour (bits |= 1, flags |= 0x40, the 8-byte palette entry, flags2 = 0) and the small size (flags |= 8, the
-// size field); NativeTextDraw(object). Offsets are inside the game's 0x150-byte text object.
+// size field); NativeTextDraw(object). Offsets are inside the build's captured text extent.
 struct TextDraw {
+    NativeTextLayout layout;
     uintptr_t line_fn = 0, draw_fn = 0, align_fn = 0, size_fn = 0;
     uintptr_t style = 0;  // the style record inside the UI bundle
     const char* text = nullptr;  // the game's string view: UTF-8, byte length, signed-byte FNV-1a 64
@@ -488,12 +501,12 @@ struct TextDraw {
     bool small = false;
     float small_size = 0;
 };
-inline constexpr int32_t kTextObjectBytes = 0x150;
 // One of kiln.ui.hudline's rows in the HUD's +XP column, drawn the way XpLineDraw draws its label (client 0xcf9f11..
 // 0xcf9fab; sigdb @ui/XpLineDraw.label): ChildFrame(frame, 0); NativeTextLine(object, text, style, 0); object[shown] = 1;
 // flags |= 8 and the size field = the small font size; Margins(node, margins); Plate(frame); NativeTextDraw(object);
-// UiFrameEnd(frame). Offsets are inside the game's 0x150-byte text object; the frame object is 0x28 bytes.
+// UiFrameEnd(frame). Both constructors must fit the build's captured extents and Kiln's capacities above.
 struct HudLineDraw {
+    NativeTextLayout layout;
     uintptr_t child_fn = 0, line_fn = 0, margins_fn = 0, plate_fn = 0, draw_fn = 0, end_fn = 0;
     uintptr_t style = 0;  // the style record inside the UI bundle
     text::GameText text{};

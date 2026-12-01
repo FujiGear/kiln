@@ -262,6 +262,9 @@
       "symbols": [
         "ui/ItemDetail",
         "ui/DetailContentEnd",
+        "@ui/NativeTextLine.extent",
+        "@ui/NativeTextSetup.extent",
+        "@ui/UiChildFrame.extent",
         "ui/NativeTextLine",
         "ui/NativeTextDraw",
         "ui/UiNodeAlign",
@@ -275,6 +278,8 @@
         "@ui/ViewFill.fields"
       ],
       "constants": [
+        "ui/text.lastDword",
+        "ui/frame.lastByte",
         "ui/tt.descText",
         "ui/tt.descStyle",
         "ui/tt.descNode",
