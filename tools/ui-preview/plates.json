@@ -173,7 +173,7 @@
       1277,
       958
      ],
-     "owner": "C4"
+     "owner": "C4", "accept": "HadToRegister's ask 12-01 (lane ui-keys-density, mocks in out/ui-keys-density; merge only with the owner's approval): compact Keys rows, 48 units (62 with Shared binding) around 36-unit cells instead of the plate's 76 and 44, owner captions closer to their rows"
     },
     {
      "name": "inspector",
@@ -493,7 +493,7 @@
       3696,
       1916
      ],
-     "owner": "C3"
+     "owner": "C3", "accept": "HadToRegister's ask 12-01 (lane ui-keys-density, mocks in out/ui-keys-density; merge only with the owner's approval): the inspector's setting name one type step smaller (subsection 30 instead of the window title's 43) and its description control text (21 instead of body 24)"
     }
    ]
   },
@@ -1068,7 +1068,7 @@
       1848,
       958
      ],
-     "owner": "C3"
+     "owner": "C3", "accept": "HadToRegister's ask 12-01 (lane ui-keys-density, mocks in out/ui-keys-density; merge only with the owner's approval): the inspector's setting name one type step smaller (subsection 30 instead of the window title's 43) and its description control text (21 instead of body 24)"
     }
    ]
   },
@@ -1130,7 +1130,7 @@
       1848,
       958
      ],
-     "owner": "C3"
+     "owner": "C3", "accept": "HadToRegister's ask 12-01 (lane ui-keys-density, mocks in out/ui-keys-density; merge only with the owner's approval): the inspector's setting name one type step smaller (subsection 30 instead of the window title's 43) and its description control text (21 instead of body 24)"
     }
    ]
   },
