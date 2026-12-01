@@ -7,7 +7,7 @@
     python3 tools/typegen/catalog.py check [file...]
         checks catalogs (default: every file under sigdb/programs/): the allowed keys and shapes only, unique names,
         every contract recomputed; a server catalog of build 26430253 holds 817 programs, 197 of them client programs
-        (flag 0x1, no update in the server exe), as the lab's directory row "find" counts them
+        (flag 0x1, no update in the server exe), as the lab's directory row "find" counts them (27054986: 816 and 197)
 
 How a dump finds the programs: world/RegisterProgram resolves from sigdb (tools/sigport); every call (E8) and tail
 jump (E9) to it in .text is a registration; the descriptor is the rdx of that call (a `lea rdx,[rip+X]` before it, or
@@ -54,8 +54,10 @@ ENTRY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*$")  # a 
 MASK = re.compile(r"^0x[0-9a-f]{16}$")
 HASH = re.compile(r"^0x[0-9a-f]{8}$")
 # Counts the lab's directory measured on these builds (06a lab row "find"); a check of their catalogs compares them.
+# Server 27054986 (d6037fd6...): kiln.world's directory row in its lab, "816 of the game's, 197 of them with no update".
 KNOWN = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": (817, 197),
-         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": (817, 0)}
+         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": (817, 0),
+         "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (816, 197)}
 
 
 def fnv1a32(text):

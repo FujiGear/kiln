@@ -119,6 +119,7 @@ bool kiln_tools_actions_ready(uint32_t) noexcept {return false;}
 bool kiln_tools_actions_faulted() noexcept {return false;}
 uint64_t kiln_tools_actions_dispatched() noexcept {return 0;}
 uint64_t kiln_tools_actions_refused() noexcept {return 0;}
+size_t kiln_tools_gate_flush(const KilnApi*,KilnOwner owner) noexcept {CHECK(owner==fixture::parent);return 0;}
 kiln::tools::ActionTrace& kiln_tools_action_trace() noexcept {static kiln::tools::ActionTrace trace;return trace;}
 uint32_t kiln_tools_bound_programs() noexcept {return 0;}
 bool kiln_tools_bind_programs(KilnOwner,const KilnToolFamilyDef&) noexcept {return true;}

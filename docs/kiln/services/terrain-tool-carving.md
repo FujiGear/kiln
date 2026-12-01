@@ -18,6 +18,11 @@ permission checks and native operation have the same invocation lifetime. Both r
 installed before a Remove policy can activate; an unavailable mapping must refuse the action, never fall back to an
 unrestricted dig. Vanilla tools and Add actions do not use this removal filter.
 
+The hooks install only on a verified build record of a qualified exe: client 26430625, server 26430253 and, since
+0.2.0-dev.32.4, server 27054986 (re-qualified statically: the kernel and the dispatch are the same code but for
+addresses, `RemoveBuildingVoxels` differs only in its operation's own offsets, which the hook never reads; the in-game
+check below is still to be done on that build). A client of 27054986 is not qualified yet.
+
 ## Check a tool in the game
 
 Use a copied test save. Try every configured brush size against mixed allowed materials and unrelated ground, with

@@ -327,7 +327,7 @@ pub struct AliasReport {
 
 /// The new build's table against the previous build's, the candidate record's aliases and (when the lab wrote one)
 /// kiln.content's own table of the new build.
-pub fn check(prev: &IdTable, now: &IdTable, aliases: &Aliases, previous: &Aliases, native: Option<&IdTable>) -> AliasReport {
+pub fn check(prev: &IdTable, now: &IdTable, aliases: &Aliases, previous: &Aliases, native: Option<&IdTable>, map: &super::regmap::RegMap) -> AliasReport {
     use std::collections::BTreeSet;
     let mut r = AliasReport::default();
     let pins: BTreeMap<(String, String), String> =
@@ -399,8 +399,23 @@ pub fn check(prev: &IdTable, now: &IdTable, aliases: &Aliases, previous: &Aliase
             None => r.problems.push(format!("{reg}: the record pins GUID {g} ({id}), which the new build does not have")),
         }
     }
-    // kiln.content's own table (the lab ran without the candidate record: pinned entries may differ)
+    // The lab ran without the candidate's pins. Only an actual pin, or its exact translation through the registry's declared
+    // key source, explains a different native id. A shared GUID or a pinned id alone is not evidence of that relationship.
     if let Some(nat) = native {
+        let named_by_pin = |reg: &String, g: &String, id: &String| {
+            if pins.get(&(reg.clone(), g.clone())) == Some(id) {
+                return true;
+            }
+            let Some(source) = map.get(reg).map(|f| &f.entries).filter(|s| !s.key.is_empty()) else { return false };
+            let Some(lab_id) = nat.registries.get(reg).and_then(|t| t.get(g)) else { return false };
+            pins.iter().any(|((key, guid), pinned)| {
+                key == &source.key && pinned == id &&
+                    // Template-keyed entries share their GUID; numbered loot and keyMember sources use the native id.
+                    (guid == g || g.starts_with('#') || !source.key_member.is_empty()) &&
+                    now.registries.get(key).and_then(|t| t.get(guid)) == Some(id) &&
+                    nat.registries.get(key).and_then(|t| t.get(guid)) == Some(lab_id)
+            })
+        };
         for (reg, nt) in &now.registries {
             let Some(xt) = nat.registries.get(reg) else {
                 r.notes.push(format!("{reg}: kiln.content's table of the new build has no entries for it"));
@@ -408,7 +423,7 @@ pub fn check(prev: &IdTable, now: &IdTable, aliases: &Aliases, previous: &Aliase
             };
             let diff: Vec<String> = nt
                 .iter()
-                .filter(|(g, _)| !pins.contains_key(&(reg.clone(), (*g).clone())))
+                .filter(|(g, id)| !named_by_pin(reg, g, id))
                 .filter_map(|(g, id)| xt.get(g).filter(|x| *x != id).map(|x| format!("GUID {g}: {x} / {id}")))
                 .collect();
             if let Some(first) = diff.first() {
@@ -572,6 +587,16 @@ pub(crate) mod tests {
         Aliases::of_record(&json!({"aliases": v}))
     }
 
+    fn check(prev: &IdTable, now: &IdTable, aliases: &Aliases, previous: &Aliases, native: Option<&IdTable>) -> AliasReport {
+        // The key relationships come from regmap/common, never from coincidentally shared GUIDs or names.
+        let map = serde_json::from_value(json!({
+            "spawns": {"entries": {"key": "templates"}},
+            "loot": {"entries": {"key": "items"}},
+            "stations": {"entries": {"key": "items", "keyMember": "item"}}
+        })).unwrap();
+        super::check(prev, now, aliases, previous, native, &map)
+    }
+
     #[test]
     fn kiln_contents_entries_without_a_guid_complete_the_computed_table() {
         // the shape of a real build: regmap_check.py's table has no loot entries (they have no GUID), kiln.content keys
@@ -686,5 +711,73 @@ pub(crate) mod tests {
         let mut empty = now.clone();
         empty.registries.clear();
         assert!(!check(&prev, &empty, &Aliases::default(), &Aliases::default(), None).ok);
+    }
+
+    #[test]
+    fn a_key_registry_pin_does_not_hide_a_wrong_derived_id() {
+        let mut now = table(NEW, &[]);
+        now.registries.insert("templates".into(), BTreeMap::from([("t1".into(), "game:old_name".into())]));
+        now.registries.insert("spawns".into(), BTreeMap::from([("t1".into(), "game:wrong".into())]));
+        let mut native = now.clone();
+        native.registries.get_mut("templates").unwrap().insert("t1".into(), "game:new_name".into());
+        native.registries.get_mut("spawns").unwrap().insert("t1".into(), "game:new_name".into());
+        let pins = aliases(json!({"renames": [{"registry": "templates", "guid": "t1", "id": "game:old_name"}]}));
+        let r = check(&table(OLD, &[]), &now, &pins, &Aliases::default(), Some(&native));
+        assert!(!r.ok && r.problems.iter().any(|p| p.starts_with("spawns: kiln.content")), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_pin_does_not_exempt_an_unrelated_registry_with_the_same_guid() {
+        let mut now = table(NEW, &[("t1", "game:wrong")]);
+        now.registries.insert("templates".into(), BTreeMap::from([("t1".into(), "game:old_name".into())]));
+        let mut native = now.clone();
+        native.registries.get_mut("templates").unwrap().insert("t1".into(), "game:new_name".into());
+        native.registries.get_mut("gadgets").unwrap().insert("t1".into(), "game:actual".into());
+        let pins = aliases(json!({"renames": [{"registry": "templates", "guid": "t1", "id": "game:old_name"}]}));
+        let r = check(&table(OLD, &[]), &now, &pins, &Aliases::default(), Some(&native));
+        assert!(!r.ok && r.problems.iter().any(|p| p.starts_with("gadgets: kiln.content")), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_numbered_entry_must_refer_to_the_item_whose_id_is_pinned() {
+        let mut now = table(NEW, &[]);
+        now.registries.insert("items".into(), BTreeMap::from([("i1".into(), "game:old_item".into())]));
+        now.registries.insert("loot".into(), BTreeMap::from([("#7".into(), "game:old_item".into())]));
+        let mut native = now.clone();
+        native.registries.get_mut("items").unwrap().insert("i1".into(), "game:new_item".into());
+        native.registries.get_mut("loot").unwrap().insert("#7".into(), "game:unrelated_item".into());
+        let pins = aliases(json!({"renames": [{"registry": "items", "guid": "i1", "id": "game:old_item"}]}));
+        let r = check(&table(OLD, &[]), &now, &pins, &Aliases::default(), Some(&native));
+        assert!(!r.ok && r.problems.iter().any(|p| p.starts_with("loot: kiln.content")), "{:?}", r.problems);
+    }
+
+    /// Server 27054986, the first update with renames under the proof: a registry keyed by another (spawns and impacts by their
+    /// template's GUID, loot by its item) takes the id the key registry pinned. kiln.content's lab table, made without the
+    /// candidate's pins, has the fresh names there too: those entries are pinned, through their key registry.
+    #[test]
+    fn entries_named_by_a_pinned_entry_of_their_key_registry_are_not_compared_with_kiln_content() {
+        let t = |regs: &[(&str, &[(&str, &str)])]| IdTable {
+            side: "server".into(), exe_sha256: NEW.into(), decoder: None,
+            registries: regs.iter().map(|(r, es)| (r.to_string(), es.iter().map(|(g, i)| (g.to_string(), i.to_string())).collect())).collect(),
+        };
+        let prev = IdTable { exe_sha256: OLD.into(), ..t(&[("templates", &[("t1", "game:old_name"), ("t2", "game:other")]),
+                                                         ("spawns", &[("t1", "game:old_name")]),
+                                                         ("items", &[("i1", "game:old_item")]), ("loot", &[("#7", "game:old_item")])]) };
+        // regmap_check keeps every id (the renames pinned in templates and items); the game renamed t1 and i1
+        let now = t(&[("templates", &[("t1", "game:old_name"), ("t2", "game:other")]), ("spawns", &[("t1", "game:old_name")]),
+                      ("items", &[("i1", "game:old_item")]), ("loot", &[("#7", "game:old_item")])]);
+        let pins = aliases(json!({"renames": [{"registry": "templates", "guid": "t1", "id": "game:old_name"},
+                                              {"registry": "items", "guid": "i1", "id": "game:old_item"}]}));
+        let native = t(&[("templates", &[("t1", "game:new_name"), ("t2", "game:other")]), ("spawns", &[("t1", "game:new_name")]),
+                         ("items", &[("i1", "game:new_item")]), ("loot", &[("#7", "game:new_item")])]);
+        let r = check(&prev, &now, &pins, &Aliases::default(), Some(&native));
+        assert!(r.ok, "{:?}", r.problems);
+        // an entry no pin names still has to agree
+        let mut off = native.clone();
+        off.registries.get_mut("spawns").unwrap().insert("t9".into(), "game:x".into());
+        let mut now9 = now.clone();
+        now9.registries.get_mut("spawns").unwrap().insert("t9".into(), "game:y".into());
+        let r = check(&prev, &now9, &pins, &Aliases::default(), Some(&off));
+        assert!(!r.ok && r.problems.iter().any(|p| p.starts_with("spawns: kiln.content")), "{:?}", r.problems);
     }
 }

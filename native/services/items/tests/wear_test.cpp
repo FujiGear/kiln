@@ -100,6 +100,9 @@ int main() {
     CHECK(approved_build("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 0) != nullptr);
     CHECK(approved_build("5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", 1) != nullptr);
     CHECK(approved_build("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 1) == nullptr);  // the server's hash on a client
+    // server 27054986: the debit's frames read again (static) and toolwear-test run in its lab
+    CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0) != nullptr);
+    CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 1) == nullptr);
     CHECK(approved_build("0000000000000000000000000000000000000000000000000000000000000000", 0) == nullptr);
     CHECK(approved_build("", 0) == nullptr && approved_build(nullptr, 0) == nullptr);
 

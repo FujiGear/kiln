@@ -101,7 +101,11 @@ its struct. Fixtures under `Fixtures/dump/` (made-up types) prove that each of t
 
 **Committed dumps** (game svn 1287369): server `f0d824be…aeb2` and client `5d9ef2f1…0c77`, each 687 components, 132
 events, 1,839 types, 4,468 fields, 1,767 enum values. On this build pair the two files differ only in `side` and
-`exe_sha256`.
+`exe_sha256`. Game svn 1313305 (Steam 27054986, 2026-12-01): server `d6037fd6…3605`, 681 components, 132 events, 1,836
+types, 4,484 fields, 1,774 enum values (11 types gone, 8 new, 26 changed, among them `PlayerInput`, `PlayerInputType`,
+`CursorFlag`, `PickupItem`, `GameSettings`); its client is not here yet. Since two server builds' layouts differ,
+`Kiln.Game.Tests` round-trips every dump through the Kiln.Game generated from it (a variant per dump, as
+`build-game.sh` ships one per verified build), and the flat `Kiln.Game.dll` through its own dump.
 
 **Adding a new build's dump:**
 1. Record the build in `sigdb/builds/<side>/` as usual and check the exe's SHA-256 against it (`sha256sum`).

@@ -38,7 +38,7 @@ from kfc.pe import PeImage  # noqa: E402
 QUERY_KINDS = {"item": "items", "template": "templates", "skill": "skills", "material": "materials"}
 EXE_MAX = 256 << 20
 ARCHIVE_MAX = 16 << 20
-CHUNK_MAX = 8 << 20
+CHUNK_MAX = 16 << 20  # one chunk's decoded bytes: 8 MiB each up to server 26430253, 27054986 ends in one of 8,691,674
 BLOB_MAX = 16 << 20
 
 

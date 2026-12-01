@@ -22,14 +22,23 @@ SYMBOL = "tools/TerrainConfigLookup"
 BUILDS = {
     "client": (26430625, "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", 0xe9f270),
     "server": (26430253, "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 0x9464b0),
+    # server 27054986: TerrainConfigLookup the same code but for addresses (gu-regproof)
+    "server_27054986": (27054986, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0x9578c0),
 }
 
 
 class MaterialLookupSignatureTest(unittest.TestCase):
-    def check_build(self, side):
-        path = getattr(self.args, side)
-        build, sha, expected = BUILDS[side]
+    def check_build(self, key):
+        path = getattr(self.args, key)
+        if path is None:
+            self.skipTest(f"no --{key.replace('_', '-')} exe given")
+        side = key.split("_")[0]
+        build, sha, expected = BUILDS[key]
         self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(), sha)
+        # the hook's exact-build gate (presentation.cpp) names every build this test qualifies, on its side
+        source = (ROOT / "native/services/tools/hooks/presentation.cpp").read_text()
+        gate = source.split(f"const bool {side}=", 1)[1].split(";", 1)[0]
+        self.assertIn(f'"{sha}"', gate, f"presentation.cpp's {side} gate does not name {build}")
         record = json.loads((ROOT / f"sigdb/builds/{side}/{sha}.json").read_text())
         self.assertEqual(record["sha256"], sha)
         self.assertEqual(record["steam_build"], build)
@@ -64,6 +73,9 @@ class MaterialLookupSignatureTest(unittest.TestCase):
 
     def test_server(self):
         self.check_build("server")
+
+    def test_server_27054986(self):
+        self.check_build("server_27054986")
 
     def test_client_selector_and_brush_frame(self):
         image = Image(self.args.client)
@@ -176,5 +188,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", required=True)
     parser.add_argument("--server", required=True)
+    parser.add_argument("--server-27054986", dest="server_27054986", help="the server 27054986 exe (d6037fd6), read as data")
     MaterialLookupSignatureTest.args = parser.parse_args()
     unittest.main(argv=[sys.argv[0]], verbosity=2)

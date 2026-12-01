@@ -41,6 +41,9 @@ pub struct Entries {
     /// storage (dev.32 R3c): a Kiln trait by the components a template holds ({"container": ["InventorySetup"]})
     #[serde(default)]
     pub traits: std::collections::BTreeMap<String, Vec<String>>,
+    /// The registry whose ids name these entries (templates for spawns, items for loot and stations).
+    #[serde(default)]
+    pub key: String,
     /// stations: with key "items", the member whose 32-bit item id names the entry (the item that builds it)
     #[serde(default)]
     pub key_member: String,
