@@ -454,6 +454,60 @@ bool call_entity_screen_done(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScre
     }
 }
 
+// kiln.ui.entityscreens v2 (0.2.0-dev.32.3): the link's question to the server (Kiln.Ui's managed code).
+bool call_entity_screen_ask(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen, void* user,
+                            uint32_t* sent) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *sent = fn(id, target, screen, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens link to the server", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
+// kiln.ui.entityscreens v2's client view (review-es2): the client world's components and singletons, and the game's
+// PlayerPermissions, read inside the player-UI update for the local player. GetComponent and GetTemplateComponent are
+// the core's sigdb names (as kiln.ui.entitycheck uses them on the server world). No C++ objects with destructors (__try).
+uintptr_t g_get_component = 0, g_get_template = 0;
+using GetComponentFn = void (*)(void* out, uintptr_t world, uint32_t hash, uint32_t entity);
+using GetTemplateFn = void* (*)(uintptr_t world, uint32_t hash, uint32_t entity);
+using PermissionsFn = uint8_t* (*)(uint8_t* out, uint32_t id, uintptr_t infos);
+uintptr_t client_component(uintptr_t world, uint32_t hash, uint32_t entity) {
+    struct Slice {
+        void* ptr;
+        uint64_t size;
+    } s = {nullptr, 0};
+    if (!g_get_component || !world || !entity) return 0;
+    __try {
+        reinterpret_cast<GetComponentFn>(g_get_component)(&s, world, hash, entity);
+        return reinterpret_cast<uintptr_t>(s.ptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+uintptr_t client_template(uintptr_t world, uint32_t hash, uint32_t entity) {
+    if (!g_get_template || !world || !entity) return 0;
+    __try {
+        return reinterpret_cast<uintptr_t>(reinterpret_cast<GetTemplateFn>(g_get_template)(world, hash, entity));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+bool call_permissions(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<PermissionsFn>(fn)(out, id, infos);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens: the game's PlayerPermissions", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 // kiln.ui.inventory: kiln.ui's presses (subscribe_pointer_press, 0.2.0-dev.30), with the service's owner.
 bool subscribe_pointer(KilnUiPointerFn fn, void* user) {
     KilnUiScreen probe{};
@@ -619,6 +673,18 @@ void wire() {
     e.call_confirm_done = &call_confirm_done;
     e.call_screen_setter = &call_screen_setter;
     e.call_entity_screen_done = &call_entity_screen_done;
+    e.call_entity_screen_ask = &call_entity_screen_ask;
+    if (sigdb::symbol("GetComponent", &g_get_component) && g_get_component &&
+        sigdb::symbol("GetTemplateComponent", &g_get_template) && g_get_template) {
+        // else the v2 kinds stay off (ui_native_entity_screens.cpp: no client view)
+        e.client_world = []() -> uintptr_t { return api()->world(KILN_WORLD_CLIENT); };
+        e.component = &client_component;
+        e.template_component = &client_template;
+        e.singleton = [](uintptr_t world, const char* name) -> uintptr_t {
+            return world ? api()->singleton(world, KilnStr{name, std::strlen(name)}) : 0;
+        };
+        e.call_permissions = &call_permissions;
+    }
     e.subscribe_ui_tick = &subscribe_ui_tick;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)

@@ -1414,6 +1414,9 @@ internal static class UiStartup
     static UiStartup()
     {
         UiCaps.Rows.Ensure();
+        // kiln:ui.entityscreens (0.2.0-dev.32.3): both sides, before any hello lists the channels (the server answers a
+        // client's chest, factory and altar opens; a client links kiln-core's questions to it)
+        UiEntityScreensNet.Start();
         UiEngine.EnsureStarted();
         PlayerStorageAmmoUi.Install();  // the HUD half of PlayerStorage.Client.ProvideAmmo (0.2.0-dev.30.7)
     }

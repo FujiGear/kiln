@@ -46,7 +46,7 @@ namespace DocSnippets.docs_ui_30
     {
         public async Task Run()
         {
-#line 2387 "docs/kiln/ui.md"
+#line 2392 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
