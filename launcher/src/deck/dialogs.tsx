@@ -16,6 +16,7 @@ import { DeckButton, Dialog, Overlay, Row, Word, dialogFirst, useFirstFocus, use
 import { kilnLabel } from "./status";
 import { usePendingEdits } from "../editor/kiln/pending";
 import { useT } from "../i18n";
+import { WithoutModsNote } from "../components/WithoutModsNote";
 
 /** The profiles (Settings): A loads one; the Mods screen then shows its switches (Steam's Play button uses it too). */
 export function ProfileDialog({ game, onClose }: { game: GameInstall; onClose: () => void }) {
@@ -100,6 +101,7 @@ export function PlayOnceDialog({ onClose, onPlay }: { onClose: () => void; onPla
         <Row id="once-nomods" title={t("deck.dialogs.withoutMods")} sub={t("deck.dialogs.withoutModsSub")} a={t("deck.dialogs.play")} onClick={() => { onClose(); onPlay("no-mods"); }} />
         <Row id="once-vanilla" title={t("deck.dialogs.vanilla")} sub={t("deck.dialogs.vanillaSub")} a={t("deck.dialogs.play")} onClick={() => { onClose(); onPlay("vanilla"); }} />
       </div>
+      <WithoutModsNote className="deck-note" />
     </Dialog>
   );
 }

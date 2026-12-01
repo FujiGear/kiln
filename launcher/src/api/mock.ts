@@ -842,7 +842,9 @@ function launch(gameId: string, req: LaunchRequest): LaunchResult {
   const nonce = req.mode === "profile" ? null : hex(String(pid)).slice(0, 32);
   const profile = req.mode === "once" ? req.profileId ?? null : req.mode === "profile" ? activations[gameId]?.profileId ?? null : null;
   let backup: SaveBackup | null = null;
-  if (!req.skipBackup && req.mode !== "vanilla") backup = makeBackup(gameId, "launch", null, profile);
+  // (0.2.0-dev.32.8) every start without Kiln's mods backs up first, and says why (kiln_manage::launch::without_mods)
+  const withoutMods = req.mode === "vanilla" || req.mode === "no-mods" ? req.mode : null;
+  if (!req.skipBackup) backup = makeBackup(gameId, "launch", null, profile, withoutMods);
   running[gameId] = { pid, mode: req.mode, nonce, at: Date.now(), profile };
   // the start's process is the game's now (a scripted one's comes at its `from`: still starting until then)
   startsBegun.delete(gameId);
@@ -932,11 +934,12 @@ const backups: Record<string, SaveBackup[]> = FRESH ? {} : {
   ],
 };
 
-function makeBackup(gameId: string, reason: SaveBackup["reason"], note: string | null, profileId: string | null = activations[gameId]?.profileId ?? null): SaveBackup {
+function makeBackup(gameId: string, reason: SaveBackup["reason"], note: string | null, profileId: string | null = activations[gameId]?.profileId ?? null,
+  withoutMods: SaveBackup["withoutMods"] = null): SaveBackup {
   const d = new Date();
   const id = d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const b: SaveBackup = { id, created: d.toISOString(), reason, profileId, fingerprint: profileId ? fingerprint(profiles.get(profileId)!) : null, note,
-    files: saveSlots.length, bytes: saveSlots.reduce((s, x) => s + x.size, 0) };
+    files: saveSlots.length, bytes: saveSlots.reduce((s, x) => s + x.size, 0), ...(withoutMods ? { withoutMods } : {}) };
   backups[gameId] = [b, ...(backups[gameId] ?? [])].slice(0, settings.savesKeep);
   return b;
 }

@@ -3683,7 +3683,9 @@
       "launch": "antes de iniciar",
       "modpack": "modpack",
       "manual": "manual",
-      "restore": "antes de restaurar"
+      "restore": "antes de restaurar",
+      "withoutMods": "antes de iniciar sem mods",
+      "unverified": "antes de um início não verificado"
     },
     "title": "Backups",
     "when": "Quando",
@@ -3698,7 +3700,7 @@
     "unavailable": "Backups indisponíveis",
     "label": "Backups de saves",
     "none": "Nenhum backup",
-    "noneHint": "O Kiln faz backup antes de iniciar com mods diferentes.",
+    "noneHint": "O Kiln faz backup antes de iniciar com mods diferentes e antes de cada início sem mods.",
     "restoreAsk": "Restaurar este backup?",
     "restoreMessage": "É feito backup dos seus saves atuais primeiro. A Steam Cloud pode perguntar qual cópia manter: escolha {local}.",
     "local": "local",
@@ -4949,6 +4951,8 @@
     "unknownBuild": "O Kiln ainda não verificou esta versão do jogo. Os arquivos salvos podem estar em risco e alguns recursos podem falhar.",
     "unknownBuildTitle": "Versão do jogo não verificada",
     "continueUnverified": "Continuar com os mods mesmo assim?",
+    "withoutModsLoss": "Iniciar sem mods: blocos e itens que mods adicionaram a um mundo com mods são apagados quando o jogo salva.",
+    "withoutModsBackup": "O Kiln faz backup dos seus saves antes. Para recuperá-los: Saves, Backups, Restaurar.",
     "continue": "Continuar",
     "policyAsk": "Perguntar em versões não verificadas",
     "policyVerified": "Só versões verificadas",

@@ -3683,7 +3683,9 @@
       "launch": "antes de iniciar",
       "modpack": "modpack",
       "manual": "manual",
-      "restore": "antes de restaurar"
+      "restore": "antes de restaurar",
+      "withoutMods": "antes de iniciar sin mods",
+      "unverified": "antes de un inicio no verificado"
     },
     "title": "Copias de seguridad",
     "when": "Cuándo",
@@ -3698,7 +3700,7 @@
     "unavailable": "Copias de seguridad no disponibles",
     "label": "Copias de las partidas",
     "none": "Sin copias de seguridad",
-    "noneHint": "Kiln hace una copia antes de iniciar con mods distintos.",
+    "noneHint": "Kiln hace una copia antes de iniciar con mods distintos y antes de cada inicio sin mods.",
     "restoreAsk": "¿Restaurar esta copia de seguridad?",
     "restoreMessage": "Primero se hace una copia de tus partidas actuales. Luego Steam Cloud puede preguntarte qué copia conservar: elige {local}.",
     "local": "local",
@@ -4949,6 +4951,8 @@
     "unknownBuild": "Kiln aún no ha verificado esta versión del juego. Las partidas guardadas podrían no estar a salvo y algunas funciones podrían fallar.",
     "unknownBuildTitle": "Versión del juego sin verificar",
     "continueUnverified": "¿Continuar con mods de todos modos?",
+    "withoutModsLoss": "Iniciar sin mods: los bloques y objetos que los mods añadieron a un mundo con mods se borran cuando el juego guarda.",
+    "withoutModsBackup": "Kiln hace antes una copia de tus partidas. Para recuperarlas: Partidas, Copias de seguridad, Restaurar.",
     "continue": "Continuar",
     "policyAsk": "Preguntar en versiones sin verificar",
     "policyVerified": "Solo versiones verificadas",

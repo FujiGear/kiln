@@ -3683,7 +3683,9 @@
       "launch": "avant lancement",
       "modpack": "pack de mods",
       "manual": "manuelle",
-      "restore": "avant restauration"
+      "restore": "avant restauration",
+      "withoutMods": "avant un lancement sans mods",
+      "unverified": "avant un lancement non vérifié"
     },
     "title": "Copies de secours",
     "when": "Quand",
@@ -3698,7 +3700,7 @@
     "unavailable": "Copies de secours indisponibles",
     "label": "Copies de secours des sauvegardes",
     "none": "Aucune copie de secours",
-    "noneHint": "Kiln fait une copie de secours avant un lancement avec d'autres mods.",
+    "noneHint": "Kiln fait une copie de secours avant un lancement avec d'autres mods et avant chaque lancement sans mods.",
     "restoreAsk": "Restaurer cette copie de secours ?",
     "restoreMessage": "Vos sauvegardes actuelles sont d'abord copiées. Steam Cloud peut ensuite demander quelle copie garder : choisissez {local}.",
     "local": "locale",
@@ -4949,6 +4951,8 @@
     "unknownBuild": "Kiln n’a pas encore vérifié cette version du jeu. Les sauvegardes peuvent être menacées et certaines fonctions peuvent mal fonctionner.",
     "unknownBuildTitle": "Version du jeu non vérifiée",
     "continueUnverified": "Continuer quand même avec les mods ?",
+    "withoutModsLoss": "Lancer sans mods : les blocs et objets que des mods ont ajoutés à un monde moddé sont supprimés quand le jeu sauvegarde.",
+    "withoutModsBackup": "Kiln copie d'abord vos sauvegardes. Pour les récupérer : Sauvegardes, Copies de secours, Restaurer.",
     "continue": "Continuer",
     "policyAsk": "Demander pour les versions non vérifiées",
     "policyVerified": "Versions vérifiées uniquement",

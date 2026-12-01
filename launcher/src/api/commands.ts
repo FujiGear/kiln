@@ -1223,6 +1223,9 @@ export interface SaveBackup {
   note: string | null;
   files: number;
   bytes: number;
+  /** (0.2.0-dev.32.8) Reason launch: the start it was made before runs without Kiln's mods (vanilla, no-mods, an unverified
+   *  build with policy verified-only), or may ("ask": an unverified build, policy ask, no Continue from the launcher). */
+  withoutMods?: "vanilla" | "no-mods" | "unverified" | "ask" | null;
 }
 export interface EditorSaveFile {
   path: string;

@@ -4071,7 +4071,9 @@
       "launch": "启动前",
       "modpack": "整合包",
       "manual": "手动",
-      "restore": "还原前"
+      "restore": "还原前",
+      "withoutMods": "不加载模组启动前",
+      "unverified": "未验证版本启动前"
     },
     "title": "备份",
     "when": "时间",
@@ -4086,7 +4088,7 @@
     "unavailable": "备份不可用",
     "label": "存档备份",
     "none": "暂无备份",
-    "noneHint": "更换模组组合后，Kiln 会在下次启动游戏前备份存档。",
+    "noneHint": "更换模组组合后的下次启动前，以及每次不加载模组启动前，Kiln 都会备份存档。",
     "restoreAsk": "还原此备份？",
     "restoreMessage": "将先备份当前存档。如果 Steam 云随后询问保留哪个副本，请选择「{local}」。",
     "local": "本地副本",
@@ -5337,6 +5339,8 @@
     "unknownBuild": "Kiln 尚未验证此游戏版本。存档可能受损，部分功能也可能无法正常使用。",
     "unknownBuildTitle": "未经验证的游戏版本",
     "continueUnverified": "仍然启用模组并继续吗？",
+    "withoutModsLoss": "不加载模组启动：模组添加到模组世界中的方块和物品，会在游戏保存时被删除。",
+    "withoutModsBackup": "Kiln 会先备份你的存档。要恢复：存档、备份、还原。",
     "continue": "继续",
     "policyAsk": "遇到未验证的版本时询问",
     "policyVerified": "仅允许已验证的版本",

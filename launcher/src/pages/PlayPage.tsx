@@ -31,6 +31,7 @@ import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Cones, Field, KeyValue, Modal, PathPicker, TaskProgress, errorText, toast } from "../ui";
 import { StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
 import { OverlayAnyway, overlayAsideTools } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
 import { crashLine, useCrash, useCrashNotice } from "../community/crash";
@@ -260,7 +261,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
               <div className="k-hero-once">
                 <span className="k-sc k-muted" style={{ fontSize: 17 }}>{t("play.justOnce")}</span>
                 <button type="button" className="k-link" disabled={!ctl.canPlay} onClick={() => setVanillaOpen(true)}>{t("play.vanilla")}</button>
-                <button type="button" className="k-link" disabled={!ctl.canPlay} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
+                <button type="button" className="k-link" disabled={!ctl.canPlay} title={withoutModsLines(t).join(" ")} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
               </div>
             ) : installTask ? (
               <div className="k-hero-task"><TaskProgress taskId={installTask} cancel={false} /></div>
@@ -509,6 +510,7 @@ function VanillaOnceModal({ open, onClose, onPlay }: { open: boolean; onClose: (
     <Modal arch open={open} onClose={onClose} title={t("play.vanillaOnce.title")}
       footer={<><Button onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" onClick={onPlay}>{t("play.playVanilla")}</Button></>}>
       <ArchText>{t("play.vanillaOnce.text")}</ArchText>
+      <ArchText><WithoutModsNote /></ArchText>
     </Modal>
   );
 }

@@ -3683,7 +3683,9 @@
       "launch": "vor dem Start",
       "modpack": "Modpack",
       "manual": "manuell",
-      "restore": "vor Wiederherstellung"
+      "restore": "vor Wiederherstellung",
+      "withoutMods": "vor einem Start ohne Mods",
+      "unverified": "vor einem ungeprüften Start"
     },
     "title": "Sicherungen",
     "when": "Wann",
@@ -3698,7 +3700,7 @@
     "unavailable": "Sicherungen nicht verfügbar",
     "label": "Spielstandsicherungen",
     "none": "Keine Sicherungen",
-    "noneHint": "Kiln sichert vor einem Start mit anderen Mods.",
+    "noneHint": "Kiln sichert vor einem Start mit anderen Mods und vor jedem Start ohne Mods.",
     "restoreAsk": "Diese Sicherung wiederherstellen?",
     "restoreMessage": "Deine aktuellen Spielstände werden zuerst gesichert. Steam Cloud fragt dann womöglich, welche Kopie du behalten willst: Wähle {local}.",
     "local": "lokal",
@@ -4949,6 +4951,8 @@
     "unknownBuild": "Kiln hat diese Spielversion noch nicht geprüft. Spielstände können gefährdet sein und Funktionen können fehlschlagen.",
     "unknownBuildTitle": "Nicht geprüfte Spielversion",
     "continueUnverified": "Trotzdem mit Mods fortfahren?",
+    "withoutModsLoss": "Start ohne Mods: Blöcke und Gegenstände, die Mods einer gemoddeten Welt hinzugefügt haben, werden gelöscht, sobald das Spiel speichert.",
+    "withoutModsBackup": "Kiln sichert deine Spielstände vorher. Zurückholen: Spielstände, Sicherungen, Wiederherstellen.",
     "continue": "Fortfahren",
     "policyAsk": "Bei nicht geprüften Builds nachfragen",
     "policyVerified": "Nur geprüfte Builds",
