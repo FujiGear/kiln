@@ -67,6 +67,30 @@ public sealed class VillagerKeepHomeTests
     }
 
     [Theory]
+    [InlineData(VillagerHolds.ForFollow, true)]
+    [InlineData(VillagerHolds.ForSpot, true)]
+    [InlineData(VillagerHolds.ForStay, false)]
+    public void Losing_the_optional_home_hook_during_the_first_hold_preserves_other_hold_behaviour(int reason, bool active)
+    {
+        var takes = All;
+        var (h, held, _) = Holds(All);
+        h.NativeFlags = () => takes;
+        h.NativeHoldWith = (_, flags) =>
+        {
+            held.Add(flags);
+            // ready() installs hooks on the first hold. A failed adoption link lowers only the home flags before
+            // validating this call's flags, which the managed caller read just before ready().
+            takes &= ~(VillagerHolds.KeepHome | VillagerHolds.Passive);
+            return (flags & ~takes) == 0;
+        };
+        h.Retain(E, Npc, reason);
+        Assert.Equal(active, h.NativeOn(E));
+        Assert.False(h.KeepsHome(E));
+        if (active) Assert.Equal(reason == VillagerHolds.ForFollow ? VillagerHolds.GetUp | VillagerHolds.NoRoam : 0u, held[^1]);
+        else Assert.Single(held);  // a failed PASSIVE hold must not turn into an active Idle hold
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void A_stay_does_not_make_a_fights_worker_hold_passive(bool stayFirst)

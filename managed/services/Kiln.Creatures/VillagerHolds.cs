@@ -313,7 +313,17 @@ internal sealed class VillagerHolds
     /// <summary>Since 0.2.0-dev.32.3: his native hold keeps his home (<see cref="KeepHome"/>).</summary>
     internal bool KeepsHome(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & KeepHome) != 0 && h.Session == Session();
 
-    private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
+    private bool HoldNative(uint npc, ref uint flags)
+    {
+        if (flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags)) return true;
+        // The first native hold installs its links. If the optional adoption link just failed, the advertised flags
+        // have lost only KEEP_HOME/PASSIVE: retry the active hold once without them, retaining get-up/no-roam/combat.
+        // A passive Stay must never fall back to an active Idle hold, and no other failure is retried.
+        var lost = flags & ~NativeFlags();
+        if (lost == 0 || (lost & ~(KeepHome | Passive)) != 0 || (flags & Passive) != 0) return false;
+        flags &= ~lost;
+        return flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
+    }
 
     /// <summary>Since 0.2.0-dev.32.3: his native hold gets him up out of bed the game's way (<see cref="GetUp"/>).</summary>
     internal bool GetsUp(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & GetUp) != 0 && h.Session == Session();
@@ -409,10 +419,10 @@ internal sealed class VillagerHolds
         }
         if (!h.Native)
         {
-            h.Native = HoldNative(npcId, want);
+            h.Native = HoldNative(npcId, ref want);
             if (h.Native) h.Flags = want;
         }
-        else if (h.Flags != want && HoldNative(npcId, want))
+        else if (h.Flags != want && HoldNative(npcId, ref want))
         {
             h.Flags = want;  // the one hold, held again with the flags its reasons want
         }
@@ -443,7 +453,7 @@ internal sealed class VillagerHolds
                 h.Flags = 0;
                 return;
             }
-            if (h.Native && h.Flags != want && HoldNative(h.NpcId, want)) h.Flags = want;
+            if (h.Native && h.Flags != want && HoldNative(h.NpcId, ref want)) h.Flags = want;
             return;
         }
         _held.Remove(e);
