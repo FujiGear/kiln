@@ -172,10 +172,21 @@ internal static unsafe class PlatesSettings
         public string BaseName { get; set; } = "Hollow Pine";
     }
 
+    // a setting with a long description (Busy Hands' "Top up existing stacks", seven lines in HadToRegister's screenshot of the
+    // setting inspector, 12-01): the shell scenes settings-details and settings-details-large inspect it
+    public sealed class TweaksWorkshop
+    {
+        [Comment("Finished items go first onto a stack of the same item a Magic chest already holds that has room left, then into a " +
+                 "Magic chest that already holds the item, and only then into the first chest with a free slot (0.2.8). Off: as before " +
+                 "0.2.8 (Kiln's own rule, which keeps no item together once its stacks are full).")]
+        public bool TopUpExistingStacks { get; set; } = true;
+    }
+
     public sealed class TweaksConfig
     {
         public TweaksInventory InventoryAndCrafting { get; set; } = new();
         public TweaksWorld WorldAndHud { get; set; } = new();
+        public TweaksWorkshop Workshop { get; set; } = new();
     }
 
     /// <summary>A Settings form of 13 fields in two sections (Unified EML Tweaks' size), the second field inspected (or
@@ -188,6 +199,64 @@ internal static unsafe class PlatesSettings
         tweaks.TrySet("inventoryAndCrafting.chestRange", 40, out _);  // one value saved for the next launch: its Needs restart badge
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
+
+    // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
+    // "only around 4-6 mods showing before you have to scroll") ----
+
+    public sealed class FewSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int Range { get; set; } = 10;
+    }
+
+    public sealed class SomeSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int Range { get; set; } = 10;
+        public double Speed { get; set; } = 1;
+        public bool Sounds { get; set; } = true;
+        public string Name { get; set; } = "Hearth";
+        public bool Markers { get; set; }
+        public int Limit { get; set; } = 4;
+        public bool Notices { get; set; } = true;
+        public double Scale { get; set; } = 1;
+        public int Count { get; set; } = 3;
+    }
+
+    /// <summary>The Settings directory with the fixture's mods, Unified Tweaks and thirteen more (two of them changed, one with a
+    /// long name); with <paramref name="key"/> (an ImGuiKey) pressed once when it shows (the focus starts on Kiln's tile).</summary>
+    internal static void DirectoryScene(PlateRun r) => DirectoryScene(r, 0);
+
+    internal static void DirectoryScene(PlateRun r, int key)
+    {
+        Fixture(r);
+        var root = Path.Combine(r.Work, "session");
+        Register<TweaksConfig>("unified-tweaks", "Unified Tweaks", root);
+        string[] some = ["Busy Hands", "Kiln Auto Loot", "More Flame Altars", "Flamebound Ledger", "Living Legends", "Kiln Equipment",
+            LongName];
+        string[] few = ["Q Toggle", "Dressed to Kill", "Kilnwarden", "War Horse", "Multi Planter", "Smart Chests"];
+        foreach (var n in some)
+        {
+            var c = Register<SomeSettings>(IdOf(n), n, root);
+            if (n is "Kiln Auto Loot" or LongName) c.TrySet("range", 24, out _);  // a Modified badge in the list
+        }
+        foreach (var n in few) Register<FewSettings>(IdOf(n), n, root);
+        // the focus as a player who opens Settings finds it (an earlier scene left it on Unified Tweaks' row): on Kiln's tile
+        KilnShell.Nav.Go(ShellSection.Settings);
+        KilnShell.Nav.PopToRoot();
+        KilnShell.Nav.Focused("owner:" + SettingsOwners.KilnId);
+        Scene(r, null, null, fixture: false);
+        if (key == 0) return;
+        Plates.Key(key, 1);
+        r.Frame();
+        Plates.Key(key, 0);
+        r.Settle(4);
+    }
+
+    // a mod's name long enough to be cut in its row (the badge and the setting count beside it), with a Modified badge
+    private const string LongName = "Ashen Roads: Inventory, Crafting and Storage Overhaul";
+
+    private static string IdOf(string name) => new([.. name.ToLowerInvariant().Where(c => c is (>= 'a' and <= 'z') or ' ').Select(c => c == ' ' ? '-' : c)]);
 
     private static readonly Dictionary<string, ModContext> Contexts = [];
     private static IDisposable? _actions;

@@ -50,6 +50,23 @@ public sealed class SplitAndTextTests
     }
 
     [Fact]
+    public void AParagraphTakesTheLinesThatFit()
+    {
+        // the Keys inspector's text stays over its buttons (at a 150 % Kiln size "# Show raw ID" ran over its third and fourth
+        // lines): a line of 24 units is 28.8 high (the face's 1.2 em), the next one 32.64 under it (a 1.36 line gap)
+        var d = new SystemDraw { S = 1 };
+        Assert.Equal(0, d.LinesIn(28, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(0, d.LinesIn(-50, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(1, d.LinesIn(28.81f, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(1, d.LinesIn(28.8f + 32.6f, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(2, d.LinesIn(28.8f + 32.65f, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(4, d.LinesIn(28.8f + 3 * 32.64f + 1, GameTextStyle.UiBody, 24, 1.36f));
+        var large = new SystemDraw { S = 1.5f };
+        Assert.Equal(1, large.LinesIn(28.8f + 32.65f, GameTextStyle.UiBody, 24, 1.36f));
+        Assert.Equal(2, large.LinesIn((28.8f + 32.65f) * 1.5f, GameTextStyle.UiBody, 24, 1.36f));
+    }
+
+    [Fact]
     public void TheInspectorsFootStaysInsideItsPanelsPadding()
     {
         // a framed panel (kiln.ui.widgets' panel_begin) is an ImGui child with the panel padding and no NoScrollbar: an item
@@ -139,6 +156,24 @@ public sealed class KeysModelTests
             ("a", "A", "M", G, G, true), ("b", "B", "M", G, G, false), ("c", "C", "M", KeyChord.None, G, true), ("d", "D", "M", KeyChord.None, G, true),
         };
         Assert.Empty(KeysModel.Clashes(KeysModel.Build(rows, KeyChord.Parse("Insert"), "Kiln", "Menu")));
+    }
+
+    [Fact]
+    public void ABindingRowIsItsCellsAndASmallMargin()
+    {
+        // HadToRegister 12-01: a row was 76 units around 44-unit cells; now the Settings rows' sizes (0.2.0-dev.32.3): 48 for
+        // one line, 62 with "Shared binding" under the name, the text scale growing the rows and not the cells
+        Assert.Equal(48, PageKeys.RowHeightUnits(false));
+        Assert.True(PageKeys.RowHeightUnits(false) <= 76 * 0.65f);   // at least 35 % lower than before
+        Assert.Equal(62, PageKeys.RowHeightUnits(true));
+        Assert.Equal(48 * 1.4f, PageKeys.RowHeightUnits(false, 1.4f), 3);
+        Assert.Equal(PageSettings.FieldRow, PageKeys.RowUnits);
+        Assert.Equal(PageSettings.ControlRow, PageKeys.CellUnits);
+        // the cells keep a margin over and under them, a controller glyph fits its cell
+        Assert.True(PageKeys.CellUnits + 2 * 6 <= PageKeys.RowUnits);
+        Assert.True(PageKeys.GlyphUnits + 2 * 4 <= PageKeys.CellUnits);
+        // an owner's caption sits closer over its rows than before (26 over, 12 under)
+        Assert.True(PageKeys.CaptionOver < 26 && PageKeys.CaptionUnder < 12);
     }
 
     [Fact]

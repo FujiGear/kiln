@@ -19,6 +19,20 @@ internal sealed class PageKeys : IKilnPage
 {
     internal const string BoxId = "keys.page\n";  // UiEngine's capture box while a binding waits for its key
 
+    // a binding's row, UI units (HadToRegister 12-01: "a lot of vertical space in each entry that causes more scrolling than
+    // necessary"; was 76 units with 44-unit cells): as the Settings rows of 0.2.0-dev.32.3, a row is its 36-unit cells with a
+    // 6-unit margin over and under them (48), a row with a second line ("Shared binding") is 62; the rows grow with the
+    // player's text scale (PageSettings.Grow), the cells keep their size
+    internal const float RowUnits = PageSettings.FieldRow, SharedRowUnits = PageSettings.NoteRow, CellUnits = PageSettings.ControlRow;
+    // a controller glyph in a cell (was 32 in the 44-unit cell)
+    internal const float GlyphUnits = 28;
+    // an owner's caption: 20 units over its line, 4 under it to its first row (was 26 and 12)
+    internal const float CaptionOver = 20, CaptionUnder = 4;
+
+    /// <summary>A binding's row height in UI units: one line, or a second one under the name (a shared key), at the
+    /// player's text scale <paramref name="grow"/>.</summary>
+    internal static float RowHeightUnits(bool shared, float grow = 1) => (shared ? SharedRowUnits : RowUnits) * grow;
+
     private readonly SystemDraw _d = new();
     internal readonly KeyCapture Capture = new();
     private IReadOnlyList<KeyGroup> _groups = [];
@@ -325,12 +339,12 @@ internal sealed class PageKeys : IKilnPage
             var first = true;
             foreach (var g in _groups)
             {
-                // the owner's caption (style.css .groupcap: 20 units over, 7 under, on its 1.26 line)
-                y += d.U(26);
+                // the owner's caption, close over its rows (CaptionOver, CaptionUnder)
+                y += d.U(CaptionOver);
                 var cap = g.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
                 var ch = d.Line(GameTextStyle.UiCaption, 16);
                 if (y + ch > view0 && y < view1) d.Text(x0, y, d.Fit(cap, GameTextStyle.UiCaption, 16, x1 - x0), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-                y += ch + d.U(12);
+                y += ch + d.U(CaptionUnder);
                 foreach (var a in g.Actions)
                 {
                     y = Row(d, a, x0, x1, y, view0, view1, key0, key1, ctrl0, ctrl1, first);
@@ -378,11 +392,11 @@ internal sealed class PageKeys : IKilnPage
     private float Row(SystemDraw d, KeyAction a, float x0, float x1, float y, float view0, float view1, float key0, float key1,
         float ctrl0, float ctrl1, bool first)
     {
-        var h = d.U(76);
         var shared = TextOf(a).Shared;
+        var h = d.U(RowHeightUnits(shared.Count > 0, PageSettings.Grow(d.T)));
         var visible = y + h > view0 && y < view1;
-        var cellH = d.U(44);
-        var cy0 = y + (h - cellH) / 2;
+        var cellH = d.U(CellUnits);
+        var cy0 = MathF.Round(y + (h - cellH) / 2);
         if (visible && shared.Count > 0)
         {
             d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.14f));
@@ -490,7 +504,7 @@ internal sealed class PageKeys : IKilnPage
         }
         if (k.IsPad)
         {
-            if (KeysModel.Glyph(k) is { } g && PadGlyph(d, g, cx - d.U(16), cy - d.U(16), d.U(32))) return;
+            if (KeysModel.Glyph(k) is { } g && PadGlyph(d, g, cx - d.U(GlyphUnits / 2), cy - d.U(GlyphUnits / 2), d.U(GlyphUnits))) return;
             var (_, th) = d.Measure(face, GameTextStyle.UiControl, 19);
             d.Text(cx, cy - th / 2, d.Fit(face, GameTextStyle.UiControl, 19, room), GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Center);
             return;
@@ -588,25 +602,38 @@ internal sealed class PageKeys : IKilnPage
             text = KilnText.T("keyspage.info.shared_text");
         }
         var y = d.InfoTop(r, "icons.genericIcons.edit", KilnText.T("keyspage.info.caption"), heading);
-        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12);
+        // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
+        // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
+        // for, the clashes only the room left
+        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
+        var rawId = _raw ? (listening ?? a)?.Id : null;
+        var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
+        var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
+        int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
+        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
+            lineGap: 1.36f) + d.U(12);
         // a binding has one key (keybinds.json): the other device's key it has now goes when this one is bound
         if (listening is not null && !listening.Key.IsNone && listening.Key.IsPad != (Capture.Device == KeyDevice.Controller))
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.replaces", ("key", TextOf(listening).Face)), GameTextStyle.UiSecondary, 19,
-                UiToken.Sub, maxLines: 2) + d.U(8);
+                UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (listening is not null && Capture.Refusal is { } why)
         {
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: 2) + d.U(8);
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
+                maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         y += d.U(SystemDraw.InfoSectionGap);
-        if (_raw && (listening ?? a) is { } shown)
+        if (rawId is not null)
         {
-            var (_, rh) = d.Measure("A", GameTextStyle.UiSecondary, 17);
-            d.Text(x0, y, "# " + shown.Id, GameTextStyle.UiSecondary, 17, UiToken.Muted);
-            y += rh + d.U(8);
+            if (y + rawH <= bottomRoom) d.Text(x0, y, "# " + rawId, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+            y += rawH + d.U(8);
         }
-        // the clashes: of the action shown, or all of them
+        // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
+        if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
+        {
+            DrawButtons(d, r, x0, a, listening);
+            return;
+        }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
-        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
         // the clash of the action shown, else every clash (both affected actions of each)
         var rows = (listening ?? a) is { } one && TextOf(one).Shared is { Count: > 0 } s
             ? (IReadOnlyList<KeyAction>)[one, .. s]

@@ -101,8 +101,8 @@ internal sealed class SettingsInspector
     }
 
     // Laid out by hand from the panel's top at plate 16's places (the cogwheel's middle 76 units down, the rule at 127, the caption
-    // at 155, the name at 199, what it does from 250, a group caption 65 under the text before it and 55 under a pair, pairs 42
-    // apart); a last item makes the panel as tall as what it holds, so it scrolls.
+    // at 155, the name's middle at TitleMiddle, what it does TitleToAbout under it, a group caption 65 under the text before it
+    // and 55 under a pair, pairs 42 apart); a last item makes the panel as tall as what it holds, so it scrolls.
     private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
         Action<string, object> apply, Func<string, string, object?> typed, UiCursor panel)
     {
@@ -148,12 +148,12 @@ internal sealed class SettingsInspector
         else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
         ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         if (ui.LastWidget.Focused) HasFocus = true;
-        var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
-        y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s + below - titleLh / 2, w, s);
-        var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
+        var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
+        y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
+        var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
         var textEnd = y;
         if (f.Description is { Length: > 0 } about)
-            textEnd = SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, y + 51 * s - (bodyLh + titleLh) / 2, w, s);  // 250 - 199
+            textEnd = SettingsDraw.Paragraph(ui, t, about, AboutStyle, UiToken.Sub, x0, y + TitleToAbout * s - (bodyLh + titleLh) / 2, w, s);
 
         // VALUE: 65 under the last line's middle
         var cy = textEnd - bodyLh / 2 + 65 * s;
@@ -228,6 +228,14 @@ internal sealed class SettingsInspector
     }
 
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    // the setting's name and what it does, one step down the type scale from plate 16's window title (43) and body (24)
+    // (HadToRegister 12-01: "the font is so large it makes description need a scroll bar on occasion"): a seven-line
+    // description of the panel's width at 1920 x 1080 now fits over VALUE and SCOPE without scrolling
+    internal const GameTextStyle TitleStyle = GameTextStyle.UiSubsection, AboutStyle = GameTextStyle.UiControl;
+    // the name's middle under the panel's top, and its last line's middle to what it does' first (plate 16: 199 and 51 with
+    // the larger type; the gaps between the lines stay as they were)
+    internal const float TitleMiddle = 193, TitleToAbout = 42;
 
     // A swatch or item setting's choices (lane C6), as the form draws them: "Choices", then one line each, its tile (the
     // swatch's colour or the item's icon in a slot, the chosen one outlined in gold) and its name (the chosen one in ink).

@@ -100,6 +100,65 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void The_directory_puts_Kiln_on_one_line_and_lists_mods_in_one_line_rows()
+    {
+        // HadToRegister 12-01 (option c, his pick): Kiln's two owners side by side on one 48-unit line instead of two 82-unit
+        // rows, and the mod rows one line of 48 units (was 82), so about twice as many mods show
+        Assert.Equal(48, PageSettings.KilnTile);
+        Assert.Equal(PageSettings.FieldRow, PageSettings.ModRow);
+        Assert.True(PageSettings.ModRow <= 82 * 0.6f);
+        // the mod's icon stays clearly visible: its slot (the icon and a 2-unit frame each side) keeps a margin in the row
+        Assert.True(PageSettings.ModIcon >= 32);
+        Assert.True(PageSettings.ModIcon + 2 * 2 + 2 * 4 <= PageSettings.ModRow);
+    }
+
+    [Fact]
+    public void A_directory_line_drops_its_count_before_it_cuts_the_name()
+    {
+        // kiln.ui.widgets' row cuts the name off where the columns on its right begin (at the largest Kiln size and text scale
+        // Kiln's tile showed "Ki" beside "8 settings" and Modified): the count goes first, then the name ends in "…"
+        static float W(string text, GameTextStyle style, float size) => text.Length * 10;  // 10 pixels a letter
+        // a tile at 1 pixel a unit: 13 + 22 + 12 on the left, 13 + 24 + 12 + 2 on the right, Modified's badge 36 + 80 and 12
+        Assert.Equal(("Kiln", "8 settings"), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 552, 1, 1, W));
+        Assert.Equal(("Kiln", (string?)null), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 300, 1, 1, W));
+        var cut = PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 250, 1, 1, W);
+        Assert.Equal(("K…", (string?)null), cut);
+        // a tile without its picture has no icon space: its name has those 34 units too
+        Assert.Equal(("Kiln", "8 settings"), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, false, 360, 1, 1, W));
+        Assert.Equal(("Kiln", (string?)null), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 360, 1, 1, W));
+        // a mod row: 13 + 38 + 15 on the left, the badge's column at least 147 and the count's at least 54
+        const string name = "Ashen Roads: Inventory, Crafting and Storage Overhaul";
+        Assert.Equal((name, "10 settings"), PageSettings.FitLine(name, "10 settings", "Modified", false, true, 1000, 1, 1, W));
+        Assert.Equal((name, "10 settings"), PageSettings.FitLine(name, "10 settings", null, false, true, 780, 1, 1, W));
+        var row = PageSettings.FitLine(name, "10 settings", "Modified", false, true, 780, 1, 1, W);
+        Assert.Null(row.Count);
+        Assert.EndsWith("…", row.Title);
+        Assert.True(W(row.Title, GameTextStyle.UiListName, 0) <= 780 - (13 + 38 + 15 + 13 + 24 + 12 + 2) - (147 + 12));
+        // the units are pixels at the scale given
+        Assert.Equal(("Kiln", "8 settings"), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 552 * 1.5f, 1.5f, 1, W));
+        // the widget draws a badge's words and a tile's name at the player's text scale (a size given is measured as given)
+        static float Sized(string text, GameTextStyle style, float size) => text.Length * (size > 0 ? size : 20) / 2;
+        Assert.Equal(("Kiln", "8 settings"), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 390, 1, 1, Sized));
+        Assert.Equal(("Kiln", (string?)null), PageSettings.FitLine("Kiln", "8 settings", "Modified", true, true, 390, 1, 1.4f, Sized));
+    }
+
+    [Fact]
+    public void The_inspector_names_and_explains_a_setting_one_step_down_the_type_scale()
+    {
+        // HadToRegister 12-01: the description needed a scroll bar; the name is a subsection title (30 units, was the window
+        // title's 43) and what it does is control text (21 units, was the body's 24)
+        Assert.Equal(GameTextStyle.UiSubsection, SettingsInspector.TitleStyle);
+        Assert.Equal(GameTextStyle.UiControl, SettingsInspector.AboutStyle);
+        // plate 16's line gap between the name and what it does is kept: 11 units with the old type (51 between the middles of
+        // 43 x 1.10 and 24 x 1.36), within a unit of it with the new (30 x 1.15 and 21 x 1.26)
+        var oldGap = 51 - (43 * 1.10f + 24 * 1.36f) / 2;
+        var newGap = SettingsInspector.TitleToAbout - (30 * 1.15f + 21 * 1.26f) / 2;
+        Assert.InRange(newGap - oldGap, -1f, 1f);
+        // seven lines of what it does take at least 40 units less than before
+        Assert.True(7 * 24 * 1.36f - 7 * 21 * 1.26f >= 40);
+    }
+
+    [Fact]
     public void A_row_has_a_second_line_only_for_a_lock_a_next_launch_change_or_a_chosen_tile()
     {
         var toggle = new SettingField { Key = "t", Label = "Looting", Kind = SettingControl.Toggle, Value = true, Default = true };

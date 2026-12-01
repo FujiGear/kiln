@@ -128,6 +128,16 @@ internal sealed class SystemDraw
         return n == 0 ? 0 : (n - 1) * step + h;
     }
 
+    /// <summary>How many lines of a <see cref="Paragraph"/> in <paramref name="style"/> at <paramref name="size"/> units fit in
+    /// <paramref name="height"/> pixels (0 when not one).</summary>
+    public int LinesIn(float height, GameTextStyle style, float size = 0, float lineGap = 1.3f)
+    {
+        var h = Line(style, size);
+        var step = (size > 0 ? U(size) : h) * lineGap;
+        if (height < h || step <= 0) return 0;
+        return (int)Math.Min(int.MaxValue - 1, MathF.Floor((height - h) / step)) + 1;
+    }
+
     /// <summary>The lines of a wrapped paragraph (cached per text, style and width).</summary>
     public string[] Wrap(string text, GameTextStyle style, float size, float width)
     {
