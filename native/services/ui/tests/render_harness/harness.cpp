@@ -25,6 +25,7 @@
 #include "imgui_internal.h"
 #include "fake_game.h"
 #include "font_metrics.h"
+#include "character_preview.h"
 #include "game_art.h"
 #include "placeholders.h"
 #include "png.h"
@@ -88,6 +89,9 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+// kiln.preview's draw lookup is the game's renderer glue (character_preview.cpp): no character preview is published here,
+// so a preview image draws as its empty place (style.cpp's drawable)
+bool preview_texture(KilnHandle, uint64_t*) { return false; }
 // kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
 KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
 KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
