@@ -187,6 +187,18 @@ internal sealed class VillagerFollows
         f.UpGivenUp = false;
         f.NoPathMs = Math.Max(0, noPathMs);
         f.StandFrom = null;
+        ReachNow(f);
+    }
+
+    // Since 0.2.0-dev.32.3 (Living Legends: "Come with me" from a Wait): a Follow or Stay widens the leash for where he stands
+    // when it starts, not only at its first pump. Release() (or HoldAt's end) took the hold's layer off at once, so a game
+    // step before that pump saw the game's own leash (51 m), took a villager far from home there, and the pump then found
+    // him far from the target and caught up at once. A try: a refusal here is the pump's to decide (and to warn about).
+    private void ReachNow(Entry f)
+    {
+        if (!_game.TryGetPosition(f.V.Entity, out var me)) return;
+        if (_game.TryGetHome(f.V.Entity, out var home)) f.Home = home;
+        Reach(f, me, soft: true);
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -212,6 +224,7 @@ internal sealed class VillagerFollows
         f.Distance = HoldDistance;
         f.CatchUp = HoldCatchUp;
         f.NextMs = _game.NowMs + PumpMs;
+        ReachNow(f);       // since 0.2.0-dev.32.3: his leash reaches the spot before the next game step
         _game.GoTo(v, p);  // stops a walk he is on (the game ignores it in state Start, where he stands anyway)
         return true;
     }
@@ -464,8 +477,9 @@ internal sealed class VillagerFollows
     }
 
     // Makes the villager's leash reach `at` with LeashMargin to spare once `at` comes within LeashTrigger of it. False
-    // when it cannot (no copy on this build) and `at` is beyond the leash he has.
-    private bool Reach(Entry f, WorldPosition at)
+    // when it cannot (no copy on this build) and `at` is beyond the leash he has. Soft (a Follow's or Stay's start): a
+    // refusal changes nothing (NoWiden and its warning are the pump's).
+    private bool Reach(Entry f, WorldPosition at, bool soft = false)
     {
         if (f.Home is not { } home) return true;  // no home: the game has nothing to pull him back to
         var away = home.DistanceTo(at);
@@ -478,6 +492,7 @@ internal sealed class VillagerFollows
             f.Leash = double.IsNaN(f.Leash) ? radius + 1 : Math.Max(f.Leash, radius + 1);
             return true;
         }
+        if (soft) return false;
         f.NoWiden = true;  // asked once per villager: a refusal is the build's, and native logs each one
         if (!_warnedNoWiden)
         {

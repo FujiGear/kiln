@@ -918,6 +918,12 @@ Marshall saw while standing still).
 v.FollowWith(player, new VillagerFollowOptions { NoPathCatchUp = TimeSpan.FromSeconds(3) });  // over gaps sooner
 ```
 
+**Follow right after `Release()`** (since 0.2.0-dev.32.3; Living Legends, Marshall). "Come with me" from a Wait far from
+home is `Release()` then `Follow()`: the release takes the hold's wider leash off at once, and the Follow widened its own
+only at its first look, so a game step in between saw the game's 51 m leash, took the villager home, and the Follow then
+caught up at once (he appeared 1.5 m beside the player instead of walking over). A `Follow` and a `Stay` now widen the
+leash for where he stands when they start.
+
 ### A villager's ranges (since 0.2.0-dev.31.33)
 
 `Villager.Ranges` is its bed radius (how far from home its bed may be: the game's bed upkeep frees a bed farther away,
