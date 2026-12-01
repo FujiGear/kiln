@@ -538,20 +538,11 @@ fn record_path(dirs: &DataDirs, id: &str) -> Result<PathBuf> {
     Ok(dirs.installs().join(format!("{id}.json")))
 }
 
+/// An install record replaced atomically. The temp file has a name of its own per write (`util::write_atomic_exclusive`),
+/// not one per process: two of the launcher's threads writing one record at once (the game list's build refresh and a
+/// start choice or a Kiln install) never write into the same temp file, so neither can rename the other's half-written one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().ok_or_else(|| Error::invalid(format!("{}: no parent", path.display())))?;
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp{}", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
-    {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(())
+    crate::util::write_atomic_exclusive(path, bytes)
 }
 
 /// The record of an install, None when the launcher does not know it.
