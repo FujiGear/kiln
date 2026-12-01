@@ -643,6 +643,8 @@ struct RawKiln {
     #[serde(default)]
     policy: Policy,
     #[serde(default)]
+    policy_explicit: bool,
+    #[serde(default)]
     samples: bool,
 }
 
@@ -833,7 +835,14 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         backup_dir,
         require_ntsync: raw.require_ntsync,
         stop_timeout: Duration::from_secs(raw.stop_timeout),
-        kiln: Kiln { source, build, policy: raw.kiln.policy, samples: raw.kiln.samples },
+        kiln: Kiln {
+            source, build,
+            policy: match raw.kiln.policy {
+                Policy::VerifiedOnly if !raw.kiln.policy_explicit => Policy::Ask,
+                policy => policy,
+            },
+            samples: raw.kiln.samples,
+        },
         env: raw.env,
         steamcmd,
     })
@@ -922,7 +931,7 @@ stop_timeout = 90
 # Kiln build output (KILN_OUT) that kilnctl deploy lays out
 {build}
 # "ask": warn and continue (default); "verified-only": stay idle on unverified builds; "any": allow all builds
-policy = "{policy}"
+policy = "{policy}"{policy_marker}
 # Also deploy the sample mod and native plugin
 samples = {samples}
 
@@ -945,6 +954,7 @@ samples = {samples}
             format!("build = {}", qp(s.build))
         },
         policy = s.policy.as_str(),
+        policy_marker = if s.policy == Policy::VerifiedOnly { "\npolicy_explicit = true" } else { "" },
         samples = s.samples,
         overrides = crate::wine::DLL_OVERRIDES,
     )

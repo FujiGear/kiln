@@ -42,20 +42,17 @@ impl BuildPolicy {
     }
 }
 
-/// Match the unchanged legacy bundle template that the core treats as the new default.
-pub fn legacy_build_policy_default(text: &str) -> bool {
-    const TEMPLATE: &str = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
-    text == TEMPLATE || (text.contains("\r\n") && text.replace("\r\n", "\n") == TEMPLATE)
+/// Old bundles wrote this value without recording a choice, including in files later edited by the launcher.
+pub fn legacy_build_policy(doc: &serde_json::Value) -> bool {
+    doc["policy"].as_str() == Some("verified-only") && doc["policy_explicit"].as_bool() != Some(true)
 }
 
 /// The configured build policy before the runtime makes its decision for this start.
 pub fn build_policy(text: &str, side: &str) -> BuildPolicy {
-    if legacy_build_policy_default(text) {
-        return BuildPolicy::Ask;
-    }
     let Ok(doc) = jsonc::parse(text) else { return BuildPolicy::Ask };
     let parse = |section: &serde_json::Value| section["policy"].as_str().and_then(BuildPolicy::parse);
-    doc.get(side).and_then(parse).or_else(|| parse(&doc)).unwrap_or_default()
+    let top = if legacy_build_policy(&doc) { BuildPolicy::Ask } else { parse(&doc).unwrap_or_default() };
+    doc.get(side).and_then(parse).unwrap_or(top)
 }
 
 /// Which config folder (Tauri commands): `{"profile": id}` | `{"server": id}` | `{"game": id}` (kiln/config).

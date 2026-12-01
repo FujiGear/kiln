@@ -1000,6 +1000,7 @@ export interface BootJson {
   side: RunSide;
   exe?: { name?: string; sha256?: string; verified?: boolean };
   policy?: BuildPolicy;
+  unverifiedAllowed?: boolean | null;
   hooks: boolean;
   safeIdle?: string | null;
   playOnce?: { mode: string; nonce: string | null };

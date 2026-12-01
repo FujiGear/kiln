@@ -2,7 +2,7 @@
 //! Kiln in a server folder: deploy (tools/deploy-server.sh), consistency checks, the offline sigdb check.
 use crate::config::{Instance, Policy};
 use crate::preflight::Check;
-use crate::util;
+use crate::util::{self, Km};
 use crate::wine;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -64,7 +64,7 @@ pub fn deploy(inst: &Instance, from: Option<&Path>, samples: bool, build: bool) 
     util::run_status(Command::new(&script).args(&args).env("KILN_OUT", &out), "tools/deploy-server.sh")?;
     if !fresh {
         let text = std::fs::read_to_string(&kiln_json)?;
-        if let Some(new) = set_policy(&text, inst.kiln.policy.as_str())? {
+        if let Some(new) = set_deploy_policy(&text, inst.kiln.policy)? {
             std::fs::write(&kiln_json, new)?;
             println!("kiln/kiln.json: policy set to {}", inst.kiln.policy.as_str());
         }
@@ -72,23 +72,25 @@ pub fn deploy(inst: &Instance, from: Option<&Path>, samples: bool, build: bool) 
     Ok(())
 }
 
-/// kiln.json with `policy` set; None when it already has it. Keeps the file's layout when the key is written the way
-/// deploy-server.sh writes it.
-pub fn set_policy(text: &str, policy: &str) -> Result<Option<String>> {
-    let mut v: serde_json::Value = serde_json::from_str(text).context("kiln/kiln.json is not valid JSON")?;
-    let o = v.as_object_mut().context("kiln/kiln.json is not a JSON object")?;
-    let old = o.get("policy").and_then(|p| p.as_str()).map(str::to_string);
-    if old.as_deref() == Some(policy) {
+/// Set an instance policy without overwriting an opt-out explicitly set in the server's kiln.json.
+pub fn set_deploy_policy(text: &str, policy: Policy) -> Result<Option<String>> {
+    if policy == Policy::Ask && kiln_manage::config::build_policy(text, "server") == Policy::VerifiedOnly {
         return Ok(None);
     }
-    if let Some(old) = &old {
-        let pat = format!("\"policy\": \"{old}\"");
-        if text.matches(&pat).count() == 1 {
-            return Ok(Some(text.replace(&pat, &format!("\"policy\": \"{policy}\""))));
-        }
-    }
-    o.insert("policy".into(), serde_json::Value::String(policy.into()));
-    Ok(Some(serde_json::to_string_pretty(&v)? + "\n"))
+    set_policy(text, policy.as_str())
+}
+
+/// Update the configuration and record a deliberate verified-only choice.
+pub fn set_policy(text: &str, policy: &str) -> Result<Option<String>> {
+    use kiln_manage::jsonc::{remove_value, set_value, split_path};
+    let next = set_value(text, &split_path("policy"), &serde_json::json!(policy)).km()?;
+    let marker = split_path("policy_explicit");
+    let next = if policy == "verified-only" {
+        set_value(&next, &marker, &serde_json::Value::Bool(true)).km()?
+    } else {
+        remove_value(&next, &marker).km()?
+    };
+    Ok((next != text).then_some(next))
 }
 
 fn json_file(p: &Path) -> Result<serde_json::Value> {
@@ -325,7 +327,12 @@ mod tests {
     #[test]
     fn kiln_json_policy() {
         let t = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"debug\"\n}\n";
-        assert_eq!(set_policy(t, "verified-only").unwrap(), None);
+        let opted_out = set_policy(t, "verified-only").unwrap().unwrap();
+        assert_eq!(kiln_manage::config::build_policy(&opted_out, "server"), Policy::VerifiedOnly);
+        assert_eq!(set_policy(&opted_out, "verified-only").unwrap(), None);
+        assert_eq!(set_deploy_policy(&opted_out, Policy::Ask).unwrap(), None);
+        let migrated = set_deploy_policy(t, Policy::Ask).unwrap().unwrap();
+        assert_eq!(kiln_manage::config::build_policy(&migrated, "server"), Policy::Ask);
         let n = set_policy(t, "any").unwrap().unwrap();
         assert_eq!(n, t.replace("verified-only", "any"));
         let compact = r#"{"clr":false,"policy":"any"}"#;

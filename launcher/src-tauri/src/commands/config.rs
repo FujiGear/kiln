@@ -216,7 +216,7 @@ fn kiln_doc(path: &std::path::Path) -> Result<ConfigDocument, Error> {
         Err(e) => return Err(Error::from(e).with_detail(path.display().to_string())),
     };
     let mut values = if text.trim().is_empty() { serde_json::json!({}) } else { kiln_manage::jsonc::parse(&text)? };
-    if config::legacy_build_policy_default(&text) {
+    if config::legacy_build_policy(&values) {
         values["policy"] = serde_json::json!("ask");
     }
     let schema = kiln_snapshot();
@@ -228,22 +228,29 @@ pub fn kiln_set(path: &std::path::Path, key: &str, value: Option<&serde_json::Va
     let schema = kiln_snapshot();
     let entry = schema.entries.iter().find(|e| e.path == key).ok_or_else(|| Error::invalid(format!("kiln.json has no setting {key}")))?;
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let text = if text.trim().is_empty() {
-        "{\n}\n".to_string()
-    } else if config::legacy_build_policy_default(&text) {
-        // An unrelated edit must not turn the old bundled default into an explicit opt-out.
-        kiln_manage::jsonc::remove_value(&text, &kiln_manage::jsonc::split_path("policy"))?
+    let text = if text.trim().is_empty() { "{\n}\n".to_string() } else { text };
+    let text = if config::legacy_build_policy(&kiln_manage::jsonc::parse(&text)?) {
+        // Keep an inherited value on the new default even when editing a different key.
+        kiln_manage::jsonc::set_value(&text, &kiln_manage::jsonc::split_path("policy"), &serde_json::json!("ask"))?
     } else {
         text
     };
     let segs = kiln_manage::jsonc::split_path(key);
-    let next = match value {
+    let mut next = match value {
         Some(v) => {
             let v = config::check_value(entry, v).map_err(|m| Error::new(ErrorCode::Schema, format!("{key}: {m}")))?;
             kiln_manage::jsonc::set_value(&text, &segs, &v)?
         }
         None => kiln_manage::jsonc::remove_value(&text, &segs)?,
     };
+    if key == "policy" {
+        let marker = kiln_manage::jsonc::split_path("policy_explicit");
+        next = if value.and_then(serde_json::Value::as_str) == Some("verified-only") {
+            kiln_manage::jsonc::set_value(&next, &marker, &serde_json::Value::Bool(true))?
+        } else {
+            kiln_manage::jsonc::remove_value(&next, &marker)?
+        };
+    }
     kiln_manage::util::write_atomic(path, next.as_bytes())?;
     kiln_doc(path)
 }
@@ -279,11 +286,11 @@ mod setting_line_tests {
     use serde_json::json;
 
     #[test]
-    fn unchanged_legacy_template_stays_ask_until_explicitly_changed() {
+    fn edited_legacy_config_stays_ask_until_explicitly_changed() {
         let dir = std::env::temp_dir().join(format!("kiln-launcher-build-policy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("kiln.json");
-        let legacy = "{\n  \"policy\": \"verified-only\",\n  \"clr\": true,\n  \"plugins\": true,\n  \"log_level\": \"info\"\n}\n";
+        let legacy = "{\n  // support asked for debug logs\n  \"policy\": \"verified-only\",\n  \"log_level\": \"debug\"\n}\n";
         std::fs::write(&file, legacy).unwrap();
         assert_eq!(kiln_doc(&file).unwrap().values["policy"], "ask");
         kiln_set(&file, "clr", Some(&json!(false))).unwrap();

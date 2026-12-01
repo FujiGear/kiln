@@ -100,7 +100,7 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # Lab-only parts: kiln-labbot (bot players, native/services/labbot), labbot-test (their control channel) and tools-test
 # (the bot's terrain strokes, mods/tests/tools-test) go to a lab only: a server whose kiln.json policy is "any" (the rule
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
-# server with --policy verified-only) never gets them, and an earlier deploy's copy is removed. Release bundles never
+# server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
 lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test aitarget-lab)
 effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
@@ -116,6 +116,8 @@ if not isinstance(cfg, dict):
     print("unreadable")
 else:
     top = given or cfg.get("policy") or "ask"
+    if not given and top == "verified-only" and cfg.get("policy_explicit") is not True:
+        top = "ask"
     server = cfg.get("server")
     print(server["policy"] if isinstance(server, dict) and isinstance(server.get("policy"), str) else top)
 PY
@@ -203,8 +205,14 @@ import json, sys
 path, policy = sys.argv[1:]
 cfg = json.load(open(path))
 cfg["policy"] = policy
+if policy == "verified-only":
+    cfg["policy_explicit"] = True
+else:
+    cfg.pop("policy_explicit", None)
 json.dump(cfg, open(path, "w"), indent=2)
 PY
+elif [[ $policy == verified-only ]]; then
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "verified-only",\n  "policy_explicit": true\n}\n' > "$k/kiln.json"
 elif [[ -n $policy ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "%s"\n}\n' "$policy" > "$k/kiln.json"
 elif [[ ! -f $k/kiln.json ]]; then

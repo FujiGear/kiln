@@ -110,6 +110,13 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_instance_default_is_ask_and_a_marked_opt_out_is_kept() {
+        let legacy = "dir = \"~/srv/x\"\n[kiln]\npolicy = \"verified-only\"\n";
+        assert_eq!(p(legacy).unwrap().kiln.policy, Policy::Ask);
+        assert_eq!(p(&format!("{legacy}policy_explicit = true\n")).unwrap().kiln.policy, Policy::VerifiedOnly);
+    }
+
+    #[test]
     fn steamcmd_key() {
         assert_eq!(p("dir = \"/srv/e\"\n").unwrap().steamcmd, None);
         let i = p("dir = \"/srv/e\"\nsteamcmd = \"~/steamcmd/steamcmd.sh\"\n").unwrap();

@@ -95,7 +95,7 @@ enum Cmd {
         #[arg(long)]
         backup_dir: Option<PathBuf>,
         /// Kiln policy written to kiln/kiln.json on deploy
-        #[arg(long, value_enum, default_value = "verified-only")]
+        #[arg(long, value_enum, default_value = "ask")]
         policy: config::PolicyArg,
         /// Deploy the sample mod and native plugin too
         #[arg(long)]
