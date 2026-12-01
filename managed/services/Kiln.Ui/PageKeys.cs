@@ -602,25 +602,38 @@ internal sealed class PageKeys : IKilnPage
             text = KilnText.T("keyspage.info.shared_text");
         }
         var y = d.InfoTop(r, "icons.genericIcons.edit", KilnText.T("keyspage.info.caption"), heading);
-        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12);
+        // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
+        // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
+        // for, the clashes only the room left
+        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
+        var rawId = _raw ? (listening ?? a)?.Id : null;
+        var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
+        var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
+        int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
+        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
+            lineGap: 1.36f) + d.U(12);
         // a binding has one key (keybinds.json): the other device's key it has now goes when this one is bound
         if (listening is not null && !listening.Key.IsNone && listening.Key.IsPad != (Capture.Device == KeyDevice.Controller))
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.replaces", ("key", TextOf(listening).Face)), GameTextStyle.UiSecondary, 19,
-                UiToken.Sub, maxLines: 2) + d.U(8);
+                UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (listening is not null && Capture.Refusal is { } why)
         {
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: 2) + d.U(8);
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
+                maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         y += d.U(SystemDraw.InfoSectionGap);
-        if (_raw && (listening ?? a) is { } shown)
+        if (rawId is not null)
         {
-            var (_, rh) = d.Measure("A", GameTextStyle.UiSecondary, 17);
-            d.Text(x0, y, "# " + shown.Id, GameTextStyle.UiSecondary, 17, UiToken.Muted);
-            y += rh + d.U(8);
+            if (y + rawH <= bottomRoom) d.Text(x0, y, "# " + rawId, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+            y += rawH + d.U(8);
         }
-        // the clashes: of the action shown, or all of them
+        // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
+        if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
+        {
+            DrawButtons(d, r, x0, a, listening);
+            return;
+        }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
-        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
         // the clash of the action shown, else every clash (both affected actions of each)
         var rows = (listening ?? a) is { } one && TextOf(one).Shared is { Count: > 0 } s
             ? (IReadOnlyList<KeyAction>)[one, .. s]
