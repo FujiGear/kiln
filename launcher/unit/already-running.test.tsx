@@ -124,14 +124,21 @@ test("the error lines are in every locale", () => {
   }
 });
 
-test("each step's main button carries the focus mark", () => {
+test("each step focuses a choice that changes nothing for the other launcher, never Close it or End it", () => {
   const focused = (html: string) => [...html.matchAll(/<button[^>]*data-autofocus[^>]*>(?:<[^>]+>)*([^<]+)</g)].map((m) => m[1]);
-  expect(focused(screen([newer]))).toEqual(["Close it and continue"]);
-  expect(focused(screen([older], "confirmEnd"))).toEqual(["End it and continue"]);
+  expect(focused(screen([newer]))).toEqual(["Show it"]);
+  expect(focused(screen([older]))).toEqual(["Quit"]);
+  expect(focused(screen([older], "confirmEnd"))).toEqual(["Back"]);
   expect(focused(screen([olderWindows], "cannotEnd"))).toEqual(["Try again"]);
   expect(focused(screen([]))).toEqual(["Try again"]);
-  expect(focused(screen([newer], "stillRunning"))).toEqual(["Close it and continue"]);
-  expect(focused(screen([newer], "notShown"))).toEqual(["Close it and continue"]);
+  expect(focused(screen([newer], "stillRunning"))).toEqual(["Try again"]);
+  expect(focused(screen([newer], "notShown"))).toEqual(["Quit"]);
+  // while a request runs, none (Quit is the only button left: a stray Enter does not quit half way)
+  expect(focused(screen([newer], "closing"))).toEqual([]);
+  expect(focused(screen([older], "ending"))).toEqual([]);
+  for (const step of ["ask", "closing", "ending", "confirmEnd", "cannotEnd", "stillRunning", "notShown"] as PeerStep[])
+    for (const h of [[newer], [older], [olderWindows], []])
+      for (const b of focused(screen(h, step))) expect(["Close it and continue", "End it and continue"]).not.toContain(b);
 });
 
 test("a launcher that is closing is not shown as an unknown program for a moment", () => {

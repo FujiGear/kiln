@@ -679,8 +679,11 @@ earlier lines.
   (`peerErrorKey`: the launcher closed meanwhile, this start no longer waits, could not reach it, could not end it,
   still in use, could not go on); a refused or unsupported ending moves to the "close it yourself" step. The backend's
   message, which may name a process id or a file, goes to `launcher.log` only (`commands/snapshot.rs`; the usual "still
-  held" answer of the automatic retry is not repeated there). Focus moves to each step's main button, and the controller
-  works on it as on the other start screens (deck.md "The start's own screens").
+  held" answer of the automatic retry is not repeated there). Focus moves at each step to a choice that changes nothing
+  for the other launcher (`firstFocus`): Back on the confirmation to end it, Try again where the step has it, else Show
+  it, else Quit, none while a request runs; never Close it or End it, so a stray Enter or A neither asks it to close nor
+  ends it (the primary look stays on the way on). The controller works on it as on the other start screens (deck.md
+  "The start's own screens").
 - *A launcher that is closing* drops its presence at its exit, a moment before the system lets its lock go: for that
   moment Windows and macOS name no holder and Linux names an older launcher. The screen keeps showing the launcher it
   named for up to one more retry (`HOLD_GONE_MS`, 4.5 s) and only then says "Kiln cannot tell which program it is" (or

@@ -6,7 +6,8 @@
 // Kiln Launcher that holds the folder), Quit.
 // - its own words, by step and by error code, never the backend's message (it may name a process or a file: that goes
 //   to launcher.log, src-tauri/src/commands/snapshot.rs);
-// - focus on each step's main button, at every step change;
+// - focus on each step's first focus, at every step change: a choice that changes nothing for the other launcher
+//   (firstFocus), never Close it or End it;
 // - a launcher that is closing is not "a program Kiln cannot tell" for a moment (steadyHolders);
 // - the controller, as in the Deck UI (deck/gatePad.ts).
 import { useEffect, useRef, useState } from "react";
@@ -93,30 +94,43 @@ export interface AlreadyRunningActions {
   quit: () => void; show: () => void; close: () => void; end: () => void; back: () => void; retry: () => void;
 }
 
+/** The button each step focuses first: one that changes nothing for the other launcher, so a stray Enter or A never asks
+ *  it to close or ends it. Back on the confirmation to end it; Try again where the step offers it; else Show it; else
+ *  Quit. None while a request runs (Quit is the only button then: focus stays where it is). */
+export function firstFocus(holders: api.LauncherHolder[] | undefined, step: PeerStep): "back" | "retry" | "show" | "quit" | null {
+  const { show, unknown } = peerChoices(holders);
+  if (step === "confirmEnd") return "back";
+  if (step === "closing" || step === "ending") return null;
+  if (unknown || step === "cannotEnd" || step === "stillRunning") return "retry";
+  return show && step === "ask" ? "show" : "quit";
+}
+
 export function AlreadyRunningFooter({ holders, step, on }: { holders?: api.LauncherHolder[]; step: PeerStep; on: AlreadyRunningActions }) {
   const t = useT();
   const { show, close, unknown } = peerChoices(holders);
   const busy = step === "closing" || step === "ending";
-  const quit = <Button onClick={on.quit}>{t("shell.alreadyRunning.quit")}</Button>;
-  // each step's main button carries data-autofocus: focus goes there when the dialog opens and at every step change
+  // data-autofocus marks the step's first focus (firstFocus): there when the dialog opens and at every step change. The
+  // primary look stays on the way on (Close it and continue, End it and continue), the focus does not.
+  const first = firstFocus(holders, step);
+  const quit = <Button onClick={on.quit} data-autofocus={first === "quit" || undefined}>{t("shell.alreadyRunning.quit")}</Button>;
   if (step === "confirmEnd") return <>
-    <Button onClick={on.back}>{t("shell.alreadyRunning.back")}</Button>
-    <Button variant="danger" onClick={on.end} data-autofocus>{t("shell.alreadyRunning.endIt")}</Button>
+    <Button onClick={on.back} data-autofocus={first === "back" || undefined}>{t("shell.alreadyRunning.back")}</Button>
+    <Button variant="danger" onClick={on.end}>{t("shell.alreadyRunning.endIt")}</Button>
   </>;
   if (unknown || step === "cannotEnd") return <>
     {quit}
-    <Button variant="primary" onClick={on.retry} data-autofocus>{t("shell.alreadyRunning.tryAgain")}</Button>
+    <Button variant="primary" onClick={on.retry} data-autofocus={first === "retry" || undefined}>{t("shell.alreadyRunning.tryAgain")}</Button>
   </>;
   return <>
     {quit}
-    {show && step !== "notShown" && <Button onClick={on.show} disabled={busy}>{t("shell.alreadyRunning.show")}</Button>}
-    {step === "stillRunning" && <Button onClick={on.retry}>{t("shell.alreadyRunning.tryAgain")}</Button>}
-    {close && <Button variant="primary" onClick={on.close} loading={busy} data-autofocus>{t("shell.alreadyRunning.close")}</Button>}
+    {show && step !== "notShown" && <Button onClick={on.show} disabled={busy} data-autofocus={first === "show" || undefined}>{t("shell.alreadyRunning.show")}</Button>}
+    {step === "stillRunning" && <Button onClick={on.retry} data-autofocus={first === "retry" || undefined}>{t("shell.alreadyRunning.tryAgain")}</Button>}
+    {close && <Button variant="primary" onClick={on.close} loading={busy}>{t("shell.alreadyRunning.close")}</Button>}
   </>;
 }
 
-/** Focus on the step's main button (an open dialog focuses it only once, when it opens). A busy step's button is
- *  disabled: focus stays where it is until the answer. */
+/** Focus on the step's first focus (firstFocus; an open dialog focuses it only once, when it opens). A busy step has
+ *  none: focus stays where it is until the answer. */
 export function focusPrimary() {
   const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
   dialogs[dialogs.length - 1]?.querySelector<HTMLElement>("[data-autofocus]:not([disabled])")?.focus();

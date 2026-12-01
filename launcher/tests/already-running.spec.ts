@@ -71,22 +71,36 @@ test("when the other launcher closes by itself, this one goes on without a click
   expect(await calls(page)).not.toContain("launcher_peer_close");
 });
 
-test("focus follows the step: the main button of each, from the keyboard alone", async ({ page }) => {
+test("focus follows the step, on a choice that changes nothing for the other launcher, from the keyboard alone", async ({ page }) => {
   await page.goto("/?peer=old#/settings/mods");
+  const quit = dialog(page).getByRole("button", { name: "Quit" });
   const close = dialog(page).getByRole("button", { name: "Close it and continue" });
+  const back = dialog(page).getByRole("button", { name: "Back" });
+  await expect(quit).toBeFocused();
+  await page.keyboard.press("ArrowRight");
   await expect(close).toBeFocused();
   await page.keyboard.press("Enter");
-  const end = dialog(page).getByRole("button", { name: "End it and continue" });
-  await expect(end).toBeFocused();
-  await dialog(page).getByRole("button", { name: "Back" }).click();
-  await expect(close).toBeFocused();
+  // the confirmation to end it focuses Back: a second Enter does not end it
+  await expect(back).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(end).toBeFocused();
+  await expect(quit).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(back).toBeFocused();
   // Escape is Back on the confirmation (as B), and nothing else on this screen
   await page.keyboard.press("Escape");
-  await expect(close).toBeFocused();
+  await expect(quit).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeVisible();
+  expect(await calls(page)).not.toContain("deck_quit");
+});
+
+test("a stray Enter on a launcher that answers shows it, never asks it to close", async ({ page }) => {
+  await page.goto("/?peer=new#/settings/mods");
+  await expect(dialog(page).getByRole("button", { name: "Show it" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls(page)).toContain("launcher_peer_show");
+  expect(await calls(page)).not.toContain("launcher_peer_close");
 });
 
 test("the Steam Deck controller: the D-pad moves between the buttons, A presses, B is Back", async ({ page }) => {
@@ -94,17 +108,23 @@ test("the Steam Deck controller: the D-pad moves between the buttons, A presses,
   await expect(dialog(page)).toBeVisible();
   const quit = dialog(page).getByRole("button", { name: "Quit" });
   const close = dialog(page).getByRole("button", { name: "Close it and continue" });
+  const back = dialog(page).getByRole("button", { name: "Back" });
+  const end = dialog(page).getByRole("button", { name: "End it and continue" });
+  await expect(quit).toBeFocused();
+  await pad(page, "right");
   await expect(close).toBeFocused();
   await pad(page, "left");
   await expect(quit).toBeFocused();
   await pad(page, "right");
-  await expect(close).toBeFocused();
   await pad(page, "a");
-  await expect(dialog(page).getByRole("button", { name: "End it and continue" })).toBeFocused();
+  await expect(back).toBeFocused();
   await pad(page, "b");
-  await expect(close).toBeFocused();
+  await expect(quit).toBeFocused();
+  await pad(page, "right");
   await pad(page, "a");
-  await expect(dialog(page).getByRole("button", { name: "End it and continue" })).toBeFocused();
+  await expect(back).toBeFocused();
+  await pad(page, "right");
+  await expect(end).toBeFocused();
   await pad(page, "a");
   await expect(dialog(page)).toHaveCount(0);
   const c = await calls(page);
