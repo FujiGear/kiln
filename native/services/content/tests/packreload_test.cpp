@@ -69,6 +69,7 @@ constexpr uintptr_t kLevelClamp = 0x9010;
 bool level_feature = false;
 uintptr_t level_symbol = kLevelClamp;
 int64_t level_min = 0x674, level_max = 0x678;
+int64_t level_range = 0x674;  // the build's reflected ItemInfo.itemLevelRange (-1: not in its reflection)
 size_t level_patch_calls = 0, level_patch_writes = 0;
 bool level_patch_fails = false;
 
@@ -142,6 +143,9 @@ size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
     return writes.size();
 }
 WriteStats write_stats() { return {}; }
+// game.cpp's TypeByHash call: no game reflection here (the level guard's reflected field comes from fake::level_range)
+uintptr_t type_by_hash(uint32_t) { return 0; }
+std::string read_text(uintptr_t, uint64_t) { return {}; }
 // the stack clamp's `jbe` (0x76; the guard makes it a `jmp`, 0xEB): only reached once a case sets E.guard
 uint8_t g_clamp_byte = 0x76;
 bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t to) {
@@ -955,6 +959,7 @@ void gate_discovery_spellings() {
 // The level guard is only an internal mechanism in step 1: resolving availability never installs it.
 void level_guard_cases() {
     g_api = &fake::api;
+    g_level_range_at = [] { return fake::level_range; };
     fake::level_feature = true;
     fake::mem[fake::kLevelClamp - 2] = 0x0f;
     fake::mem[fake::kLevelClamp - 1] = 0x47;
@@ -1026,6 +1031,19 @@ void level_guard_cases() {
     resolve();
     check(!E.level_guard, "level guard: wrong captured maxLevel offset is unavailable");
     fake::level_max = 0x678;
+    // server 27054986: ItemInfo's middle grew by 4, so the clamp reads itemLevelRange at +0x678 / +0x67c; the build's
+    // reflection says where the field is, not a compiled-in +0x674
+    fake::level_min = 0x678, fake::level_max = 0x67c, fake::level_range = 0x678;
+    resolve();
+    check(E.level_guard && E.level_clamp == fake::kLevelClamp,
+          "level guard: captures at this build's reflected itemLevelRange (+0x678, server 27054986) are available");
+    fake::level_range = 0x674;
+    resolve();
+    check(!E.level_guard, "level guard: captures that are not this build's reflected itemLevelRange are unavailable");
+    fake::level_min = 0x674, fake::level_max = 0x678, fake::level_range = -1;
+    resolve();
+    check(!E.level_guard, "level guard: a build without a reflected itemLevelRange is unavailable");
+    fake::level_range = 0x674;
     fake::mem[fake::kLevelClamp] = 0x90;
     resolve();
     check(!E.level_guard, "level guard: wrong original byte is unavailable at resolve");

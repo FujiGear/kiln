@@ -1258,6 +1258,11 @@ bool sym(const char* name, F* out) {
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(name)}); }
 
+// Where this build keeps keen::ItemInfo.itemLevelRange (the game's reflection), -1 when it cannot say. The host test
+// replaces it (no game reflection there).
+int64_t reflected_level_range() { return E.reflection ? kc::field_offset("keen::ItemInfo", "itemLevelRange") : -1; }
+int64_t (*g_level_range_at)() = &reflected_level_range;
+
 void resolve() {
     E.reflection = feat("content.reflection") && sym("content/TypeByHash", &E.type_by_hash) &&
                    cst("content/type.hash", &E.type_hash) && cst("content/type.qname", &E.type_qname) &&
@@ -1297,10 +1302,13 @@ void resolve() {
         uint8_t b = 0;
         E.guard = rdv(E.stack_clamp, b) && b == 0x76;
     }
+    // The clamp reads ItemInfo.itemLevelRange {minLevel, maxLevel} (+0x674 on server 26430253 / client 26430625, +0x678 on
+    // server 27054986, whose ItemInfo grew by 4 before it): both captures must be that field of this build.
     int64_t clamp_min_level = 0, clamp_max_level = 0;
-    E.level_guard = feat("content.level_guard") && sym("content/LevelClamp", &E.level_clamp) &&
-                    cst("content/clamp.min_level", &clamp_min_level) && clamp_min_level == 0x674 &&
-                    cst("content/clamp.max_level", &clamp_max_level) && clamp_max_level == 0x678;
+    const int64_t level_range = g_level_range_at();
+    E.level_guard = feat("content.level_guard") && sym("content/LevelClamp", &E.level_clamp) && level_range > 0 &&
+                    cst("content/clamp.min_level", &clamp_min_level) && clamp_min_level == level_range &&
+                    cst("content/clamp.max_level", &clamp_max_level) && clamp_max_level == level_range + 4;
     if (E.level_guard) {
         uint8_t b = 0;
         E.level_guard = rdv(E.level_clamp, b) && b == 0xC8;
