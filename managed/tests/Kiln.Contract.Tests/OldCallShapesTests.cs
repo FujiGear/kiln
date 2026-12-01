@@ -23,6 +23,10 @@ public sealed class OldCallShapesTests
         {
             static void Shapes(Player player, ChatPlayer chatter, ContentEntry entry, CreatureRef creature)
             {
+                // NoClip keeps ordinary calls, inferred method groups and explicitly typed delegates.
+                NoClipResult clip = NoClip.Set(default, true);
+                var toggle = NoClip.Set;
+                Func<EntityId, bool, NoClipResult> typedToggle = NoClip.Set;
                 // a one-overload group has a natural delegate type
                 var destroy = Spawn.Destroy;
                 Func<EntityId, bool> destroy2 = Spawn.Destroy;

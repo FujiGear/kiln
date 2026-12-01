@@ -34,7 +34,7 @@ public static class NoClip
     private static readonly Dictionary<EntityId, bool> Turning = new();  // value: an "off" came in meanwhile
 
     /// <summary>True when this build can do it (the capability <see cref="Capability"/>). The server's
-    /// <c>rules.json</c> and the player's game still decide for each player (<see cref="Set"/> says why not).</summary>
+    /// <c>rules.json</c> and the player's game still decide for each player (<see cref="Set(EntityId, bool)"/> says why not).</summary>
     public static bool Available => Capabilities.Is(Capability);
 
     /// <summary>Turns Kiln's NoClip switch for <paramref name="player"/> on or off. On again after a death or a teleport
@@ -49,7 +49,22 @@ public static class NoClip
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoClipResult Set(EntityId player, bool on)
+    public static NoClipResult Set(EntityId player, bool on) => SetCore(player, on, notify: true);
+
+    /// <summary>Turns Kiln's NoClip switch on or off without routine activation and deactivation chat notices.
+    /// The result message and safety notifications when NoClip ends are always preserved.</summary>
+    /// <param name="player">The player whose switch is changed.</param>
+    /// <param name="on">Whether to turn the switch on.</param>
+    /// <returns>The same result as <see cref="Set(EntityId, bool)"/>, including refusal and restoration messages.</returns>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is none.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off (turning it off never throws this).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(Capability)]
+    public static NoClipResult SetQuietly(EntityId player, bool on) => SetCore(player, on, notify: false);
+
+    private static NoClipResult SetCore(EntityId player, bool on, bool notify)
     {
         Game.AssertTickThread();
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));
@@ -77,7 +92,7 @@ public static class NoClip
             own.Dispose();  // resolves at once: the runtime starts the move back when the character is inside something
             var after = RulesRuntime.Fresh(player).NoClip;
             var moving = RulesRuntime.NoClipOf(player).Restoring;
-            if (!after && !moving) Tell(player, "NoClip is off: collision is back.");
+            if (notify && !after && !moving) Tell(player, "NoClip is off: collision is back.");
             return new(true, after, null, after
                 ? $"NoClip switch off for {name}, but another rule set keeps it on."
                 : moving
@@ -141,7 +156,7 @@ public static class NoClip
             own?.Dispose();
             return new(false, false, "denied", $"NoClip stays off for {name}: another rule set turns it off for them.");
         }
-        Tell(player, "NoClip is on: you fly through terrain and walls. Jump climbs, sneak sinks, sprint is faster. It ends when you die or teleport; /noclip off ends it.");
+        if (notify) Tell(player, "NoClip is on: you fly through terrain and walls. Jump climbs, sneak sinks, sprint is faster. It ends when you die or teleport; /noclip off ends it.");
         return new(true, true, null, $"NoClip on for {name}.");
     }
 
@@ -289,7 +304,7 @@ public static class NoClip
 /// returns when it is in open space; a move that fails is tried again.</param>
 public sealed record NoClipState(EntityId Player, bool On, bool Active, ulong StepsSkipped, WorldPosition? LastFree, bool Restoring);
 
-/// <summary>What <see cref="NoClip.Set"/> did.</summary>
+/// <summary>What <see cref="NoClip.Set(EntityId, bool)"/> did.</summary>
 /// <param name="Ok">False when turning it on was refused.</param>
 /// <param name="On">Whether the player's rules carry NoClip now.</param>
 /// <param name="Reason">Null when <paramref name="Ok"/>; else <c>policy</c> (the server's rules.json), <c>client</c> (the

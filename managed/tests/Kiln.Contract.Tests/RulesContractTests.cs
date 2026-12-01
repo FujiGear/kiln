@@ -7,6 +7,20 @@ namespace Kiln.Contract.Tests;
 public sealed class RulesContractTests : ContractTest
 {
     [Fact]
+    public void NoClip_keeps_inferred_method_groups_and_both_methods_api_attributes()
+    {
+        var legacy = NoClip.Set;
+        var quiet = NoClip.SetQuietly;
+        foreach (var method in new[] { legacy.Method, quiet.Method })
+        {
+            AssertHas<ServerOnlyAttribute>(method);
+            AssertHas<TickThreadOnlyAttribute>(method);
+            Assert.Equal(NoClip.Capability, Assert.Single(method.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false).Cast<RequiresCapabilityAttribute>()).Name);
+            Assert.All(method.GetParameters(), parameter => Assert.False(parameter.IsOptional));
+        }
+    }
+
+    [Fact]
     public void With_no_service_the_features_are_lowered()
     {
         StartRows(typeof(Rules).Assembly);

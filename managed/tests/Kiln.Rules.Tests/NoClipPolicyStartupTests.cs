@@ -40,6 +40,12 @@ public sealed class NoClipPolicyStartupTests
     }
 
     [Theory]
+    [InlineData(false)] // existing notifying API
+    [InlineData(true)] // SetQuietly
+    public void ToggleNotificationsPreserveResultsAndSafetyNotices(bool quiet) =>
+        Isolated(nameof(NoClipPolicyStartupScenario.Notifications), quiet);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void NoClipReadsTheServersRulesJsonBeforeAnyRuleSetAndFollowsItsChanges(bool statusFirst) =>
@@ -71,6 +77,86 @@ public sealed class NoClipPolicyStartupTests
 // This type runs only in StartupContext; do not touch the harness in the default load context.
 public static class NoClipPolicyStartupScenario
 {
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int NoClipStatus(RulesNative.Status* status)
+    {
+        status->Hooks = RulesNative.HookNoClip | RulesNative.HookFlight;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int SetRules(uint player, RulesNative.Player* rules) => 0;
+
+    public static unsafe void Notifications(bool quiet)
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        File.WriteAllText(Path.Combine(kiln.ConfigDirectory, "rules.json"), """{ "allowNoClip": true }""");
+        kiln.Capabilities.Override(NoClip.Capability, true);
+        var ada = kiln.Players.Join("Ada");
+        kiln.Step(); // finish joining so Players.Find and Chat.Tell can reach Ada
+        NoClipResult Toggle(EntityId player, bool on) => quiet
+            ? NoClip.SetQuietly(player, on) : NoClip.Set(player, on);
+        Assert.Throws<InvalidOperationException>(() => Toggle(ada.Entity, true));
+        kiln.Run(() => Assert.Throws<ArgumentException>(() => Toggle(EntityId.None, true)));
+        var refused = kiln.Run(() => Toggle(ada.Entity, true));
+        Assert.Equal("client", refused.Reason);
+        Assert.False(refused.Ok);
+        Assert.Empty(ada.Chat);
+
+        // Supply just the native rules hooks; the harness records real Chat.Tell delivery.
+        var field = typeof(RulesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = field.GetValue(null);
+        var table = new RulesNative.Table { GetStatus = &NoClipStatus, Set = &SetRules };
+        try
+        {
+            field.SetValue(null, Pointer.Box(&table, field.FieldType));
+            kiln.Run(() =>
+            {
+                RulesRuntime.TrackCharacter(ada.Entity, true);
+                var on = Toggle(ada.Entity, true);
+                Assert.Equal(new NoClipResult(true, true, null, "NoClip on for Ada."), on);
+                Assert.True(rulesapi::Kiln.Rules.Of(ada.Entity).NoClip);
+                Assert.Equal(quiet ? 0 : 1, ada.Chat.Count);
+                if (!quiet) Assert.Contains("NoClip is on:", ada.Chat[0].Text);
+                var off = Toggle(ada.Entity, false);
+                Assert.Equal(new NoClipResult(true, false, null, "NoClip off for Ada."), off);
+                Assert.False(rulesapi::Kiln.Rules.Of(ada.Entity).NoClip);
+                Assert.Empty(rulesapi::Kiln.Rules.Active);
+                Assert.Equal(quiet ? 0 : 2, ada.Chat.Count);
+                if (!quiet) Assert.Contains("collision is back", ada.Chat[1].Text);
+
+                // A silent activation must never silence any of Ended's safety paths.
+                Assert.True(Toggle(ada.Entity, true).Ok);
+                var before = ada.Chat.Count;
+                NoClip.Ended(ada.Entity, NoClipEnd.Death, null);
+                NoClip.Ended(ada.Entity, NoClipEnd.Teleport, null);
+                NoClip.Ended(ada.Entity, NoClipEnd.Left, new WorldPosition(1, 2, 3));
+                NoClip.Ended(ada.Entity, NoClipEnd.RuleEnded, new WorldPosition(1, 2, 3));
+                Assert.Equal(before + 4, ada.Chat.Count);
+                Assert.True(Toggle(ada.Entity, false).Ok);
+
+                using var other = rulesapi::Kiln.Rules.Apply(ada.Entity, new PlayerRules { NoClip = true });
+                Assert.True(Toggle(ada.Entity, true).Ok);
+                var held = Toggle(ada.Entity, false);
+                Assert.True(held.Ok);
+                Assert.True(held.On);
+                Assert.Equal("NoClip switch off for Ada, but another rule set keeps it on.", held.Message);
+                Assert.True(other.Active);
+            });
+
+            // /noclip always uses the original notifying method, even after a silent API toggle.
+            Assert.False(kiln.RunCommand(ada, "noclip on").Ok); // ordinary players still need permission
+            var beforeCommand = ada.Chat.Count;
+            Assert.True(kiln.RunCommand("noclip on Ada").Ok);
+            Assert.Contains(ada.Chat.Skip(beforeCommand), line => line.Text.Contains("NoClip is on:"));
+            beforeCommand = ada.Chat.Count;
+            Assert.True(kiln.RunCommand("noclip off Ada").Ok);
+            Assert.Contains(ada.Chat.Skip(beforeCommand), line => line.Text.Contains("collision is back"));
+        }
+        finally { field.SetValue(null, previous); }
+    }
 
     private static string Said(CommandResult r) => string.Join("\n", r.Output.Append(r.Error ?? ""));
 
