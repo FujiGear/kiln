@@ -267,11 +267,14 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mod-switch .k-mod-icon { transition: filter .2s, opacity .2s; }
 .k-mod-switch.on .k-mod-icon { filter: drop-shadow(0 0 3px rgba(255, 160, 90, .55)); }
 .k-mod-switch.off .k-mod-icon { filter: grayscale(1) brightness(.75); opacity: .55; }
-.k-mod-switch:hover:not(:disabled) { background: rgba(255, 150, 80, .1); }
+button.k-mod-switch:hover:not(:disabled) { background: rgba(255, 150, 80, .1); }
 .k-mod-switch.off:hover:not(:disabled) .k-mod-icon { opacity: .8; }
 .k-mod-switch:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 1px; }
-.k-mod-switch:disabled { cursor: not-allowed; }
-.k-mod-switch-mark { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+/* no profile loaded: it cannot switch now (the title says why), dimmed as the flame was */
+.k-mod-switch:disabled { cursor: not-allowed; opacity: .5; }
+/* the mark keeps its own colours in Windows' high contrast (forced colours would paint the lit dot and the struck ring alike) */
+.k-mod-switch-mark { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; pointer-events: none;
+  forced-color-adjust: none; }
 .k-mod-switch.on .k-mod-switch-mark { background: var(--k-ember-400); border: 1.5px solid var(--k-gold-400); box-shadow: 0 0 5px rgba(255, 106, 26, .9); }
 .k-mod-switch.off .k-mod-switch-mark { background: var(--k-bg-1, #14100c); border: 1.5px solid var(--k-text-2); }
 .k-mod-switch.off .k-mod-switch-mark::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1.5px; margin-left: -.75px;
@@ -286,8 +289,6 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mod-note .k-tone-idle { color: var(--k-text-2); }
 .k-mod-note .k-link { font-size: 14.5px; flex: none; }
 .k-mod-where { flex: none; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; color: var(--k-text-1); }
-.k-mod-place { justify-self: center; width: 14px; height: 11px; border: 1.6px solid var(--k-text-3); border-radius: 2px 2px 3px 3px; position: relative; }
-.k-mod-place::before { content: ""; position: absolute; left: -1.6px; top: -4px; width: 6px; height: 3px; border: 1.6px solid var(--k-text-3); border-bottom: 0; border-radius: 2px 2px 0 0; }
 .k-mod-kind { min-width: 0; overflow: hidden; }
 .k-mod-ver { font-size: 14px; color: var(--k-text-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-mods-none { padding: 14px 16px; color: var(--k-text-2); }

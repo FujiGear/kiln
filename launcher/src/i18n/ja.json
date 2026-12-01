@@ -1812,6 +1812,8 @@
       "moreFor": "{name} のその他の操作",
       "switchOff": "オフにする",
       "switchOn": "オンにする",
+      "iconTurnOff": "{name} をオフにする",
+      "iconTurnOn": "{name} をオンにする",
       "windowsDll": "Windows DLL",
       "replaceDllTitle": "DLL を置き換え",
       "replacedDll": "{name} の DLL を置き換えました",

@@ -1884,6 +1884,8 @@
       "moreFor": "Ещё для {name}",
       "switchOff": "Выключить",
       "switchOn": "Включить",
+      "iconTurnOff": "Выключить {name}",
+      "iconTurnOn": "Включить {name}",
       "windowsDll": "Windows DLL",
       "replaceDllTitle": "Заменить DLL",
       "replacedDll": "DLL мода {name} заменена",
