@@ -6,6 +6,9 @@
 //    to each client when it becomes ready. A client applies it to its own player's prediction and presentation.
 //  - Items (2): the server's classified items (kiln.items' catalog: which item is a melee weapon, a tool or a ranged
 //    weapon), once to each client: a client has no catalog of its own.
+//  - Classes (3, since 0.2.0-dev.32.9): the game's weapon classes the server read (id, category, name) and each classified
+//    item's class, with Items. A client of an older Kiln has no handler for 3 and drops it (kiln.net ignores unknown ids).
+//  - ClassRates (4, since 0.2.0-dev.32.9): the class layers of the effective view (by class name), with every Rates.
 // The server sends both when a client's Kiln handshake is done, and again once that client has a player (in game): a
 // joining client does the handshake on its loading screen, and a client whose kiln:speed came after its handshake is
 // only served then. A client keeps what arrives before it is in game and applies it once it is (since
@@ -18,11 +21,13 @@ internal static unsafe class ActionSpeedRelay
     public const string ChannelName = "kiln:speed";
     public const string ChannelVersion = "1";
     public const byte WireVersion = 1;
-    private const ushort MsgRates = 1, MsgItems = 2;
+    private const ushort MsgRates = 1, MsgItems = 2, MsgClasses = 3, MsgClassRates = 4;
     private const int MaxPlayers = 64, MaxItems = 8192;
 
     internal sealed record RatesMsg(byte Version, float[] Defaults, (uint Entity, float[] Rates)[] Players);
     internal sealed record ItemsMsg((uint Item, byte Kind)[] Items);
+    internal sealed record ClassesMsg((byte Id, uint Category, string Name)[] Classes, (uint Item, byte Class)[] Items);
+    internal sealed record ClassRatesMsg((string Name, float Rate)[] Defaults, (uint Entity, (string Name, float Rate)[] Rates)[] Players);
 
     private static readonly object Lock = new();
     private static readonly Dictionary<uint, uint> Served = new();  // server: peer id -> the player it was served with
@@ -32,6 +37,8 @@ internal static unsafe class ActionSpeedRelay
     private static IDisposable? _tick;
     private static long _sent, _received;
     private static string? _lastRates;  // client: the last rates line logged (the server sends the view on every change)
+    private static (uint Item, byte Kind)[] _lastItems = [];            // client: the server's item kinds
+    private static IReadOnlyDictionary<uint, byte> _lastItemClasses = new Dictionary<uint, byte>();  // client: their classes
 
     public static bool Open => _channel is not null;
     public static long Sent => Interlocked.Read(ref _sent);
@@ -61,12 +68,18 @@ internal static unsafe class ActionSpeedRelay
                     .Register<RatesMsg>(MsgRates, static (m, w) => EncodeRates(w, m), static (ref NetReader r) => DecodeRates(ref r),
                         static (m, ctx) => OnRates(m), NetDirection.ToClient)
                     .Register<ItemsMsg>(MsgItems, static (m, w) => EncodeItems(w, m), static (ref NetReader r) => DecodeItems(ref r),
-                        static (m, ctx) => OnItems(m), NetDirection.ToClient);
+                        static (m, ctx) => OnItems(m), NetDirection.ToClient)
+                    .Register<ClassesMsg>(MsgClasses, static (m, w) => EncodeClasses(w, m), static (ref NetReader r) => DecodeClasses(ref r),
+                        static (m, ctx) => OnClasses(m), NetDirection.ToClient)
+                    .Register<ClassRatesMsg>(MsgClassRates, static (m, w) => EncodeClassRates(w, m),
+                        static (ref NetReader r) => DecodeClassRates(ref r), static (m, ctx) => OnClassRates(m), NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
                 Network.Disconnected += static _ =>
                 {
                     _lastRates = null;
-                    ActionSpeedState.SetRemote(ActionSpeedState.View.Empty);
+                    _lastItems = [];
+                    _lastItemClasses = new Dictionary<uint, byte>();
+                    ActionSpeedState.ClearRemote();
                 };
                 _tick ??= ServiceTick.Add("kiln action speed relay", static (in TickInfo t) => Sweep(t.Step));
             }
@@ -142,6 +155,89 @@ internal static unsafe class ActionSpeedRelay
         return new ItemsMsg(items);
     }
 
+    internal const int MaxClassName = 64;
+
+    internal static void EncodeClasses(NetWriter w, ClassesMsg m)
+    {
+        w.Byte((byte)m.Classes.Length);
+        foreach (var (id, category, name) in m.Classes) w.Byte(id).UInt32(category).String(name);
+        w.UInt32((uint)m.Items.Length);
+        foreach (var (item, klass) in m.Items) w.UInt32(item).Byte(klass);
+    }
+
+    internal static ClassesMsg DecodeClasses(ref NetReader r)
+    {
+        int n = r.Byte();
+        if (n > SpeedNative.MaxClasses) throw new NetFormatException($"{ChannelName}: {n} weapon classes (at most {SpeedNative.MaxClasses})");
+        var classes = new (byte, uint, string)[n];
+        for (var i = 0; i < n; i++) classes[i] = (r.Byte(), r.UInt32(), r.String(MaxClassName));
+        var m = r.UInt32();
+        if (m > MaxItems) throw new NetFormatException($"{ChannelName}: {m} item classes (at most {MaxItems})");
+        var items = new (uint, byte)[m];
+        for (var i = 0; i < m; i++) items[i] = (r.UInt32(), r.Byte());
+        return new ClassesMsg(classes, items);
+    }
+
+    internal static ClassRatesMsg ToClassMsg(ActionSpeedState.View v) =>
+        new(v.ClassDefaults.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (float)kv.Value)).ToArray(),
+            v.ClassPlayers.OrderBy(kv => kv.Key).Take(MaxPlayers)
+                .Select(kv => (kv.Key, kv.Value.OrderBy(c => c.Key, StringComparer.OrdinalIgnoreCase).Select(c => (c.Key, (float)c.Value)).ToArray()))
+                .ToArray());
+
+    internal static ActionSpeedState.View FromClassMsg(ClassRatesMsg m)
+    {
+        static double Clean(float f) => float.IsFinite(f) ? Math.Clamp(f, ActionSpeed.Min, ActionSpeed.Max) : 1.0;
+        var defaults = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, rate) in m.Defaults)
+            if (name.Length > 0) defaults[name] = Clean(rate);
+        var players = new Dictionary<uint, IReadOnlyDictionary<string, double>>();
+        foreach (var (e, rates) in m.Players)
+        {
+            if (e is < 1 or > 1023) continue;
+            var own = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, rate) in rates)
+                if (name.Length > 0) own[name] = Clean(rate);
+            players[e] = own;
+        }
+        return ActionSpeedState.View.Empty with { ClassDefaults = defaults, ClassPlayers = players };
+    }
+
+    internal static void EncodeClassRates(NetWriter w, ClassRatesMsg m)
+    {
+        w.Byte(WireVersion);
+        w.UInt16((ushort)m.Defaults.Length);
+        foreach (var (name, rate) in m.Defaults) w.String(name).Single(rate);
+        w.UInt16((ushort)m.Players.Length);
+        foreach (var (e, rates) in m.Players)
+        {
+            w.UInt32(e).UInt16((ushort)rates.Length);
+            foreach (var (name, rate) in rates) w.String(name).Single(rate);
+        }
+    }
+
+    internal static ClassRatesMsg DecodeClassRates(ref NetReader r)
+    {
+        var version = r.Byte();
+        if (version != WireVersion) throw new NetFormatException($"{ChannelName}: class rates version {version}, this Kiln reads {WireVersion}");
+        int n = r.UInt16();
+        if (n > SpeedNative.MaxClasses) throw new NetFormatException($"{ChannelName}: {n} class defaults (at most {SpeedNative.MaxClasses})");
+        var defaults = new (string, float)[n];
+        for (var i = 0; i < n; i++) defaults[i] = (r.String(MaxClassName), r.Single());
+        int p = r.UInt16();
+        if (p > MaxPlayers) throw new NetFormatException($"{ChannelName}: {p} players (at most {MaxPlayers})");
+        var players = new (uint, (string, float)[])[p];
+        for (var i = 0; i < p; i++)
+        {
+            var e = r.UInt32();
+            int k = r.UInt16();
+            if (k > SpeedNative.MaxClasses) throw new NetFormatException($"{ChannelName}: {k} classes of a player (at most {SpeedNative.MaxClasses})");
+            var rates = new (string, float)[k];
+            for (var j = 0; j < k; j++) rates[j] = (r.String(MaxClassName), r.Single());
+            players[i] = (e, rates);
+        }
+        return new ClassRatesMsg(defaults, players);
+    }
+
     // ---- server side (tick thread) ----
 
     /// <summary>The view changed on a server or host: every Kiln client gets it.</summary>
@@ -152,6 +248,7 @@ internal static unsafe class ActionSpeedRelay
         try
         {
             Interlocked.Add(ref _sent, ch.SendToAll(ToMsg(view)));
+            Interlocked.Add(ref _sent, ch.SendToAll(ToClassMsg(view)));
         }
         catch (Exception e)
         {
@@ -178,9 +275,11 @@ internal static unsafe class ActionSpeedRelay
         if (_channel is not { } ch || !IsServerSide()) return;
         var items = Items();
         var sentItems = items is { Length: > 0 } && ch.SendTo(peer, new ItemsMsg(items));
+        if (sentItems && ClassesMessage() is { } classes) ch.SendTo(peer, classes);
         var view = ActionSpeedState.Compute();
         var sentRates = !view.IsIdentity && ch.SendTo(peer, ToMsg(view));
         if (sentRates) Interlocked.Increment(ref _sent);
+        if (sentRates && view.HasClasses && ch.SendTo(peer, ToClassMsg(view))) Interlocked.Increment(ref _sent);
         if (sentItems || sentRates)
             SpeedLog.Info($"sent {peer.Name} (0x{peer.Id:x}{(peer.Player.IsNone ? ", loading" : $", player {peer.Player.Value}")}) " +
                           $"{(sentRates ? Describe(view) : "no rates (every value is 1)")}{(sentItems ? $" and {items!.Length} classified items" : "")}");
@@ -208,6 +307,14 @@ internal static unsafe class ActionSpeedRelay
         $"the rates: melee {v.Defaults[0]:0.##}, bow {v.Defaults[1]:0.##}, tool {v.Defaults[2]:0.##} for every player" +
         (v.Players.Count > 0 ? $", {v.Players.Count} player(s) with their own" : "");
 
+    /// <summary>The game's classes and the items' classes, when kiln.combat.speed has them (a server or host).</summary>
+    private static ClassesMsg? ClassesMessage()
+    {
+        var (classes, items) = ActionSpeedClasses.Snapshot();
+        return classes.Count == 0 ? null
+            : new ClassesMsg(classes.Select(c => (c.Id, c.Category, c.Name)).ToArray(), items.Take(MaxItems).ToArray());
+    }
+
     private static (uint, byte)[]? Items()
     {
         var t = SpeedNative.T;
@@ -229,6 +336,7 @@ internal static unsafe class ActionSpeedRelay
         {
             _itemsSent = true;
             ch.SendToAll(new ItemsMsg(items));
+            if (ClassesMessage() is { } classes) ch.SendToAll(classes);
         }
         IReadOnlyList<NetPeer> peers;
         try
@@ -276,18 +384,59 @@ internal static unsafe class ActionSpeedRelay
     {
         Interlocked.Increment(ref _received);
         if (IsOwnCopy()) return;
-        var t = SpeedNative.T;
-        if (t == null || t->SetItemKinds == null) return;
-        var buf = m.Items.Where(i => i.Kind < ActionSpeedState.Kinds && i.Item != 0)
-            .Select(i => new SpeedNative.ItemKind { Item = i.Item, Kind = i.Kind }).ToArray();
-        int rc;
-        fixed (SpeedNative.ItemKind* p = buf) rc = t->SetItemKinds(p, (uint)buf.Length);
+        _lastItems = m.Items;
+        var rc = PushItems();
+        var buf = m.Items;
         SpeedLog.Info($"the server sent {buf.Length} classified items ({buf.Count(i => i.Kind == 0)} melee weapons, " +
                       $"{buf.Count(i => i.Kind == 2)} tools, {buf.Count(i => i.Kind == 1)} ranged weapons){(rc == SpeedNative.Ok ? "" : $": refused ({rc})")}");
+    }
+
+    // a client: the server's item kinds with their classes (the two messages may come in either order) to the native table
+    private static int PushItems()
+    {
+        var t = SpeedNative.T;
+        if (t == null || t->SetItemKinds == null) return SpeedNative.Ok;
+        var classes = _lastItemClasses;
+        var withClasses = SpeedNative.HasClasses(t);
+        var buf = _lastItems.Where(i => i.Kind < ActionSpeedState.Kinds && i.Item != 0)
+            .Select(i => new SpeedNative.ItemKind
+            {
+                Item = i.Item, Kind = i.Kind,
+                WeaponClass = withClasses && classes.TryGetValue(i.Item, out var c) && c <= SpeedNative.MaxClasses ? c : (byte)0,
+            }).ToArray();
+        if (buf.Length == 0) return SpeedNative.Ok;
+        fixed (SpeedNative.ItemKind* p = buf) return t->SetItemKinds(p, (uint)buf.Length);
+    }
+
+    private static void OnClasses(ClassesMsg m)
+    {
+        Interlocked.Increment(ref _received);
+        if (IsOwnCopy()) return;
+        var classes = m.Classes.Where(c => c.Id is >= 1 and <= SpeedNative.MaxClasses && c.Name.Length > 0)
+            .GroupBy(c => c.Id).Select(g => g.First())
+            .Select(c => new ActionSpeedClasses.Info(c.Id, c.Name, c.Category, (uint)m.Items.Count(i => i.Class == c.Id))).OrderBy(c => c.Id).ToList();
+        var items = new Dictionary<uint, byte>();
+        foreach (var (item, klass) in m.Items)
+            if (item != 0 && klass is >= 1 and <= SpeedNative.MaxClasses) items[item] = klass;
+        _lastItemClasses = items;
+        ActionSpeedClasses.SetRemote(classes, items);
+        PushItems();
+        SpeedLog.Info($"the server sent {classes.Count} weapon classes ({string.Join(", ", classes.Select(c => c.Name))}) for {items.Count} items");
+    }
+
+    private static void OnClassRates(ClassRatesMsg m)
+    {
+        Interlocked.Increment(ref _received);
+        if (IsOwnCopy()) return;
+        ActionSpeedState.SetRemoteClasses(FromClassMsg(m));
     }
 
     /// <summary>Tests: the client's handling of a received message.</summary>
     internal static void Receive(RatesMsg m) => OnRates(m);
 
     internal static void Receive(ItemsMsg m) => OnItems(m);
+
+    internal static void Receive(ClassesMsg m) => OnClasses(m);
+
+    internal static void Receive(ClassRatesMsg m) => OnClassRates(m);
 }

@@ -1,1 +1,25 @@
 #nullable enable
+Kiln.ActionSpeedStatus.WeaponCategories.get -> bool
+Kiln.ActionSpeedStatus.WeaponCategories.init -> void
+Kiln.WeaponCategory
+Kiln.WeaponCategory.Id.get -> uint
+Kiln.WeaponCategory.DisplayName.get -> string!
+Kiln.WeaponCategory.Equals(Kiln.WeaponCategory other) -> bool
+Kiln.WeaponCategory.IsKnown.get -> bool
+Kiln.WeaponCategory.Name.get -> string!
+Kiln.WeaponCategory.Name.init -> void
+Kiln.WeaponCategory.WeaponCategory() -> void
+Kiln.WeaponCategory.WeaponCategory(string! name) -> void
+override Kiln.WeaponCategory.GetHashCode() -> int
+override Kiln.WeaponCategory.ToString() -> string!
+static Kiln.ActionSpeed.Clear(Kiln.EntityId player, Kiln.WeaponCategory category) -> void
+static Kiln.ActionSpeed.ClearDefault(Kiln.WeaponCategory category) -> void
+static Kiln.ActionSpeed.Get(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.Get(Kiln.EntityId player, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.Set(Kiln.EntityId player, Kiln.WeaponCategory category, double multiplier) -> void
+static Kiln.ActionSpeed.SetDefault(Kiln.WeaponCategory category, double multiplier) -> void
+static Kiln.ActionSpeed.WeaponCategoryOf(Kiln.ItemId item) -> Kiln.WeaponCategory?
+static Kiln.ActionSpeed.WeaponCategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeaponCategory>!
+static Kiln.WeaponCategory.operator !=(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
+static Kiln.WeaponCategory.operator ==(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
+~override Kiln.WeaponCategory.Equals(object obj) -> bool

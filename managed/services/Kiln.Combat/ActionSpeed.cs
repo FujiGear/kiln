@@ -27,7 +27,13 @@ public readonly record struct ActionSpeedChanged(EntityId Player, ActionKind Kin
 /// <param name="Prediction">A joined client applies the rates to its own actor's prediction and presentation.</param>
 /// <param name="Reason">Why a part is off, or null.</param>
 public sealed record ActionSpeedStatus(bool Sequence, bool Graph, bool BowTiming, bool MeleeSampling, bool Prediction,
-                                       string? Reason);
+                                       string? Reason)
+{
+    /// <summary>The game's weapon classes are known here, so class layers apply (<see cref="ActionSpeed.WeaponCategories"/>;
+    /// since 0.2.0-dev.32.9). False before the item catalog was read (or, on a joined client, before the server's list
+    /// arrived), or with the reason in <see cref="Reason"/> when the game's data could not be read.</summary>
+    public bool WeaponCategories { get; init; }
+}
 
 /// <summary>Per-player speed multipliers for melee, bow and tool actions. Kiln scales the action sequence clock and the
 /// animation graph delta together, divides a bow's fresh, skill-adjusted charge and fire durations, samples melee contacts
@@ -119,6 +125,70 @@ public static class ActionSpeed
     /// Any thread.</remarks>
     [AnyThread]
     public static double Get(EntityId player, ActionKind kind) => ActionSpeedState.Get(player, kind);
+
+    // ---- weapon classes (since 0.2.0-dev.32.9, kiln#172) ----
+
+    /// <summary>The game's weapon classes known here, in the game's order: read from the game's data with the item catalog
+    /// (a server or host), or the server's list on a joined client. Empty until then.</summary>
+    /// <remarks>Since Kiln 0.2.0-dev.32.9. The classes are the game's own (one per weapon category of the item registry);
+    /// Kiln has no list of them. Any thread.</remarks>
+    [AnyThread]
+    public static IReadOnlyList<WeaponCategory> WeaponCategories => ActionSpeedClasses.All.Select(c => new WeaponCategory(c.Name)).ToArray();
+
+    /// <summary>The weapon class of an item (its weapon category in the game's data), or null when it has none or the classes
+    /// are not known here yet. Any thread.</summary>
+    /// <param name="item">The item.</param>
+    [AnyThread]
+    public static WeaponCategory? WeaponCategoryOf(ItemId item) =>
+        ActionSpeedClasses.ClassOf(item.Value) is var id and > 0 && ActionSpeedClasses.ById(id) is { } c ? new WeaponCategory(c.Name) : null;
+
+    /// <summary>Sets this mod's multiplier for one weapon class for every player, now and later joins. It multiplies the
+    /// action kind's multiplier for the actions of items of that class (a greatsword's swings at Melee times GreatSword).
+    /// Server or host only, tick thread.</summary>
+    /// <remarks>Since Kiln 0.2.0-dev.32.9. A class can be set before the game's classes are known (in <c>OnLoad</c>); it applies
+    /// once they are. A name the game does not have changes nothing, and Kiln's log says so once.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="multiplier"/> is outside [<see cref="Min"/>,
+    /// <see cref="Max"/>], NaN or infinite.</exception>
+    /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
+    /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
+    [TickThreadOnly]
+    public static void SetDefault(WeaponCategory category, double multiplier) =>
+        ActionSpeedState.WriteClass(nameof(SetDefault), category, null, multiplier);
+
+    /// <summary>Removes this mod's default for one weapon class. Server or host only, tick thread.</summary>
+    /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
+    /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
+    [TickThreadOnly]
+    public static void ClearDefault(WeaponCategory category) =>
+        ActionSpeedState.WriteClass(nameof(ClearDefault), category, null, null);
+
+    /// <summary>Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class
+    /// for that player. Server or host only, tick thread.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="multiplier"/> is outside [<see cref="Min"/>,
+    /// <see cref="Max"/>], NaN or infinite.</exception>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity (1 to 1023), or
+    /// <paramref name="category"/> has no name.</exception>
+    /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
+    [TickThreadOnly]
+    public static void Set(EntityId player, WeaponCategory category, double multiplier) =>
+        ActionSpeedState.WriteClass(nameof(Set), category, player, multiplier);
+
+    /// <summary>Removes this mod's value for one player and weapon class (its default of that class applies again).</summary>
+    /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
+    /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
+    [TickThreadOnly]
+    public static void Clear(EntityId player, WeaponCategory category) =>
+        ActionSpeedState.WriteClass(nameof(Clear), category, player, null);
+
+    /// <summary>The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped. 1.0 for a
+    /// class nobody set. Readable on any side (a joined client: the server's).</summary>
+    [AnyThread]
+    public static double Get(EntityId player, WeaponCategory category) => ActionSpeedState.Get(player, category);
+
+    /// <summary>The multiplier an action of <paramref name="kind"/> with an item of <paramref name="category"/> runs at:
+    /// the kind's effective multiplier times the class's, clamped to [<see cref="Min"/>, <see cref="Max"/>]. Any thread.</summary>
+    [AnyThread]
+    public static double Get(EntityId player, ActionKind kind, WeaponCategory category) => ActionSpeedState.Get(player, kind, category);
 
     /// <summary>An effective value changed (any side).</summary>
     /// <remarks>Raised on the thread that changed it: the server's tick thread, or a joined client's main thread when the

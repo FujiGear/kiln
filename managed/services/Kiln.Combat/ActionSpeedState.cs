@@ -4,7 +4,8 @@
 // "Action speed".
 //
 // Server or host: the view is computed from the mods' values; Kiln pushes it to the native table and sends it to joined
-// Kiln clients. A joined client: the view is the server's (ActionSpeedRelay), pushed to its own native table, which
+// Kiln clients. Since 0.2.0-dev.32.9 (kiln#172) a view also holds the weapon class layers (by the game's class name;
+// ActionSpeedClasses maps names to the ids of the game's data), multiplied the same way. A joined client: the view is the server's (ActionSpeedRelay), pushed to its own native table, which
 // applies it to the local player's prediction and presentation only; its own mods cannot write.
 namespace Kiln;
 
@@ -17,17 +18,36 @@ internal static unsafe class ActionSpeedState
     {
         public static readonly View Empty = new([1, 1, 1], new Dictionary<uint, double[]>());
 
+        /// <summary>The class layers: each class's rate for every player without one of their own (by the game's name).</summary>
+        public IReadOnlyDictionary<string, double> ClassDefaults { get; init; } = NoClasses;
+
+        /// <summary>The class layers of players with values of their own (only the classes they have).</summary>
+        public IReadOnlyDictionary<uint, IReadOnlyDictionary<string, double>> ClassPlayers { get; init; } =
+            new Dictionary<uint, IReadOnlyDictionary<string, double>>();
+
         public double Rate(uint player, int kind) =>
             Players.TryGetValue(player, out var r) ? r[kind] : Defaults[kind];
 
-        public bool IsIdentity => Defaults.All(d => d == 1) && Players.Values.All(r => r.All(x => x == 1));
+        public double ClassRate(uint player, string name) =>
+            ClassPlayers.TryGetValue(player, out var own) && own.TryGetValue(name, out var v) ? v
+            : ClassDefaults.TryGetValue(name, out var d) ? d : 1.0;
+
+        public bool HasClasses => ClassDefaults.Count > 0 || ClassPlayers.Count > 0;
+
+        public bool IsIdentity => Defaults.All(d => d == 1) && Players.Values.All(r => r.All(x => x == 1)) &&
+                                  ClassDefaults.Values.All(x => x == 1) && ClassPlayers.Values.All(c => c.Values.All(x => x == 1));
     }
+
+    internal static readonly IReadOnlyDictionary<string, double> NoClasses =
+        new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
     private sealed class Values
     {
         public readonly double?[] Default = new double?[Kinds];
         public readonly Dictionary<uint, double?[]> Players = new();
-        public bool Empty => Default.All(d => d is null) && Players.Count == 0;
+        public readonly Dictionary<string, double> ClassDefault = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<uint, Dictionary<string, double>> ClassPlayers = new();
+        public bool Empty => Default.All(d => d is null) && Players.Count == 0 && ClassDefault.Count == 0 && ClassPlayers.Count == 0;
     }
 
     private static readonly object Gate = new();
@@ -37,6 +57,8 @@ internal static unsafe class ActionSpeedState
     private static List<(Action<ActionSpeedChanged> Fn, ModContext? Mod)> _handlers = [];
     private static View _computed = View.Empty, _remote = View.Empty, _applied = View.Empty;
     private static bool _joined, _warnedNative;
+    private static int _pushedClasses = -1;  // how many game classes were known at the last push (a later read re-pushes)
+    private static readonly HashSet<string> WarnedNames = new(StringComparer.OrdinalIgnoreCase);
     private static IDisposable? _leftSub, _tick;
 
     // ---- seams (tests) ----
@@ -100,6 +122,14 @@ internal static unsafe class ActionSpeedState
         return Current.Rate(player.Value, k);
     }
 
+    /// <summary>The effective class layer of a player (every mod's value multiplied, clamped).</summary>
+    public static double Get(EntityId player, WeaponCategory category) =>
+        !player.IsPlayer || category.Name.Length == 0 ? 1.0 : Current.ClassRate(player.Value, category.Name);
+
+    /// <summary>The rate a classified action of this kind with an item of this class runs at: kind times class, clamped.</summary>
+    public static double Get(EntityId player, ActionKind kind, WeaponCategory category) =>
+        Clamp(Get(player, kind) * Get(player, category));
+
     public static bool Available
     {
         get
@@ -132,7 +162,15 @@ internal static unsafe class ActionSpeedState
             reasons.Add("no items are classified yet (kiln.items' catalog is read when a world loads; a joined client gets the " +
                         "server's list): until then every action keeps the game's timing");
         if (!client) reasons.Add("a dedicated server has no prediction: its rates go to joined clients, which apply them there");
-        return new ActionSpeedStatus(seq, graph, bow, sampling, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons));
+        var classes = seq && (v.Parts & SpeedNative.Classes) != 0;
+        if (seq && !classes && (v.Parts & SpeedNative.Items) != 0 && !detail.Contains("weapon classes", StringComparison.Ordinal))
+            reasons.Add(SpeedNative.HasClasses(SpeedNative.T)
+                ? "the game's weapon classes are not known yet: class multipliers apply once they are"
+                : "this kiln-combat.dll has no weapon classes (update Kiln)");
+        return new ActionSpeedStatus(seq, graph, bow, sampling, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons))
+        {
+            WeaponCategories = classes,
+        };
     }
 
     // ---- writes (server or host, tick thread) ----
@@ -177,6 +215,52 @@ internal static unsafe class ActionSpeedState
         Apply();
     }
 
+    /// <summary>A class layer value of the calling mod (multiplier null: clear it).</summary>
+    public static void WriteClass(string api, WeaponCategory category, EntityId? player, double? multiplier)
+    {
+        Refuse(api);
+        var name = category.Name;
+        if (name.Length == 0) throw new ArgumentException($"ActionSpeed.{api}: a weapon class needs the game's name of it", nameof(category));
+        if (multiplier is { } m && (!double.IsFinite(m) || m < ActionSpeed.Min || m > ActionSpeed.Max))
+            throw new ArgumentOutOfRangeException(nameof(multiplier), m,
+                $"ActionSpeed.{api}: a multiplier is {ActionSpeed.Min} to {ActionSpeed.Max} (1.0 is the game's timing)");
+        if (player is { } p && !p.IsPlayer)
+            throw new ArgumentException($"ActionSpeed.{api}: {p} is not a player entity (1 to 1023); action speed is for players in this version", nameof(player));
+        Services.RequireTickThread($"ActionSpeed.{api}");
+        var mod = ModContext.CurrentMod;
+        lock (Gate)
+        {
+            Watch(mod);
+            var key = (object?)mod ?? NoMod;
+            if (!ByMod.TryGetValue(key, out var v))
+            {
+                if (multiplier is null) return;
+                ByMod[key] = v = new Values();
+            }
+            if (player is { } pl)
+            {
+                if (!v.ClassPlayers.TryGetValue(pl.Value, out var own))
+                {
+                    if (multiplier is null) return;
+                    v.ClassPlayers[pl.Value] = own = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                }
+                if (multiplier is { } x) own[name] = x;
+                else own.Remove(name);
+                if (own.Count == 0) v.ClassPlayers.Remove(pl.Value);
+            }
+            else if (multiplier is { } x)
+            {
+                v.ClassDefault[name] = x;
+            }
+            else
+            {
+                v.ClassDefault.Remove(name);
+            }
+            if (v.Empty) ByMod.Remove(key);
+        }
+        Apply();
+    }
+
     public static void ClearPlayer(EntityId player)
     {
         Refuse("Clear");
@@ -185,7 +269,10 @@ internal static unsafe class ActionSpeedState
         lock (Gate)
         {
             var key = (object?)mod ?? NoMod;
-            if (!ByMod.TryGetValue(key, out var v) || !v.Players.Remove(player.Value)) return;
+            if (!ByMod.TryGetValue(key, out var v)) return;
+            var any = v.Players.Remove(player.Value);
+            any |= v.ClassPlayers.Remove(player.Value);
+            if (!any) return;
             if (v.Empty) ByMod.Remove(key);
         }
         Apply();
@@ -227,10 +314,34 @@ internal static unsafe class ActionSpeedState
             }
             players[e] = r;
         }
-        return new View(defaults, players);
+        // the class layers: per class name, every mod's value multiplied (a player's own value overrides that mod's
+        // default for that player and class)
+        var classDefaults = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in ByMod.Values.SelectMany(v => v.ClassDefault.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var p = 1.0;
+            foreach (var v in ByMod.Values) p *= v.ClassDefault.TryGetValue(name, out var x) ? x : 1.0;
+            classDefaults[name] = Clamp(p);
+        }
+        var classPlayers = new Dictionary<uint, IReadOnlyDictionary<string, double>>();
+        foreach (var e in ByMod.Values.SelectMany(v => v.ClassPlayers.Keys).Distinct())
+        {
+            var own = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in ByMod.Values.Where(v => v.ClassPlayers.ContainsKey(e)).SelectMany(v => v.ClassPlayers[e].Keys)
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var p = 1.0;
+                foreach (var v in ByMod.Values)
+                    p *= v.ClassPlayers.TryGetValue(e, out var mine) && mine.TryGetValue(name, out var x) ? x
+                        : v.ClassDefault.TryGetValue(name, out var d) ? d : 1.0;
+                own[name] = Clamp(p);
+            }
+            classPlayers[e] = own;
+        }
+        return new View(defaults, players) { ClassDefaults = classDefaults, ClassPlayers = classPlayers };
     }
 
-    private static double Clamp(double v) => Math.Clamp(v, ActionSpeed.Min, ActionSpeed.Max);
+    internal static double Clamp(double v) => Math.Clamp(v, ActionSpeed.Min, ActionSpeed.Max);
 
     /// <summary>Recomputes, pushes the view that applies here to the native table, sends a server's or host's to its
     /// clients, and raises Changed for what changed.</summary>
@@ -250,12 +361,22 @@ internal static unsafe class ActionSpeedState
 
     /// <summary>A client: the server's view arrived (or went: <see cref="View.Empty"/>). It applies once the client is
     /// in game: a joining client gets it on its loading screen, so the side is watched from here on (CheckSide).</summary>
-    internal static void SetRemote(View view)
+    internal static void SetRemote(View view) => SetRemoteParts(view, kinds: true, classes: false);
+
+    /// <summary>A client: the server's class layers arrived (its kinds stay as they were).</summary>
+    internal static void SetRemoteClasses(View view) => SetRemoteParts(view, kinds: false, classes: true);
+
+    /// <summary>A client left its server: the server's view goes, kinds and classes.</summary>
+    internal static void ClearRemote() => SetRemoteParts(View.Empty, kinds: true, classes: true);
+
+    private static void SetRemoteParts(View view, bool kinds, bool classes)
     {
         View next;
         lock (Gate)
         {
-            _remote = view;
+            var k = kinds ? view : _remote;
+            var c = classes ? view : _remote;
+            _remote = new View(k.Defaults, k.Players) { ClassDefaults = c.ClassDefaults, ClassPlayers = c.ClassPlayers };
             _joined = IsJoinedClient();
             next = _joined ? _remote : _computed;
         }
@@ -296,6 +417,38 @@ internal static unsafe class ActionSpeedState
                 ? $"the rates are kept but nothing is scaled in this game: {ReadStatus().Reason}"
                 : $"kiln.combat.speed refused the rates (error {rc})");
         }
+        PushClasses(t, v);
+    }
+
+    /// <summary>The class layers to the native table, by the ids of the game's classes known here. A name the game does not
+    /// have is left out (logged once); before the classes are known nothing is pushed (CheckSide pushes once they are).</summary>
+    private static void PushClasses(SpeedNative.Table* t, View v)
+    {
+        if (!SpeedNative.HasClasses(t) || t->SetClassRates == null) return;
+        var known = ActionSpeedClasses.All;
+        lock (Gate) _pushedClasses = known.Count;
+        if (known.Count == 0 && !v.HasClasses) return;
+        byte IdOf(string name)
+        {
+            foreach (var c in known)
+                if (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) return c.Id;
+            if (known.Count > 0)
+                lock (Gate)
+                    if (WarnedNames.Add(name))
+                        SpeedLog.Warn($"weapon class \"{name}\" is not one of this game's ({string.Join(", ", known.Select(c => c.Name))}): its multiplier changes nothing");
+            return 0;
+        }
+        var rows = new List<SpeedNative.ClassRate>();
+        foreach (var (name, rate) in v.ClassDefaults)
+            if (IdOf(name) is var id and > 0) rows.Add(new SpeedNative.ClassRate { Entity = 0, WeaponClass = id, Rate = (float)rate });
+        foreach (var (e, own) in v.ClassPlayers.OrderBy(kv => kv.Key).Take(64))
+            foreach (var (name, rate) in own)
+                if (IdOf(name) is var id and > 0) rows.Add(new SpeedNative.ClassRate { Entity = e, WeaponClass = id, Rate = (float)rate });
+        if (rows.Count > SpeedNative.MaxClassRates) rows.RemoveRange(SpeedNative.MaxClassRates, rows.Count - SpeedNative.MaxClassRates);
+        var arr = rows.ToArray();
+        int rc;
+        fixed (SpeedNative.ClassRate* p = arr) rc = t->SetClassRates(p, (uint)arr.Length);
+        if (rc != SpeedNative.Ok && rc != SpeedNative.ErrUnavailable) SpeedLog.Warn($"kiln.combat.speed refused the class rates (error {rc})");
     }
 
     private static void RaiseChanged(View before, View after)
@@ -384,6 +537,7 @@ internal static unsafe class ActionSpeedState
             {
                 var v = ByMod[key];
                 any |= v.Players.Remove(entity);
+                any |= v.ClassPlayers.Remove(entity);
                 if (v.Empty) ByMod.Remove(key);
             }
         if (any) Apply();
@@ -414,10 +568,19 @@ internal static unsafe class ActionSpeedState
         View next;
         lock (Gate)
         {
-            if (joined == _joined) return;
-            _joined = joined;
-            if (!joined) _remote = View.Empty;
-            next = joined ? _remote : _computed;
+            if (joined == _joined)
+            {
+                // the game's classes became known (the item catalog was read, or the server's list arrived): the class
+                // layers can go to the native table now
+                if (!_applied.HasClasses || _pushedClasses == ActionSpeedClasses.All.Count) return;
+                next = _applied;
+            }
+            else
+            {
+                _joined = joined;
+                if (!joined) _remote = View.Empty;
+                next = joined ? _remote : _computed;
+            }
         }
         Publish(next);
     }
@@ -432,6 +595,8 @@ internal static unsafe class ActionSpeedState
             _handlers = [];
             _computed = _remote = _applied = View.Empty;
             _joined = _warnedNative = false;
+            _pushedClasses = -1;
+            WarnedNames.Clear();
             _leftSub?.Dispose();
             _tick?.Dispose();
             _leftSub = _tick = null;

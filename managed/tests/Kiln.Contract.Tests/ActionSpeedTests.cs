@@ -404,3 +404,322 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         });
     }
 }
+
+/// <summary>Kiln.ActionSpeed's weapon class layers (since 0.2.0-dev.32.9, kiln#172) on a fake kiln.combat.speed table: the
+/// game's classes as the table reports them, each mod's class values and their product, names the game does not have,
+/// classes that become known later, a joined client's copy from the server, and the kiln:speed messages.</summary>
+[Collection("action speed")]
+public sealed unsafe class ActionSpeedClassTests : FakeTableTest
+{
+    private static readonly List<(uint Entity, byte Class, float Rate)[]> ClassPushes = [];
+    private static readonly List<(uint Item, byte Kind, byte Class)> SetItems = [];
+    private static readonly List<(byte Id, string Name)> SetClasses = [];
+    private static (byte Id, uint Category, string Name)[] _classes = [];
+    private static (uint Item, byte Kind, byte Class)[] _items = [];
+    private static uint _parts;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetRates(float* defaults, SpeedNative.Rate* players, uint count) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(SpeedNative.Status* s)
+    {
+        s->Parts = _parts;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetClassRates(SpeedNative.ClassRate* rows, uint count)
+    {
+        var a = new (uint, byte, float)[count];
+        for (var i = 0; i < count; i++) a[i] = (rows[i].Entity, rows[i].WeaponClass, rows[i].Rate);
+        ClassPushes.Add(a);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeWeaponClasses(SpeedNative.WeaponClassInfo* out_, uint capacity, uint* count)
+    {
+        if (_classes.Length == 0) return SpeedNative.ErrUnavailable;
+        *count = (uint)_classes.Length;
+        for (var i = 0; i < Math.Min(capacity, (uint)_classes.Length); i++)
+        {
+            out_[i].Id = _classes[i].Id;
+            out_[i].Category = _classes[i].Category;
+            var b = System.Text.Encoding.UTF8.GetBytes(_classes[i].Name);
+            for (var k = 0; k < b.Length; k++) out_[i].Name[k] = b[k];
+        }
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeItemKinds(SpeedNative.ItemKind* out_, uint capacity, uint* count)
+    {
+        if (_items.Length == 0) return SpeedNative.ErrUnavailable;
+        *count = (uint)_items.Length;
+        for (var i = 0; i < Math.Min(capacity, (uint)_items.Length); i++)
+            out_[i] = new SpeedNative.ItemKind { Item = _items[i].Item, Kind = _items[i].Kind, WeaponClass = _items[i].Class };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetItemKinds(SpeedNative.ItemKind* items, uint count)
+    {
+        for (var i = 0; i < count; i++) SetItems.Add((items[i].Item, items[i].Kind, items[i].WeaponClass));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetWeaponClasses(SpeedNative.WeaponClassInfo* c, uint count)
+    {
+        for (var i = 0; i < count; i++) SetClasses.Add((c[i].Id, SpeedNative.NameOf(&c[i])));
+        return 0;
+    }
+
+    private readonly ModContext _other;
+    private bool _joined, _hosting;
+    private static readonly EntityId P1 = new(1), P2 = new(2);
+    private static readonly WeaponCategory OneHand = new("OneHandSword"), Great = new("GreatSword"), Bow = new("RangedBow");
+
+    // the game's classes on server 27054986 (1 + keen::WeaponCategoryType; categories from the item registry), test data
+    private static readonly (byte, uint, string)[] GameClasses =
+        [(3, 0x53b27f39u, "OneHandSword"), (5, 0x526639cfu, "RangedBow"), (11, 0x1573ffb0u, "GreatSword"), (14, 0x06df410fu, "Dagger")];
+
+    public ActionSpeedClassTests()
+    {
+        ClassPushes.Clear();
+        SetItems.Clear();
+        SetClasses.Clear();
+        _classes = GameClasses;
+        _items = [(0x51, 0, 3), (0x52, 0, 11), (0x53, 1, 5), (0x54, 2, 0)];
+        _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Wraps | SpeedNative.Items | SpeedNative.Classes;
+        var t = Alloc<SpeedNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(SpeedNative.Table), Version = 1 };
+        t->SetRates = &FakeSetRates;
+        t->GetStatus = &FakeStatus;
+        t->ItemKinds = &FakeItemKinds;
+        t->SetItemKinds = &FakeSetItemKinds;
+        t->SetClassRates = &FakeSetClassRates;
+        t->WeaponClasses = &FakeWeaponClasses;
+        t->SetWeaponClasses = &FakeSetWeaponClasses;
+        Serve("kiln.combat.speed", t, typeof(SpeedNative), "_t");
+        ActionSpeedState.Reset();
+        ActionSpeedClasses.Reset();
+        Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
+        Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.IsHosting), (Func<bool>)(() => _hosting));
+        Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.Roster), (Func<IEnumerable<uint>>)(() => [1, 2]));
+        Swap(typeof(ActionSpeedClasses), nameof(ActionSpeedClasses.UseRemote), (Func<bool>)(() => _joined));
+        _other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 79, ".");
+    }
+
+    public override void Dispose()
+    {
+        ActionSpeedState.Reset();
+        ActionSpeedClasses.Reset();
+        base.Dispose();
+    }
+
+    private void As(ModContext mod) => HostAccess.Current = mod;
+
+    [Fact]
+    public void The_classes_are_the_game_s_as_the_native_table_read_them()
+    {
+        Assert.Equal(["OneHandSword", "RangedBow", "GreatSword", "Dagger"], ActionSpeed.WeaponCategories.Select(c => c.Name));
+        Assert.Equal(OneHand, ActionSpeed.WeaponCategoryOf(new ItemId(0x51)));
+        Assert.Equal(Great, ActionSpeed.WeaponCategoryOf(new ItemId(0x52)));
+        Assert.Null(ActionSpeed.WeaponCategoryOf(new ItemId(0x54)));  // a tool without a weapon category
+        Assert.Null(ActionSpeed.WeaponCategoryOf(new ItemId(0x99)));
+        Assert.Equal(0x1573ffb0u, Great.Id);
+        Assert.True(Great.IsKnown);
+        Assert.False(new WeaponCategory("Halberd").IsKnown);
+        Assert.Equal(0u, new WeaponCategory("Halberd").Id);
+        Assert.True(ActionSpeed.Status.WeaponCategories);
+    }
+
+    [Fact]
+    public void A_class_names_compares_without_case_and_always_has_names()
+    {
+        Assert.Equal(new WeaponCategory("greatsword"), Great);
+        Assert.Equal(Great.GetHashCode(), new WeaponCategory("GREATSWORD").GetHashCode());
+        Assert.NotEqual(OneHand, Great);
+        Assert.Equal("", default(WeaponCategory).Name);
+        Assert.Equal("Unnamed", default(WeaponCategory).DisplayName);
+        Assert.Equal("Great Sword", Great.DisplayName);
+        Assert.Equal("One Hand Sword", OneHand.DisplayName);
+        Assert.Equal("GreatSword", Great.ToString());
+        Assert.Throws<ArgumentException>(() => ActionSpeed.SetDefault(default(WeaponCategory), 1.5));
+    }
+
+    [Fact]
+    public void A_one_handed_layer_multiplies_one_handed_items_and_leaves_the_greatsword_alone()
+    {
+        ActionSpeed.SetDefault(OneHand, 1.15);
+        Assert.Equal(1.15, ActionSpeed.Get(P1, OneHand));
+        Assert.Equal(1.0, ActionSpeed.Get(P1, Great));
+        Assert.Equal(1.15, ActionSpeed.Get(P1, ActionKind.Melee, OneHand));
+        Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee, Great));
+        Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));  // the kind alone is untouched
+        // the native table got one row: every player, the game's id of OneHandSword
+        Assert.Equal([(0u, (byte)3, 1.15f)], ClassPushes[^1]);
+        // with a kind multiplier: the product, clamped
+        ActionSpeed.SetDefault(ActionKind.Melee, 2.0);
+        Assert.Equal(2.3, ActionSpeed.Get(P1, ActionKind.Melee, OneHand), 6);
+        ActionSpeed.SetDefault(OneHand, 8.0);
+        Assert.Equal(10.0, ActionSpeed.Get(P1, ActionKind.Melee, OneHand));
+    }
+
+    [Fact]
+    public void Class_values_multiply_across_mods_and_a_player_s_own_wins_over_that_mod_s_default()
+    {
+        As(Mod);
+        ActionSpeed.SetDefault(Great, 1.1);
+        ActionSpeed.Set(P1, Great, 1.5);
+        As(_other);
+        ActionSpeed.SetDefault(Great, 1.2);
+        Assert.Equal(1.32, ActionSpeed.Get(P2, Great), 6);   // 1.1 x 1.2
+        Assert.Equal(1.8, ActionSpeed.Get(P1, Great), 6);    // 1.5 (the writer's own for P1) x 1.2
+        var rows = ClassPushes[^1];
+        Assert.Contains((0u, (byte)11, (float)1.32), rows);
+        Assert.Contains((1u, (byte)11, (float)1.8), rows);
+        // Clear(player, class) takes only that mod's own value; Clear(player) every value of that mod for the player
+        As(Mod);
+        ActionSpeed.Clear(P1, Great);
+        Assert.Equal(1.32, ActionSpeed.Get(P1, Great), 6);
+        ActionSpeed.Set(P1, Great, 2.0);
+        ActionSpeed.Clear(P1);
+        Assert.Equal(1.32, ActionSpeed.Get(P1, Great), 6);
+        ActionSpeed.ClearDefault(Great);
+        Assert.Equal(1.2, ActionSpeed.Get(P1, Great), 6);
+        // a mod's unload takes its class values; a departed player's go too
+        As(_other);
+        ActionSpeed.Set(P2, Great, 1.5);
+        HostAccess.Current = null;
+        ActionSpeedState.Departed(2);
+        Assert.Equal(1.2, ActionSpeed.Get(P2, Great), 6);
+        _other.Retire();
+        Assert.Equal(1.0, ActionSpeed.Get(P2, Great));
+        Assert.Empty(ClassPushes[^1]);
+    }
+
+    [Theory]
+    [InlineData(0.49)]
+    [InlineData(10.01)]
+    [InlineData(double.NaN)]
+    public void A_class_multiplier_outside_the_range_throws(double bad)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.SetDefault(Great, bad));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.Set(P1, Great, bad));
+        Assert.Throws<ArgumentException>(() => ActionSpeed.Set(new EntityId(5000), Great, 1.5));
+        Assert.Equal(1.0, ActionSpeed.Get(P1, Great));
+    }
+
+    [Fact]
+    public void A_name_the_game_does_not_have_changes_nothing_and_is_logged_once()
+    {
+        ActionSpeed.SetDefault(new WeaponCategory("Halberd"), 2.0);
+        ActionSpeed.SetDefault(new WeaponCategory("Halberd"), 2.5);
+        ActionSpeed.SetDefault(Great, 1.1);
+        Assert.Equal([(0u, (byte)11, 1.1f)], ClassPushes[^1]);
+        Assert.Single(Backend.Lines.Where(l => l.Contains("weapon class \"Halberd\" is not one of this game's")));
+        Assert.Equal(2.5, ActionSpeed.Get(P1, new WeaponCategory("Halberd")));  // the value is kept (another game may have it)
+    }
+
+    [Fact]
+    public void Classes_set_before_the_game_s_are_known_go_to_the_native_table_once_they_are()
+    {
+        _classes = [];
+        _parts &= ~SpeedNative.Classes;
+        ActionSpeed.SetDefault(OneHand, 1.15);  // OnLoad: before the world (and the item catalog) loaded
+        Assert.True(ClassPushes.Count == 0 || ClassPushes[^1].Length == 0);
+        Assert.False(ActionSpeed.Status.WeaponCategories);
+        Assert.Contains("weapon classes are not known yet", ActionSpeed.Status.Reason ?? "");
+        _classes = GameClasses;
+        _parts |= SpeedNative.Classes;
+        ActionSpeedState.CheckSide();  // Kiln's service tick
+        Assert.Equal([(0u, (byte)3, 1.15f)], ClassPushes[^1]);
+        var n = ClassPushes.Count;
+        ActionSpeedState.CheckSide();
+        Assert.Equal(n, ClassPushes.Count);  // pushed once
+    }
+
+    [Fact]
+    public void A_joined_client_gets_the_server_s_classes_items_and_class_layers()
+    {
+        _joined = true;
+        Assert.Throws<InvalidOperationException>(() => ActionSpeed.SetDefault(Great, 1.1));
+        // the item kinds and their classes may arrive in either order: the native table gets both together
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassesMsg([(3, 0x53b27f39u, "OneHandSword"), (11, 0x1573ffb0u, "GreatSword")],
+            [(0x51u, (byte)3), (0x52u, (byte)11)]));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ItemsMsg([(0x51u, (byte)0), (0x52u, (byte)0), (0x54u, (byte)2)]));
+        Assert.Equal([(byte)3, (byte)11], SetClasses.Select(c => c.Id));
+        Assert.Equal([(0x51u, (byte)0, (byte)3), (0x52u, (byte)0, (byte)11), (0x54u, (byte)2, (byte)0)], SetItems.TakeLast(3));
+        Assert.Equal(["OneHandSword", "GreatSword"], ActionSpeed.WeaponCategories.Select(c => c.Name));
+        Assert.Equal(Great, ActionSpeed.WeaponCategoryOf(new ItemId(0x52)));
+        // the server's class layers: read here and pushed to this client's table; its kinds stay
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [2f, 1f, 1f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([("GreatSword", 1.1f)], [(1u, [("OneHandSword", 1.5f)])]));
+        Assert.Equal(1.1, ActionSpeed.Get(P2, Great), 6);
+        Assert.Equal(1.5, ActionSpeed.Get(P1, OneHand), 6);
+        Assert.Equal(2.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        Assert.Contains((0u, (byte)11, 1.1f), ClassPushes[^1]);
+        Assert.Contains((1u, (byte)3, 1.5f), ClassPushes[^1]);
+        // a later Rates keeps the class layers, a ClassRates keeps the kinds
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3f, 1f, 1f], []));
+        Assert.Equal(1.1, ActionSpeed.Get(P2, Great), 6);
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([], []));
+        Assert.Equal(1.0, ActionSpeed.Get(P2, Great));
+        Assert.Equal(3.0, ActionSpeed.Get(P2, ActionKind.Melee));
+    }
+
+    [Fact]
+    public void The_class_messages_round_trip_and_bad_ones_are_refused_or_cleaned()
+    {
+        ActionSpeed.SetDefault(Great, 1.1);
+        ActionSpeed.Set(P2, OneHand, 1.25);
+        var m = ActionSpeedRelay.ToClassMsg(ActionSpeedState.Compute());
+        var w = new NetWriter();
+        ActionSpeedRelay.EncodeClassRates(w, m);
+        var r = new NetReader(w.WrittenSpan);
+        var back = ActionSpeedRelay.FromClassMsg(ActionSpeedRelay.DecodeClassRates(ref r));
+        Assert.Equal(1.1, back.ClassRate(9, "GreatSword"), 6);
+        Assert.Equal(1.25, back.ClassRate(2, "onehandsword"), 6);
+        Assert.Equal(1.0, back.ClassRate(9, "OneHandSword"));
+        var cw = new NetWriter();
+        ActionSpeedRelay.EncodeClasses(cw, new ActionSpeedRelay.ClassesMsg([(11, 0x1573ffb0u, "GreatSword")], [(0x52u, (byte)11)]));
+        var cr = new NetReader(cw.WrittenSpan);
+        var classes = ActionSpeedRelay.DecodeClasses(ref cr);
+        Assert.Equal((11, 0x1573ffb0u, "GreatSword"), classes.Classes.Single());
+        Assert.Equal((0x52u, (byte)11), classes.Items.Single());
+        // out of range rates are clamped, non-finite ones are 1, non-player ids dropped
+        var v = ActionSpeedRelay.FromClassMsg(new ActionSpeedRelay.ClassRatesMsg([("GreatSword", 50f), ("Dagger", float.NaN)],
+            [(5000u, [("GreatSword", 2f)]), (4u, [("GreatSword", 0.1f)])]));
+        Assert.Equal(10.0, v.ClassRate(9, "GreatSword"));
+        Assert.Equal(1.0, v.ClassRate(9, "Dagger"));
+        Assert.Equal(0.5, v.ClassRate(4, "GreatSword"));
+        Assert.Equal([4u], v.ClassPlayers.Keys);
+        // a wrong version and too many classes are refused
+        var bad = new NetWriter().Byte(2).UInt16(0).UInt16(0);
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var br = new NetReader(bad.WrittenSpan);
+            ActionSpeedRelay.DecodeClassRates(ref br);
+        });
+        var many = new NetWriter().Byte(33);
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var br = new NetReader(many.WrittenSpan);
+            ActionSpeedRelay.DecodeClasses(ref br);
+        });
+    }
+
+    [Fact]
+    public void A_host_drops_the_server_s_class_copies()
+    {
+        _hosting = true;
+        ActionSpeed.SetDefault(Great, 1.1);
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([("GreatSword", 5f)], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassesMsg([(11, 1u, "GreatSword")], [(0x52u, (byte)11)]));
+        Assert.Equal(1.1, ActionSpeed.Get(P1, Great), 6);
+        Assert.Empty(SetClasses);
+    }
+}
