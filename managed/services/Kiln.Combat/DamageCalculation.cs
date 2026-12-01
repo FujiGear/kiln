@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+// Combat.OnDamageCalculated (0.2.0-dev.32.9, kiln#174): the end of the game's damage computation. The native side is
+// kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h, native/services/combat/damage.cpp): four mid links
+// inside the game's applyDamage that hand the parts of each hit to the handlers below and take the final amount back.
+using System.Runtime.CompilerServices;
+
+namespace Kiln;
+
+/// <summary>The game's damage types, in the order of its DamageSetup (and of <see cref="DamageVector"/>). Since
+/// 0.2.0-dev.32.9.</summary>
+public enum DamageType
+{
+    /// <summary>Cutting damage (swords, axes).</summary>
+    Cut = 0,
+    /// <summary>Piercing damage (arrows, spears).</summary>
+    Pierce = 1,
+    /// <summary>Blunt damage (maces, hammers).</summary>
+    Blunt = 2,
+    /// <summary>Fire damage.</summary>
+    Fire = 3,
+    /// <summary>Ice damage.</summary>
+    Ice = 4,
+    /// <summary>Fog damage (the Shroud's).</summary>
+    Fog = 5,
+    /// <summary>Lightning damage.</summary>
+    Lightning = 6,
+    /// <summary>Healing: a hit with healing restores health instead.</summary>
+    Healing = 7,
+    /// <summary>Poison damage.</summary>
+    Poison = 8,
+    /// <summary>Damage to wood (tools, building).</summary>
+    Wood = 9,
+    /// <summary>Damage to stone.</summary>
+    Stone = 10,
+    /// <summary>Damage to metal.</summary>
+    Metal = 11,
+    /// <summary>Explosion damage.</summary>
+    Explosion = 12,
+}
+
+/// <summary>The <see cref="DamageType"/> values and their names. Since 0.2.0-dev.32.9.</summary>
+public static class DamageTypes
+{
+    /// <summary>How many damage types the game has (13).</summary>
+    public const int Count = 13;
+
+    private static readonly DamageType[] Values = Enum.GetValues<DamageType>();
+    private static readonly string[] Names =
+        ["Cut", "Pierce", "Blunt", "Fire", "Ice", "Fog", "Lightning", "Healing", "Poison", "Wood", "Stone", "Metal", "Explosion"];
+
+    /// <summary>Every damage type, in the game's order.</summary>
+    public static IReadOnlyList<DamageType> All => Values;
+
+    /// <summary>The type's readable name ("Cut", "Fire", "Lightning"); never null: a value outside the enum reads
+    /// "Damage type n".</summary>
+    public static string DisplayNameOf(DamageType type) =>
+        (uint)type < Count ? Names[(int)type] : $"Damage type {(int)type}";
+}
+
+/// <summary>One value per <see cref="DamageType"/>: one stage of a hit's computation in
+/// <see cref="DamageCalculation"/>. The game adds the types up: health change = |Healing| - <see cref="Damage"/>, rounded
+/// half away from zero (<see cref="DamageCalculation.HealthChangeOf"/>). Since 0.2.0-dev.32.9.</summary>
+public readonly struct DamageVector
+{
+    [InlineArray(DamageTypes.Count)]
+    private struct Values
+    {
+        private float _first;
+    }
+
+    private readonly Values _v;
+
+    /// <summary>A vector from 13 values in the game's type order (missing values are 0, extra ones are ignored).</summary>
+    public DamageVector(ReadOnlySpan<float> values)
+    {
+        var n = Math.Min(values.Length, DamageTypes.Count);
+        for (var i = 0; i < n; i++) _v[i] = values[i];
+    }
+
+    internal unsafe DamageVector(float* p)
+    {
+        for (var i = 0; i < DamageTypes.Count; i++) _v[i] = p[i];
+    }
+
+    /// <summary>The value of one type (0 for a value outside the enum).</summary>
+    public float this[DamageType type] => (uint)type < DamageTypes.Count ? _v[(int)type] : 0f;
+
+    /// <summary>The value of <see cref="DamageType.Cut"/>.</summary>
+    public float Cut => _v[0];
+    /// <summary>The value of <see cref="DamageType.Pierce"/>.</summary>
+    public float Pierce => _v[1];
+    /// <summary>The value of <see cref="DamageType.Blunt"/>.</summary>
+    public float Blunt => _v[2];
+    /// <summary>The value of <see cref="DamageType.Fire"/>.</summary>
+    public float Fire => _v[3];
+    /// <summary>The value of <see cref="DamageType.Ice"/>.</summary>
+    public float Ice => _v[4];
+    /// <summary>The value of <see cref="DamageType.Fog"/>.</summary>
+    public float Fog => _v[5];
+    /// <summary>The value of <see cref="DamageType.Lightning"/>.</summary>
+    public float Lightning => _v[6];
+    /// <summary>The value of <see cref="DamageType.Healing"/>.</summary>
+    public float Healing => _v[7];
+    /// <summary>The value of <see cref="DamageType.Poison"/>.</summary>
+    public float Poison => _v[8];
+    /// <summary>The value of <see cref="DamageType.Wood"/>.</summary>
+    public float Wood => _v[9];
+    /// <summary>The value of <see cref="DamageType.Stone"/>.</summary>
+    public float Stone => _v[10];
+    /// <summary>The value of <see cref="DamageType.Metal"/>.</summary>
+    public float Metal => _v[11];
+    /// <summary>The value of <see cref="DamageType.Explosion"/>.</summary>
+    public float Explosion => _v[12];
+
+    /// <summary>The sum of every type but <see cref="DamageType.Healing"/>: what the game subtracts from health.</summary>
+    public float Damage
+    {
+        get
+        {
+            var s = 0f;
+            for (var i = 0; i < DamageTypes.Count; i++)
+                if (i != (int)DamageType.Healing) s += _v[i];
+            return s;
+        }
+    }
+
+    /// <summary>The types with a value, as "Cut 12.5, Ice 30" ("none" when every type is 0).</summary>
+    public override string ToString()
+    {
+        var parts = new List<string>();
+        for (var i = 0; i < DamageTypes.Count; i++)
+            if (_v[i] != 0f)
+                parts.Add($"{DamageTypes.DisplayNameOf((DamageType)i)} {_v[i]:0.###}");
+        return parts.Count == 0 ? "none" : string.Join(", ", parts);
+    }
+}
+
+/// <summary>A handler of <see cref="Combat.OnDamageCalculated"/>: reads the parts of one hit and may change its
+/// <see cref="DamageCalculation.Amount"/> and <see cref="DamageCalculation.Crit"/>. Since 0.2.0-dev.32.9.</summary>
+public delegate void DamageCalculationHandler(ref DamageCalculation hit);
+
+/// <summary>One hit at the end of the game's damage computation (<see cref="Combat.OnDamageCalculated"/>): every part the
+/// game built it from, and the two things a handler may change, <see cref="Amount"/> and <see cref="Crit"/>. Valid only
+/// inside the handler. Since 0.2.0-dev.32.9.</summary>
+/// <remarks>
+/// <para>How the game builds a hit, per damage type (each stage is a <see cref="DamageVector"/>):</para>
+/// <list type="number">
+/// <item><see cref="Raw"/>: the call's damage config, the weapon's or spell's power times its type distribution;</item>
+/// <item><see cref="Base"/> = Raw x <see cref="StatScale"/> x <see cref="WeaponScale"/> x <see cref="AttackMod"/>: the
+/// part a critical hit multiplies;</item>
+/// <item><see cref="Hit"/> = Base + every percent bonus, each added as (bonus - 1) x Base: the attacker's DamageMod
+/// (players only), the Melee, Ranged or Magic DamageMod of the attack's category and their per-type parts (elemental and
+/// weapon-type bonuses, buffs that raise them), ToolDamageMod for wood, stone and metal, the skill-shot bonus and
+/// DamageModAgainst (against melee, ranged or mage enemies, flying ones, a faction);</item>
+/// <item><see cref="PreTarget"/> = Hit + (<see cref="CritFactor"/> - 1) x Base when the crit roll landed (the game crits
+/// the base only), plus the backstab, sneak or merciless increment;</item>
+/// <item><see cref="Susceptible"/>: PreTarget times the target's damage susceptibility per type;</item>
+/// <item><see cref="Final"/>: after the target's armour (a fraction, then armour points per type, not below 0). The
+/// game's amount is its sum, rounded (<see cref="GameAmount"/>).</item>
+/// </list>
+/// <para>A handler that changes nothing leaves the game's result as it was, byte for byte. A target the game makes immune
+/// (<see cref="TargetImmune"/>) takes 0 whatever <see cref="Amount"/> says, and a hit the target blocks takes no health:
+/// the game decides the block after this point. <see cref="Crit"/> is the hit's critical flag: what clients show as a
+/// critical number.</para>
+/// </remarks>
+public readonly unsafe ref struct DamageCalculation
+{
+    private readonly DamageNative.Hit* _h;
+
+    internal DamageCalculation(DamageNative.Hit* h) => _h = h;
+
+    /// <summary>The hit's root attacker: the player behind a swing, a projectile or a spell's zone; the creature for a
+    /// creature's attack.</summary>
+    public EntityId Attacker => new(_h->Attacker);
+    /// <summary>The entity hit.</summary>
+    public EntityId Target => new(_h->Target);
+    /// <summary>The root attacker is a player.</summary>
+    public bool IsPlayerAttacker => (_h->Flags & DamageNative.FlagPlayerAttacker) != 0;
+    /// <summary>The game's impact instance: one swing, projectile or zone. The same id as the hit's
+    /// <see cref="PendingHitEvent.ImpactId"/> in <see cref="EntityHurtEvent"/>.</summary>
+    public uint ImpactId => _h->ImpactId;
+    /// <summary>The Impact program that made the hit (FNV-1a-32 of its GUID).</summary>
+    public uint ProgramId => _h->ProgramId;
+    /// <summary>The game's attack category mask after its own adjustments: bit n is the game's AttackCategory n (Melee 0,
+    /// Ranged 1, Magic 2 and AoE 5 on servers 26430253 and 27054986).</summary>
+    public uint AttackCategoryMask => _h->AttackCategory;
+    /// <summary>A healing hit: <see cref="Amount"/> is health restored.</summary>
+    public bool IsHealing => (_h->Flags & DamageNative.FlagHealing) != 0;
+    /// <summary>The game makes the target immune to this hit: it takes 0 whatever <see cref="Amount"/> says.</summary>
+    public bool TargetImmune => (_h->Flags & DamageNative.FlagImmune) != 0;
+    /// <summary><see cref="Raw"/> and <see cref="AttackMod"/> were read (false only when Kiln's links went in during
+    /// this very hit: then Raw is all 0 and AttackMod 1).</summary>
+    public bool HasRaw => (_h->Flags & DamageNative.FlagRaw) != 0;
+    /// <summary><see cref="PreTarget"/> was read (false only when Kiln's links went in during this very hit: then it
+    /// equals <see cref="Hit"/>).</summary>
+    public bool HasPreTarget => (_h->Flags & DamageNative.FlagTarget) != 0;
+
+    /// <summary>The call's damage config: the weapon's or spell's power times its type distribution.</summary>
+    public DamageVector Raw => new(_h->Raw);
+    /// <summary>Raw x <see cref="StatScale"/> x <see cref="WeaponScale"/> x <see cref="AttackMod"/>: the part a critical
+    /// hit multiplies.</summary>
+    public DamageVector Base => new(_h->Base);
+    /// <summary>Base plus every percent bonus: the ordinary hit before the crit and the target.</summary>
+    public DamageVector Hit => new(_h->HitValue);
+    /// <summary>Hit plus the crit increment (when <see cref="GameCrit"/>) and the backstab, sneak or merciless
+    /// increment: what the target's susceptibility and armour then reduce.</summary>
+    public DamageVector PreTarget => new(_h->PreTarget);
+    /// <summary>PreTarget times the target's damage susceptibility per type.</summary>
+    public DamageVector Susceptible => new(_h->Susceptible);
+    /// <summary>After the target's armour: the values the game sums into <see cref="GameAmount"/>.</summary>
+    public DamageVector Final => new(_h->Final);
+
+    /// <summary>1 + the hit's damage-scale attribute (Strength, Intelligence, ...) times the balancing table's damage per
+    /// point; 1 when the call names none.</summary>
+    public float StatScale => _h->StatScale;
+    /// <summary>The attacker's attribute the hit's weapon category names; 1 without.</summary>
+    public float WeaponScale => _h->WeaponScale;
+    /// <summary>The call's AttackMod (1 when the program passes none; <c>Abilities.OnDamage</c> can change it).</summary>
+    public float AttackMod => _h->AttackMod;
+    /// <summary>What the game compared its crit roll with: CritChance plus the attack category's and the soaked
+    /// target's adders, unclamped (1 or more always crits).</summary>
+    public float CritChance => _h->CritChance;
+    /// <summary>The attacker's critical damage factor (CritDamageMod, plus CritDamageMod_Vs_Soaked on a soaked target).
+    /// The game's crit adds (CritFactor - 1) x <see cref="Base"/>; it is not a multiplier of the final hit.</summary>
+    public float CritFactor => _h->CritFactor;
+    /// <summary>The game's crit: its roll landed and changed a type the target does not negate.</summary>
+    public bool GameCrit => _h->GameCrit != 0;
+
+    /// <summary>The game's amount of <see cref="Raw"/> (health points, positive).</summary>
+    public int RawAmount => Math.Abs(_h->RawAmount);
+    /// <summary>The game's amount of <see cref="Hit"/>: the ordinary hit before crit and target (positive).</summary>
+    public int HitAmount => Math.Abs(_h->HitAmount);
+    /// <summary>What the hit applies when no handler changes it (positive; 0 for an immune target).</summary>
+    public int GameAmount => Math.Abs(_h->GameAmount);
+
+    /// <summary>The health points the hit changes, positive: damage, or health restored for a healing hit. Starts at
+    /// <see cref="GameAmount"/>; a handler before this one may have changed it. Negative values count as 0.</summary>
+    public int Amount
+    {
+        get => Math.Abs(_h->Amount);
+        set
+        {
+            var v = Math.Max(0, value);
+            _h->Amount = Heals ? v : -v;
+        }
+    }
+
+    /// <summary>The health change itself, as the game counts it: negative for damage, positive for healing. Writing it
+    /// sets <see cref="Amount"/> too.</summary>
+    public int HealthChange
+    {
+        get => _h->Amount;
+        set => _h->Amount = value;
+    }
+
+    /// <summary>The hit's critical flag (what clients show as a critical number). Starts at <see cref="GameCrit"/>.
+    /// Setting it changes only the flag: the amount is <see cref="Amount"/>'s.</summary>
+    public bool Crit
+    {
+        get => _h->Crit != 0;
+        set => _h->Crit = value ? (byte)1 : (byte)0;
+    }
+
+    // a healing hit, or a hit whose game result restores health: the sign Amount keeps
+    private bool Heals => _h->GameAmount > 0 || (_h->GameAmount == 0 && IsHealing);
+
+    /// <summary>What the target did to one type: <see cref="Final"/> / <see cref="PreTarget"/> (its susceptibility and
+    /// armour together, for this hit). 1 when the type had no damage before the target: the factor is unknown then.
+    /// Armour subtracts points, so the factor of a larger hit is a little higher.</summary>
+    public float TargetFactor(DamageType type)
+    {
+        var pre = PreTarget[type];
+        return pre != 0f ? Final[type] / pre : 1f;
+    }
+
+    /// <summary>The game's sum of a vector: |Healing| - <see cref="DamageVector.Damage"/>, rounded half away from zero
+    /// (negative for damage), as it turns each stage into health points.</summary>
+    public static int HealthChangeOf(DamageVector values) =>
+        (int)MathF.Round(MathF.Abs(values.Healing) - values.Damage, MidpointRounding.AwayFromZero);
+
+    /// <summary>The hit in one line: attacker, target, the game's amounts and crit, and what a handler set.</summary>
+    public override string ToString() =>
+        $"{Attacker} -> {Target}: raw {RawAmount}, hit {HitAmount}, game {GameAmount}{(GameCrit ? " crit" : "")} (x{CritFactor:0.##}), amount {Amount}{(Crit ? " crit" : "")}";
+}
+
+public static unsafe partial class Combat
+{
+    /// <summary>Runs <paramref name="handler"/> for every hit the game computes, at the end of its damage computation:
+    /// the handler reads the hit's parts (<see cref="DamageCalculation"/>) and may set the final
+    /// <see cref="DamageCalculation.Amount"/> and the <see cref="DamageCalculation.Crit"/> flag. Weapon swings,
+    /// projectiles, explosions, creature attacks and the ticks of zone spells (Blizzard) alike. Dispose the handle to stop,
+    /// or it ends when the mod unloads. Since 0.2.0-dev.32.9.</summary>
+    /// <remarks>
+    /// <para>Kiln provides the parts and takes the amount back; the formula is the mod's. With no handler, or handlers
+    /// that change nothing, every hit is the game's own.</para>
+    /// <para>Several handlers chain by <paramref name="priority"/> (highest first, then in the order they were added).
+    /// Each sees the <see cref="DamageCalculation.Amount"/> and <see cref="DamageCalculation.Crit"/> the previous one
+    /// left; the <c>Game*</c> properties and the vectors stay the game's. A handler that throws is skipped for that hit
+    /// (logged three times); the next one runs.</para>
+    /// <para>Threads: the handler runs synchronously on the thread that runs the game's Impact programs (the server
+    /// world's thread on a dedicated server), inside the simulation step. Keep it short; it must not block or call
+    /// tick-thread API (queue that work with <c>Context.Scheduler.Post</c>). A call over 0.2 ms is logged.</para>
+    /// <para>Not seen here: <see cref="Damage"/> and <see cref="Kill"/> hits (Kiln's own, true damage), falls,
+    /// drowning and regeneration (no hit), and calls the game stops before computing (player against player off, a
+    /// repeat hit of the same swing). <see cref="EntityHurtEvent"/> comes after, with the amount this handler set.</para>
+    /// <para>Server worlds only: a dedicated server, or the host of a local game. On a joined client the handler is kept
+    /// but never called. Capability <c>combat.damage_calc</c>: off when the game build's applyDamage does not match
+    /// (sigdb), with the reason.</para>
+    /// </remarks>
+    /// <param name="handler">The handler.</param>
+    /// <param name="priority">Higher runs first.</param>
+    /// <returns>Dispose to remove the handler.</returns>
+    /// <exception cref="KilnUnavailableException"><c>combat.damage_calc</c> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <example><code>
+    /// // every percent bonus multiplies with a crit: crit = hit x crit damage (the target's factors kept)
+    /// Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+    /// {
+    ///     if (!hit.GameCrit || hit.IsHealing) return;
+    ///     var total = 0f;
+    ///     foreach (var t in DamageTypes.All) total += hit.Hit[t] * hit.CritFactor * hit.TargetFactor(t);
+    ///     hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
+    /// });
+    /// </code></example>
+    [TickThreadOnly]
+    [ServerOnly]
+    [RequiresCapability("combat.damage_calc")]
+    public static IDisposable OnDamageCalculated(DamageCalculationHandler handler, int priority = 0)
+    {
+        Used();
+        ArgumentNullException.ThrowIfNull(handler);
+        Services.RequireTickThread("Combat.OnDamageCalculated");
+        return DamageDispatch.Add(handler, priority, ModContext.CurrentMod ?? ModContext.OwnerOf(handler));
+    }
+}
