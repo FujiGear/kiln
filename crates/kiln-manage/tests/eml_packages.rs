@@ -2433,7 +2433,9 @@ fn a_plain_eml_mod_shows_its_library_file_as_live_and_read_only() {
 }
 
 /// In Copy mode kiln-eml reads the game's copy of a plain EML mod (`kiln/profiles/<profile>/eml/...`), not the Library
-/// entry: that copy is the live file, read-only as the Library's (the next activation copies the Library entry again).
+/// entry: that copy is the live file. Activation keeps a copy whose only change is its settings file (the player's), so
+/// it is Kiln's copy like a game-folder one: its values can differ from the package's and stay, and "Use the package's
+/// default" and the undo work there; the next activation keeps either.
 #[test]
 fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
     let t = tmp("copy-config");
@@ -2450,5 +2452,24 @@ fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
     let copies = g.path.join("kiln/profiles/my-mods/eml");
     assert!(Path::new(&c[0].live).starts_with(&copies) && Path::new(&c[0].live).is_file(), "{c:?}");
     assert!(c[0].library.as_deref().is_some_and(|l| l.contains("/data/library/eml/")), "{c:?}");
-    assert_eq!((c[0].owner, c[0].differs), (kiln_manage::engine_mods::ConfigOwner::Library, false));
+    assert_eq!((c[0].owner, c[0].differs), (kiln_manage::engine_mods::ConfigOwner::Kiln, false));
+
+    // the player's value in the copy stays through an activation, and differs from the package's
+    let live = PathBuf::from(&c[0].live);
+    let package = std::fs::read(c[0].library.as_deref().unwrap()).unwrap();
+    std::fs::write(&live, b"range=99\n").unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), b"range=99\n", "activation keeps the player's settings file");
+    let c = kiln_manage::engine_mods::live_configs(&dirs, &p, ModKind::Eml, "quick-stack-range", Some(&g.path)).unwrap().remove(0);
+    assert!(c.differs && c.keyed, "{c:?}");
+    // "Use the package's default" there, kept first; the next activation keeps the package's file
+    let done = kiln_manage::engine_mods::config_default(&dirs, &p, ModKind::Eml, "quick-stack-range", &g.path, "config.ini", false, &|| Ok(false)).unwrap();
+    assert!(done.changed, "{done:?}");
+    assert_eq!(std::fs::read(&live).unwrap(), package);
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), package);
+    // the undo puts the player's value back, and it stays through the next activation too
+    kiln_manage::engine_mods::config_restore(&dirs, &p, ModKind::Eml, "quick-stack-range", &g.path, "config.ini", done.kept.as_deref().unwrap(), &|| Ok(false)).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), b"range=99\n");
 }

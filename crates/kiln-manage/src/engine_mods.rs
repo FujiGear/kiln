@@ -4609,7 +4609,9 @@ pub enum ConfigOwner {
     /// A folder in the game the player installed by hand (no receipt of Kiln's names it). It wins over a copy of Kiln's,
     /// and Kiln writes into it only on the player's confirmed request ([`config_default`] with `own_ok`).
     Own,
-    /// The Library entry itself: kiln-eml runs a plain EML mod from there. Read-only: it stays as imported.
+    /// The Library entry itself: kiln-eml runs a plain EML mod from there. Read-only: it stays as imported, so the
+    /// live file is the package's own. (In Copy mode kiln-eml runs the game's copy under `kiln/profiles/` instead, which
+    /// keeps a settings file the player changed: that copy is [`ConfigOwner::Kiln`]'s.)
     Library,
 }
 
@@ -4705,7 +4707,8 @@ struct LiveFolder {
 ///   or the player's own folder of the same mod under another name ([`game_path_of`]), while it is there.
 /// - Any other EML mod: while an own loader reads a folder (ShroudForge, Kiln's interpreter, EML's own loader), Kiln's
 ///   copy there or the player's folder of the same mod there; with none, kiln-eml runs the Library entry, which is then
-///   the live file.
+///   the live file, or in Copy mode the game's copy of it ([`copy_mode_folder`], Kiln's copy: activation keeps one whose
+///   only change is its settings file, profile::sync_copies, so the player's values there stay and can be reset).
 ///
 /// None: the game reads no copy of the mod yet (not placed: activation places it).
 fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, m: &crate::profile::ProfileMod, game: &Path)
@@ -4737,10 +4740,10 @@ fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind
             let root = crate::own_loaders::of_kind(&loaders, ModKind::Eml)
                 .filter(|l| l.delivery == crate::own_loaders::Delivery::Placed).map(|l| l.root(game));
             match (root, &library) {
-                // kiln-eml runs the Library entry, or in Copy mode the game's copy of it (as read-only: the next
-                // activation copies the Library entry there again)
+                // kiln-eml runs the Library entry, or in Copy mode the game's copy of it: a copy Kiln made, whose
+                // changed settings file activation keeps as the player's (profile::sync_copies), like a game-folder copy
                 (None, Some(dir)) => Some(match copy_mode_folder(game, ModKind::Eml, &m.id) {
-                    Some(copy) => LiveFolder { dir: copy, owner: ConfigOwner::Library, root: game.to_path_buf(), defaults: Some(dir.clone()) },
+                    Some(copy) => LiveFolder { dir: copy, owner: ConfigOwner::Kiln, root: game.to_path_buf(), defaults: Some(dir.clone()) },
                     None => LiveFolder { dir: dir.clone(), owner: ConfigOwner::Library, root: library_root(dir).to_path_buf(), defaults: Some(dir.clone()) },
                 }),
                 (Some(root), src) => {
