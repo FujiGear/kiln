@@ -29,7 +29,9 @@
  gInWorld=true;
  rt::setGameBuild(5);
  must(L,two,"local b=Features().game_build;assert(not b.compatible and b.reason:find('Not tested') and GetGameBuild()==5)");
- rt::setGameBuild(1793791038);must(L,two,"assert(Features().game_build.compatible)");  // the dedicated server build Kiln's lab runs
+ rt::setGameBuild(1793791038);must(L,two,"assert(Features().game_build.compatible)");  // the dedicated server builds Kiln's lab runs
+ rt::setGameBuild(1796113531);must(L,two,"local b=Features().game_build;assert(b.compatible and b.available and b.reason=='')");
+ rt::setGameBuild(1796113532);must(L,two,"assert(not Features().game_build.compatible)");
  rt::setGameBuild(1793791052);
  must(L,two,"assert(GetVersion()=='0.2.0')");
 
