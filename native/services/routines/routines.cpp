@@ -241,6 +241,61 @@ bool check_layout(std::string* why) {
     return true;
 }
 
+// ---------------------------------------------- since 0.2.0-dev.32.3: keeping the home (routines.keep_home) ----
+
+// KILN_ROUTINES_HOLD_KEEP_HOME (Living Legends #51) rests on its own sigdb feature: the worker context's
+// ActiveNpcStateSaved record and its tracker (captured at ProcessCommands' Reset and at the base adoption, S 0x1f55f0 /
+// C 0x458e90). A build where it does not resolve or fit turns off only this flag (and PASSIVE), with the row's reason.
+constexpr uint32_t kSavedSize = 48;
+uint32_t h_saved = 0;
+std::string g_keep_off = "kiln.routines has not started";
+uint64_t g_mismatches_seen = 0;
+
+void report_keep_home(uint32_t reason, const std::string& why) {
+    if (!g_caps || !g_caps->report) return;
+    g_caps->report(g_owner, ks(KILN_ROUTINES_KEEP_HOME_FEATURE), KILN_CAP_UNAVAILABLE, reason, KilnStr{why.data(), why.size()});
+}
+
+// Whether the flag can serve on this build; `reason` for the row when it cannot and the core has no row of its own.
+bool decide_keep_home(std::string* why, uint32_t* reason) {
+    const KilnStr feature = ks(KILN_ROUTINES_KEEP_HOME_FEATURE);
+    *reason = 0;  // the core's own row (policy or sigdb) says why
+    if (kiln_caps_held(g_caps, feature)) return *why = "held until its game test", false;
+    if (!g_api->feature || !g_api->feature(feature)) return *why = "the villager's home is not found in the worker's context on this game build", false;
+    *reason = KILN_CAP_REASON_FAULTED;
+    Layout& l = g_engine.layout;
+    uint32_t saved = 0, tracker = 0;
+    if (!constant("routines/ctx.saved", &saved) || !constant("routines/ctx.savedTracker", &tracker))
+        return *why = "routines/ctx.saved or ctx.savedTracker is not resolved", false;
+    if (tracker != saved + 0x28) return *why = "ActiveNpcStateSaved's tracker is not where MarkWritten's bookkeeping words put it", false;
+    for (uint32_t other : {l.ctx_dynamic, l.ctx_common, l.ctx_template, l.ctx_time})
+        if (saved + 0x30 > other && other + 8 > saved) return *why = "ActiveNpcStateSaved overlaps another record of the worker's context", false;
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+    uint32_t size = 0;
+    uint64_t offset = 0;
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field ||
+        !type_field(types, "keen::ecs::ActiveNpcStateSaved", "spawnPosition", &size, &offset) || size != kSavedSize || offset != 0)
+        return *why = "keen::ecs::ActiveNpcStateSaved is not 48 bytes with spawnPosition first", false;
+    h_saved = W->component_hash(ks("ActiveNpcStateSaved"));
+    if (!h_saved) return *why = "kiln.world does not name ActiveNpcStateSaved", false;
+    l.ctx_saved = saved;
+    l.ctx_saved_tracker = tracker;
+    return true;
+}
+
+// Post (no worker runs): a context record that was not the ActiveNpcStateSaved Pre saw means the offset is wrong on this
+// build: keeping goes off, nothing was written.
+void watch_keep_home() {
+    const uint64_t n = g_engine.stats.home_mismatches.load();
+    if (n == g_mismatches_seen || !g_keep_off.empty()) return;
+    g_mismatches_seen = n;
+    g_keep_off = "the worker's context does not point at the villager's ActiveNpcStateSaved";
+    g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
+    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    RT_W("%s: routines.keep_home is off, the game may move a held villager's home", g_keep_off.c_str());
+    report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
+}
+
 // ------------------------------------------------------------------------------------- the world, read in Pre ----
 
 uint32_t h_dynamic = 0;
@@ -310,6 +365,17 @@ uintptr_t where(uint32_t npc_id) {
     return reinterpret_cast<uintptr_t>(dynamic);
 }
 
+// Since 0.2.0-dev.32.3: where the villager's ActiveNpcStateSaved is now (a bind that keeps his home); 0: not there.
+uintptr_t saved_of(uint32_t npc_id) {
+    if (!h_saved) return 0;
+    auto it = g_entity.find(npc_id);
+    if (it == g_entity.end() || it->second == kTwice) return 0;
+    uint32_t size = 0;
+    const void* saved = W->component(it->second, h_saved, &size);
+    return saved && size == kSavedSize ? reinterpret_cast<uintptr_t>(saved) : 0;
+}
+const Resolver g_saved_of = &saved_of;
+
 // ------------------------------------------------------------------------------------------------ the events ----
 
 struct Subscriber {
@@ -355,7 +421,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     // a second entity with the NpcId of an assigned villager shows only in a scan.
     if (!g_scanned || (g_missing && tick->step - g_scanned >= 25) || tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
-    g_book.pre(tick->step, &where);
+    g_book.pre(tick->step, &where, &g_saved_of);
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
 }
 
@@ -366,17 +432,18 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu",
+         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
          (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load(),
-         (unsigned long long)s.roams_stood.load());
+         (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");
+    watch_keep_home();
     g_book.post();
     deliver();
     if (const uint64_t lost = g_book.dropped_task_events()) {
@@ -506,7 +573,7 @@ KilnResult KILN_CALL release(KilnOwner owner, uint32_t npc_id) {
 }
 
 // since 0.2.0-dev.31.33: the flags hold takes, none while the service cannot serve
-uint32_t KILN_CALL hold_flags() { return g_serving.load() ? kHoldFlags : 0u; }
+uint32_t KILN_CALL hold_flags() { return g_serving.load() ? g_book.hold_flags_taken() : 0u; }
 
 KilnResult KILN_CALL subscribe_events(KilnOwner owner, KilnRoutineEventFn fn, void* user, KilnHandle* out) {
     if (!owner || !fn || !out) return KILN_ERR_INVALID_ARGUMENT;
@@ -568,6 +635,16 @@ void KILN_CALL on_ready(void*) {
         return;
     }
     h_dynamic = W->component_hash(ks("DynamicActiveNpcState"));
+    // since 0.2.0-dev.32.3: keeping the home, or only that off
+    uint32_t keep_reason = 0;
+    if (decide_keep_home(&g_keep_off, &keep_reason)) {
+        g_keep_off.clear();
+        g_book.set_hold_flags(kHoldFlags);
+    } else {
+        g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+        if (keep_reason) report_keep_home(keep_reason, g_keep_off);
+        RT_I("keeping a held villager's home is off: %s", g_keep_off.c_str());
+    }
     g_engine.game = Game{&next_worker,       &next_decide,     &next_set_state,   &next_finish_state, &game_set_decision,
                          &game_set_state,    &game_finish_state, &game_sleep_check, &next_sleep_check,  &game_mark_written, &next_commands};
     KilnHandle h = 0;

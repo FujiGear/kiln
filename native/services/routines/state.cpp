@@ -119,7 +119,11 @@ void Book::revoke_owner(KilnOwner owner) {
 }
 
 KilnResult Book::hold(KilnOwner owner, uint32_t npc_id, uint32_t flags) {
-    if (!owner || !npc_id || (flags & ~kHoldFlags)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !npc_id || (flags & ~hold_flags_)) return KILN_ERR_INVALID_ARGUMENT;
+    // since 0.2.0-dev.32.3: a passive hold decides nothing and only keeps the home
+    if ((flags & KILN_ROUTINES_HOLD_PASSIVE) && flags != (KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME))
+        return KILN_ERR_INVALID_ARGUMENT;
+    drop_tail(npc_id);  // a new hold takes a tail's place
     auto it = holds_.find(npc_id);
     if (it != holds_.end()) {
         // the one hold: its owner and flags are the latest call's (a fight's hold that becomes a Follow's again)
@@ -139,9 +143,24 @@ KilnResult Book::release(KilnOwner, uint32_t npc_id) {
     // (Pre publishes before anything is freed, and the engine keeps the last two lists)
     auto it = holds_.find(npc_id);
     if (it == holds_.end()) return KILN_ERR_NOT_FOUND;
-    retired_holds_.push_back(std::move(it->second.runtime));
+    if ((it->second.flags & KILN_ROUTINES_HOLD_KEEP_HOME) && tails_.size() < KILN_ROUTINES_MAX_HOLDS) {
+        // since 0.2.0-dev.32.3: the tail keeps his home until the game leaves it alone (its way home first)
+        Tail& t = tails_[npc_id];
+        t.owner = it->second.owner;
+        t.runtime = std::move(it->second.runtime);
+        t.runtime->tail_done = false;
+    } else {
+        retired_holds_.push_back(std::move(it->second.runtime));
+    }
     holds_.erase(it);
     return KILN_OK;
+}
+
+void Book::drop_tail(uint32_t npc_id) {
+    auto it = tails_.find(npc_id);
+    if (it == tails_.end()) return;
+    retired_holds_.push_back(std::move(it->second.runtime));
+    tails_.erase(it);
 }
 
 void Book::suspend_for_hold(uint32_t npc_id, Assignment& a) {
@@ -240,7 +259,7 @@ uint64_t Book::drop(uint32_t npc_id, std::string_view reason) {
     return revision;
 }
 
-void Book::pre(uint64_t step, const Resolver& where) {
+void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved) {
     // 1. owners that went since the last step
     release_revoked();
     std::vector<KilnOwner> gone;
@@ -264,6 +283,14 @@ void Book::pre(uint64_t step, const Resolver& where) {
             }
             retired_holds_.push_back(std::move(it->second.runtime));
             it = holds_.erase(it);
+        }
+        for (auto it = tails_.begin(); it != tails_.end();) {
+            if (it->second.owner != owner) {
+                ++it;
+                continue;
+            }
+            retired_holds_.push_back(std::move(it->second.runtime));
+            it = tails_.erase(it);
         }
     }
 
@@ -354,31 +381,60 @@ void Book::pre(uint64_t step, const Resolver& where) {
     queue_.clear();
 
     // 3. this step's villagers for the hooks: a hold before a routine (since 0.2.0-dev.31.33)
-    if (assignments_.empty() && holds_.empty()) {
+    if (assignments_.empty() && holds_.empty() && tails_.empty()) {
         if (!engine_.empty()) engine_.clear();
         retired_holds_.clear();  // no list names them any more: the engine was cleared (or is empty)
         retired_holds_older_.clear();
         return;
     }
     std::vector<Bind> binds;
-    binds.reserve(assignments_.size() + holds_.size());
+    binds.reserve(assignments_.size() + holds_.size() + tails_.size());
+    std::map<uint32_t, size_t> slot_of;  // a routine's bind, which a passive hold or a tail shares (since 0.2.0-dev.32.3)
+    auto keeps = [&](Bind& b, Runtime* keep, bool tail) {
+        b.keep_home = true;
+        b.tail = tail;
+        b.saved = saved ? (*saved)(b.npc_id) : 0;
+        b.keep = keep;
+    };
     for (auto& [npc, a] : assignments_) {
         const uintptr_t dynamic = where ? where(npc) : 0;
         a.present = dynamic != 0;
-        if (holds_.count(npc)) {
+        if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE)) {
             suspend_for_hold(npc, a);
             a.resumed = false;
             continue;
         }
+        slot_of[npc] = binds.size();
         binds.push_back(Bind{npc, dynamic, a.plan, !a.suspended, a.runtime.get(), a.resumed});
         a.resumed = false;
     }
     for (auto& [npc, h] : holds_) {
+        if (h.flags & KILN_ROUTINES_HOLD_PASSIVE) {
+            // since 0.2.0-dev.32.3: decides nothing (the game, or his routine, does); keeps his home
+            if (auto s = slot_of.find(npc); s != slot_of.end()) {
+                keeps(binds[s->second], h.runtime.get(), false);
+                continue;
+            }
+            Bind b{npc, where ? where(npc) : 0, hold_plan(), false, h.runtime.get()};
+            keeps(b, h.runtime.get(), false);
+            binds.push_back(std::move(b));
+            continue;
+        }
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
         b.hold = true;
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
         b.get_up = (h.flags & KILN_ROUTINES_HOLD_GET_UP) != 0;    // since 0.2.0-dev.32.3
         b.no_roam = (h.flags & KILN_ROUTINES_HOLD_NO_ROAM) != 0;  // since 0.2.0-dev.32.3
+        if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(b, h.runtime.get(), false);
+        binds.push_back(std::move(b));
+    }
+    for (auto& [npc, t] : tails_) {  // since 0.2.0-dev.32.3: the game decides, his home is kept
+        if (auto s = slot_of.find(npc); s != slot_of.end()) {
+            keeps(binds[s->second], t.runtime.get(), true);
+            continue;
+        }
+        Bind b{npc, where ? where(npc) : 0, hold_plan(), false, t.runtime.get()};
+        keeps(b, t.runtime.get(), true);
         binds.push_back(std::move(b));
     }
     engine_.publish(std::move(binds), step);
@@ -394,6 +450,19 @@ void Book::post() {
         h.runtime->n_events = 0;
         h.runtime->dropped = 0;
         h.runtime->manual = false;
+    }
+    // since 0.2.0-dev.32.3: a tail whose villager had an update with a player near that left his home alone is done
+    for (auto it = tails_.begin(); it != tails_.end();) {
+        Runtime& rt = *it->second.runtime;
+        rt.n_events = 0;
+        rt.dropped = 0;
+        rt.manual = false;
+        if (!rt.tail_done) {
+            ++it;
+            continue;
+        }
+        retired_holds_.push_back(std::move(it->second.runtime));
+        it = tails_.erase(it);
     }
     for (auto& [npc, a] : assignments_) {
         Runtime& rt = *a.runtime;
@@ -429,6 +498,7 @@ void Book::stop() {
     }
     assignments_.clear();
     holds_.clear();  // the engine was cleared above: no worker reads a hold's runtime any more
+    tails_.clear();
     retired_holds_.clear();
     retired_holds_older_.clear();
     revision_ = 0;

@@ -1403,13 +1403,13 @@ headway for 6 s toward a target beyond his start distance. Not seen in a game ye
 
 **The game's base adoption: why a follower's home moved inside a base (0.2.0-dev.32.3, lane lv-follow; Living Legends
 #51) [dis].** In the worker's player-near branch, before the interrupt pass and the state machine, `0x1f55f0` runs every
-update: it returns in Start; clears ActiveNpcStateSaved `+0xd` (the byte Sleep's update sets); then, with a nonzero home,
+update: it returns in Start; clears ActiveNpcStateSaved `+0xd` (`wasSleeping`, which Sleep's update sets); then, with a nonzero home,
 **when he stands more than 150 m from his home** (squared distance against 22500.0 at `0xbe8b3c`) **and inside a player
 base** (`0x208560` -> `0x208c60`: the first base whose box, `+0x120..+0x134` of a 0x130-byte entry, and then one of its
 sub-boxes contain the position; status 0 found, 0x1f none), **it writes his position into spawnPosition** (`0x1f5908`,
 through the tracked getter `0x1ef500`). Then it clears NpcCommon.bedId when `0x6451f0` says that entity is not there (not
-identified further). The client 26430625 has the same branch (the compare at `0x45915f`, 22500.0 at `0x13d5294`), so a
-solo or hosted world does the same. Consequences:
+identified further). The client 26430625 has the same function at `0x458e90` (the compare at `0x45915f`, 22500.0 at
+`0x13d5294`; same layout), so a solo or hosted world does the same. Consequences:
 - a vanilla villager never meets it: his 51 m leash takes him home long before 150 m; a Kiln follower or waiter (wider
   leash) does, at the first update with a player near after he is in a base more than 150 m from home, **whether he walked
   in or a teleport put him there** (Cade beside the player at a Flame Altar; Braelyn at her own base's edge, 46 m from
@@ -1419,10 +1419,19 @@ solo or hosted world does the same. Consequences:
   after Start has ended, was overwritten 3 s later because the rule skips only Start);
 - while a Follow or HoldAt runs, Kiln's wider bed radius keeps the bed; it goes when that ends (the layer off, the bed
   beyond 50 m of the new home), or when a HoldAt at the new home needs no wider leash (a "Wait here" 1 s bed loss).
-Not fixed in 0.2.0-dev.32.3: keeping the home needs the rule kept off while he is there, in the update itself (a
-write-back in kiln.routines' worker hooks before the state machine and `npc_bed` read the home; ActiveNpcStateSaved is
-worker ctx `+0x1e0` with its tracker at `+0x208`, as ProcessCommands' Reset writes it at `0x1f35fe..0x1f3664`, not yet a
-sigdb constant), and a decision on when it applies (the lane's report).
+**Kept since 0.2.0-dev.32.3** (KILN_ROUTINES_HOLD_KEEP_HOME, sigdb feature `routines.keep_home`). ActiveNpcStateSaved is
+worker ctx `+0x1e0` with its write tracker at `+0x208` (the record's bookkeeping words between, as for the dynamic and
+common records): `@routines/SavedRecord` captures it at ProcessCommands' Reset (the tracker read at `0x1f35fe`, the store
+`mov rax,[rdi+0x1e0]; movss [rax],xmm6..` at `0x1f365d`) and at the adoption itself (`lea rcx,[rbx+0x1e0]` at `0x1f58d7`
+before the getter `0x1ef500`, which marks through `[rcx+0x28]`); both resolve to `0x1e0` on the server and on the client
+(offline, `tools/sigport/sigdb_check.py`; static on both records). kiln.routines takes the home at the start of a held
+villager's worker call (the record must be the ActiveNpcStateSaved kiln.world names, 48 B with `spawnPosition` at 0 in the
+reflection), and when the adoption moved it in this update writes it back at the interrupt pass's SleepCheck (after
+`0x1f55f0`, before the state machine), else after the worker, through the tracker. A Reset taken in the update stays; a
+home written between updates (Villager.SetHome) is the next update's and is kept. Follow, HoldAt and Stay ask for it by
+default (Stay with KILN_ROUTINES_HOLD_PASSIVE, a hold that decides nothing); after the hold a tail keeps the home until an
+update with a player near leaves it alone, so the game's way home (measured from the real home) takes him there instead of
+the adoption pre-empting it. Not seen in a game yet.
 
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,

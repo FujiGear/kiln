@@ -69,6 +69,23 @@ public sealed partial class Villager
     [RequiresCapability(Villagers.HoldCapability)]
     public void HoldAt(WorldPosition spot, TimeSpan hold) => Villagers.Holds.Start(this, spot, hold);
 
+    /// <summary><see cref="HoldAt"/> with options (since 0.2.0-dev.32.3, Living Legends #51):
+    /// <see cref="VillagerHoldOptions.KeepHome"/> (default true, <see cref="HoldAt"/>'s too) keeps the game from moving his
+    /// home while he is held far from it; false lets the game re-home him (it makes a villager more than 150 m from his
+    /// home who stands inside a player base live there). Ends as <see cref="HoldAt"/> does. A name of its own:
+    /// <see cref="HoldAt"/> takes no new overload.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As <see cref="HoldAt"/>.</exception>
+    /// <exception cref="KilnUnavailableException">As <see cref="HoldAt"/>.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(Villagers.HoldCapability)]
+    public void HoldAtWith(WorldPosition spot, TimeSpan hold, VillagerHoldOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Villagers.Holds.Start(this, spot, hold, options.KeepHome);
+    }
+
     /// <summary>Kiln holds it now: a <see cref="HoldAt"/> or a <see cref="Follow"/> runs.
     /// Since mod API 0.2.30.</summary>
     public bool IsHeld => Villagers.Holds.IsHeld(Entity) || IsFollowing;
@@ -101,8 +118,11 @@ public static partial class Villagers
     internal static readonly VillagerHolds Holds = new() { HooksWorldStop = true };
 
     // A Follow is a hold too (Villagers.cs: StartFollow, StopFollow, the pump's ends)
-    internal static void HoldForFollow(Villager v) => Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForFollow);
+    internal static void HoldForFollow(Villager v, bool keepHome = true) => Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForFollow, keepHome);
     internal static void EndFollowHold(EntityId e) => Holds.Drop(e, VillagerHolds.ForFollow);
+    // Since 0.2.0-dev.32.3 (Living Legends #51): a Stay keeps the home with a passive hold (it decides nothing)
+    internal static void HoldForStay(Villager v) => Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForStay, true);
+    internal static void EndStayHold(EntityId e) => Holds.Drop(e, VillagerHolds.ForStay);
 
     // Since 0.2.0-dev.32.3 (Living Legends #48): asleep (or in the FinishTask that gets him up), a follower whose hold gets
     // him up the game's way waits: a GoTo now would leave him standing on the bed
@@ -125,6 +145,8 @@ public static partial class Villagers
 internal sealed class VillagerHolds
 {
     public const int ForSpot = 1, ForFollow = 2;
+    /// <summary>Since 0.2.0-dev.32.3: a Stay (VillagerFollows): only a passive hold that keeps his home.</summary>
+    public const int ForStay = 8;
     /// <summary>Since 0.2.0-dev.31.33: villager combat's fight (VillagerFights): the hold skips his worker.</summary>
     public const int ForFight = 4;
     /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
@@ -137,6 +159,14 @@ internal sealed class VillagerHolds
     /// for it when kiln.routines takes it: the game's own roam (a random walk around his home, after a player's talk, a
     /// seat, or a GoTo whose point it has no path to) becomes the game's Idle; he stands where his walk ended.</summary>
     public const uint NoRoam = 4;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #51): kiln.routines' KILN_ROUTINES_HOLD_KEEP_HOME. The game's base
+    /// adoption (more than 150 m from home inside a player base, his position becomes his home, at every update) never
+    /// moves the home of a villager Kiln holds with it: kiln.routines puts it back in the same update. Asked by a
+    /// Follow's, a HoldAt's and a Stay's hold unless the mod said no (KeepHome options).</summary>
+    public const uint KeepHome = 8;
+    /// <summary>Since 0.2.0-dev.32.3: kiln.routines' KILN_ROUTINES_HOLD_PASSIVE (with KeepHome only): the hold decides
+    /// nothing, the game and his routine do. A Stay's hold.</summary>
+    public const uint Passive = 16;
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
     /// <summary>Since 0.2.0-dev.32 (Living Legends #44): a teleport that moves a held villager less than this (the unstuck
@@ -247,6 +277,7 @@ internal sealed class VillagerHolds
         public uint Flags;    // the native hold's flags
         public long Session;  // the server world it was made in
         public Spot? Spot;
+        public bool KeepHome = true;  // since 0.2.0-dev.32.3: the latest Kiln command's KeepHome option
     }
 
     private readonly Dictionary<EntityId, Held> _held = [];
@@ -262,9 +293,24 @@ internal sealed class VillagerHolds
     internal bool SkipsWorker(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & SkipWorker) != 0;
 
     // the flags of the one hold: a fight skips his worker; a Follow gets a sleeper up the game's way and takes no roam of
-    // the game's (since 0.2.0-dev.32.3, when kiln.routines takes them: an older one would refuse the hold for an unknown flag)
-    private uint FlagsFor(int reasons) =>
-        ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? NativeFlags() & (GetUp | NoRoam) : 0);
+    // the game's; a Follow and a HoldAt keep his home, and a Stay alone is a passive hold that only keeps it (since
+    // 0.2.0-dev.32.3, when kiln.routines takes them: an older one, or a build without routines.keep_home, would refuse the
+    // hold for a flag it does not take)
+    private uint FlagsFor(Held h)
+    {
+        var reasons = h.Reasons;
+        var takes = NativeFlags();
+        var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0);
+        if ((reasons & (ForFollow | ForSpot)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
+        if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive)) flags |= KeepHome | Passive;
+        return flags;
+    }
+
+    // a Stay's hold is only its home-keeping: without the flags no native hold (his routine and the game decide, as before)
+    private static bool WantsNative(Held h, uint flags) => (h.Reasons & ~ForStay) != 0 || flags != 0;
+
+    /// <summary>Since 0.2.0-dev.32.3: his native hold keeps his home (<see cref="KeepHome"/>).</summary>
+    internal bool KeepsHome(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & KeepHome) != 0 && h.Session == Session();
 
     private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
 
@@ -276,7 +322,7 @@ internal sealed class VillagerHolds
 
     internal int Count => _held.Count;
 
-    public void Start(Villager v, WorldPosition target, TimeSpan hold)
+    public void Start(Villager v, WorldPosition target, TimeSpan hold, bool keepHome = true)
     {
         Game.AssertTickThread();
         if (hold != Timeout.InfiniteTimeSpan && (hold <= TimeSpan.Zero || hold > MaxHold))
@@ -306,7 +352,7 @@ internal sealed class VillagerHolds
             Stalls = again?.Stalls ?? 0, Told = again?.Told ?? false,
             TellTries = again?.TellTries ?? 0,
         };
-        Retain(v.Entity, v.NpcId, ForSpot);
+        Retain(v.Entity, v.NpcId, ForSpot, keepHome);
         _held[v.Entity].Spot = spot;
         if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
         Reach(spot);
@@ -340,7 +386,9 @@ internal sealed class VillagerHolds
         if (_held.TryGetValue(e, out var h) && h.Session == Session() && h.Spot is { } s) Reach(s);
     }
 
-    public void Retain(EntityId e, uint npcId, int reason)
+    /// <summary>Adds a reason to the villager's one hold. <paramref name="keepHome"/> (since 0.2.0-dev.32.3): a Kiln
+    /// command's KeepHome option (null keeps the last; a fight leaves it).</summary>
+    public void Retain(EntityId e, uint npcId, int reason, bool? keepHome = null)
     {
         HookWorldStop();  // a Follow's hold too
         var session = Session();
@@ -349,7 +397,15 @@ internal sealed class VillagerHolds
         if (_held.TryGetValue(e, out var h) && h.Session != session) Forget(e, h);
         if (!_held.TryGetValue(e, out h)) _held[e] = h = new Held { NpcId = npcId, Session = session };
         h.Reasons |= reason;
-        var want = FlagsFor(h.Reasons);
+        if (keepHome is { } keep) h.KeepHome = keep;
+        var want = FlagsFor(h);
+        if (!WantsNative(h, want))
+        {
+            if (h.Native) NativeRelease(npcId);  // since 0.2.0-dev.32.3: a Stay that lets the game re-home him
+            h.Native = false;
+            h.Flags = 0;
+            return;
+        }
         if (!h.Native)
         {
             h.Native = HoldNative(npcId, want);
@@ -378,7 +434,14 @@ internal sealed class VillagerHolds
         if (h.Reasons != 0)
         {
             // a fight ended under a Follow or a spot: the hold goes on without skipping his worker
-            var want = FlagsFor(h.Reasons);
+            var want = FlagsFor(h);
+            if (!WantsNative(h, want))
+            {
+                if (h.Native) NativeRelease(h.NpcId);
+                h.Native = false;
+                h.Flags = 0;
+                return;
+            }
             if (h.Native && h.Flags != want && HoldNative(h.NpcId, want)) h.Flags = want;
             return;
         }
@@ -643,6 +706,23 @@ internal sealed class VillagerHolds
                 Reach(s);
             }
     }
+}
+
+/// <summary>How Kiln holds a villager at a spot (<see cref="Villager.HoldAtWith"/>). The defaults are
+/// <see cref="Villager.HoldAt"/>'s. Since 0.2.0-dev.32.3.</summary>
+public sealed record VillagerHoldOptions
+{
+    /// <summary><see cref="Villager.HoldAt"/>'s defaults.</summary>
+    public static readonly VillagerHoldOptions Default = new();
+
+    /// <summary>Keeps his home while he is held (default true; Living Legends #51). The game makes a villager who stands
+    /// more than 150 m from his home inside a player base live there (his position becomes his home, at every update);
+    /// only a villager Kiln took that far meets it, and his bed is lost once the hold ends. With true, kiln.routines puts
+    /// the home back in the same update, and for a moment after the hold so the game's way home can still take him home.
+    /// A home your mod sets (<see cref="Villager.SetHome"/>, <see cref="Villager.Teleport"/>) is the one kept from then
+    /// on. False: the game may re-home him (a mod that moves villagers between bases this way). Without
+    /// <c>routines.keep_home</c> on this game build the home is not kept either way.</summary>
+    public bool KeepHome { get; init; } = true;
 }
 
 /// <summary>kiln.routines' hold members (kiln_routines.h, since 0.2.0-dev.31.33) and the row <c>villagers.hold</c>.</summary>

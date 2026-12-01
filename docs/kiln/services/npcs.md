@@ -918,6 +918,25 @@ Marshall saw while standing still).
 v.FollowWith(player, new VillagerFollowOptions { NoPathCatchUp = TimeSpan.FromSeconds(3) });  // over gaps sooner
 ```
 
+**His home stays his in a player base** (since 0.2.0-dev.32.3; Living Legends #51, Marshall). The game makes a villager
+who stands more than 150 m from his home inside a player base live there: at every update with a player near, his
+position becomes his home. A villager of the game's own never gets that far (his 51 m leash takes him home first); one
+Kiln holds with a wider leash does, whether he walked in or a catch-up put him there, and his bed was lost once the Follow
+ended (the bed more than 50 m from the new home). A put-back did not hold (the game wrote the base again at the next
+update). Now `Follow`, `HoldAt` (a Wait) and `Stay` keep his home: kiln.routines puts it back in the same update, before
+the game's way home and its bed upkeep read it (`KILN_ROUTINES_HOLD_KEEP_HOME`; a Stay's hold is a passive one that
+decides nothing), and keeps doing so for a moment after the Follow or hold ends, until the game has taken him home or he
+has left the base. A home your mod sets while he is held (`SetHome`, or `Teleport`, the game's Reset) is the one kept from
+then on. `VillagerFollowOptions.KeepHome` and `VillagerHoldOptions.KeepHome` (`Villager.HoldAtWith`; both default true)
+let the game re-home him instead, for a mod that moves villagers to another base by walking them there. Needs
+`routines.keep_home` on the game build (both exes today); off, the home is not kept and Follow, HoldAt and Stay hold as
+before.
+
+```csharp
+v.FollowWith(player, new VillagerFollowOptions { KeepHome = false });            // let him move into the base you lead him to
+v.HoldAtWith(spot, TimeSpan.FromMinutes(5), new VillagerHoldOptions { KeepHome = false });
+```
+
 **Follow right after `Release()`** (since 0.2.0-dev.32.3; Living Legends, Marshall). "Come with me" from a Wait far from
 home is `Release()` then `Follow()`: the release takes the hold's wider leash off at once, and the Follow widened its own
 only at its first look, so a game step in between saw the game's 51 m leash, took the villager home, and the Follow then

@@ -191,6 +191,28 @@
           "pattern": "E8 ?? ?? ?? ?? 4C 8B 83 {routines/ctx.template:d32} 33 D2"
         }
       ]
+    },
+    "@routines/SavedRecord": {
+      "comment": "Since 0.2.0-dev.32.3 (routines.keep_home, Living Legends #51): where the worker's context holds the villager's ActiveNpcStateSaved record (its home, spawnPosition, at +0) and that record's write tracker. Two places that write the home: ProcessCommands' Reset (the tracker read before the store, then the store of the command's position) and the base adoption in the player-near branch of the worker (server 0x1f55f0, client 0x458e90, the 150 m compare at 0x1f58bf / 0x45915f: a villager more than 150 m from home inside a player base takes his position as home; the lea of the record before the tracked getter). Both must name the same offset.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "routines/ProcessCommands",
+            "size": 1024
+          },
+          "pattern": "48 8B 8F {routines/ctx.savedTracker:d32} 0F 57 F6 F3 48 0F 2A 76 18"
+        },
+        {
+          "scope": {
+            "symbol": "routines/ProcessCommands",
+            "size": 1024
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 87 {routines/ctx.saved:d32} F3 0F 11 30 F3 0F 11 78 04 F3 44 0F 11 40 08"
+        },
+        {
+          "pattern": "44 0F 2F 05 ?? ?? ?? ?? 76 ?? 80 7C 24 40 00 75 ?? 48 8B 83 68 01 00 00 48 8D 8B {routines/ctx.saved:d32} 45 0F 57 C0"
+        }
+      ]
     }
   },
   "constants": {
@@ -247,6 +269,12 @@
     },
     "routines/common.sleepOverrideBit": {
       "min_votes": 1
+    },
+    "routines/ctx.saved": {
+      "min_votes": 2
+    },
+    "routines/ctx.savedTracker": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -285,6 +313,16 @@
         "routines/common.sleep",
         "routines/common.wake",
         "routines/common.sleepOverrideBit"
+      ]
+    },
+    "routines.keep_home": {
+      "symbols": [
+        "routines/ProcessCommands",
+        "@routines/SavedRecord"
+      ],
+      "constants": [
+        "routines/ctx.saved",
+        "routines/ctx.savedTracker"
       ]
     }
   },

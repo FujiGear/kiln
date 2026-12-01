@@ -176,6 +176,17 @@ the start of the next step and the task completes on that step's Post. What the 
   would pick a point around home at its next update), at the interrupt pass before that update. A GoTo he can walk is
   unchanged. The counters line has `roams stood`. The layout check reads NpcCommon's `currentTargetPosition` through the
   constant `routines/common.targetPosition`, checked against the game's reflection.
+- **A hold that keeps the home** (since 0.2.0-dev.32.3, Living Legends #51): Follow's, HoldAt's and Stay's holds carry
+  `KILN_ROUTINES_HOLD_KEEP_HOME` (unless the mod's `KeepHome` option says no) when `hold_flags()` lists it. The game's
+  base adoption (more than 150 m from home inside a player base: his position becomes his home, at every update with a
+  player near) is undone in the same update: the home the worker's update began with goes back at the interrupt pass
+  (else right after the worker), through the record's write tracker. A Reset in that update, and a home written between
+  updates (`Villager.SetHome`), are kept from then on. `KILN_ROUTINES_HOLD_PASSIVE` (with `KEEP_HOME` only) is a hold
+  that decides nothing and suspends no routine: a Stay's. Releasing such a hold leaves a tail that keeps the home while
+  the game decides, until an update with a player near leaves the home alone (its way home took him there). Both need
+  the sigdb feature `routines.keep_home` (`routines/ctx.saved` 0x1e0 and `ctx.savedTracker` 0x208 on both exes, checked
+  against the reflection and, each update, against the ActiveNpcStateSaved kiln.world names); without it they are not
+  in `hold_flags()`. The counters line has `homes kept` and `home mismatches`.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

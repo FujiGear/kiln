@@ -152,6 +152,10 @@ internal sealed class VillagerFollows
     /// hold has kiln.routines finish his Sleep; FinishTask puts him beside the bed). While it says so (at most
     /// <see cref="GetUpMs"/>) the Follow sends him nothing: no GoTo, no catch-up. Null in the tests.</summary>
     internal Func<Villager, bool>? GettingUp;
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #51): a Stay ended (stopped, its villager gone, another world, a Follow
+    /// in its place): its home-keeping hold goes (VillagerHolds.ForStay). Null in the tests.</summary>
+    internal Action<EntityId>? StayEnded;
     private bool _warnedNoWiden;
     // the mods whose unload ends their follows and stays (Follow and Stay alike)
     private readonly HashSet<object> _owners = [];
@@ -170,10 +174,14 @@ internal sealed class VillagerFollows
     /// <summary>A Follow runs (not a stay).</summary>
     internal bool IsFollowing(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is null && f.Session == _game.Session;
 
+    /// <summary>Since 0.2.0-dev.32.3: a Stay runs (not a Follow).</summary>
+    internal bool IsStaying(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is not null && f.Session == _game.Session;
+
     internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
         long noPathMs = NoPathCatchUpMs)
     {
         var f = Take(v, owner);
+        if (f.Spot is not null) StayEnded?.Invoke(v.Entity);  // since 0.2.0-dev.32.3: a Follow in a Stay's place
         f.Target = target;
         f.Spot = null;
         f.Distance = Math.Max(1, distance);
@@ -266,6 +274,7 @@ internal sealed class VillagerFollows
     {
         _all.Remove(f.V.Entity);
         if (f.Spot is null) FollowEnded?.Invoke(f.V.Entity);
+        else StayEnded?.Invoke(f.V.Entity);
         if (f.Widened) _dropAll = true;
     }
 
@@ -281,6 +290,7 @@ internal sealed class VillagerFollows
         }
         _all.Remove(entity);
         if (f.Spot is null) FollowEnded?.Invoke(entity);
+        else StayEnded?.Invoke(entity);
         Release(f);
     }
 

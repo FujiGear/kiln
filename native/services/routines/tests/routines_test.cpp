@@ -230,6 +230,8 @@ struct Villager {
     uint8_t common[1688] = {};
     uint8_t tmpl[456] = {};
     uint8_t time[0x80] = {};
+    uint8_t saved[48] = {};  // since 0.2.0-dev.32.3: ActiveNpcStateSaved (spawnPosition, his home, at +0)
+    float command_home[3] = {0, 0, 0};  // a Reset command's position (the game writes it as his home after SetState(Start))
     std::vector<Call> calls;
     std::vector<std::thread::id> threads;
     int vanilla = 0, vanilla_phase2 = 0;
@@ -252,8 +254,9 @@ struct Villager {
         put(0x300, common);
         put(0x450, tmpl);
         put(0x148, time);
+        put(0x1e0, saved);
         // the write records' bookkeeping words (opaque to the hooks: copied to MarkWritten as they are)
-        for (uint32_t base : {0x1b0u, 0x300u}) {
+        for (uint32_t base : {0x1b0u, 0x300u, 0x1e0u}) {
             const uint64_t a = base + 1, b = base + 2, c = base + 3;
             const uint16_t d = static_cast<uint16_t>(base + 4);
             const uint8_t e = static_cast<uint8_t>(base + 5);
@@ -279,6 +282,19 @@ struct Villager {
         void* t2 = on ? static_cast<void*>(&common[0]) : nullptr;
         put(0x1b0 + 0x28, t1);
         put(0x300 + 0x28, t2);
+        put(0x1e0 + 0x28, on ? static_cast<void*>(&saved[0]) : nullptr);
+    }
+    // his home (ActiveNpcStateSaved.spawnPosition), read through the context as the game does
+    uint8_t* saved_now() { uint8_t* p; std::memcpy(&p, ctx + 0x1e0, sizeof p); return p; }
+    uintptr_t saved_address() const { return reinterpret_cast<uintptr_t>(saved); }
+    void set_home(float x, float y, float z) {
+        const float h[3] = {x, y, z};
+        std::memcpy(saved_now(), h, sizeof h);
+    }
+    bool home_is(float x, float y, float z) {
+        float h[3];
+        std::memcpy(h, saved_now(), sizeof h);
+        return h[0] == x && h[1] == y && h[2] == z;
     }
     // NpcCommon.currentTargetPosition (since 0.2.0-dev.32.3's no-roam hold): a Roam's point, (0, 0, 0) for none
     void target(float x, float y, float z) {
@@ -376,10 +392,18 @@ bool game_sleep_check(void* ctx) {
 void entry_set_state(void* ctx, uint8_t state) { g_engine->on_set_state(ctx, state); }
 bool entry_finish_state(void* ctx, uint8_t condition) { return g_engine->on_finish_state(ctx, condition); }
 bool entry_sleep_check(void* ctx) { return g_engine->on_sleep_check(ctx); }
+void game_mark_written(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16_t d, uint8_t e);
 void game_commands(void* ctx) {
     Villager& v = Villager::of(ctx);
     v.calls.push_back({'C', v.command_state});
     if (v.command_state) g_engine->game.set_state(ctx, v.command_state);
+    // a Reset writes the command's position into his home after SetState(Start) (S 0x1f3664), tracked
+    if (v.command_state == native::Start && (v.command_home[0] || v.command_home[1] || v.command_home[2])) {
+        uint8_t* t;
+        std::memcpy(&t, v.ctx + 0x1e0 + 0x28, sizeof t);
+        if (t) game_mark_written(t, 0, 0, 0, 0, 0);
+        v.set_home(v.command_home[0], v.command_home[1], v.command_home[2]);
+    }
 }
 void entry_commands(void* ctx) { g_engine->on_commands(ctx); }
 
@@ -394,7 +418,7 @@ thread_local std::vector<Mark> t_marks;
 thread_local Villager* t_marked = nullptr;  // the villager whose trackers these are (for the copy-on-write move)
 void game_mark_written(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16_t d, uint8_t e) {
     Villager& v = *t_marked;
-    const char record = tracker == &v.dyn[0] ? 'd' : tracker == &v.common[0] ? 'c' : '?';
+    const char record = tracker == &v.dyn[0] ? 'd' : tracker == &v.common[0] ? 'c' : tracker == &v.saved[0] ? 's' : '?';
     t_marks.push_back({record, a, b, c, d, e});
     // a tracker may give the record new storage: the copy is the record from now on
     if (record == 'c' && v.move_common_on_mark && v.common_now() == v.common) {
@@ -415,7 +439,7 @@ struct World {
     uint64_t step = 0;
 
     World() {
-        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64};
+        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64, 0x1e0, 0x208};
         engine.game = Game{&game_worker,        &game_decide,       &game_set_state,   &game_finish_state, &game_set_decision,
                            &entry_set_state,    &entry_finish_state, &entry_sleep_check, &game_sleep_check,  &game_mark_written,
                            &game_commands};
@@ -439,6 +463,22 @@ struct World {
         b.skip_worker = skip_worker || (flags & KILN_ROUTINES_HOLD_SKIP_WORKER);
         b.get_up = (flags & KILN_ROUTINES_HOLD_GET_UP) != 0;    // since 0.2.0-dev.32.3
         b.no_roam = (flags & KILN_ROUTINES_HOLD_NO_ROAM) != 0;  // since 0.2.0-dev.32.3
+        b.keep_home = (flags & KILN_ROUTINES_HOLD_KEEP_HOME) != 0;  // since 0.2.0-dev.32.3
+        b.saved = v.saved_address();
+        b.keep = runtimes.back().get();
+        if (flags & KILN_ROUTINES_HOLD_PASSIVE) b.hold = false, b.active = false;
+        binds.push_back(b);
+        return *runtimes.back();
+    }
+    // since 0.2.0-dev.32.3: a released KEEP_HOME hold's tail (the game decides; his home is kept)
+    Runtime& tail(Villager& v) {
+        uint32_t npc;
+        std::memcpy(&npc, v.tmpl, 4);
+        runtimes.push_back(std::make_unique<Runtime>());
+        Bind b{npc, v.dynamic(), hold_plan(), false, runtimes.back().get()};
+        b.keep_home = b.tail = true;
+        b.saved = v.saved_address();
+        b.keep = runtimes.back().get();
         binds.push_back(b);
         return *runtimes.back();
     }
@@ -1397,6 +1437,165 @@ void test_no_roam_hold_stands_where_a_walk_dropped_its_target() {
     CHECK_EQ(w.engine.stats.roams_stood.load(), 1u);
 }
 
+
+// ------------------------------ since 0.2.0-dev.32.3 (Living Legends #51): a hold that keeps his home in a player base ----
+
+// The game's base adoption (S 0x1f55f0, C 0x458e90), in the worker's player-near branch before the interrupt pass: more
+// than 150 m from home inside a player base, his position becomes his home, through the tracked getter (S 0x1ef500).
+void adopt(Villager& x) {
+    uint8_t* t;
+    std::memcpy(&t, x.ctx + 0x1e0 + 0x28, sizeof t);
+    if (t) game_mark_written(t, 0, 0, 0, 0, 0);
+    x.set_home(5071.25f, 863.0f, 4767.25f);  // the Flame Altar Cade stood beside
+}
+thread_local bool t_home_at_fsm = false;  // what the state machine (its way home, then npc_bed) read: the kept home
+void adoption_update(Villager& x) {
+    adopt(x);
+    interrupt_pass(x);
+    t_home_at_fsm = x.home_is(3229.0f, 834.5f, 2062.4f);
+}
+
+void test_keep_home_puts_the_home_back_in_the_same_update() {
+    // R2/R5: his home read the altar again 3 s after a put-back. The rule fires at every update while he stands there;
+    // with KILN_ROUTINES_HOLD_KEEP_HOME the home is put back at the interrupt pass, before the state machine reads it,
+    // every time, through the record's write tracker
+    World w;
+    Villager v(7);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    for (int i = 0; i < 5; ++i) {
+        t_marks.clear();
+        t_home_at_fsm = false;
+        w.run(v, &adoption_update);
+        CHECK(t_home_at_fsm);
+        CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
+        CHECK(marks_seen().find('s') != std::string::npos);
+    }
+    CHECK_EQ(w.engine.stats.homes_kept.load(), 5u);
+    // an update whose interrupt pass returned early (water, a talk): put back after the worker
+    w.run(v, &adopt);
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
+    CHECK_EQ(w.engine.stats.homes_kept.load(), 6u);
+}
+
+void test_keep_home_takes_a_reset_and_a_mods_home() {
+    // a Reset (the summon tool, Villager.Teleport) is the command's home; a mod's Villager.SetHome lands between updates
+    // (kiln.world's tracked write): each is the home kept from then on, no write war with Kiln itself
+    World w;
+    Villager v(7);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    v.command_state = native::Start;
+    v.command_home[0] = 100.0f, v.command_home[1] = 50.0f, v.command_home[2] = 200.0f;
+    w.run(v, [](Villager& x) {
+        entry_commands(x.ctx);
+        interrupt_pass(x);
+    });
+    CHECK(v.home_is(100.0f, 50.0f, 200.0f));
+    v.command_state = 0;
+    w.run(v, [](Villager& x) {
+        adopt(x);
+        interrupt_pass(x);
+    });
+    CHECK(v.home_is(100.0f, 50.0f, 200.0f));
+    v.set_home(300.0f, 60.0f, 400.0f);  // Villager.SetHome, between updates
+    w.run(v, [](Villager& x) {
+        adopt(x);
+        interrupt_pass(x);
+    });
+    CHECK(v.home_is(300.0f, 60.0f, 400.0f));
+    CHECK_EQ(w.engine.stats.homes_kept.load(), 2u);
+}
+
+void test_keep_home_off_without_the_flag_the_layout_or_the_record() {
+    // without the flag, on a build whose routines.keep_home is off (no ctx.saved), with a context record that is not the
+    // ActiveNpcStateSaved Pre saw, and for a villager with no home (the game's Start gives him one): the game's
+    World w;
+    Villager plain(7), other(8), none(9);
+    w.hold(plain);
+    w.hold(other, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.binds.back().saved = 0x1234;
+    w.hold(none, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.pre();
+    for (Villager* x : {&plain, &other}) {
+        x->trackers(true);
+        x->set_home(3229.0f, 834.5f, 2062.4f);
+        w.run(*x, [](Villager& y) {
+            adopt(y);
+            interrupt_pass(y);
+        });
+        CHECK(x->home_is(5071.25f, 863.0f, 4767.25f));
+    }
+    CHECK_EQ(w.engine.stats.home_mismatches.load(), 1u);
+    none.trackers(true);
+    w.run(none, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    CHECK(none.home_is(5071.25f, 863.0f, 4767.25f));
+    // a changed build: the layout has no ctx.saved
+    World w2;
+    Villager v(10);
+    w2.engine.layout.ctx_saved = w2.engine.layout.ctx_saved_tracker = 0;
+    w2.hold(v, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w2.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    w2.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    CHECK(v.home_is(5071.25f, 863.0f, 4767.25f));
+    CHECK_EQ(w2.engine.stats.homes_kept.load(), 0u);
+}
+
+void test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone() {
+    // after the hold: the game decides (its chooser, its sleep check), his home is kept while the rule still fires (so the
+    // game's way home, measured from the real home, takes him there), and the first update with a player near that
+    // leaves it alone ends the tail
+    World w;
+    Villager v(7);
+    Runtime& rt = w.tail(v);
+    w.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    v.vanilla_checks_sleep = false;
+    w.update(v);  // DecideTask: the game's chooser
+    CHECK(v.vanilla == 1);
+    w.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f) && !rt.tail_done);
+    CHECK(count(v.calls, 'Z') >= 1);  // the sleep check is the game's
+    w.run(v, &interrupt_pass);       // home again: the rule left him alone
+    CHECK(rt.tail_done);
+}
+
+void test_passive_keep_home_hold_decides_nothing() {
+    // a Stay's hold: PASSIVE | KEEP_HOME. The game (or his routine) decides, his sleep check is the game's, his home is kept
+    World w;
+    Villager v(7);
+    Runtime& rt = w.hold(v, false, 1, KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    w.update(v);
+    CHECK(v.vanilla == 1 && rt.decisions == 0);
+    v.sleep_allowed = true;
+    v.state() = native::Idle;
+    w.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
+    CHECK(v.state() == native::FindBed);  // the game's yes: he goes to bed
+}
+
 }  // namespace
 
 // fix-hold-walk (dev.32, INT3g's lab): the counters line while the world runs. A held villager counts owned, sleep checks
@@ -1495,6 +1694,11 @@ int main(int argc, char** argv) {
     test_get_up_hold_leaves_other_states_alone();
     test_no_roam_hold_stands_instead_of_the_games_own_roam();
     test_no_roam_hold_stands_where_a_walk_dropped_its_target();
+    test_keep_home_puts_the_home_back_in_the_same_update();
+    test_keep_home_takes_a_reset_and_a_mods_home();
+    test_keep_home_off_without_the_flag_the_layout_or_the_record();
+    test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone();
+    test_passive_keep_home_hold_decides_nothing();
     test_counter_log();
     test_threads();
     test_state();
@@ -1513,6 +1717,7 @@ struct Service {
     World world;
     Book book{world.engine};
     std::map<uint32_t, uintptr_t> where;
+    std::map<uint32_t, uintptr_t> saved;  // since 0.2.0-dev.32.3: each villager's ActiveNpcStateSaved
     uint64_t step = 0;
     std::vector<Completion> completions;
     std::vector<std::string> events;
@@ -1530,10 +1735,17 @@ struct Service {
         return ticket;
     }
     void pre() {
-        book.pre(++step, [this](uint32_t npc) {
-            auto it = where.find(npc);
-            return it == where.end() ? uintptr_t{0} : it->second;
-        });
+        const Resolver at_saved = [this](uint32_t npc) {
+            auto it = saved.find(npc);
+            return it == saved.end() ? uintptr_t{0} : it->second;
+        };
+        book.pre(
+            ++step,
+            [this](uint32_t npc) {
+                auto it = where.find(npc);
+                return it == where.end() ? uintptr_t{0} : it->second;
+            },
+            &at_saved);
     }
     void post() {
         book.post();
@@ -2025,7 +2237,8 @@ void test_skip_worker_holds_in_the_book() {
     Service s;
     Villager v(7);
     s.where[7] = v.dynamic();
-    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM);
+    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM |
+                             KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE);
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 0x80000000u), KILN_ERR_INVALID_ARGUMENT);
     CHECK(!s.book.held(7));
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
@@ -2096,7 +2309,98 @@ void test_no_roam_holds_in_the_book() {
     CHECK_EQ(s.world.engine.stats.roams_stood.load(), 1u);
 }
 
+void test_keep_home_holds_in_the_book() {
+    // since 0.2.0-dev.32.3: KILN_ROUTINES_HOLD_KEEP_HOME keeps the home from the next Pre; a release leaves a tail (the
+    // game decides, his home is kept) that ends at the first update with a player near the game leaves the home alone
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    s.saved[7] = v.saved_address();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME), KILN_OK);
+    s.pre();
+    s.world.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    s.post();
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    CHECK(s.book.tailing(7) && s.book.holding() == 0);
+    for (int i = 0; i < 3; ++i) {  // the rule still fires: the tail keeps the home, the game decides
+        s.pre();
+        s.world.run(v, [](Villager& y) {
+            adopt(y);
+            interrupt_pass(y);
+        });
+        s.post();
+        CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
+        CHECK(s.book.tailing(7));
+    }
+    s.pre();
+    v.state() = native::DecideTask;
+    s.world.update(v);
+    CHECK(v.vanilla == 1);  // the game's chooser in the tail
+    s.world.run(v, &interrupt_pass);  // taken home: the rule leaves him alone
+    s.post();
+    CHECK(!s.book.tailing(7));
+    s.pre();
+    s.world.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    s.post();
+    CHECK(v.home_is(5071.25f, 863.0f, 4767.25f));  // no hold, no tail: the game's
+    // a release without KEEP_HOME leaves none; a new hold takes a tail's place; a world stop ends tails
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    CHECK(!s.book.tailing(7));
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME), KILN_OK);
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    CHECK(s.book.tailing(7));
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
+    CHECK(!s.book.tailing(7) && s.book.holding() == 1);
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    s.book.stop();
+    CHECK_EQ(s.book.tails(), 0u);
+}
+
+void test_keep_home_flags_in_the_book() {
+    // PASSIVE takes KEEP_HOME only; a build whose routines.keep_home is off takes neither (a changed build: only these
+    // flags go); a passive hold suspends no routine
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    s.saved[7] = v.saved_address();
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_PASSIVE), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_GET_UP), KILN_ERR_INVALID_ARGUMENT);
+    s.assign(1, 7, wire("t:idle", Kind::Idle, {all_day(Kind::Idle)}));
+    s.tick();
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME), KILN_OK);
+    s.tick();
+    CHECK(s.inspect(7).find("\"assignment\":\"Assigned\"") != std::string::npos);  // not suspended
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    s.pre();
+    s.world.run(v, [](Villager& y) {
+        adopt(y);
+        interrupt_pass(y);
+    });
+    s.post();
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));  // kept on the routine's slot
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    // routines.keep_home off
+    Service off;
+    off.book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    CHECK_EQ(off.book.hold_flags_taken(), KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM);
+    CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
+}
+
 void test_state() {
+    test_keep_home_holds_in_the_book();
+    test_keep_home_flags_in_the_book();
     test_get_up_holds_in_the_book();
     test_no_roam_holds_in_the_book();
     test_holds_in_the_book();
