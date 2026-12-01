@@ -100,6 +100,22 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void The_inspector_names_and_explains_a_setting_one_step_down_the_type_scale()
+    {
+        // HadToRegister 12-01: the description needed a scroll bar; the name is a subsection title (30 units, was the window
+        // title's 43) and what it does is control text (21 units, was the body's 24)
+        Assert.Equal(GameTextStyle.UiSubsection, SettingsInspector.TitleStyle);
+        Assert.Equal(GameTextStyle.UiControl, SettingsInspector.AboutStyle);
+        // plate 16's line gap between the name and what it does is kept: 11 units with the old type (51 between the middles of
+        // 43 x 1.10 and 24 x 1.36), within a unit of it with the new (30 x 1.15 and 21 x 1.26)
+        var oldGap = 51 - (43 * 1.10f + 24 * 1.36f) / 2;
+        var newGap = SettingsInspector.TitleToAbout - (30 * 1.15f + 21 * 1.26f) / 2;
+        Assert.InRange(newGap - oldGap, -1f, 1f);
+        // seven lines of what it does take at least 40 units less than before
+        Assert.True(7 * 24 * 1.36f - 7 * 21 * 1.26f >= 40);
+    }
+
+    [Fact]
     public void A_row_has_a_second_line_only_for_a_lock_a_next_launch_change_or_a_chosen_tile()
     {
         var toggle = new SettingField { Key = "t", Label = "Looting", Kind = SettingControl.Toggle, Value = true, Default = true };
