@@ -23,8 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <string>
 
 #include "services/kiln_client.h"
+#include "services/kiln_types.h"
 
 namespace kiln::building_input {
 
@@ -43,7 +45,23 @@ struct Layout {
     // keen::ecs::CursorFlags (sigdb client.cursor_verdict). 0: not resolved on this build; a mod's placement then keeps
     // the player's verdict (positions only, as before 0.2.0-dev.32.2).
     uint32_t cursor_flags;
+    // The keen::ecs::CursorFlag bits of the verdict a mod's placement clears: the four the build's server takes from the
+    // player's cursor (sigdb's captures of its merge), checked against the build's own names (resolve_names). 0: none.
+    uint32_t verdict;
 };
+
+// The game's numbers by name, on the running build (0.2.0-dev.32.5): never compiled in. Game update 27054636 (client)
+// / 27054986 (server) inserted BuildingModeFlyHorizonLock at 40 into keen::ecs::PlayerInputType (BuildingUndo 40 -> 41)
+// and split keen::ecs::CursorFlag's NoPermission in two (DisableCursor 15 -> 16). From kiln.types (`types`, null: not
+// loaded) by name (kiln_game_enum.hpp), into *l, whose offsets and `verdict` (the merged bits) come from sigdb:
+//  - the eight PlayerInputType bits the producer presses and releases (MainhandAction, _Tap, _Hold, _Release,
+//    SecondaryBuildingAction, ContextualAction, ContextualAction_Hold, BuildingUndo): all needed;
+//  - the record's offsets, checked to lie inside the reflected keen::ecs::ClientPlayerInput;
+//  - the verdict: InvalidCursorTransform, AreaOccupied, InvalidSurfaceNormal and DisableCursor must be exactly the bits
+//    in l->verdict (what the build's server merges); otherwise cursor_flags and verdict become 0 (a mod's placement
+//    keeps the player's verdict) and *verdict_why says why (nullptr when the verdict is cleared).
+// nullptr when the producer can bind, else the reason (a static string); *missing names what the build lacks.
+const char* resolve_names(const KilnTypesApi* types, Layout* l, std::string* missing, const char** verdict_why);
 
 // The game's memory, copied under a guard: false when the copy faulted.
 struct Memory {

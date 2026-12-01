@@ -47,7 +47,10 @@ So the writer runs while game screens are open (it records some of them in `mask
 synthetic input; the game's own bits are already context-filtered.
 
 ## The action bits (`keen::ecs::PlayerInputType`, 56 values) **[refl]**
-What Kiln names (`client/pit.*`, fixed values checked against the reflection):
+What Kiln names, read by name from the build's own reflection (kiln.types) at the first use, never a fixed number
+(0.2.0-dev.32.5; until then `client/pit.*` in sigdb). The numbers below are client 26430625's; client 27054636 inserted
+`BuildingModeFlyHorizonLock` at 40, so everything from 40 up is one higher there (`RangedCombatArm` 51, `RangedCombatShoot`
+52, `RangedCombatShoot_Tap` 53):
 
 | Kiln action | Down (held) | Family (also cleared by Press/Release) | Notes |
 |---|---|---|---|

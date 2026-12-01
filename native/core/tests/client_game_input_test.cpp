@@ -6,6 +6,8 @@
 // lazy install and the refusals, and torn-free reads from other threads. Run by test-client-game-input.sh (asan, tsan).
 #include "services/client_game_input.h"
 
+#include "../../services/rules/tests/stubs/fake_game_types.h"
+
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -636,8 +638,52 @@ void test_threads() {
 
 }  // namespace
 
+// The build's PlayerInputType numbers by name (0.2.0-dev.32.5): game update 27054636 inserted
+// BuildingModeFlyHorizonLock at 40, so RangedCombatArm / Shoot / Shoot_Tap moved 50-52 -> 51-53 (50 is now
+// CombatTargetSelect2dDown, 53 was Sprint). resolve_bits reads every one from kiln.types.
+void names_per_build() {
+    std::string missing;
+    fake_types::present = true;
+    fake_types::use(fake_types::kOld);  // client 26430625
+    gi::Bits old{};
+    const bool old_ok = gi::resolve_bits(fake_types::types(), &old, &missing);
+    check(old_ok && missing.empty() && old.mainhand == 0 && old.mainhand_tap == 1 && old.mainhand_hold == 2 &&
+              old.mainhand_release == 3 && old.contextual == 5 && old.contextual_tap == 6 && old.contextual_hold == 7 &&
+              old.block == 30 && old.evade == 31 && old.jump == 32 && old.ranged_arm == 50 && old.ranged_shoot == 51 &&
+              old.ranged_shoot_tap == 52,
+          "names: client 26430625's numbers (the ones sigdb fixed before)", missing);
+    fake_types::use(fake_types::kNew);  // client 27054636 (= server 27054986's reflection)
+    gi::Bits cur{};
+    const bool cur_ok = gi::resolve_bits(fake_types::types(), &cur, &missing);
+    check(cur_ok && cur.block == 30 && cur.evade == 31 && cur.jump == 32 && cur.ranged_arm == 51 &&
+              cur.ranged_shoot == 52 && cur.ranged_shoot_tap == 53,
+          "names: client 27054636: RangedCombatArm 51, Shoot 52, Shoot_Tap 53");
+    gi::Layout l{};
+    gi::make_layout(cur, &l);
+    check(gi::decode(l, B(51)) == A(KILN_GAME_ACTION_SECONDARY_ATTACK) && gi::decode(l, B(50)) == 0 &&
+              gi::decode(l, B(53)) == A(KILN_GAME_ACTION_PRIMARY_ATTACK) && gi::decode(l, B(54)) == 0,
+          "names: on 27054636 aim is 51, 50 (target select) is no action, 53 is a shot, sprint 54 is no action");
+    // No kiln.types, or a build without a name: nothing (no number is guessed), the name is said.
+    gi::Bits none{};
+    check(!gi::resolve_bits(nullptr, &none, &missing), "names: without kiln.types game input stays off");
+    static const std::vector<fake_types::Enum> kNoShootTap = {
+        {"keen::ecs::PlayerInputType", {{"MainhandAction", 0}, {"MainhandAction_Tap", 1}, {"MainhandAction_Hold", 2},
+                                        {"MainhandAction_Release", 3}, {"ContextualAction", 5}, {"ContextualAction_Tap", 6},
+                                        {"ContextualAction_Hold", 7}, {"Block", 30}, {"Evade", 31}, {"Jump", 32},
+                                        {"RangedCombatArm", 51}, {"RangedCombatShoot", 52}}},
+    };
+    fake_types::use(kNoShootTap);
+    missing.clear();
+    gi::Bits gone{};
+    check(!gi::resolve_bits(fake_types::types(), &gone, &missing) &&
+              missing.find("PlayerInputType.RangedCombatShoot_Tap") != std::string::npos,
+          "names: a build without RangedCombatShoot_Tap leaves game input off and names it", missing);
+    fake_types::use(fake_types::kOld);
+}
+
 int main() {
     test_bits();
+    names_per_build();
     test_time();
     test_gates();
     test_kind();

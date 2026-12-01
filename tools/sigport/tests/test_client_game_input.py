@@ -43,15 +43,12 @@ DIGITAL_LOOP = 0x2477D0    # the digital input writer (sets or clears each of th
 CHARGE_CHECK = 0x478260    # the ranged weapon update's charge test
 CATT_19 = (0x3AF639, 0x3AF649)  # the author's InputWriterCode: match, selected address
 CATT_20 = (0x3A89F9, 0x3A8A03)  # the author's InputMessageCode
-# the action bits Kiln names: constant -> keen::ecs::PlayerInputType member
-BITS = {
-    "client/pit.mainhand": "MainhandAction", "client/pit.mainhand_tap": "MainhandAction_Tap",
-    "client/pit.mainhand_hold": "MainhandAction_Hold", "client/pit.mainhand_release": "MainhandAction_Release",
-    "client/pit.contextual": "ContextualAction", "client/pit.contextual_tap": "ContextualAction_Tap",
-    "client/pit.contextual_hold": "ContextualAction_Hold", "client/pit.block": "Block", "client/pit.evade": "Evade",
-    "client/pit.jump": "Jump", "client/pit.ranged_arm": "RangedCombatArm", "client/pit.ranged_shoot": "RangedCombatShoot",
-    "client/pit.ranged_shoot_tap": "RangedCombatShoot_Tap",
-}
+# the keen::ecs::PlayerInputType members Kiln's actions are made of: read by name from the build's reflection
+# (kiln.types) at the first use, never a number in sigdb or the core (game update 27054636 renumbered them)
+BITS = ["MainhandAction", "MainhandAction_Tap", "MainhandAction_Hold", "MainhandAction_Release", "ContextualAction",
+        "ContextualAction_Tap", "ContextualAction_Hold", "Block", "Evade", "Jump", "RangedCombatArm", "RangedCombatShoot",
+        "RangedCombatShoot_Tap"]
+CORE_RULES = ROOT / "native/core/src/services/client_game_input.cpp"
 
 
 _TYPES = None
@@ -82,10 +79,18 @@ class GameInputDefinitions(unittest.TestCase):
         for name in feature["constants"]:
             self.assertIn(name, self.consts, name)
 
-    def test_the_action_bits_are_the_reflected_player_input_types(self):
-        enum = {v["name"]: v["value"] for v in reflected("keen::ecs::PlayerInputType")["values"]}
-        for const, member in BITS.items():
-            self.assertEqual(enum[member], self.consts[const]["value"], const)
+    def test_the_action_bits_are_read_by_name_never_fixed(self):
+        # no PlayerInputType number in the client's definitions (0.2.0-dev.32.5: they were client/pit.*, and
+        # 27054636 moved RangedCombatArm/Shoot/Shoot_Tap 50-52 -> 51-53), every member the core names is reflected
+        self.assertEqual([], sorted(n for n in self.consts if n.startswith("client/pit.")))
+        enum = {v["name"] for v in reflected("keen::ecs::PlayerInputType")["values"]}
+        source = CORE_RULES.read_text()
+        body = source[source.index("bool resolve_bits("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn('"keen::ecs::PlayerInputType"', body)
+        for member in BITS:
+            self.assertIn(member, enum)
+            self.assertIn(f'"{member}"', body, member)
 
     def test_the_ranged_weapon_fields_are_the_reflected_ones(self):
         nrw = reflected("keen::ecs::NetworkRangedWeapon")

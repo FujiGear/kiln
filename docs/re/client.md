@@ -330,10 +330,15 @@ Checked by `tools/sigport/tests/test_client_cursor_verdict.py` on both executabl
   and bit 8 from a collider query over the transform (`0x29c1f1` → `0x9a5510`, then `or [rbx],0x100` at `0x29c1fc`; S
   `0x9fd61`/`0x9fd6c`). Neither function ever sets bit 10 or bit 15. So of the four merged bits, the server checks
   occupancy and the actor itself, bit 15 is the player's cursor mode, and the surface normal is the client's check alone.
-- **What Kiln does with it:** while a mod's request writes its transform, the producer clears bits 0, 8, 10 and 15 of
-  both words (`client_building_input.cpp`, `kVerdictBits`); the probes `@client/CursorVerdictCopy` (the copy above,
-  capturing `client/cpi.cursor_flags`) and `@client/HostedCursorMerge` (the 240 bytes of both merge blocks, which match
-  the dedicated server's merge too) make the feature; a build whose server takes another bit or word does not match.
+- **What Kiln does with it:** while a mod's request writes its transform, the producer clears the merged bits of both
+  words (`client_building_input.cpp`, `Layout::verdict`): bits 0, 8, 10 and 15 on 26430625; client 27054636 split
+  `NoPermission` in two, so its server merges `DisableCursor` 16. The probes `@client/CursorVerdictCopy` (the copy above,
+  capturing `client/cpi.cursor_flags`) and `@client/HostedCursorMerge` (both merge blocks, which match the dedicated
+  server's merge too; it captures the three `bt` bits as `client/verdict.merge_normal`, `merge_disable` and
+  `merge_occupied`, each from both words) make the feature; a build whose server takes another word does not match. At
+  the first request kiln.client checks the merged bits against the build's own `CursorFlag` names (kiln.types:
+  `InvalidCursorTransform`, `AreaOccupied`, `InvalidSurfaceNormal`, `DisableCursor`); if they differ, a mod's placement
+  keeps the player's verdict (0.2.0-dev.32.5).
 
 ## The gameplay crosshair trace (kiln.client.crosshair, 26430625, 2026-11-25)
 What the stock cursor and HUD see under the screen's centre, for `kiln.client.crosshair`

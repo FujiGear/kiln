@@ -122,10 +122,13 @@ where the game reads it; there is one visit per step, so a press goes out in one
   kiln.hooks detour: the producer reads the registers and writes only the fields above; the camera check sees the
   same registers and the same camera fields as without it.
 - **The layout** is the build's reflected one: `cursorInput` 760 (its `primaryFlags` 872, `secondaryFlags` 876),
-  `digitalInput` 936, `createBuildingItemAction` 500, `buildingStockCycleAction` 160; `PlayerInputType` MainhandAction 0
-  to 3, SecondaryBuildingAction 4, ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40 (bit 37 is Glider on this
-  build). Every value is fixed in sigdb, so a game update that moves one turns the feature off instead of writing the
-  wrong field (the verdict words are their own feature: below).
+  `digitalInput` 936, `createBuildingItemAction` 500, `buildingStockCycleAction` 160 on 26430625 (fixed in sigdb, so a
+  game update that moves one turns the feature off instead of writing the wrong field; the verdict words are their own
+  feature: below). The `PlayerInputType` bits it presses are read by name from the build's own reflection (kiln.types) at
+  the first request, never compiled in (0.2.0-dev.32.5): MainhandAction 0 to 3, SecondaryBuildingAction 4,
+  ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40 on 26430625; client 27054636 inserted
+  BuildingModeFlyHorizonLock at 40, so BuildingUndo is 41 there. A name the build lacks, an offset outside its reflected
+  `ClientPlayerInput`, or no kiln.types leaves building input off with the reason in kiln.caps and kiln.log.
 - **Only the local player's input.** The visit carries the entity the writer filled; the producer acts only when it is
   the local player's entity of the live client session (`client_input.h`, the selection).
 - **The server decides.** This is input, not a server-side build: the server checks permissions, resources, range and

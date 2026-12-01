@@ -10,6 +10,8 @@
 #include <mutex>
 #include <thread>
 
+#include "kiln_game_enum.hpp"
+
 namespace kiln::game_input {
 namespace {
 
@@ -265,6 +267,37 @@ bool make_layout(const Bits& b, Layout* out) {
     l.family[KILN_GAME_ACTION_INTERACT] = bit(b.contextual) | bit(b.contextual_tap) | bit(b.contextual_hold);
     *out = l;
     return true;
+}
+
+bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
+    if (!types) return false;
+    constexpr std::string_view kInput = "keen::ecs::PlayerInputType";
+    struct Want {
+        std::string_view name;
+        uint8_t* out;
+    };
+    Bits b{};
+    const Want want[] = {
+        {"MainhandAction", &b.mainhand},         {"MainhandAction_Tap", &b.mainhand_tap},
+        {"MainhandAction_Hold", &b.mainhand_hold}, {"MainhandAction_Release", &b.mainhand_release},
+        {"ContextualAction", &b.contextual},     {"ContextualAction_Tap", &b.contextual_tap},
+        {"ContextualAction_Hold", &b.contextual_hold}, {"Block", &b.block},
+        {"Evade", &b.evade},                     {"Jump", &b.jump},
+        {"RangedCombatArm", &b.ranged_arm},      {"RangedCombatShoot", &b.ranged_shoot},
+        {"RangedCombatShoot_Tap", &b.ranged_shoot_tap},
+    };
+    bool all = true;
+    for (const Want& w : want) {
+        const int64_t v = game_enum::value(types, kInput, w.name);
+        if (v < 0 || v > 63) {
+            if (missing) *missing += std::string(missing->empty() ? "" : ", ") + "PlayerInputType." + std::string(w.name);
+            all = false;
+            continue;
+        }
+        *w.out = static_cast<uint8_t>(v);
+    }
+    if (all) *out = b;
+    return all;
 }
 
 uint32_t decode(const Layout& l, uint64_t digital) {

@@ -18,8 +18,10 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "services/kiln_client_game_input.h"
+#include "services/kiln_types.h"
 
 namespace kiln::game_input {
 
@@ -35,7 +37,7 @@ constexpr uint8_t kHudInGame = 1;   // keen::HudScreenType InGame
 constexpr uint8_t kRangedAimAndCharge = 2;  // keen::ranged_weapon::State AimAndCharge
 constexpr uint8_t kWeaponBow = 0;           // keen::ranged_weapon::WeaponType Bow
 
-// The build's PlayerInputType bit numbers (sigdb client.game_input_sites constants), 0..63 each.
+// The build's PlayerInputType bit numbers (by name from its reflection: resolve_bits), 0..63 each.
 struct Bits {
     uint8_t mainhand, mainhand_tap, mainhand_hold, mainhand_release;
     uint8_t contextual, contextual_tap, contextual_hold;
@@ -55,6 +57,11 @@ struct Layout {
 };
 // The masks from the bit numbers (docs: kiln_client_game_input.h, "The actions"). False: a number above 63.
 bool make_layout(const Bits& bits, Layout* out);
+// The bit numbers of the build's keen::ecs::PlayerInputType by name (kiln.types, `types` null: not loaded;
+// kiln_game_enum.hpp), never compiled in: game update 27054636 inserted BuildingModeFlyHorizonLock at 40 (RangedCombatArm,
+// RangedCombatShoot, RangedCombatShoot_Tap 50-52 -> 51-53). False when kiln.types is missing or a name is not on this
+// build; *missing names those.
+bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing);
 
 uint32_t decode(const Layout& l, uint64_t digital);  // the actions held in a digitalInput word
 // The word with `release`'s families cleared, then `press`'s families cleared and their down bits set.
