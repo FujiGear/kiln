@@ -719,16 +719,24 @@
         ],
         "constants": [
           "world.storage"
+        ],
+        "literals": [
+          "native/services/gameplay/protect.cpp:208 ComfortProvider.category at +4 (a bed's comfort category)",
+          "native/services/gameplay/protect.cpp:216 InventorySetup.inventoryFlags at +80 (player and NPC inventories are no containers)"
         ]
       },
       "api": [
         "Gameplay"
       ],
       "evidence": [
+        "native/services/gameplay/protect.cpp:197-220",
+        "native/services/gameplay/protect_core.h:46-57",
+        "native/services/gameplay/protect.cpp:277-289",
+        "native/services/gameplay/protect.cpp:561-574",
         "native/services/gameplay/protect.cpp:616"
       ],
-      "confidence": "guess",
-      "note": "entity kinds classified by component reads; not walked"
+      "confidence": "checked",
+      "note": "classify(facts(e)): which components an entity has, plus two compiled-in fields, name its kind (altar, NPC, creature, station, bed, portal, door, switch, container). The kind is reported in events and kind_of, and zone checks filter by it, so it feeds the cancels of kiln.gameplay.protect (class 4), which lists this feature as an input."
     },
     "gems.craft": {
       "kind": "sigdb-feature",

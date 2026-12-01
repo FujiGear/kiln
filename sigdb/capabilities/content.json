@@ -868,10 +868,13 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1937-1940"
+        "native/services/content/gamedata_clones.cpp:1936-1938",
+        "native/services/content/gamedata_clones.cpp:1462-1487",
+        "native/services/players/playerstate.cpp:995-1001",
+        "native/services/players/playerstate.cpp:1428"
       ],
-      "confidence": "guess",
-      "note": "GetBuffType is called to look a buff up (a read); its callers in gamedata_clones.cpp:1938 and playerstate.cpp:1428 were not traced past the lookup"
+      "confidence": "checked",
+      "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
     },
     "gamedata.buff_registration": {
       "kind": "service-row",

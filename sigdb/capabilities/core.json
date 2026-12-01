@@ -3732,12 +3732,16 @@
       "class": 1,
       "inputs": {
         "capabilities": [
+          "tick",
+          "tick.wait_jobs",
           "world.lifecycle"
         ]
       },
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
-        "native/services/world/wraps.cpp:894-900"
+        "native/services/world/wraps.cpp:894-900",
+        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the client world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -3752,12 +3756,16 @@
       "class": 1,
       "inputs": {
         "capabilities": [
+          "tick",
+          "tick.wait_jobs",
           "world.lifecycle"
         ]
       },
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
-        "native/services/world/wraps.cpp:894-900"
+        "native/services/world/wraps.cpp:894-900",
+        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the prediction world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -3772,12 +3780,16 @@
       "class": 1,
       "inputs": {
         "capabilities": [
+          "tick",
+          "tick.wait_jobs",
           "world.lifecycle"
         ]
       },
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
-        "native/services/world/wraps.cpp:894-900"
+        "native/services/world/wraps.cpp:894-900",
+        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the server world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"

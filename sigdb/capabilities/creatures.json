@@ -280,10 +280,11 @@
         "Creatures"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:108-111"
+        "native/services/creatures/creatures.cpp:108-111",
+        "native/services/creatures/creatures.cpp:167"
       ],
-      "confidence": "guess",
-      "note": "the FSM transition table's address is kept; no write path through it was found in creatures.cpp (only its log line)"
+      "confidence": "checked",
+      "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
     },
     "kiln.creatures": {
       "kind": "service",
