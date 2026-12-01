@@ -18,6 +18,7 @@ use kiln_manage::data_folder_move::{self as dfm, Inject, MoveOptions, Pending, S
 use kiln_manage::game::PathMode;
 use kiln_manage::paths::{DataDirs, DataEnv, ProblemKind, RootSource};
 use kiln_manage::profile::{self, GameProfileOwner};
+use kiln_manage::saves::{self, BackupReason, SaveDir};
 use kiln_manage::task::{NoProgress, Progress};
 use kiln_manage::{ErrorCode, library, util};
 #[cfg(unix)]
@@ -35,7 +36,7 @@ fn tree(root: &Path) -> BTreeMap<String, String> {
             let name = e.file_name().to_string_lossy().into_owned();
             let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
             let m = std::fs::symlink_metadata(e.path()).unwrap();
-            let top = rel.is_empty() && (df::is_own_file(&name, style()) || df::is_top_lock(&name, style()));
+            let top = rel.is_empty() && (df::is_own_file(&name, style()) || df::is_top_lock(&name, style()) || df::is_lock_folder(dir, &name, style()));
             if top || (rel == "nexus" && name.ends_with(".lock")) {
                 continue;
             }
@@ -574,6 +575,48 @@ fn moving_back_to_the_default_root() {
     dfm::acknowledge(&env).unwrap();
     assert_eq!(tree(&default), before);
     assert!(!away.exists());
+}
+
+/// A backup of the fixture's game Z at `dirs` (what takes the save lock there: `saves::backup_lock`).
+fn back_up(fx: &Fixture, dirs: &DataDirs) {
+    let saves = [SaveDir { label: "local".into(), path: fx.saves_dir.clone(), steam_id: None, recursive: true }];
+    saves::backup_from(dirs, &fx.game_z, &saves, BackupReason::Manual, Some("after the move"), None).unwrap();
+}
+
+/// (0.2.0-dev.32.8) The save backups' lock folder (`<data>/save-locks/<sha256 of the game's id>`, the name 32.8 players'
+/// folders hold) never moves and never keeps the old folder: the move leaves it out (the new place makes its own at its
+/// next backup), the clean-up removes it with the other lock files, and the default root is empty again. One a 32.8 move
+/// left at the default root does not refuse the move back, and the launcher takes its save locks there again.
+#[test]
+fn the_save_backups_lock_folder_never_moves_and_never_keeps_the_old_folder() {
+    let fx = Fixture::build("save-locks-move");
+    let default = fx.dirs.root.clone();
+    let lock = kiln_manage::hash::sha256_hex(fx.game_z.id.as_bytes());
+    assert!(default.join("save-locks").join(&lock).is_file(), "the fixture's backup took the save lock");
+    let to = fx.base.join("moved");
+    let r = mv(&fx, &to, &linking(), &MoveOptions::default()).unwrap();
+    assert!(!to.join("save-locks").exists(), "the lock folder is not copied");
+    let c = r.cleanup.unwrap();
+    assert!(c.done, "{c:?}");
+    assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [fx.unknown.clone()], "only the unknown entry stays: {c:?}");
+    assert!(!default.join("save-locks").exists(), "the clean-up removed the lock folder");
+    back_up(&fx, &DataDirs::at(&to));
+    assert!(to.join("save-locks").join(&lock).is_file(), "a backup at the new place takes its lock there");
+    dfm::acknowledge(&fx.env).unwrap();
+
+    // what a 32.8 move left at the default root: its lock folder (the player removed their notes by hand)
+    put(&default, &format!("save-locks/{lock}"), b"");
+    std::fs::remove_dir_all(&fx.unknown).unwrap();
+    assert_eq!(df::recognize(&default, &fx.env).unwrap(), FolderState::Empty);
+    let r = dfm::move_to(&located(&fx.env), &fx.env, &default, &linking(), None, &MoveOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!((r.to.clone(), located(&fx.env).dirs.root), (default.clone(), default.clone()), "moved back");
+    let c = r.cleanup.unwrap();
+    assert!(c.done, "{c:?}");
+    assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [to.join("My Notes")], "only the unknown entry stays: {c:?}");
+    assert!(!to.join("save-locks").exists(), "the clean-up removed the new place's lock folder too");
+    back_up(&fx, &fx.dirs);
+    assert!(default.join("save-locks").join(&lock).is_file());
+    dfm::acknowledge(&fx.env).unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------ failures and crashes

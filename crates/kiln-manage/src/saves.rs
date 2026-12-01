@@ -584,10 +584,11 @@ fn kiln_restore_folder(label: &str) -> Option<&'static str> {
     }
 }
 
-/// Serialize backup publication/pruning, deletion and restore across launcher instances and threads.
+/// Serialize backup publication/pruning, deletion and restore across launcher instances and threads. The lock files are
+/// in the data folder's save lock folder ([`crate::data_folder::SAVE_LOCKS`]: lock files, not data, never moved).
 fn backup_lock(dirs: &DataDirs, install: &GameInstall) -> Result<crate::state::HeldLock> {
     let name = hash::sha256_hex(install.id.as_bytes());
-    crate::state::lock_file(&dirs.root.join("save-locks").join(name), std::time::Duration::ZERO, &|| false,
+    crate::state::lock_file(&dirs.root.join(crate::data_folder::SAVE_LOCKS).join(name), std::time::Duration::ZERO, &|| false,
         "a save backup or restore is already in progress; wait for it to finish")
 }
 

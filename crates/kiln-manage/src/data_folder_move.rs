@@ -2371,11 +2371,11 @@ fn save_result(default: &Path, journal: &mut Journal, c: &Cleanup, state: &str) 
 /// one the move itself wrote there after the commit ([`Journal::rewritten_after`]); it is removed as the file that was
 /// proved (`remove_old_file`). Then the hash cache
 /// (`state/file-hashes.json`, by its exact name, not in a `state` the old root keeps for itself), the lock files
-/// (`quick.lock`, `data-folder.lock`, `nexus/*.lock`), the old markers, the folders that are empty, and the old root
-/// itself when it is empty and is not the default root. Entries the launcher does not know, and entries the target
-/// kept for itself ([`Journal::skipped`]), are never removed. A cancel (between two files) stops it; the next call goes
-/// on, and a call when nothing is left removes what a running move could not (its own lock files, the empty old
-/// root). Without proof (no committed move, the folder in use is not `to`, the marker's id or the record's differs, no
+/// (`quick.lock`, `data-folder.lock`, `nexus/*.lock`, the save backups' lock folder `save-locks/`), the old markers, the
+/// folders that are empty, and the old root itself when it is empty and is not the default root. Entries the launcher
+/// does not know, and entries the target kept for itself ([`Journal::skipped`]), are never removed. A cancel (between two
+/// files) stops it; the next call goes on, and a call when nothing is left removes what a running move could not (its own
+/// lock files, the empty old root). Without proof (no committed move, the folder in use is not `to`, the marker's id or the record's differs, no
 /// record) nothing is removed and the result says where the old folder is. Nor while a known game's profile names a
 /// path under the old root, whoever wrote it (`kiln/profile.json`, `profile.once.json`, `chain.ini`, `chain/once.ini`):
 /// the result says which game, and that activating its profile again lets the old copy go at the next start. The move
@@ -2504,6 +2504,19 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
             remove(&p, &mut c);
         }
     }
+    // (0.2.0-dev.32.8) the save backups' lock folder: its lock files, then the folder (never copied: the new place makes
+    // its own at its next backup)
+    if df::is_lock_folder(&from, df::SAVE_LOCKS, st) {
+        let dir = from.join(df::SAVE_LOCKS);
+        for l in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            remove(&l.path(), &mut c);
+        }
+        if let Err(e) = std::fs::remove_dir(&dir)
+            && !c.kept.iter().any(|k| k.path.starts_with(&dir))
+        {
+            c.kept.push(Kept { path: dir, bytes: 0, reason: format!("the empty folder could not be removed: {e}") });
+        }
+    }
     // entries the target kept for itself were not copied: what is left of them stays (an empty folder goes)
     for name in &journal.skipped {
         let p = from.join(name);
@@ -2531,6 +2544,7 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         let name = e.file_name().to_string_lossy().into_owned();
         if !journal.entries.iter().any(|j| is(&j.name, &name)) && !journal.skipped.iter().any(|s| is(s, &name))
             && !old_own.iter().any(|o| is(o, &name)) && !df::is_own_file(&name, st) && !df::is_top_lock(&name, st)
+            && !df::is_lock_folder(&from, &name, st)
         {
             report_unrecorded(&e.path(), &recorded, &mut c.kept);
         }
@@ -3100,11 +3114,12 @@ fn remove_partial(env: &DataEnv, default: &Path, journal: &Journal, progress: &m
         return c;
     }
     let own = df::own_entries(to, env);
-    // the launcher's own files and entries at the top (lock files; at a default root the pointer, the journal and the
-    // file record, the entry holding Kiln's state): never the copy's
+    // the launcher's own files and entries at the top (lock files and the save backups' lock folder; at a default root
+    // the pointer, the journal and the file record, the entry holding Kiln's state): never the copy's
     let launchers = |name: &str, m: Option<&std::fs::Metadata>| {
         let plain = m.is_some_and(|m| m.is_file() && !is_link_meta(m));
         (plain && (df::is_own_file(name, style) || df::is_top_lock(name, style))) || own.iter().any(|o| style.same_name(o, name))
+            || df::is_lock_folder(to, name, style)
     };
     if move_mark_id(to).as_deref() != Some(journal.id.as_str()) {
         // a target the player emptied by hand, its marker too: nothing of the copy is in it, nothing the launcher could

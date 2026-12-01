@@ -248,10 +248,12 @@ fn the_inventory_splits_known_unknown_locks_and_links() {
     assert_eq!(inv.unknown_names(), ["My Notes"]);
     assert_eq!((inv.unknown[0].files, inv.unknown[0].bytes), (1, 22));
     assert!(inv.stays.is_empty(), "{:?}", inv.stays);
-    assert_eq!(inv.locks, ["nexus/instance.lock", "quick.lock"]);
+    // the save lock the fixture's backup took (0.2.0-dev.32.8) is a lock file too
+    let save_lock = format!("save-locks/{}", save_lock(root, &fx.game_z).file_name().unwrap().to_string_lossy());
+    assert_eq!(inv.locks, ["nexus/instance.lock", "quick.lock", save_lock.as_str()]);
     assert_eq!(inv.links, ["library/kiln/linked"]);
     assert_eq!(inv.special, ["My Notes/pipe"]);
-    let (b, f) = count(root, "", &["quick.lock", "nexus/instance.lock"]);
+    let (b, f) = count(root, "", &["quick.lock", "nexus/instance.lock", save_lock.as_str()]);
     assert_eq!((inv.bytes, inv.files), (b, f), "every regular file but the locks, links not followed");
     assert_eq!(inv.known.iter().chain(&inv.unknown).map(|e| (e.bytes, e.files)).fold((0, 0), |a, x| (a.0 + x.0, a.1 + x.1)), (b, f));
     let lib = inv.known.iter().find(|e| e.name == "library").unwrap();
@@ -885,4 +887,56 @@ fn the_fixture_is_a_kiln_data_folder_and_can_be_checked_with_the_real_probes() {
         let c = df::check(&i, &RealFacts { dirs: &fx.dirs }).unwrap_err().code;
         assert!(matches!(c, RefusalCode::InsideGame | RefusalCode::InsideServer), "{inside:?}: {c:?}");
     }
+}
+
+/// The save backups' lock file of a game, as 0.2.0-dev.32.8 takes it (`saves::backup_lock`): `<data>/save-locks/<sha256 of
+/// the game's id>`, an empty file. The name is what 32.8 players' data folders already hold, so it stays literal here.
+fn save_lock(root: &Path, game: &GameInstall) -> PathBuf {
+    root.join("save-locks").join(kiln_manage::hash::sha256_hex(game.id.as_bytes()))
+}
+
+/// (0.2.0-dev.32.8) The save backups' lock folder (one empty file per game, made by the first backup, restore or deletion of
+/// a backup: the fixture's backup made one) is lock files, not data: the inventory lists its files with the locks, never as
+/// an entry the launcher does not know (copied, and kept at the old place by every move). At a default root it is what a
+/// move leaves (Empty), so a move back there is not refused for it. A `save-locks` holding anything but empty files is
+/// the player's: an unknown entry, as any other.
+#[test]
+fn the_save_backups_lock_folder_is_lock_files_not_data() {
+    let fx = Fixture::build("save-locks");
+    let lock = save_lock(&fx.dirs.root, &fx.game_z);
+    assert!(lock.is_file(), "the fixture's backup took the save lock");
+    let inv = df::inventory(&fx.dirs.root, &fx.env).unwrap();
+    assert_eq!(names(&inv.unknown), ["My Notes"]);
+    assert!(!names(&inv.known).contains(&"save-locks"), "{:?}", inv.known);
+    let rel = format!("save-locks/{}", lock.file_name().unwrap().to_string_lossy());
+    assert!(inv.locks.contains(&rel), "{:?}", inv.locks);
+
+    // a default root after a 32.8 move away: the pointer, the lock files, and the save-locks folder the move left there
+    let s = scratch("save-locks-left");
+    let env = env_at(&s.0);
+    let default = env.default_root().unwrap();
+    for f in [df::POINTER, "quick.lock", df::LOCK, rel.as_str()] {
+        put(&default, f, b"");
+    }
+    assert_eq!(df::recognize(&default, &env).unwrap(), FolderState::Empty);
+    assert!(df::foreign_entries(&default, &env).is_empty(), "{:?}", df::foreign_entries(&default, &env));
+    let current = s.0.join("elsewhere/kiln");
+    put(&current, "library/kiln/a/1.0.0+00000000/M.dll", b"m");
+    let inv = df::inventory(&current, &env).unwrap();
+    let i = CheckInput { current: &current, source: RootSource::Pointer, picked: &default, env: &env, inventory: &inv, installs: &[], servers: &[], locked: false };
+    let plan = df::check(&i, &Facts::all_clear()).unwrap();
+    assert_eq!((plan.action, &plan.target), (Action::Move, &default), "the move back is planned");
+
+    // anything else in it is the player's
+    for (what, made, put_in) in [("a file with bytes", "save-locks/notes.txt", "save-locks/notes.txt"), ("a folder", "save-locks/sub", "save-locks/sub/x")] {
+        put(&default, put_in, b"mine");
+        assert!(matches!(df::recognize(&default, &env).unwrap(), FolderState::Other { .. }), "{what}");
+        let r = df::check(&i, &Facts::all_clear()).unwrap_err();
+        assert!(r.code == RefusalCode::DefaultRootTaken && r.reason.contains("save-locks"), "{what}: {r:?}");
+        let inv = df::inventory(&default, &env).unwrap();
+        assert_eq!(names(&inv.unknown), ["save-locks"], "{what}");
+        let p = default.join(made);
+        if p.is_dir() { std::fs::remove_dir_all(p).unwrap() } else { std::fs::remove_file(p).unwrap() }
+    }
+    assert_eq!(df::recognize(&default, &env).unwrap(), FolderState::Empty, "its lock file alone again");
 }
