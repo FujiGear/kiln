@@ -76,7 +76,7 @@ struct Fixture {
     Store store;
     kw::WriteQueue queue;
     kw::WriteType a, b;
-    bool immediate = false;
+    bool immediate = false, held = false;
     uint32_t state_a = KILN_WORLD_WRITES_READY, state_b = KILN_WORLD_WRITES_READY;
     KilnResult declaration = KILN_OK;
     at::Layout layout;  // what the backend is given (the build's, unless a test gives another)
@@ -101,6 +101,7 @@ struct Fixture {
         b.name = "DynamicAggro", b.hash = target::kAggro, b.state = state_b;
         target::Host h;
         h.user = this;
+        h.held = [](void *u) { return static_cast<Fixture *>(u)->held; };
         h.component = [](void *u, uint32_t, uint32_t hash, uint32_t *n) -> const uint8_t * {
             auto &f = *static_cast<Fixture *>(u);
             ++f.store.reads;
@@ -1085,6 +1086,30 @@ std::string hex(size_t n) {
 // Without a layout of this build (no kiln.types, a field gone or not what the codec writes) the binder refuses every
 // operation with the reason, writes nothing, and its ready says so (what PreferTarget, the shelter's aggro row and the
 // Gate field's mapping report).
+void test_capability_hold() {
+    Fixture f;
+    std::string why;
+    f.held = true;
+    check(!f.backend->available(&why) && why.find("ai.target is held") != std::string::npos,
+          "test_capability_hold: ready refuses a held ai.target capability with its reason");
+    f.prefer(1, 200);
+    check(f.last == KILN_ERR_UNAVAILABLE && !f.prefer_works && !f.backend->prefers(11),
+          "test_capability_hold: PreferTarget cannot create a claim while held");
+    f.forget({sheltered(200, {{1, 501}})});
+    check(f.last == KILN_ERR_UNAVAILABLE,
+          "test_capability_hold: shelter forget refuses while held");
+    f.held = false;
+    f.prefer(1, 200);
+    const auto before_a = f.sel(), before_b = f.aggro();
+    f.held = true;  // a record hold applied after preparation must stop the queued work too
+    f.flush();
+    check(f.sel() == before_a && f.aggro() == before_b &&
+              !f.results.empty() && f.results.back().outcome == KILN_GATE_REFUSED,
+          "test_capability_hold: held after preparation, not a byte commits");
+    f.held = false;
+    check(f.backend->available(&why), "test_capability_hold: ready again once the hold is lifted");
+}
+
 void test_layout_unknown_refuses() {
     const at::Layout unknown{};
     Fixture f(&unknown, "DynamicAggro.nextAllowedTargetChangeTime is not reflected on this build");
@@ -1259,6 +1284,7 @@ void suite() {
     test_prefer_two_owners_share_the_timer();
     test_prefer_and_gate_pins();
     test_prefer_ordering_and_staleness();
+    test_capability_hold();
     test_layout_unknown_refuses();
     test_live_generation_zero();
     test_other_build_sizes_refused();

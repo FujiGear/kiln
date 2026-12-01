@@ -17,6 +17,7 @@
 #include "ai_target_codec.h"
 #include "gate_frame.h"
 #include "kiln_world_aitarget_internal.h"
+#include "services/kiln_caps.h"
 #include "write_queue.h"
 #include "world_internal.h"
 
@@ -32,6 +33,7 @@ struct Lifetime {
 // existing component lookup and tracked pair APIs. A lifetime that cannot be established is explicitly unknown.
 struct Host {
     void *user = nullptr;
+    bool (*held)(void *) = nullptr;
     const uint8_t *(*component)(void *, uint32_t, uint32_t, uint32_t *) = nullptr;
     Lifetime (*lifetime)(void *, uint32_t) = nullptr;
     KilnResult (*declaration)(void *, std::string *) = nullptr;
@@ -57,6 +59,10 @@ struct Host {
     }
     static Host production() {
         Host h;
+        h.held = [](void *) {
+            const auto *caps = g_api ? static_cast<const KilnCapsApi *>(g_api->service(kstr(KILN_CAPS_SERVICE), KILN_CAPS_VERSION)) : nullptr;
+            return kiln_caps_held(caps, kstr("ai.target")) != 0;
+        };
         h.component = [](void *, uint32_t e, uint32_t hash, uint32_t *n) {
             return static_cast<const uint8_t *>(kw::component(e, hash, n));
         };
@@ -548,6 +554,7 @@ class Backend {
         return c.valid && c.epoch == epoch_.load(std::memory_order_acquire) && c.key.a == k.a && c.key.b == k.b;
     }
     bool ready(std::string *why) const {
+        if (h_.held && h_.held(h_.user)) { *why = "gate:unmapped: ai.target is held by capability policy"; return false; }
         if (!layout_why_.empty()) {
             *why = layout_why_;
             return false;
