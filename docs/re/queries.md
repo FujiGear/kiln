@@ -47,19 +47,39 @@ values, not the `VoxelWorld` tile geometry `Build.Grid` reports.
 The path half (`sigdb/symbols/server.d/dev28-02-pathfinding.json`) writes nine fields of the game's path query, all
 captured: start, target, the iteration limit and the moves from the base defaults (`@queries/base_query.layout`), and
 five from two readers of the query:
-- `@queries/query_normalize.layout`: the function that copies a query for one path grid and halves each search
+- `queries/QueryNormalizeBlocks`: the function that copies a query for one path grid and halves each search
   distance and free-space value unless that grid's cell size says otherwise, one block per field, horizontal and
   vertical in turn. Its second, fourth, fifth and sixth blocks give `queries/query.start_search_v`,
   `queries/query.target_search_v`, `queries/query.space_h` and `queries/query.space_v`. The pattern starts at the
-  instruction before the first block, since the blocks differ only in their offsets.
+  instruction before the first block, since the blocks differ only in their offsets. One strategy per build shape:
+  server 27054986 (0x614a30) still reads the query's u32 fields at the same offsets but stores the per-grid copy as
+  bytes (`movzx` + byte stores at +0xf0..+0xf7), and reads the later blocks through r10, so the 26430253 pattern no
+  longer matches there. Until 0.2.0-dev.32.4 this was the probe `@queries/query_normalize.layout`; a probe needs every
+  strategy to match, so the per-build strategies live on a site of their own.
 - `@queries/query_target_type.layout`: the search driver's test of the target type against 1
   (PreferClosestTargetNode), which gives `queries/query.target_type`.
 
 Both match once on the server and once on the client (0xf4, 0xfc, 0x100, 0x104 and 0x36 on Steam builds 26430253 and
-26430625). kiln.queries requires the audited offsets before it writes. The normalizer's identical blocks can be
+26430625, and on server 27054986). kiln.queries requires the audited offsets before it writes. The normalizer's identical blocks can be
 reordered without breaking the pattern; a changed capture therefore disables paths until the new layout is verified.
 
 ## Seen in the lab (dev28-01-world-queries, no player)
 1000 of 1000 downward rays hit natural ground (material 0x2f2607aa); a 2-cell wall of terrain voxels 0xff01 and one of
 building voxels 0xff81 both stop a ray 1 mm before their face, from either side; before `Build.Load` every ray is "not
 loaded"; after a voxel write the ray sees the change a few steps later.
+
+### The path result record (per build)
+`queries/GetPathQueryResult` copies a finished query into the caller's record. kiln.queries reads the points pointer
+(+0), the u64 point count and the PathfindingResult byte, all from sigdb captures of the function's own stores
+(`queries/pathresult.count`, `queries/pathresult.counter`, `queries/pathresult.result`), one strategy per build shape:
+
+| Build | Record stride | Counter | Result byte |
+|---|---|---|---|
+| server 26430253 (0x6533c0), client 26430625 (0x9b7530) | 0x1a0 | u32 +0x20 (`mov` / `89 47 20`) | +0x24 |
+| server 27054986 (0x656fa0) | 0x178 | u16 +0x20 (`movzx` / `66 89 47 20`) | +0x22 |
+
+The game's own callers on 27054986 clear `word [out+0x20]` and `byte [out+0x22]` before the call and test
+`byte [out+0x22]` after it. Every strategy stores the result byte right after the counter, so the counter's width is
+the distance between the two captures; kiln.queries does not read the counter, but checks that the whole record fits
+its 0x28-byte buffer (`path_core.h` `path_result_layout`). A pair of captures that is no record a strategy stores
+turns only `queries.path` (and `queries.reachability`) off, with the reason.

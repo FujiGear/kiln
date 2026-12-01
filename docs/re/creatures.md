@@ -900,7 +900,8 @@ occupied count u32 `+0x18c`. Record stride 0x1a0: state `+0x120`, points/count `
 `+0x150/+0x158`, update counter `+0x178`, result byte `+0x191`.
 
 Get returns true for state 3, or state 4 **with points** and acceptDirty. Output: points/count `+0/+8`,
-auxiliary/count `+0x10/+0x18`, counter u32 `+0x20`, result byte `+0x24`. Point stride 16: float XYZ `+0/+4/+8`,
+auxiliary/count `+0x10/+0x18`, counter u32 `+0x20`, result byte `+0x24` (server 27054986: record stride 0x178, counter
+u16 `+0x20`, result byte `+0x22`; per build in [queries.md](queries.md#the-path-result-record-per-build)). Point stride 16: float XYZ `+0/+4/+8`,
 move byte `+0xc`. Arrays are **borrowed**: copy inside this callback before destroy/reset or a later update.
 Auxiliary element format, dirty-result branch and non-Move traversal are not lab-proved. False Get leaves the
 output unchanged, not a measured zero-count result.

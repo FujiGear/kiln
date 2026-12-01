@@ -30,6 +30,26 @@ inline bool path_layout_supported(const std::array<int64_t, 10>& fields) {
     return fields == std::array<int64_t, 10>{0x10, 0x1c, 0x48, 0x54, 0xbb, 0x36, 0xf4, 0xfc, 0x100, 0x104};
 }
 
+// What GetPathQueryResult writes into the caller's buffer, per build, from the sigdb captures of its own stores
+// (queries/pathresult.*, dev28-02-pathfinding.json): the points pointer +0 (a store without displacement, literal in
+// every strategy), the u64 point count +count, the auxiliary pair +0x10/+0x18 (literal; Kiln does not read them), the
+// update counter +counter and the PathfindingResult byte +result. Server 26430253 / client 26430625: counter u32 +0x20,
+// result +0x24; server 27054986: counter u16 +0x20, result +0x22. Every strategy stores the result byte right after the
+// counter (a 4-byte store `89 47` or a 2-byte store `66 89 47`, literal in the pattern), so the counter's width is the
+// distance between the two captures; Kiln does not read the counter, but the whole record has to fit its buffer.
+struct PathResultLayout {
+    size_t count = 0, counter = 0, counter_size = 0, result = 0;
+};
+inline bool path_result_layout(int64_t count, int64_t counter, int64_t result, size_t buffer, PathResultLayout* out) {
+    // the count follows the points pointer, the counter the auxiliary pair (both literal in the patterns)
+    if (count != 8 || counter < 0x20 || result <= counter) return false;
+    const int64_t width = result - counter;
+    if ((width != 2 && width != 4) || counter % width != 0) return false;
+    if (static_cast<uint64_t>(result) + 1 > buffer) return false;
+    *out = PathResultLayout{static_cast<size_t>(count), static_cast<size_t>(counter), static_cast<size_t>(width), static_cast<size_t>(result)};
+    return true;
+}
+
 struct RawPoint {  // the game's 16-byte point
     float x, y, z;
     uint8_t move;
