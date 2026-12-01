@@ -305,8 +305,12 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   KEEP, not only the service's note; their default release/removal will therefore leave the selection. Other mods and
   other keys/fields are unaffected. This is a cell-wide removal policy, not a separate policy per writer API.
 - **Availability**: the field is writable only where kiln.world could declare tracked writes of the two components it
-  changes when it loaded (else `gate:unmapped`, with that reason; transform fields are unaffected). Not yet proven in a
-  real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
+  changes when it loaded, and where the build's own reflection (kiln.types) describes every field the binder writes:
+  where each lies in DynamicAggro and SelectedTargets is read by name per build (server 27054986 laid DynamicAggro out
+  anew), never compiled in. Else `gate:unmapped`, with that reason (`ai.target: no layout for this build: ...` when
+  kiln.types is missing or a field is gone or not what the binder writes); `CreatureRef.PreferTarget` is then
+  unavailable and `Kiln.Combat`'s shelter reports `aggro: false` with the same reason. Transform fields are unaffected.
+  Not yet proven in a real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
 
 ## Actions (lane G10: `kiln.gate.actions`, `kiln.internal.gate.actions`)
 

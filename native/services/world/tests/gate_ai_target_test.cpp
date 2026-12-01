@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: MIT
-// Owned backend over the real byte codec, WriteQueue and coordinated pair executor. No game/Wine dependency.
+// Owned backend over the real byte codec, WriteQueue and coordinated pair executor. No game/Wine dependency. Every test
+// runs on the layout of server 26430253 (= client 26430625) and again on server 27054986's (ai_target_builds.h); the
+// binder takes the layout it is given (production: the game's reflection), and refuses everything without one.
 #include "../gate_ai_target.h"
+#include "../ai_target_layout.h"
+#include "ai_target_builds.h"
 #include <algorithm>
 #include <array>
 #include <deque>
 #include <cstdio>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <tuple>
+#include <utility>
 
 namespace {
 namespace at = kw::aitarget;
 namespace target = kw::gatetarget;
 int passed = 0, failed = 0;
+// the build the suite runs on now (main runs it on both)
+const at::Layout *g_layout = &aibuilds::kOld;
+const char *g_build = "26430253";
+const at::Layout &L() { return *g_layout; }
 void check(bool ok, const char *text) {
-    std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
+    std::printf("%s [%s] %s\n", ok ? "PASS" : "FAIL", g_build, text);
     ok ? ++passed : ++failed;
 }
+void check(bool ok, const std::string &text) { check(ok, text.c_str()); }
 KilnStr ks(const char *s) {
     return {s, std::strlen(s)};
 }
@@ -68,6 +79,7 @@ struct Fixture {
     bool immediate = false;
     uint32_t state_a = KILN_WORLD_WRITES_READY, state_b = KILN_WORLD_WRITES_READY;
     KilnResult declaration = KILN_OK;
+    at::Layout layout;  // what the backend is given (the build's, unless a test gives another)
     std::unique_ptr<target::Backend> backend;
     kw::gateframe::FrameFieldOps ops{};
     struct Waiting {
@@ -76,11 +88,13 @@ struct Fixture {
     std::deque<Waiting> waiting;
     std::vector<KilnGateResult> results;
     uint64_t step = 0;
-    Fixture() {
-        store.blocks[target::kSelected] = std::vector<uint8_t>(at::kSelectedTargetsSize);
-        store.blocks[target::kAggro] = std::vector<uint8_t>(at::kDynamicAggroSize);
-        put<uint32_t>(sel(), at::kTargetInfoEntityIdOffset, 100);
-        put<int64_t>(aggro(), at::kSwitchTimerOffset, 17);
+    // `given`: the layout the backend gets (default: the suite's build), `why` what read_layout said of it; the
+    // components are the suite build's sizes either way
+    explicit Fixture(const at::Layout *given = nullptr, const std::string &why = {}) : layout(given ? *given : L()) {
+        store.blocks[target::kSelected] = std::vector<uint8_t>(L().selected_size);
+        store.blocks[target::kAggro] = std::vector<uint8_t>(L().aggro_size);
+        put<uint32_t>(sel(), at::info_entity(L()), 100);
+        put<int64_t>(aggro(), L().switch_timer, 17);
         for (uint32_t e : {11, 100, 200, 300})
             store.lives[e] = 1;
         a.name = "SelectedTargets", a.hash = target::kSelected, a.state = state_a;
@@ -133,7 +147,7 @@ struct Fixture {
             static_cast<Fixture *>(u)->notes.push_back({owner, e, before, after, source});
         };
         h.mod_of = [](void *, KilnOwner owner) { return "mod" + std::to_string(owner); };
-        backend = std::make_unique<target::Backend>(h);
+        backend = std::make_unique<target::Backend>(h, layout, why);
         ops = backend->ops();
     }
     // Kiln's own writers: what the binder told the Gate, and what the caller's forget heard back
@@ -197,23 +211,23 @@ struct Fixture {
         backend->forget_release(service, holds.data(), static_cast<uint32_t>(holds.size()));
     }
     void slot(int i, uint32_t entity, uint8_t fill = 0x35) {
-        const size_t base = at::kTargetsOffset + static_cast<size_t>(i) * at::kTargetStride;
-        std::fill(aggro().begin() + base, aggro().begin() + base + at::kTargetStride, fill);
-        put<uint32_t>(aggro(), base + at::kTargetEntityIdOffset, entity);
-        put<int64_t>(aggro(), at::kPathQueriesOffset + i * at::kPathQueryStride + at::kPathNextCheckTimeOffset, 123);
+        const size_t base = at::slot_start(L(), static_cast<size_t>(i));
+        std::fill(aggro().begin() + base, aggro().begin() + base + L().target_stride, fill);
+        put<uint32_t>(aggro(), base + L().target_entity, entity);
+        put<int64_t>(aggro(), at::slot_next_check(L(), i), 123);
     }
     uint32_t slot_entity(int i) {
-        return get<uint32_t>(aggro(), at::kTargetsOffset + i * at::kTargetStride + at::kTargetEntityIdOffset);
+        return get<uint32_t>(aggro(), at::slot_entity(L(), i));
     }
     int64_t next_check(int i) {
-        return get<int64_t>(aggro(), at::kPathQueriesOffset + i * at::kPathQueryStride + at::kPathNextCheckTimeOffset);
+        return get<int64_t>(aggro(), at::slot_next_check(L(), i));
     }
     size_t internal(bool active_only = true) { return backend->internal_records(11, active_only); }
     std::vector<uint8_t> &sel() { return store.blocks.at(target::kSelected); }
     std::vector<uint8_t> &aggro() { return store.blocks.at(target::kAggro); }
-    uint32_t selected() { return at::selected(sel().data(), sel().size()); }
-    int64_t timer() { return at::switch_timer(aggro().data(), aggro().size()); }
-    uint16_t counter() { return get<uint16_t>(sel(), at::kTargetInfoChangeCounterOffset); }
+    uint32_t selected() { return at::selected(L(), sel().data(), sel().size()); }
+    int64_t timer() { return at::switch_timer(L(), aggro().data(), aggro().size()); }
+    uint16_t counter() { return get<uint16_t>(sel(), at::info_counter(L())); }
     static KilnGateKey key() { return {sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 11, 1}; }
     size_t records() { return backend->record_count(key()); }
     std::string journal() {
@@ -347,11 +361,11 @@ void test_target_once_select_and_none() {
     for (bool now : {false, true}) {
         Fixture f;
         f.immediate = now;
-        put<uint16_t>(f.sel(), at::kTargetInfoChangeCounterOffset, 65535);
-        f.sel()[at::kTargetInfoFlagsOffset] = 7;
+        put<uint16_t>(f.sel(), at::info_counter(L()), 65535);
+        f.sel()[at::info_flags(L())] = 7;
         auto expected = f.sel();
         auto untouched = f.aggro();
-        at::select(expected.data(), expected.size(), 200);
+        at::select(L(), expected.data(), expected.size(), 200);
         f.call(KILN_GATE_EFFECT_APPLY, 200);
         if (!now)
             check(f.selected() == 100, "test_target_once_select_and_none: prepare never mutates live bytes");
@@ -362,7 +376,7 @@ void test_target_once_select_and_none() {
                   f.results.back().before.type == KILN_CV_INT && f.results.back().before.i == 100 &&
                   f.results.back().after.i == 200,
               "test_target_once_select_and_none: actual integer before/after receipt");
-        at::select(expected.data(), expected.size(), 0);
+        at::select(L(), expected.data(), expected.size(), 0);
         f.call(KILN_GATE_EFFECT_APPLY, 0);
         f.flush();
         check(f.sel() == expected && f.aggro() == untouched,
@@ -384,14 +398,14 @@ void test_target_pin_already_selected() {
     }
     check(f.timer() == INT64_MAX && f.sel() == before,
           "test_target_pin_already_selected: equal checks do not fabricate transitions");
-    at::select(f.sel().data(), f.sel().size(), 300);
+    at::select(L(), f.sel().data(), f.sel().size(), 300);
     const auto count = f.counter();
     f.call(KILN_GATE_EFFECT_APPLY, 100, {a}, 0);
     f.flush();
     check(f.selected() == 100 && f.counter() == static_cast<uint16_t>(count + 1),
           "test_target_pin_already_selected: application reasserts after game changes since the Gate read");
     for (int i = 0; i < 16; ++i) {
-        at::select(f.sel().data(), f.sel().size(), 300);
+        at::select(L(), f.sel().data(), f.sel().size(), 300);
         f.call(KILN_GATE_EFFECT_APPLY, 100, {a}, 0);
         f.flush();
     }
@@ -513,7 +527,7 @@ void test_target_effect_revert_keep_and_drift() {
     Fixture drift;
     drift.call(KILN_GATE_EFFECT_APPLY, 200, {hold(1, "a", 200)});
     drift.flush();
-    put<int64_t>(drift.aggro(), at::kSwitchTimerOffset, 44);
+    put<int64_t>(drift.aggro(), L().switch_timer, 44);
     auto agg = drift.aggro();
     auto sel = drift.sel();
     drift.call(KILN_GATE_EFFECT_END_HOLD, 100, {}, KILN_GATE_EFFECT_F_WRITE_SCALAR, "a", 1);
@@ -523,7 +537,7 @@ void test_target_effect_revert_keep_and_drift() {
     Fixture dependency;
     dependency.call(KILN_GATE_EFFECT_APPLY, 200);
     dependency.flush();
-    put<uint16_t>(dependency.sel(), at::kTargetInfoChangeCounterOffset, 9);
+    put<uint16_t>(dependency.sel(), at::info_counter(L()), 9);
     before = dependency.sel();
     dependency.call(KILN_GATE_EFFECT_END_ONCE, 100);
     dependency.flush();
@@ -533,16 +547,16 @@ void test_target_effect_revert_keep_and_drift() {
 void test_target_slot_only_effect_record() {
     Fixture f;
     const int slot = 2;
-    const size_t base = at::kTargetsOffset + slot * at::kTargetStride;
-    std::fill(f.aggro().begin() + base, f.aggro().begin() + base + at::kTargetStride, 0x35);
-    put<uint32_t>(f.aggro(), base + at::kTargetEntityIdOffset, 200);
-    put<int64_t>(f.aggro(), at::kPathQueriesOffset + slot * at::kPathQueryStride + at::kPathNextCheckTimeOffset, 123);
+    const size_t base = at::slot_start(L(), slot);
+    std::fill(f.aggro().begin() + base, f.aggro().begin() + base + L().target_stride, 0x35);
+    put<uint32_t>(f.aggro(), base + L().target_entity, 200);
+    put<int64_t>(f.aggro(), at::slot_next_check(L(), slot), 123);
     auto before = f.aggro();
     const auto selection = f.sel();
-    auto forget = [](uint8_t *, uint32_t, uint8_t *b, uint32_t n, void *) { at::forget_slot(b, n, 2); };
+    auto forget = [](uint8_t *, uint32_t, uint8_t *b, uint32_t n, void *) { at::forget_slot(L(), b, n, 2); };
     f.call(KILN_GATE_EFFECT_APPLY, 100, {}, 0, "slot", 0, KILN_GATE_REMOVAL_REVERT, forget);
     f.flush();
-    check(f.sel() == selection && at::slot_of(f.aggro().data(), f.aggro().size(), 200) == -1 && f.records() > 0,
+    check(f.sel() == selection && at::slot_of(L(), f.aggro().data(), f.aggro().size(), 200) == -1 && f.records() > 0,
           "test_target_slot_only_effect_record: forgotten-slot/query-time edits are recorded with unchanged selection");
     f.aggro()[0xa10] = 0x77;
     before[0xa10] = 0x77;
@@ -553,13 +567,13 @@ void test_target_slot_only_effect_record() {
     check(f.journal().find("\"spans\"") != std::string::npos && f.journal().find("\"revision\"") != std::string::npos,
           "test_target_slot_only_effect_record: journal exposes causal span and revision evidence");
     Fixture layered;
-    const size_t offset = at::kTargetsOffset + 2 * at::kTargetStride + 0x10;
+    const size_t offset = at::slot_start(L(), 2) + 0x10;
     layered.aggro()[offset] = 0x11;
     auto layer_a = [](uint8_t *, uint32_t, uint8_t *b, uint32_t, void *) {
-        b[at::kTargetsOffset + 2 * at::kTargetStride + 0x10] = 0x22;
+        b[at::slot_start(L(), 2) + 0x10] = 0x22;
     };
     auto layer_b = [](uint8_t *, uint32_t, uint8_t *b, uint32_t, void *) {
-        b[at::kTargetsOffset + 2 * at::kTargetStride + 0x10] = 0x33;
+        b[at::slot_start(L(), 2) + 0x10] = 0x33;
     };
     layered.call(KILN_GATE_EFFECT_APPLY, 100, {}, 0, "a", 0, KILN_GATE_REMOVAL_REVERT, layer_a);
     layered.flush();
@@ -639,7 +653,7 @@ void test_target_lifetime_and_revision() {
     Fixture pinned;
     pinned.call(KILN_GATE_EFFECT_APPLY, 200, {hold(1, "a", 200)});
     pinned.flush();
-    at::select(pinned.sel().data(), pinned.sel().size(), 100);
+    at::select(L(), pinned.sel().data(), pinned.sel().size(), 100);
     pinned.store.lives[200] = 2;
     pinned.call(KILN_GATE_EFFECT_APPLY, 200, {hold(1, "a", 200)});
     pinned.flush();
@@ -716,25 +730,25 @@ void test_forget_slots_and_unheld_selection() {
     for (bool now : {false, true}) {
         Fixture f;
         f.immediate = now;
-        at::select(f.sel().data(), f.sel().size(), 200);  // the enemy targets the sheltered player
+        at::select(L(), f.sel().data(), f.sel().size(), 200);  // the enemy targets the sheltered player
         const auto counter = f.counter();
         f.slot(1, 200);
         f.slot(4, 300);
-        const auto other = std::vector<uint8_t>(f.aggro().begin() + 4 * at::kTargetStride,
-                                                f.aggro().begin() + 5 * at::kTargetStride);
+        const auto other = std::vector<uint8_t>(f.aggro().begin() + 4 * L().target_stride,
+                                                f.aggro().begin() + 5 * L().target_stride);
         f.forget({sheltered(200, {{1, 501}})});
         if (!now)
             check(f.selected() == 200 && f.slot_entity(1) == 200 && f.notes.empty(),
                   "test_forget_slots_and_unheld_selection: submission never writes and tells nothing");
         f.flush();
         check(f.last == KILN_OK && f.slot_entity(1) == 0 && f.next_check(1) == 0 &&
-                  std::all_of(f.aggro().begin() + at::kTargetStride, f.aggro().begin() + 2 * at::kTargetStride,
+                  std::all_of(f.aggro().begin() + L().target_stride, f.aggro().begin() + 2 * L().target_stride,
                               [](uint8_t b) { return b == 0; }),
               "test_forget_slots_and_unheld_selection: the sheltered slot is reset as the game resets one");
-        check(std::equal(other.begin(), other.end(), f.aggro().begin() + 4 * at::kTargetStride) && f.next_check(4) == 123,
+        check(std::equal(other.begin(), other.end(), f.aggro().begin() + 4 * L().target_stride) && f.next_check(4) == 123,
               "test_forget_slots_and_unheld_selection: another entity's slot is untouched");
         check(f.selected() == 0 && f.counter() == static_cast<uint16_t>(counter + 1) &&
-                  f.sel()[at::kTargetInfoFlagsOffset] == 0 && f.timer() == 0,
+                  f.sel()[at::info_flags(L())] == 0 && f.timer() == 0,
               "test_forget_slots_and_unheld_selection: an unheld sheltered selection is dropped (none, counter + 1, next "
               "change allowed now)");
         check(f.forgot.size() == 1 && f.forgot[0].slots == 1 && f.forgot[0].dropped == 200 && f.forgot[0].kept == 0 &&
@@ -752,8 +766,8 @@ void test_forget_slots_and_unheld_selection() {
 }
 void test_forget_held_target_kept() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 200);
-    put<int64_t>(f.aggro(), at::kSwitchTimerOffset, INT64_MAX);  // a preference or a pin holds it
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
+    put<int64_t>(f.aggro(), L().switch_timer, INT64_MAX);  // a preference or a pin holds it
     const auto selection = f.sel();
     f.slot(0, 200);
     f.forget({sheltered(200, {{1, 501}})});
@@ -767,7 +781,7 @@ void test_forget_held_target_kept() {
 }
 void test_forget_unrelated_current_target() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 300);
+    at::select(L(), f.sel().data(), f.sel().size(), 300);
     const auto selection = f.sel();
     f.slot(2, 200);
     f.forget({sheltered(200, {{1, 501}})});
@@ -777,7 +791,7 @@ void test_forget_unrelated_current_target() {
     check(f.forgot.size() == 1 && f.forgot[0].dropped == 0 && f.forgot[0].kept == 0 && f.forgot[0].slots == 1,
           "test_forget_unrelated_current_target: only the sheltered slot is reset");
     Fixture none;
-    at::select(none.sel().data(), none.sel().size(), 300);
+    at::select(L(), none.sel().data(), none.sel().size(), 300);
     const auto a = none.sel(), b = none.aggro();
     none.forget({sheltered(200, {{1, 501}})});
     none.flush();
@@ -787,7 +801,7 @@ void test_forget_unrelated_current_target() {
 }
 void test_forget_overlapping_owners_share_one_effect() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 200);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
     f.slot(0, 200);
     f.forget({sheltered(200, {{1, 501}, {2, 502}})});
     f.flush();
@@ -811,11 +825,11 @@ void test_forget_overlapping_owners_share_one_effect() {
 }
 void test_forget_release_is_not_target_none() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 200);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
     f.slot(0, 200);
     f.forget({sheltered(200, {{1, 501}, {2, 502}})});
     f.flush();
-    at::select(f.sel().data(), f.sel().size(), 200);  // the game picks the player again once sheltering ends
+    at::select(L(), f.sel().data(), f.sel().size(), 200);  // the game picks the player again once sheltering ends
     f.slot(5, 200);
     const auto a = f.sel(), b = f.aggro();
     const auto marks = f.store.marks;
@@ -853,7 +867,7 @@ void test_forget_release_is_not_target_none() {
 }
 void test_forget_claims_released_before_it_runs() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 200);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
     f.slot(0, 200);
     f.slot(1, 300);
     const auto a = f.sel(), b = f.aggro();
@@ -880,7 +894,7 @@ void test_forget_reevaluates_current_bytes() {
     // between submission and the step: the game moved the player to another slot and selected him
     f.slot(0, 400);
     f.slot(3, 200);
-    at::select(f.sel().data(), f.sel().size(), 200);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
     f.flush();
     check(f.slot_entity(0) == 400 && f.slot_entity(3) == 0 && f.selected() == 0 && f.forgot.size() == 1 &&
               f.forgot[0].dropped == 200,
@@ -888,7 +902,7 @@ void test_forget_reevaluates_current_bytes() {
 }
 void test_forget_failed_or_stale_has_no_effect() {
     Fixture f;
-    at::select(f.sel().data(), f.sel().size(), 200);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
     f.slot(0, 200);
     const auto a = f.sel(), b = f.aggro();
     f.store.fail_mark = target::kAggro;
@@ -944,7 +958,7 @@ void test_prefer_selects_and_arms() {
         f.flush();
         check(f.prefer_works == works && f.notes.size() == 1,
               "test_prefer_selects_and_arms: a reassertion with nothing to change has no work and tells nothing");
-        at::select(f.sel().data(), f.sel().size(), 300);  // the game picked another one
+        at::select(L(), f.sel().data(), f.sel().size(), 300);  // the game picked another one
         f.prefer(601, 200);
         f.flush();
         check(f.selected() == 200 && f.notes.size() == 2,
@@ -1042,7 +1056,7 @@ void test_prefer_ordering_and_staleness() {
     Fixture drift;
     drift.prefer(601, 200);
     drift.flush();
-    put<int64_t>(drift.aggro(), at::kSwitchTimerOffset, 44);  // someone else set the timer
+    put<int64_t>(drift.aggro(), L().switch_timer, 44);  // someone else set the timer
     drift.unprefer(601);
     drift.flush();
     const auto j = nlohmann::json::parse(drift.journal());
@@ -1060,8 +1074,114 @@ void test_prefer_ordering_and_staleness() {
     check(refused.last == KILN_ERR_UNAVAILABLE && refused.queue.outstanding() == 0 && refused.backend->prefers(11) == 0,
           "test_prefer_ordering_and_staleness: without both components READY it is refused, no raw fallback");
 }
-} // namespace
-int main() {
+// ---- the build's layout (game update 27054986) ----
+bool has(const char *s, const std::string &part) { return std::string(s).find(part) != std::string::npos; }
+bool has(const std::string &s, const std::string &part) { return s.find(part) != std::string::npos; }
+std::string hex(size_t n) {
+    char buf[24];
+    std::snprintf(buf, sizeof buf, "0x%zx", n);
+    return buf;
+}
+// Without a layout of this build (no kiln.types, a field gone or not what the codec writes) the binder refuses every
+// operation with the reason, writes nothing, and its ready says so (what PreferTarget, the shelter's aggro row and the
+// Gate field's mapping report).
+void test_layout_unknown_refuses() {
+    const at::Layout unknown{};
+    Fixture f(&unknown, "DynamicAggro.nextAllowedTargetChangeTime is not reflected on this build");
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    const auto a = f.sel(), b = f.aggro();
+    const unsigned marks = f.store.marks;
+    std::string why;
+    check(!f.backend->available(&why) &&
+              has(why, "gate:unmapped: ai.target: no layout for this build: ") &&
+              has(why, "nextAllowedTargetChangeTime is not reflected") && f.backend->layout_why() == why,
+          "test_layout_unknown_refuses: ready refuses with the reason (" + why + ")");
+    f.forget({sheltered(200, {{1, 501}})});
+    check(f.last == KILN_ERR_UNAVAILABLE && f.queue.outstanding() == 0 && f.waiting.empty(),
+          "test_layout_unknown_refuses: a shelter forget is refused, nothing queued");
+    f.prefer(7, 300);
+    check(f.last == KILN_ERR_UNAVAILABLE && f.prefer_works == 0 && f.backend->prefers(11) == 0,
+          "test_layout_unknown_refuses: PreferTarget is refused and holds no claim");
+    f.call(KILN_GATE_EFFECT_APPLY, 300);
+    check(f.results.size() == 1 && f.results[0].outcome == KILN_GATE_REFUSED &&
+              std::string(f.results[0].reason) ==
+                  "gate:unmapped: ai.target: no layout for this build: DynamicAggro.nextAllowedTargetChangeTime is not reflected on "
+                  "this build",
+          "test_layout_unknown_refuses: a Gate write is refused with the reason");
+    KilnContentValue v{};
+    const auto k = Fixture::key();
+    check(f.ops.read(f.ops.user, &k, &v) == KILN_ERR_UNAVAILABLE, "test_layout_unknown_refuses: the field reads unavailable");
+    f.flush();
+    check(f.sel() == a && f.aggro() == b && f.store.marks == marks && f.notes.empty() && f.forgot.empty() &&
+              f.internal(false) == 0,
+          "test_layout_unknown_refuses: not a byte written, nothing told");
+    at::Layout broken = L();
+    broken.switch_timer = 0x10;  // inside the slots
+    Fixture g(&broken);
+    check(!g.backend->available(&why) && has(why, "overlap") && g.backend->layout() == at::Layout{},
+          "test_layout_unknown_refuses: a layout that breaks the codec's relations is not kept, with its fault (" + why + ")");
+    Fixture ok;
+    check(ok.backend->available(&why) && ok.backend->layout() == L() && ok.backend->layout_why().empty(),
+          "test_layout_unknown_refuses: the build's own layout is ready");
+}
+// The game's components must be the reflected sizes: a binder given the other build's layout refuses at application
+// (never a write by another build's offsets) and says why.
+void test_other_build_sizes_refused() {
+    const at::Layout &other = g_layout == &aibuilds::kOld ? aibuilds::kNew : aibuilds::kOld;
+    Fixture f(&other);
+    at::select(L(), f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    const auto a = f.sel(), b = f.aggro();
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.last == KILN_OK && f.sel() == a && f.aggro() == b && f.notes.empty() && f.internal(false) == 0 &&
+              f.forgot.size() == 1 && f.forgot[0].status != KILN_WORLD_WRITE_DONE && f.forgot[0].slots == 0,
+          "test_other_build_sizes_refused: a forget over the other build's DynamicAggro size changes nothing");
+    f.call(KILN_GATE_EFFECT_APPLY, 300);
+    f.flush();
+    check(!f.results.empty() && f.results.back().outcome == KILN_GATE_REFUSED &&
+              has(f.results.back().reason, "component sizes do not match this build's reflected layout") && f.sel() == a &&
+              f.aggro() == b,
+          std::string("test_other_build_sizes_refused: a Gate write is refused (") + f.results.back().reason + ")");
+}
+// The bytes at the build's own offsets, written out (not derived from the layout under test): the slot the game resets,
+// its path query's next check, the dropped selection and the switch timer.
+void test_build_offsets_literal() {
+    const bool fresh = g_layout == &aibuilds::kNew;
+    const size_t aggro_size = fresh ? 0xaf0 : 0xb20, stride = fresh ? 0x1a8 : 0x1b0, queries = fresh ? 0x9f0 : 0xa20,
+                 timer = fresh ? 0xae0 : 0xb10, allow = fresh ? 0xae8 : 0xb18;
+    Fixture f;
+    check(f.aggro().size() == aggro_size && f.sel().size() == 0x888, "test_build_offsets_literal: the component sizes");
+    for (size_t i = 0; i < f.aggro().size(); ++i)
+        f.aggro()[i] = static_cast<uint8_t>(0x40 + i % 0x31);
+    put<uint32_t>(f.aggro(), 2 * stride + 0x34, 200);  // slot 2 names the sheltered player
+    put<int64_t>(f.aggro(), timer, 17);
+    put<uint32_t>(f.sel(), 0x64, 200);
+    put<uint16_t>(f.sel(), 0x80, 41);
+    f.sel()[0x82] = 9;
+    auto expected = f.aggro();
+    std::fill(expected.begin() + 2 * stride, expected.begin() + 3 * stride, 0);
+    std::fill(expected.begin() + queries + 2 * 0x28 + 8, expected.begin() + queries + 2 * 0x28 + 16, 0);
+    std::fill(expected.begin() + timer, expected.begin() + timer + 8, 0);  // the next change allowed now
+    auto expected_sel = f.sel();
+    put<uint32_t>(expected_sel, 0x64, 0);
+    put<uint16_t>(expected_sel, 0x80, 42);
+    expected_sel[0x82] = 0;
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.aggro() == expected && f.sel() == expected_sel && f.aggro()[allow] == expected[allow] && f.forgot.size() == 1 &&
+              f.forgot[0].slots == 1 && f.forgot[0].dropped == 200,
+          "test_build_offsets_literal: a forget resets slot 2 (" + hex(stride) + " bytes) and its next check at +" +
+              hex(queries + 2 * 0x28 + 8) + ", drops the selection and lets the timer at +" + hex(timer) + " go; nothing else");
+    Fixture p;
+    p.prefer(7, 300);
+    p.flush();
+    check(get<int64_t>(p.aggro(), timer) == std::numeric_limits<int64_t>::max() && get<uint32_t>(p.sel(), 0x64) == 300,
+          "test_build_offsets_literal: PreferTarget selects at +0x64 and arms the timer at +" + hex(timer));
+}
+
+void suite() {
     test_target_once_select_and_none();
     test_target_pin_already_selected();
     test_target_timer_only_release();
@@ -1083,6 +1203,27 @@ int main() {
     test_prefer_two_owners_share_the_timer();
     test_prefer_and_gate_pins();
     test_prefer_ordering_and_staleness();
+    test_layout_unknown_refuses();
+    test_other_build_sizes_refused();
+    test_build_offsets_literal();
+}
+}  // namespace
+
+int main() {
+    for (const auto &[layout, build] : {std::pair{&aibuilds::kOld, "26430253"}, std::pair{&aibuilds::kNew, "27054986"}}) {
+        g_layout = layout, g_build = build;
+        suite();
+    }
+    // the layouts the suite ran on are what the binder reads from each build's reflection
+    for (auto [make, layout, build] : {std::tuple{&aibuilds::old_build, &aibuilds::kOld, "26430253"},
+                                       std::tuple{&aibuilds::new_build, &aibuilds::kNew, "27054986"}}) {
+        auto b = make();
+        at::Layout read;
+        std::string why;
+        g_build = build;
+        check(at::read_layout(aibuilds::serve(b), &read, &why) && read == *layout,
+              "the suite's layout is the one read from this build's reflection");
+    }
     std::printf("gate_ai_target_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

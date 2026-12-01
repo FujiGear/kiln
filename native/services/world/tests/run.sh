@@ -3,7 +3,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:?set KILN_OUT}/world-host-test
 mkdir -p "$out"
-# Pure AI target byte codec, under ASan/UBSan.
+# AI target byte codec and its per-build layout (the game's reflection), under ASan/UBSan.
 "$here/ai_target_codec_test.sh"
 "$here/test-gate-ai-target.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"

@@ -2,6 +2,8 @@
 // gate: binder ai.target (frame[e:<id>].ai.target, registered by gate_frame.h: owned scalar and coordinated pair work of
 // the Gate's writes and holds, and the binder-internal forget and preference operations of kiln.combat's shelter and
 // kiln.creatures' PreferTarget through kiln.internal.world.aitarget; mapped from static analysis, unproven in a real game).
+// The component layout is the running build's (ai_target_layout.h: the game's reflection by name, every field it writes
+// checked); without one every operation is refused with the reason (ready()), never written by a compiled-in offset.
 #pragma once
 #include <algorithm>
 #include <atomic>
@@ -218,7 +220,19 @@ class Backend {
                 cell->works.fetch_sub(1, std::memory_order_acq_rel);
         }
     };
-    explicit Backend(Host host) : h_(host) {}
+    // `layout`: this build's (ai_target_layout.h read_layout); an invalid or unknown one is kept as unknown, and `why`
+    // (what read_layout said) is the reason every operation is refused with.
+    Backend(Host host, const aitarget::Layout &layout, const std::string &why = {})
+        : h_(host), layout_(aitarget::valid(layout) ? layout : aitarget::Layout{}) {
+        if (aitarget::valid(layout_))
+            return;
+        const char *bad = aitarget::invalid(layout);
+        // one line under the Gate's 160-byte reasons: every why of read_layout / invalid fits
+        layout_why_ = "gate:unmapped: ai.target: no layout for this build: " + (!why.empty() ? why : std::string(bad ? bad : "not read"));
+    }
+    const aitarget::Layout &layout() const { return layout_; }
+    // why every operation is refused for want of a layout ("" when this build's is known)
+    const std::string &layout_why() const { return layout_why_; }
     gateframe::FrameFieldOps ops() {
         gateframe::FrameFieldOps o{};
         o.field = gateframe::kAiTarget, o.user = this;
@@ -349,9 +363,9 @@ class Backend {
         }
         it->source = source;
         // as asked already (read on the tick thread, outside the step): no work. The work re-reads when it runs.
-        if (c->prefer_timer && sel && agg && sn == aitarget::kSelectedTargetsSize && an == aitarget::kDynamicAggroSize &&
-            aitarget::switch_timer(agg, an) == std::numeric_limits<int64_t>::max() &&
-            (aitarget::selected(sel, sn) == target || gate_claims(creature)))
+        if (c->prefer_timer && aitarget::selected_ok(layout_, sel, sn) && aitarget::aggro_ok(layout_, agg, an) &&
+            aitarget::switch_timer(layout_, agg, an) == std::numeric_limits<int64_t>::max() &&
+            (aitarget::selected(layout_, sel, sn) == target || gate_claims(creature)))
             return KILN_OK;
         auto w = std::make_unique<Work>();
         w->self = this, w->op = kOpPrefer, w->owner = owner, w->service = owner, w->mod = mod, w->source = source;
@@ -435,6 +449,9 @@ class Backend {
   private:
     using Id = std::tuple<uint64_t, uint64_t, uint64_t, uint64_t>;
     Host h_;
+    // this build's layout (valid, or unknown: then layout_why_ is why every operation is refused); set at construction
+    const aitarget::Layout layout_;
+    std::string layout_why_;
     std::atomic<uint64_t> epoch_{1};
     mutable std::mutex mu_;
     // Gate keys (including stamped/generation keys) and internal cells name the same physical target components.
@@ -524,6 +541,10 @@ class Backend {
         return c.valid && c.epoch == epoch_.load(std::memory_order_acquire) && c.key.a == k.a && c.key.b == k.b;
     }
     bool ready(std::string *why) const {
+        if (!layout_why_.empty()) {
+            *why = layout_why_;
+            return false;
+        }
         if (!h_.declaration || h_.declaration(h_.user, why) != KILN_OK) {
             if (why->empty())
                 *why = gateframe::AiTargetDeclaration::refusal(KILN_ERR_UNAVAILABLE);
@@ -542,11 +563,13 @@ class Backend {
         const auto stamp = life(static_cast<uint32_t>(k->a));
         if (stamp.known && (!stamp.generation || (k->b && k->b <= UINT32_MAX && k->b != stamp.generation)))
             return KILN_ERR_NOT_FOUND;
+        if (!layout_why_.empty())
+            return KILN_ERR_UNAVAILABLE;
         uint32_t n = 0;
         const uint8_t *p = h_.component ? h_.component(h_.user, static_cast<uint32_t>(k->a), kSelected, &n) : nullptr;
-        if (!p || n != aitarget::kSelectedTargetsSize)
+        if (!aitarget::selected_ok(layout_, p, n))
             return KILN_ERR_NOT_FOUND;
-        *out = value(aitarget::selected(p, n));
+        *out = value(aitarget::selected(layout_, p, n));
         return KILN_OK;
     }
     KilnResult prepare(const KilnGateKey *k, const KilnGateBindWrite *write, const KilnGateBindEffect *effect,
@@ -610,7 +633,7 @@ class Backend {
             (w->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR)) {
             uint32_t n = 0;
             const uint8_t *p = h_.component ? h_.component(h_.user, static_cast<uint32_t>(k->a), kSelected, &n) : nullptr;
-            if (!p || n != aitarget::kSelectedTargetsSize) {
+            if (!aitarget::selected_ok(layout_, p, n)) {
                 refuse(out, KILN_GATE_DROPPED, "gate:stale_key: ai.target removal selection is unavailable");
                 return KILN_OK;
             }
@@ -737,10 +760,10 @@ class Backend {
             return;
         guards.push_back({comp, offset, {data.begin() + offset, data.begin() + offset + n}});
     }
-    static void selection_guards(std::vector<Guard> &g, const std::vector<uint8_t> &a) {
-        add_guard(g, kSelected, aitarget::kTargetInfoEntityIdOffset, 4, a);
-        add_guard(g, kSelected, aitarget::kTargetInfoChangeCounterOffset, 2, a);
-        add_guard(g, kSelected, aitarget::kTargetInfoFlagsOffset, 1, a);
+    void selection_guards(std::vector<Guard> &g, const std::vector<uint8_t> &a) const {
+        add_guard(g, kSelected, aitarget::info_entity(layout_), 4, a);
+        add_guard(g, kSelected, aitarget::info_counter(layout_), 2, a);
+        add_guard(g, kSelected, aitarget::info_flags(layout_), 1, a);
     }
     static bool guards_match(const std::vector<Guard> &guards, const std::vector<uint8_t> &a,
                              const std::vector<uint8_t> &b) {
@@ -758,16 +781,15 @@ class Backend {
             std::copy_n(data.begin() + g.offset, g.bytes.size(), g.bytes.begin());
         }
     }
-    static bool selection_span(const Span &s) {
+    bool selection_span(const Span &s) const {
         if (s.component != kSelected)
             return false;
         const auto overlaps = [&](size_t at, size_t n) { return s.offset < at + n && at < s.offset + s.before.size(); };
-        return overlaps(aitarget::kTargetInfoEntityIdOffset, 4) ||
-               overlaps(aitarget::kTargetInfoChangeCounterOffset, 2) || overlaps(aitarget::kTargetInfoFlagsOffset, 1);
+        return overlaps(aitarget::info_entity(layout_), 4) || overlaps(aitarget::info_counter(layout_), 2) ||
+               overlaps(aitarget::info_flags(layout_), 1);
     }
-    static bool timer_span(const Span &s) {
-        return s.component == kAggro && s.offset < aitarget::kSwitchTimerOffset + 8 &&
-               aitarget::kSwitchTimerOffset < s.offset + s.before.size();
+    bool timer_span(const Span &s) const {
+        return s.component == kAggro && s.offset < layout_.switch_timer + 8 && layout_.switch_timer < s.offset + s.before.size();
     }
     static bool ending(const Work &w, const Record &r) {
         return r.active && ((w.event == KILN_GATE_EFFECT_END_HOLD && r.claim == w.claim) ||
@@ -792,11 +814,11 @@ class Backend {
             w.failure = KILN_GATE_REFUSED;
             return false;
         }
-        if (an != aitarget::kSelectedTargetsSize || bn != aitarget::kDynamicAggroSize)
-            return fail(w, KILN_GATE_REFUSED, "gate:unmapped: ai.target component sizes do not match this build");
+        if (!aitarget::selected_ok(layout_, a, an) || !aitarget::aggro_ok(layout_, b, bn))
+            return fail(w, KILN_GATE_REFUSED, "gate:unmapped: ai.target component sizes do not match this build's reflected layout");
         w.before_a.assign(a, a + an);
         w.before_b.assign(b, b + bn);
-        w.before_id = aitarget::selected(a, an);
+        w.before_id = aitarget::selected(layout_, a, an);
         w.before_life = life(w.before_id);
         w.applied_holds = w.holds_revision == w.cell->hold_revision ? w.holds : w.cell->desired;
         const bool cleanup = w.event == KILN_GATE_EFFECT_END_HOLD || w.event == KILN_GATE_EFFECT_END_ONCE;
@@ -877,16 +899,16 @@ class Backend {
                         }
                     }
         if (scalar && target != w.before_id)
-            aitarget::select(a, an, target);
+            aitarget::select(layout_, a, an, target);
         if (!w.applied_holds.empty())
-            aitarget::prefer_arm(b, bn);
+            aitarget::prefer_arm(layout_, b, bn);
         else if (cleanup && w.cell->timer_owned && !internal_claims(w.key.a))
-            aitarget::prefer_disarm(b, bn);  // the last claim: no pin left, no preference of kiln.creatures either
+            aitarget::prefer_disarm(layout_, b, bn);  // the last claim: no pin left, no preference of kiln.creatures either
         if (w.extra_edit)
             w.extra_edit(a, an, b, bn, w.extra_user);
         w.after_a.assign(a, a + an);
         w.after_b.assign(b, b + bn);
-        w.after_id = aitarget::selected(a, an);
+        w.after_id = aitarget::selected(layout_, a, an);
         w.after_life = life(w.after_id);
         w.prepared = true;
         return true;
@@ -903,11 +925,11 @@ class Backend {
             w.failure = KILN_GATE_REFUSED;
             return false;
         }
-        if (an != aitarget::kSelectedTargetsSize || bn != aitarget::kDynamicAggroSize)
-            return fail(w, KILN_GATE_REFUSED, "gate:unmapped: ai.target component sizes do not match this build");
+        if (!aitarget::selected_ok(layout_, a, an) || !aitarget::aggro_ok(layout_, b, bn))
+            return fail(w, KILN_GATE_REFUSED, "gate:unmapped: ai.target component sizes do not match this build's reflected layout");
         w.before_a.assign(a, a + an);
         w.before_b.assign(b, b + bn);
-        w.before_id = aitarget::selected(a, an);
+        w.before_id = aitarget::selected(layout_, a, an);
         w.before_life = life(w.before_id);
         w.forgot = KilnAiTargetForgetResult{};
         w.forgotten.clear();
@@ -926,29 +948,28 @@ class Backend {
                         }
             return any;
         };
-        for (size_t slot = 0; slot < aitarget::kTargetCount; ++slot) {
+        for (size_t slot = 0; slot < layout_.target_count; ++slot) {
             uint32_t id = 0;
-            std::memcpy(&id, b + aitarget::kTargetsOffset + slot * aitarget::kTargetStride + aitarget::kTargetEntityIdOffset,
-                        sizeof id);
+            std::memcpy(&id, b + aitarget::slot_entity(layout_, slot), sizeof id);
             if (!id || !claims_of(id, &w.forgotten))
                 continue;
-            aitarget::forget_slot(b, bn, static_cast<int>(slot));  // as the game resets a slot
+            aitarget::forget_slot(layout_, b, bn, static_cast<int>(slot));  // as the game resets a slot
             ++w.forgot.slots;
         }
         if (w.before_id && claims_of(w.before_id, nullptr)) {
-            if (aitarget::switch_timer(b, bn) == std::numeric_limits<int64_t>::max())
+            if (aitarget::switch_timer(layout_, b, bn) == std::numeric_limits<int64_t>::max())
                 w.forgot.kept = w.before_id;  // a preference or a pin holds it ("never")
             else {
                 // as the game drops a target: none, the change counted, flags 0; and the next change allowed now
-                aitarget::select(a, an, 0);
-                aitarget::prefer_disarm(b, bn);
+                aitarget::select(layout_, a, an, 0);
+                aitarget::prefer_disarm(layout_, b, bn);
                 w.forgot.dropped = w.before_id;
                 claims_of(w.before_id, &w.forgotten);
             }
         }
         w.after_a.assign(a, a + an);
         w.after_b.assign(b, b + bn);
-        w.after_id = aitarget::selected(a, an);
+        w.after_id = aitarget::selected(layout_, a, an);
         w.after_life = life(w.after_id);
         w.prepared = true;
         return true;
@@ -965,18 +986,18 @@ class Backend {
             if (!alive(it->target_life, it->target))
                 return fail(w, KILN_GATE_DROPPED, "gate:stale_key: ai.target destination lifetime changed");
             if (!gate_claims(entity) && w.before_id != it->target)
-                aitarget::select(a, an, it->target);
-            aitarget::prefer_arm(b, bn);
+                aitarget::select(layout_, a, an, it->target);
+            aitarget::prefer_arm(layout_, b, bn);
         } else if (w.claim_revision == c.prefer_revision && c.prefers.empty() && c.prefer_timer && !gate_claims(entity)) {
             // the last claim's release: the timer goes "now" only while it is still the preferences' "never"
-            if (aitarget::switch_timer(b, bn) == std::numeric_limits<int64_t>::max())
-                aitarget::prefer_disarm(b, bn);
+            if (aitarget::switch_timer(layout_, b, bn) == std::numeric_limits<int64_t>::max())
+                aitarget::prefer_disarm(layout_, b, bn);
             else
                 w.drifted = true;
         }
         w.after_a.assign(a, a + an);
         w.after_b.assign(b, b + bn);
-        w.after_id = aitarget::selected(a, an);
+        w.after_id = aitarget::selected(layout_, a, an);
         w.after_life = life(w.after_id);
         w.prepared = true;
         return true;
@@ -1229,15 +1250,14 @@ class Backend {
                 add_guard(r.guards, s.component, s.offset, s.after.size(), bytes(s.component, w.after_a, w.after_b));
             selection_guards(r.guards, w.after_a);
             // Slot effects depend on slot identity and query time, including bytes which happened not to change.
-            for (size_t slot = 0; slot < aitarget::kTargetCount; ++slot)
+            for (size_t slot = 0; slot < layout_.target_count; ++slot)
                 for (const auto &s : spans) {
-                    const size_t start = aitarget::kTargetsOffset + slot * aitarget::kTargetStride;
-                    const size_t query = aitarget::kPathQueriesOffset + slot * aitarget::kPathQueryStride +
-                                         aitarget::kPathNextCheckTimeOffset;
+                    const size_t start = aitarget::slot_start(layout_, slot);
+                    const size_t query = aitarget::slot_next_check(layout_, slot);
                     if (s.component == kAggro &&
-                        ((s.offset < start + aitarget::kTargetStride && start < s.offset + s.after.size()) ||
+                        ((s.offset < start + layout_.target_stride && start < s.offset + s.after.size()) ||
                          (s.offset < query + 8 && query < s.offset + s.after.size()))) {
-                        add_guard(r.guards, kAggro, start + aitarget::kTargetEntityIdOffset, 4, w.after_b);
+                        add_guard(r.guards, kAggro, aitarget::slot_entity(layout_, slot), 4, w.after_b);
                         add_guard(r.guards, kAggro, query, 8, w.after_b);
                     }
                 }
@@ -1253,8 +1273,8 @@ class Backend {
             c.timer_owned = true;
             c.timer_guards.clear();
             selection_guards(c.timer_guards, w.after_a);
-            add_guard(c.timer_guards, kAggro, aitarget::kSwitchTimerOffset, 8, w.after_b);
-            add_guard(c.timer_guards, kAggro, aitarget::kAllowTargetSwitchesOffset, 1, w.after_b);
+            add_guard(c.timer_guards, kAggro, layout_.switch_timer, 8, w.after_b);
+            add_guard(c.timer_guards, kAggro, layout_.allow_switches, 1, w.after_b);
             c.timer_target = w.after_id;
             c.timer_life = w.after_life;
         } else if (cleanup)
@@ -1443,4 +1463,18 @@ class Backend {
         return out + "]}";
     }
 };
+// What frame[e:<id>].ai.target's descriptor says (gate_frame.cpp hands it to the Binder): the declaration's refusal, else
+// the layout's (unknown on this build: gate:unmapped with the reason), else mapped (KILN_OK, why empty).
+inline KilnResult mapping(KilnResult declaration, const std::string &declaration_why, const Backend &backend, std::string *why) {
+    if (declaration != KILN_OK) {
+        *why = declaration_why;
+        return declaration;
+    }
+    if (!backend.layout_why().empty()) {
+        *why = backend.layout_why();
+        return KILN_ERR_UNAVAILABLE;
+    }
+    why->clear();
+    return KILN_OK;
+}
 } // namespace kw::gatetarget

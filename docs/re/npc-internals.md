@@ -470,6 +470,13 @@ leaf, and what to write so it lets go of one it has. No new hook: kiln.npcai's l
 - **The slot cleanup** `0x13dbd0` (after the sort's bookkeeping): a slot whose entity is gone, or fails its component and distance tests,
   is reset by `0x167e80(DynamicAggro*, i)`: `memset(&targets[i], 0, 0x1b0)` and `pathQueries[i].nextCheckTime (+0xa28 + i x 0x28) = 0`.
   It never asks `Hostile` again: a target that turned non-hostile keeps its slot while its aggro lasts.
+- **Server 27054986** (game update 2026-12-01): `AggroTarget` lost `faction` (+0x50) and has `currentTargetId` +0x60 where `targetId`
+  +0x64 was, 0x1b0 -> 0x1a8 bytes; `DynamicAggro` 0xb20 -> 0xaf0 (`pathQueries` +0x9f0, `nextAllowedTargetChangeTime` +0xae0,
+  `allowTargetSwitches` +0xae8); `entityId` +0x34 and `SelectedTargets` unchanged (the reflection, struct diff of the lane
+  gu-27054986). The slot reset is `0x16b180` there, the same code over the new sizes: `memset(&targets[i], 0, 0x1a8)` and
+  `nextCheckTime (+0x9f8 + i x 0x28) = 0` (static read, the byte pattern `imul rcx, rdx, 0x1a8; xor edx, edx; mov r8d, 0x1a8`).
+  Kiln's ai.target binder (kiln.world `gate_ai_target.h`) takes every one of these offsets from the build's reflection by name
+  (`ai_target_layout.h`), so it writes what the game's own reset writes on either build.
 - **The choice.** The sort `0x13be50` takes the Alarmed slots with an entity. With `allowTargetSwitches` 0, the current target
   (`SelectedTargets.targets[0].targetEntityId` +0x64) is kept while it has a slot. Then: no Alarmed slot and a current target: the
   target is dropped at once (`0x13f0ff`: +0x64 = 0, `changeCounter` +0x80 + 1, `flags` +0x82 = 0); a best slot that is another entity:
