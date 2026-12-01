@@ -2615,16 +2615,22 @@ fn auto_loot_plus_beside_kiln_auto_loot_is_a_warning_in_each_shape() {
     auto_loot_profile(&f, true, serde_json::json!({}));
     assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
 
-    // hand-installed: its own folder (by name, or by its mod.json id under another name)
-    for (folder, manifest) in [("mods/AutoLootPlus", None), ("mods/My Auto Loot", Some(r#"{"id":"auto-loot-plus","name":"Auto Loot Plus","version":"1.1.8"}"#))] {
+    // hand-installed: its own folder that a loader runs (by name, or by its mod.json id under another name)
+    let manifest = r#"{"id":"auto-loot-plus","name":"Auto Loot Plus","version":"1.1.8"}"#;
+    for folder in ["mods/AutoLootPlus", "mods/My Auto Loot"] {
         let f = Fx::healthy("ald-folder");
         auto_loot_profile(&f, true, serde_json::json!({}));
-        f.w(&format!("{folder}/{}", if manifest.is_some() { "mod.json" } else { "config.txt" }), manifest.unwrap_or("radius=15"));
+        f.w(&format!("{folder}/mod.json"), manifest);
         let r = build(&f.input());
         assert!(finding(&r, "auto-loot-double").text.contains("Auto Loot Plus"), "{folder}");
         auto_loot_profile(&f, false, serde_json::json!({}));
         assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "{folder} with Kiln Auto Loot off");
     }
+    // review 32.3: Auto Loot Plus Lite's settings folder left behind (config.txt alone, its DLL gone) runs nothing
+    let f = Fx::healthy("ald-settings-only");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("mods/auto-loot-plus/config.txt", "radius=15");
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "settings alone");
     // another mod's folder: nothing
     let f = Fx::healthy("ald-other-folder");
     auto_loot_profile(&f, true, serde_json::json!({}));
@@ -2656,6 +2662,12 @@ fn an_auto_loot_plus_log_counts_only_from_the_last_start() {
 fn xhl_auto_loot_beside_kiln_auto_loot_is_the_same_warning() {
     let f = Fx::healthy("ald-xhl");
     auto_loot_profile(&f, true, serde_json::json!({"xhl": [{"id": "xhl-auto-loot", "version": "2.1.0", "path": "p", "enabled": true}]}));
+    let r = build(&f.input());
+    let x = finding(&r, "auto-loot-double");
+    // XHL Auto Loot picks up drops on the ground and smashes nothing
+    assert!(x.text.contains("XHL Auto Loot") && x.text.contains("both pick up the same things"), "{}", x.text);
+    // his own package as the Library imports it: an EML mod
+    auto_loot_profile(&f, true, serde_json::json!({"eml": [{"id": "xhl-auto-loot", "version": "2.1.0", "path": "p", "enabled": true}]}));
     assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
     auto_loot_profile(&f, true, serde_json::json!({"kiln": [{"id": "xhl-auto-loot", "version": "0.1.0", "path": "p", "enabled": true}]}));
     assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
@@ -2776,4 +2788,34 @@ fn a_mods_log_tail_is_bounded_while_it_is_read() {
         std::os::unix::fs::symlink(f.game.join("small.log"), f.game.join("link.log")).unwrap();
         assert_eq!(mod_log_tail(&f.game.join("link.log"), 4096).unwrap_err(), "a link, not followed");
     }
+}
+
+/// auto-loot-double: "written at the last start" is measured from the start time on proxy.log's first line, not from the
+/// file's last write less two minutes. A player who turned Auto Loot Plus off and started again within two minutes has an
+/// auto-loot-plus.log from the run before: no finding. The local time's offset comes from the file's own time.
+#[test]
+fn an_auto_loot_plus_log_from_the_run_before_a_quick_restart_does_not_count() {
+    let f = Fx::healthy("ald-restart");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("auto-loot-plus.log", "[ALP] pattern found\n");
+    let t0 = crate::util::unix(SystemTime::now()) - 600;
+    for offset in [0i64, 19_800, -25_200] {
+        let (y, mo, d, h, mi, s) = crate::util::utc_secs(t0 + offset);
+        f.w("kiln/logs/proxy.log", format!(
+            "Kiln proxy 0.2.0-dev.32.3 (dinput8.dll, pid 412) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\nchain: profile: chain\\alp\\dinput8.dll loaded at 0000000180000000\r\n"));
+        let at = |secs: i64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64);
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(t0 + 40)); // its last line 40 s into the start
+        assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), Some(at(t0 - 2)), "offset {offset}");
+        // the run before ended 60 s before this start
+        set_mtime(&f.game.join("auto-loot-plus.log"), at(t0 - 60));
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "offset {offset}: the log of the run before");
+        // written in this start, before the proxy's last line
+        set_mtime(&f.game.join("auto-loot-plus.log"), at(t0 + 3));
+        assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("auto-loot-plus.log"), "offset {offset}");
+    }
+    // a first line whose time does not fit the file's (written 20 minutes later): the file's time less two minutes
+    let (y, mo, d, h, mi, s) = crate::util::utc_secs(t0);
+    f.w("kiln/logs/proxy.log", format!("Kiln proxy 0.2.0-dev.32.3 (dinput8.dll, pid 412) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\n"));
+    set_mtime(&f.game.join("kiln/logs/proxy.log"), SystemTime::UNIX_EPOCH + std::time::Duration::from_secs((t0 + 1200 + 450) as u64));
+    assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), None);
 }

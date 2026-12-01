@@ -2792,32 +2792,71 @@ fn mod_data_logs(game: &Path, install: Option<&GameInstall>, launcher: Option<&P
     out
 }
 
-/// Other auto loot mods that smash and loot what Kiln Auto Loot does: (profile id, name, folder names of a copy installed
-/// by hand in the game's mods/, its mod.json id there, its own log in the game folder). Auto Loot Plus: imported from its
-/// package a native `auto-loot-plus` (dinput8.dll) and an EML `auto-loot-plus`; installed by hand mods/AutoLootPlus
-/// (mod.json id auto-loot-plus), its native part writing auto-loot-plus.log next to the game. XHL Auto Loot: XHL's Kiln
-/// build or his XHL-Core plugin, `xhl-auto-loot` in the Library, mods/XHL-Auto-Loot (mod.json id XHL-Auto-Loot).
-const OTHER_AUTO_LOOT: [(&str, &str, &[&str], &str, Option<&str>); 2] = [
-    ("auto-loot-plus", "Auto Loot Plus", &["AutoLootPlus", "auto-loot-plus"], "auto-loot-plus", Some("auto-loot-plus.log")),
-    ("xhl-auto-loot", "XHL Auto Loot", &["XHL-Auto-Loot"], "XHL-Auto-Loot", None),
+/// Other auto loot mods that do what Kiln Auto Loot does: (profile id, name, what both do, folder names of a copy installed
+/// by hand in the game's mods/, its mod.json id there, its own log in the game folder). Auto Loot Plus (and Lite, the same
+/// Library id): imported from its package a native `auto-loot-plus` (dinput8.dll) and, Full only, an EML `auto-loot-plus`;
+/// installed by hand mods/AutoLootPlus or mods/auto-loot-plus (mod.json id auto-loot-plus), its native part writing
+/// auto-loot-plus.log next to the game. XHL Auto Loot (picks up drops on the ground, smashes nothing): XHL's Kiln build,
+/// his EML + XHL-Core package (an EML `xhl-auto-loot` in the Library) or plugin, mods/XHL-Auto-Loot (mod.json id
+/// XHL-Auto-Loot).
+const OTHER_AUTO_LOOT: [(&str, &str, &str, &[&str], &str, Option<&str>); 2] = [
+    ("auto-loot-plus", "Auto Loot Plus", "smash and loot", &["AutoLootPlus", "auto-loot-plus"], "auto-loot-plus", Some("auto-loot-plus.log")),
+    ("xhl-auto-loot", "XHL Auto Loot", "pick up", &["XHL-Auto-Loot"], "XHL-Auto-Loot", None),
 ];
 
 /// Kiln's own auto loot mod.
 const KILN_AUTO_LOOT: &str = "kiln-auto-loot";
 
-/// When the last start began, for "written at the last start": the proxy writes kiln/logs/proxy.log anew in the first
-/// milliseconds of every start (before any chained DLL loads); without it, kiln/state/boot.json. Two minutes earlier, so
-/// that a log a chained DLL finished before the proxy's last line still counts.
+/// When the last start began, for "written at the last start": the time on proxy.log's first line ([`proxy_start`]); without
+/// it, kiln/logs/proxy.log's or kiln/state/boot.json's last write less two minutes (the proxy's last line can come after a
+/// chained DLL's, and its entry-gate line after the core's boot).
 fn last_start(game: &Path) -> Option<SystemTime> {
+    if let Some(t) = proxy_start(&rel(game, crate::paths::game::PROXY_LOG)) {
+        return Some(t);
+    }
     let at = [crate::paths::game::PROXY_LOG, crate::paths::game::BOOT_JSON].iter()
         .find_map(|r| std::fs::metadata(rel(game, r)).and_then(|m| m.modified()).ok())?;
     at.checked_sub(std::time::Duration::from_secs(120))
 }
 
+/// When the proxy began the last start, less 2 s: proxy.log's first line, written anew before any chained DLL loads, is
+/// `Kiln proxy <version> (dinput8.dll, pid <n>) YYYY-MM-DD HH:MM:SS` in local time (native/proxy/dinput8.cpp open_log). The
+/// clock's offset from UTC is the whole quarter hour that puts that time just before the file's last write (the proxy's
+/// lines end seconds after its first, its entry-gate line after the core's boot). None when the line or the times do not
+/// fit (more than 7.5 minutes apart, an offset beyond 14 hours).
+fn proxy_start(proxy: &Path) -> Option<SystemTime> {
+    let (bytes, _) = head(proxy, 512).ok()??;
+    let text = String::from_utf8_lossy(&bytes);
+    let line = text.lines().next()?.trim_end();
+    if !line.starts_with("Kiln proxy ") || line.len() < 19 + 11 {
+        return None;
+    }
+    let stamp = line.get(line.len() - 19..)?.as_bytes();
+    let num = |a: usize, b: usize| -> Option<i64> {
+        stamp.get(a..b)?.iter().try_fold(0i64, |n, c| c.is_ascii_digit().then(|| n * 10 + i64::from(c - b'0')))
+    };
+    if (stamp[4], stamp[7], stamp[10], stamp[13], stamp[16]) != (b'-', b'-', b' ', b':', b':') {
+        return None;
+    }
+    let (y, mo, d, h, mi, s) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    let local = crate::util::days_from_civil(y, mo as u32, d as u32) * 86_400 + h * 3600 + mi * 60 + s;
+    let written = crate::util::unix(std::fs::metadata(proxy).ok()?.modified().ok()?);
+    let offset = (local - written + 450).div_euclid(900) * 900;
+    let start = local - offset;
+    if offset.abs() > 14 * 3600 || !(-2..450).contains(&(written - start)) || start < 2 {
+        return None;
+    }
+    Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs((start - 2) as u64))
+}
+
 /// (0.2.0-dev.32.3, HTR's barrel case) `auto-loot-double`: Kiln Auto Loot is on in the profile and another auto loot mod
-/// ([`OTHER_AUTO_LOOT`]) runs beside it: on in the profile (any kind), its own folder in the game's mods/ (by name or by its
-/// mod.json id; only when the profile does not list it, else the profile's switch decides and the folder is Kiln's copy),
-/// or its own log written at the last start ([`last_start`]).
+/// ([`OTHER_AUTO_LOOT`]) runs beside it: on in the profile (any kind), its own folder in the game's mods/ that a loader runs
+/// (by name with a mod.json or native-plugin.ini, or by its mod.json id; a folder of settings alone runs nothing; only when
+/// the profile does not list the mod, else the profile's switch decides and the folder is Kiln's copy), or its own log
+/// written at the last start ([`last_start`]).
 fn check_auto_loot_double(cx: &mut Ctx, game: &Path, profile: Option<&ProfileFile>) {
     let Some(p) = profile else { return };
     if !p.mods.kiln.iter().any(|m| m.enabled && m.id == KILN_AUTO_LOOT) { return; }
@@ -2837,16 +2876,21 @@ fn check_auto_loot_double(cx: &mut Ctx, game: &Path, profile: Option<&ProfileFil
             .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_owned)),
         _ => None,
     };
+    // what a loader runs: an EML mod (mod.json) or an XHL-Core plugin (native-plugin.ini); Auto Loot Plus Lite's
+    // config.txt alone, left when its DLL is gone, runs nothing (the DLL, when it runs, writes its log)
+    let runs = |f: &Path| ["mod.json", "native-plugin.ini"].iter().any(|n| std::fs::symlink_metadata(f.join(n)).is_ok_and(|m| m.is_file()));
     let since = last_start(game);
     let mut found: Vec<String> = Vec::new();
-    for (id, name, own_folders, own_id, log) in OTHER_AUTO_LOOT {
+    let mut smash = false;
+    for (id, name, what, own_folders, own_id, log) in OTHER_AUTO_LOOT {
         let listed = switches(id);
         let own = || folders.iter().find(|f| {
-            own_folders.iter().any(|x| x.eq_ignore_ascii_case(&folder_name(f)))
+            (own_folders.iter().any(|x| x.eq_ignore_ascii_case(&folder_name(f))) && runs(f))
                 || manifest_id(f).is_some_and(|m| m.eq_ignore_ascii_case(own_id) || m.eq_ignore_ascii_case(id))
         });
         let fresh_log = || log.filter(|l| since.is_some_and(|s| std::fs::symlink_metadata(rel(game, l))
             .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= s))));
+        let before = found.len();
         if listed.iter().any(|on| *on) {
             found.push(format!("{name} is on in the profile"));
         } else if let Some(f) = listed.is_empty().then(own).flatten() {
@@ -2854,11 +2898,13 @@ fn check_auto_loot_double(cx: &mut Ctx, game: &Path, profile: Option<&ProfileFil
         } else if let Some(l) = fresh_log() {
             found.push(format!("{name} wrote {l} at the last start"));
         }
+        smash |= found.len() > before && what == "smash and loot";
     }
     if found.is_empty() { return; }
     cx.find("auto-loot-double", Level::Warning, format!(
-        "Kiln Auto Loot and {} both run in this game ({}): both smash and loot the same things. Turn one of them off.",
-        if found.len() == 1 { "another auto loot mod" } else { "other auto loot mods" }, found.join("; ")));
+        "Kiln Auto Loot and {} both run in this game ({}): both {} the same things. Turn one of them off.",
+        if found.len() == 1 { "another auto loot mod" } else { "other auto loot mods" }, found.join("; "),
+        if smash { "smash and loot" } else { "pick up" }));
 }
 
 /// Identify packages without the general detector's INI/DLL probes: a report reads manifests, never native payloads.
