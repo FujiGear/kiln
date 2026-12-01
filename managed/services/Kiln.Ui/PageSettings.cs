@@ -400,11 +400,12 @@ internal sealed partial class PageSettings : IKilnPage
         var clicked = ui.ListRow("##" + key, row, new UiWidgetOptions { Selected = selected });
         var st = ui.LastWidget;
         if (index >= 0 && st.MaxX > st.MinX) _modRowW = st.MaxX - st.MinX;
-        if (row.Icon is null && st.MaxY > st.MinY)
+        if (row.Icon is null && !tile && st.MaxY > st.MinY)
         {
             // no picture (this game build lacks the art, it did not load): Kiln's glyph in the row's icon slot (kiln.ui.widgets'
-            // list row: 13 units in, the ModIcon slot in a 2-unit frame centred on the row; a tile's icon is 22 units)
-            float box = (tile ? 22 : ModIcon + 4) * s, inset = (tile ? 0 : 5) * s, bx = st.MinX + 13 * s, by = (st.MinY + st.MaxY - box) / 2;
+            // list row: 13 units in, the ModIcon slot in a 2-unit frame centred on the row); a tile without its picture has no
+            // icon space (its name starts there), so it shows its name alone
+            float box = (ModIcon + 4) * s, inset = 5 * s, bx = st.MinX + LinePad * s, by = (st.MinY + st.MaxY - box) / 2;
             SettingsIcons.Fallback(ui, o, bx + inset, by + inset, bx + box - inset, by + box - inset, t[UiToken.CaptionGold]);
         }
         if (st.Focused) ctx.Focused(key);
