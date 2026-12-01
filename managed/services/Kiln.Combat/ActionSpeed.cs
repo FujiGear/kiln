@@ -126,7 +126,8 @@ public static class ActionSpeed
     [AnyThread]
     public static double Get(EntityId player, ActionKind kind) => ActionSpeedState.Get(player, kind);
 
-    // ---- weapon classes (since 0.2.0-dev.32.9, kiln#172) ----
+    // ---- weapon classes (since 0.2.0-dev.32.9, kiln#172). Names of their own, not overloads of the kinds' methods: the API
+    // is additive in source (docs/kiln/modding/contract.md, "Additive in source") ----
 
     /// <summary>The game's weapon classes known here, in the game's order: read from the game's data with the item catalog
     /// (a server or host), or the server's list on a joined client. Empty until then.</summary>
@@ -152,15 +153,15 @@ public static class ActionSpeed
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void SetDefault(WeaponCategory category, double multiplier) =>
-        ActionSpeedState.WriteClass(nameof(SetDefault), category, null, multiplier);
+    public static void SetCategoryDefault(WeaponCategory category, double multiplier) =>
+        ActionSpeedState.WriteClass(nameof(SetCategoryDefault), category, null, multiplier);
 
     /// <summary>Removes this mod's default for one weapon class. Server or host only, tick thread.</summary>
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void ClearDefault(WeaponCategory category) =>
-        ActionSpeedState.WriteClass(nameof(ClearDefault), category, null, null);
+    public static void ClearCategoryDefault(WeaponCategory category) =>
+        ActionSpeedState.WriteClass(nameof(ClearCategoryDefault), category, null, null);
 
     /// <summary>Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class
     /// for that player. Server or host only, tick thread.</summary>
@@ -170,25 +171,25 @@ public static class ActionSpeed
     /// <paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void Set(EntityId player, WeaponCategory category, double multiplier) =>
-        ActionSpeedState.WriteClass(nameof(Set), category, player, multiplier);
+    public static void SetCategory(EntityId player, WeaponCategory category, double multiplier) =>
+        ActionSpeedState.WriteClass(nameof(SetCategory), category, player, multiplier);
 
     /// <summary>Removes this mod's value for one player and weapon class (its default of that class applies again).</summary>
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    public static void Clear(EntityId player, WeaponCategory category) =>
-        ActionSpeedState.WriteClass(nameof(Clear), category, player, null);
+    public static void ClearCategory(EntityId player, WeaponCategory category) =>
+        ActionSpeedState.WriteClass(nameof(ClearCategory), category, player, null);
 
     /// <summary>The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped. 1.0 for a
     /// class nobody set. Readable on any side (a joined client: the server's).</summary>
     [AnyThread]
-    public static double Get(EntityId player, WeaponCategory category) => ActionSpeedState.Get(player, category);
+    public static double GetCategory(EntityId player, WeaponCategory category) => ActionSpeedState.Get(player, category);
 
     /// <summary>The multiplier an action of <paramref name="kind"/> with an item of <paramref name="category"/> runs at:
     /// the kind's effective multiplier times the class's, clamped to [<see cref="Min"/>, <see cref="Max"/>]. Any thread.</summary>
     [AnyThread]
-    public static double Get(EntityId player, ActionKind kind, WeaponCategory category) => ActionSpeedState.Get(player, kind, category);
+    public static double GetEffective(EntityId player, ActionKind kind, WeaponCategory category) => ActionSpeedState.Get(player, kind, category);
 
     /// <summary>An effective value changed (any side).</summary>
     /// <remarks>Raised on the thread that changed it: the server's tick thread, or a joined client's main thread when the

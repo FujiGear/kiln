@@ -341,10 +341,10 @@ multipliers for melee, bow and tool actions. Players see nothing new until a mod
 
 | Layer | What |
 |---|---|
-| C table | `kiln.combat.speed` v1 (`native/core/abi/services/kiln_action_speed.h`): `set_rates` (the whole effective table), `status`, `item_kinds`, `set_item_kinds` |
+| C table | `kiln.combat.speed` v1 (`native/core/abi/services/kiln_action_speed.h`): `set_rates` (the whole effective table), `status`, `item_kinds`, `set_item_kinds`; since 0.2.0-dev.32.9 (appended) `set_class_rates`, `weapon_classes`, `set_weapon_classes` |
 | Native | `native/services/combat/action_speed.cpp` (links, wraps, items), `speed_core.h` (the logic, host-tested by `tests/speed_test.cpp`) and the melee sampler's `sampler_core.h` / `sampler_bind.h` / `sampler_seh.cpp` (host-tested by `tests/sampler_test.cpp`, ASan/UBSan and TSan), in kiln-combat.dll |
 | Symbols | `sigdb/symbols/server.d/combat-speed.json`, `client.d/combat-speed.json` (features `combat.action_speed`, `combat.action_speed.client`, `combat.bow_timing`, `combat.melee_sampling`); checks `tools/sigport/tests/test_combat_speed.py` |
-| Managed | `Kiln.ActionSpeed` in Kiln.Combat (`ActionSpeed.cs`, `ActionSpeedState.cs`, `ActionSpeedRelay.cs`, `ActionSpeedCaps.cs`); tests `managed/tests/Kiln.Contract.Tests/ActionSpeedTests.cs` |
+| Managed | `Kiln.ActionSpeed` in Kiln.Combat (`ActionSpeed.cs`, `ActionSpeedState.cs`, `ActionSpeedRelay.cs`, `ActionSpeedCaps.cs`; since 0.2.0-dev.32.9 `WeaponCategory.cs`, `ActionSpeedClasses.cs`); tests `managed/tests/Kiln.Contract.Tests/ActionSpeedTests.cs` |
 
 ### The API
 ```csharp
@@ -367,6 +367,48 @@ if (!ActionSpeed.Available) Log.Warn(ActionSpeed.Status.Reason);
   joined client they throw `InvalidOperationException`. `Get`, `Status`, `Available` and `Changed` work on any side.
 - **1.0 is the game:** with every value at 1, nothing is hooked at all. The first value other than 1 installs the links
   and wraps (once); from then on a site whose rates are 1 returns at once.
+
+### Weapon categories (since 0.2.0-dev.32.9)
+A second layer by weapon class: the game's own weapon categories (one-handed swords, greatswords, daggers, bows, ...).
+Kiln has no list of them: kiln.combat.speed reads them from the game's data with the item catalog (the item registry's
+weapon categories, one per `keen::WeaponCategoryType`, and each item's `weaponCategoryReference`; 16 on the current
+builds). Evidence: [../../re/action-speed.md](../../re/action-speed.md) ("Weapon classes").
+```csharp
+var oneHanded = new WeaponCategory("OneHandSword");     // the game's name; usable in OnLoad, before the data is read
+ActionSpeed.SetCategoryDefault(oneHanded, 1.15);               // this mod's value for every player
+ActionSpeed.SetCategory(player, new WeaponCategory("GreatSword"), 1.12);
+ActionSpeed.ClearCategory(player, oneHanded); ActionSpeed.ClearCategoryDefault(oneHanded);
+double c = ActionSpeed.GetCategory(player, oneHanded);                     // the effective category layer
+double r = ActionSpeed.GetEffective(player, ActionKind.Melee, oneHanded);   // what a one-handed swing runs at: kind x category
+foreach (var w in ActionSpeed.WeaponCategories) Log.Info($"{w.Name} ({w.DisplayName}) 0x{w.Id:x8}");
+WeaponCategory? held = ActionSpeed.WeaponCategoryOf(item);         // an item's category, or null
+```
+- **What it multiplies:** the rate of a classified step is the kind's rate times the category rate of the action's used
+  item, clamped to [0.5, 10] (`clamp(Melee x GreatSword)` for a greatsword swing). The bow site takes the category of
+  the bow the clock last classified for that player. An item without a category (tools, most non-weapons) takes the
+  kind's rate alone. The melee sampler gates on the player's highest category.
+- **Per mod, authority, unload, leaves, range:** as for the kinds. Names compare without regard to case; a name the game
+  does not have changes nothing, and kiln.log says so once (`weapon class "X" is not one of this game's (...)`).
+- **Before the categories are known** (a mod's `OnLoad`, before a world loaded): the values are kept and go to the native
+  table once the item catalog was read (Kiln's service tick); `Status.WeaponCategories` is false until then, with the
+  reason in `Status.Reason`. `WeaponCategory.IsKnown` and `Id` answer once they are known.
+- **Multiplayer:** `kiln:speed` message 3 sends the server's categories and each classified item's category with the
+  item list, message 4 the category layers with every rates message. A client of an older Kiln ignores both (kiln.net
+  drops unknown message ids) and predicts with the kinds alone; the server stays in charge.
+- **Native:** `KilnActionItemKind.weapon_class` (the first reserved byte; 0 = none) carries an item's category id (1 +
+  the game's `WeaponCategoryType` value); `set_class_rates` takes rows `{entity (0 = every player), weapon_class, rate}`.
+- **kiln.log:** `weapon classes: 16 from the game's data (OneHandAxe, ..., GreatSword); N of the classified items have
+  one`, or `weapon classes are off: <reason> (the action kinds work as before)`.
+
+### The game's own speed skills (Heavy Hitter, Swift Blades)
+They are not multipliers in the game, so no factor can be read from it (kiln#172). The weapons' own sequences carry
+extra combo opportunities gated by the skill with an earlier hand-over to the next swing (the greatsword's three swings
+816 / 900 / 1316 ms, with Heavy Hitter 716 / 816 / 1116 ms; the one-handed sword's 550 / 550 / 800 ms, with Swift Blades
+450 / 450 / 760 ms). The game takes the first registered opportunity per input, so on the greatsword's second swing the
+default one wins. The swing itself and its hit stay at the game's time; `ActionSpeed` speeds the whole action. The node's
+"+10%" / "+15%" is its tooltip value. Measured and reproduced to the step (60 steps a second): greatsword combo 3.033 s,
+Heavy Hitter 2.733 s, `ActionSpeed` 1.10 2.783 s, 1.12 2.733 s; one-handed 1.900 s, Swift Blades and 1.15 both 1.667 s.
+Evidence: [../../re/action-speed.md](../../re/action-speed.md) ("Skill speed nodes and the greatsword gap").
 
 ### What Kiln scales
 For a classified action of a player, together:
@@ -461,6 +503,7 @@ replication, so part of it may be the bots). Values above about 3-5x on busy ded
 | `BowTiming` | `combat.bow_timing` (sigdb, lowered the same way) | the bow parameter site resolved |
 | `MeleeSampling` | `combat.melee_sampling` (sigdb; lowered by Kiln.Combat when the sampler part is off) | the sampler's sites resolved with the reviewed layouts, kiln.world's wraps are there, the backend is Jolt and `kiln/config/combat.json` does not switch it off |
 | `Prediction` | `combat.action_speed.prediction` (managed, static) | a game client whose prediction storage can be wrapped (`systems.wraps.prediction`) with the presentation sites; `wrong-side` on a dedicated server |
+| `WeaponCategories` (since 0.2.0-dev.32.9) | (none of its own; part of `combat.action_speed`) | the game's weapon categories were read with the item catalog (kiln.assets and kiln.types), or a joined client got the server's |
 
 kiln.log (`speed:` lines): `resolved: sequence clock yes, graph yes, bow timing yes, presentation yes`, `routes:
 ActionSequence trigger +0x18, used item +0x38 (reflection)`, `N of M items classified ... from kiln.items' catalog`,

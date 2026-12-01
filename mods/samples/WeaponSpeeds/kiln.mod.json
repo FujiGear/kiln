@@ -1,0 +1,11 @@
+{
+  "id": "weapon-speeds",
+  "name": "Weapon speeds sample",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "kiln": ">=0.2.0-dev.32.9",
+  "license": "MIT",
+  "entryAssembly": "WeaponSpeeds.dll",
+  "side": "both",
+  "description": "One-handed swords swing 15% faster for every player; greatswords, daggers and every other weapon class keep the game's timing. /weapons lists the game's weapon categories and their multipliers."
+}

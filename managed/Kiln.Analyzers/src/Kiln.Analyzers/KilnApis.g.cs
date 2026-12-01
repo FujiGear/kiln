@@ -45,8 +45,12 @@ internal static partial class KilnApis
         "M:Kiln.AbilityCast.PlaySequence(System.Guid,System.Boolean)", // AbilityCast.PlaySequence(Guid, bool): via Abilities.PlaySequence(EntityId, Guid, bool)
         "M:Kiln.ActionSpeed.Clear(Kiln.EntityId)", // ActionSpeed.Clear(EntityId): via ActionSpeedState.ClearPlayer(EntityId)
         "M:Kiln.ActionSpeed.Clear(Kiln.EntityId,Kiln.ActionKind)", // ActionSpeed.Clear(EntityId, ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
+        "M:Kiln.ActionSpeed.ClearCategory(Kiln.EntityId,Kiln.WeaponCategory)", // ActionSpeed.ClearCategory(EntityId, WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
+        "M:Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory)", // ActionSpeed.ClearCategoryDefault(WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind)", // ActionSpeed.ClearDefault(ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
         "M:Kiln.ActionSpeed.Set(Kiln.EntityId,Kiln.ActionKind,System.Double)", // ActionSpeed.Set(EntityId, ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
+        "M:Kiln.ActionSpeed.SetCategory(Kiln.EntityId,Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategory(EntityId, WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
+        "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.SetDefault(Kiln.ActionKind,System.Double)", // ActionSpeed.SetDefault(ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread

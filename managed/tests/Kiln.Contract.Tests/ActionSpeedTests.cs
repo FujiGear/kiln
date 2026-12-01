@@ -547,57 +547,57 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
         Assert.Equal("Great Sword", Great.DisplayName);
         Assert.Equal("One Hand Sword", OneHand.DisplayName);
         Assert.Equal("GreatSword", Great.ToString());
-        Assert.Throws<ArgumentException>(() => ActionSpeed.SetDefault(default(WeaponCategory), 1.5));
+        Assert.Throws<ArgumentException>(() => ActionSpeed.SetCategoryDefault(default(WeaponCategory), 1.5));
     }
 
     [Fact]
     public void A_one_handed_layer_multiplies_one_handed_items_and_leaves_the_greatsword_alone()
     {
-        ActionSpeed.SetDefault(OneHand, 1.15);
-        Assert.Equal(1.15, ActionSpeed.Get(P1, OneHand));
-        Assert.Equal(1.0, ActionSpeed.Get(P1, Great));
-        Assert.Equal(1.15, ActionSpeed.Get(P1, ActionKind.Melee, OneHand));
-        Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee, Great));
+        ActionSpeed.SetCategoryDefault(OneHand, 1.15);
+        Assert.Equal(1.15, ActionSpeed.GetCategory(P1, OneHand));
+        Assert.Equal(1.0, ActionSpeed.GetCategory(P1, Great));
+        Assert.Equal(1.15, ActionSpeed.GetEffective(P1, ActionKind.Melee, OneHand));
+        Assert.Equal(1.0, ActionSpeed.GetEffective(P1, ActionKind.Melee, Great));
         Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));  // the kind alone is untouched
         // the native table got one row: every player, the game's id of OneHandSword
         Assert.Equal([(0u, (byte)3, 1.15f)], ClassPushes[^1]);
         // with a kind multiplier: the product, clamped
         ActionSpeed.SetDefault(ActionKind.Melee, 2.0);
-        Assert.Equal(2.3, ActionSpeed.Get(P1, ActionKind.Melee, OneHand), 6);
-        ActionSpeed.SetDefault(OneHand, 8.0);
-        Assert.Equal(10.0, ActionSpeed.Get(P1, ActionKind.Melee, OneHand));
+        Assert.Equal(2.3, ActionSpeed.GetEffective(P1, ActionKind.Melee, OneHand), 6);
+        ActionSpeed.SetCategoryDefault(OneHand, 8.0);
+        Assert.Equal(10.0, ActionSpeed.GetEffective(P1, ActionKind.Melee, OneHand));
     }
 
     [Fact]
     public void Class_values_multiply_across_mods_and_a_player_s_own_wins_over_that_mod_s_default()
     {
         As(Mod);
-        ActionSpeed.SetDefault(Great, 1.1);
-        ActionSpeed.Set(P1, Great, 1.5);
+        ActionSpeed.SetCategoryDefault(Great, 1.1);
+        ActionSpeed.SetCategory(P1, Great, 1.5);
         As(_other);
-        ActionSpeed.SetDefault(Great, 1.2);
-        Assert.Equal(1.32, ActionSpeed.Get(P2, Great), 6);   // 1.1 x 1.2
-        Assert.Equal(1.8, ActionSpeed.Get(P1, Great), 6);    // 1.5 (the writer's own for P1) x 1.2
+        ActionSpeed.SetCategoryDefault(Great, 1.2);
+        Assert.Equal(1.32, ActionSpeed.GetCategory(P2, Great), 6);   // 1.1 x 1.2
+        Assert.Equal(1.8, ActionSpeed.GetCategory(P1, Great), 6);    // 1.5 (the writer's own for P1) x 1.2
         var rows = ClassPushes[^1];
         Assert.Contains((0u, (byte)11, (float)1.32), rows);
         Assert.Contains((1u, (byte)11, (float)1.8), rows);
         // Clear(player, class) takes only that mod's own value; Clear(player) every value of that mod for the player
         As(Mod);
-        ActionSpeed.Clear(P1, Great);
-        Assert.Equal(1.32, ActionSpeed.Get(P1, Great), 6);
-        ActionSpeed.Set(P1, Great, 2.0);
+        ActionSpeed.ClearCategory(P1, Great);
+        Assert.Equal(1.32, ActionSpeed.GetCategory(P1, Great), 6);
+        ActionSpeed.SetCategory(P1, Great, 2.0);
         ActionSpeed.Clear(P1);
-        Assert.Equal(1.32, ActionSpeed.Get(P1, Great), 6);
-        ActionSpeed.ClearDefault(Great);
-        Assert.Equal(1.2, ActionSpeed.Get(P1, Great), 6);
+        Assert.Equal(1.32, ActionSpeed.GetCategory(P1, Great), 6);
+        ActionSpeed.ClearCategoryDefault(Great);
+        Assert.Equal(1.2, ActionSpeed.GetCategory(P1, Great), 6);
         // a mod's unload takes its class values; a departed player's go too
         As(_other);
-        ActionSpeed.Set(P2, Great, 1.5);
+        ActionSpeed.SetCategory(P2, Great, 1.5);
         HostAccess.Current = null;
         ActionSpeedState.Departed(2);
-        Assert.Equal(1.2, ActionSpeed.Get(P2, Great), 6);
+        Assert.Equal(1.2, ActionSpeed.GetCategory(P2, Great), 6);
         _other.Retire();
-        Assert.Equal(1.0, ActionSpeed.Get(P2, Great));
+        Assert.Equal(1.0, ActionSpeed.GetCategory(P2, Great));
         Assert.Empty(ClassPushes[^1]);
     }
 
@@ -607,21 +607,21 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     [InlineData(double.NaN)]
     public void A_class_multiplier_outside_the_range_throws(double bad)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.SetDefault(Great, bad));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.Set(P1, Great, bad));
-        Assert.Throws<ArgumentException>(() => ActionSpeed.Set(new EntityId(5000), Great, 1.5));
-        Assert.Equal(1.0, ActionSpeed.Get(P1, Great));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.SetCategoryDefault(Great, bad));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActionSpeed.SetCategory(P1, Great, bad));
+        Assert.Throws<ArgumentException>(() => ActionSpeed.SetCategory(new EntityId(5000), Great, 1.5));
+        Assert.Equal(1.0, ActionSpeed.GetCategory(P1, Great));
     }
 
     [Fact]
     public void A_name_the_game_does_not_have_changes_nothing_and_is_logged_once()
     {
-        ActionSpeed.SetDefault(new WeaponCategory("Halberd"), 2.0);
-        ActionSpeed.SetDefault(new WeaponCategory("Halberd"), 2.5);
-        ActionSpeed.SetDefault(Great, 1.1);
+        ActionSpeed.SetCategoryDefault(new WeaponCategory("Halberd"), 2.0);
+        ActionSpeed.SetCategoryDefault(new WeaponCategory("Halberd"), 2.5);
+        ActionSpeed.SetCategoryDefault(Great, 1.1);
         Assert.Equal([(0u, (byte)11, 1.1f)], ClassPushes[^1]);
         Assert.Single(Backend.Lines.Where(l => l.Contains("weapon class \"Halberd\" is not one of this game's")));
-        Assert.Equal(2.5, ActionSpeed.Get(P1, new WeaponCategory("Halberd")));  // the value is kept (another game may have it)
+        Assert.Equal(2.5, ActionSpeed.GetCategory(P1, new WeaponCategory("Halberd")));  // the value is kept (another game may have it)
     }
 
     [Fact]
@@ -629,7 +629,7 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     {
         _classes = [];
         _parts &= ~SpeedNative.Classes;
-        ActionSpeed.SetDefault(OneHand, 1.15);  // OnLoad: before the world (and the item catalog) loaded
+        ActionSpeed.SetCategoryDefault(OneHand, 1.15);  // OnLoad: before the world (and the item catalog) loaded
         Assert.True(ClassPushes.Count == 0 || ClassPushes[^1].Length == 0);
         Assert.False(ActionSpeed.Status.WeaponCategories);
         Assert.Contains("weapon classes are not known yet", ActionSpeed.Status.Reason ?? "");
@@ -646,7 +646,7 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     public void A_joined_client_gets_the_server_s_classes_items_and_class_layers()
     {
         _joined = true;
-        Assert.Throws<InvalidOperationException>(() => ActionSpeed.SetDefault(Great, 1.1));
+        Assert.Throws<InvalidOperationException>(() => ActionSpeed.SetCategoryDefault(Great, 1.1));
         // the item kinds and their classes may arrive in either order: the native table gets both together
         ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassesMsg([(3, 0x53b27f39u, "OneHandSword"), (11, 0x1573ffb0u, "GreatSword")],
             [(0x51u, (byte)3), (0x52u, (byte)11)]));
@@ -658,24 +658,24 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
         // the server's class layers: read here and pushed to this client's table; its kinds stay
         ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [2f, 1f, 1f], []));
         ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([("GreatSword", 1.1f)], [(1u, [("OneHandSword", 1.5f)])]));
-        Assert.Equal(1.1, ActionSpeed.Get(P2, Great), 6);
-        Assert.Equal(1.5, ActionSpeed.Get(P1, OneHand), 6);
+        Assert.Equal(1.1, ActionSpeed.GetCategory(P2, Great), 6);
+        Assert.Equal(1.5, ActionSpeed.GetCategory(P1, OneHand), 6);
         Assert.Equal(2.0, ActionSpeed.Get(P1, ActionKind.Melee));
         Assert.Contains((0u, (byte)11, 1.1f), ClassPushes[^1]);
         Assert.Contains((1u, (byte)3, 1.5f), ClassPushes[^1]);
         // a later Rates keeps the class layers, a ClassRates keeps the kinds
         ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3f, 1f, 1f], []));
-        Assert.Equal(1.1, ActionSpeed.Get(P2, Great), 6);
+        Assert.Equal(1.1, ActionSpeed.GetCategory(P2, Great), 6);
         ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([], []));
-        Assert.Equal(1.0, ActionSpeed.Get(P2, Great));
+        Assert.Equal(1.0, ActionSpeed.GetCategory(P2, Great));
         Assert.Equal(3.0, ActionSpeed.Get(P2, ActionKind.Melee));
     }
 
     [Fact]
     public void The_class_messages_round_trip_and_bad_ones_are_refused_or_cleaned()
     {
-        ActionSpeed.SetDefault(Great, 1.1);
-        ActionSpeed.Set(P2, OneHand, 1.25);
+        ActionSpeed.SetCategoryDefault(Great, 1.1);
+        ActionSpeed.SetCategory(P2, OneHand, 1.25);
         var m = ActionSpeedRelay.ToClassMsg(ActionSpeedState.Compute());
         var w = new NetWriter();
         ActionSpeedRelay.EncodeClassRates(w, m);
@@ -716,10 +716,10 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     public void A_host_drops_the_server_s_class_copies()
     {
         _hosting = true;
-        ActionSpeed.SetDefault(Great, 1.1);
+        ActionSpeed.SetCategoryDefault(Great, 1.1);
         ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassRatesMsg([("GreatSword", 5f)], []));
         ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassesMsg([(11, 1u, "GreatSword")], [(0x52u, (byte)11)]));
-        Assert.Equal(1.1, ActionSpeed.Get(P1, Great), 6);
+        Assert.Equal(1.1, ActionSpeed.GetCategory(P1, Great), 6);
         Assert.Empty(SetClasses);
     }
 }

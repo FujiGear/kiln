@@ -91,11 +91,11 @@
       "capabilities": [
         {
           "name": "abilities.buff_list",
-          "members": 3
+          "members": 4
         },
         {
           "name": "abilities.buffs",
-          "members": 4
+          "members": 5
         },
         {
           "name": "abilities.natives.attach",
@@ -135,7 +135,7 @@
         },
         {
           "name": "kiln.gamedata",
-          "members": 1
+          "members": 2
         },
         {
           "name": "kiln.items",
@@ -480,6 +480,7 @@
         "TransformScale",
         "UiBlocks",
         "VillagerRoutine",
+        "WeaponSpeeds",
         "equipment-sets"
       ]
     },
@@ -540,7 +541,8 @@
       "samples": [
         "Decisions",
         "EliteVukah",
-        "RuleVukah"
+        "RuleVukah",
+        "WeaponSpeeds"
       ]
     },
     {
@@ -648,7 +650,7 @@
         },
         {
           "name": "villagers.hold",
-          "members": 1
+          "members": 2
         },
         {
           "name": "villagers.home",

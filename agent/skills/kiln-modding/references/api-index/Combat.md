@@ -5,14 +5,22 @@
 - `static Changed -> Action<ActionSpeedChanged>?` — An effective value changed (any side).
 - `static Clear(EntityId player) -> void` — Removes all of this mod's values for one player.
 - `static Clear(EntityId player, ActionKind kind) -> void` — Removes this mod's value for one player and kind (its default applies again).
+- `static ClearCategory(EntityId player, WeaponCategory category) -> void` `upcoming` — Removes this mod's value for one player and weapon class (its default of that class applies again).
+- `static ClearCategoryDefault(WeaponCategory category) -> void` `upcoming` — Removes this mod's default for one weapon class.
 - `static ClearDefault(ActionKind kind) -> void` — Removes this mod's default for `kind`.
 - `static Get(EntityId player, ActionKind kind) -> double` — The effective multiplier: every mod's value multiplied, clamped to [`ActionSpeed.Min`, `ActionSpeed.Max`].
+- `static GetCategory(EntityId player, WeaponCategory category) -> double` `upcoming` — The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped.
+- `static GetEffective(EntityId player, ActionKind kind, WeaponCategory category) -> double` `upcoming` — The multiplier an action of `kind` with an item of `category` runs at: the kind's effective multiplier times the...
 - `const Max = 10 -> double` — The largest effective multiplier.
 - `const MeleeSamplingAbove = 2 -> double` — Kiln samples melee contacts between frames while a player's effective melee multiplier is above this.
 - `const Min = 0.5 -> double` — The smallest effective multiplier.
 - `static Set(EntityId player, ActionKind kind, double multiplier) -> void` — Sets this mod's multiplier for one player; it overrides this mod's default for that player.
+- `static SetCategory(EntityId player, WeaponCategory category, double multiplier) -> void` `upcoming` — Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class for...
+- `static SetCategoryDefault(WeaponCategory category, double multiplier) -> void` `upcoming` — Sets this mod's multiplier for one weapon class for every player, now and later joins.
 - `static SetDefault(ActionKind kind, double multiplier) -> void` — Sets this mod's multiplier for `kind` for every player, now and later joins.
 - `static Status { get; } -> ActionSpeedStatus` — Which parts work here, with the reason for any that don't.
+- `static WeaponCategories { get; } -> IReadOnlyList<WeaponCategory>` `upcoming` — The game's weapon classes known here, in the game's order: read from the game's data with the item catalog (a server...
+- `static WeaponCategoryOf(ItemId item) -> WeaponCategory?` `upcoming` — The weapon class of an item (its weapon category in the game's data), or null when it has none or the classes are...
 
 ## ActionSpeedChanged `0.2.28` — An effective action speed changed (`ActionSpeed.Changed`).
 - `ActionSpeedChanged()`
@@ -29,6 +37,7 @@
 - `Prediction { get; init; } -> bool` — A joined client applies the rates to its own actor's prediction and presentation.
 - `Reason { get; init; } -> string?` — Why a part is off, or null.
 - `Sequence { get; init; } -> bool` — The action sequence clock is scaled (hit events, combos, recovery).
+- `WeaponCategories { get; init; } -> bool` `upcoming` — The game's weapon classes are known here, so class layers apply (`ActionSpeed.WeaponCategories`; since 0.2.0-dev.32.9).
 
 ## AttributeIds — The game's attribute ids of one pair, read from its attribute resource when the first world starts.
 - `AttributeIds()`
@@ -312,3 +321,14 @@ enum: Pending, Applied, Dropped
 - `Player { get; } -> EntityId` — The player that is alive again.
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
 - `Step { get; } -> ulong` — The sim step the respawn was reported for.
+
+## WeaponCategory `upcoming` — One of the game's weapon classes, which the game calls weapon categories: one-handed swords, greatswords, daggers, bows and the others the game's data has...
+- `WeaponCategory()` — A class by the game's name of it (`"GreatSword"`).
+- `WeaponCategory(string name)` — A class by the game's name of it (`"GreatSword"`).
+- `DisplayName { get; } -> string` — A readable name for players and logs (`"Great Sword"` for `"GreatSword"`), never null.
+- `Equals(WeaponCategory other) -> bool` — Equal when the names are, without regard to case.
+- `Id { get; } -> uint` — The game's id of the class's weapon category (`keen::WeaponCategoryId`: FNV-1a of the category's GUID, the weapon...
+- `IsKnown { get; } -> bool` — Whether the game's data has this class (known once the item catalog was read, or on a joined client once the...
+- `Name { get; init; } -> string` — The game's name of the class, never null (`default(WeaponCategory)` has `""`).
+- `static operator !=(WeaponCategory left, WeaponCategory right) -> bool`
+- `static operator ==(WeaponCategory left, WeaponCategory right) -> bool`
