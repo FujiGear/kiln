@@ -81,6 +81,10 @@ mods/<folder or .zip>/
   - `EML_LOG_FILE_ENABLED`, `EML_LOG_FILE_PATH` (default `./logs`), `EML_LOG_FILE_MAX`, `EML_LOG_FILE_FILTER`;
   - `EML_LOG_STDOUT_ENABLED`, `EML_LOG_STDOUT_FILTER`.
 - There are no per-mod settings. Mods that want options read their own files.
+- Many do so from a `config.txt` or `config.ini` in their folder (Auto Loot Plus, the XHL family). Under Kiln the file
+  the game reads is the one in the folder the mod runs from, not necessarily the Library's: the launcher's Settings
+  window shows that live file, how it differs from the package's, and "Use the package's default" (0.2.0-dev.32.3,
+  [engines.md](engines.md), "The live settings file of EML, XHL and ShroudForge mods").
 
 ### ShroudForge and EMF
 - **ShroudForge** vendors kfc-parser, so its `dbghelp.dll` carries EML: it runs EML packages plus its own runtime

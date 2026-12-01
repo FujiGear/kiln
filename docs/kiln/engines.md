@@ -445,7 +445,8 @@ engines' mods") and 5.8.
   `<configDir>/shroudtopia/shroudtopia.json`, with the types taken from the values. `openFile` names the file the
   launcher's "Open <file>" button shows: shroudtopia.json once it exists, ShroudForge's copy in its mods folder (never the
   Library's). EMF keeps its ini editor. EML,
-  SET, Greeneye, Flame, shroudlink and Ember mods declare no settings Kiln edits; Enshwick keeps each mod's settings
+  SET, Greeneye, Flame, shroudlink and Ember mods declare no settings Kiln edits (EML, XHL and ShroudForge mods show
+  their live `config.txt` / `config.ini`, below); Enshwick keeps each mod's settings
   per world (`<save>-mod-settings/<id>/settings.toml`), edited in the game's Mods screen or with `enshwick config`. Settings calls require a valid mod id listed in the requested
   profile. ShroudForge writes require that profile active in the selected game and the folder ShroudForge reads for
   the entry: Kiln's unchanged copy, or the player's own folder that serves it (one Kiln did not place, also under
@@ -461,6 +462,41 @@ engines' mods") and 5.8.
   Engine settings writes are refused while a game reading these files runs. Active copy-mode Shroudtopia profiles
   edit the game-side config copy, so activation's copy-back preserves the change. Without a matching selected game,
   a unique active copy is used; multiple active copies require selecting which game to edit.
+- **The live settings file of EML, XHL and ShroudForge mods** (0.2.0-dev.32.3; HadToRegister via support: his XHL
+  Workshop Speed ran at 2 from a pre-Kiln `config.txt` while the Library's said 20). Many of these mods keep their
+  values in a `config.txt` or `config.ini` in their own folder.
+  - *Where they live and which one wins.* The game reads the file in the folder it runs the mod from, never the
+    Library's (unless that is the folder): Kiln's copy in the game (`<game>/mods/<folder>/` for an EML mod a native DLL
+    reads there and for XHL plugins, ShroudForge's mods folder for EML copies ShroudForge or Kiln's interpreter runs and
+    for ShroudForge mods); a folder the player installed by hand, which wins over a copy of Kiln's (Kiln places none
+    beside it); or, for a plain EML mod kiln-eml runs from the Library, the Library entry itself. Placement treats a
+    changed `config.txt` / `config.ini` as the player's: in a game-folder copy and an EML copy it is kept and carried
+    into the next version, and Kiln never puts the Library's file over it. That is why the file the game reads can say
+    something else than the one in the Library.
+  - *What the launcher shows* (`engine_mods::live_configs`, `EngineSettings.configs`; the Settings window, also for EML
+    and XHL rows): per file, where the live one is (plain words, the full path on hover, Open and Show in folder),
+    whose folder it is (`owner`: `kiln`, `own`, `library`), whether its values differ from the package's file (of the
+    version Kiln's copy is, else the profile's), and the keys that differ, the player's value beside the package
+    default. Keys are read as `key = value` text: INI `[sections]`, plain `key=value` or `key: value` lines and a Lua
+    `return { key = value, }` table; comments (`;`, `#`, `//`, `--`), spacing, order, quotes and the case of a key do
+    not count. A file of another shape only says "differs" (by its bytes, line endings aside). Only while the profile is
+    the one the selected game uses.
+  - *"Use the package's default"* (`engine_mods::config_default`, command `engine_config_default`). With the game
+    closed (asked again under the engine lock), Kiln keeps the live file first, durably, as the next
+    `<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/` (the newest has the highest number), then writes the
+    package's file over it (a temp file of a new, random name, links refused) and logs it in launcher.log. A `.kept-N`
+    file is a recovery copy: placement never carries it back into a copy and never removes it. The undo
+    (`config_restore`, `engine_config_restore`, from the toast or "Put mine back" on the card) puts the kept copy back
+    and removes it; what the live file held then is kept as another `.kept-N` unless it is the package's own file. A
+    folder the player installed by hand is written only after the launcher asked and the player said yes (`own`);
+    without it the command is `conflict`. A Library-run mod is shown read-only: its Library entry stays as imported, so
+    there is nothing else to reset. ShroudForge's startup pass reads the mods' folders, so the next start after a change
+    runs it again once (a longer start; it is expected).
+  - *A ShroudForge mod's changed `config.txt` holds back its updates.* ShroudForge keeps its settings in
+    `extended.mod.json`, so placement counts a ShroudForge mod's `config.txt` as one of the package's files: a copy of
+    Kiln's whose `config.txt` the player changed is left as it is ("managed copy changed") and the next version is not
+    placed over it. "Use the package's default" (against the package of the copy's own version) makes the copy Kiln's
+    again, and the next activation places the update; the player's file waits as a `.kept-N`.
 - **Status.** `engine_mods::status`: `kiln/state/{emf,eml,shroudforge,greeneye,flame,shroudtopia,set,enshwick,shroudlink,ember,dllmod}.json`; missing files
   mean the plugin has not run yet, while unreadable, invalid or symlinked files report an error.
 - **Shared archive backups.** `engine_mods::eml_backup` reports whether `<exe>.kfc` differs from `<exe>.kfc.bak`,
