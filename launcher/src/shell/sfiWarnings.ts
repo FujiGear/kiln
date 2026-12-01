@@ -112,8 +112,11 @@ const apiIo: StartIo = {
 export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild): Promise<LaunchResult> {
   if (req.mode === "profile" || req.mode === "once") {
     const build = await io.gameBuild?.(gameId).catch(() => null);
-    if (build && !build.known && (build.policy ?? "ask") === "ask" && !(await askBuild(build.sha256.slice(0, 8)))) {
-      throw canceledStart();
+    if (build && !build.known && (build.policy ?? "ask") === "ask") {
+      if (!(await askBuild(build.sha256.slice(0, 8)))) throw canceledStart();
+      // the player's Continue goes with this start (its prepare and its confirm): the game then does not ask again.
+      // A copy: the caller's request stays as it was, so the next Play asks again.
+      req = { ...req, unverifiedBuild: build.sha256 };
     }
   }
   // launch_play is the prepare: it runs the start up to the check and opens nothing while warnings wait (answering

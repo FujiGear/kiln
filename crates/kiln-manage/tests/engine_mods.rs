@@ -115,7 +115,7 @@ fn linked_set_recovery_does_not_block_switching_profiles_or_play() {
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
         assert!(game.path.join("greeneye/worstmap/map.dll").is_file(), "the next mod is placed");
         let opened = std::cell::Cell::new(false);
-        let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
         let played = launch::play_with(&dirs, &game, &request, Some(&[]), &|_| { opened.set(true); Ok(()) }).unwrap();
         assert!(opened.get());
         assert!(played.activation.unwrap().retained.iter().any(|r| r.path == dst && r.may_run));
@@ -139,7 +139,7 @@ fn play_does_not_open_steam_when_the_refreshed_profile_cannot_be_written() {
     // Staging the refreshed JSON fails after placement, without touching the current file.
     std::fs::create_dir(game.path.join("kiln/profile.json.tmp")).unwrap();
     let opened = std::cell::Cell::new(false);
-    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let e = launch::play_with(&dirs, &game, &request, Some(&[]), &|_| { opened.set(true); Ok(()) }).unwrap_err();
     assert!(!opened.get(), "a failed refresh must never start Steam");
     assert!(e.message.contains("cannot be applied") && e.message.contains("profile.json.tmp"), "{e:?}");
@@ -162,7 +162,7 @@ fn failed_play_returns_the_refresh_activation_and_the_original_error_detail() {
         p.mods.set.clear();
         profile::save(&dirs, &p).unwrap();
         let opened = std::cell::Cell::new(false);
-        let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+        let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
         let e = launch::play_with(&dirs, &game, &request, Some(&[]), &|_| {
             opened.set(true);
             Err(kiln_manage::Error::invalid("injected opener failure").with_detail(detail.clone()))
@@ -1143,7 +1143,7 @@ fn one_sf_or_set_copy_kiln_cannot_touch_never_blocks_activation_removal_or_play(
     assert!(a.is_ok(), "the same profile: {:?}", a.err());
     let a = a.unwrap();
     assert!(retained_paths(&a).contains(&set_copy) && retained_paths(&a).contains(&sf_copy), "{a:?}");
-    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let mut edited = profile::get(&dirs, &p.id).unwrap();
     edited.name = "edited".into();
     profile::save(&dirs, &edited).unwrap();

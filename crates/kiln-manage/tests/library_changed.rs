@@ -100,7 +100,7 @@ fn a_mod_json_edited_in_its_library_folder_is_taken_over_with_one_action() {
     // Play after the mod was switched off and on again (the profile changed, so Play writes it again and places the
     // entry): it names the mod, without "the active profile changed and cannot be applied:" in front (a mod's files
     // changed, not the profile)
-    let start = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let start = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let switch = |on: bool| {
         let mut p = profile::get(&dirs, "my-mods").unwrap();
         p.mods.eml[0].enabled = on;

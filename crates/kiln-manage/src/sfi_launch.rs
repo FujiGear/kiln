@@ -503,7 +503,7 @@ pub fn prepare_headless(dirs: &DataDirs, install: &GameInstall) -> Result<Option
         let message = format!("the active profile cannot be applied, so the server was not started: {}", e.message);
         Error { message, ..e }
     })?;
-    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let request = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     let a = assess(dirs, install, &request);
     Ok(Some(Headless { activation, warnings: a.warnings, advisories: a.advisories, lock }))
 }

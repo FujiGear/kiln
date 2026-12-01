@@ -432,7 +432,7 @@ fn a_changed_active_profile_is_written_again_before_play() {
     p.mods.kiln = vec![pm(&refs(&r2, ModKind::Kiln, "frost"), true)];
     let p = profile::save(&dirs, &p).unwrap();
     // Play writes profile.json again before Steam starts the game
-    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     launch::play_with(&dirs, &inst, &req, Some(&[][..]), &|_: &str| Ok(())).unwrap();
     let f = profile::read_game_profile(&game).unwrap().unwrap();
     assert_eq!(f.mods.kiln[0].version.as_deref(), Some("0.1.1"));

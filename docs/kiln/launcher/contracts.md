@@ -35,6 +35,7 @@ Machine-readable copies:
 | `<game>/kiln/profile.json` | launcher (activation) | kiln-core, Kiln.Host, native loader, kiln-emf | `profile.schema.json`, `examples/profile.json`, `profile-copy.json` |
 | `<game>/kiln/profile.once.json` | launcher (launch mode once) | kiln-core | same schema |
 | `<game>/kiln/play-once.ini` | launcher | proxy (deletes it) | section 5.2, `fixtures/ini/play-once/`, `examples/play-once.ini` |
+| `<game>/kiln/unverified-start.json` | launcher (0.2.0-dev.32.7), for a start whose unverified-build question the player answered with Continue; any other start removes it | kiln-core (client; reads and deletes it at every start) | `{"build": "<exe sha256, lower case>", "created": <unix seconds>}`; counts for that exe only, at most 10 minutes old (60 s ahead), and only where the core would ask (policy `ask`, no play-once no-mods): the game then does not ask again (`kiln_manage::launch::write_unverified_answer`, `native/core/src/config.h` `launcher_allowed_unverified`) |
 | `<game>/kiln/chain.ini` | installer ([chain]), activation ([profile]) | proxy | section 5.3, `fixtures/ini/chain/`, `examples/chain.ini` |
 | `<game>/kiln/chain/once.ini` | launcher (launch mode once) | proxy | section 5.3, `examples/once.ini` |
 | `<game>/dinput8-chain.ini` | EMF's installer | proxy (EMF rules) | EMF `docs/modding/other_mods.md` |
@@ -1299,7 +1300,10 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
 2. Mode `profile`: nothing to write (Steam's Play button does the same). Modes `vanilla`/`no-mods`: write
    play-once.ini. Mode `once`: render the profile into `kiln/profile.once.json` (+ `kiln/chain/once.ini`: its dllmain
    natives and its chain plan, so the single start follows this profile's compat rules and late list), then
-   play-once.ini `mode=profile`.
+   play-once.ini `mode=profile`. (0.2.0-dev.32.7) Modes `profile` and `once` with `unverifiedBuild` (the player pressed
+   Continue on the launcher's unverified-build question): write `kiln/unverified-start.json`, so the game does not ask
+   again; every other start removes it, and a start that fails after this step takes it back with the play-once flag.
+   An `unverifiedBuild` that is no sha256 refuses the start (`invalid_argument`) before anything is written.
 3. Save backup when the kms1 of what will load differs from the game's last launched kms1 (unless `skipBackup`);
    vanilla and no-mods count as the empty set.
 4. Through Steam (the default for Steam's own copy): open `steam://rungameid/1203620` (xdg-open / ShellExecute). Never
@@ -1459,7 +1463,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | config | `config_native_state` | target | `NativeUserState` |
 | config | `config_native_set` | target, modId: string, enabled: boolean \| null | `NativeUserState` |
 | config | `config_clear_orphans` | target: ConfigTarget, files: string[] | `SettingsRemoval` (0.2.0-dev.31.30, the Configs window's "Clear settings" and "Clear all": a profile's target only (`unsupported` otherwise). The files `config_list` marked `orphaned`, with their schema snapshots, go into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder Remove's "its settings too" uses: `profiles/<pid>/config/...` and `removed.json` `{format, kind: "config", id: <profile>, removed, mods, items}`) and out of the config folder: `{removed: string[], backup: string \| null, notes: string[]}`. The backend checks the orphan state again itself and refuses the whole request, touching nothing: `conflict` for a file whose mod is installed now (profile on or off, Library, game folder), a file of Kiln's own or of a mod that is not known, or a place it could not read; `not_found` for a file or profile that is not there; `invalid_argument` for a name outside the config folder; `game_running` while a game runs. A file that cannot be removed stays with its snapshot (still marked; `notes` names both and the copy). No files: `{removed: [], backup: null, notes: []}`) |
-| launch | `launch_play` | gameId, request: LaunchRequest {mode: 'profile'\|'vanilla'\|'no-mods'\|'once', profileId?, skipBackup?} | `LaunchResult` (+ `via: 'steam'\|'direct'`, dev.29.17) |
+| launch | `launch_play` | gameId, request: LaunchRequest {mode: 'profile'\|'vanilla'\|'no-mods'\|'once', profileId?, skipBackup?, unverifiedBuild? (dev.32.7: the exe's sha256 the player pressed Continue for)} | `LaunchResult` (+ `via: 'steam'\|'direct'`, dev.29.17) |
 | launch | `launch_state` | gameId | `BootState` {boot, mods, native, stale} (launcher type) |
 | launch | `launch_prestart` | gameId | `PreStart` or null: what kiln-eml is doing before the game's window exists (`kiln/state/eml.json`, phase running), while the game runs (`kiln_manage::prestart`) |
 | launch | `launch_begin` | gameId, mode: LaunchMode | null: Play was pressed (before the cook); the launcher times the start's own steps from now (`kiln_manage::start_progress`). (0.2.0-dev.31.13) Every mode, `vanilla` too (its record goes once its game is seen); `busy` with `detail.kind` `already_starting` while another start is pending (`launch_play` step 1; a game that runs already is `game_running` first; checked again as the start is recorded), and the pending start is kept: the window does not call `launch_end` for that refusal |

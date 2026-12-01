@@ -35,6 +35,45 @@ pub struct LaunchRequest {
     /// Skip the automatic save backup.
     #[serde(default)]
     pub skip_backup: bool,
+    /// (0.2.0-dev.32.7) The game exe's sha256 the player pressed Continue for on the launcher's unverified-build question
+    /// (modes profile and once): this start writes it to `kiln/unverified-start.json`, so the game does not ask again
+    /// ([`write_unverified_answer`]). None: the game asks itself when its policy says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unverified_build: Option<String>,
+}
+
+/// `kiln/unverified-start.json` for this start: `{"build": <sha256>, "created": <unix seconds>}` when the player pressed
+/// Continue on the launcher's unverified-build question for it (`request.unverified_build`, modes profile and once),
+/// which the core reads and deletes at the start instead of asking again (native/core/src/config.h
+/// `launcher_allowed_unverified`: this exe only, at most 10 minutes old). Any other start removes one an earlier start
+/// left, so a Continue never answers for a later start.
+pub fn write_unverified_answer(game_dir: &std::path::Path, request: &LaunchRequest, now: i64) -> Result<()> {
+    match request.unverified_build.as_deref() {
+        Some(sha) if matches!(request.mode, LaunchMode::Profile | LaunchMode::Once) => {
+            check_unverified_build(sha)?;
+            let text = serde_json::json!({ "build": sha.to_ascii_lowercase(), "created": now }).to_string();
+            crate::util::write_atomic(&game_dir.join(crate::paths::game::UNVERIFIED_START), text.as_bytes())
+        }
+        _ => clear_unverified_answer(game_dir),
+    }
+}
+
+/// Removes `kiln/unverified-start.json` (a start that did not go out, or one without the player's Continue).
+pub fn clear_unverified_answer(game_dir: &std::path::Path) -> Result<()> {
+    let path = game_dir.join(crate::paths::game::UNVERIFIED_START);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(crate::util::io_at(&path, "removing")(e)),
+    }
+}
+
+fn check_unverified_build(sha: &str) -> Result<()> {
+    if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(Error::invalid("unverifiedBuild must be the game exe's sha256 (64 hex digits)"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,6 +352,9 @@ pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchReques
     if install.kind != crate::game::GameKind::Client {
         return Err(Error::invalid("launch_play starts the game client; servers start through server_start"));
     }
+    if let Some(sha) = request.unverified_build.as_deref() {
+        check_unverified_build(sha)?;
+    }
     // (KR-NXM5) another mod manager deployed Ultimate ASI Loader over Kiln's proxy again since the last install: said
     // plainly instead of a start without Kiln (every mode but vanilla needs Kiln's proxy, which reads play-once.ini)
     if request.mode != LaunchMode::Vanilla && let Some(why) = crate::install::ual_over_proxy(&install.path) {
@@ -431,12 +473,21 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
         let _ = crate::playonce::clear(&install.path);
         return Err(e);
     }
+    // the player's Continue on the launcher's unverified-build question, for the core of this start (or no answer)
+    if let Err(e) = write_unverified_answer(&install.path, request, now) {
+        let _ = crate::playonce::clear(&install.path);
+        return Err(e);
+    }
     let nonce = match once_mode {
         None => None,
         Some(mode) => {
-            let flag = crate::playonce::PlayOnce { mode, created: now, nonce: crate::playonce::new_nonce()?, profile: None };
-            crate::playonce::write(&install.path, &flag)?;
-            Some(flag.nonce)
+            let written = crate::playonce::new_nonce().and_then(|nonce| {
+                let flag = crate::playonce::PlayOnce { mode, created: now, nonce, profile: None };
+                crate::playonce::write(&install.path, &flag).map(|()| flag.nonce)
+            });
+            Some(written.inspect_err(|_| {
+                let _ = clear_unverified_answer(&install.path);
+            })?)
         }
     };
     // 2. a save backup when the mod set changes
@@ -452,6 +503,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
                 Ok(b) => backup = Some(b),
                 Err(e) => {
                     let _ = crate::playonce::clear(&install.path);
+                    let _ = clear_unverified_answer(&install.path);
                     return Err(Error::new(e.code, format!("the save backup before the launch failed: {}", e.message)));
                 }
             }
@@ -468,6 +520,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     };
     if let Err(e) = asked {
         let _ = crate::playonce::clear(&install.path);
+        let _ = clear_unverified_answer(&install.path);
         return Err(e);
     }
     let started = crate::util::rfc3339(now);

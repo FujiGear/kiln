@@ -297,7 +297,7 @@ fn a_profile_json_naming_the_library_entry_is_written_again_once_the_copy_is_pla
         f["mods"]["greeneye"][0]["path"] = z(&library::path_of(&dirs, &v47).unwrap()).into();
         std::fs::write(&file, serde_json::to_vec(&f).unwrap()).unwrap();
         if through_play {
-            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+            let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
             kiln_manage::launch::play_with(&dirs, &g, &req, Some(&[]), &|_| Ok(())).unwrap();
         } else {
             profile::refresh_active(&dirs, &g).unwrap();

@@ -126,7 +126,7 @@ pub fn activate(profile: Option<String>, deactivate: bool, dir: Option<PathBuf>,
     }
     print_retained(&a.retained);
     // what the check before Play would show for this profile
-    print_start_warnings(&dirs, &g, &kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true });
+    print_start_warnings(&dirs, &g, &kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None });
     Ok(0)
 }
 
@@ -175,6 +175,7 @@ pub fn play_once(mode: &str, profile: Option<String>, dir: Option<PathBuf>, real
             mode: match mode { PlayOnceMode::Vanilla => LaunchMode::Vanilla, PlayOnceMode::NoMods => LaunchMode::NoMods, PlayOnceMode::Profile => LaunchMode::Once },
             profile_id: profile.clone(),
             skip_backup: true,
+            unverified_build: None,
         };
         if let Ok(dirs) = data_dirs() {
             print_start_warnings(&dirs, &g, &request);
