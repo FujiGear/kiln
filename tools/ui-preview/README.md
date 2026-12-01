@@ -82,7 +82,16 @@ tools/ui-preview/gate.sh --branch dev32/ui-b1 --branch dev32/ui-b2   # ... or a 
 tools/ui-preview/gate.sh --plate 12 --glyphs playstation      # the input the widgets see (default: plates.json's per plate)
 tools/ui-preview/preview.sh --build-only                      # does the shim link on this tree? (a missing symbol by name)
 tools/ui-preview/selftest.sh                                  # the gate's own self-test (seconds; no build, no game)
+tools/ui-preview/preview.sh --shell-scene all                 # the shell's scenes that are no plate, drawn like the plates,
+                                                              # not scored: $KILN_OUT/preview/shell/<scene>.png
 ```
+Shell scenes (`Kiln.Ui.Preview/ShellScenes.cs`): what came after the plates, in the shell with the review profile and the
+theme's game data (or placeholders), at 1920x1080 (`--size` for a scene of another size; `--glyphs` as for the plates).
+Today a mod's own sections in the rail (`Ui.AddMenuSection`, 0.2.0-dev.32.3): `menu-sections` (Flame Altars' two and
+Hearth & Home's one under the Mods caption, open on the first), `menu-sections-list` (a list page, controller glyphs, the
+mod's own hint), `menu-sections-many` (sixteen: the rail scrolls, the section shown brought into view),
+`menu-sections-large` (Kiln size 150 %: the rows give way, then the rail scrolls) and `menu-sections-none` (no section:
+the rail as on plate 01). The plates have no mod section, so the gate shows the rail did not move.
 (`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
 with `--branch`): `report.md` (the result first; per plate: state, data source, per region colour, structure and coverage
 scores, limits, verdict and a reading such as "darker by 6 L, much less detail"), `report.json`, and per plate `<id>.png`

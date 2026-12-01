@@ -107,6 +107,14 @@ this server**. A server can never open one by itself.
 Where two or more mods change the same record of the game's data: each record in words, the mods that change it in the
 order they apply, and which value is in effect and why. **# Show raw ID** shows the record's own name.
 
+### Your mods' own sections (Mods)
+
+Since Kiln 0.2.0-dev.32.3 a mod can add up to two sections of its own (a ledger, a map of its places): they are listed
+under a **Mods** caption between Conflicts and Developer, each with its mod's icon and a small number when something waits
+for you there. They work like Kiln's own: **Q** / **E** or **LB** / **RB** step through them, **Esc** or **B** goes back.
+The caption is only there while a mod you run has a section. When there are more sections than fit, the list on the left
+scrolls (mouse wheel, or the controller's focus).
+
 ### Tools (Developer)
 
 For troubleshooting: **Log** (kiln.log's last lines, following new ones), **Hooks** (what Kiln and mods hook) and

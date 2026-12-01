@@ -1569,7 +1569,11 @@ pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mod
 switch sections, Esc or B goes back one step at a time and closes the menu last, the world behind is blurred (the
 player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
 settings form, its keys, its menu entry as the Mods page's main action):
-[modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu).
+[modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu). **Since 0.2.0-dev.32.3** a mod may add up to two
+sections of its own to the rail, under a **Mods** caption between Conflicts and Developer: `Ui.AddMenuSection(modId,
+new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why in `RefusedReason`) and
+`Ui.OpenMenuSection(modId, sectionId, target)`
+([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)).
 
 The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
 (a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.
