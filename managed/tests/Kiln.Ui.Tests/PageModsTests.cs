@@ -825,7 +825,7 @@ public sealed class SettingsButtonTests
 }
 
 /// <summary>Disable asks Kiln's confirmation in the shell (ConfirmPanel) with words for what it really does, and switches only
-/// on the action button; without a surface to ask in it does what it did before (at once).</summary>
+/// on the action button; without a surface to ask in it does nothing (never unasked).</summary>
 [Collection(UiSerial.Name)]
 public sealed class DisableAsksTests : IDisposable
 {
@@ -868,10 +868,14 @@ public sealed class DisableAsksTests : IDisposable
     }
 
     [Fact]
-    public void WithoutAKilnSurfaceItSwitchesAtOnceAsBefore()
+    public void WithoutAKilnSurfaceNothingIsSwitchedUnasked()
     {
         var switched = 0;
         Assert.False(PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++));
-        Assert.Equal(1, switched);
+        Assert.Equal(0, switched);
+        Assert.Equal(0, ConfirmPanel.WaitingForTests);  // and nothing waits to be asked later
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);  // the next press, the shell's surface up: asked
+        Assert.True(PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++));
+        Assert.Equal(0, switched);
     }
 }
