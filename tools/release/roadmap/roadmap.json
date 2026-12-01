@@ -1,6 +1,29 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.5",
+      "date": "2026-12-01",
+      "title": "Kiln on the updated Enshrouded client",
+      "summary": "Kiln runs again on the updated game client (build 27054636): your Kiln mods load and Kiln's menu is back. Terraforming tool mods and SET combat XP work again on updated dedicated servers. Some client features stay off until the next patch. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The updated game client",
+          "text": "Kiln knows client build 27054636: its hooks, menu and C# mods run again. A few client screens and helpers stay off until the next patch.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Tool and SET mods on the updated server",
+          "text": "Terraforming tool mods and SET mods that change combat XP work on dedicated server build 27054986.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.4",
       "date": "2026-12-01",
       "title": "Kiln on the updated Enshrouded server, and a command browser",
