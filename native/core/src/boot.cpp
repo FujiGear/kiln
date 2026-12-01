@@ -47,6 +47,7 @@
 namespace kiln::caps {
 void core_rows(bool hooks, bool verified, const std::string& safe_idle);
 void boot_complete();
+void holds_changed();
 }  // namespace kiln::caps
 
 // kiln.boot, Mod.OnBoot's definition phase (services/boot_service.cpp, abi/services/kiln_boot.h).
@@ -592,6 +593,18 @@ void stop_state(void*, const std::string& last_line, const std::string& why, uin
         KLOG_W("boot: the stop goes on without seeing its line in kiln.log (a second at most)");
 }
 
+// The running exe's build record holds (config.h build_holds) into the gate, as rows held like the list's: `features`
+// as sigdb applied them (sigdb::set_holds; none before the resolve), then every capability hold. kiln.log names each
+// hold once (gates::set_build_holds), kiln.caps rebuilds the gate rows.
+void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold>& features) {
+    std::vector<gates::BuildHeld> rows;
+    for (const BuildHold& h : features) rows.push_back({h.name, h.reason, "feature"});
+    for (const BuildHold& h : holds)
+        if (h.capability) rows.push_back({h.name, h.reason, "capability"});
+    gates::set_build_holds(rows);
+    caps::holds_changed();
+}
+
 void boot() {
     snapshot_entry();  // before anything loads a DLL
     init_paths();
@@ -634,6 +647,10 @@ void boot() {
     std::string note;
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
+    // The record's holds (docs/kiln/sigport.md "Holds"), under every policy, verified or not: capability rows are held
+    // from here on, before any native mod, early plugin or service reads one; feature holds join after the resolve.
+    const std::vector<BuildHold> holds = build_holds(side, image().sha256);
+    gate_holds(holds, {});
     // Native mods: discovered and resolved now; phase early runs before anything is hooked (also in safe idle).
     progress_state::step("native-early");
     compat::apply_early();  // rules that switch a listed mod off: before anything reads the profile
@@ -664,7 +681,10 @@ void boot() {
     progress_state::step("signatures");
     const auto definitions = paths().sigdb / to_wide(std::string(side_name(side)) + ".json");  // + <side>.d/*.json
     const bool resolved = sigdb::load_and_resolve(definitions);
-    if (resolved) sigdb::write_report(paths().logs / L"sigdb-report.json");
+    if (resolved) {
+        gate_holds(holds, sigdb::set_holds(holds));  // before the report, the rows and every service
+        sigdb::write_report(paths().logs / L"sigdb-report.json");
+    }
 
     bool hooks = resolved && (verified || config().policy_any);
     if (!resolved) {
@@ -693,7 +713,9 @@ void boot() {
     set_runtime_state(verified, hooks);
     if (hooks) svc::init_all();
     caps::core_rows(hooks, verified, f.safe_idle);  // before the service DLLs and plugins, which add their own rows
-    for (const auto& feature : sigdb::failed_features()) KLOG_W("feature %s unavailable on this build", feature.c_str());
+    for (const auto& feature : sigdb::failed_features())
+        if (!sigdb::held(feature, nullptr))  // a held one has its "hold:" line already (gates::set_build_holds)
+            KLOG_W("feature %s unavailable on this build", feature.c_str());
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.
     boot_svc::decide(hooks, f.safe_idle);

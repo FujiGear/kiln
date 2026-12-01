@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The client gate's list and what kiln.json's "preview" lifts of it (gates.h).
+// The client gate's list, what kiln.json's "preview" lifts of it, and the build record's holds (gates.h).
 #include "gates.h"
 
 #include <algorithm>
@@ -17,8 +17,9 @@ namespace kiln::gates {
 namespace {
 const Gate* g_list = kBuiltIn;
 std::mutex g_mutex;
-std::vector<Held> g_held;
-bool g_configured = false;
+std::vector<Held> g_base;  // what the list holds on this side after "preview", with the release policy's rows
+std::vector<Held> g_held;  // g_base with the build record's holds (g_build)
+bool g_configured = false;  // g_base is set (configure(), or held_locked() before it)
 // the release policy's rows (sfi_release_policy.h) join what the list holds, each replacing the
 // list's row of that name. Always with the compiled list; with a test list only through use_policy_list_for_tests.
 bool g_policy = true;
@@ -36,6 +37,26 @@ std::vector<std::string> add_policy(std::vector<Held>& held) {
     return names;
 }
 
+// The running exe's build record holds (set_build_holds), sorted by name: added after the list, "preview" and the
+// release policy, each replacing a row of the same name.
+std::vector<Held> g_build;
+void add_build(std::vector<Held>& held) {
+    for (const Held& b : g_build) {
+        std::erase_if(held, [&](const Held& h) { return h.name == b.name; });
+        held.push_back(b);
+    }
+    std::sort(held.begin(), held.end(), [](const Held& a, const Held& b) { return a.name < b.name; });
+}
+
+bool capability_name(std::string_view n) {  // kiln.caps' name rule (caps.cpp name_ok)
+    if (n.empty() || n.size() > 96) return false;
+    for (const char c : n)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+              c == '/' || c == '-'))
+            return false;
+    return true;
+}
+
 std::vector<Held> all_of(const Gate* list, int side_code) {
     std::vector<Held> out;
     for (const Gate* g = list; g && g->name; ++g) {
@@ -46,22 +67,59 @@ std::vector<Held> all_of(const Gate* list, int side_code) {
     return out;
 }
 
+// g_mutex held: g_held from g_base and g_build.
+void merge_locked() {
+    g_held = g_base;
+    add_build(g_held);
+}
+
 // g_mutex held. The early safe-idle exit never calls configure().
 const std::vector<Held>& held_locked() {
     if (!g_configured) {
-        g_held = all_of(g_list, -1);
-        add_policy(g_held);
+        g_base = all_of(g_list, -1);
+        add_policy(g_base);
         g_configured = true;
+        merge_locked();
     }
     return g_held;
 }
 }  // namespace
 
+std::string build_hold_text(std::string_view reason) {
+    return std::string(kBuildHoldText) + std::string(reason) + std::string(kBuildHoldTail);
+}
+
+void set_build_holds(const std::vector<BuildHeld>& holds) {
+    std::vector<Held> rows;
+    std::vector<const BuildHeld*> named;  // new since the last call: one kiln.log line each
+    {
+        std::lock_guard lock(g_mutex);
+        for (const BuildHeld& h : holds) {
+            if (!capability_name(h.name)) {
+                KLOG_W("hold: the build record holds %s '%s', which is no capability name; ignored", h.kind, h.name.c_str());
+                continue;
+            }
+            if (std::any_of(rows.begin(), rows.end(), [&](const Held& r) { return r.name == h.name; })) continue;
+            rows.push_back({h.name, build_hold_text(h.reason)});
+            if (std::none_of(g_build.begin(), g_build.end(), [&](const Held& b) { return b.name == h.name; }))
+                named.push_back(&h);
+        }
+        std::sort(rows.begin(), rows.end(), [](const Held& a, const Held& b) { return a.name < b.name; });
+        g_build = std::move(rows);
+        held_locked();
+        merge_locked();
+    }
+    for (const BuildHeld* h : named)
+        KLOG_W("hold: %s %s is off on this game build: %s", h->kind, h->name.c_str(), h->reason.c_str());
+}
+
 void use_list_for_tests(const Gate* list) {
     std::lock_guard lock(g_mutex);
     g_list = list ? list : kBuiltIn;
     g_policy = !list;  // the release policy follows the compiled list (sfi_release_policy.h)
+    g_base.clear();
     g_held.clear();
+    g_build.clear();
     g_configured = false;
 }
 
@@ -69,7 +127,9 @@ void use_policy_list_for_tests(const Gate* list) {
     std::lock_guard lock(g_mutex);
     g_list = list ? list : kBuiltIn;
     g_policy = true;
+    g_base.clear();
     g_held.clear();
+    g_build.clear();
     g_configured = false;
 }
 
@@ -87,8 +147,9 @@ void configure(uint32_t side, bool preview_all, const std::vector<std::string>& 
         std::erase_if(mine, [&](const Held& h) { return std::find(preview.begin(), preview.end(), h.name) != preview.end(); });
     const size_t listed = mine.size();
     const std::vector<std::string> policy = add_policy(mine);  // after "preview": it never lifts these
-    g_held = std::move(mine);
+    g_base = std::move(mine);
     g_configured = true;
+    merge_locked();  // the build record's holds: after "preview" too
     if (total)
         KLOG_I("gate: %zu of %zu capabilities held until their game test%s", listed, total,
                preview_all ? " (kiln.json \"preview\": all lifted)" : total != listed ? " (the rest lifted by kiln.json \"preview\")" : "");

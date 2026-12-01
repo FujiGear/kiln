@@ -794,9 +794,40 @@ public:
         return it == sigs_.end() ? nullptr : &it->second;
     }
     bool feature(std::string_view name) const {
+        if (!held_.empty() && held_.find(name) != held_.end()) return false;  // the build record holds it (set_holds)
         if (const SigDef* d = sig_feature(name)) return d->status == SigStatus::Match;
         auto it = feature_ok_.find(std::string(name));
         return it != feature_ok_.end() && it->second;
+    }
+    // A feature of these definitions: one of their features, or "sig/<symbol>" of a described symbol.
+    bool defines_feature(std::string_view name) const {
+        if (sig_feature(name)) return true;
+        return std::any_of(features_.begin(), features_.end(), [&](const FeatureDef& f) { return f.name == name; });
+    }
+    // The build record's holds (sigdb.h set_holds): feature -> reason. Set once at boot, before any reader.
+    std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) {
+        held_.clear();
+        std::vector<BuildHold> applied;
+        for (const BuildHold& h : holds) {
+            if (!defines_feature(h.name)) {
+                if (!h.capability)
+                    KLOG_W("hold: the build record holds feature %s, which is no feature of this side's definitions; "
+                           "ignored", h.name.c_str());
+                continue;
+            }
+            if (!held_.emplace(h.name, h.reason).second) continue;  // build_holds names each once; the first stays
+            if (h.capability)
+                KLOG_W("hold: the build record holds capability %s, which is a sigdb feature; held as a feature",
+                       h.name.c_str());
+            applied.push_back({h.name, h.reason, false});
+        }
+        return applied;
+    }
+    bool held(std::string_view name, std::string* reason) const {
+        const auto it = held_.find(name);
+        if (it == held_.end()) return false;
+        if (reason) *reason = it->second;
+        return true;
     }
     std::vector<std::string> feature_names() const {
         std::vector<std::string> v;
@@ -807,9 +838,10 @@ public:
     std::vector<std::string> failed_features() const {
         std::vector<std::string> v;
         for (auto& [n, ok] : feature_ok_)
-            if (!ok) v.push_back(n);
+            if (!ok || held_.count(n)) v.push_back(n);
         for (auto& [n, d] : sigs_)
-            if (d.status != SigStatus::Match) v.push_back(std::string(kSigFeature) + n);
+            if (d.status != SigStatus::Match || held_.count(std::string(kSigFeature) + n))
+                v.push_back(std::string(kSigFeature) + n);
         return v;
     }
     double ms() const { return ms_; }
@@ -908,6 +940,9 @@ public:
             doc["constants"][n] = j;
         }
         for (auto& [n, ok] : feature_ok_) doc["features"][n] = ok;
+        // the build record's holds (set_holds): "features" above stay what resolved (build_record.py collect compares
+        // them with the offline resolve); what the record keeps off is here, with its reason
+        for (auto& [n, why] : held_) doc["held"][n] = why;
         for (auto& [n, d] : sigs_) {
             json j;
             j["status"] = sig_status_name(d.status);
@@ -981,6 +1016,7 @@ private:
     std::map<std::string, Resolved> symbols_;
     std::map<std::string, Resolved> constants_;
     std::map<std::string, bool> feature_ok_;
+    std::map<std::string, std::string, std::less<>> held_;  // the build record's holds: feature -> reason (set_holds)
     // Captures keyed by strategy tag ("name.find[i]"), overwritten on re-evaluation so a strategy never votes twice.
     struct Capture {
         std::string name;
@@ -1237,6 +1273,8 @@ std::vector<std::string> failed_features() { return g_core.failed_features(); }
 bool feature_problem(std::string_view feature, std::string* name, std::string* text, bool* is_constant) {
     return g_core.feature_problem(feature, name, text, is_constant);
 }
+std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) { return g_core.set_holds(holds); }
+bool held(std::string_view feature, std::string* reason) { return g_core.held(feature, reason); }
 double resolve_ms() { return g_ms; }
 void write_report(const std::filesystem::path& file) { g_core.write_report(file); }
 

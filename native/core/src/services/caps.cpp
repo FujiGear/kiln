@@ -30,6 +30,9 @@
 // policy, game test pending: <check ids>", whatever the name is otherwise (a sigdb feature, a service's row, a managed
 // row). It is the core's report of the highest kind, so nothing the core derives replaces it, and as an unavailable
 // report it is what a reader sees. A service may still report such a name pending: the held row hides it.
+// The running exe's build record holds (since 0.2.0-dev.32.5) are gate rows too, "game test pending: <the record's
+// reason> (held on this game build)" (gates::set_build_holds, holds_changed()); a held sigdb feature is off in sigdb as
+// well, and its feature report says the same (feature_verdict).
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -380,6 +383,9 @@ bool is_tick_feature(std::string_view f) { return f.substr(0, 4) == "tick" || f 
 Verdict feature_verdict(const std::string& f) {
     if (!g_hooks) return {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, g_safe_idle};
     if (!sigdb::feature(f)) {
+        // the build record holds it (sigdb::set_holds): its gate row has this text too and shows over this report
+        if (std::string why; sigdb::held(f, &why))
+            return {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, gates::build_hold_text(why)};
         std::string name, text;
         bool constant = false;
         if (sigdb::feature_problem(f, &name, &text, &constant))
@@ -1141,6 +1147,19 @@ void fragment_gone(std::string_view id) {
             if (it == g_fragment_rows.end()) return 0;
             for (const std::string& n : it->second) drop_fragment_row_locked(n, ev);
             g_fragment_rows.erase(it);
+            return 0;
+        });
+    } catch (...) {
+    }
+}
+
+// Boot handed the gate the running exe's build record holds (gates::set_build_holds, since 0.2.0-dev.32.5): their rows
+// as the list's (ensure_gates_locked), also when a registry call built the gate rows before. Boot only adds holds.
+void holds_changed() {
+    try {
+        op([&](std::vector<Event>& ev) {
+            g_gates_built = false;
+            ensure_gates_locked(ev);
             return 0;
         });
     } catch (...) {

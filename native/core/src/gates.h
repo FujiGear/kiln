@@ -5,6 +5,8 @@
 //     report: unavailable beats whatever a service reports, and a sigdb feature whose symbols resolved);
 //   - KilnApi.feature() answers false for it (api.cpp).
 // kiln.json's "preview" lifts it (config.cpp): true for every name, or a list of names.
+// The running exe's build record adds its own holds (set_build_holds, since 0.2.0-dev.32.5): held the same way, never
+// lifted by "preview".
 #pragma once
 #include <cstdint>
 #include <string>
@@ -34,6 +36,24 @@ void configure(uint32_t side, bool preview_all, const std::vector<std::string>& 
 std::vector<Held> held();
 // `name` is held. Any thread, including before or during boot configuration.
 bool is_held(std::string_view name);
+
+// The running exe's build record holds (config.h build_holds, docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5): they
+// join what is held on this side as rows like the list's, with the text kBuildHoldText + reason + kBuildHoldTail, so
+// every reader of the gate (kiln.caps, KilnApi.feature(), kiln_caps_held(), Capability.IsHeld) treats them alike. Each
+// replaces the list's row of the same name; kiln.json "preview" never lifts them (they are added after it, in
+// configure() too). Replaces the build holds of an earlier call; a name added by this call that the last one did not
+// have is one kiln.log line ("hold: <kind> <name> is off on this game build: <reason>"), so a hold is named once
+// however often boot hands the set again. A name that is no capability name (1 to 96 bytes of [A-Za-z0-9._/-]) is a
+// warning and skipped. After it, kiln.caps must rebuild its gate rows (caps::holds_changed()).
+struct BuildHeld {
+    std::string name;
+    std::string reason;
+    const char* kind;  // "feature" or "capability", for the log line
+};
+void set_build_holds(const std::vector<BuildHeld>& holds);
+inline constexpr std::string_view kBuildHoldText = "game test pending: ";  // KILN_CAP_GATE_TEXT: kiln_caps_held() is true
+inline constexpr std::string_view kBuildHoldTail = " (held on this game build)";
+std::string build_hold_text(std::string_view reason);  // the row's text of a build hold
 
 // Host tests: another list than the compiled one (nullptr: the compiled one). Call before configure(). The release
 // policy's rows (sfi_release_policy.h) join the compiled list only.
