@@ -623,6 +623,13 @@ void storage_crafting_stock_live() {
     prepared_turn("[]", turn);
     check(g_bs.set.empty(), "a prepared replacement that drops crafting stock clears kiln-items");
     registry_live_world_stop();
+    // An allocation refused during binding must remain a per-entry refusal, never a null write in the hand-over.
+    g_base_stock.clear();
+    g_base_stock_cell = []() -> int32_t* { return nullptr; };
+    gd_world();
+    apply_gd(cs_edits);
+    check(g_bs.set.empty() && reported("Kiln has no memory left for the value"), "a missing cell is refused without a hand-over");
+    registry_live_world_stop();
     g_base_stock_api = &base_stock_service;
     g_base_stock_cell = &heap_tool_wear_cell;
     g_base_stock.clear();

@@ -2733,6 +2733,7 @@ void base_stock_written() {
     const auto* t = g_base_stock_api();
     if (!t) return;
     for (auto& [key, c] : g_base_stock) {
+        if (!c.cell) continue;  // binding already refused this entry when the cell could not be allocated
         const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
         if (!store_has(addr)) *c.cell = -1;  // a slot the store forgot: no registry value
         int32_t v = -1;
