@@ -37,6 +37,14 @@ internal static unsafe class ShellScenes
         // the smallest canvas (1280 x 720 units) with the Needs restart badge's row in view: the badge beside the name never
         // runs into the slider
         ["settings-restart-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "inventoryAndCrafting.chestRange")) { UiScale = 1.5f },
+        // the setting inspector with a seven-line description (HadToRegister 12-01: "the font is so large it makes description
+        // need a scroll bar on occasion"), at 100 % and at the player's Kiln size 150 %
+        ["settings-details"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")),
+        ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
+        // the Keys page with fifteen bindings in eight groups, three sharing F6 (HadToRegister 12-01: "a lot of vertical space in
+        // each entry that causes more scrolling than necessary"), at 100 % and at the player's Kiln size 150 %
+        ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
+        ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
     };
 
     /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into

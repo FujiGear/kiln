@@ -133,6 +133,26 @@ internal static unsafe class PlatesSystemPages
         }
     });
 
+    /// <summary>The shell scenes keys-many and keys-many-large (not a plate): Kiln's own three bindings as a player sees them
+    /// (the menu's key, Commands, the Systems window), the preview's sample mods' and seven more, three actions sharing F6.</summary>
+    public static void KeysMany(PlateRun r) => Shell(r, ShellSection.Keys, _ =>
+    {
+        static void Add(string id, string key, string name, string? owner)
+        {
+            if (KeyBindings.Find(id) is null) KeyBindings.Register(id, key, null, name, owner);
+        }
+        Add("kiln.devtools.systems", "None", "Kiln: Systems window", null);
+        Add("flame-altars.ledger", "F6", "Open altar ledger", "Flame Altars");
+        Add("flame-altars.pin", "Pad:X", "Pin nearest altar", "Flame Altars");
+        Add("hearth-home.ledger", "F6", "Open settlement ledger", "Hearth & Home");
+        Add("busy-hands.orders", "J", "Open workshop orders", "Busy Hands");
+        Add("busy-hands.pause", "Pad:LB+Y", "Pause every worker", "Busy Hands");
+        Add("dressed-to-kill.holster", "H", "Holster weapon", "Dressed to Kill");
+        Add("dressed-to-kill.outfit", "Pad:Up", "Swap outfit", "Dressed to Kill");
+        Add("flamebound-ledger.open", "L", "Open the storage terminal", "Flamebound Ledger");
+        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k) k.RefreshForTests();
+    });
+
     // ---- 04 Server, 14 Server setup ----
 
     public static void Server(PlateRun r) => Shell(r, ShellSection.Server, _ => _picked = null);

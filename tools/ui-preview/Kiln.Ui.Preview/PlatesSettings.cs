@@ -172,10 +172,21 @@ internal static unsafe class PlatesSettings
         public string BaseName { get; set; } = "Hollow Pine";
     }
 
+    // a setting with a long description (Busy Hands' "Top up existing stacks", seven lines in HadToRegister's screenshot of the
+    // setting inspector, 12-01): the shell scenes settings-details and settings-details-large inspect it
+    public sealed class TweaksWorkshop
+    {
+        [Comment("Finished items go first onto a stack of the same item a Magic chest already holds that has room left, then into a " +
+                 "Magic chest that already holds the item, and only then into the first chest with a free slot (0.2.8). Off: as before " +
+                 "0.2.8 (Kiln's own rule, which keeps no item together once its stacks are full).")]
+        public bool TopUpExistingStacks { get; set; } = true;
+    }
+
     public sealed class TweaksConfig
     {
         public TweaksInventory InventoryAndCrafting { get; set; } = new();
         public TweaksWorld WorldAndHud { get; set; } = new();
+        public TweaksWorkshop Workshop { get; set; } = new();
     }
 
     /// <summary>A Settings form of 13 fields in two sections (Unified EML Tweaks' size), the second field inspected (or
