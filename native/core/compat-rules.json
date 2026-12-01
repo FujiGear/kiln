@@ -20,6 +20,42 @@
       "message": "Ultimate ASI Loader loads after Kiln so that Auto Loot Plus can hook the game first; Auto Loot Plus's F8 menu needs that."
     },
     {
+      "id": "auto-loot-plus-beside-kiln-auto-loot",
+      "when": [
+        { "mod": "native:auto-loot-plus" },
+        { "mod": "kiln:kiln-auto-loot" }
+      ],
+      "action": "warn",
+      "message": "Auto Loot Plus and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+    },
+    {
+      "id": "auto-loot-plus-eml-beside-kiln-auto-loot",
+      "when": [
+        { "mod": "eml:auto-loot-plus" },
+        { "mod": "kiln:kiln-auto-loot" }
+      ],
+      "action": "warn",
+      "message": "Auto Loot Plus and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+    },
+    {
+      "id": "xhl-auto-loot-beside-kiln-auto-loot",
+      "when": [
+        { "mod": "kiln:xhl-auto-loot" },
+        { "mod": "kiln:kiln-auto-loot" }
+      ],
+      "action": "warn",
+      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+    },
+    {
+      "id": "xhl-auto-loot-xhl-beside-kiln-auto-loot",
+      "when": [
+        { "mod": "xhl:xhl-auto-loot" },
+        { "mod": "kiln:kiln-auto-loot" }
+      ],
+      "action": "warn",
+      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+    },
+    {
       "id": "livemap-known-hooks",
       "when": [
         { "engine": "livemap" }
