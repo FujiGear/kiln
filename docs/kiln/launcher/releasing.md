@@ -20,6 +20,7 @@ the same runtime and notices:
 | `.sig` files, `latest.json` | yes | none |
 | `app_info.distribution`, `--selftest` | `direct` | `nexus` |
 | `update_*` commands | the self-update | phase `disabled`; `update_install`/`update_restart` reject `unsupported`; no network |
+| Game-start count (0.2.0-dev.32.3: one `GET https://frostdev.io/kiln/game-start/<channel>`, agent `kiln-launcher`, per game start; [app.md](app.md), "What the launcher sends") | yes | yes, the same request (nothing in it tells the builds apart; not an update feed: no `/kiln/updates/`, no updater agent) |
 | UI | the Update word and notice, Settings > Updates, About's Check now, Deck Settings' Launcher updates | none of it: Settings, About and Deck Settings show one line, "New versions: Nexus Mods", a link to the Kiln page (opened in the browser, nothing fetched) |
 
 - **The switch:** `launcher/src-tauri/Cargo.toml` feature `self-update` (`default`); `src/distribution.rs` turns it into

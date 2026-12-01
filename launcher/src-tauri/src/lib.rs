@@ -18,6 +18,8 @@ pub mod dialog_folder;
 pub mod desktop;
 pub mod distribution;
 pub mod events;
+/// (0.2.0-dev.32.3) One anonymous request per game start, in every build: the game-start count.
+pub mod game_start;
 /// The launcher's own files next to it (a Windows install's exe and uninstaller), looked at once per start (dev.29.18).
 pub mod own_files;
 /// The process's data folder: found once, its lock, and the hold while a move runs (dev.26).

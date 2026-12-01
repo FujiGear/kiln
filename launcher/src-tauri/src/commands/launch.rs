@@ -152,8 +152,15 @@ pub(crate) async fn start_game(
         };
         // (the starter built apart: a test drives it with its own opener)
         let log = kiln_manage::launch::direct_log(&dirs, &g);
-        let spawn = |c: &kiln_manage::direct::DirectCommand, log: &Path| kiln_manage::direct::spawn(c, Some(log)).map(|_| ());
-        let r = with_starter(&id, direct.as_ref().map(|c| (c, log.as_path())), dry_run(), &kiln_manage::launch::desktop_open,
+        // (0.2.0-dev.32.3) a start handed to Steam or started directly is counted (crate::game_start); with_starter
+        // calls neither under KILN_LAUNCH_DRY_RUN, and a refused start or one stopped at its warnings never gets here
+        let kind = g.kind;
+        let count = || crate::game_start::count();
+        let open = |uri: &str| count_if_started(kind, kiln_manage::launch::desktop_open(uri), &count);
+        let spawn = |c: &kiln_manage::direct::DirectCommand, log: &Path| {
+            count_if_started(kind, kiln_manage::direct::spawn(c, Some(log)).map(|_| ()), &count)
+        };
+        let r = with_starter(&id, direct.as_ref().map(|c| (c, log.as_path())), dry_run(), &open,
             &spawn, &crate::commands::app::launcher_log, |starter| run(&dirs, &g, starter));
         match &r {
             // the start's mod set, as the launch record has it
@@ -173,6 +180,16 @@ pub(crate) async fn start_game(
     .await?;
     crate::watch::emit_status(&app, &game_id);
     Ok(r)
+}
+
+/// `started`, what Steam's opener or the direct start of a `kind` install returned, as it is; when it is a game client's
+/// start that went out, `count` runs once (crate::game_start::count: the game-start count). Servers never start
+/// through launch_play (kiln_manage::launch refuses them before the opener); the kind is checked here all the same.
+pub(crate) fn count_if_started(kind: kiln_manage::game::GameKind, started: Result<(), Error>, count: &dyn Fn()) -> Result<(), Error> {
+    if started.is_ok() && kind == kiln_manage::game::GameKind::Client {
+        count();
+    }
+    started
 }
 
 /// The starter of a start of this launcher, `f` run with it: Steam's opener (`open`, the desktop's) or the direct start
