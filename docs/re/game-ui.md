@@ -848,3 +848,119 @@ message, Kiln's too, holds the item pickups while it shows.
 a non-zero value was found; whether `player_ui` and the HUD share a thread in every session (one live session: yes;
 Kiln's hooks run only on the HUD's thread and take posts from any thread through a lock, so it does not matter for
 them).
+
+## Entity screens v2: what the game checks before it opens a chest, a factory or a Flame Altar (client 26430625 / server 26430253; 0.2.0-dev.32.3)
+
+Static only: the two exe files read as bytes (capstone, the program catalog reader `tools/typegen/catalog.py`), nothing
+run. C = `enshrouded.exe` `5d9ef2f1…`, S = `enshrouded_server.exe` `f0d824be…`; RVAs. Qualified by
+`native/services/ui/tests/ui_entity_check_sigdb_test.py` (both exes) and `ui_entity_screens_sigdb_test.py` (the client's
+screens). Research: `out/research/r14d2/ANSWER.md` (what each screen needs, what the server checks per action).
+
+**Why a check at all.** The server checks almost nothing per action on these screens (chest transfers: nothing; factory
+select, stop, use all, water: nothing; altar actions: CanExtendBase). Its real gate is the interaction itself: which
+entity the player may select, the lock on it, and the screen its sequence opens. Kiln's open (the v1 seam in the
+player-UI update) skips all three, so Kiln asks the server to run them first. A client cannot run them: the knowledge
+lock is a server component (`InteractionKnowledgeLock` is read only by `interaction_query_new`, a server-world program,
+flags 0), and the screen is game data.
+
+### 1. Target selection: the query's candidate test (C `0x2a5550`, S `0xa2d90`) **[dis]**
+`interaction_query_new` (update C `0x2aa360`, S `0xa77d0`, server world only) iterates each player, computes his
+permission byte (`PlayerPermissions(IterEntity, BasicPlayerInfos)` at update `+0x24c`, into `[rbp+0xf88]`; the player
+id into `[rbp+0xf90]`; the iterator block at `[rbp-0x60]`) and tests every nearby entity with the candidate test
+`(out, block, r8, target, arg5, arg6, perm, float)`. The two copies are instruction for instruction the same (572
+instructions; one rip-relative displacement differs). Result byte `out+0`: 0 accepted, 6 refused, 0x1e refused (spark).
+In order, with refusals to `+0x94a` (out = 6) unless noted:
+- `+0x3f` the entity's record, `+0x62` CurrentTransform, `+0x89` InteractionOfferRuntime and `isOffered` (`+0x2d`);
+- `+0xa8` the building spark: the player's `PlayerState+0x50` (the spark) and not `allowedAsBuildingSpark` (`+0x30`) →
+  out 0x1e;
+- `+0xd3` InteractionKnowledgeLock: its query (`+0x84`, or the KnowledgeQuery component's when `+1`) through the knowledge
+  evaluation (C `0xf0aa90`, S `0xa2d5f0`), inverted by `modifier & 2`;
+- `+0x1d5` NpcDialog (template) without CraftingInteraction: its dialog's knowledge condition (C `0x3b8170`, S `0x162da0`);
+- `+0x25a` no verb (`+0x10`, `+0x14` both 0): the EnergyProvider template must be there and not 0;
+- `+0x28c` the collider (StaticCollider, else Collider, `+8`) and its layer test (C `0x9b6580`, S `0x652410`, mask bits
+  3 and 13);
+- `+0x2f3` without CanAccessInventories (0x02): the override sequence's tracks (flag `+0x41` bit 2) and a lock whose
+  requiredPermission has 0x02; `+0x382` without CanEditWorld (0x08): outside a build zone (C `0xea36a0`, S `0x94a8f0`) a
+  DestroyOnLoot entity or a lock needing 0x08; `+0x440` without CanEditBase (0x04): inside a build zone and not the
+  template `{3a0df3ef-…-5f1fbe86}` (the entity record's `+0x28`, read only with CanEditWorld), a DestroyOnLoot entity or a
+  lock needing 0x04;
+- then, from `+0x4a4`, geometry only: range and view (`+0x4f3` call), the occlusion query (`+0x6c8`), the reach test
+  (`+0x7d0`). The arguments r8, arg5, arg6 and arg8 are read only there (from `+0x4ac` on).
+
+**How Kiln runs it (exact, no copy).** A mid hook in the query's update right after the permission byte (update
+`+0x262`: three `movups` of 14 position-independent bytes, no branch into them; C `0x2aa5c2`, S `0xa7a32`) calls the game's
+own candidate test for a pending (player, target) when the update iterates that player, with the update's own block and
+permission byte, under a structured-exception guard. A second mid hook at the first geometry instruction it reaches
+(`+0x4ac`, `lea rcx,[rsp+0x50]`: 15 position-independent bytes; every rule's refusal jumps out before it, `+0x4a4` is
+their join) is active only for Kiln's own call: it records "every rule passed" and resumes at the refusal exit `+0x94a`,
+so the game's range, view and occlusion tests never run for Kiln (the open has no distance limit, as v1) and the
+function returns through its own epilogue. Calling it once more per step is what the game does for every nearby entity.
+Review es2 (static, both exes): the rules write only the out record (`+0`, `+4`, `+8`, `+0x10`, at most 0x14 bytes),
+their own frame and the caller's home slots; their callees (record and component lookups, the knowledge evaluation, the
+dialogue condition, the collider and build-zone tests) write only their out records; the refusal exit restores exactly
+what the prologue saved (`rbx`, `xmm6`; `xmm7..10` are saved only after `+0x4ac`); `r15` (out) is unchanged from
+`+0x2a`.
+The server takes one open check per player, so the query hook calls the test at most once per player and update.
+
+### 2. The press's lock check (C `0x2c5350`, S `0xb08a0`) **[dis]**
+Same code on both exes (297 instructions). It runs only for an offered target (`InteractionOfferRuntime+0x2d`, `+0x166`)
+and, when the entity has the InteractionLock template and a DynamicInteractionLock (`keen::ecs::DynamicInteractionLock`,
+FNV `0x7cd057a3`: `destroy +0`, `itemUsed +1`) that is not destroyed:
+- the required item (`+0x10`) while `itemUsed` is 0: locked when the presser's bag count (`InventoryItemCount`) is below
+  the amount (`+0x16`). The game pays it on acceptance (`interaction_attempt`, `docs/re/locks.md` section 5); Kiln's open
+  pays nothing, so the server refuses a lock whose item was never used (LOCKED);
+- the buff lock (C `0x2a6430`, S `0xa3c70`, the presser's BuffContainer), the permission (`requiredPermission +0x14 ⊆
+  PlayerPermissions`, C `0x3b8410`, S `0x163040`), the daytime lock (C `0x2a6500`, S `0xa3d40`, the Daytime singleton),
+  the toggle lock (C `0x2a64d0`, S `0xa3d10`, ServerToggleState on and not extinguished; tested only when the entity has
+a ServerToggleState, C `0x2c5644..0x2c564b`), the water lock (`+0x19`,
+  DynamicIsInWaterCheck missing or byte 0 set). Each helper answers "unlocked" when its enable flag is 0 and is a leaf
+  (or calls leaves) that reads its arguments only. Kiln calls them with the same arguments on the server tick.
+`interaction_attempt` (C `0x2a7a10`, S `0xa4e80`) checks the same locks again on acceptance (S `0xa5024..0xa510e`) and
+pays the item lock. The function cannot be called by Kiln itself: it writes the press's UI record (`+0x22b`) and builds
+the sequence state (`+0x447`).
+
+### 3. Which screen the press opens: the sequence's OpenHudScreen event **[dis]**
+No code picks the screen. The press plays a sequence (C `0x2c54c1`: the offer's override `+0xc`, else default `+8`; when
+unlocked with a lock whose item is not pending, the lock's `successfulAttempt +0xe0` through GuidToSeq, C `0x223400`,
+S `0x40720`: FNV-1a over the 16 bytes), and the client's `actor_client_play` (C `0x2653b0`, client program) emits
+`OpenHudScreenEvent` for each event of type `0x30f29e01` it plays (C `0x2657e0..0x2658bf`): the screen is the byte at the
+event's payload `+0x60`. Layout (C `0xe8b680`/S `0x9327c0` the registry lookup, C `0xe8b790` the track, C `0x217680` the
+event walk): sequence `+0x10` self-relative tracks (`+0x14` count, stride 0x48, flags `+0x41`); track `+0` self-relative
+events (`+4` count, stride 12); event `+0` type, `+4` self-relative payload. Kiln's server decodes every track's events
+the same way: the kind is confirmed only when the sequence has OpenHudScreen events and every one names that kind's
+screen (22, 28, 12). A sequence longer than Kiln's walk (64 tracks, 4096 events a track) is refused as unreadable, never
+judged on the part walked.
+
+### 4. How a screen gets onto a client
+The server never sends one: `OpenHudScreenEvent` is made and consumed on the client (`actor_client_play` out,
+`player_ui` and `logic_graph_ui` in). So after the server's yes Kiln's client opens it through the v1 seam
+(`player_ui+0x5f2`), then looks: chest = HUD 22, the target and both models in `play+0x3060/+0x3068` (stride 0x8f70);
+factory = the chest check with HUD 28 and the row `play+0x2cc0` (only while the player stands in the station's base:
+`play+0x83c`, checked before asking; a missing row leaves HUD 28 up empty, so Kiln calls the setter with 1, the game's own
+back); altar = HUD 12, the target, `play+0x2c68` and `play+0x2cac`.
+
+The yes opens only within 2 s of the question (`KILN_UI_ENTITY_SCREENS_YES_MS`), and only when the client's own view
+agrees, read in the same player-UI update just before the seam writes (feature `ui.entity_screens.view`, review es2):
+`ClientInteractionOffer.isOffered` (+8; reflection, 12 bytes, FNV `0x8598ad86`), the `InteractionLock` template's
+`requiredPermission` (+0x14) against the local player's bits from PlayerPermissions (C `0x3b8410`, the function the
+player-UI update itself calls for its player at C `0x2baa7c` with its BasicPlayerInfos slot `[rbp+0x158]`), and, for a
+lock with `requiredItem` (+0x10), `ClientInteractionLock.itemUsed` (+0; 1 byte, FNV `0xf4158d17`). The program catalog
+lists exactly these in `player_ui`'s reads (`ClientInteractionOffer`, `ClientInteractionLock` other_read,
+`InteractionLock` other_tpl, `BasicPlayerInfos` sys_read). Missing data refuses.
+
+### 5. What the game does when the lock or the permission changes while the screen is open **[dis]**
+Nothing closes it. The player-UI update keeps the HUD's target while the entity exists: its target maintenance
+(C `0x2baa81`) clears it only on HUD 1 or 0x30, a screen ClosesTarget names, or an entity that no longer Exists, with no
+offer, lock or permission test. It rebuilds the target's inventory model every update (C `0x2bab0a..0x2babe5`) from the
+entity's InventorySetup alone, handing the builder the player's current permission byte (PlayerPermissions at
+C `0x2baa7c` into `[rbp+0x2d5f0]`, read at C `0x2babb4`; what the builder does with it was not traced). ChestWindow
+(chest and factory) closes only without a model (a factory without its row stays up empty), the altar UI only without
+its level and base bytes. The
+server checks no item move afterwards (section above). A screen Kiln opened is the game's own HUD, so the same holds:
+once open it behaves exactly as one the player opened himself.
+
+### Open (needs a real game)
+That the knowledge evaluation and the collider layer test, called from the query's update for one more entity, behave
+as for the game's own candidates (static: same function, same block); round-trip time and the state changing between
+the server's yes and the client's open (one step plus the network, at most 2 s); the client's view agreeing with the
+server's yes in practice (replication lag); every rule above against data.

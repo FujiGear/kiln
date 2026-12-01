@@ -47,3 +47,14 @@
 [KILNX033]Kiln.UiMenuSectionHandle.Added.get -> bool
 [KILNX033]Kiln.UiMenuSectionHandle.Dispose() -> void
 [KILNX033]Kiln.UiMenuSectionHandle.RefusedReason.get -> string?
+Kiln.EntityScreenKind.Factory = 4 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.FlameAltar = 5 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.StorageChest = 3 -> Kiln.EntityScreenKind
+Kiln.EntityScreenRefusal.Locked = 14 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoInventory = 10 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoPermission = 13 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotAnAltar = 12 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotConfirmed = 17 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotInStationBase = 11 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotOffered = 15 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.ServerMissing = 16 -> Kiln.EntityScreenRefusal

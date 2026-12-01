@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d): one of the game's own screens about an entity, opened for the local
-// player, over kiln-core's kiln.ui.entityscreens v1 (native/core/abi/services/kiln_ui_entity_screens.h,
+// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d; chests, factories and altars since 0.2.0-dev.32.3): one of the game's
+// own screens about an entity, opened for the local player, over kiln-core's kiln.ui.entityscreens v2 (v2 kinds only after
+// the server's yes: UiEntityScreensNet.cs, native/core/abi/services/kiln_ui_entity_screens.h,
 // ui_native_entity_screens.cpp). kiln-core asks the game in the local player's next player-UI update and looks at what
 // the game shows after a UI frame; it calls back once per request on the game's main thread after a UI frame. This file
 // turns that into a Task<EntityScreenOpenResult> completed from there: through Client.Post in a world (before the client
@@ -23,6 +24,21 @@ public enum EntityScreenKind
 
     /// <summary>A crafting station's crafting screen (a workbench, a forge, ...), as when the player uses it.</summary>
     StationCrafting = 2,
+
+    /// <summary>A storage container's screen (a chest), as when the player opens it: its slots beside the player's. Opens
+    /// only after the server's yes: the server runs the game's own interaction checks for the player first (offered now,
+    /// the knowledge and permission rules, the lock, and that the container's own interaction opens this screen), because
+    /// the server checks no item move on this screen itself. Since 0.2.0-dev.32.3.</summary>
+    StorageChest = 3,
+
+    /// <summary>A production station's screen (its recipe, its inputs and outputs), as when the player uses it. The game
+    /// shows it only while the player stands inside the station's base. Opens only after the server's yes (as
+    /// <see cref="StorageChest"/>). Since 0.2.0-dev.32.3.</summary>
+    Factory = 4,
+
+    /// <summary>A Flame Altar's screen, as when the player uses the altar. Opens only after the server's yes (as
+    /// <see cref="StorageChest"/>); every altar action from it is still the server's decision. Since 0.2.0-dev.32.3.</summary>
+    FlameAltar = 5,
 }
 
 /// <summary>Why the game did not show the screen (<see cref="EntityScreenOpenResult.Refusal"/>). Since 0.2.0-dev.32.2.</summary>
@@ -58,6 +74,39 @@ public enum EntityScreenRefusal
 
     /// <summary>16 requests are open already (every mod together): try again when one ended.</summary>
     Busy = 9,
+
+    /// <summary>The entity's inventory (or the player's) is not in this client's world: the game closed the screen.
+    /// Since 0.2.0-dev.32.3.</summary>
+    NoInventory = 10,
+
+    /// <summary>The game shows a production station only while the player stands inside the station's base.
+    /// Since 0.2.0-dev.32.3.</summary>
+    NotInStationBase = 11,
+
+    /// <summary>The entity is not a Flame Altar. Since 0.2.0-dev.32.3.</summary>
+    NotAnAltar = 12,
+
+    /// <summary>The player's user group lacks the permission the entity's lock requires. Since 0.2.0-dev.32.3.</summary>
+    NoPermission = 13,
+
+    /// <summary>The entity is locked: a required item the player has not used on it yet (the game takes it when the player
+    /// opens the lock; Kiln's open takes nothing), or a buff, daytime, toggle or water lock. Since 0.2.0-dev.32.3.</summary>
+    Locked = 14,
+
+    /// <summary>The entity offers no interaction now, or its own interaction opens another screen (a loot container's,
+    /// a trader's, none). Since 0.2.0-dev.32.3.</summary>
+    NotOffered = 15,
+
+    /// <summary>No server to ask: chests, factories and altars open only after the server's check, which needs Kiln
+    /// 0.2.0-dev.32.3 or newer on the server. Never a client-only open. Since 0.2.0-dev.32.3.</summary>
+    ServerMissing = 16,
+
+    /// <summary>The server did not confirm the open: the game's interaction checks refused it for the player (a knowledge
+    /// lock, an NPC's dialogue condition, the building spark, a permission rule, ...), no answer came in the wait, or its
+    /// yes came too late or went stale before the game could open the screen (a yes opens only within 2 seconds of the
+    /// question).
+    /// <see cref="EntityScreenOpenResult.Reason"/> has the server's words. Since 0.2.0-dev.32.3.</summary>
+    NotConfirmed = 17,
 }
 
 /// <summary>What <see cref="Ui.OpenEntityScreen"/> did. <see cref="Opened"/> (and <see cref="Ok"/>) when the game shows the
@@ -121,6 +170,19 @@ public static partial class Ui
     /// NPC's screen is about an NPC: pick the kind that fits the entity. Opening grants nothing: every craft from the
     /// screen is the server's decision, as for a screen the player opened himself. The screen stays the game's: the
     /// player's back, another screen or the entity leaving the client's world closes it as usual.</para>
+    /// <para>Since 0.2.0-dev.32.3 <see cref="EntityScreenKind.StorageChest"/>, <see cref="EntityScreenKind.Factory"/> and
+    /// <see cref="EntityScreenKind.FlameAltar"/> open only after the server's yes. The server checks no item move on a
+    /// chest's screen and almost nothing on a factory's (its recipe, start, stop, water) or an altar's (beyond the base
+    /// permission), because the game's real gate is the interaction itself: so the server runs the game's own interaction
+    /// checks for this player and entity first (offered now, the building spark, the knowledge lock, the permission
+    /// rules, the lock with its required item, buff, daytime, toggle and water, and that the entity's own interaction
+    /// opens this screen) and Kiln opens only on its yes; otherwise the refusal says why
+    /// (<see cref="EntityScreenRefusal.NotOffered"/>, <see cref="EntityScreenRefusal.Locked"/>,
+    /// <see cref="EntityScreenRefusal.NoPermission"/>, <see cref="EntityScreenRefusal.NotConfirmed"/>, ...). A server
+    /// without Kiln 0.2.0-dev.32.3 cannot answer: <see cref="EntityScreenRefusal.ServerMissing"/>, never a client-only
+    /// open. A factory opens only while the player stands inside the station's base
+    /// (<see cref="EntityScreenRefusal.NotInStationBase"/>, also when the game would show it empty). Still no distance
+    /// limit: the server skips the game's range and view tests.</para>
     /// <para>One request at a time for the whole client, first come first asked, at most 16 open (every mod together:
     /// one more is <see cref="EntityScreenRefusal.Busy"/>). Kiln asks in the local player's next HUD update and looks
     /// after a UI frame; each step may take 30 UI frames. Canceling <paramref name="cancellationToken"/> cancels the
@@ -133,7 +195,8 @@ public static partial class Ui
     /// <c>ConfigureAwait(false)</c>, on a thread-pool thread (no tick thread: hop with <c>Client.Post</c> before
     /// touching the game).</para>
     /// <para>Since 0.2.0-dev.32.2.</para></summary>
-    /// <param name="target">The entity: a crafting NPC or a crafting station of this client's world.</param>
+    /// <param name="target">The entity: a crafting NPC, a crafting station, a storage container, a production station or a
+    /// Flame Altar of this client's world.</param>
     /// <param name="screen">The screen to open about it.</param>
     /// <param name="cancellationToken">Cancels the task and the request.</param>
     /// <returns>What the game showed.</returns>
@@ -180,7 +243,11 @@ internal static unsafe class UiEntityScreens
         public delegate* unmanaged[Cdecl]<NativeStatus*, int> GetStatus;
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Request;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Cancel;
+        // v2 (0.2.0-dev.32.3): the link to the server and its answers (read only when Header.Size covers them)
+        public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint>, void*, int> Link;
+        public delegate* unmanaged[Cdecl]<ulong, uint, byte*, int> Answer;
     }
+    internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Link));
 
     private static Lazy<nint> _address = new(Find);
     private static nint Find()
@@ -194,8 +261,19 @@ internal static unsafe class UiEntityScreens
         get
         {
             var t = (Table*)Volatile.Read(ref _address).Value;
-            return t != null && t->Header.Version >= Version && t->Header.Size >= sizeof(Table) && t->GetStatus != null &&
+            return t != null && t->Header.Version >= Version && t->Header.Size >= V1Size && t->GetStatus != null &&
                 t->Request != null && t->Cancel != null ? t : null;
+        }
+    }
+
+    /// <summary>The table with its v2 members (a kiln-core of 0.2.0-dev.32.3 or newer), else null.</summary>
+    internal static Table* T2
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= sizeof(Table) && t->Link != null &&
+                t->Answer != null ? t : null;
         }
     }
 
@@ -379,6 +457,7 @@ internal static unsafe class UiEntityScreens
     internal static EntityScreenRefusal RefusalOf(uint why) => why switch
     {
         >= 1 and <= 8 => (EntityScreenRefusal)why,
+        >= 10 and <= 17 => (EntityScreenRefusal)why,  // v2 (0.2.0-dev.32.3)
         _ => EntityScreenRefusal.NotSeen,  // a reason a newer kiln-core added: not seen open
     };
 

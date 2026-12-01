@@ -3,25 +3,39 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnUiEntityScreenDoneFn = Option<unsafe extern "C" fn(*const KilnUiEntityScreenResult, *mut core::ffi::c_void)>;
+pub type KilnUiEntityScreenAskFn = Option<unsafe extern "C" fn(u64, KilnEntity, u32, *mut core::ffi::c_void) -> u32>;
 pub const KILN_UI_ENTITY_SCREENS_FRAMES: u32 = 30;
 pub const KILN_UI_ENTITY_SCREENS_REASON: u32 = 192;
+pub const KILN_UI_ENTITY_SCREENS_SERVER_FRAMES: u32 = 600;
 pub const KILN_UI_ENTITY_SCREENS_SERVICE: &[u8] = b"kiln.ui.entityscreens\0";
-pub const KILN_UI_ENTITY_SCREENS_VERSION: u32 = 1;
+pub const KILN_UI_ENTITY_SCREENS_VERSION: u32 = 2;
 pub const KILN_UI_ENTITY_SCREENS_WAITING: u32 = 16;
+pub const KILN_UI_ENTITY_SCREENS_YES_MS: u32 = 2000;
 pub const KILN_UI_ENTITY_SCREEN_CANCELLED: u32 = 3;
+pub const KILN_UI_ENTITY_SCREEN_FACTORY: u32 = 4;
 pub const KILN_UI_ENTITY_SCREEN_FAILED: u32 = 5;
+pub const KILN_UI_ENTITY_SCREEN_FLAME_ALTAR: u32 = 5;
 pub const KILN_UI_ENTITY_SCREEN_NOT_OPENED: u32 = 2;
 pub const KILN_UI_ENTITY_SCREEN_NPC_CRAFTING: u32 = 1;
 pub const KILN_UI_ENTITY_SCREEN_OPENED: u32 = 1;
 pub const KILN_UI_ENTITY_SCREEN_STATION_CRAFTING: u32 = 2;
+pub const KILN_UI_ENTITY_SCREEN_STORAGE_CHEST: u32 = 3;
 pub const KILN_UI_ENTITY_SCREEN_UNAVAILABLE: u32 = 4;
 pub const KILN_UI_ENTITY_SCREEN_WHY_HUD_HIDDEN: u32 = 3;
+pub const KILN_UI_ENTITY_SCREEN_WHY_LOCKED: u32 = 14;
 pub const KILN_UI_ENTITY_SCREEN_WHY_NONE: u32 = 0;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR: u32 = 12;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED: u32 = 17;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_STATION_BASE: u32 = 11;
 pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_WORLD: u32 = 1;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED: u32 = 15;
 pub const KILN_UI_ENTITY_SCREEN_WHY_NOT_SEEN: u32 = 8;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY: u32 = 10;
+pub const KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION: u32 = 13;
 pub const KILN_UI_ENTITY_SCREEN_WHY_NO_UPDATE: u32 = 4;
 pub const KILN_UI_ENTITY_SCREEN_WHY_NO_WORKSHOP: u32 = 6;
 pub const KILN_UI_ENTITY_SCREEN_WHY_REPLACED: u32 = 7;
+pub const KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING: u32 = 16;
 pub const KILN_UI_ENTITY_SCREEN_WHY_TARGET_GONE: u32 = 5;
 pub const KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED: u32 = 2;
 
@@ -55,4 +69,6 @@ pub struct KilnUiEntityScreensApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnUiEntityScreenStatus) -> KilnResult>,
     pub request: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, KilnUiEntityScreenDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub cancel: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub link: Option<unsafe extern "C" fn(KilnUiEntityScreenAskFn, *mut core::ffi::c_void) -> KilnResult>,
+    pub answer: Option<unsafe extern "C" fn(u64, u32, *const core::ffi::c_char) -> KilnResult>,
 }
