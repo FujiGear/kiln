@@ -39,7 +39,7 @@ const char* reason_text(Reason r);
 // keen::active_npc::State and Decision, as far as the chooser names them.
 namespace native {
 enum : uint8_t { FindBed = 2, Idle = 3, DecideTask = 4, FindTarget = 5, GoToTarget = 6, Roam = 7, Sleep = 8, Sitting = 9,
-                 Interacting = 10, AvoidBuildingCursor = 14, AvoidWater = 15, InsideWater = 16, FinishTask = 17, StateCount = 18 };
+                 Interacting = 10, WaitingCloseToPlayer = 13, AvoidBuildingCursor = 14, AvoidWater = 15, InsideWater = 16, FinishTask = 17, StateCount = 18 };
 enum : uint8_t { WantsRoam = 1, WantsSit = 2, WantsInteract = 3, WantsSleep = 5, WantsIdle = 7 };
 enum : uint8_t { PhaseEnter = 0, PhaseUpdate = 1, PhaseExit = 2, PhasePause = 3, PhaseResume = 4 };
 }  // namespace native
@@ -100,6 +100,9 @@ struct Bind {
     // since 0.2.0-dev.32.3 (Living Legends #48): a hold with KILN_ROUTINES_HOLD_GET_UP: asleep, he gets up through the
     // game's FinishState (hooks.cpp, on_sleep_check)
     bool get_up = false;
+    // since 0.2.0-dev.32.3 (Living Legends #50): a hold with KILN_ROUTINES_HOLD_NO_ROAM: the game's own roam (one it enters
+    // by itself, or a GoTo's whose target the walker dropped) becomes Idle (hooks.cpp)
+    bool no_roam = false;
 };
 
 // The plan of every hold: all day the game's own Idle (stand where it is), the fallback Idle. Made once; the hooks
@@ -116,6 +119,8 @@ struct Layout {
     uint32_t ctx_dynamic_tracker = 0, ctx_common_tracker = 0;
     uint32_t common_flags = 0, common_sleep = 0, common_wake = 0;
     uint8_t sleep_override_bit = 0;
+    // since 0.2.0-dev.32.3: NpcCommon.currentTargetPosition (float3), the point a Roam walks to; (0, 0, 0) is "none"
+    uint32_t common_target = 0;
 };
 
 // The game. *_next: the rest of the hook chain and then the game's function (what a hook calls to go on).
@@ -149,6 +154,8 @@ struct Stats {
     std::atomic<uint64_t> skipped_workers{0};
     // since 0.2.0-dev.32.3: held sleepers a KILN_ROUTINES_HOLD_GET_UP hold got up (the game's FinishState out of Sleep)
     std::atomic<uint64_t> got_up{0};
+    // since 0.2.0-dev.32.3: roams of the game's own a KILN_ROUTINES_HOLD_NO_ROAM hold turned into Idle
+    std::atomic<uint64_t> roams_stood{0};
 };
 
 // The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
@@ -164,11 +171,11 @@ constexpr uint64_t kCounterLogSteps = 600;
 // Anything the hooks did (the world-stop line is written when this is not 0).
 inline uint64_t counters_total(const Stats& s) noexcept {
     return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() +
-           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.got_up.load();
+           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.got_up.load() + s.roams_stood.load();
 }
 inline uint64_t counters_watched(const Stats& s) noexcept {
     return s.decisions.load() + s.paused.load() + s.resumes.load() + s.nested.load() + s.sleep_repeats.load() + s.manual.load() +
-           s.dropped_intents.load() + s.stale.load() + s.got_up.load();
+           s.dropped_intents.load() + s.stale.load() + s.got_up.load() + s.roams_stood.load();
 }
 struct CounterLog {
     uint64_t step = 0, sum = 0;
@@ -216,6 +223,7 @@ private:
     void choose(void* ctx, uint8_t phase, const Bind& slot);
     void enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, Kind kind);
     uint8_t state_of(void* ctx) const noexcept;
+    bool target_dropped(void* ctx) const noexcept;
     void keep_awake(void* ctx);
     void mark(void* ctx, uint32_t record, uint32_t tracker);
 

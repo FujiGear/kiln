@@ -901,6 +901,23 @@ changes. A `Stay` is unchanged (a look a second, the GoTo beyond 4 m).
 v.FollowWith(player, new VillagerFollowOptions { Distance = 3, StartDistance = 3.5 });  // close behind, off at once
 ```
 
+**When the target is out of his reach** (since 0.2.0-dev.32.3; Living Legends #50, Marshall). On a bridge, a ladder, a
+spiral staircase or a platform the player jumped to, the game's walk to the target ends where the follower stands (it
+has no path there), and the game's own roam then took over: it walks a villager to a random point around his home, so he
+walked toward home and back while the gap stayed under the 40 m catch-up. Now a follower's hold keeps the game's roam
+off him (kiln.routines' `KILN_ROUTINES_HOLD_NO_ROAM`): he stands where his walk ended, and when he has made no headway
+(less than 1 m) for `NoPathCatchUp` (6 s, `Follow`'s too) while the target is farther than `StartDistance`, he is
+teleported next to it as at `CatchUp`, whatever the distance (the same teleport, his home and bed kept). Mods keep their
+`CatchUp`; `NoPathCatchUp = TimeSpan.Zero` turns the early catch-up off (he waits where he stands until the target comes
+back within reach or goes beyond `CatchUp`). The time runs only while he could walk: not while a player talks to him
+(the game keeps him facing the player then) and not while the target is in the air. **Standing near the target** he is
+idle too: the game's roam after a player's talk or a seat no longer walks him off toward home and back (the pacing
+Marshall saw while standing still).
+
+```csharp
+v.FollowWith(player, new VillagerFollowOptions { NoPathCatchUp = TimeSpan.FromSeconds(3) });  // over gaps sooner
+```
+
 ### A villager's ranges (since 0.2.0-dev.31.33)
 
 `Villager.Ranges` is its bed radius (how far from home its bed may be: the game's bed upkeep frees a bed farther away,

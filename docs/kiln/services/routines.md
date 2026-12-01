@@ -169,6 +169,13 @@ the start of the next step and the task completes on that step's Post. What the 
   FinishState at the SleepCheck of the interrupt pass, so the game's FinishTask gets him off the bed (its sequence, the
   teleport back beside the bed) before the hold stands him. A command he takes meanwhile would cut FinishTask short, so
   the Follow waits while he is in Sleep or FinishTask. The counters line has `got up`.
+- **A hold the game's roam never takes** (since 0.2.0-dev.32.3, Living Legends #50): a Follow's hold also carries
+  `KILN_ROUTINES_HOLD_NO_ROAM` when `hold_flags()` lists it. A Roam the game enters by itself (after a player's talk, a
+  seat, its way home: Roam then walks to a random point around his home) becomes the game's Idle, and so does a Roam
+  whose point the walker gave up (a GoTo to a place with no path: the walker clears `currentTargetPosition` and Roam
+  would pick a point around home at its next update), at the interrupt pass before that update. A GoTo he can walk is
+  unchanged. The counters line has `roams stood`. The layout check reads NpcCommon's `currentTargetPosition` through the
+  constant `routines/common.targetPosition`, checked against the game's reflection.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

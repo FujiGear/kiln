@@ -280,6 +280,11 @@ struct Villager {
         put(0x1b0 + 0x28, t1);
         put(0x300 + 0x28, t2);
     }
+    // NpcCommon.currentTargetPosition (since 0.2.0-dev.32.3's no-roam hold): a Roam's point, (0, 0, 0) for none
+    void target(float x, float y, float z) {
+        const float t[3] = {x, y, z};
+        std::memcpy(common_now() + 0x64, t, sizeof t);
+    }
     void hours(float sleep, float wake) {
         std::memcpy(common_now() + 0x50, &sleep, 4);
         std::memcpy(common_now() + 0x54, &wake, 4);
@@ -410,7 +415,7 @@ struct World {
     uint64_t step = 0;
 
     World() {
-        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10};
+        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64};
         engine.game = Game{&game_worker,        &game_decide,       &game_set_state,   &game_finish_state, &game_set_decision,
                            &entry_set_state,    &entry_finish_state, &entry_sleep_check, &game_sleep_check,  &game_mark_written,
                            &game_commands};
@@ -432,7 +437,8 @@ struct World {
         Bind b{npc, dynamic == 1 ? v.dynamic() : dynamic, hold_plan(), true, runtimes.back().get()};
         b.hold = true;
         b.skip_worker = skip_worker || (flags & KILN_ROUTINES_HOLD_SKIP_WORKER);
-        b.get_up = (flags & KILN_ROUTINES_HOLD_GET_UP) != 0;  // since 0.2.0-dev.32.3
+        b.get_up = (flags & KILN_ROUTINES_HOLD_GET_UP) != 0;    // since 0.2.0-dev.32.3
+        b.no_roam = (flags & KILN_ROUTINES_HOLD_NO_ROAM) != 0;  // since 0.2.0-dev.32.3
         binds.push_back(b);
         return *runtimes.back();
     }
@@ -1320,6 +1326,77 @@ void test_get_up_hold_leaves_other_states_alone() {
     CHECK_EQ(w.engine.stats.got_up.load(), 0u);
 }
 
+// ------------------------------------- since 0.2.0-dev.32.3 (Living Legends #50): a hold the game's roam never takes ----
+
+void test_no_roam_hold_stands_instead_of_the_games_own_roam() {
+    // The game enters Roam by itself after WaitingCloseToPlayer (a player near: the transition table's success), after a
+    // seat (FinishTask, S 0x1fc620) and after the way home (S 0x1fe7c3); Roam's enter then picks a random point around
+    // his home (S 0x1ec460) when no target is set. A follower walked off toward home and back (#50: pacing near a player
+    // who stands). With KILN_ROUTINES_HOLD_NO_ROAM that Roam is the game's Idle; a GoTo (a command) still roams.
+    World w;
+    Villager v(7), plain(8);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_NO_ROAM);
+    w.hold(plain);
+    w.pre();
+    w.update(v);
+    w.update(plain);
+    CHECK(v.state() == native::Idle && plain.state() == native::Idle);
+    v.state() = native::WaitingCloseToPlayer;
+    plain.state() = native::WaitingCloseToPlayer;
+    auto roam = [](Villager& x) { g_engine->game.set_state(x.ctx, native::Roam); };
+    w.run(v, roam);
+    CHECK(v.state() == native::Idle);
+    CHECK_EQ(w.engine.stats.roams_stood.load(), 1u);
+    w.run(plain, roam);
+    CHECK(plain.state() == native::Roam);
+    // a GoTo is a command: it roams to its point
+    v.command_state = native::Roam;
+    w.run(v, [](Villager& x) { entry_commands(x.ctx); });
+    CHECK(v.state() == native::Roam);
+    CHECK_EQ(w.engine.stats.roams_stood.load(), 1u);
+    // a routine's villager is the game's
+    Villager r(9);
+    World w2;
+    w2.bind(r, wire("t:idle", Kind::Idle, {all_day(Kind::Idle)}));
+    w2.pre();
+    r.state() = native::WaitingCloseToPlayer;
+    w2.run(r, roam);
+    CHECK(r.state() == native::Roam);
+}
+
+void test_no_roam_hold_stands_where_a_walk_dropped_its_target() {
+    // A GoTo whose point the walker cannot reach: its step clears NpcCommon.currentTargetPosition (S 0x1ee45c, 0x1ee49c)
+    // and keeps Roam, whose next update then picks a random point around his home (S 0x1fd64d -> 0x1ec460): the
+    // follower walked home from a bridge. With KILN_ROUTINES_HOLD_NO_ROAM the interrupt pass before that update (its
+    // SleepCheck) turns such a Roam into Idle: he stands where his walk ended.
+    World w;
+    Villager v(7), plain(8);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_NO_ROAM);
+    w.hold(plain);
+    w.pre();
+    for (Villager* x : {&v, &plain}) {
+        x->trackers(true);
+        x->state() = native::Roam;
+        x->decision() = native::WantsRoam;
+        x->target(1200.5f, 40.0f, 800.25f);
+    }
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && v.state() == native::Roam);  // a walk with a point: his
+    v.target(0, 0, 0);
+    plain.target(0, 0, 0);
+    v.calls.clear();
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && v.state() == native::Idle);
+    CHECK(v.calls == calls({{'S', native::Idle}}));
+    CHECK_EQ(w.engine.stats.roams_stood.load(), 1u);
+    w.run(plain, &interrupt_pass);
+    CHECK(plain.state() == native::Roam);
+    // Idle already: nothing more
+    w.run(v, &interrupt_pass);
+    CHECK(v.state() == native::Idle);
+    CHECK_EQ(w.engine.stats.roams_stood.load(), 1u);
+}
+
 }  // namespace
 
 // fix-hold-walk (dev.32, INT3g's lab): the counters line while the world runs. A held villager counts owned, sleep checks
@@ -1416,6 +1493,8 @@ int main(int argc, char** argv) {
     test_skip_worker_hold_runs_no_worker();
     test_get_up_hold_finishes_sleep_the_games_way();
     test_get_up_hold_leaves_other_states_alone();
+    test_no_roam_hold_stands_instead_of_the_games_own_roam();
+    test_no_roam_hold_stands_where_a_walk_dropped_its_target();
     test_counter_log();
     test_threads();
     test_state();
@@ -1946,7 +2025,7 @@ void test_skip_worker_holds_in_the_book() {
     Service s;
     Villager v(7);
     s.where[7] = v.dynamic();
-    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP);
+    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM);
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 0x80000000u), KILN_ERR_INVALID_ARGUMENT);
     CHECK(!s.book.held(7));
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
@@ -2003,8 +2082,23 @@ void test_get_up_holds_in_the_book() {
     CHECK_EQ(s.world.engine.stats.got_up.load(), 1u);
 }
 
+void test_no_roam_holds_in_the_book() {
+    // since 0.2.0-dev.32.3: KILN_ROUTINES_HOLD_NO_ROAM reaches the hooks from the next Pre
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_NO_ROAM | KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
+    s.pre();
+    v.state() = native::Roam;
+    s.world.run(v, &interrupt_pass);  // no point: the game's roam would pick one around home
+    s.post();
+    CHECK(v.state() == native::Idle);
+    CHECK_EQ(s.world.engine.stats.roams_stood.load(), 1u);
+}
+
 void test_state() {
     test_get_up_holds_in_the_book();
+    test_no_roam_holds_in_the_book();
     test_holds_in_the_book();
     test_skip_worker_holds_in_the_book();
     test_a_hold_suspends_a_routine();

@@ -133,6 +133,10 @@ internal sealed class VillagerHolds
     /// for it when kiln.routines takes it: a sleeper gets up the game's own way (FinishTask, which puts him beside his
     /// bed), and the Follow sends him nothing meanwhile (<see cref="GetsUp"/>).</summary>
     public const uint GetUp = 2;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #50): kiln.routines' KILN_ROUTINES_HOLD_NO_ROAM. A Follow's hold asks
+    /// for it when kiln.routines takes it: the game's own roam (a random walk around his home, after a player's talk, a
+    /// seat, or a GoTo whose point it has no path to) becomes the game's Idle; he stands where his walk ended.</summary>
+    public const uint NoRoam = 4;
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
     /// <summary>Since 0.2.0-dev.32 (Living Legends #44): a teleport that moves a held villager less than this (the unstuck
@@ -257,10 +261,10 @@ internal sealed class VillagerHolds
     /// <summary>His native hold skips his worker now (a fight holds him).</summary>
     internal bool SkipsWorker(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & SkipWorker) != 0;
 
-    // the flags of the one hold: a fight skips his worker; a Follow gets a sleeper up the game's way (since 0.2.0-dev.32.3,
-    // when kiln.routines takes it: an older one would refuse the hold for an unknown flag)
+    // the flags of the one hold: a fight skips his worker; a Follow gets a sleeper up the game's way and takes no roam of
+    // the game's (since 0.2.0-dev.32.3, when kiln.routines takes them: an older one would refuse the hold for an unknown flag)
     private uint FlagsFor(int reasons) =>
-        ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? NativeFlags() & GetUp : 0);
+        ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? NativeFlags() & (GetUp | NoRoam) : 0);
 
     private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
 

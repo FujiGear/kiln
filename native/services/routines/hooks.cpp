@@ -25,12 +25,17 @@
 //   A hold that gets him up (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_GET_UP: Kiln.Creatures' Follow): at the SleepCheck
 //                           of the interrupt pass, a held villager in Sleep is finished with the game's FinishState, so
 //                           the game's FinishTask gets him off the bed (its sequence, the teleport beside the bed).
+//   A hold the game's roam never takes (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_NO_ROAM: Kiln.Creatures' Follow): a
+//                           SetState(Roam) outside a command becomes SetState(Idle), and a Roam whose target the walker
+//                           dropped becomes Idle at the interrupt pass's SleepCheck (before Roam would pick a point
+//                           around his home).
 //   A hold that skips the worker (since 0.2.0-dev.31.33, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
 //                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
 //                           sees him. A stale or foreign copy still runs the game's worker.
 #include "engine.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace kroutines {
@@ -177,6 +182,17 @@ uint8_t Engine::state_of(void* ctx) const noexcept {
     return dyn ? read<uint8_t>(dyn, layout.dyn_state) : 0;
 }
 
+// Since 0.2.0-dev.32.3: NpcCommon.currentTargetPosition is (0, 0, 0), the game's "no point" (its walker writes zeros when it
+// gives a point up; Roam compares against zero with a small tolerance, S 0x47680). False without the offset.
+bool Engine::target_dropped(void* ctx) const noexcept {
+    if (!layout.common_target) return false;
+    const void* common = read<const void*>(ctx, layout.ctx_common);
+    if (!common) return false;
+    float t[3];
+    std::memcpy(t, static_cast<const char*>(common) + layout.common_target, sizeof t);
+    return std::fabs(t[0]) < 1e-3f && std::fabs(t[1]) < 1e-3f && std::fabs(t[2]) < 1e-3f;
+}
+
 void Engine::on_worker(void* ctx) {
     stats.workers.fetch_add(1, std::memory_order_relaxed);
     const Snapshot* snap = live_.load(std::memory_order_acquire);
@@ -306,6 +322,13 @@ void Engine::on_set_state(void* ctx, uint8_t state) {
         stats.manual.fetch_add(1, std::memory_order_relaxed);
         if (running(rt)) rt.push(TaskState::Suspended, Reason::ManualSuspended);
     }
+    // Since 0.2.0-dev.32.3 (Living Legends #50): a Roam the game enters by itself (after WaitingCloseToPlayer, after a seat,
+    // after the way home) walks to a random point around his home when no target is set (Roam's enter, S 0x1ec460). A
+    // hold with KILN_ROUTINES_HOLD_NO_ROAM takes the game's Idle instead; a command's Roam (a GoTo) is the command's.
+    if (state == native::Roam && !t_in_command && !a.choosing && deciding(a, ctx) && a.slot->hold && a.slot->no_roam) {
+        stats.roams_stood.fetch_add(1, std::memory_order_relaxed);
+        state = native::Idle;
+    }
     game.set_state_next(ctx, state);
     if (!a.slot || a.ctx != ctx) return;
     Runtime& rt = *a.slot->runtime;
@@ -371,6 +394,14 @@ bool Engine::on_sleep_check(void* ctx) {
         if (a.slot->get_up && state_of(ctx) == native::Sleep) {
             stats.got_up.fetch_add(1, std::memory_order_relaxed);
             game.finish_state(ctx, 0);
+        }
+        // Since 0.2.0-dev.32.3 (Living Legends #50): a GoTo whose point the walker cannot reach has its target cleared by
+        // the walker's step (S 0x1ee45c, 0x1ee49c) and stays in Roam, whose next update picks a random point around his
+        // home (S 0x1fd64d -> 0x1ec460): a follower walked home from a bridge. This is the pass before that update: a hold
+        // with KILN_ROUTINES_HOLD_NO_ROAM stands him in the game's Idle where his walk ended.
+        if (a.slot->no_roam && state_of(ctx) == native::Roam && target_dropped(ctx)) {
+            stats.roams_stood.fetch_add(1, std::memory_order_relaxed);
+            game.set_state(ctx, native::Idle);
         }
         stats.held_awake.fetch_add(1, std::memory_order_relaxed);
         keep_awake(ctx);

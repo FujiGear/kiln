@@ -189,15 +189,17 @@ bool check_layout(std::string* why) {
                   {"routines/common.failures", &failures},    {"routines/state.count", &states},          {"routines/phase.exit", &exit_phase},
                   {"routines/ctx.dynamicTracker", &l.ctx_dynamic_tracker}, {"routines/ctx.commonTracker", &l.ctx_common_tracker},
                   {"routines/common.flags", &l.common_flags}, {"routines/common.sleep", &l.common_sleep}, {"routines/common.wake", &l.common_wake},
-                  {"routines/common.sleepOverrideBit", &override_bit}};
+                  {"routines/common.sleepOverrideBit", &override_bit},
+                  {"routines/common.targetPosition", &l.common_target}};  // since 0.2.0-dev.32.3 (the no-roam hold)
     for (const auto& c : wanted)
         if (!constant(c.name, c.out)) return *why = std::string("constant ") + c.name + " is not resolved", false;
     // The keep-awake prefix's marks: each record's tracker object sits 0x28 after the record's pointer, with the
     // bookkeeping words MarkWritten takes between them; the hours are floats inside NpcCommon; the flag is one bit.
     if (l.ctx_dynamic_tracker != l.ctx_dynamic + 0x28 || l.ctx_common_tracker != l.ctx_common + 0x28)
         return *why = "a write record's tracker is not where MarkWritten's bookkeeping words put it", false;
-    if (l.common_flags >= kCommonSize || l.common_sleep + 4 > kCommonSize || l.common_wake + 4 > kCommonSize || l.common_sleep == l.common_wake)
-        return *why = "NpcCommon's flags, sleep and wake hours are not inside a 1688-byte record", false;
+    if (l.common_flags >= kCommonSize || l.common_sleep + 4 > kCommonSize || l.common_wake + 4 > kCommonSize || l.common_sleep == l.common_wake ||
+        !l.common_target || l.common_target + 12 > kCommonSize)
+        return *why = "NpcCommon's flags, sleep and wake hours and target are not inside a 1688-byte record", false;
     if (!override_bit || override_bit > 0x80 || (override_bit & (override_bit - 1)))
         return *why = "the forced sleep window's flag is not one bit of a byte", false;
     l.sleep_override_bit = static_cast<uint8_t>(override_bit);
@@ -223,10 +225,11 @@ bool check_layout(std::string* why) {
     const struct {
         const char* field;
         uint32_t at;
-    } common_fields[] = {{"interactionStates", l.common_flags}, {"sleepTime", l.common_sleep}, {"wakeUpTime", l.common_wake}};
+    } common_fields[] = {{"interactionStates", l.common_flags}, {"sleepTime", l.common_sleep}, {"wakeUpTime", l.common_wake},
+                         {"currentTargetPosition", l.common_target}};
     for (const auto& f : common_fields)
         if (!type_field(types, "keen::ecs::NpcCommon", f.field, &size, &offset) || offset != f.at)
-            return *why = std::string("keen::ecs::NpcCommon.") + f.field + " is not where SleepCheck reads it", false;
+            return *why = std::string("keen::ecs::NpcCommon.") + f.field + " is not where the game's code reads it", false;
     // DynamicActiveNpcState's size is checked on the records themselves, in Pre (kiln.world gives a component's size).
     // The state enum: checked when the game's reflection names it.
     if (const KilnType* state = types->type_by_name(ks("keen::active_npc::State")); state && types->type_enum) {
@@ -363,13 +366,14 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu",
+         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
-         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load());
+         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load(),
+         (unsigned long long)s.roams_stood.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");

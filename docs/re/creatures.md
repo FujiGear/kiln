@@ -1383,6 +1383,24 @@ early only in Start, InsideWater, WaitingCloseToPlayer, AvoidWater or on a water
 sends nothing while he is in Sleep or FinishTask. Why he could not walk from the slot (no path from it, or the `0x800`
 pose bit) was not settled statically; FinishTask's teleport takes him off it either way. Not seen in a game yet.
 
+**Why a follower walked toward home when the player was out of reach (0.2.0-dev.32.3, Living Legends #50) [dis].** Roam
+(state 7, `0x1fd460`): enter and update share one path. When NpcCommon.currentTargetPosition (`+0x64`, float3, reflection
+name `currentTargetPosition`) is (0, 0, 0) (the compare `0x47680` with a small tolerance), `0x1ec460` picks a random point
+around the context's copy of his home (worker ctx `+0x14`) within his roaming range and writes it there; then the walk
+step `0x1ee250` copies the target into the walker every update and reads its status: 8 arrived (FinishState(0), Roam to
+Idle), 10 (and 9 the first time, which also sets NpcCommon `+0x68c`) **writes (0, 0, 0) into the target and keeps Roam**
+(`0x1ee45c`, `0x1ee49c`), 9 again and the others fail (FinishState(1)). Exit (phase 2) writes (0, 0, 0) too. ProcessCommands' GoTo calls SetState(Roam) **before** it
+writes the target (`0x1f347a`, then `+0x64` at `0x1f353c`), so Roam's enter runs with the target the last exit cleared and
+picks a point around home, which the command then overwrites. So a GoTo to a point with no path (a bridge, a ladder, a
+platform) ends in a cleared target, and Roam's next update sends him to a random point around home: Marshall's "walks
+about 12 m toward home". The game also enters Roam by itself after WaitingCloseToPlayer (a player talking: its success
+transition), after a seat (FinishTask `0x1fc620`) and after the way home (`0x1fe7c3`), each with a cleared target: a random
+walk around home, the pacing near a standing player. Idle (state 3, inline in the dispatch at `0x1ef68d`) only counts
+down a random duration (template `+0x48..+0x50`) and finishes to DecideTask. Since 0.2.0-dev.32.3 a Follow's hold
+(KILN_ROUTINES_HOLD_NO_ROAM) turns a SetState(Roam) outside a command into SetState(Idle) and, at the interrupt pass's
+SleepCheck (before Roam's update), a Roam with a cleared target into Idle; Kiln's Follow teleports a follower who made no
+headway for 6 s toward a target beyond his start distance. Not seen in a game yet.
+
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
 AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):

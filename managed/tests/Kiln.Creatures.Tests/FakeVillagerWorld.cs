@@ -21,6 +21,8 @@ internal sealed class FakeVillagerWorld : IVillagerGame
         public double TargetRadius = 8, BedRadius = 50;
         public double? CopyBedRadius;        // Kiln's private ActiveNpcState copy
         public int Copies;                   // how many times a copy was made
+        public bool NoPath;                  // since 0.2.0-dev.32.3: his walks end where he stands (no path to the point)
+        public VillagerState State = VillagerState.Idle;  // since 0.2.0-dev.32.3
     }
 
     public long NowMs { get; set; }
@@ -70,6 +72,8 @@ internal sealed class FakeVillagerWorld : IVillagerGame
     }
 
     public bool InAir(EntityId entity) => Airborne.Contains(entity);
+
+    public VillagerState StateOf(EntityId entity) => Npcs.TryGetValue(entity, out var n) ? n.State : VillagerState.Invalid;
 
     public bool TryGetHome(EntityId entity, out WorldPosition home)
     {
@@ -200,6 +204,7 @@ internal sealed class FakeVillagerWorld : IVillagerGame
         Land();
         foreach (var n in Npcs.Values)
         {
+            if (n.Walking is not null && RoutineRuns && n.NoPath) n.Walking = null;  // the walk ends where he stands
             if (n.Walking is { } w && RoutineRuns)
             {
                 // arrives 3 m short of the target, on the side it came from

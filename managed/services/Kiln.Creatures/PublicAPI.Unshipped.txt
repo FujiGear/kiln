@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.VillagerFollowOptions.NoPathCatchUp.get -> System.TimeSpan
+Kiln.VillagerFollowOptions.NoPathCatchUp.init -> void
 Kiln.VillagerHoldUnreachableEvent
 Kiln.VillagerHoldUnreachableEvent.At.get -> Kiln.WorldPosition
 Kiln.VillagerHoldUnreachableEvent.Attempts.get -> int

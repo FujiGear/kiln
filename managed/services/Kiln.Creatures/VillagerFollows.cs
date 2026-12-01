@@ -22,6 +22,9 @@ internal interface IVillagerGame
     /// too: <see cref="CatchUpAir"/>); false when on the ground, or when that cannot be read.</summary>
     bool InAir(EntityId entity);
 
+    /// <summary>Since 0.2.0-dev.32.3: its state machine now (DynamicActiveNpcState); Invalid when unreadable.</summary>
+    VillagerState StateOf(EntityId entity);
+
     /// <summary>The game's NpcCommandEvent GoToPosition.</summary>
     void GoTo(Villager villager, WorldPosition at);
 
@@ -87,6 +90,11 @@ internal sealed class VillagerFollows
     /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): a follower getting up out of bed (<see cref="GettingUp"/>) is
     /// waited for at most this long; then the Follow wakes him with its GoTo as before.</summary>
     internal const long GetUpMs = 8000;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #50): a follower who moves less than HeadwayMetres in
+    /// NoPathCatchUpMs (Follow's default; VillagerFollowOptions.NoPathCatchUp) while the target is farther than his start
+    /// distance has no path to it, and is caught up.</summary>
+    internal const long NoPathCatchUpMs = 6000;
+    internal const double HeadwayMetres = 1;
 
     internal sealed class Entry
     {
@@ -110,6 +118,10 @@ internal sealed class VillagerFollows
         // since 0.2.0-dev.32.3 (Living Legends #48): getting up out of bed since (-1: not), and given up on in this Follow
         public long UpSinceMs = -1;
         public bool UpGivenUp;
+        // since 0.2.0-dev.32.3 (Living Legends #50): the no-path catch-up (0: never), and where and since when he stands
+        public long NoPathMs;
+        public WorldPosition? StandFrom;
+        public long StandMs;
     }
 
     /// <summary>Villager.FollowWith's options, checked before anything changes.</summary>
@@ -158,7 +170,8 @@ internal sealed class VillagerFollows
     /// <summary>A Follow runs (not a stay).</summary>
     internal bool IsFollowing(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is null && f.Session == _game.Session;
 
-    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true)
+    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
+        long noPathMs = NoPathCatchUpMs)
     {
         var f = Take(v, owner);
         f.Target = target;
@@ -172,6 +185,8 @@ internal sealed class VillagerFollows
         f.Aim = null;
         f.UpSinceMs = -1;
         f.UpGivenUp = false;
+        f.NoPathMs = Math.Max(0, noPathMs);
+        f.StandFrom = null;
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -369,6 +384,11 @@ internal sealed class VillagerFollows
                 }
             }
             Reach(f, me);
+            if (f.Spot is null && NoPath(f, me, to, d, now))
+            {
+                f.Aim = null;  // he lands next to it: a new walk when it walks off
+                continue;
+            }
             var first = !f.Looked;
             f.Looked = true;
             if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true)
@@ -406,6 +426,35 @@ internal sealed class VillagerFollows
             (since >= PumpMs && d > f.Start))  // Follow's own once a second while far (a walk the game cut short)
             Aim(f, to, now);
     }
+
+    // Since 0.2.0-dev.32.3 (Living Legends #50): no headway (less than HeadwayMetres) for NoPathMs while the target is farther
+    // than Start: the game has no path for him to it (a bridge, a ladder, a platform he cannot walk onto). Its walk ends
+    // where he stands; before kiln.routines' no-roam hold its roam then walked him toward home, and the gap never reached
+    // CatchUp. He is caught up as there. The time runs only while he could walk (Idle, DecideTask, Roam; not while a player
+    // talks to him, WaitingCloseToPlayer, nor in a socializing call), the target is on the ground and no teleport is in
+    // flight. True when a catch-up started.
+    private bool NoPath(Entry f, WorldPosition me, WorldPosition to, double d, long now)
+    {
+        if (f.NoPathMs <= 0) return false;
+        if (d <= f.Start || f.Moving is { IsCompleted: false } || _game.InAir(f.Target) || !CouldWalk(_game.StateOf(f.V.Entity)))
+        {
+            f.StandFrom = null;
+            return false;
+        }
+        if (f.StandFrom is not { } from || me.DistanceTo(from) > HeadwayMetres)
+        {
+            f.StandFrom = me;
+            f.StandMs = now;
+            return false;
+        }
+        if (now - f.StandMs < f.NoPathMs) return false;
+        f.StandFrom = null;
+        return Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Target)) != null;
+    }
+
+    // the states a follower stands in when his walk ended (or went nowhere); unreadable counts as one
+    private static bool CouldWalk(VillagerState s) =>
+        s is VillagerState.Idle or VillagerState.DecideTask or VillagerState.Roam or VillagerState.Invalid;
 
     private void Aim(Entry f, WorldPosition to, long now)
     {
@@ -460,6 +509,8 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     // CatchUpAir (Guarding.cs): read in the server world (a dedicated server or the host); an entity Kiln cannot read
     // (kiln.players unavailable) counts as not in the air.
     public bool InAir(EntityId entity) => CatchUpAir.InAir(entity);
+    public VillagerState StateOf(EntityId entity) =>
+        World.TryRead<byte>(entity, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 
