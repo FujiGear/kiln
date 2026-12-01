@@ -888,6 +888,13 @@ public sealed class ConflictsModelTests
         Assert.Equal("1, 2, 3", V("[1, 2, 3]"));
         Assert.Contains("21", V("[32, 33, 35, 37, 39, 41, 42, 43, 44, 45, 46, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47]"), StringComparison.Ordinal);
         Assert.Equal("2 fields", V("""{"a": 1, "b": 2}"""));
+        // a reference's value names an entry: its name in words, never the Kiln id (that is the raw view's); a hex value is hidden
+        Assert.Equal("Workbench", V("\"game:workbench\""));
+        Assert.Equal("Wood logs, Stone", V("""["game:wood_logs", "big-stacks:stone"]"""));
+        Assert.Equal("BuffStackType_Add", V("\"BuffStackType_Add\""));
+        Assert.Equal("12:30", V("\"12:30\""));
+        Assert.Equal("Note: kept", V("\"Note: kept\""));
+        Assert.DoesNotContain("fe2ff8bc", V("\"0xfe2ff8bc\""), StringComparison.Ordinal);
     }
 }
 

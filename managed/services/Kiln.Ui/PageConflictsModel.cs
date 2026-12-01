@@ -324,7 +324,8 @@ internal static class ConflictsModel
         return field[..dot];
     }
 
-    /// <summary>A report value in words: a number, a word, On / Off, a short list, or how many values a long one has.</summary>
+    /// <summary>A report value in words: a number, a word, On / Off, an entry a reference names (by its name in words, as a
+    /// record's title names an entry), a short list, or how many values a long one has.</summary>
     public static string Value(JsonElement v)
     {
         switch (v.ValueKind)
@@ -332,7 +333,8 @@ internal static class ConflictsModel
             case JsonValueKind.Number:
                 return v.TryGetDouble(out var d) ? Num(d) : v.GetRawText();
             case JsonValueKind.String:
-                return Clean(v.GetString() ?? "");
+                var s = v.GetString() ?? "";
+                return EntryId(s) ? TextFit.Humanize(s) : Clean(s);
             case JsonValueKind.True:
                 return KilnText.T("conflictspage.on");
             case JsonValueKind.False:
@@ -353,6 +355,23 @@ internal static class ConflictsModel
             default:
                 return "";
         }
+    }
+
+    // a Kiln entry id, the value of a reference ("game:workbench"; declared.cpp entry_id_ok: "<mod or game>:<name>", lower case),
+    // with a letter in its name so a value such as "12:30" stays as it is
+    private static bool EntryId(string s)
+    {
+        var colon = s.IndexOf(':');
+        if (colon <= 0 || colon + 1 >= s.Length || s.Length > 256 || !(char.IsAsciiLetterLower(s[0]) || char.IsAsciiDigit(s[0]))) return false;
+        var letter = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (i == colon) continue;
+            var c = s[i];
+            if (!(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '.' or '-')) return false;
+            letter |= i > colon && char.IsAsciiLetterLower(c);
+        }
+        return letter;
     }
 
     private static string Num(double d) =>
