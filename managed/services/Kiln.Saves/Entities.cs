@@ -10,7 +10,8 @@ namespace Kiln;
 /// restart the game renumbers entities and keeps no id of its own (it saves template + transform and a few
 /// components, docs/re/saves.md), so Kiln keys each attachment by the entity's <b>template and position at the
 /// save</b> and matches loaded entities against that: props and other static entities come back at exactly their saved
-/// position (matched within 0.5 m), creatures and NPCs within 16 m (nearest unclaimed one of the template).
+/// position (matched within 0.5 m), creatures and NPCs within 16 m; either way the nearest unclaimed match of the
+/// template, so entities standing close together (stacked chests) never swap attachments.
 /// </summary>
 /// <remarks>Entities without a known, saved world template carrying CurrentTransform keep attachments for the session
 /// only. In particular, inventory item entities have no world position and cannot use this positional identity.
@@ -78,6 +79,7 @@ internal sealed class EntityTable(bool strict = false)
     private readonly List<Rec> _serviceClaims = [];  // matched records with a Kiln service's values, for the next pump
     private DateTime _matchUntil = DateTime.MinValue, _nextMatch = DateTime.MinValue, _nextCheck = DateTime.MinValue;
     private bool _missCounted;
+    private bool _passWanted;  // a read could not work out its neighbourhood: a timed pass when due (5 s), even after the window
     private int _matched, _dropped;
 
     internal sealed class Rec
@@ -118,6 +120,7 @@ internal sealed class EntityTable(bool strict = false)
         _serviceClaims.Clear();
         _matchedByMod.Clear();
         _missCounted = false;
+        _passWanted = false;
     }
 
     // ---- load ----
@@ -172,15 +175,180 @@ internal sealed class EntityTable(bool strict = false)
         if (_live.TryGetValue(e.Value, out var r)) return !strict || SameGeneration(r, e) ? r : null;
         if (_unresolved.Count == 0 || !SpawnLink.Available || SpawnLink.Inspect(e) is not { } info) return null;
         if (!CanPersist(info.Template)) return null;
-        foreach (var u in _unresolved)
+        if (strict)
         {
-            if (u.Template != info.Template || !Near(u, info.Position, RadiusFor(u.Template))) continue;
-            if (strict && !Unique(u, e)) continue;
-            Claim(u, e);
-            return u;
+            foreach (var c in Candidates(info))
+            {
+                if (!Unique(c.Rec, e)) continue;
+                Claim(c.Rec, info);
+                return c.Rec;
+            }
+            return null;
+        }
+        if (Pick(info, out _) is not { } u) return null;
+        Claim(u, info);
+        return u;
+    }
+
+    // ---- matching (0.2.0-dev.32.3) ----
+    // Oryx593's report (Flamebound Ledger chests "missing" after a restart): the first record within reach went to the
+    // entity read, so stacked chests 0.3 m apart could swap their data. A record now goes to its nearest unclaimed entity
+    // of the template, the same pairs whether entities are read one by one (Pick) or matched in the timed pass
+    // (MatchLoaded): pairs are taken nearest first in one order (Compare) that does not depend on the order entities are
+    // read in, the order mods' files were loaded in, or the entity ids of this run.
+
+    private const long ExactMicrometres = 10_000;  // 0.01 m: a static prop comes back at exactly its saved place
+
+    /// <summary>A loaded record and a loaded entity of its template within reach of each other.</summary>
+    private readonly record struct Pair(Rec Rec, int Order, SpawnLink.Ent Ent, long Micrometres);
+
+    private static Pair PairOf(Rec u, int order, SpawnLink.Ent entity) => new(u, order, entity, Micrometres(u, entity));
+
+    private static long Micrometres(Rec u, SpawnLink.Ent entity) => (long)Math.Round(entity.Position.DistanceTo(SavedAt(u)) * 1e6);
+
+    /// <summary>Distance (in micrometres, so a hair of floating-point noise is a tie), then the record's saved place, then
+    /// the entity's place; file order and entity id only split exact duplicates.</summary>
+    private static int Compare(Pair a, Pair b)
+    {
+        int c;
+        if ((c = a.Micrometres.CompareTo(b.Micrometres)) != 0) return c;
+        if ((c = a.Rec.X.CompareTo(b.Rec.X)) != 0 || (c = a.Rec.Z.CompareTo(b.Rec.Z)) != 0 || (c = a.Rec.Y.CompareTo(b.Rec.Y)) != 0) return c;
+        var (p, q) = (a.Ent.Position, b.Ent.Position);
+        if ((c = p.X.CompareTo(q.X)) != 0 || (c = p.Z.CompareTo(q.Z)) != 0 || (c = p.Y.CompareTo(q.Y)) != 0) return c;
+        if ((c = a.Order.CompareTo(b.Order)) != 0) return c;
+        return a.Ent.Entity.Value.CompareTo(b.Ent.Entity.Value);
+    }
+
+    /// <summary>Loaded records of the entity's template within reach of it (all unclaimed: a claim takes a record out of
+    /// the waiting list), in pair order: nearest first.</summary>
+    private IReadOnlyList<Pair> Candidates(SpawnLink.Ent info)
+    {
+        List<Pair>? found = null;
+        for (var i = 0; i < _unresolved.Count; i++)
+        {
+            var u = _unresolved[i];
+            if (u.Template != info.Template || info.Position.DistanceTo(SavedAt(u)) > RadiusFor(u.Template)) continue;
+            (found ??= []).Add(PairOf(u, i, info));
+        }
+        if (found is null) return [];
+        if (found.Count > 1) found.Sort(Compare);
+        return found;
+    }
+
+    private const int Neighbourhood = 64;  // records + entities a read works out at most; past that the timed pass decides
+
+    /// <summary>The record the timed pass would give this entity, for a read or an explicit attach of a lenient table to
+    /// claim now; null when it would give it none. Worked out on the entity's neighbourhood: the waiting records and
+    /// unclaimed loaded entities of the template linked to it through the timed pass's pairs (a record's Find, the same
+    /// 16 nearest), nearest pairs first, exactly as MatchLoaded does over the whole list (pairs never link across
+    /// neighbourhoods, so both give the same pairs). A record and an entity exactly at each other's place (1 cm) with
+    /// nothing else of the template that close to either are matched first by the pass whatever is around: such a pair is
+    /// settled on its own and stays out of every neighbourhood. Two records, or two entities, exactly at one place
+    /// (overlapping copies) are not settled: the nearest pairs decide between them like anywhere else.
+    /// A neighbourhood larger than <see cref="Neighbourhood"/> is left to a timed pass within 5 s (null and
+    /// <paramref name="deferred"/> now, and for every read that needs working out until then; also after the 10-minute
+    /// window).
+    /// Creatures and NPCs take their nearest record: they wander, so the one nearer to the saved place now is no better a
+    /// guess.</summary>
+    private Rec? Pick(SpawnLink.Ent info, out bool deferred)
+    {
+        deferred = false;
+        var mine = Candidates(info);
+        if (mine.Count == 0) return null;
+        if (info.Template is not { } g || SpawnLink.IsMobile(g)) return mine[0].Rec;
+        var near = new Dictionary<Rec, List<SpawnLink.Ent>>(ReferenceEqualityComparer.Instance);  // record -> Near
+        if (Settled(info, mine, g, near)) return mine[0].Rec;
+        if (deferred = _passWanted) return null;  // a timed pass is due within 5 s
+        var seen = new HashSet<uint> { info.Entity.Value };
+        var open = new Dictionary<Rec, bool>(ReferenceEqualityComparer.Instance);  // record -> in the neighbourhood
+        var pairs = new List<Pair>();
+        var todo = new Queue<SpawnLink.Ent>();
+        todo.Enqueue(info);
+        while (todo.TryDequeue(out var x))
+        {
+            if (seen.Count + near.Count > Neighbourhood) break;
+            var candidates = ReferenceEquals(x, info) ? mine : Candidates(x);
+            if (!ReferenceEquals(x, info) && Settled(x, candidates, g, near)) continue;  // its exact pair's
+            foreach (var p in candidates)
+            {
+                if (!open.TryGetValue(p.Rec, out var inside))
+                {
+                    var reach = Near(p.Rec, g, near);
+                    open[p.Rec] = inside = !(SoleExact(p.Rec, reach) is { } own && OneExactRecord(own));
+                    if (inside)
+                        foreach (var o in reach)
+                            if (seen.Add(o.Entity.Value)) todo.Enqueue(o);
+                    if (seen.Count + near.Count > Neighbourhood) break;
+                }
+                if (inside && Reaches(near[p.Rec], x)) pairs.Add(p);
+            }
+        }
+        if (seen.Count + near.Count > Neighbourhood)
+        {
+            _passWanted = deferred = true;
+            return null;
+        }
+        pairs.Sort(Compare);
+        var taken = new HashSet<Rec>(ReferenceEqualityComparer.Instance);
+        var busy = new HashSet<uint>();
+        foreach (var p in pairs)
+        {
+            if (taken.Contains(p.Rec) || busy.Contains(p.Ent.Entity.Value)) continue;
+            if (p.Ent.Entity == info.Entity) return p.Rec;
+            taken.Add(p.Rec);
+            busy.Add(p.Ent.Entity.Value);
         }
         return null;
     }
+
+    /// <summary>The unclaimed loaded entities of the template a waiting record pairs with in the timed pass (its Find, the
+    /// same 16 nearest), once per read.</summary>
+    private List<SpawnLink.Ent> Near(Rec r, Guid g, Dictionary<Rec, List<SpawnLink.Ent>> cache)
+    {
+        if (cache.TryGetValue(r, out var list)) return list;
+        cache[r] = list = [];
+        foreach (var other in SpawnLink.Find(g, SavedAt(r), RadiusFor(g), 16))
+            if (!_live.ContainsKey(other.Value) && SpawnLink.Inspect(other) is { } o && o.Template == g) list.Add(o);
+        return list;
+    }
+
+    /// <summary>The entity exactly at the record's place, when exactly one is.</summary>
+    private static SpawnLink.Ent? SoleExact(Rec r, List<SpawnLink.Ent> near)
+    {
+        SpawnLink.Ent? sole = null;
+        foreach (var o in near)
+        {
+            if (Micrometres(r, o) > ExactMicrometres) continue;
+            if (sole is not null) return null;
+            sole = o;
+        }
+        return sole;
+    }
+
+    /// <summary>Whether exactly one waiting record of the entity's template is exactly at its place.</summary>
+    private bool OneExactRecord(SpawnLink.Ent e)
+    {
+        var n = 0;
+        foreach (var u in _unresolved)
+            if (u.Template == e.Template && Micrometres(u, e) <= ExactMicrometres && ++n > 1) return false;
+        return n == 1;
+    }
+
+    /// <summary>The entity and its nearest record (first of <paramref name="candidates"/>) are a settled exact pair: each the
+    /// only one of the template exactly at the other's place.</summary>
+    private bool Settled(SpawnLink.Ent x, IReadOnlyList<Pair> candidates, Guid g, Dictionary<Rec, List<SpawnLink.Ent>> near) =>
+        candidates.Count > 0 && candidates[0].Micrometres <= ExactMicrometres &&
+        (candidates.Count == 1 || candidates[1].Micrometres > ExactMicrometres) &&
+        SoleExact(candidates[0].Rec, Near(candidates[0].Rec, g, near))?.Entity == x.Entity;
+
+    private static bool Reaches(List<SpawnLink.Ent> near, SpawnLink.Ent x)
+    {
+        foreach (var o in near)
+            if (o.Entity == x.Entity) return true;
+        return false;
+    }
+
+    private static WorldPosition SavedAt(Rec r) => new(r.X, r.Y, r.Z);
 
     /// <summary>Explicitly attaches to a chosen live entity, creating or rebinding a record. For a strict scope this
     /// clears a waiting refusal; automatic replay must use FindOrMatch instead.</summary>
@@ -195,13 +363,31 @@ internal sealed class EntityTable(bool strict = false)
         var info = SpawnLink.Inspect(e) ?? throw new ArgumentException($"entity {e} does not exist", nameof(e));
         // A loaded attachment waiting for exactly this entity?
         if (CanPersist(info.Template))
-            foreach (var u in _unresolved)
+        {
+            if (strict && Candidates(info) is [var nearest, ..])
             {
-                if (u.Template != info.Template || !Near(u, info.Position, RadiusFor(u.Template))) continue;
-                if (strict) { u.WaitingReason = null; u.MatchPosition = info.Position; } // explicit choice
-                Claim(u, e);
+                var u = nearest.Rec;
+                u.WaitingReason = null; u.MatchPosition = info.Position; // explicit choice
+                Claim(u, info);
                 return u;
             }
+            if (!strict)
+            {
+                if (Pick(info, out var deferred) is { } mine)
+                {
+                    Claim(mine, info);
+                    return mine;
+                }
+                // Left to a timed pass: an explicit attach cannot wait for it (a new record now would keep this entity from
+                // its saved one for the session), so the pass runs now.
+                if (deferred)
+                {
+                    _passWanted = false;
+                    MatchLoaded();
+                    if (_live.TryGetValue(e.Value, out var matched)) return matched;
+                }
+            }
+        }
         r = new Rec { Entity = e.Value };
         Update(r, info);
         r.MatchPosition = info.Position;
@@ -246,9 +432,10 @@ internal sealed class EntityTable(bool strict = false)
             _nextCheck = now + TimeSpan.FromSeconds(1);
             CheckDestroyed();
         }
-        if (available && _unresolved.Count > 0 && now < _matchUntil && now >= _nextMatch && SpawnLink.WorldRunning)
+        if (available && _unresolved.Count > 0 && (now < _matchUntil || _passWanted) && now >= _nextMatch && SpawnLink.WorldRunning)
         {
             _nextMatch = now + TimeSpan.FromSeconds(5);
+            _passWanted = false;
             MatchLoaded();
         }
         if (now >= _matchUntil && _matchUntil != DateTime.MinValue && !_missCounted)
@@ -302,17 +489,37 @@ internal sealed class EntityTable(bool strict = false)
     private void MatchLoaded()
     {
         var before = _unresolved.Count;
-        foreach (var u in _unresolved.ToList())
+        // Every (record, unclaimed entity) pair within reach, matched nearest first over the whole list (0.2.0-dev.32.3):
+        // matching record by record let an earlier record take the entity whose own record sits exactly on it. One Find
+        // per waiting record as before, an Inspect per unclaimed entity found (at most 16 each), one sort; the claimed
+        // records leave the waiting list in one pass at the end (removing them one by one was quadratic).
+        var pairs = new List<Pair>();
+        for (var i = 0; i < _unresolved.Count; i++)
         {
+            var u = _unresolved[i];
             if (u.Template is not { } g || !CanPersist(g)) continue;
-            var radius = RadiusFor(g);
-            foreach (var cand in SpawnLink.Find(g, new WorldPosition(u.X, u.Y, u.Z), radius, 16))
+            foreach (var cand in SpawnLink.Find(g, SavedAt(u), RadiusFor(g), 16))
             {
                 if (strict && !Unique(u, cand)) break;
                 if (_live.ContainsKey(cand.Value)) continue;
-                Claim(u, cand);
-                break;
+                if (SpawnLink.Inspect(cand) is { } info && info.Template == g) pairs.Add(PairOf(u, i, info));
+                if (strict) break;  // Unique: the one candidate
             }
+        }
+        pairs.Sort(Compare);
+        var claimed = new HashSet<Rec>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            foreach (var p in pairs)
+            {
+                if (claimed.Contains(p.Rec) || _live.ContainsKey(p.Ent.Entity.Value)) continue;
+                Bind(p.Rec, p.Ent);
+                claimed.Add(p.Rec);
+            }
+        }
+        finally
+        {
+            if (claimed.Count > 0) _unresolved.RemoveAll(claimed.Contains);
         }
         var n = before - _unresolved.Count;
         if (n > 0)
@@ -354,7 +561,7 @@ internal sealed class EntityTable(bool strict = false)
         if (_live.TryGetValue(e.Value, out var live))
             return SameGeneration(live, e) ? live : null;
         if (info is null) return null;
-        return _unresolved.FirstOrDefault(r => r.Template == info.Template && Near(r, info.Position, RadiusFor(r.Template)));
+        return Candidates(info) is [var nearest, ..] ? nearest.Rec : null;
     }
 
     private bool Unique(Rec r, EntityId e)
@@ -366,18 +573,24 @@ internal sealed class EntityTable(bool strict = false)
         return candidates.Count == 1 && candidates[0] == e;
     }
 
-    private void Claim(Rec u, EntityId e)
+    /// <summary>Takes a waiting record for an inspected entity. The entity is inspected before the record leaves the waiting
+    /// list, so a lookup that throws can never lose it.</summary>
+    private void Claim(Rec u, SpawnLink.Ent info)
     {
         _unresolved.Remove(u);
+        Bind(u, info);
+    }
+
+    /// <summary>Claim without the waiting-list removal (MatchLoaded removes its claims in one pass).</summary>
+    private void Bind(Rec u, SpawnLink.Ent info)
+    {
+        var e = info.Entity;
         u.MatchPosition ??= new WorldPosition(u.X, u.Y, u.Z);
         u.Entity = e.Value;
         u.Missed = 0;
-        if (SpawnLink.Inspect(e) is { } info)
-        {
-            SavesRuntime.Log(LogLevel.Debug, $"Kiln.Saves: entity {e} ({info.Name}) at {info.Position} gets the attachments saved at {u.Where} " +
-                                             $"({info.Position.DistanceTo(new WorldPosition(u.X, u.Y, u.Z)):F2} m)");
-            Update(u, info);
-        }
+        SavesRuntime.Log(LogLevel.Debug, $"Kiln.Saves: entity {e} ({info.Name}) at {info.Position} gets the attachments saved at {u.Where} " +
+                                         $"({info.Position.DistanceTo(new WorldPosition(u.X, u.Y, u.Z)):F2} m)");
+        Update(u, info);
         _live[e.Value] = u;
         _matched++;
         foreach (var (mod, keys) in u.ByMod)
@@ -409,8 +622,6 @@ internal sealed class EntityTable(bool strict = false)
         if (template is not { } g) return StaticRadius;
         return SpawnLink.IsMobile(g) ? MobileRadius : StaticRadius;
     }
-
-    private static bool Near(Rec r, WorldPosition p, double radius) => p.DistanceTo(new WorldPosition(r.X, r.Y, r.Z)) <= radius;
 
     // ---- staging ----
     /// <summary>One bundle per mod: {"entities":[{template, name, pos, yaw, missed, keys}]}.</summary>
