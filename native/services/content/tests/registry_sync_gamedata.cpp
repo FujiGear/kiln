@@ -7,6 +7,7 @@
 #define gd_shown_config sync_real_gd_shown_config
 #define gd_list_size sync_real_gd_list_size
 #define gd_event_slots sync_real_gd_event_slots
+#define gd_variant_slots sync_real_gd_variant_slots
 #define gd_section_written sync_real_gd_section_written
 #define gd_ui_scale sync_real_gd_ui_scale
 #include "../gamedata_packs.cpp"

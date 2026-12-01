@@ -356,6 +356,12 @@ std::string gd_slot_what(const Slot&, std::string* what) {
     return "gamedata";
 }
 std::string gd_layer_value(const Slot&, const uint8_t*) { return "?"; }
+// store.cpp's live-balance notifications (live-balance 4c): the model has no balance section, so no field is one of
+// kiln.progression's or kiln.items' and nobody is told.
+bool gd_balance_progression_field(int32_t) { return false; }
+void gd_section_written(uint32_t) {}
+bool gd_balance_items_field(int32_t) { return false; }
+void gd_balance_items_written() {}
 namespace gd {
 void after_changes() {}
 void pending_mods_changed(const std::vector<std::string>&) {}
