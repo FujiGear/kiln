@@ -83,14 +83,74 @@ test("ShroudForge settings edit a value through the SchemaForm; kinds without se
   await expect(st.getByRole("switch", { name: "active" })).toBeChecked();
   await st.getByRole("button", { name: "Done" }).click();
 
-  // EML and the others: no Settings item; the backend's note for a direct call
+  // kinds without settings (EMF's ini is the Configs window's): no Settings item; EML's form has none, only its live
+  // config file (below), and without a game the backend's note
   await expect(st).toHaveCount(0);
-  await openRowMenu(page, "Loot Tables X", "eml");
-  await expect(page.getByRole("menuitem", { name: "Settings" })).toHaveCount(0);
+  await openRowMenu(page, "Beastmaster", "emf");
+  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  const eml = await api<{ format: string; note: string }>(page, "engineSettingsGet", "eml", "loot-tables-x", "ember-run", null);
+  const eml = await api<{ format: string; note: string; configs?: unknown[] }>(page, "engineSettingsGet", "eml", "loot-tables-x", "ember-run", null);
   expect(eml.format).toBe("none");
   expect(eml.note).toContain("no settings");
+  expect(eml.configs ?? []).toHaveLength(0);
+});
+
+// HadToRegister (support, 2026-11-30): his Workshop Speed ran at 2 from the game folder's config.txt while the Library's
+// said 20. The Settings window of an EML mod (0.2.0-dev.32.3) shows the live file, where it is, the key that differs,
+// and "Use the package's default" with an undo that puts the player's file back.
+test("an EML mod's live config file: where it is, what differs, the package's default and undo", async ({ page }) => {
+  type Mock = { __kilnMock: { calls: () => string[] } };
+  await desktop(page, "/");
+  await openRowMenu(page, "Loot Tables X", "eml");
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Loot Tables X settings" });
+  const card = dialog.locator('[data-live-config="config.txt"]');
+  await expect(card).toContainText("Live settings file");
+  await expect(card).toContainText("Game folder, in Kiln's copy");
+  await expect(card.locator(".k-live-where")).toHaveAttribute("title", /\/mods\/loot-tables-x\/config\.txt$/);
+  await expect(card).toContainText("Differs from the package");
+  const keys = card.getByRole("table", { name: "What differs in config.txt" });
+  await expect(keys.locator('[data-live-key="multiplier"]')).toContainText("2");
+  await expect(keys.locator('[data-live-key="multiplier"] .k-live-key-default')).toHaveText("20");
+  await expect(keys.locator('[data-live-key="radius"] .k-live-key-yours')).toHaveText("not set");
+  await expect(dialog.getByText("This mod has no config.txt")).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Use the package's default" }).click();
+  const toast = page.locator(".k-toast").filter({ hasText: "Using the package's config.txt" });
+  await expect(toast).toBeVisible();
+  await expect(card).toContainText("Same as the package");
+  await expect(card.getByRole("button", { name: "Use the package's default" })).toHaveCount(0);
+  await expect(card.locator('[data-live-kept="config.txt.kept-1"]')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Mock).__kilnMock.calls().filter((c) => c === "engine_config_default").length)).toBe(1);
+
+  // undo from the toast: the player's 2 is back, the kept copy gone
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(card).toContainText("Differs from the package");
+  await expect(card.locator("[data-live-kept]")).toHaveCount(0);
+  await expect(keys.locator('[data-live-key="multiplier"] .k-live-key-yours')).toHaveText("2");
+});
+
+// The player's own folder (installed by hand): the reset asks first and never writes without the yes; a running game
+// holds the button.
+test("a live config in the player's own folder is replaced only after they confirm, and never while the game runs", async ({ page }) => {
+  type Mock = { __kilnMock: { calls: () => string[]; setLiveConfig: (kind: string, id: string, c: unknown) => void } };
+  await desktop(page, "/");
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setLiveConfig("eml", "loot-tables-x", { owner: "own" }));
+  await openRowMenu(page, "Loot Tables X", "eml");
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Loot Tables X settings" });
+  const card = dialog.locator('[data-live-config="config.txt"]');
+  await expect(card).toContainText("Game folder, in your own folder");
+  await card.getByRole("button", { name: "Use the package's default" }).click();
+  const ask = page.getByRole("dialog", { name: "Replace config.txt in your own folder?" });
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as Mock).__kilnMock.calls().filter((c) => c === "engine_config_default").length)).toBe(0);
+  await expect(card).toContainText("Differs from the package");
+  await card.getByRole("button", { name: "Use the package's default" }).click();
+  await page.getByRole("dialog", { name: "Replace config.txt in your own folder?" }).getByRole("button", { name: "Use the package's default" }).click();
+  await expect(card).toContainText("Same as the package");
 });
 
 // sosmic (0.2.0-dev.31.25): "Open <file>" opens the settings file the engine reads, only once it is there. Dark-Thoughts
