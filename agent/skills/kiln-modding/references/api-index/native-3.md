@@ -2,58 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_settings.h — service `kiln.settings`
-### KilnSettingsApi — 96 bytes
-- kiln_settings.h `KilnSettingsApi.status` @8
-- kiln_settings.h `KilnSettingsApi.count` @16 — Number of settings (0 until ready).
-- kiln_settings.h `KilnSettingsApi.info` @24 — Everything about one setting, with its current value.
-- kiln_settings.h `KilnSettingsApi.find` @32 — Index of a setting by its enshrouded_server.json name (case-insensitive).
-- kiln_settings.h `KilnSettingsApi.option` @40 — ENUM options: name and value of option 'ordinal' (0-based, in the game's order).
-- kiln_settings.h `KilnSettingsApi.get` @48
-- kiln_settings.h `KilnSettingsApi.set` @56 — Writes the value into the live block and (unless SET_NO_RESEND) asks the game to send the block to every...
-- kiln_settings.h `KilnSettingsApi.reset` @64 — Back to the world's own value ('initial'); index UINT32_MAX = every setting.
-- kiln_settings.h `KilnSettingsApi.resend` @72 — Asks the game to send the settings block to every player with the next server-info message.
-- kiln_settings.h `KilnSettingsApi.save` @80 — Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset"...
-- kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
-
-## services/kiln_skills_client.h — service `kiln.skills.client`
-### KilnSkillsClientApi — 32 bytes
-- kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
-- kiln_skills_client.h `KilnSkillsClientApi.nodes` @16 `0.2.22`
-- kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
-
-## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 152 bytes
-- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
-- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
-- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
-- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
-- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
-- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
-- kiln_spawn.h `KilnSpawnApi.template_get` @56
-- kiln_spawn.h `KilnSpawnApi.template_count` @64
-- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
-- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
-- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
-- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
-- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.33`
-
-## services/kiln_station_menus.h — service `kiln.stationmenus`
-### KilnStationMenusApi — 72 bytes
-- kiln_station_menus.h `KilnStationMenusApi.info` @8 `0.2.17`
-- kiln_station_menus.h `KilnStationMenusApi.define` @16 `0.2.17` — Stores 'record' as owner's layer for its definition id. *out: the layer's handle (the same for a...
-- kiln_station_menus.h `KilnStationMenusApi.remove` @24 `0.2.17` — Removes a layer.
-- kiln_station_menus.h `KilnStationMenusApi.export_layouts` @32 `0.2.17` — The effective local layouts: {"format":1,"generation":N,"menus":[records sorted by workshopId]}. *out_len...
-- kiln_station_menus.h `KilnStationMenusApi.remote_replace` @40 `0.2.17` — Replaces the whole remote collection with 'snapshot' ({"format":1,"generation":N,"menus":[records]})...
-- kiln_station_menus.h `KilnStationMenusApi.remote_clear` @48 `0.2.17` — No remote collection any more (left the server): local layers show again.
-- kiln_station_menus.h `KilnStationMenusApi.set_pending` @56 `0.2.17` — on 1: a mod's own workshops list nothing (waiting for the server's menus); 0: as their layouts say.
-- kiln_station_menus.h `KilnStationMenusApi.drain_applied` @64 `0.2.17` — What the menu hook built or refused since the last call, oldest first: a JSON array of {"definition"...
-
 ## services/kiln_stations.h — service `kiln.stations`
 ### KilnStationsApi — 328 bytes
 - kiln_stations.h `KilnStationsApi.status` @8 `0.2.6`
@@ -203,7 +151,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.33` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
-### KilnUiApi — 1096 bytes
+### KilnUiApi — 1104 bytes
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
@@ -340,6 +288,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.drop_target` @1072 `0.2.13`
 - kiln_ui.h `KilnUiApi.popups` @1080 `0.2.19` — Additive size-guarded tail (0.2.0-dev.31.9; check header.size >= offsetof(KilnUiApi, popups) +...
 - kiln_ui.h `KilnUiApi.window_state` @1088 `0.2.23` — Additive size-guarded tail (0.2.0-dev.31.16, GitHub issue 149; check header.size >= offsetof(KilnUiApi...
+- kiln_ui.h `KilnUiApi.claim_back` @1096 `upcoming` — Additive size-guarded tail (0.2.0-dev.32.2, the Kiln shell's Back stack; check header.size >=...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16
@@ -369,6 +318,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiChestApi — 24 bytes
 - kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
+
+## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
+### KilnUiChromeApi — 64 bytes
+- kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `upcoming` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
+- kiln_ui_chrome.h `KilnUiChromeApi.end` @16 `upcoming` — end: the frame over the window, then ImGui's End.
+- kiln_ui_chrome.h `KilnUiChromeApi.toasts` @24 `upcoming` — toasts: draws this frame's notices ('list' oldest first) at their places, newest nearest the place's edge...
+- kiln_ui_chrome.h `KilnUiChromeApi.hud` @32 `upcoming` — hud: one box of 'count' lines at a KILN_UI_ANCHOR_*: each its icon, text and bold value (a line with none...
+- kiln_ui_chrome.h `KilnUiChromeApi.set_options` @40 `upcoming` — set_options: the player's choices (KilnUiChromeOptions).
+- kiln_ui_chrome.h `KilnUiChromeApi.scale_here` @48 `upcoming` — scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now...
+- kiln_ui_chrome.h `KilnUiChromeApi.push_classic` @56 `upcoming` — push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before...
 
 ## services/kiln_ui_confirm.h — service `kiln.ui.confirm`
 ### KilnUiConfirmApi — 32 bytes
@@ -420,6 +379,24 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_snapshot.h `KilnUiSnapshotApi.copy` @32 `0.2.17`
 - kiln_ui_snapshot.h `KilnUiSnapshotApi.release` @40 `0.2.17`
 
+## services/kiln_ui_theme.h — service `kiln.ui.theme`
+### KilnUiThemeApi — 128 bytes
+- kiln_ui_theme.h `KilnUiThemeApi.tokens` @8 `upcoming` — tokens: the tokens in effect (set out->size first): in a frame callback the innermost push_tokens, else...
+- kiln_ui_theme.h `KilnUiThemeApi.push_tokens` @16 `upcoming` — push_tokens: until the matching pop (or the end of the overlay frame: a push left open also applies to the...
+- kiln_ui_theme.h `KilnUiThemeApi.push_look` @24 `upcoming` — push_look: Dear ImGui's style from the tokens in effect at the UI scale (colours, square corners...
+- kiln_ui_theme.h `KilnUiThemeApi.pop` @32 `upcoming` — pop: undoes the last push_tokens or push_look of this frame.
+- kiln_ui_theme.h `KilnUiThemeApi.set_player` @40 `upcoming` — set_player: the player's settings (KilnUiThemePlayer).
+- kiln_ui_theme.h `KilnUiThemeApi.scale` @48 `upcoming` — scale: the one UI scale (KilnUiScale; set out->size first).
+- kiln_ui_theme.h `KilnUiThemeApi.text` @56 `upcoming` — text: a KILN_TEXT_STYLE_* (kiln_render.h; the UI_* type styles and the game's own) at (x, y) screen pixels...
+- kiln_ui_theme.h `KilnUiThemeApi.text_size` @64 `upcoming`
+- kiln_ui_theme.h `KilnUiThemeApi.art` @72 `upcoming` — art: a KILN_UI_ART_* (set out->size first); art_path: any texture field of the game's UI configuration by...
+- kiln_ui_theme.h `KilnUiThemeApi.art_path` @80 `upcoming`
+- kiln_ui_theme.h `KilnUiThemeApi.nine_slice` @88 `upcoming` — nine_slice: draws a kiln.ui image (KilnUiNineSlice).
+- kiln_ui_theme.h `KilnUiThemeApi.preload` @96 `upcoming` — preload: starts reading the game's UI configuration, Kiln's art (KILN_UI_ART_*) and sounds now (the Kiln...
+- kiln_ui_theme.h `KilnUiThemeApi.sound` @104 `upcoming` — sound: plays a KILN_UI_SOUND_* on the game's Ui scene through kiln.audio.
+- kiln_ui_theme.h `KilnUiThemeApi.status` @112 `upcoming` — status: what was read (KilnUiThemeStatus; set out->size first).
+- kiln_ui_theme.h `KilnUiThemeApi.pad_glyph` @120 `upcoming` — pad_glyph: the game's picture of a controller button (KILN_UI_PAD_FACE_BOTTOM...) for a family...
+
 ## services/kiln_ui_tints.h — service `kiln.ui.tints`
 ### KilnUiTintsApi — 24 bytes
 - kiln_ui_tints.h `KilnUiTintsApi.subscribe` @8 `0.2.17` — item_filter=0: all slots.
@@ -445,6 +422,36 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_lines_native` @128 `0.2.12` — appended in 0.2.0-dev.29.19 (equipment wave): native tooltip lines and values.
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_values` @136 `0.2.12`
 - kiln_ui_values.h `KilnUiValuesApi.tooltip_native_state` @144 `0.2.12`
+
+## services/kiln_ui_widgets.h — service `kiln.ui.widgets`
+### KilnUiWidgetsApi — 224 bytes
+- kiln_ui_widgets.h `KilnUiWidgetsApi.place` @8 `upcoming` — place: the next widget of this service fills this rectangle (screen pixels) instead of going at the cursor...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.state` @16 `upcoming` — state: the widget drawn last (KilnUiWidgetState; set out->size first).
+- kiln_ui_widgets.h `KilnUiWidgetsApi.input` @24 `upcoming` — input: this frame's input facts (KilnUiWidgetsInput; set out->size first).
+- kiln_ui_widgets.h `KilnUiWidgetsApi.set_glyphs` @32 `upcoming` — set_glyphs: the player's controller glyph setting (KILN_UI_PAD_GLYPHS_*).
+- kiln_ui_widgets.h `KilnUiWidgetsApi.button` @40 `upcoming` — button: a KILN_UI_BUTTON_* with 'label' (the UI_BUTTON type style). width_units: 0 fits the label (at...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.toggle` @48 `upcoming` — toggle: the game's switch art and 'label' after it (empty: the state's word, "On" / "Off"; Kiln.Ui passes...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.check` @56 `upcoming` — check: a check box and 'label'.
+- kiln_ui_widgets.h `KilnUiWidgetsApi.slider` @64 `upcoming` — slider: a track from min to max in steps of 'step' (0: continuous), the knob, and the value as text after...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.dropdown` @72 `upcoming` — dropdown: the chosen one of 'choices' in a sunken box with a chevron; a click, A or Enter opens the list...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.text_field` @80 `upcoming` — text_field: a sunken single-line field editing 'buffer' (UTF-8, NUL-terminated, 'capacity' bytes with the...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.search` @88 `upcoming` — search: a text field with the magnifier, and an "X" inside its right end while it holds a term: one click...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.tabs` @96 `upcoming` — tabs: 'labels' as letter-spaced capitals (UI_TAB) over a rule; the chosen one in ink with the gold rule...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.divider` @104 `upcoming` — divider: a section caption in gold capitals, the diamond-tipped rule, and 'trailing' (muted, right) after...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.value_row` @112 `upcoming` — value_row: a key / value pair (the key in SUB on the left, the value right-aligned) over a hairline.
+- kiln_ui_widgets.h `KilnUiWidgetsApi.badge` @120 `upcoming` — badge: a state badge: the tone's glyph and 'text' in the tone's colour on a tinted ground with a 38 % edge.
+- kiln_ui_widgets.h `KilnUiWidgetsApi.hint` @128 `upcoming` — hint: one key cap or pad glyph for 'action' (the last-used device's) and 'label' after it.
+- kiln_ui_widgets.h `KilnUiWidgetsApi.info_tip` @136 `upcoming` — info_tip: the design's tooltip (the pop-up surface, a gold-brown edge and a tail) with 'text', shown over...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.focus_ring` @144 `upcoming` — focus_ring: the focus outline (FOCUS_WIDTH in GOLD, FOCUS_OFFSET out) around a rectangle, screen pixels...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.panel_begin` @152 `upcoming` — panel_begin: a child region drawn as a KILN_UI_PANEL_* (body, pattern, frame), width / height in UI units...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.panel_end` @160 `upcoming`
+- kiln_ui_widgets.h `KilnUiWidgetsApi.list_begin` @168 `upcoming` — list_begin: a virtualised scroll list of 'count' rows of 'row_units' UI units filling the space left in...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.list_end` @176 `upcoming`
+- kiln_ui_widgets.h `KilnUiWidgetsApi.list_row` @184 `upcoming` — list_row: a KilnUiRow at the cursor (in a list: the next row's place).
+- kiln_ui_widgets.h `KilnUiWidgetsApi.card` @192 `upcoming` — card: a KilnUiCard.
+- kiln_ui_widgets.h `KilnUiWidgetsApi.item_slot` @200 `upcoming` — item_slot: the game's item slot (shape and outline masks) tinted by 'rarity_rgba' (0xRRGGBBAA; 0: the...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.meter` @208 `upcoming` — meter: a progress bar (the game's loading-bar art, else flat) filled to 'fraction' (0..1) with 'label'...
+- kiln_ui_widgets.h `KilnUiWidgetsApi.hint_bar` @216 `upcoming` — hint_bar: a row of hints (the shell's footer, a dialog's foot), each the last-used device's key caps or...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
 ### KilnVfxApi — 136 bytes

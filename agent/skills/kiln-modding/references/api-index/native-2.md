@@ -2,30 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_gate_actions.h — service `kiln.gate.actions`
-### KilnGateActionsApi — 40 bytes
-- kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.33` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
-- kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.33` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
-- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.33` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
-- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.33` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
-
-## services/kiln_gemcraft.h — service `kiln.gemcraft`
-### KilnGemcraftApi — 120 bytes
-- kiln_gemcraft.h `KilnGemcraftApi.status` @8 `0.2.5`
-- kiln_gemcraft.h `KilnGemcraftApi.submit` @16 `0.2.5` — Queues a code action.
-- kiln_gemcraft.h `KilnGemcraftApi.cancel` @24 `0.2.5` — Drops a code action's callback (the action may still run).
-- kiln_gemcraft.h `KilnGemcraftApi.hold` @32 `0.2.5` — Holds players' new forge actions for the next 'steps' steps (1..250; 0 stops at once: what is held runs).
-- kiln_gemcraft.h `KilnGemcraftApi.held` @40 `0.2.5` — The actions held since the last call (each once). *out_count = how many were written...
-- kiln_gemcraft.h `KilnGemcraftApi.decide` @48 `0.2.5` — The answer for a held action (player, version): cancel 1 = refuse it, 0 = let it run.
-- kiln_gemcraft.h `KilnGemcraftApi.watch` @56 `0.2.5` — 1: players' actions that ran are reported by crafted() (code actions always are).
-- kiln_gemcraft.h `KilnGemcraftApi.crafted` @64 `0.2.5` — The actions that ran since the last call, players' (while watched) and code's (DONE only), and every...
-- kiln_gemcraft.h `KilnGemcraftApi.extras` @72 `0.2.7` — appended in 0.2.0-dev.29.15 (header.size covers them) ---- Which appended parts run here...
-- kiln_gemcraft.h `KilnGemcraftApi.offer` @80 `0.2.7` — Offers gems to players (any number of players and holders in one call): each gets a new token and its expiry.
-- kiln_gemcraft.h `KilnGemcraftApi.withdraw` @88 `0.2.7` — Withdraws the owner's offers (owner 0: every owner's) to 'player' (0: every player) in 'holder' (0: every...
-- kiln_gemcraft.h `KilnGemcraftApi.sources` @96 `0.2.7` — The live offers to 'player' (every owner's), in offer order.
-- kiln_gemcraft.h `KilnGemcraftApi.payers` @104 `0.2.7` — Who would pay for 'player' with pay_from / pay_holder now, in order (what a request resolves in the step...
-- kiln_gemcraft.h `KilnGemcraftApi.forge_material` @112 `0.2.7` — The forge's own upgrade material (ShroudForge.upgradeMaterial), what payers other than the player pay in.
-
 ## services/kiln_hooks.h — service `kiln.hooks`
 ### KilnHooksApi — 352 bytes
 - kiln_hooks.h `KilnHooksApi.image_base` @8
@@ -569,10 +545,64 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
-### KilnScreenApi — 56 bytes
+### KilnScreenApi — 72 bytes
 - kiln_screen.h `KilnScreenApi.status` @8
 - kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
 - kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
 - kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
 - kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
 - kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.
+- kiln_screen.h `KilnScreenApi.backdrop` @56 `upcoming` — the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check...
+- kiln_screen.h `KilnScreenApi.backdrop_status` @64 `upcoming`
+
+## services/kiln_settings.h — service `kiln.settings`
+### KilnSettingsApi — 96 bytes
+- kiln_settings.h `KilnSettingsApi.status` @8
+- kiln_settings.h `KilnSettingsApi.count` @16 — Number of settings (0 until ready).
+- kiln_settings.h `KilnSettingsApi.info` @24 — Everything about one setting, with its current value.
+- kiln_settings.h `KilnSettingsApi.find` @32 — Index of a setting by its enshrouded_server.json name (case-insensitive).
+- kiln_settings.h `KilnSettingsApi.option` @40 — ENUM options: name and value of option 'ordinal' (0-based, in the game's order).
+- kiln_settings.h `KilnSettingsApi.get` @48
+- kiln_settings.h `KilnSettingsApi.set` @56 — Writes the value into the live block and (unless SET_NO_RESEND) asks the game to send the block to every...
+- kiln_settings.h `KilnSettingsApi.reset` @64 — Back to the world's own value ('initial'); index UINT32_MAX = every setting.
+- kiln_settings.h `KilnSettingsApi.resend` @72 — Asks the game to send the settings block to every player with the next server-info message.
+- kiln_settings.h `KilnSettingsApi.save` @80 — Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset"...
+- kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
+
+## services/kiln_skills_client.h — service `kiln.skills.client`
+### KilnSkillsClientApi — 32 bytes
+- kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
+- kiln_skills_client.h `KilnSkillsClientApi.nodes` @16 `0.2.22`
+- kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
+
+## services/kiln_spawn.h — service `kiln.spawn`
+### KilnSpawnApi — 152 bytes
+- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
+- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
+- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
+- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
+- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
+- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
+- kiln_spawn.h `KilnSpawnApi.template_get` @56
+- kiln_spawn.h `KilnSpawnApi.template_count` @64
+- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
+- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
+- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
+- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
+- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.33`
+
+## services/kiln_station_menus.h — service `kiln.stationmenus`
+### KilnStationMenusApi — 72 bytes
+- kiln_station_menus.h `KilnStationMenusApi.info` @8 `0.2.17`
+- kiln_station_menus.h `KilnStationMenusApi.define` @16 `0.2.17` — Stores 'record' as owner's layer for its definition id. *out: the layer's handle (the same for a...
+- kiln_station_menus.h `KilnStationMenusApi.remove` @24 `0.2.17` — Removes a layer.
+- kiln_station_menus.h `KilnStationMenusApi.export_layouts` @32 `0.2.17` — The effective local layouts: {"format":1,"generation":N,"menus":[records sorted by workshopId]}. *out_len...
+- kiln_station_menus.h `KilnStationMenusApi.remote_replace` @40 `0.2.17` — Replaces the whole remote collection with 'snapshot' ({"format":1,"generation":N,"menus":[records]})...
+- kiln_station_menus.h `KilnStationMenusApi.remote_clear` @48 `0.2.17` — No remote collection any more (left the server): local layers show again.
+- kiln_station_menus.h `KilnStationMenusApi.set_pending` @56 `0.2.17` — on 1: a mod's own workshops list nothing (waiting for the server's menus); 0: as their layouts say.
+- kiln_station_menus.h `KilnStationMenusApi.drain_applied` @64 `0.2.17` — What the menu hook built or refused since the last call, oldest first: a JSON array of {"definition"...
