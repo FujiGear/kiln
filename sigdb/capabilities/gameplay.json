@@ -77,17 +77,17 @@
           "at": "native/services/gameplay/hooks.cpp:407"
         },
         {
-          "site": "gameplay/DismantleBlock (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:409"
         },
         {
-          "site": "gameplay/DismantleBlock2 (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:411"
         },
         {
-          "site": "gameplay/PickUpProp (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/PickUpProp",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:413"
         }
@@ -140,17 +140,17 @@
           "at": "native/services/gameplay/hooks.cpp:407"
         },
         {
-          "site": "gameplay/DismantleBlock (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:409"
         },
         {
-          "site": "gameplay/DismantleBlock2 (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:411"
         },
         {
-          "site": "gameplay/PickUpProp (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/PickUpProp",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:413"
         }
@@ -553,7 +553,7 @@
       },
       "hooks": [
         {
-          "site": "gameplay/PickUpProp (named in sigdb feature gameplay.build, no symbol entry)",
+          "symbol": "gameplay/PickUpProp",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:141"
         }
@@ -974,17 +974,17 @@
           "at": "native/services/gameplay/hooks.cpp:407"
         },
         {
-          "site": "gameplay/DismantleBlock (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:409"
         },
         {
-          "site": "gameplay/DismantleBlock2 (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:411"
         },
         {
-          "site": "gameplay/PickUpProp (named in sigdb feature gameplay.build, no symbol entry; resolved from @gameplay/Dismantle.calls)",
+          "symbol": "gameplay/PickUpProp",
           "mode": "steer",
           "at": "native/services/gameplay/hooks.cpp:413"
         },

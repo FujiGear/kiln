@@ -210,7 +210,7 @@
       },
       "hooks": [
         {
-          "site": "events/PickupInRange (a capture of @events/RangePickupCall: no symbol entry in sigdb)",
+          "symbol": "events/PickupInRange",
           "mode": "steer",
           "at": "native/services/decisions/pickup.cpp:195"
         }
@@ -314,7 +314,7 @@
           "at": "native/services/decisions/death.cpp:185"
         },
         {
-          "site": "events/PickupInRange (a capture of @events/RangePickupCall: no symbol entry in sigdb)",
+          "symbol": "events/PickupInRange",
           "mode": "steer",
           "at": "native/services/decisions/pickup.cpp:195"
         }

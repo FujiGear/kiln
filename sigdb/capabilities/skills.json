@@ -36,17 +36,17 @@
           "at": "native/services/skills/shadow.cpp:662"
         },
         {
-          "site": "skills/NodeSet (captured by @skills/Unlock.calls)",
+          "symbol": "skills/NodeSet",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:663"
         },
         {
-          "site": "skills/Reachable (captured by @skills/Unlock.calls)",
+          "symbol": "skills/Reachable",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:664"
         },
         {
-          "site": "skills/PointsSpent (captured by @skills/LoginCheck.calls)",
+          "symbol": "skills/PointsSpent",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:665"
         },
@@ -307,17 +307,17 @@
           "at": "native/services/skills/shadow.cpp:662"
         },
         {
-          "site": "skills/NodeSet (captured by @skills/Unlock.calls)",
+          "symbol": "skills/NodeSet",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:663"
         },
         {
-          "site": "skills/Reachable (captured by @skills/Unlock.calls)",
+          "symbol": "skills/Reachable",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:664"
         },
         {
-          "site": "skills/PointsSpent (captured by @skills/LoginCheck.calls)",
+          "symbol": "skills/PointsSpent",
           "mode": "steer",
           "at": "native/services/skills/shadow.cpp:665"
         },

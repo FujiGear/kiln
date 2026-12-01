@@ -1428,7 +1428,7 @@
       },
       "hooks": [
         {
-          "site": "rules/InventoryPay (captured in a sigdb pattern)",
+          "symbol": "rules/InventoryPay",
           "mode": "steer",
           "at": "native/services/rules/rules.cpp:1592"
         }

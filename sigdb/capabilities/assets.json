@@ -40,7 +40,7 @@
       },
       "hooks": [
         {
-          "site": "assets/KfcContentMap (the content reader's map accessor, found through assets/ContentSubmit's rel32; the checker does not count it as declared)",
+          "symbol": "assets/KfcContentMap",
           "mode": "steer",
           "at": "native/services/assets/hooks.cpp:361-384"
         },
