@@ -10,8 +10,9 @@
 //  - aggro: kiln.npcai shields the sheltered players in the game's Hostile leaf (its Pre reads list()), so no enemy
 //    gathers them as a candidate; and every kScanEvery Pre this file finds what an enemy already had (reads only) and
 //    asks kiln.world's frame ai.target binder (kiln.internal.world.aitarget forget) to clear it in the coming step: the
-//    aggro slots that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the 0x1b0-byte AggroTarget and
-//    its path query's nextCheckTime) and a current target that is one (as the game drops a target: targetEntityId 0,
+//    aggro slots that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the AggroTarget, 0x1b0 bytes, and
+//    its path query's nextCheckTime; 0x16b180 and 0x1a8 bytes on server 27054986: the binder takes each build's layout
+//    from its reflection) and a current target that is one (as the game drops a target: targetEntityId 0,
 //    changeCounter + 1, flags 0; and the next target change allowed now), unless the switch timer holds it. The binder
 //    re-reads the bytes and the claims when it runs, records one effect per enemy shared by the holds on the players it
 //    forgot, and notes it to the Gate (frame[e:<enemy>].ai.target) under their owners. A hold's end is handed to it at the
@@ -79,7 +80,8 @@ constexpr uint32_t kTargetsHash = fnv1a("keen::ecs::SelectedTargets");
 
 // The reflected layout the scan reads by (-1: not found). Server 26430253: DynamicAggro 0xb20 {targets +0 (6 x
 // AggroTarget 0x1b0: entityId +0x34), pathQueries +0xa20 (6 x 0x28: nextCheckTime +8), nextAllowedTargetChangeTime +0xb10};
-// SelectedTargets {targets +0 (16 x TargetInfo 0x88: targetEntityId +0x64, changeCounter +0x80, flags +0x82)}.
+// SelectedTargets {targets +0 (16 x TargetInfo 0x88: targetEntityId +0x64, changeCounter +0x80, flags +0x82)}. Server
+// 27054986: DynamicAggro 0xaf0 (AggroTarget 0x1a8, pathQueries +0x9f0, nextAllowedTargetChangeTime +0xae0), the rest as before.
 struct Layout {
     int64_t aggro_size = -1, slots = -1, slot_size = -1, slot_entity = -1, queries = -1, query_size = -1, query_next = -1,
             next_change = -1;
@@ -266,11 +268,16 @@ void refresh_aggro() {
     const std::string why = aggro_why(g_layout, g_npcai != nullptr, failed, binder_why());
     const int next = !why.empty() ? (layout_decided || !g_npcai || failed ? 0 : -1) : 1;
     const int prev = g_aggro.exchange(next);
+    bool changed_why = false;
     {
         std::lock_guard l(g_detail_mu);
-        g_detail = next < 0 ? std::string("decided once a server world runs") : why;
+        const std::string detail = next < 0 ? std::string("decided once a server world runs") : why;
+        changed_why = detail != g_detail;
+        g_detail = detail;
     }
-    if (next == prev) return;
+    // the row (and the log) follow the state and, while aggro is off, its reason: kiln.world's binder may refuse for
+    // another reason later (its writes not ready, then no layout for this build), never a stale one
+    if (next == prev && !(next == 0 && changed_why)) return;
     report_row();
     if (next > 0) LOGI("aggro on: enemies do not target a sheltered player (kiln.npcai's shield) and drop one they have");
     else if (next == 0) LOGW("aggro off, hits only: %s", why.c_str());

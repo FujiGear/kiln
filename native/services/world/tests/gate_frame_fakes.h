@@ -5,11 +5,13 @@
 #pragma once
 #include <map>
 #include <array>
+#include <vector>
 
 #include "../../../core/tests/gate_test_support.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_frame.h"
 #include "../gate_ai_target.h"
+#include "ai_target_builds.h"
 
 using namespace gt;
 using kiln::gate::Gate;
@@ -20,14 +22,17 @@ namespace AT = kw::aitarget;
 namespace gfx {
 
 Gate* g_gate = nullptr;  // the test's Gate (kiln.internal.gate below, and the fake world's notes of Kiln's own writers)
+// The build the fake world's creatures are (their DynamicAggro / SelectedTargets sizes and where the fields lie): server
+// 26430253's unless a test picks another before its Fixture
+const AT::Layout* g_build = &aibuilds::kOld;
 
 struct FakeWorld : kw::WriteStore {
     struct Ent {
         uint32_t gen = 1;
         uint64_t stamp = 0;  // the Kiln identity stamp it carries (Kiln.Api's EntityRef.Serial; 0: none)
         uint8_t t[GF::kTransformSize] = {};
-        std::array<uint8_t, AT::kSelectedTargetsSize> selected{};
-        std::array<uint8_t, AT::kDynamicAggroSize> aggro{};
+        std::vector<uint8_t> selected = std::vector<uint8_t>(g_build->selected_size);
+        std::vector<uint8_t> aggro = std::vector<uint8_t>(g_build->aggro_size);
         bool has_selected = true, has_aggro = true;
     };
     int stamp_calls = 0;
@@ -265,21 +270,21 @@ struct FakeWorld : kw::WriteStore {
     }
     uint32_t target(uint32_t e) const {
         const auto& b = ents.at(e).selected;
-        return AT::selected(b.data(), b.size());
+        return AT::selected(*g_build, b.data(), b.size());
     }
     int64_t timer(uint32_t e) const {
         const auto& b = ents.at(e).aggro;
-        return AT::switch_timer(b.data(), b.size());
+        return AT::switch_timer(*g_build, b.data(), b.size());
     }
     uint16_t target_counter(uint32_t e) const {
-        uint16_t n = 0; std::memcpy(&n, ents.at(e).selected.data() + AT::kTargetInfoChangeCounterOffset, sizeof n); return n;
+        uint16_t n = 0; std::memcpy(&n, ents.at(e).selected.data() + AT::info_counter(*g_build), sizeof n); return n;
     }
     void game_select(uint32_t e, uint32_t value) {
         auto& b = ents.at(e).selected;
-        if (target(e) != value) AT::select(b.data(), b.size(), value);
+        if (target(e) != value) AT::select(*g_build, b.data(), b.size(), value);
     }
     void game_timer(uint32_t e, int64_t value) {
-        std::memcpy(ents.at(e).aggro.data() + AT::kSwitchTimerOffset, &value, sizeof value);
+        std::memcpy(ents.at(e).aggro.data() + g_build->switch_timer, &value, sizeof value);
     }
     GT::Host target_host() {
         GT::Host h; h.user = this;
@@ -600,8 +605,11 @@ struct Fixture {
     KilnGateInternalApi gi{};
     KilnOwner svc = 0;
     uint64_t steps = 0;
+    // target_layout / target_layout_why: what the ai.target backend is given (default: the fake world's build, as
+    // production reads it from the game's reflection)
     explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config(), FakeExtraField* extra = nullptr,
-                     KilnResult target_declaration = KILN_OK) {
+                     KilnResult target_declaration = KILN_OK, const AT::Layout* target_layout = nullptr,
+                     const std::string& target_layout_why = {}) {
         g_extra_field = extra;
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), cfg);
@@ -621,7 +629,8 @@ struct Fixture {
         gi = internal_of();
         svc = core.make("service:kiln-world");
         world.target_declaration = target_declaration;
-        target_backend = std::make_unique<GT::Backend>(world.target_host());
+        target_backend = std::make_unique<GT::Backend>(world.target_host(), target_layout ? *target_layout : *g_build,
+                                                       target_layout_why);
         auto api = world.api();
         api.value_fields.push_back(target_backend->ops());
         if (extra) {
@@ -629,8 +638,13 @@ struct Fixture {
             extra->values[11] = 1;
             api.value_fields.push_back(extra->ops());
         }
-        b = std::make_unique<GF::Binder>(api, world.target_declaration,
-                                        world.target_declaration == KILN_OK ? std::string() : GF::AiTargetDeclaration::refusal(world.target_declaration));
+        // the field's mapping as gate_frame.cpp composes it: the declaration's, then the layout's
+        std::string target_why;
+        const KilnResult target_rc = GT::mapping(
+            world.target_declaration,
+            world.target_declaration == KILN_OK ? std::string() : GF::AiTargetDeclaration::refusal(world.target_declaration),
+            *target_backend, &target_why);
+        b = std::make_unique<GF::Binder>(api, target_rc, target_why);
         world.binder = b.get();
         std::string why;
         check(b->attach(&gi, &kActionsInternal, svc, &why), "the frame binder attaches (kind, frame back-end, actions) " + why);
