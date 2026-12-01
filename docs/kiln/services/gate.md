@@ -310,7 +310,8 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   anew), never compiled in. Else `gate:unmapped`, with that reason (`ai.target: no layout for this build: ...` when
   kiln.types is missing or a field is gone or not what the binder writes); `CreatureRef.PreferTarget` is then
   unavailable and `Kiln.Combat`'s shelter reports `aggro: false` with the same reason. Transform fields are unaffected.
-  Not yet proven in a real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
+  Shown in Kiln's lab on servers 26430253 and 27054986 (0.2.0-dev.32.4, a lab bot player: `mods/tests/aitarget-lab`'s
+  PreferTarget, once write and pin, and `shelter-test`'s forget); not yet with a game client.
 
 ## Actions (lane G10: `kiln.gate.actions`, `kiln.internal.gate.actions`)
 

@@ -64,6 +64,22 @@ public sealed class AiTargetLabMod : Mod
 
     private static EntityId TargetOf(EntityId e) => Creatures.Of(e).Inspect()?.Target ?? default;
 
+    // 100 steps: how many saw `want` as e's target (and `also`), and the others as "; other: step=target ..." (the first 8,
+    // with the creature's state and the wanted entity's health: a held target that dies or leaves is the game's to drop)
+    private async Task<(int Held, string Seen)> Held(EntityId e, EntityId want, Func<bool> also)
+    {
+        var held = 0;
+        var other = new List<string>();
+        for (var i = 0; i < 100; i++)
+        {
+            await Steps(1);
+            var t = TargetOf(e);
+            if (t == want && also()) held++;
+            else if (other.Count < 8) other.Add($"{i}={t.Value}/{Creatures.Of(e).State}/hp {Combat.GetHealth(want)?.Current ?? -1}");
+        }
+        return (held, other.Count == 0 ? "" : "; other: " + string.Join(" ", other));
+    }
+
     private async Task Scenario(EntityId bot)
     {
         IDisposable? shelter = null;
@@ -95,9 +111,8 @@ public sealed class AiTargetLabMod : Mod
                 ca.PreferTarget(want, 30);
                 var n = 0;
                 while (TargetOf(a) != want && n < 50) { await Steps(1); n++; }
-                var held = 0;
-                for (var i = 0; i < 100 && TargetOf(a) == want; i++) { await Steps(1); held++; }
-                Check(n < 50 && held == 100, $"PreferTarget: the target is {want} after {n} steps, and held for {held}");
+                var (held, seen) = await Held(a, want, () => true);
+                Check(n < 50 && held == 100, $"PreferTarget: the target is {want} after {n} steps, and held for {held} of 100{seen}");
             }
             ca.ReleaseTarget();
             await Steps(30);
@@ -114,9 +129,8 @@ public sealed class AiTargetLabMod : Mod
             var pinTo = other == b ? cc : b;
             var pin = Gate.Hold(FrameState.Ai.Target, key, GateHoldKind.Pin, pinTo);
             await Steps(5);
-            var pinned = 0;
-            for (var i = 0; i < 100; i++) { await Steps(1); if (TargetOf(a) == pinTo && Gate.Read(FrameState.Ai.Target, key) == pinTo) pinned++; }
-            Check(pin.Ok && pinned == 100, $"Gate.Hold pin of frame[e:{a.Value}].ai.target to {pinTo}: held {pinned} of 100 steps ({pin.Reason ?? "armed"})");
+            var (pinned, other2) = await Held(a, pinTo, () => Gate.Read(FrameState.Ai.Target, key) == pinTo);
+            Check(pin.Ok && pinned == 100, $"Gate.Hold pin of frame[e:{a.Value}].ai.target to {pinTo}: held {pinned} of 100 steps ({pin.Reason ?? "armed"}){other2}");
             pin.Dispose();
             await Steps(10);
             var j = Gate.Journal(FrameState.Ai.Target, key);
