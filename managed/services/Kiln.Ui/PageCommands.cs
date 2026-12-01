@@ -60,7 +60,30 @@ internal sealed class CommandsView
         return true;
     }
 
+    /// <summary>Makes the view for the player's picks and keeps them valid: a mod the reply no longer has goes (All), and a
+    /// command the rows do not have gives way to the first row. Without a reply (a Refresh waits for its answer) the picks
+    /// stay as they are, for the answer.</summary>
+    internal void Pick(CommandIndexReply? reply, ref string? mod, string search, ref string? selected)
+    {
+        Update(reply, mod, search);
+        if (reply is null) return;
+        if (mod is not null && !HasMod(mod))
+        {
+            mod = null;
+            Update(reply, null, search);
+        }
+        if (IndexOf(selected) < 0) selected = Rows.Length > 0 ? Rows[0].Name : null;
+    }
+
     private static string WithCount(string name, int n) => name + " (" + n.ToString(CultureInfo.CurrentCulture) + ")";
+
+    /// <summary>Whether the reply has commands of <paramref name="mod"/>.</summary>
+    internal bool HasMod(string mod)
+    {
+        foreach (var g in Groups)
+            if (g.Id == mod) return true;
+        return false;
+    }
 
     /// <summary>The picker's entry of <paramref name="mod"/>: 0 for all, and for a mod no longer in the reply.</summary>
     internal int ModIndex(string? mod)
@@ -120,6 +143,10 @@ internal sealed class PageCommands : IKilnPage
     private string _range = "";
     private (int Count, int Text) _countOf = (int.MinValue, 0);
     private string _count = "";
+    // the detail's texts of the command shown, made when it, the prefix or the language change (not strings a frame)
+    private (CommandIndexEntry? Command, string Prefix, int Text) _detailOf;
+    private string _aliases = "";
+    private string[] _usages = [], _facts = [];
 
     public ShellSection Section => ShellSection.Commands;
 
@@ -196,19 +223,15 @@ internal sealed class PageCommands : IKilnPage
     // The view for this frame: the filters as the player left them, a mod the reply no longer has dropped, a command picked.
     private void Refresh(CommandIndexReply? reply)
     {
-        _view.Update(reply, CommandBrowser.Mod, CommandBrowser.Search);
-        if (CommandBrowser.Mod is { } mod && !_view.Groups.Any(g => g.Id == mod))
-        {
-            CommandBrowser.Mod = null;
-            _view.Update(reply, null, CommandBrowser.Search);
-        }
+        string? mod = CommandBrowser.Mod, selected = CommandBrowser.Selected;
+        _view.Pick(reply, ref mod, CommandBrowser.Search, ref selected);
+        (CommandBrowser.Mod, CommandBrowser.Selected) = (mod, selected);
         var filters = (CommandBrowser.Mod, CommandBrowser.Search);
         if (filters != _filters)
         {
             _filters = filters;
             _list.ScrollToTop();  // a new search or mod starts at its first match
         }
-        if (_view.IndexOf(CommandBrowser.Selected) < 0) CommandBrowser.Selected = _view.Rows.Length > 0 ? _view.Rows[0].Name : null;
     }
 
     // ---- the list book ----
@@ -429,12 +452,13 @@ internal sealed class PageCommands : IKilnPage
         float x0 = c.WindowX, x1 = c.WindowX + c.WindowWidth - d.U(RailCol), y = c.WindowY - c.ScrollY;
         var w = x1 - x0;
         var prefix = reply.Prefix;
+        DetailTexts(command, prefix);
         if (command.Description.Length > 0)
             y += d.Paragraph(x0, y, w, command.Description, GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + d.U(SystemDraw.InfoSectionGap);
         if (command.Aliases.Length > 0)
         {
             y = d.Divider(x0, x1, y, KilnText.T("commands.aliases"));
-            y += d.Paragraph(x0, y, w, string.Join(", ", command.Aliases.Select(a => prefix + a)), GameTextStyle.UiControl, 21, UiToken.Ink) + d.U(6);
+            y += d.Paragraph(x0, y, w, _aliases, GameTextStyle.UiControl, 21, UiToken.Ink) + d.U(6);
         }
         // operation 2 with no candidates is safe while the menu owns input and answers unavailable when completion is off: the
         // effective native switch (environment overrides included), without a new ABI
@@ -450,7 +474,7 @@ internal sealed class PageCommands : IKilnPage
         {
             var usage = command.Usage[i];
             var room = w - copyW - useW - 2 * gap - d.U(RowGap);
-            var th = d.Paragraph(x0, y + (bh - d.Line(GameTextStyle.UiControl, 21)) / 2, room, prefix + usage, GameTextStyle.UiControl, 21, UiToken.Ink,
+            var th = d.Paragraph(x0, y + (bh - d.Line(GameTextStyle.UiControl, 21)) / 2, room, _usages[i], GameTextStyle.UiControl, 21, UiToken.Ink,
                 lineGap: 1.25f);
             var bx = x1 - useW;
             ui.PlaceNextWidget(bx, y, bx + useW, y + bh);
@@ -468,9 +492,10 @@ internal sealed class PageCommands : IKilnPage
         if (command.Usage.Length > 0 && (!completion || prefix != "/"))
             y += d.Paragraph(x0, y, w, KilnText.T("commands.use_disabled"), GameTextStyle.UiSecondary, 18, UiToken.Muted, lineGap: 1.25f) + d.U(6);
         if (command.Arguments.Length > 0) y = d.Divider(x0, x1, y + d.U(4), KilnText.T("commands.arguments"));
-        foreach (var a in command.Arguments)
+        for (var k = 0; k < command.Arguments.Length; k++)
         {
-            y += d.Paragraph(x0, y, w, CommandsView.Facts(a), GameTextStyle.UiControl, 21, UiToken.Ink, lineGap: 1.25f) + d.U(4);
+            var a = command.Arguments[k];
+            y += d.Paragraph(x0, y, w, _facts[k], GameTextStyle.UiControl, 21, UiToken.Ink, lineGap: 1.25f) + d.U(4);
             if (a.Description.Length > 0)
                 y += d.Paragraph(x0, y, w, a.Description, GameTextStyle.UiSecondary, 19, UiToken.Sub, lineGap: 1.3f) + d.U(4);
             if (a.Options.Length > 0) y = Chips(d, a.Options, x0, x1, y + d.U(4));
@@ -503,6 +528,16 @@ internal sealed class PageCommands : IKilnPage
             x += cw + d.U(ChipGap);
         }
         return y + h + d.U(4);
+    }
+
+    private void DetailTexts(CommandIndexEntry command, string prefix)
+    {
+        var of = (command, prefix, KilnText.Generation);
+        if (ReferenceEquals(_detailOf.Command, command) && _detailOf.Prefix == prefix && _detailOf.Text == of.Generation) return;
+        _detailOf = of;
+        _aliases = string.Join(", ", command.Aliases.Select(a => prefix + a));
+        _usages = [.. command.Usage.Select(u => prefix + u)];
+        _facts = [.. command.Arguments.Select(CommandsView.Facts)];
     }
 
     private void UsageIds(int n)

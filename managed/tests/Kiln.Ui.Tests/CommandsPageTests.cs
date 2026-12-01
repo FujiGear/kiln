@@ -181,6 +181,26 @@ public sealed class ViewTests
     }
 
     [Fact]
+    public void PicksFollowTheAnswerAndWaitWhileARefreshIsOut()
+    {
+        var v = new CommandsView();
+        string? mod = "garden.internal.id", selected = null;
+        v.Pick(Reply(), ref mod, "", ref selected);
+        Assert.Equal(("garden.internal.id", "zone"), (mod, selected));  // the mod's first command
+        selected = "zone";
+        // Refresh asked again: no list until the answer, the picks wait for it
+        v.Pick(null, ref mod, "", ref selected);
+        Assert.Equal(("garden.internal.id", "zone"), (mod, selected));
+        Assert.Empty(v.Rows);
+        v.Pick(Reply(), ref mod, "", ref selected);
+        Assert.Equal(("garden.internal.id", "zone"), (mod, selected));
+        // an answer without that mod (it unloaded on the server): All, and the first row
+        var without = new CommandIndexReply(4, false, "/", [Heal, Help]);
+        v.Pick(without, ref mod, "", ref selected);
+        Assert.Equal(((string?)null, "heal"), (mod, selected));
+    }
+
+    [Fact]
     public void ArgumentsReadAsFactsWithTheirChoicesApart()
     {
         Assert.Equal("<name> word", CommandsView.Facts(Zone.Arguments[0]));
