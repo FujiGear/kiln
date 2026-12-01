@@ -3850,7 +3850,7 @@
         },
         "close": {
           "type": "boolean",
-          "description": "The NPC plays its outro after the reply."
+          "description": "Picking the topic ends the talk on the player's screen (as the player's own leave does); the reply shows as the NPC's speech bubble. The server runs do from the game's pick event, not delayed until the close or farewell; do must not rely on the talk screen being open or closed. Since 0.2.0-dev.32.3 on Kiln clients (capability npcspeech.close)."
         },
         "hint": {
           "enum": [

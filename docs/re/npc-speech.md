@@ -136,7 +136,7 @@ changes) kept its line. Since dev.32 a greeting is also the bubble showing after
   a topic's reply and the farewell (31.16's note that "a greeting with a condition shows in the menu" was the bubble's
   state 2).
 - `SayLine`(W, entry): a random body text of a line entry into the box, its voice event {play.target, line id, GUID};
-  `W+0x1c` keeps the entry (its end action PlayOutro closes the dialogue after the line).
+  `W+0x1c` keeps the entry (its end action PlayOutro does not close the dialogue: section 7).
 
 **The talk page.** `BuildTopics` `0xd762b0`(W) copies the record's options (`+0xf8d0`, those whose requirement holds)
 into W's topic list (`W+0x12a8`: ptr, count `+8`, cap `+0x10`, grow callback `+0x18` = bool(list*, -needed, 0)); a topic
@@ -159,3 +159,75 @@ W's box after a close request; a menu line of Kiln's through SetLine after an op
 (Kiln's topics after the game's, through the list's own grow callback) and SayLine (a Kiln topic's pick by its line id).
 SetLine is called, never hooked. The dialogue's NPC is `play.target` (UiApp -> ui.data -> state -> state.play, as kiln.ui
 reads it). Scripts and decompiles: `/mnt/Dongus/kiln-wave/dev32/out/npc-dialogue/re/`.
+
+## 7. A topic that closes the talk (0.2.0-dev.32.3, Living Legends #49) **[dis] [data]**
+
+Lane lv-talk-close (2026-11-30), same client build; capstone, read-only Ghidra decompiles of single functions and a
+`tools/kfc` decode of every template with `NpcDialog`. Checked by `tools/sigport/tests/test_npcdialog_close.py`.
+
+**What PlayOutro does.** `keen::DialogAction` is `None = 0, PlayOutro = 1` (the line's `dialogStartAction` +0x3d and
+`dialogEndAction` +0x3e in the resource; +0x291/+0x292 in a line entry). In the game's data one line of the 71 templates
+with `NpcDialog` uses it: the Ancient Capital Holy Flame's greeting
+(`Prop_NPC_Ancients_HolyFlame_01_Range_ancientCapital_ancientLands`, init line 2276665117), as its start action. No
+dialogue option of the game has an end action. The client reads the shown line's end action (`W+0x2ae` = `W+0x1c`, the
+copy SayLine makes, + 0x292) in two places only, both right after hiding the speech box (`W+0x3ce0` = 1), that is, when
+the player dismisses the reply: DialogWindow `0xb8f690` at `0xb8fe85`, and a dismiss helper `0xb39920` at `0xb3994e`
+(reached through a pointer). On 1 they set a byte of the UI state, `state+0xc` = 5, the request DialogUpdate makes for
+the Holy Flame's greeting (`0xd95e0e`); a value of 6 there draws a full black overlay (`0xb81bfd`), and the exe carries
+the reflected `loreOutro` and the credits types. Nothing there closes the dialogue: DialogWindow's answer after the
+dismissal is whether the window still has a topic or a crafting entry (`W+0x808`, `W+0x12b0`). So Kiln's `close`
+(questpack.cpp: `end_action = 1`; a talk page's `KilnSpeechTopic.close`) closed nothing before 0.2.0-dev.32.3, and a
+dismissed Kiln reply made that UI state request (no effect on a villager was reported).
+
+**The game's leave.** doNpcUIWindow (`0xc48d70`) calls DialogWindow at `0xc49a4e` while the HUD is 26. A 0 back
+(`0xc49a53`: `test al, al; jne`) runs: the UI's local voice event `0xb0f2c0` with `{+4 play.target, +8 esi}` where esi
+is 0 (cleared at `0xc49452`, untouched on the way), the farewell line 0 the server hears (`DialogueLineEvent.IsFarewell`);
+the HUD screen request `0xd74850(app, 1)` (InGame); the UI's close sound (`0xa4f310`). That is the path a player's back
+input takes when the topic list shows (DialogWindow returns 0 for it). DialogWindow's other two callers are the pre-altar
+Flame speech window's (`0xbc40b3`, `0xc6a018`).
+
+**A topic's click is inside the draw.** DialogWindow calls doVerticalTopicListDialogMenu `0xb8ffc0` (`0xb8fd1b`, its
+only caller), whose click handler `0xd91d10` (`0xb9096d`, `0xb90da0`) calls SayLine for a kind-0 topic (`0xd91d7e`);
+SayLine's third caller is DialogUpdate's Flame greeting (`0xd95e78`), outside any draw. SayLine copies the entry to
+`W+0x1c` (`add rcx, 0x1c`), the reply's tag to `W+0x2b0` and queues the line's voice event (`0xb0f2c0`, called at
+`0xd80b8a`). This is a local append, not evidence that the server receives it after the visible close: `0xb0f2c0` reads
+the queue at `app+0xd0 -> +0x33ce0`, writes type `0x55` and appends its pointer. The NPC-layer leave calls the same
+allocator later (`0xc49a65`) for line 0, then queues the HUD change (`0xc49a7e` -> `0xd74850`, type 1 in that same local
+queue). The local order is **pick, farewell, screen request**, not farewell then pick; the complete game network
+handoff and its channel ordering have not been established by these bytes.
+
+**What Kiln does** (kiln.npcspeech, feature `npcspeech.close`, client 26430625 only): DialogWindow's detour notes the
+window when `caller()` is the NPC layer's call (`npcdialog/NpcLayerWindowCall`, the return address `0xc49a53`); SayLine's
+detour, after the game's SayLine, sees the picked entry's end action 1 in that window and puts the reply (`W+0x2b0`) in
+the NPC's bubble for 5 s; DialogWindow's detour then answers 0 for that draw and sets `W+0x2ae` to 0. The game's leave
+follows, in the pick's own frame; neither dismissal path can read PlayOutro afterwards. Both hooks go in on kiln.ui's
+post-frame UI tick. A closing talk-page pick's Kiln event is held separately from the drainable events until that tick
+observes the NPC talk screen gone. The host's server thread can drain events concurrently with the UI draw, so publishing
+it inside SayLine (or at the draw's return, before the caller runs its leave) would let `OnPick` run too soon.
+
+**Follow-up effects: separate paths, not one ordering guarantee.**
+
+- **Quest option `do`, dedicated or hosted:** `native/services/quests/knowledge.cpp` registers the host-only
+  `kiln_knowledge` program for `ServerSelectDialogOptionEvent`. `walk_events` captures those game events; the service's
+  post tick emits `KILN_KNOW_EVENT_DIALOGUE`. `KnowledgeEventPump.Pump` posts `DialogueLineEvent`, and
+  `NativeQuests.OnLine` -> `RunOption` -> `Dialogues.ApplyOption` -> `QuestActions.RunAll(opt.Do)` runs the effects.
+  There is no client-close check, deferred Kiln pick, or farewell wait in that chain. On a hosted world the server
+  world drives the same services (`HostRuntime.Pre` -> `Drive(server: true)`); the host's own quest choices are not
+  an exception. The game-side connection/channel handoff remains unproven, so neither a dedicated server nor a hosted
+  world gets an after-visible-close guarantee for `do` from this lane.
+- **Talk-page `OnPick`, host's own player:** `Core::picked` defers a closing topic's Kiln event while the NPC-layer
+  draw is active. `on_ui_tick` releases it only for an available screen outside NPC dialogue. `NpcSpeechEngine.Tick`
+  drains it; `TopicPicked` finds the local page, enqueues `PickWork`, and `RunPick` calls the callback. The hosted
+  server tick therefore cannot run it before that UI observation. A joined client's own topic takes the local branch too.
+- **Talk-page `OnPick`, remote player of a dedicated or hosted server:** after that same UI observation, `Tick` ->
+  `TopicPicked` sends `PickedMsg` (message 7, `kiln:npcdialog` v1) for a remote page. `SendDialog` ->
+  `NetChannel.SendToServer` -> `NetEngine.SendEncoded` -> `NetNative.Send` queues the Kiln frame in kiln.net's
+  `g_client_outbox`; `client_flush` sends it through `knet::client_socket`'s channel `net/channel` (12).
+  The server handler `Received(PickedMsg, SpeechPeer)` queues `PickWork`, then the server's speech tick calls `RunPick`.
+  This is not the game's SayLine/farewell event route. It is after the client's observed close, but does not acknowledge
+  or order itself after server processing of the game's farewell. Kiln channel FIFO is not a cross-channel barrier.
+
+These OnPick guarantees require `npcspeech.close` active on the picking player's client; elsewhere the old immediate
+pick delivery remains. No real-game timing has been measured.
+
+Scripts and decompiles: `/mnt/Dongus/kiln-wave/dev32/out/lv-talk-close/re/`.
