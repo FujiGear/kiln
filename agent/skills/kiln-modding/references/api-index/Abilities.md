@@ -169,11 +169,15 @@ enum: Self, Forward, NearestEnemy
 ## BuffGrant `0.2.32` — One mod's share of a buff on an entity (`Abilities.GrantBuff`): ending it ends only this share.
 - `Active { get; } -> bool` — The grant still holds: not removed, its time not out, its mod, its target and its world still there.
 - `BuffId { get; } -> uint` — The game's buff id (`GameBuffs.Ids.X`, `EntityBuff.Id`).
+- `Ended { get; } -> Task<BuffGrantEnd>` `0.2.35` — Completes once, when the grant ends, with why (Living Legends, PR #47 review): a mod awaits it instead of reading...
 - `Owner { get; } -> ModInfo?` — The mod whose grant it is (null: Kiln's own or a test's).
 - `Remaining { get; } -> TimeSpan` — This grant's own time left (`TimeSpan.Zero` once it has ended).
 - `Remove() -> Task<BuffRemoveResult>` — Ends this grant.
 - `Renew(TimeSpan duration) -> Task<EntityId>` — This grant gets `duration` from now, with no gap (as `Abilities.RenewBuff`): the buff's end becomes the latest end...
 - `Target { get; } -> EntityId` — The entity that has the buff.
+
+## BuffGrantEnd `0.2.35` — Why a `BuffGrant` ended (`BuffGrant.Ended`).
+enum: Expired, Removed, TakenOff, OwnerUnloaded, TargetGone, WorldEnded
 
 ## BuffRemovedEvent `0.2.2` — A buff was taken off an entity through `Abilities.RemoveBuff`: the game's removeBuff said it removed it.
 - `Buff { get; } -> uint` — The buff's id (FNV-1a of its GUID).

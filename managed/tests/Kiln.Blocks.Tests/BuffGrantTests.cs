@@ -361,6 +361,74 @@ public sealed class BuffGrantTests
         Assert.Equal(game.Now + 60_000, game.EndOf(Player, Aura));
     }
 
+    // Living Legends' ask (PR #47 review): a grant's end as a Task, so a mod needs no look at Active each tick. It completes
+    // once, with why, where Kiln notices the end; its continuations never run inside Kiln's code (the sweep, a Remove).
+    private static BuffGrantEnd? EndOf(BuffGrant g) => g.Ended.IsCompletedSuccessfully ? g.Ended.Result : null;
+
+    [Fact]
+    public void EndedSaysWhyAGrantEnded()
+    {
+        var (g, l, a, b) = Setup();
+        var removed = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var expired = Done(l.Grant(Player, 0x0e0e0001u, S(5), Player, a));
+        var gone = Done(l.Grant(Other, Aura, S(60), Other, a));
+        var unloaded = Done(l.Grant(Player, 0x0e0e0002u, S(60), Player, b));
+        Assert.All(new[] { removed, expired, gone, unloaded }, x => Assert.False(x.Ended.IsCompleted));
+        Done(removed.Remove());
+        Assert.Equal(BuffGrantEnd.Removed, EndOf(removed));
+        g.Retired[b]();
+        Assert.Equal(BuffGrantEnd.OwnerUnloaded, EndOf(unloaded));
+        g.Here.Remove(Other);  // the player disconnected
+        g.Now += 6000;
+        g.Ends.Remove((Player, 0x0e0e0001u));  // the game's buff ran out with the grant
+        l.Sweep();
+        Assert.Equal(BuffGrantEnd.Expired, EndOf(expired));
+        Assert.Equal(BuffGrantEnd.TargetGone, EndOf(gone));
+        // once: a later Remove does not change it
+        Done(removed.Remove());
+        Done(expired.Remove());
+        Assert.Equal(BuffGrantEnd.Removed, EndOf(removed));
+        Assert.Equal(BuffGrantEnd.Expired, EndOf(expired));
+    }
+
+    [Fact]
+    public void EndedSaysWhenSomeoneElseTookTheBuffOffOrTheWorldEnded()
+    {
+        var (g, l, a, b) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var theirs = Done(l.Grant(Player, Aura, S(90), Player, b));
+        g.Now += BuffGrants.SettleMs;
+        g.Ends.Remove((Player, Aura));  // a plain RemoveBuff or the game's cleanse: the one buff is gone for both
+        l.Sweep();
+        Assert.Equal(BuffGrantEnd.TakenOff, EndOf(ours));
+        Assert.Equal(BuffGrantEnd.TakenOff, EndOf(theirs));
+        var stop = Done(l.Grant(Player, Aura, S(60), Player, a));
+        l.EndAll();  // the world stops
+        Assert.Equal(BuffGrantEnd.WorldEnded, EndOf(stop));
+        var next = Done(l.Grant(Player, Aura, S(60), Player, a));
+        g.World = 2;  // a new world
+        l.Sweep();
+        Assert.Equal(BuffGrantEnd.WorldEnded, EndOf(next));
+    }
+
+    [Fact]
+    public void EndedRunsNoContinuationInsideKilnsCode()
+    {
+        var (g, l, a, _) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var thread = Environment.CurrentManagedThreadId;
+        var inline = false;
+        var ran = new ManualResetEventSlim();
+        ours.Ended.ContinueWith(_ =>
+        {
+            inline = Environment.CurrentManagedThreadId == thread && !ran.IsSet;
+            ran.Set();
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        Done(ours.Remove());
+        Assert.True(ran.Wait(TimeSpan.FromSeconds(5)));
+        Assert.False(inline);
+    }
+
     // Living Legends' ask (PR #47 review): a typo in a chapter's buff id used to be granted, the game logged "Unknown Buff"
     // and the sweep ended the grant about 3 s later, so the mod granted it again and again. The game's buff table says
     // which ids exist: an id it does not have is a bad argument, refused before anything is written.

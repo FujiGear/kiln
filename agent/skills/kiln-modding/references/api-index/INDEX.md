@@ -10,7 +10,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 
 | Assembly | `KilnServices` | Purpose | Skill guide | `docs/kiln/` page | Types | Members | File |
 |---|---|---|---|---|---:|---:|---|
-| Kiln.Abilities | `Abilities` | Scripted abilities, per-cast spell tweaks, Impact natives, gems | [api-content.md](../api-content.md) | `services/abilities.md`, `services/gems.md`, `modding/impact.md` | 111 | 834 | [Abilities.md](Abilities.md) (87 KB) |
+| Kiln.Abilities | `Abilities` | Scripted abilities, per-cast spell tweaks, Impact natives, gems | [api-content.md](../api-content.md) | `services/abilities.md`, `services/gems.md`, `modding/impact.md` | 112 | 841 | [Abilities.md](Abilities.md) (88 KB) |
 | Kiln.Api | (always) | The mod base class and context, events, config, mods, capabilities, ids and refs, tasks. Always referenced | [api-contract.md](../api-contract.md), [api-events.md](../api-events.md) | `modding/contract.md`, `modding/lifecycle.md`, `modding/tasks.md` | 177 | 1051 | [Api.md](Api.md) (96 KB) |
 | Kiln.Assets | `Assets` | Mod resources, overrides, icons and retextures | [api-content.md](../api-content.md) | `services/assets.md` | 16 | 98 | [Assets.md](Assets.md) (10 KB) |
 | Kiln.Audio | `Audio` | Sounds, music, voice-over and narration | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/audio.md`, `modding/sounds.md` | 13 | 135 | [Audio.md](Audio.md) (15 KB) |

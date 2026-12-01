@@ -27,3 +27,11 @@ static Kiln.CritStats.operator !=(Kiln.CritStats left, Kiln.CritStats right) -> 
 static Kiln.CritStats.operator ==(Kiln.CritStats left, Kiln.CritStats right) -> bool
 static Kiln.Abilities.Attributes.GetFloat(Kiln.EntityId entity, string! component, uint attribute) -> float?
 static Kiln.Abilities.Crit(Kiln.EntityId entity) -> Kiln.CritStats?
+Kiln.BuffGrant.Ended.get -> System.Threading.Tasks.Task<Kiln.BuffGrantEnd>!
+Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Expired = 0 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.OwnerUnloaded = 3 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Removed = 1 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TakenOff = 2 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TargetGone = 4 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.WorldEnded = 5 -> Kiln.BuffGrantEnd

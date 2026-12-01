@@ -48,14 +48,17 @@ internal interface IBuffGrantGame
 /// game keeps one buff per id on an entity; Kiln gives it the latest end of the shares it knows of and takes it off when the
 /// last one ends (<see cref="Remove"/>). A grant ends on <see cref="Remove"/>, when its time runs out, when its mod unloads,
 /// when its target leaves the world (a player disconnects, a creature despawns), when the world stops, and when a plain
-/// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> or the game takes the buff off. Never saved. Since 0.2.0-dev.31.35
-/// (mod API 0.2.32).</summary>
+/// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> or the game takes the buff off; <see cref="Ended"/> completes then,
+/// with why (since 0.2.0-dev.32.3). Never saved. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
 [ServerOnly]
 public sealed class BuffGrant
 {
     private readonly BuffGrants _ledger;
     internal long EndMs;
-    internal bool Ended;
+    internal bool Over;  // ended: End set it, and Ended says why
+    // its continuations never run inside the ledger's code (a sweep, a Remove, the world's stop): they go to the awaiting
+    // context (a mod's scheduler on the tick thread), else to the thread pool
+    private readonly TaskCompletionSource<BuffGrantEnd> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal readonly long Session;
     internal readonly EntityId Source;
     internal readonly ModContext? Mod;
@@ -116,8 +119,56 @@ public sealed class BuffGrant
         return _ledger.Remove(this);
     }
 
+    /// <summary>Completes once, when the grant ends, with why (Living Legends, PR #47 review): a mod awaits it instead of
+    /// reading <see cref="Active"/> each tick. Kiln completes it where it sees the end: at once for <see cref="Remove"/> and
+    /// for its mod's unload (<see cref="BuffGrantEnd.Removed"/>, <see cref="BuffGrantEnd.OwnerUnloaded"/>); at its next look,
+    /// about once a second, for a grant whose time ran out, whose target left the world or whose buff someone else took off
+    /// (<see cref="BuffGrantEnd.Expired"/>, <see cref="BuffGrantEnd.TargetGone"/>, <see cref="BuffGrantEnd.TakenOff"/>; a
+    /// grant's own <see cref="Renew"/> or <see cref="Remove"/>, or another grant of the same buff, can see it sooner); at the
+    /// world's stop or the first look in the next world (<see cref="BuffGrantEnd.WorldEnded"/>). The reason is the first
+    /// end Kiln saw. The task never faults and is never canceled, and its continuations never run inside Kiln's step: an
+    /// <c>await</c> resumes on the caller's synchronization context (the mod's scheduler on the tick thread); without one, or
+    /// with <c>ConfigureAwait(false)</c>, on a thread-pool thread, which is not the tick thread. Any thread. Since
+    /// 0.2.0-dev.32.3.</summary>
+    /// <example><code>
+    /// var aura = await Abilities.GrantBuff(player, AuraId, TimeSpan.FromMinutes(10), player);
+    /// var why = await aura.Ended;                              // no look at aura.Active each tick
+    /// if (why == BuffGrantEnd.TakenOff) Log.Info("cleansed"); // a cleanse, a plain RemoveBuff, a death
+    /// </code></example>
+    [AnyThread]
+    public Task<BuffGrantEnd> Ended => _ended.Task;
+
+    /// <summary>The grant is over (<paramref name="why"/>, the first time only): <see cref="Ended"/> completes.</summary>
+    internal void End(BuffGrantEnd why)
+    {
+        if (Over) return;
+        Over = true;
+        _ended.TrySetResult(why);
+    }
+
     /// <summary>"buff 0x… on …, mod …".</summary>
     public override string ToString() => $"buff grant 0x{BuffId:x8} on {Target} ({Owner?.Id ?? "kiln"})";
+}
+
+/// <summary>Why a <see cref="BuffGrant"/> ended (<see cref="BuffGrant.Ended"/>). Since 0.2.0-dev.32.3.</summary>
+[ServerOnly]
+public enum BuffGrantEnd
+{
+    /// <summary>Its own time ran out.</summary>
+    Expired = 0,
+    /// <summary>Its own <see cref="BuffGrant.Remove"/> ended it.</summary>
+    Removed = 1,
+    /// <summary>Someone else took the buff off, or put another in its place: a plain
+    /// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> of the id (any mod's), the game's cleanse or a death, another buff
+    /// that replaced it in its slot. The game keeps one buff per id, so every grant on it ends; Kiln sees the buff missing at
+    /// its look and cannot tell these apart.</summary>
+    TakenOff = 2,
+    /// <summary>Its mod (<see cref="BuffGrant.Owner"/>) unloaded.</summary>
+    OwnerUnloaded = 3,
+    /// <summary>Its target left the world: a player who disconnected, a creature that despawned.</summary>
+    TargetGone = 4,
+    /// <summary>The world stopped, or a new world started (a restart, another world a game hosts).</summary>
+    WorldEnded = 5,
 }
 
 /// <summary>The grants of the running world, by target and buff id (tick thread).</summary>
@@ -169,7 +220,7 @@ internal sealed class BuffGrants
     internal void AssertTickThread() => _game.AssertTickThread();
 
     // A read only (Active, Remaining): it changes nothing, so a read in the wrong place cannot touch the ledger
-    internal bool IsActive(BuffGrant g) => !g.Ended && g.Session == _game.Session && g.EndMs > _game.NowMs;
+    internal bool IsActive(BuffGrant g) => !g.Over && g.Session == _game.Session && g.EndMs > _game.NowMs;
 
     internal TimeSpan RemainingOf(BuffGrant g) =>
         IsActive(g) ? TimeSpan.FromMilliseconds(g.EndMs - _game.NowMs) : TimeSpan.Zero;
@@ -179,7 +230,7 @@ internal sealed class BuffGrants
         Sync();
         var now = _game.NowMs;
         return _shares.Where(kv => kv.Key.Target.Equals(target)).SelectMany(kv => kv.Value.Grants)
-            .Where(g => !g.Ended && g.EndMs > now).ToList();
+            .Where(g => !g.Over && g.EndMs > now).ToList();
     }
 
     // ---- grants ----
@@ -209,7 +260,7 @@ internal sealed class BuffGrants
         }
         catch
         {
-            g.Ended = true;
+            g.End(BuffGrantEnd.Removed);  // never handed out: nobody awaits it
             s.Grants.Remove(g);
             Drop(key, s);
             throw;
@@ -227,7 +278,7 @@ internal sealed class BuffGrants
         var now = _game.NowMs;
         Prune(s, now);
         var game = Observe(key, s, now);
-        if (g.Ended) throw new InvalidOperationException($"{g}: the buff was removed; grant it again");
+        if (g.Over) throw new InvalidOperationException($"{g}: the buff was removed; grant it again");
         var oldEnd = g.EndMs;
         g.EndMs = now + Ms(duration);
         try { return await Apply(key, s, now, game, g.Source); }
@@ -238,21 +289,23 @@ internal sealed class BuffGrants
         }
     }
 
-    internal Task<BuffRemoveResult> Remove(BuffGrant g)
+    internal Task<BuffRemoveResult> Remove(BuffGrant g, BuffGrantEnd reason = BuffGrantEnd.Removed)
     {
         Sync();
         var key = (g.Target, g.BuffId);
         var ok = Task.FromResult(new BuffRemoveResult(g.Target, g.BuffId, true, null));
-        if (g.Ended || g.Session != _session || !_shares.TryGetValue(key, out var s) || !s.Grants.Contains(g))
+        // its time ran out before the look that would have said so: that is its end, not this call
+        var over = g.EndMs <= _game.NowMs ? BuffGrantEnd.Expired : reason;
+        if (g.Over || g.Session != _session || !_shares.TryGetValue(key, out var s) || !s.Grants.Contains(g))
         {
-            g.Ended = true;
+            g.End(g.Session != _session ? BuffGrantEnd.WorldEnded : over);
             return ok;
         }
-        g.Ended = true;
+        g.End(over);
         s.Grants.Remove(g);
         if (!_game.InWorld(g.Target))
         {
-            Drop(key, s, all: true);
+            Drop(key, s, BuffGrantEnd.TargetGone);
             return ok;
         }
         var now = _game.NowMs;
@@ -293,7 +346,7 @@ internal sealed class BuffGrants
         {
             // Kiln's write of a moment ago is not on yet (its impact applies it a step or two later): as written
             if (s.WroteMs >= 0 && now - s.WroteMs < SettleMs && s.KnownEndMs > now) return s.KnownEndMs;
-            foreach (var grant in s.Grants) grant.Ended = true;
+            foreach (var grant in s.Grants) grant.End(BuffGrantEnd.TakenOff);
             s.Grants.Clear();
             s.ForeignEndMs = -1;
             s.KnownEndMs = -1;
@@ -320,7 +373,7 @@ internal sealed class BuffGrants
     {
         var want = s.ForeignEndMs > now ? s.ForeignEndMs : -1;
         foreach (var g in s.Grants)
-            if (!g.Ended && g.EndMs > now) want = Math.Max(want, g.EndMs);
+            if (!g.Over && g.EndMs > now) want = Math.Max(want, g.EndMs);
         return want;
     }
 
@@ -349,16 +402,17 @@ internal sealed class BuffGrants
     {
         foreach (var g in s.Grants.Where(g => g.EndMs <= now).ToList())
         {
-            g.Ended = true;
+            g.End(BuffGrantEnd.Expired);
             s.Grants.Remove(g);
         }
     }
 
-    private void Drop((EntityId, uint) key, Share s, bool all = false)
+    // all (a reason): every grant left on it ends with that reason, and the share goes
+    private void Drop((EntityId, uint) key, Share s, BuffGrantEnd? all = null)
     {
-        if (all)
-            foreach (var g in s.Grants) g.Ended = true;
-        if (all || (s.Grants.Count == 0 && s.Removal is not { IsCompleted: false })) _shares.Remove(key);
+        if (all is { } why)
+            foreach (var g in s.Grants) g.End(why);
+        if (all is not null || (s.Grants.Count == 0 && s.Removal is not { IsCompleted: false })) _shares.Remove(key);
     }
 
     private void Watch(ModContext? mod)
@@ -369,7 +423,7 @@ internal sealed class BuffGrants
                 _hooked.Remove(mod);
                 if (_session != _game.Session) return;
                 foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
-                    _ = Remove(g);
+                    _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
             });
     }
 
@@ -387,7 +441,7 @@ internal sealed class BuffGrants
     /// <summary>The world stops: every grant ends (the world's buffs go with it).</summary>
     internal void EndAll()
     {
-        foreach (var g in _shares.Values.SelectMany(s => s.Grants)) g.Ended = true;
+        foreach (var g in _shares.Values.SelectMany(s => s.Grants)) g.End(BuffGrantEnd.WorldEnded);
         _shares.Clear();
     }
 
@@ -402,12 +456,12 @@ internal sealed class BuffGrants
             Prune(s, now);
             if (!_game.InWorld(key.Target))
             {
-                Drop(key, s, all: true);
+                Drop(key, s, BuffGrantEnd.TargetGone);
                 continue;
             }
             if (s.Grants.Count > 0 && (s.WroteMs < 0 || now - s.WroteMs >= SettleMs) && !_game.Buff(key.Target, key.Id).Has)
             {
-                Drop(key, s, all: true);  // a plain RemoveBuff or the game took the one buff off: Kiln's grants on it are over
+                Drop(key, s, BuffGrantEnd.TakenOff);  // a plain RemoveBuff or the game took the one buff off: Kiln's grants on it are over
                 continue;
             }
             Drop(key, s);

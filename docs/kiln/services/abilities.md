@@ -303,6 +303,17 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
     buff being taken off by someone else (a plain `RemoveBuff` of the id, the game's cleanse): then every grant on it
     ends, since there is one buff. Grants are never saved. Times are game time (the 60 Hz tick clock), so a paused solo
     world pauses them as it pauses the buff.
+  - **`grant.Ended`** (since 0.2.0-dev.32.3; Living Legends, PR #47 review): a `Task<BuffGrantEnd>` that completes once,
+    when the grant ends, with why: `Expired` (its own time ran out), `Removed` (its own `Remove()`), `TakenOff` (someone
+    else took the buff off or put another in its place: a plain `RemoveBuff`, the game's cleanse or a death, another buff
+    in its slot; Kiln sees the buff missing and cannot tell these apart), `OwnerUnloaded` (its mod unloaded),
+    `TargetGone` (a player who disconnected, a creature that despawned) and `WorldEnded` (the world stopped, or a new one
+    started). A mod awaits it instead of reading `Active` each tick. It completes where Kiln sees the end: at once for
+    `Remove()` and an unload, at Kiln's next look (about once a second) for an expiry, a target gone and a buff taken
+    off, at the stop (or the next world's first look) for the world's end. The reason is the first end Kiln saw; the task
+    never faults. Its continuations never run inside Kiln's step: an `await` resumes on the caller's synchronization
+    context (a mod's scheduler on the tick thread), and without one, or with `ConfigureAwait(false)`, on a thread-pool
+    thread, which is not the tick thread.
   - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
     the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
     buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274) can come back with the player
@@ -321,6 +332,7 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
   await aura.Remove();                          // ours ends; another mod's or the game's own share stays
+  var why = await aura.Ended;                   // BuffGrantEnd.Removed: no look at aura.Active each tick
   ```
 - `BuffsOf(entity)` (dev.27): every buff on a player, creature or NPC (`EntityBuff(Id, Slot, Remaining, Level)`), read
   from the entity's BuffContainer by kiln.players (the same read as `PlayerStates.BuffsOf`, which stays). Server only:
