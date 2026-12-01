@@ -4928,8 +4928,24 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.7",
       "status": "next",
+      "title": "Hotfix: the game no longer hangs at start",
+      "summary": "A hotfix for 0.2.0-dev.32.6: on the current game client the game could hang at start because Kiln's bundled ShroudForge had no profile for build 27063612. This release bundles one. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No hang at start",
+          "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so the game starts normally and ShroudForge mods' in-game features work on it.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
