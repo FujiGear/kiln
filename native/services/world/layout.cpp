@@ -33,44 +33,23 @@ bool read_names(const NameListE& src, std::vector<std::string>& out, std::string
     return true;
 }
 
-// Since 0.2.0-dev.32.3 (LL #52): the lists of the descriptor the layout does not model, with their names, in words
-// ("other_write_unser (DynamicEnemyMarker, Velocity)"); empty when it uses none.
-std::string unmodelled(const EngineDesc& d) {
-    std::string text;
-    const std::pair<const char*, const NameListE*> lists[] = {
-        {"other_write_unser", &d.other_write_unser}, {"all_read", &d.all_read}, {"all_write", &d.all_write}};
-    for (const auto& [label, list] : lists) {
-        if (!list->n) continue;
-        std::vector<std::string> names;
-        std::string ignored;
-        if (!text.empty()) text += " and ";
-        text += label;
-        if (!read_names(*list, names, ignored, label)) continue;
-        text += " (";
-        for (size_t i = 0; i < names.size(); ++i) text += (i ? ", " : "") + names[i];
-        text += ')';
-    }
-    return text;
-}
-
 }  // namespace
 
-bool read_desc(const EngineDesc* desc, ProgramLayout& out, bool* no_view, std::string& why) {
+bool read_desc(const EngineDesc* desc, ProgramLayout& out, std::string& why) {
     EngineDesc d{};
     if (!desc || !seh_copy(&d, desc, sizeof d)) {
         why = "the descriptor is unreadable";
         return false;
     }
-    if (no_view) *no_view = d.other_write_unser.n || d.all_read.n || d.all_write.n;
-    if (no_view && *no_view) why = "it uses " + unmodelled(d) + ", which kiln.world's layout does not model";
     char name[121] = {};
     if (d.name.s && d.name.n && d.name.n <= 120) seh_copy(name, d.name.s, d.name.n);
     out = ProgramLayout{};
     out.name = name;
-    const NameListE* src[L_COUNT] = {&d.tpl, &d.tpl_opt, &d.read, &d.read_opt, &d.write, &d.write_opt, &d.sys_read,
+    const NameListE* src[L_LISTS] = {&d.tpl, &d.tpl_opt, &d.read, &d.read_opt, &d.write, &d.write_opt, &d.sys_read,
                                      &d.sys_write, &d.other_tpl, &d.other_read, &d.other_write, &d.with, &d.without,
-                                     &d.any_of, &d.events_in, &d.events_out};
-    for (int id = 0; id < L_COUNT; ++id)
+                                     &d.any_of, &d.events_in, &d.events_out, &d.other_write_unser, &d.all_write,
+                                     &d.all_read};
+    for (int id = 0; id < L_LISTS; ++id)
         if (!read_names(*src[id], out.lists[id].names, why, kListName[id])) return false;
     out.sread_opt = d.sys_read_opt;
     out.swrite_opt = d.sys_write_opt;
@@ -112,9 +91,7 @@ bool contract_text(const EngineDesc* desc, std::string& out, std::string& why) {
 }
 
 bool game_layout(const EngineDesc* desc, uintptr_t world, ProgramLayout& out, std::string& why) {
-    bool no_view = false;
-    if (!read_desc(desc, out, &no_view, why)) return false;
-    if (no_view) return false;  // why: read_desc's (the lists and their names)
+    if (!read_desc(desc, out, why)) return false;
     if (!resolve_indices(out, world, why)) return false;
     layout(out, [&](int list, size_t i) { return static_cast<uint32_t>(out.lists[list].index[i]); });
     return true;

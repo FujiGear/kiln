@@ -216,9 +216,12 @@ It is available, or unavailable with the reason of the first missing part:
 
 The brain gate's reason is the gate's own words after `the villager brain gate is off:`. When kiln.world has no slot view of
 `enemy01` (its stage cannot reach `DynamicEnemy01BehaviorState`), the gate fails at once and the reason is kiln.world's, for
-example `enemy01's Before stage: no slot view: it uses other_write_unser (DynamicEnemyMarker, Velocity), which kiln.world's
-layout does not model: Pre writes only`: the game's `enemy01` declares that list on both builds (server 26430253, client
-26430625), so on them the gate is off on a dedicated server and in a hosted world alike.
+example `enemy01's Before stage: no slot view: the engine's iterator counts differ from kiln.world's view of the program's
+descriptor: Pre writes only`. Until 0.2.0-dev.32.3 kiln.world had no slot view of `enemy01` at all: the game's `enemy01`
+declares `other_write_unser` (`DynamicEnemyMarker, Velocity`) on both builds (server 26430253, client 26430625), a list
+kiln.world's layout did not model, so the gate was off on every dedicated server and hosted world (Living Legends #52).
+kiln.world models it since ([docs/re/world.md](../../re/world.md), "other_write_unser, all_read and all_write"), and the
+gate reaches every villager's switch on these builds.
 
 While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
 

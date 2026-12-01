@@ -392,8 +392,10 @@ enum {
     KILN_GAME_PROGRAM_GAME = 0x01u,      /* the game's own program (its descriptor is in the game's image); clear: a
                                             program Kiln or another mod registered */
     KILN_GAME_PROGRAM_NO_UPDATE = 0x02u, /* it has no update in this world (a client program in a server world) */
-    KILN_GAME_PROGRAM_NO_VIEW = 0x04u,   /* its descriptor uses other_write_unser, all_read or all_write: wraps and
-                                            game_slice_iterate work, game_slice_slot / _mark do not (chapter 06a 9.3) */
+    KILN_GAME_PROGRAM_NO_VIEW = 0x04u,   /* its descriptor cannot be read: wraps and game_slice_iterate work,
+                                            game_slice_slot / _mark do not. Until 0.2.0-dev.32.3 also a descriptor that
+                                            uses other_write_unser, all_read or all_write (chapter 06a 9.3); kiln.world's
+                                            layout models those lists since (docs/re/world.md) */
 };
 
 /* A program descriptor's access lists (game_program_list, game_slice_slot, game_slice_mark), in descriptor order. */

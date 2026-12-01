@@ -181,12 +181,11 @@ std::shared_ptr<Directory> read_table(uint32_t kind, uintptr_t world, uint16_t c
         if (e.desc) seh_copy(&e.desc_flags, reinterpret_cast<const void*>(e.desc + offsetof(EngineDesc, flags)), 4);
         {
             ProgramLayout names;
-            bool no_view = false;
             std::string why;
-            if (e.desc && read_desc(reinterpret_cast<const EngineDesc*>(e.desc), names, &no_view, why)) {
+            // since 0.2.0-dev.32.3 every list is modelled: NO_VIEW is an unreadable descriptor's (LL #52)
+            if (e.desc && read_desc(reinterpret_cast<const EngineDesc*>(e.desc), names, why)) {
                 for (int id = 0; id < L_COUNT; ++id)
                     for (const std::string& n : names.lists[id].names) e.lists[id].push_back(intern(n));
-                if (no_view) e.flags |= KILN_GAME_PROGRAM_NO_VIEW;
             } else {
                 e.flags |= KILN_GAME_PROGRAM_NO_VIEW;
             }

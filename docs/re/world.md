@@ -77,6 +77,71 @@ register if they move). Struct: `native/services/world/world_internal.h` (`Engin
   mode `CHUNKED`; SYSTEM with singleton `ecs::PathGridSystem` + other-read `CurrentTransform`) compared every slot with
   `GetComponent`: 1208/1208, 726/726 and 121/121 matches, 0 differences.
 
+### other_write_unser, all_read and all_write (0.2.0-dev.32.3, Living Legends #52) [static]
+Server 26430253 (`f0d824be…`) and client 26430625 (`5d9ef2f1…`), read-only copies, capstone and rizin; nothing was run.
+Until 0.2.0-dev.32.3 kiln.world refused a slot view to a program whose descriptor uses one of these three lists ("does
+not model"), 15 programs on both builds, among them `enemy01`: the villager brain gate's Before stage on it never had the
+slot of `DynamicEnemy01BehaviorState`, on a dedicated server (the dev.31 `vc` lab of 2026-11-29 logged the same two
+lines as Marshall's hosted world) and in a hosted world alike.
+
+**`enemy01` on both builds.** Its descriptor (server `.rdata` `0x13533c0`, getter `0xafeea0`, registered at `0x24758b`;
+client `0x1dfa150`, getter `0x12ec270`, registered at `0x4aebab`; both `RegisterProgram(world, desc, false)` from
+`RegisterAllPrograms`) has the same 21 lists on both, contract `0xb9305360` as in `sigdb/programs`: `other_write_unser`
+= `DynamicEnemyMarker, Velocity` (both also in its `other_read`), `all_read` and `all_write` empty, flags 0, interval 1.
+Group counts: T 7, R 16, W 22, S 13, OT 2, O 11 (9 other_read + 0 other_write + 2 other_write_unser), EI 8, EO 11: 201
+iterator qwords. Of the 15 programs, 14 use `other_write_unser` and `collider_system` uses `all_read` (`Collider`); none
+uses `all_write`.
+
+**The same scheduler on both builds.** Each of these is instruction for instruction the same on the two exes (call
+targets and rip-relative addresses masked): FinalizePrograms S `0x6c2500` / C `0xa25c50`, resolvePrograms `0x69eb20` /
+`0xa01ab0`, resolveAccess `0x69ef00` / `0xa01e90`, the other-list resolver `0x620fb0` / `0x985120`, the conflict view
+`0x619590` / `0x97d700`, the conflict test `0x645470` / `0x9a95e0`, the per-type usage flags `0x68ff50` / `0x9f3db0`,
+the iteration builder `0x628e70` / `0x98cfe0`, planOtherAccessors `0x64c670` / `0x9b07e0`, ProgramRunner `0x64ac00` /
+`0x9aed70`, IterBegin `0x663b30` / `0x9c7b80`, StepPrograms `0x649ce0` / `0x9ade50`, the write-queue claim `0x65ebf0` /
+`0x9c2d60` and its apply `0x6c1400` / `0xa24b50`.
+
+**Where each list goes.** resolveAccess fills the entry's access record A (entry `+0x30`) by list: read `A+0x000`,
+read_opt `+0x050`, tpl `+0x0a0`, tpl_opt `+0x0f0`, singletons read `+0x140`, other_read `+0x150`, other_tpl `+0x1f0`,
+**all_read `+0x240`**, events_in `+0x290`; write `+0x2b0`, write_opt `+0x300`, singletons write `+0x3f0`, other_write
+`+0x400`, **other_write_unser `+0x450`**, **all_write `+0x4f0`**, events_out `+0x540`, without `+0x560`, with `+0x5b0`,
+any_of `+0x600` (bitsets of type indices). all_read and all_write resolve through the dynamic component map like read
+(`0x61e3b0(..., 1)`), other_write_unser like other_read (`0x620fb0` without the flag pointer other_write passes).
+- **The iterator.** The iteration builder appends to the entry's "other" array (entry `+0x938`, count `+0xc20`, at most
+  93) with planOtherAccessors, in this order: other_read (`A+0x150`), other_write (`A+0x400`), other_write_unser
+  (`A+0x450`), each in type-index order. ProgramRunner copies that array and count into the job (`J+0x4c0`, `J+0x7a8`),
+  and IterBegin copies it into the O group of the iterator (one type-info pointer each), between OTHER_TPL and
+  EVENTS_IN. So other_write_unser types take O slots after the other_write ones, and a type listed in both other_read
+  and other_write_unser takes two. all_read and all_write are in no iterator group, and not in the archetype match set
+  (resolvePrograms ORs with, read, tpl and write into entry `+0x680`).
+- **The order between programs.** The conflict view (`0x619590`) ORs all_read into the reads (read | read_opt |
+  all_read) and all_write into the writes (write | write_opt | all_write), and copies other_read, other_write and
+  other_write_unser apart. Read symbolically over all its paths (a script that tracks every qword it loads as an atom;
+  no emulation), the conflict test answers for two programs A and B (a set = "a common type"): independent for reads
+  against reads, other_read against other_read, singletons read against read; ordered for writes against reads or
+  writes, and for other_write or other_write_unser against any read, other_read, write, other_write or
+  other_write_unser of the other program. So other_write_unser orders programs exactly as other_write does, all_read as
+  a read and all_write as a write of the type. (With archetypes that exclude each other, a without of one against the
+  other's with, reads or writes, only other_write and other_write_unser against the other's reads, writes, other_write
+  and other_write_unser still order them: own accesses, other_read and singletons no longer do.) Conflicting programs
+  run in registration order, never at once (section "Where the write sits in the step").
+- **What "unser" is.** resolvePrograms sets entry flag `0x100` when other_write_unser is not empty. For such a program
+  StepPrograms claims one of two "Async Entity Write Queue"s (`0x65ebf0`; the message on failure is `Failed to allocate
+  Async Entity Write Queue`) and ProgramRunner puts that queue's per-worker block at the job's command buffer `+0x30` for
+  the update's call only; after the program's slices the serial path applies the queue (`0x6c1400` at S `0x64a452`:
+  `Only ChangeEntityComponent commands allowed in entity queue`, the change tracker `0x66f170` per change). So the
+  program's writes to other entities' unserialized components are queued ChangeEntityComponent commands applied after
+  all its slices ran, not writes in place while they run. In parallel mode StepPrograms schedules a task (callback S
+  `0x602570`) for it instead; that task's body was not read.
+
+**What kiln.world models since 0.2.0-dev.32.3.** The layout (`native/services/world/layout.h`) adds the three lists
+after the public `KILN_GAME_LIST_*` ones (no public id): other_write_unser takes O slots after other_write, by type
+index; all_read and all_write take none (their names are still looked up, as the engine does). The engine's own job
+counts check every view at its first slice, as before (a disagreement turns the view's slots off and `game_wrap_info`
+says so). A stage reaches only the public lists, the program's own components in its own slice, on the program's thread
+before or after its update: what the program itself declared and what the scheduler already orders for it. The queued
+other_write_unser writes are applied after the program's last slice, so a stage never touches them. No new access, so no
+new data race. Host tests: `native/services/world/tests/wraps_test.cpp` (`unserialized_and_whole_world_lists`).
+
 ## Command buffer
 
 | What | Value | Where | Tag |
@@ -375,8 +440,9 @@ client's character behaves as the spawned one (client prediction of inventory mo
   the pin/affinity rule below determines a particular program's thread, so `World.Update`'s callback may run on a
   game worker thread. A direct `World.Update` hosted acceptance check is not established by that census.
 - Which fields each type's save record holds (seen: `ServerToggleState` keeps `state`, not `lastChange`).
-- The conflict rule of `0x645470` for `other_write` against `read_opt` and `other_write_unser` is taken from the
-  earlier decompile, not re-read here.
+- The conflict rule of `0x645470` was re-read in 0.2.0-dev.32.3 on both builds (section "other_write_unser, all_read and
+  all_write"): `other_write` and `other_write_unser` order against every read and write of the type, `read_opt` counts
+  as a read.
 
 
 ## Scheduler and threads (dev.28; server 26430253 / client 26430625)

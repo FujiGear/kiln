@@ -189,8 +189,11 @@ read too):
 | `Attribute(name)` | an `Attribute32` over a written attribute component (Health, Stamina, Mana, Fuel, Level ...): `Values`, an indexer, `RootId`, `HasValues`, and `Changed()`, which runs the game's attribute formulas with the program's own `impact::AttributeRegistry` (the program must declare it, else it throws) |
 
 A name the program does not list, an optional component the entity lacks, or a `T` larger than the component throws
-`InvalidOperationException`. Programs whose descriptor uses whole-world lists (`other_write_unser`, `all_read`,
-`all_write`: kiln.world flags them `NO_VIEW`) have no slots: wraps and per-entity ids work, the accessors throw.
+`InvalidOperationException`. Since 0.2.0-dev.32.3 programs whose descriptor uses `other_write_unser`, `all_read` or
+`all_write` (15 on builds 26430253 and 26430625, `enemy01` among them) have slots too: kiln.world's layout models those
+lists (docs/re/world.md, "other_write_unser, all_read and all_write"), which carry no component of the program's own
+entity, so `EntityView` reaches the same lists as on any program. Only a descriptor kiln.world cannot read is `NO_VIEW`
+now: wraps and per-entity ids work there, the accessors throw.
 Which attribute slot is which is the attribute's own: Health `[0]` current, `[1]` minimum, `[7]` maximum
 (docs/re/combat.md); Fuel `[0]` current, `[1]` maximum (docs/re/items.md).
 
@@ -246,7 +249,8 @@ made.Wrap!.AroundEach(
 - **What has no typed property:** a component the type dump has no layout for (the `Dynamic*` components, such as
   `DynamicFuelSetup`: kiln.world does not know their size, so even the untyped accessors refuse them), the singleton,
   other-entity, filter and event lists. The 15 programs whose descriptor uses `other_write_unser`, `all_read` or
-  `all_write` have no view at all (untyped wraps still work).
+  `all_write` have no typed view yet: typegen still leaves them out ([typegen.md](../typegen.md) §4.5); untyped wraps
+  and `EntityView` work on them since 0.2.0-dev.32.3.
 - Typed stages count, fault and budget like untyped ones; `ProgramWrap<T>.Untyped` is the wrap underneath.
 - A whole mod: the sample `mods/samples/WaterWorks` (wells refill `WellRefill` times as fast) and the template
   `kiln-system-wrap` (`dotnet new kiln-system-wrap`).
@@ -380,7 +384,8 @@ keep memory the plugin frees itself alive.
 - Refused while native SET is loaded.
 - Typed views exist for the game build Kiln was made for; on another build a changed program's typed wrap is refused
   (its contract), untyped wraps go on. No typed property for `Dynamic*` components, singletons and other-entity lists;
-  no view for the 15 programs with `other_write_unser`, `all_read` or `all_write`.
+  no typed view for the 15 programs with `other_write_unser`, `all_read` or `all_write` (their untyped `EntityView` works
+  since 0.2.0-dev.32.3).
 - Proven on a dedicated server with no player, serial and with the lab parallel switch; a real player's worker split,
   client-world wraps and what a player sees of a wrap's writes have not run in a real game (guided checks
   `06a-wraps.client`, `06a-wraps.waterworks`).

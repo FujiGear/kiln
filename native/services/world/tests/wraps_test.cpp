@@ -1417,7 +1417,8 @@ void KILN_CALL st_attr(KilnGameSlice* s, void*) { game_slice_iterate(s, &each_at
 // fuel_setup's descriptor lists (names as the engine stores them)
 NameRef g_fs_sread[] = {{"impact::AttributeRegistry", 25}};
 NameRef g_fs_tpl[] = {{"FuelSetup", 9}}, g_fs_ropt[] = {{"CurrentTransform", 16}},
-        g_fs_write[] = {{"Fuel", 4}, {"DynamicFuelSetup", 16}}, g_unser[] = {{"Health", 6}};
+        g_fs_write[] = {{"Fuel", 4}, {"DynamicFuelSetup", 16}}, g_unser[] = {{"Health", 6}},
+        g_nosuch[] = {{"NoSuchComponent", 15}};
 void counts(Job& j, uint8_t t, uint16_t r, uint16_t w) {
     j.bytes[0x4B0] = t;
     std::memcpy(j.bytes + 0x4B8, &r, 2);
@@ -1517,13 +1518,16 @@ void per_entity() {
     g_type_index = {{fnv1a("FuelSetup", fnv1a("keen::ecs::")), 3}, {fnv1a("CurrentTransform", fnv1a("keen::ecs::")), 5},
                     {fnv1a("DynamicFuelSetup", fnv1a("keen::ecs::")), 10}, {fnv1a("Fuel", fnv1a("keen::ecs::")), 20},
                     {fnv1a("Health", fnv1a("keen::ecs::")), 30}};
-    // the next world: fuel_setup with its lists, despawn_link with other_write_unser (no view)
+    // the next world: fuel_setup with its lists, despawn_link with other_write_unser and an all_write name the world does
+    // not know (no view: since 0.2.0-dev.32.3 the layout models other_write_unser, all_read and all_write; the unknown name
+    // refuses the view)
     world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
     wworld(0);
     g_wdesc[0].tpl = {g_fs_tpl, 1};
     g_wdesc[0].read_opt = {g_fs_ropt, 1};
     g_wdesc[0].write = {g_fs_write, 2};
     g_wdesc[4].other_write_unser = {g_unser, 1};
+    g_wdesc[4].all_write = {g_nosuch, 1};
     static uintptr_t registry[8]{};
     std::memcpy(g_wworld + kStorage, &registry, 0);
     const auto reg = reinterpret_cast<uintptr_t>(registry);
@@ -1571,13 +1575,13 @@ void per_entity() {
         const KilnResult rc = game_program_contract(KILN_WORLD_SERVER, 0, &c, text, sizeof text, &size);
         check(rc == KILN_OK && want0 == text && size == want0.size() && c == fnv(want0),
               "contract: the descriptor's text and its FNV-1a-32, as the program catalog writes them");
-        const std::string want4 = text_of("other_write_unser=Health\n") +
+        const std::string want4 = text_of("other_write_unser=Health\nall_write=NoSuchComponent\n") +
                                   "sys_read_opt=0000000000000000\nsys_write_opt=0000000000000000\n"
                                   "sys_write_parallel=0000000000000000\nflags=00000000\ninterval=0\n";
         uint32_t c4 = 0;
         check(game_program_contract(KILN_WORLD_SERVER, 4, &c4, text, sizeof text, nullptr) == KILN_OK && want4 == text &&
                   c4 == fnv(want4),
-              "contract: other_write_unser (a list the slot view does not model) is in it too");
+              "contract: other_write_unser and all_write are in it too");
         char small[8];
         uint32_t c2 = 0, size2 = 0;
         check(game_program_contract(KILN_WORLD_SERVER, 0, &c2, small, sizeof small, &size2) == KILN_OK && c2 == c &&
@@ -1596,7 +1600,9 @@ void per_entity() {
     KilnGameProgramInfo pi{};
     pi.size = sizeof pi;
     game_program_info(KILN_WORLD_SERVER, 4, &pi);
-    check((pi.flags & KILN_GAME_PROGRAM_NO_VIEW) != 0, "a program with other_write_unser has no view (flag)");
+    check((pi.flags & KILN_GAME_PROGRAM_NO_VIEW) == 0,
+          "a readable descriptor is no NO_VIEW program, also with other_write_unser and all_write (since 0.2.0-dev.32.3: the "
+          "flag is an unreadable descriptor's)");
 
     // the slice's archetype: the entity map holds entity 100 -> a record whose layout has bits 5 and 20
     alignas(16) static uint64_t layout_bits[2] = {(1ull << 5) | (1ull << 20), 0};
@@ -1962,16 +1968,16 @@ void per_entity() {
     const KilnHandle nv = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
     wpre();
     run_slice(wentry(4), job);
-    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0, "a NO_VIEW program: iteration works, no slot");
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0, "a program with no slot view: iteration works, no slot");
     {
         KilnGameWrapInfo wi{};
         wi.size = sizeof wi;
         check(game_wrap_info(nv, &wi) == KILN_OK && wi.state == KILN_WRAP_ACTIVE &&
-                  std::string(wi.detail) == "no slot view: it uses other_write_unser (Health), which kiln.world's layout does not model",
-              "wrap info: an ACTIVE stage on a program with no slot view says why, naming the list and its names (since "
+                  std::string(wi.detail) == "no slot view: all_write: unknown component 'NoSuchComponent'",
+              "wrap info: an ACTIVE stage on a program with no slot view says why, naming the list and the name (since "
               "0.2.0-dev.32.3, LL #52)");
-        check(logs_with("wraps: despawn_link has no slot view: it uses other_write_unser (Health)") == 1,
-              "kiln.log names the list the layout does not model and its names, once");
+        check(logs_with("wraps: despawn_link has no slot view: all_write: unknown component 'NoSuchComponent'") == 1,
+              "kiln.log names the list and the name, once");
     }
     game_program_unwrap(nv);
     wpre();
@@ -2048,7 +2054,93 @@ void per_entity() {
     wpre();
     g_slot_override[9] = g_slot_override[15] = 0;
     g_wdesc[0].sys_read = NameListE{};
-    g_wdesc[0].tpl = g_wdesc[0].read_opt = g_wdesc[0].write = g_wdesc[4].other_write_unser = NameListE{};
+    g_wdesc[0].tpl = g_wdesc[0].read_opt = g_wdesc[0].write = g_wdesc[4].other_write_unser = g_wdesc[4].all_write = NameListE{};
+}
+
+// Since 0.2.0-dev.32.3 (Living Legends #52; docs/re/world.md "other_write_unser, all_read and all_write"): the game's
+// iteration builder (server 0x628e70, client 0x98cfe0) appends a program's other_read, then its other_write, then its
+// other_write_unser types, each by type index, to the job's "other" array (the O group, one qword each); all_read and
+// all_write take no iterator slot and no archetype match (they widen the scheduler's read and write sets only). enemy01
+// declares other_write_unser on both builds, so before this its view, and the villager brain gate's slot, did not exist.
+NameRef g_ou_write[] = {{"Fuel", 4}}, g_ou_oread[] = {{"Health", 6}, {"CurrentTransform", 16}},
+        g_ou_unser[] = {{"Health", 6}, {"CurrentTransform", 16}}, g_ou_all_read[] = {{"FuelSetup", 9}},
+        g_ou_all_write[] = {{"DynamicFuelSetup", 16}}, g_ou_events[] = {{"HitEvent", 8}};
+void unserialized_and_whole_world_lists() {
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    // despawn_link as enemy01 is built: an own write, other_read, other_write_unser of two of those types, an event in, and
+    // (enemy01 has none, collider_system has all_read) whole-world lists
+    g_wdesc[4].write = {g_ou_write, 1};
+    g_wdesc[4].other_read = {g_ou_oread, 2};
+    g_wdesc[4].other_write_unser = {g_ou_unser, 2};
+    g_wdesc[4].all_read = {g_ou_all_read, 1};
+    g_wdesc[4].all_write = {g_ou_all_write, 1};
+    g_wdesc[4].events_in = {g_ou_events, 1};
+    g_type_index[fnv1a("HitEvent", fnv1a("keen::ecs::"))] = 7;
+    const bool events_before = F.events;
+    const int64_t reg_events_before = L.reg_events;
+    F.events = true;
+    L.reg_events = 0x30;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+    KilnGameProgramInfo pi{};
+    pi.size = sizeof pi;
+    check(game_program_info(KILN_WORLD_SERVER, 4, &pi) == KILN_OK && (pi.flags & KILN_GAME_PROGRAM_NO_VIEW) == 0,
+          "other_write_unser, all_read and all_write: the program is no NO_VIEW program");
+    // the layout: [0] ctx | W Fuel 1..6 | O: other_read CurrentTransform 7, Health 8; other_write_unser CurrentTransform 9,
+    // Health 10 | EI HitEvent 11 (after the unserialized writes) | 12 qwords; all_read and all_write: no slot
+    KilnForeignLayout fl{};
+    fl.size = sizeof fl;
+    check(foreign_layout(KILN_WORLD_SERVER, kstr("despawn_link"), &fl) == KILN_OK && fl.counts[2] == 1 && fl.counts[5] == 4 &&
+              fl.counts[6] == 1 && fl.iter_size == 12 * 8,
+          "layout: other_write_unser takes O slots after other_write (W 1, O 2 + 2, EI 1, 12 qwords); all_read, all_write none");
+    check(foreign_slot(&fl, KILN_GAME_LIST_OTHER_READ, kstr("CurrentTransform")) == 7 &&
+              foreign_slot(&fl, KILN_GAME_LIST_OTHER_READ, kstr("Health")) == 8 &&
+              foreign_slot(&fl, KILN_GAME_LIST_EVENTS_IN, kstr("HitEvent")) == 11 &&
+              foreign_slot(&fl, KILN_GAME_LIST_WRITE, kstr("Fuel")) == 1,
+          "layout: other_read by type index, the unserialized writes after them, events in after those");
+    // a Before stage reaches its own write slot through the job the engine built (W 1, O 4, EI 1)
+    Job job(5);
+    counts(job, 0, 0, 1);
+    job.bytes[0x7A8] = 4;
+    const uint64_t ei = 1;
+    std::memcpy(job.bytes + 0x1A8, &ei, 8);
+    alignas(16) static uint8_t st[0x200]{};
+    st[8] = KILN_WORLD_SERVER;
+    uint8_t* stp = st;
+    std::memcpy(job.bytes, &stp, 8);
+    g_seen4 = Seen{};
+    const KilnHandle h = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
+    wpre();
+    run_slice(wentry(4), job);
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == slot_base(1) + kRowStride && g_seen4.fuel_writable == 1,
+          "a Before stage on a program with other_write_unser reaches its write slot (the villager brain gate's case)");
+    check(winfo(h).detail[0] == 0 && logs_with("wraps: despawn_link has no slot view") == 1,
+          "no slot-view reason for it (the one kiln.log line is per_entity's unknown name)");
+    // the engine's counts are the proof: a job whose O group lacked the unserialized writes refutes the view
+    game_program_unwrap(h);
+    wpre();
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
+    const KilnHandle h2 = wrap(90, "despawn_link", KILN_WRAP_BEFORE, 0, &st_iterate, nullptr);
+    wpre();
+    job.bytes[0x7A8] = 2;
+    g_seen4 = Seen{};
+    run_slice(wentry(4), job);
+    check(g_seen4.ids.size() == 5 && g_seen4.fuel == 0 &&
+              std::string(winfo(h2).detail) ==
+                  "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor",
+          "a job whose O group has no unserialized writes: no slot, and the wrap says why");
+    game_program_unwrap(h2);
+    wpre();
+    world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER);
+    g_wdesc[4].write = g_wdesc[4].other_read = g_wdesc[4].other_write_unser = g_wdesc[4].all_read = g_wdesc[4].all_write =
+        g_wdesc[4].events_in = NameListE{};
+    g_type_index.erase(fnv1a("HitEvent", fnv1a("keen::ecs::")));
+    F.events = events_before;
+    L.reg_events = reg_events_before;
+    world_event(KILN_WORLD_STARTED, KILN_WORLD_SERVER);
+    wpre();
 }
 
 // Stress, as the engine runs it: Pre on the main thread (4 wraps on entity programs come and go every 50 steps), then
@@ -2769,6 +2861,7 @@ int main(int argc, char** argv) {
     retirement_under_load();
     record_link_refused();
     per_entity();
+    unserialized_and_whole_world_lists();
     foreign_views();
     directory_read_in_stage();
     stress_steps();
