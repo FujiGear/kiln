@@ -90,8 +90,18 @@ inline bool selects(const nlohmann::json& profile, const Image& image) {
         if ((version == 1 || version == 2) && profile.value("kfcFormat", 0) == 4 && status == "read-validated" &&
             provenance->value("resourceReadValidated", false))
             return true;
-        // approved execution profile (profiles/select_game_profile.cpp)
-        return version == 1 && profile.contains("ecsLayout") && profile.contains("hooks") && status == "approved";
+        // Execution profiles (profiles/select_game_profile.cpp), including the bundled legacy KFC3 profiles,
+        // which predate provenance. When provenance is present SF requires its full approval, not only its status.
+        if (version != 1 || !profile.contains("ecsLayout") || !profile.contains("hooks") ||
+            (!profile.contains("components") && profile.value("componentResolution", std::string{}) != "live-registration"))
+            return false;
+        const auto format = profile.value("kfcFormat", 0);
+        if (format != 3 && format != 4) return false;
+        if (provenance == profile.end()) return true;
+        return has_provenance && status == "approved" && provenance->value("runtimeLayoutValidated", false) &&
+            provenance->value("componentMappingsValidated", false) && provenance->value("functionSemanticsValidated", false) &&
+            provenance->value("executableSha256", std::string{}) == image.sha256 &&
+            provenance->value("unresolvedComponentCount", size_t(-1)) == 0;
     } catch (...) {
         return false;
     }
