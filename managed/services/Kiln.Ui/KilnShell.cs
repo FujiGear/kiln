@@ -183,7 +183,8 @@ internal static partial class KilnShell
     private static IShellModal? _modal;
     private static bool _modalAsked;
 
-    private sealed record Want(ShellSection Section, string? Target);
+    // a mod's section (Ui.OpenMenuSection) is named by its mod and id, found on the render thread when the request is taken
+    private sealed record Want(ShellSection Section, string? Target, string? ModId = null, string? SectionId = null);
     private static Want? _request;          // any thread -> render thread
     private static int _steps;              // Q / E from the window thread
     private static int _letters;            // A-Z pressed (bit per letter) for the pages, from the window thread
@@ -230,6 +231,24 @@ internal static partial class KilnShell
     {
         Volatile.Write(ref _request, new Want(section, target));
         if (!Ui.MenuOpen) Ui.MenuOpen = true;
+    }
+
+    /// <summary>Opens the Kiln menu on <paramref name="modId"/>'s section <paramref name="sectionId"/> (null: its first on the
+    /// rail), with <paramref name="target"/> for its page (Ui.OpenMenuSection). The section is found when the render thread
+    /// takes the request: one added just before is on the rail by then, one removed meanwhile (its slot perhaps another
+    /// mod's now) opens nothing. Any thread.</summary>
+    internal static void RequestModSection(string modId, string? sectionId, string? target)
+    {
+        Volatile.Write(ref _request, new Want(ShellSection.Mods, target, modId, sectionId));
+        if (!Ui.MenuOpen) Ui.MenuOpen = true;
+    }
+
+    // The section a request names, on the rail now (the mods' sections synced first), or null (a mod's section that went).
+    private static ShellSection? Resolve(Want w)
+    {
+        if (w.ModId is null) return w.Section;
+        SyncMenuSections();
+        return MenuSections.Find(w.ModId, w.SectionId) is { } s && Nav.IsListed(s) ? s : null;
     }
 
     /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
@@ -349,15 +368,15 @@ internal static partial class KilnShell
         Motion.Stop();
     }
 
-    /// <summary>Tests: the request from code waiting for the render thread (<see cref="Request"/>), or null.</summary>
-    internal static (ShellSection Section, string? Target)? PendingForTests => Volatile.Read(ref _request) is { } w ? (w.Section, w.Target) : null;
+    /// <summary>Tests: the request from code waiting for the render thread (<see cref="Request"/>), or null; a mod's section
+    /// as the slot its mod and id name now (null: none).</summary>
+    internal static (ShellSection? Section, string? Target)? PendingForTests => Volatile.Read(ref _request) is { } w
+        ? (w.ModId is null ? w.Section : MenuSections.Find(w.ModId, w.SectionId), w.Target)
+        : null;
 
-    /// <summary>Tests: the render thread's handling of a request from code, without drawing (the mods' sections synced first).</summary>
-    internal static void TakeRequestsForTests()
-    {
-        SyncMenuSections();
-        TakeRequests(Clock.Elapsed.TotalMilliseconds);
-    }
+    /// <summary>Tests: the render thread's handling of a request from code, without drawing (it syncs the mods' sections itself
+    /// when the request names one).</summary>
+    internal static void TakeRequestsForTests() => TakeRequests(Clock.Elapsed.TotalMilliseconds);
 
     /// <summary>Tests: what the window thread queued (section steps, letters) since the last call.</summary>
     internal static (int Steps, int Letters) TakeQueuedForTests() =>
@@ -464,7 +483,7 @@ internal static partial class KilnShell
     private static void OpenNow(double now, MenuHost host)
     {
         var want = Volatile.Read(ref _request);
-        Nav.Open(want?.Section);
+        Nav.Open(want is null ? null : Resolve(want));
         Motion.Open(now, _t);
         _open = true;
         _closeAsked = _leaving = false;
@@ -573,7 +592,8 @@ internal static partial class KilnShell
     {
         if (Interlocked.Exchange(ref _request, null) is { } w)
         {
-            Navigate(w.Section, w.Target, now);
+            if (Resolve(w) is { } section) Navigate(section, w.Target, now);
+            else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
             return;
         }
         if (ModManagerHost.Page.PendingRequest is null) return;
@@ -587,6 +607,7 @@ internal static partial class KilnShell
 
     private static void Navigate(ShellSection section, string? target, double now)
     {
+        if (ShellNav.IsMod(section) && !Nav.IsListed(section)) return;  // a mod's section no longer on the rail: never its slot's next one
         if (section != Nav.Section && Nav.Go(section, ShellEntry.Requested)) SectionChanged(now);
         if (target is null) return;
         var page = PageFor(section);

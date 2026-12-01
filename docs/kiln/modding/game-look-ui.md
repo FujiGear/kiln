@@ -669,7 +669,9 @@ caption only shows while a mod has a section; without one the rail is the six se
   "place:12")` on the section `"map"` with a target its `Open` callback handles (push a route, select a row). False when
   the mod has no such section.
 - **Threads and faults.** The callbacks run on the render thread as your mod's code: keep them cheap (a `Draw` over 8 ms
-  or another callback over 4 ms is logged once) and post world changes to the tick. A `Draw` that throws removes the
+  or another callback over 4 ms is logged once) and post world changes to the tick. What `page` asks of the menu (`Push`,
+  `Focused`, `Close` ...) acts only on the render thread while your section shows: after an `await` (which continues on
+  your mod's scheduler) it does nothing, so make the change in the next `Draw`. A `Draw` that throws removes the
   section for the session; another callback that throws is not asked again; each is logged once to your mod's log.
   Dispose the handle to remove the section; your mod unloading removes it too. When the section shown goes, the menu
   shows Mods and your page is told `Hidden`.

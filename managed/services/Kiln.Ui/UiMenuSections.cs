@@ -84,25 +84,28 @@ public sealed class UiMenuSection
 
 /// <summary>
 /// What your page knows about the Kiln menu and tells it, this frame (<see cref="UiMenuSection.Draw"/>,
-/// <see cref="UiMenuSection.Back"/>). One instance per section, valid inside its callbacks; its requests act only while the
-/// section is the one shown. Experimental (KILNX033).
+/// <see cref="UiMenuSection.Back"/>). One instance per section, valid inside its callbacks; its requests act only on the
+/// render thread, while the section is the one shown and has not been removed (one from an <c>await</c>'s continuation on
+/// your mod's scheduler, or from a section you disposed, does nothing). Experimental (KILNX033).
 /// </summary>
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuPageContext
 {
+    private readonly MenuSections.Entry? _entry;
     private ShellPageContext? _shell;
     private ShellSection _slot;
+    private int _thread;  // the render thread, where the shell bound it
 
-    internal UiMenuPageContext(string modId, string sectionId)
+    internal UiMenuPageContext(string modId, string sectionId, MenuSections.Entry? entry = null)
     {
         ModId = modId;
         SectionId = sectionId;
+        _entry = entry;
     }
 
     internal void Bind(ShellPageContext shell, ShellSection slot, UiRect content)
     {
-        _shell = shell;
-        _slot = slot;
+        Bind(shell, slot);
         Content = content;
     }
 
@@ -110,10 +113,14 @@ public sealed class UiMenuPageContext
     {
         _shell = shell;
         _slot = slot;
+        _thread = Environment.CurrentManagedThreadId;
     }
 
-    // the shell's context while this section is the one shown, else null (a request from an old reference does nothing)
-    private ShellPageContext? Live => _shell is { } c && c.Section == _slot ? c : null;
+    // the shell's context while this section is the one shown, on the render thread, else null: a request from another
+    // thread (the shell's routes and focus memory are the render thread's), from a removed section (whose slot another
+    // section may hold now) or while another section shows does nothing
+    private ShellPageContext? Live =>
+        _shell is { } c && c.Section == _slot && _entry is not { Removed: true } && Environment.CurrentManagedThreadId == _thread ? c : null;
 
     /// <summary>The mod the section belongs to (the id given to <see cref="Ui.AddMenuSection"/>).</summary>
     public string ModId { get; }
@@ -261,8 +268,8 @@ public static unsafe partial class Ui
     public static bool OpenMenuSection(string modId, string? sectionId = null, string? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
-        if (MenuSections.Find(modId, sectionId) is not { } slot) return false;
-        KilnShell.Request(slot, target);
+        if (MenuSections.Find(modId, sectionId) is null) return false;
+        KilnShell.RequestModSection(modId, sectionId, target);  // found again on the render thread: the slot may change before
         return true;
     }
 }
@@ -305,7 +312,7 @@ internal static class MenuSections
             RailId = "##kiln.shell.mod." + seq.ToString(System.Globalization.CultureInfo.InvariantCulture);
             ChildId = "kiln.shell.modpage." + seq.ToString(System.Globalization.CultureInfo.InvariantCulture);
             What = $"Kiln menu section '{Title}' of {modId}";
-            Context = new UiMenuPageContext(modId, id);
+            Context = new UiMenuPageContext(modId, id, this);
             Page = new ModMenuPage(this);
             DrawCall = ui =>
             {
@@ -463,13 +470,15 @@ internal static class MenuSections
         return null;
     }
 
-    /// <summary>The slot of a mod's section (<paramref name="sectionId"/>, or the mod's first on the rail), or null.</summary>
+    /// <summary>The slot of a mod's section (<paramref name="sectionId"/>, or with none or a blank one the mod's first on the
+    /// rail), or null.</summary>
     internal static ShellSection? Find(string modId, string? sectionId)
     {
+        var id = string.IsNullOrWhiteSpace(sectionId) ? null : sectionId.Trim();
         lock (Lock)
         {
             foreach (var e in _entries)
-                if (e.ModId == modId && (sectionId is null || e.Id == sectionId.Trim())) return e.Slot;
+                if (e.ModId == modId && (id is null || e.Id == id)) return e.Slot;
         }
         return null;
     }

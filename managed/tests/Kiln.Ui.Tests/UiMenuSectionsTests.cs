@@ -328,16 +328,45 @@ public sealed class MenuSectionTests : IDisposable
         Assert.False(UiApi.OpenMenuSection("unknown-mod"));
         Assert.Null(KilnShell.PendingForTests);
         Assert.True(UiApi.OpenMenuSection("lantern-keeper", "map", "lantern:12"));
-        Assert.Equal((SlotOf("lantern-keeper", "map"), "lantern:12"), KilnShell.PendingForTests);
+        Assert.Equal(SlotOf("lantern-keeper", "map"), KilnShell.PendingForTests?.Section);
+        Assert.Equal("lantern:12", KilnShell.PendingForTests?.Target);
         KilnShell.Nav.Open(ShellSection.Mods);
         KilnShell.TakeRequestsForTests();
         Assert.Equal(SlotOf("lantern-keeper", "map"), KilnShell.Nav.Section);
         Assert.Equal("lantern:12", opened);
-        // no section named: the mod's first on the rail
+        // no section named (or a blank id): the mod's first on the rail
+        Assert.True(UiApi.OpenMenuSection("lantern-keeper", " "));
         Assert.True(UiApi.OpenMenuSection("lantern-keeper"));
-        Assert.Equal((SlotOf("lantern-keeper", "overview"), (string?)null), KilnShell.PendingForTests);
+        Assert.Equal(SlotOf("lantern-keeper", "overview"), KilnShell.PendingForTests?.Section);
+        Assert.Null(KilnShell.PendingForTests?.Target);
         KilnShell.TakeRequestsForTests();
         Assert.Equal(SlotOf("lantern-keeper", "overview"), KilnShell.Nav.Section);
+    }
+
+    [Fact]
+    public void OpenMenuSectionFindsItsSectionWhenTheRenderThreadTakesTheRequest()
+    {
+        // added after the frame's sync, then asked for at once (a mod's load on the tick thread): on the rail by then
+        string? opened = null;
+        using var a = UiApi.AddMenuSection("mod-a", new UiMenuSection { Title = "A", Draw = (_, _) => { }, Open = t => { opened = t; return true; } });
+        Assert.True(UiApi.OpenMenuSection("mod-a", target: "place:1"));
+        KilnShell.Nav.Open(ShellSection.Mods);
+        KilnShell.TakeRequestsForTests();
+        Assert.Equal(SlotOf("mod-a"), KilnShell.Nav.Section);
+        Assert.Equal("place:1", opened);
+        // removed before the request is taken, its slot another mod's now: that mod's section neither opens nor gets the target
+        KilnShell.Nav.Go(ShellSection.Mods);
+        var b = UiApi.AddMenuSection("mod-b", Section("B"));
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("mod-b");
+        string? stranger = null;
+        Assert.True(UiApi.OpenMenuSection("mod-b", target: "place:2"));
+        b.Dispose();
+        using var c = UiApi.AddMenuSection("mod-c", new UiMenuSection { Title = "C", Draw = (_, _) => { }, Open = t => { stranger = t; return true; } });
+        Assert.Equal(slot, SlotOf("mod-c"));
+        KilnShell.TakeRequestsForTests();
+        Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+        Assert.Null(stranger);
     }
 
     [Fact]
@@ -410,6 +439,43 @@ public sealed class MenuSectionTests : IDisposable
         Assert.Equal("lantern/1", page.Route);
         nav.Go(slot);                                                  // back: the remembered focus is asked for
         Assert.True(page.WantsFocus("row:1"));
+    }
+
+    [Fact]
+    public void ThePageContextDoesNothingFromAnotherThreadNorAfterItsSectionWent()
+    {
+        UiMenuPageContext? page = null;
+        var h = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns", draw: (_, p) => page = p));
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("lantern-keeper");
+        var nav = KilnShell.Nav;
+        nav.Open(slot);
+        var ctx = new ShellPageContext(nav);
+        ctx.BeginFrame(nav.TakeEntry());
+        KilnShell.PageFor(slot).Draw(_ui, ctx);
+        // an await's continuation on the mod's scheduler (the tick thread): the shell's routes are the render thread's (a thread
+        // of its own: Task.Wait may run a task inline on the waiting thread)
+        var tick = new Thread(() =>
+        {
+            page!.Push("lantern/1");
+            page.Focused("row:1");
+            page.Close();
+        });
+        tick.Start();
+        tick.Join();
+        Assert.Equal("", nav.Route);
+        Assert.False(ctx.CloseRequested);
+        Assert.Null(nav.Remembered(slot, ""));
+        page!.Push("lantern/2");                                       // the render thread, shown: it acts
+        Assert.Equal("lantern/2", nav.Route);
+        // disposed, its slot taken by another mod's section and shown: the old context does not reach the new page
+        h.Dispose();
+        using var other = UiApi.AddMenuSection("mod-b", Section("B"));
+        KilnShell.SyncMenuSections();
+        Assert.Equal(slot, SlotOf("mod-b"));
+        Assert.True(nav.Go(slot));
+        page.Push("lantern/3");
+        Assert.Equal("", nav.Route);
     }
 
     [Fact]
