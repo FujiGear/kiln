@@ -5103,7 +5103,7 @@
     "commandWindows": "Co uruchamia Graj (w folderze gry)",
     "savedDirect": "Kiln uruchamia teraz tę grę bezpośrednio",
     "savedSteam": "Kiln uruchamia teraz tę grę przez Steam",
-    "unknownBuild": "Kiln nie zna tej wersji gry ({hash}). Kiln startuje z grą, ale pozostaje bezczynny: żadne mody się nie wczytują.",
+    "unknownBuild": "Kiln nie zna jeszcze tej wersji gry. Kiln startuje z grą, ale pozostaje bezczynny: żadne mody się nie wczytują.",
     "unknownBuildTitle": "Nieznana wersja gry",
     "readMore": "Więcej",
     "word": {

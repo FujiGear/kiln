@@ -4915,7 +4915,7 @@
     "commandWindows": "Was Spielen ausführt (im Spielordner)",
     "savedDirect": "Kiln startet dieses Spiel jetzt direkt",
     "savedSteam": "Kiln startet dieses Spiel jetzt über Steam",
-    "unknownBuild": "Kiln kennt diesen Spiel-Build nicht ({hash}). Kiln startet mit dem Spiel, bleibt aber untätig: Es laden keine Mods.",
+    "unknownBuild": "Kiln kennt diesen Spiel-Build noch nicht. Kiln startet mit dem Spiel, bleibt aber untätig: Es laden keine Mods.",
     "unknownBuildTitle": "Unbekannter Spiel-Build",
     "readMore": "Mehr lesen",
     "word": {

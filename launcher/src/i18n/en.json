@@ -6128,7 +6128,7 @@
     "commandWindows": "What Play runs (in the game folder)",
     "savedDirect": "Kiln starts this game directly now",
     "savedSteam": "Kiln starts this game through Steam now",
-    "unknownBuild": "Kiln doesn't know this game build ({hash}). Kiln starts with the game but stays idle: no mods load.",
+    "unknownBuild": "Kiln doesn't know this game build yet. Kiln starts with the game but stays idle: no mods load.",
     "unknownBuildTitle": "Unknown game build",
     "readMore": "Read more",
     "word": {

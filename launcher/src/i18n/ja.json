@@ -4821,7 +4821,7 @@
     "commandWindows": "「プレイ」が実行するもの（ゲームフォルダー内）",
     "savedDirect": "今後 Kiln はこのゲームを直接起動します",
     "savedSteam": "今後 Kiln はこのゲームを Steam 経由で起動します",
-    "unknownBuild": "Kiln はこのゲームビルド（{hash}）を知りません。Kiln はゲームと一緒に起動しますが待機したままで、モッドは読み込まれません。",
+    "unknownBuild": "Kiln はこのゲームビルドをまだ知りません。Kiln はゲームと一緒に起動しますが待機したままで、モッドは読み込まれません。",
     "unknownBuildTitle": "不明なゲームビルド",
     "readMore": "詳しく見る",
     "word": {

@@ -5303,7 +5303,7 @@
     "commandWindows": "启动命令（在游戏目录中执行）",
     "savedDirect": "已设为由 Kiln 直接启动",
     "savedSteam": "已设为通过 Steam 启动",
-    "unknownBuild": "游戏版本未知（{hash}）。Kiln 会随游戏启动，但不会加载模组。",
+    "unknownBuild": "Kiln 还不认识这个游戏版本。Kiln 会随游戏启动，但不会加载模组。",
     "unknownBuildTitle": "未知游戏版本",
     "readMore": "了解详情",
     "word": {

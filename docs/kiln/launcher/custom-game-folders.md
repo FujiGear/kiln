@@ -97,12 +97,14 @@ Kiln's hooks run only on game builds it has a verified record of (sigdb's build 
 `enshrouded.exe`). The launcher checks the folder's exe against the records of the Kiln in the game (or, before Kiln is
 installed, the Kiln the launcher would install). For a build it doesn't know, Play and Settings say:
 
-> Kiln doesn't know this game build (`<first 12 hex digits>`). Kiln starts with the game but stays idle: no mods load.
+> Kiln doesn't know this game build yet. Kiln starts with the game but stays idle: no mods load.
+
+The exe's SHA-256 is in the sentence's hover, not in the sentence (0.2.0-dev.32.7).
 
 The game itself runs normally. A Kiln update that knows the build fixes it. The support report says the same in its
 `unknown-build` finding. Known builds say nothing extra.
 
-**Where the build comes from.** The 12 hex digits are the start of the SHA-256 of `enshrouded.exe` (on a dedicated
+**Where the build comes from.** The hover's hash is the SHA-256 of `enshrouded.exe` (on a dedicated
 server `enshrouded_server.exe`). Kiln looks for `kiln/sigdb/builds/<client|server>/<sha256>.json` with
 `"verified": true`. The game's own build number (its `svn`) is not enough: two exes
 of the same game version can differ, and Kiln's hooks go to exact places in one exe.

@@ -54,7 +54,10 @@ test("a folder no Steam library knows is custom, starts directly by default and 
   // Play: the new folder is selected, starts directly, and its build is one Kiln does not know
   await expect(page.getByTestId("start-mode")).toHaveText("Starts directly");
   const unknown = page.getByTestId("unknown-build");
-  await expect(unknown).toHaveText(/^Kiln doesn't know this game build \([0-9a-f]{12}\)\. Kiln starts with the game but stays idle: no mods load\.$/);
+  // plain words; the exe's sha256 only in the hover
+  await expect(unknown).toHaveText("Kiln doesn't know this game build yet. Kiln starts with the game but stays idle: no mods load.");
+  await expect(unknown).not.toHaveText(/[0-9a-f]{12}/);
+  await expect(unknown).toHaveAttribute("title", /^The game's exe \(sha256\): [0-9a-f]{64}$/);
   await expect(page.locator("select.k-kicker-select")).toContainText("custom folder");
 
   // another Proton or Wine and a prefix of the player's, kept with the install
@@ -92,7 +95,9 @@ test("Settings' game list marks a custom folder and its unknown build", async ({
   const row = page.locator("[data-testid^='game-row-client-']").filter({ hasText: "Enshrouded 2025" });
   await expect(row.getByText("custom folder")).toBeVisible();
   await expect(row.getByRole("button", { name: "Starts directly" })).toBeVisible();
-  await expect(row.getByTestId("unknown-build")).toContainText("Kiln doesn't know this game build");
+  await expect(row.getByTestId("unknown-build")).toContainText("Kiln doesn't know this game build yet.");
+  await expect(row.getByTestId("unknown-build")).not.toHaveText(/[0-9a-f]{12}/);
+  await expect(row.getByTestId("unknown-build")).toHaveAttribute("title", /[0-9a-f]{64}/);
   // Steam's copy: neither
   const steam = page.getByTestId("game-row-client-steam");
   await expect(steam.getByRole("button", { name: "Starts through Steam" })).toBeVisible();
@@ -122,7 +127,9 @@ test("a game updated since it was added: the header says the manifest's build, n
   await expect(header).not.toContainText("20f1d447dffb");
   // the exe's identity only in the hover
   await expect(header).toHaveAttribute("title", /20f1d447dffb/);
-  await expect(page.getByTestId("unknown-build")).toContainText("Kiln doesn't know this game build");
+  const banner = page.getByTestId("unknown-build");
+  await expect(banner).toHaveText("Kiln doesn't know this game build yet. Kiln starts with the game but stays idle: no mods load.");
+  await expect(banner).toHaveAttribute("title", /20f1d447dffb/);
   // the Runtime page's chain says the same
   await page.goto("/?mock=game-updated#/runtime");
   await expect(page.getByText("Build 27063612, not verified yet")).toBeVisible();

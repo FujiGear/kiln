@@ -691,7 +691,8 @@ pub struct BuildCheck {
     pub from: String,
 }
 
-/// The sentence for a build Kiln does not know (the launcher's i18n `play.unknownBuild.text` says the same).
+/// The sentence for a build Kiln does not know, in the support report (the launcher's i18n `gameStart.unknownBuild`
+/// says it in plain words, the hash only in its hover).
 pub fn unknown_build_sentence(short: &str) -> String {
     format!("Kiln doesn't know this game build ({short}). Kiln starts with the game but stays idle: no mods load.")
 }

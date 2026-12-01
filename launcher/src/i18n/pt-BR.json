@@ -4915,7 +4915,7 @@
     "commandWindows": "O que Jogar executa (na pasta do jogo)",
     "savedDirect": "O Kiln agora inicia este jogo diretamente",
     "savedSteam": "O Kiln agora inicia este jogo pela Steam",
-    "unknownBuild": "O Kiln não conhece esta build do jogo ({hash}). O Kiln inicia com o jogo, mas fica ocioso: nenhum mod carrega.",
+    "unknownBuild": "O Kiln ainda não conhece esta build do jogo. O Kiln inicia com o jogo, mas fica ocioso: nenhum mod carrega.",
     "unknownBuildTitle": "Build do jogo desconhecida",
     "readMore": "Saiba mais",
     "word": {

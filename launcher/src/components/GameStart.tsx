@@ -161,21 +161,23 @@ function quote(v: string): string {
   return /^[\w./:=,@+-]*$/.test(v) && v !== "" ? v : `"${v.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
-/** The plain sentence for a game build Kiln does not know, with the docs link; nothing for a known build. */
+/** The plain sentence for a game build Kiln does not know, with the docs link; nothing for a known build. The exe's
+ *  sha256 only in the hover (the Play header's `play.buildTip`), never in the sentence. */
 export function UnknownBuild({ build, compact }: { build: BuildCheck | null | undefined; compact?: boolean }) {
   const t = useT();
   if (!build || build.known) return null;
-  const text = t("gameStart.unknownBuild", { hash: build.short });
+  const text = t("gameStart.unknownBuild");
+  const tip = t("play.buildTip", { sha: build.sha256 });
   if (compact) {
     return (
-      <span className="k-item-sub" style={{ color: "var(--k-warn)" }} data-testid="unknown-build">
+      <span className="k-item-sub" style={{ color: "var(--k-warn)" }} data-testid="unknown-build" title={tip}>
         {text} <button type="button" className="k-link" onClick={openStartDocs}>{t("gameStart.readMore")}</button>
       </span>
     );
   }
   return (
     <Banner tone="warn" title={t("gameStart.unknownBuildTitle")} actions={<Button size="s" onClick={openStartDocs}>{t("gameStart.readMore")}</Button>}>
-      <span data-testid="unknown-build">{text}</span>
+      <span data-testid="unknown-build" title={tip}>{text}</span>
     </Banner>
   );
 }
