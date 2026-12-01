@@ -202,8 +202,9 @@ internal sealed class EntityTable(bool strict = false)
     /// <summary>A loaded record and a loaded entity of its template within reach of each other.</summary>
     private readonly record struct Pair(Rec Rec, int Order, SpawnLink.Ent Ent, long Micrometres);
 
-    private Pair PairOf(Rec u, int order, SpawnLink.Ent entity) =>
-        new(u, order, entity, (long)Math.Round(entity.Position.DistanceTo(SavedAt(u)) * 1e6));
+    private static Pair PairOf(Rec u, int order, SpawnLink.Ent entity) => new(u, order, entity, Micrometres(u, entity));
+
+    private static long Micrometres(Rec u, SpawnLink.Ent entity) => (long)Math.Round(entity.Position.DistanceTo(SavedAt(u)) * 1e6);
 
     /// <summary>Distance (in micrometres, so a hair of floating-point noise is a tie), then the record's saved place, then
     /// the entity's place; file order and entity id only split exact duplicates.</summary>
@@ -238,12 +239,15 @@ internal sealed class EntityTable(bool strict = false)
 
     /// <summary>The record the timed pass would give this entity, for a read or an explicit attach of a lenient table to
     /// claim now; null when it would give it none. Worked out on the entity's neighbourhood: the waiting records and
-    /// unclaimed loaded entities of the template linked to it through pairs within reach, nearest pairs first, exactly as
-    /// MatchLoaded does over the whole list (pairs never link across neighbourhoods, so both give the same pairs). A record
-    /// with an entity exactly at its place, and an entity with a record exactly at its place, are that pair's and stay out:
-    /// exact pairs come first. A neighbourhood larger than <see cref="Neighbourhood"/> is left to a timed pass within
-    /// 5 s (null and <paramref name="deferred"/> now, and for every read that needs working out until then; also after
-    /// the 10-minute window).
+    /// unclaimed loaded entities of the template linked to it through the timed pass's pairs (a record's Find, the same
+    /// 16 nearest), nearest pairs first, exactly as MatchLoaded does over the whole list (pairs never link across
+    /// neighbourhoods, so both give the same pairs). A record and an entity exactly at each other's place (1 cm) with
+    /// nothing else of the template that close to either are matched first by the pass whatever is around: such a pair is
+    /// settled on its own and stays out of every neighbourhood. Two records, or two entities, exactly at one place
+    /// (overlapping copies) are not settled: the nearest pairs decide between them like anywhere else.
+    /// A neighbourhood larger than <see cref="Neighbourhood"/> is left to a timed pass within 5 s (null and
+    /// <paramref name="deferred"/> now, and for every read that needs working out until then; also after the 10-minute
+    /// window).
     /// Creatures and NPCs take their nearest record: they wander, so the one nearer to the saved place now is no better a
     /// guess.</summary>
     private Rec? Pick(SpawnLink.Ent info, out bool deferred)
@@ -251,7 +255,9 @@ internal sealed class EntityTable(bool strict = false)
         deferred = false;
         var mine = Candidates(info);
         if (mine.Count == 0) return null;
-        if (mine[0].Micrometres <= ExactMicrometres || info.Template is not { } g || SpawnLink.IsMobile(g)) return mine[0].Rec;
+        if (info.Template is not { } g || SpawnLink.IsMobile(g)) return mine[0].Rec;
+        var near = new Dictionary<Rec, List<SpawnLink.Ent>>(ReferenceEqualityComparer.Instance);  // record -> Near
+        if (Settled(info, mine, g, near)) return mine[0].Rec;
         if (deferred = _passWanted) return null;  // a timed pass is due within 5 s
         var seen = new HashSet<uint> { info.Entity.Value };
         var open = new Dictionary<Rec, bool>(ReferenceEqualityComparer.Instance);  // record -> in the neighbourhood
@@ -260,32 +266,27 @@ internal sealed class EntityTable(bool strict = false)
         todo.Enqueue(info);
         while (todo.TryDequeue(out var x))
         {
+            if (seen.Count + near.Count > Neighbourhood) break;
             var candidates = ReferenceEquals(x, info) ? mine : Candidates(x);
-            if (candidates.Count == 0 || candidates[0].Micrometres <= ExactMicrometres) continue;  // none, or its exact one
+            if (!ReferenceEquals(x, info) && Settled(x, candidates, g, near)) continue;  // its exact pair's
             foreach (var p in candidates)
             {
                 if (!open.TryGetValue(p.Rec, out var inside))
                 {
-                    inside = true;
-                    var near = new List<SpawnLink.Ent>();
-                    foreach (var other in SpawnLink.Find(g, SavedAt(p.Rec), RadiusFor(g), 16))
-                    {
-                        if (_live.ContainsKey(other.Value) || SpawnLink.Inspect(other) is not { } o || o.Template != g) continue;
-                        if (PairOf(p.Rec, p.Order, o).Micrometres <= ExactMicrometres) { inside = false; break; }  // its exact one's
-                        near.Add(o);
-                    }
-                    open[p.Rec] = inside;
+                    var reach = Near(p.Rec, g, near);
+                    open[p.Rec] = inside = !(SoleExact(p.Rec, reach) is { } own && OneExactRecord(own));
                     if (inside)
-                        foreach (var o in near)
+                        foreach (var o in reach)
                             if (seen.Add(o.Entity.Value)) todo.Enqueue(o);
-                    if (seen.Count + open.Count > Neighbourhood)
-                    {
-                        _passWanted = deferred = true;
-                        return null;
-                    }
+                    if (seen.Count + near.Count > Neighbourhood) break;
                 }
-                if (inside) pairs.Add(p);
+                if (inside && Reaches(near[p.Rec], x)) pairs.Add(p);
             }
+        }
+        if (seen.Count + near.Count > Neighbourhood)
+        {
+            _passWanted = deferred = true;
+            return null;
         }
         pairs.Sort(Compare);
         var taken = new HashSet<Rec>(ReferenceEqualityComparer.Instance);
@@ -298,6 +299,53 @@ internal sealed class EntityTable(bool strict = false)
             busy.Add(p.Ent.Entity.Value);
         }
         return null;
+    }
+
+    /// <summary>The unclaimed loaded entities of the template a waiting record pairs with in the timed pass (its Find, the
+    /// same 16 nearest), once per read.</summary>
+    private List<SpawnLink.Ent> Near(Rec r, Guid g, Dictionary<Rec, List<SpawnLink.Ent>> cache)
+    {
+        if (cache.TryGetValue(r, out var list)) return list;
+        cache[r] = list = [];
+        foreach (var other in SpawnLink.Find(g, SavedAt(r), RadiusFor(g), 16))
+            if (!_live.ContainsKey(other.Value) && SpawnLink.Inspect(other) is { } o && o.Template == g) list.Add(o);
+        return list;
+    }
+
+    /// <summary>The entity exactly at the record's place, when exactly one is.</summary>
+    private static SpawnLink.Ent? SoleExact(Rec r, List<SpawnLink.Ent> near)
+    {
+        SpawnLink.Ent? sole = null;
+        foreach (var o in near)
+        {
+            if (Micrometres(r, o) > ExactMicrometres) continue;
+            if (sole is not null) return null;
+            sole = o;
+        }
+        return sole;
+    }
+
+    /// <summary>Whether exactly one waiting record of the entity's template is exactly at its place.</summary>
+    private bool OneExactRecord(SpawnLink.Ent e)
+    {
+        var n = 0;
+        foreach (var u in _unresolved)
+            if (u.Template == e.Template && Micrometres(u, e) <= ExactMicrometres && ++n > 1) return false;
+        return n == 1;
+    }
+
+    /// <summary>The entity and its nearest record (first of <paramref name="candidates"/>) are a settled exact pair: each the
+    /// only one of the template exactly at the other's place.</summary>
+    private bool Settled(SpawnLink.Ent x, IReadOnlyList<Pair> candidates, Guid g, Dictionary<Rec, List<SpawnLink.Ent>> near) =>
+        candidates.Count > 0 && candidates[0].Micrometres <= ExactMicrometres &&
+        (candidates.Count == 1 || candidates[1].Micrometres > ExactMicrometres) &&
+        SoleExact(candidates[0].Rec, Near(candidates[0].Rec, g, near))?.Entity == x.Entity;
+
+    private static bool Reaches(List<SpawnLink.Ent> near, SpawnLink.Ent x)
+    {
+        foreach (var o in near)
+            if (o.Entity == x.Entity) return true;
+        return false;
     }
 
     private static WorldPosition SavedAt(Rec r) => new(r.X, r.Y, r.Z);

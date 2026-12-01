@@ -380,4 +380,140 @@ public sealed class EntityNearestMatchTests
             Assert.Equal(expected, Run(fileOrder, s => (uint)(1000 - s), null));
         }
     }
+
+    // ---- second review of 33-saves-nearest ----
+
+    private static EntityId Place(uint id, Guid template, WorldPosition at)
+    {
+        var entity = new EntityId(id);
+        TestWorld.World[id] = new SpawnLink.Ent(entity, template, null, at, 0);
+        return entity;
+    }
+
+    private static EntityTable Loaded(IEnumerable<(Guid template, WorldPosition at, string tag)> records)
+    {
+        var list = new JsonArray();
+        foreach (var (template, at, tag) in records)
+            list.Add(new JsonObject
+            {
+                ["template"] = template.ToString(),
+                ["pos"] = new JsonArray(at.X, at.Y, at.Z),
+                ["keys"] = new JsonObject { ["tag"] = tag },
+            });
+        var t = new EntityTable();
+        t.Absorb("test", JsonNode.Parse(new JsonObject { ["entities"] = list }.ToJsonString())!.AsObject());
+        t.StartMatching();
+        return t;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TwoRecordsExactlyOnOneChestDoNotHideTheOtherOneFromABareChest(bool attach)
+    {
+        // Two records 1.2 cm apart (not merged) both within 1 cm of the chest at 0.003: the chest takes the nearer, the
+        // other one is free for the bare chest at 0.312 (0.3 m), before the 0.712 one (0.4 m). The read must not skip it
+        // because some chest sits exactly on it.
+        (Guid, double, string)[] save = [(Chest, 0, "a"), (Chest, 0.012, "b"), (Chest, 0.712, "c")];
+        var timed = Loaded(save);
+        var y = Place(10, Chest, 0.003);
+        var z = Place(11, Chest, 0.312);
+        timed.Tick();
+        Assert.Equal("a", Tag(timed.Find(y)));
+        Assert.Equal("b", Tag(timed.Find(z)));
+
+        var reads = Loaded(save);
+        Assert.Equal("b", Tag(attach ? reads.Attach(z) : reads.FindOrMatch(z)));
+        Assert.Equal("a", Tag(reads.FindOrMatch(y)));
+    }
+
+    [Fact]
+    public void OfTwoChestsExactlyOnOneRecordTheNearerOneGetsItWhicheverIsReadFirst()
+    {
+        // Overlapping copies 4 mm apart: the timed pass gives the record to the one nearer to its place, so must a read of
+        // the other one made first.
+        var timed = Loaded((Chest, 0, "a"));
+        var near = Place(10, Chest, 0.002);
+        var far = Place(11, Chest, 0.006);
+        timed.Tick();
+        Assert.Equal("a", Tag(timed.Find(near)));
+        Assert.Null(timed.Find(far));
+
+        var reads = Loaded((Chest, 0, "a"));
+        Assert.Null(reads.FindOrMatch(far));
+        Assert.Null(Tag(reads.Attach(far)));
+        Assert.Equal("a", Tag(reads.FindOrMatch(near)));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    public void EveryReadAndAttachInAPackedRoomGivesWhatTheTimedPassGives(int seed)
+    {
+        // A packed 1.2 x 0.6 x 0.6 m storage room: chests (and barrels: another kind) on their saved place, a few
+        // millimetres off it (still exact), a few centimetres off it, overlapping copies, bare chests and stray records.
+        // Whatever order entities are read or attached in, with timed passes in between, each read gives what the timed
+        // pass gives (or nothing yet), each attach exactly what it gives, and the end state is the timed pass's.
+        var rng = new Random(seed);
+        double[] offsets = [0, 0, 0, 0.002, 0.006, 0.009, 0.012, 0.02, 0.05, 0.15, 0.3];
+        WorldPosition Off(WorldPosition p, double d)
+        {
+            var (a, b) = (rng.NextDouble() * Math.PI * 2, Math.Acos(rng.NextDouble() * 2 - 1));
+            return new(p.X + d * Math.Sin(b) * Math.Cos(a), p.Y + d * Math.Sin(b) * Math.Sin(a), p.Z + d * Math.Cos(b));
+        }
+        var records = new List<(Guid, WorldPosition, string)>();
+        var entities = new List<(Guid kind, WorldPosition at)>();
+        for (var i = 0; i < 12 + seed * 4; i++)  // up to 60 places: the larger rooms go past the 64 a read works out
+        {
+            var kind = rng.NextDouble() < 0.8 ? Chest : Barrel;
+            var at = new WorldPosition(Math.Round(rng.NextDouble() * 1.2, 3), Math.Round(rng.NextDouble() * 0.6, 3), Math.Round(rng.NextDouble() * 0.6, 3));
+            var roll = rng.NextDouble();
+            if (roll < 0.75) records.Add((kind, at, $"r{i}"));
+            if (roll >= 0.15) entities.Add((kind, Off(at, offsets[rng.Next(offsets.Length)])));
+            if (rng.NextDouble() < 0.15) entities.Add((kind, Off(at, offsets[3 + rng.Next(offsets.Length - 3)])));  // a copy
+            if (rng.NextDouble() < 0.1) records.Add((kind, Off(at, 0.011 + rng.NextDouble() * 0.01), $"d{i}"));      // a near one
+        }
+
+        Dictionary<int, string?> Timed(uint firstId)
+        {
+            TestWorld.World.Clear();
+            var t = Loaded(records);
+            var ids = entities.Select((e, i) => Place(firstId + (uint)i, e.kind, e.at)).ToArray();
+            t.Tick();
+            return Enumerable.Range(0, ids.Length).ToDictionary(i => i, i => Tag(t.Find(ids[i])));
+        }
+
+        var expected = Timed(100);
+        Assert.Equal(expected, Timed(5000));
+        for (var round = 0; round < 8; round++)
+        {
+            TestWorld.World.Clear();
+            var t = Loaded(records);
+            var ids = entities.Select((e, i) => Place(900 - (uint)i * 3, e.kind, e.at)).ToArray();
+            foreach (var i in Enumerable.Range(0, ids.Length).OrderBy(_ => rng.Next()))
+            {
+                var roll = rng.NextDouble();
+                if (roll < 0.1) t.Tick();
+                if (roll < 0.6)
+                {
+                    var read = t.FindOrMatch(ids[i]);
+                    Assert.True(read is null || Tag(read) == expected[i], $"seed {seed} round {round}: read of entity {i} gave {Tag(read)}, the timed pass {expected[i]}");
+                }
+                else
+                    Assert.True(Tag(t.Attach(ids[i])) == expected[i], $"seed {seed} round {round}: attach of entity {i} gave {Tag(t.Find(ids[i]))}, the timed pass {expected[i]}");
+            }
+            t.Tick();
+            Assert.Equal(expected, Enumerable.Range(0, ids.Length).ToDictionary(i => i, i => Tag(t.Find(ids[i]))));
+        }
+    }
 }
