@@ -18,7 +18,8 @@ Each name is the first of these that has one:
 1. **Game**: the game's own text. On a game client it is in the game's text language (German on a German client),
    read from the game's data; `DisplayNameIn(language)` asks for another language the game ships. A dedicated
    server's data has no texts (see [What a server can name](#what-a-server-can-name)).
-2. **Catalog**: the English names Kiln ships with itself: its item catalog (4,262 items) and its creature catalog.
+2. **Catalog**: the English names Kiln ships with itself: its item catalog (4,390 items since 0.2.0-dev.32.7: the game data of Enshrouded Patch #2 plus the items older builds
+   still have; 4,262 before) and its creature catalog.
 3. **Mod**: the name the mod that added the thing gives it in its definition (`displayName`, or its `texts` in the
    player's language): kiln.content's new items, gamedata perk and buff clones, Kiln quests.
 4. **Derived**: a readable name made from the debug name by `DisplayNames.FromDebugName` (below). It is readable, but
@@ -201,8 +202,8 @@ ships) and the derived name otherwise. Items have `Items.DisplayNameIn(item, lan
 
 A dedicated server's game data has no texts: the game ships them with its client only
 ([world-status](../../re/world-status.md), section 12). So on a server:
-- **Items**: Kiln's shipped English names (4,262 items), the mods' names, and derived names for the rest (items of a newer
-  game build).
+- **Items**: Kiln's shipped English names (4,390 items, Patch #2's included), the mods' names, and derived names for the rest
+  (items of a newer game build).
 - **Creatures and templates**: Kiln's shipped English names, else derived.
 - **Buffs, skill nodes, perks, quests, NPCs, spires, shrines, bosses, recipe and workshop texts**: English when the
   server has a Kiln catalog of the owner's game (`kiln catalog build --side client`, then copy `client.json` to the
