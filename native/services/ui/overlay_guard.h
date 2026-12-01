@@ -7,10 +7,11 @@ namespace kui::overlay_guard {
 // ImGui, the frame, the submit: vk.cpp draw()). Before, a start that died there read "swapchain created" too, and a
 // start that only waited after its swapchain (nothing of Kiln's drawn yet) could not be told from one that drew.
 // stalled (since 0.2.0-dev.32.8): the overlay drew and presented its first frame, then the game's own presents stopped
-// for a whole watched window (overlay_guard.cpp drawn_proof: fewer than 60 frames in 20 s) while none of Kiln's drawing
-// began or ran. The game itself hung (a Wine/Xwayland swapchain whose vkAcquireNextImageKHR keeps returning VK_TIMEOUT,
-// the owner's start 2026-12-01, which froze the same with Kiln not loaded); a process that ends in it (killed, or a crash
-// while it hung) is not an overlay failure (begin). The overlay's next draw puts the start back at "drawing".
+// for a whole watched window (overlay_guard.cpp drawn_proof: no frame in 20 s) while none of Kiln's drawing began or
+// ran. The game itself hung (a Wine/Xwayland swapchain whose vkAcquireNextImageKHR keeps returning VK_TIMEOUT, the
+// owner's start 2026-12-01, which froze the same with Kiln not loaded); a process that ends in it (killed, or a crash
+// while it hung) is not an overlay failure (begin). The overlay's next draw, or the next window with frames in it, puts
+// the start back at "drawing".
 enum class Stage { begun, hooks, instance, device, swapchain, drawing, stalled, frame };
 inline const char* stage_name(Stage s) {
     static const char* names[] = {"before hooks", "hooks installed", "instance seen", "device seen", "swapchain created",

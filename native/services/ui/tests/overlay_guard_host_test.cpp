@@ -397,8 +397,8 @@ int main() {
             // frozen: nothing presented, nothing of Kiln's drawn
             expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the next window" + s);
             expect(record_text() == rec("1 6 0 0 0"), "the game stalled after the overlay's first frame, got " + record_text());
-            expect(logged("the game has stalled: only 0 frames presented in the last 20 s, none of them with Kiln's overlay drawing") &&
-                   logged("it is not counted against Kiln's overlay"), "kiln.log says the game stalled" + s);
+            expect(logged("the game has stalled: no frame presented in the last 20 s after Kiln's overlay presented its first frame, and Kiln's overlay was not drawing") &&
+                   logged("that is not counted against Kiln's overlay"), "kiln.log says the game stalled" + s);
             expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "still stalled" + s);
             expect(count_logged("the game has stalled") == 1, "said once" + s);
             // killed: no exit step runs
@@ -466,6 +466,50 @@ int main() {
         kui::g_drawing = false;
     });
     start("guarded after the hang in the draw", [&] {
+        expect(kui::overlay_guard_start(), "counted");
+        expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
+    });
+
+    // A slow window is no stall: each of its frames went through Kiln's present hook (Kiln's frame cap, the work before
+    // the overlay, the window's input), so a death in it may be Kiln's. Only a whole window without any frame is.
+    reset();
+    start("a slow window with nothing of Kiln's drawn, killed", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        kui::g_presents += 12;  // loading: a few frames, none of them with Kiln's overlay drawing
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the first window");
+        expect(record_text() == rec("1 5 0 0 0"), "frames went through Kiln's hook: not a stall, got " + record_text());
+        expect(!logged("the game has stalled"), "no stall said");
+    });
+    start("guarded after the death in the slow window", [&] {
+        expect(kui::overlay_guard_start(), "counted");
+        expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
+    });
+
+    // The game presents again after a stall, slowly and with nothing of Kiln's drawn: Kiln's present hook runs on those
+    // frames, so the stall is over and a death counts again.
+    reset();
+    start("stalled, then a few frames again with nothing of Kiln's drawn, killed", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "stalled, got " + record_text());
+        kui::g_presents += 20;
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the next window");
+        expect(record_text() == rec("1 5 0 0 0"), "back at the overlay's first draw, got " + record_text());
+        expect(logged("the game presents frames again after its stall (20 in the last 20 s)"), "said");
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"),
+               "a whole window without a frame again: stalled again, got " + record_text());
+        kui::g_presents += 3;
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 5 0 0 0"), "and back, got " + record_text());
+        expect(count_logged("the game presents frames again") == 1, "said once");
+    });
+    start("guarded after the death once the game presented again", [&] {
         expect(kui::overlay_guard_start(), "counted");
         expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
     });
