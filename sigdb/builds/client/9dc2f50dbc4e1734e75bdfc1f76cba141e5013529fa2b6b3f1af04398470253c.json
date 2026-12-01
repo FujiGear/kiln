@@ -770,7 +770,7 @@
     "npcdialog/SayLine": "0xd99fe0",
     "npcdialog/SetLine": "0xd99f60",
     "npcspeech/BubbleDraw": "0xd25830",
-    "npcspeech/NpcBubble": "0xcdfbb5",
+    "npcspeech/NpcBubble": "0xcdfbb0",
     "npcspeech/PickLines": "0xdb3550",
     "outline/ColorConvert": "0x127560",
     "outline/DynamicModelSet": "0x30cce5",
