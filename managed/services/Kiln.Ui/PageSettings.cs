@@ -26,7 +26,13 @@ internal static partial class KilnShell
 internal sealed partial class PageSettings : IKilnPage
 {
     // the design's sizes, UI units (style.css: .directory, .ownerrow, .settingrow, .backline, .panelhead, .actions)
-    internal const float DirectoryWidth = 1120, RowUnits = 82, FieldRow = 78, BarHeight = 84;
+    internal const float DirectoryWidth = 1120, RowUnits = 82, BarHeight = 84;
+    // a field's row (0.2.0-dev.32.3, HadToRegister: "a lot of excess vertical space in each entry"; was 78 units for every row):
+    // one compact line for the name and its picker, a taller row only when a smaller second line (a note) is under the name,
+    // a row of tiles as tall as its tiles need with a margin over and under them, and an error's line under the row
+    internal const float FieldRow = 48, NoteRow = 62, ErrorLine = 22, TileMargin = 7;
+    // the pickers' height in a row (the toggle is kiln.ui.widgets' compact switch, 31 units)
+    internal const float ControlRow = 36;
     // a group caption's centre to the first row under it (plates 02 and 16: 22 and 13 units)
     internal const float CaptionToRow = 22, CaptionToField = 13;
     // the form's share of the work area beside the inspector (style.css .form-split: 1.5fr 0.86fr)
@@ -446,8 +452,8 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     // The form's rows, laid out by hand from the region's top (Dear ImGui's item spacing would add 8 units between rows): a
-    // group's caption, then its rows of 78 units; the mod's own pages, its action rows, a note block; a last item makes the
-    // region as tall as what it holds, so it scrolls.
+    // group's caption, then its rows (48 units for one line, see FieldRowUnits); the mod's own pages, its action rows, a note
+    // block; a last item makes the region as tall as what it holds, so it scrolls.
     private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src)
     {
         var s = ctx.Scale;
@@ -479,7 +485,9 @@ internal sealed partial class PageSettings : IKilnPage
                 y = cy + CaptionToField * s * g;
             }
             first = false;
-            var rowH = (FieldRow * s + (f.Error is not null ? 22 * s : 0)) * g + SettingTiles.ExtraHeight(f, (x1 - x0) / s) * s;
+            var tiles = SettingTiles.Of(f, (x1 - x0) / s);
+            var contentH = FieldRowUnits(NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null, false, tiles?.Height ?? 0, g) * s;
+            var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
             var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                        w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
@@ -494,7 +502,7 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
             }
             ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, FieldRow * s * g, defaultFocus && f.Key == firstEditable);
+            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
             if (focused) focusedNow = f.Key;
             if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
             y += rowH;
@@ -524,38 +532,63 @@ internal sealed partial class PageSettings : IKilnPage
         ui.Space(1, 16 * s);  // the region's content ends here
     }
 
-    // One field's row: its name (and under it its note: Needs restart, why it is locked, a refusal), its picker on the right.
-    // Answers whether its picker has the focus and whether the pointer is on it.
+    /// <summary>A field's row height in UI units (pixels at 1 px per unit): one compact line (<see cref="FieldRow"/>), or
+    /// <see cref="NoteRow"/> with a note under the name, at least its tiles' block (<paramref name="tileUnits"/>, 0 for none)
+    /// and a margin over and under it, plus an error's line under it. The text's lines grow with the player's text scale
+    /// (<paramref name="grow"/>, <see cref="Grow"/>); the tiles keep their size.</summary>
+    internal static float FieldRowUnits(bool note, bool error, float tileUnits, float grow = 1) =>
+        Math.Max((note ? NoteRow : FieldRow) * grow, tileUnits > 0 ? tileUnits + 2 * TileMargin : 0) + (error ? ErrorLine * grow : 0);
+
+    /// <summary>The smaller second line under a field's name, or null for a one-line row: why it is locked, that a change
+    /// applies at the next launch, and for swatches or item slots (lane C6, plate 16) the chosen option's name first. Needs
+    /// restart (a change waiting for the next launch) is a badge beside the name, never a line of its own.</summary>
+    internal static string? NoteOf(SettingField f, object? shown, SettingTileLayout? tiles)
+    {
+        string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
+        if (tiles is not null && f.ChoiceIndex(shown) is var chosen and >= 0)
+            note = note is null ? f.Choices[chosen].Label : f.Choices[chosen].Label + " · " + note;
+        return note;
+    }
+
+    // One field's row, `h` pixels tall over its error's line: its name (with its Needs restart badge beside it, and under it in
+    // smaller type its note: why it is locked, when a change applies, the chosen tile's name), its picker on the right, a
+    // refusal under the row. Answers whether its picker has the focus and whether the pointer is on it.
     private (bool Focused, bool Hovered) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
         float x0, float y, float x1, float h, bool defaultFocus)
     {
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
-        string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
-        // swatches or item slots (lane C6): the chosen option's name under the setting's name, as on plate 16
         var tiles = SettingTiles.Of(f, (x1 - x0) / s);
-        if (tiles is not null && f.ChoiceIndex(shown) is var chosen and >= 0)
-            note = note is null ? f.Choices[chosen].Label : f.Choices[chosen].Label + " · " + note;
-        var labelSize = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody);
-        var hasSecond = note is not null || f.RestartPending;
+        var note = NoteOf(f, shown, tiles);
         var g = Grow(t);
-        var ly = hasSecond ? y + 10 * s * g : y + (h - labelSize.Height) / 2;
         var cw = ControlWidth(ui, f, x1 - x0, s);
-        SettingsDraw.Text(ui, t, x0, ly, SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, x1 - x0 - cw - 24 * s), GameTextStyle.UiBody);
+        var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
+        // the name and its note as one block centred on the row (the note 2 units under the name)
+        var noteH = note is null ? 0 : ui.MeasureStyledText(note, GameTextStyle.UiSecondary).Height;
+        var ly = MathF.Round(y + (h - labelH - (note is null ? 0 : noteH + 2 * s * g)) / 2);
+        var room = x1 - x0 - cw - 24 * s;
+        string? badge = null;
+        float badgeW = 0;
         if (f.RestartPending)
         {
-            // plate 16: the badge under the name, 42 to 66 units down the row
-            var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
-            ui.PlaceNextWidget(x0, y + 42 * s * g, x0 + bw, y + 66 * s * g);
-            ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn, new UiWidgetOptions { Compact = true });
+            badge = KilnText.T("settingspage.marker.restart");
+            badgeW = ui.MeasureStyledText(badge, GameTextStyle.UiMark).Width + 36 * s;
         }
-        else if (note is not null) SettingsDraw.Text(ui, t, x0, y + 44 * s * g, note, GameTextStyle.UiSecondary, UiToken.Sub);
-        // (a second line of tiles reaches the error's line: the error then stays left of them)
-        if (f.Error is { } err)
+        var label = SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, badge is null ? room : Math.Max(room * 0.4f, room - badgeW - 12 * s));
+        SettingsDraw.Text(ui, t, x0, ly, label, GameTextStyle.UiBody);
+        if (badge is not null)
         {
-            var errorW = x1 - x0 - (tiles is { Lines: > 1 } ? cw + 24 * s : 0);
-            SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, errorW), GameTextStyle.UiSecondary, UiToken.Bad);
+            // the badge beside the name, on its line (plate 16 had it on a line of its own under the name)
+            var bx = x0 + ui.MeasureStyledText(label, GameTextStyle.UiBody).Width + 12 * s;
+            var bh = 24 * s * g;
+            var by = MathF.Round(ly + (labelH - bh) / 2);
+            ui.PlaceNextWidget(bx, by, bx + badgeW, by + bh);
+            ui.StateBadge(badge, UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
+        if (note is not null)
+            SettingsDraw.Text(ui, t, x0, ly + labelH + 2 * s * g, SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, room), GameTextStyle.UiSecondary, UiToken.Sub);
+        if (f.Error is { } err)
+            SettingsDraw.Text(ui, t, x0, y + h - 4 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
         var key = FieldKey(f.Key);
         var focusHere = false;
@@ -567,12 +600,12 @@ internal sealed partial class PageSettings : IKilnPage
         }
         if (tiles is { } layout)
         {
-            var (focusedTile, hoveredTile) = Tiles(ui, ctx, t, owner, f, shown, layout, x1, y + (h - layout.Tile * s) / 2, focusHere);
+            var (focusedTile, hoveredTile) = Tiles(ui, ctx, t, owner, f, shown, layout, x1, MathF.Round(y + (h - layout.Height * s) / 2), focusHere);
             if (focusedTile) ctx.Focused(key);
             return (focusedTile, hoveredTile);
         }
-        var ch = ControlHeight(f) * s;
-        float cx0 = x1 - cw, cy0 = y + (h - ch) / 2, cx1 = x1, cy1 = cy0 + ch;
+        var ch = ControlRow * s;
+        float cx0 = x1 - cw, cy0 = MathF.Round(y + (h - ch) / 2), cx1 = x1, cy1 = cy0 + ch;
         var id = "##" + f.Key;
         if (!f.Editable)
         {
@@ -601,7 +634,7 @@ internal sealed partial class PageSettings : IKilnPage
             case SettingControl.Toggle:
             {
                 var v = shown is true;
-                if (ui.Toggle(id, ref v)) _editor.Change(_target, owner.Id, f, v, false, ctx.NowMs);
+                if (ui.Toggle(id, ref v, new UiWidgetOptions { Compact = true })) _editor.Change(_target, owner.Id, f, v, false, ctx.NowMs);
                 st = ui.LastWidget;
                 break;
             }
@@ -711,10 +744,11 @@ internal sealed partial class PageSettings : IKilnPage
         {
             case SettingControl.Toggle:
             {
-                // kiln.ui.widgets' toggle: its 58-unit switch, a 6-unit gap and its On / Off word (wider with the text scale)
+                // kiln.ui.widgets' compact toggle: its 46-unit switch, a 6-unit gap and its On / Off word (wider with the text
+                // scale), at least the widget's 80 units
                 var word = Math.Max(ui.MeasureStyledText(KilnText.T("widgets.on"), GameTextStyle.UiControl).Width,
                     ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
-                return Math.Max(84 * s, 64 * s + word + 2 * s);
+                return Math.Max(80 * s, 52 * s + word + 2 * s);
             }
             case SettingControl.Slider: return 218 * s;
             case SettingControl.Choice:
@@ -730,13 +764,6 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>How much a row's height and its lines' places grow: the player's text scale above 1 (Settings > Kiln, Text
     /// size), so larger text never runs into the line under it; 1 at 100 % and below (the plates' places).</summary>
     internal static float Grow(UiTokens t) => Math.Max(1f, t.TextScale > 0 ? t.TextScale : 1f);
-
-    private static float ControlHeight(SettingField f) => f.Kind switch
-    {
-        SettingControl.Toggle => 40,
-        SettingControl.Slider => 36,
-        _ => 47,
-    };
 
     // A mod's action rows (plate 17): its caption 53 units under the rows, what the buttons do, the buttons (its main action in
     // gold), its status. Answers where it ends.
