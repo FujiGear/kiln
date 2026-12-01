@@ -864,7 +864,7 @@
     },
     "abilities.costs[].mana": {
       "float": "none on this build",
-      "sint32": "not proven (1 entries on this build)"
+      "sint32": "proven (1 entries on this build)"
     },
     "abilities.costs[].specialAbility": {
       "float": "none on this build",
@@ -1048,7 +1048,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof (2026-12-01 01:28:21Z): first build (no reflection diff); formulas 10/10; round trip 457/473 fields; ids 0 kept, 30798 added, 0 removed, 0 GUID changes; rows ok 456/473 (16 unproven)",
+  "proof": "kilnctl regproof (2026-12-01 03:22:48Z): first build (no reflection diff); formulas 10/10; round trip 458/473 fields; ids 0 kept, 30798 added, 0 removed, 0 GUID changes; rows ok 457/473 (16 unproven)",
   "provenBy": "lab",
   "reasons": {
     "abilities.costs[].fuel": "no lab round trip of it on this build yet",
@@ -1078,7 +1078,7 @@
     "abilities.costs[].fuel": "unproven",
     "abilities.costs[].fuelCharges": "unproven",
     "abilities.costs[].ignore": "ok",
-    "abilities.costs[].mana": "changed",
+    "abilities.costs[].mana": "ok",
     "abilities.costs[].specialAbility": "unproven",
     "abilities.costs[].stamina": "unproven",
     "abilities.costs[].time": "ok",
