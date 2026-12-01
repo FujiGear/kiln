@@ -1,0 +1,15 @@
+<Project>
+  <!-- Lab test of a refusal with the alias table's reason (docs/kiln/typegen.md §7): compiled against the SDK's Kiln.Game,
+       it reads Ecs.PickupItem.item, which has no equivalent on server 27054986 (the item reference is template data
+       there). The host refuses it before it loads, the reason naming what to use instead; on server 26430253 it loads
+       and logs "typed-compat-refused: done". Lab only. -->
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>typed-compat-refused</KilnModId>
+    <KilnModName>typed-compat refusal lab test</KilnModName>
+    <Version>0.1.0</Version>
+    <KilnServices>Game;World</KilnServices>
+    <KilnSide>server</KilnSide>
+  </PropertyGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>
