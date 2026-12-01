@@ -227,6 +227,17 @@ mod tests {
     }
 
     #[test]
+    fn items_refuse_before_resolving_writes_when_inventory_helpers_are_off() {
+        // kiln: writes still use events::game(), which exists only after inventory setup. Resolved write hook points
+        // alone are not enough; fail on this dependency before even consulting ItemInfo metadata.
+        let found = POINTS.iter().map(|p| (p.name, Ok(1usize))).collect();
+        let disabled = BTreeMap::from([(Feature::Inventory, "quick_stack unavailable".into())]);
+        assert!(REGISTRY.set(std::sync::Mutex::new(Registry { found, disabled })).is_ok());
+        let result = crate::items::install();
+        assert!(result.as_ref().is_err_and(|why| why.contains("needs the inventory feature")), "{result:?}");
+    }
+
+    #[test]
     fn init_ctx_is_found_on_both_server_builds() {
         let init = point("init_ctx");
         // server 26430253: the own signature, as before

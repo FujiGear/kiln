@@ -45,6 +45,10 @@ const MAX_COUNT: u32 = 10_000;
 /// kiln: the two game functions and this build's `ItemInfo.flags` offset, once at start (lib.rs); an error turns the
 /// feature off with that reason, so neither give nor remove ever reads an ItemInfo at a guessed offset.
 pub fn install() -> Result<(), String> {
+    // kiln: give/remove also use events::game()'s inventory helpers, not just their own write functions.
+    if let Some(why) = hooks::problem(hooks::Feature::Inventory) {
+        return Err(format!("needs the inventory feature: {why}"));
+    }
     let (give, take) = (hooks::address("give_items")?, hooks::address("take_items")?);
     let flags = flags_offset().map_err(|e| format!("ItemInfo.flags: {e}"))?;
     log!("items: ItemInfo.flags at +{flags:#x} on this game build");
