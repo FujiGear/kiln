@@ -9,6 +9,7 @@
 #include "impact_binding.h"
 #include "impact_args.h"
 #include "action_trace.h"
+#include "impact_entry.h"
 #include "internal.h"
 #include "qualified_entry.h"
 #include <atomic>
@@ -327,10 +328,9 @@ bool kiln_tools_impact_install(const KilnApi* api,KilnOwner owner,KilnToolAreaCh
     int64_t jobs=-1,worlds=-1;
     if(api->constant({"world/job.storage",17},&jobs)!=KILN_OK || jobs<8 || jobs>0x1000 || (jobs&7) ||
        api->constant({"world.storage",13},&worlds)!=KILN_OK || worlds<=0 || worlds>0x10000000 || (worlds&7))return false;
-    // Common fixed prefix on the qualified client/server entries; never inspect the registry-patched live bytes.
-    constexpr uint8_t entry[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,
-        0x55,0x53,0x56,0x41,0x55,0x41,0x56,0x41,0x57};
-    if(!kt::qualified_entry(h,address,entry))return false;
+    // The qualified entry's shape on every build, whichever callee-saved registers it pushes (impact_entry.h); the exe
+    // file's bytes, never the registry-patched live ones.
+    if(!kt::qualified_entry_shape<kt::impact_entry_size>(h,address,kt::impact_entry_shape))return false;
     hooks=h;area_check=check;area_offset=offset;job_storage=jobs;world_storage=worlds;
     if(h->subscribe_owner_retiring(owner,&owner_retired,nullptr,&owner_watch)!=KILN_OK)return false;
     // Run outside gameplay/rules: both see the copied generic arguments and retain their normal protections.
