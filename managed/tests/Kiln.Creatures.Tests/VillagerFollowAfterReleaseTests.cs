@@ -55,6 +55,26 @@ public sealed class VillagerFollowAfterReleaseTests
         Assert.True(n.Position.DistanceTo(waitedAt) < 5);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_older_worlds_leash_is_dropped_before_a_new_follow_or_stay_reads_it(bool stay)
+    {
+        var (w, f, v) = WaitingFarFromHome();
+        // Kiln's native template copy can outlive a server world and be reused for the same entity/template.
+        w.Of(v).CopyBedRadius = null;
+        f.Follow(v, Player, 4, 40, owner: null);
+        Assert.NotNull(w.Of(v).CopyBedRadius);
+        w.Session++;
+        var at = w.Of(v).Position;
+        if (stay) Assert.True(f.Stay(v, owner: null));
+        else f.Follow(v, Player, 4, 40, owner: null);
+        f.Pump();  // dropping old layers here must not remove the new entry's only leash
+        w.Step();
+        Assert.True(w.Of(v).Position.DistanceTo(at) < 40, "the first step must not take him home");
+        Assert.NotNull(w.Of(v).CopyBedRadius);
+    }
+
     [Fact]
     public void A_refused_copy_at_the_start_is_asked_again_at_the_pump()
     {

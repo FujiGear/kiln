@@ -240,11 +240,11 @@ internal sealed class VillagerFollows
     // The villager's entry: a running one keeps its home and leash (a Follow turning into a Stay widens nothing again).
     private Entry Take(Villager v, object? owner)
     {
-        if (_all.TryGetValue(v.Entity, out var f) && f.Session != _game.Session)
-        {
-            Forget(f);
-            f = null;
-        }
+        var session = _game.Session;
+        // A native copy can survive a hosted world's stop. Drop its old layers before reading the new entry's leash,
+        // not at the next pump after ReachNow has trusted (or widened over) that stale copy.
+        if (_dropAll || _undropped.Count > 0 || _all.Values.Any(x => x.Session != session)) DropLeftovers(session);
+        _all.TryGetValue(v.Entity, out var f);
         if (f == null)
         {
             f = new Entry
