@@ -4936,10 +4936,10 @@ fn config_diff(live: Option<&[u8]>, default: Option<&[u8]>) -> (bool, bool, Vec<
 
 /// The copies of the player's `name` kept in `kiln/kept-mod-files/<kind>/<id>/` (`<name>.kept-N`, the name in any
 /// case), by N.
-fn kept_configs(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Vec<(u32, PathBuf)>> {
+fn kept_configs(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Vec<(u64, PathBuf)>> {
     let dir = kept_dir(game, kind, id);
     refuse_symlink_path(game, &dir)?;
-    let mut out: Vec<(u32, PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|e| {
+    let mut out: Vec<(u64, PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|e| {
         let n = e.file_name().to_str()?.to_string();
         let (base, num) = n.rsplit_once(".kept-")?;
         (base.eq_ignore_ascii_case(name) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && e.path().is_file())
@@ -4955,14 +4955,18 @@ fn newest_kept(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Optio
 
 /// Keeps `bytes` (the player's `name`) durably as the next `<name>.kept-N` in [`kept_dir`] (one more than the highest
 /// there, so the newest has the highest number). Such a file is a recovery copy: placement never carries it into a copy
-/// ([`kept_carry`]) and never removes it. Returns its path.
+/// ([`kept_carry`]) and never removes it. Returns its path. Refused, with nothing kept, past the largest number.
 fn keep_config(game: &Path, kind: ModKind, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     use std::io::Write;
+    let full = || Error::new(ErrorCode::Refused, "too many kept copies of this file; nothing was changed");
     let dir = kept_dir(game, kind, id);
     refuse_symlink_path(game, &dir)?;
+    let next = match kept_configs(game, kind, id, name)?.last() {
+        Some((n, _)) => n.checked_add(1).ok_or_else(full)?,
+        None => 1,
+    };
     crate::durable::ensure_dir(&dir)?;
-    let next = kept_configs(game, kind, id, name)?.last().map_or(1, |(n, _)| n + 1);
-    for n in next..next + 1000 {
+    for n in next..=next.saturating_add(999) {
         let path = dir.join(format!("{name}.kept-{n}"));
         refuse_symlink_path(game, &path)?;
         let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -4974,7 +4978,7 @@ fn keep_config(game: &Path, kind: ModKind, id: &str, name: &str, bytes: &[u8]) -
         crate::durable::flush_dir(&dir)?;
         return Ok(path);
     }
-    Err(Error::new(ErrorCode::Refused, "too many kept copies of this file; nothing was changed"))
+    Err(full())
 }
 
 /// The name of a config file the launcher asks about, as [`CONFIG_FILES`] spells it.
@@ -6760,6 +6764,23 @@ mod tests {
         // no live file: the mod runs with its built-in values; nothing shipped: nothing to compare with
         assert_eq!(config_diff(None, Some(b"a=1")), (true, false, vec![]));
         assert_eq!(config_diff(Some(b"a=1"), None), (false, false, vec![]));
+    }
+
+    /// A kept copy of a hostile or huge number never makes the next number overflow: the next one follows it, and past the
+    /// largest number Kiln refuses with nothing kept or changed.
+    #[test]
+    fn kept_config_numbers_never_overflow() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "kept-numbers").unwrap();
+        let game = tmp.path().join("game");
+        let dir = kept_dir(&game, ModKind::Eml, "speedy");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("config.txt.kept-{}", u32::MAX)), b"a=1").unwrap();
+        let next = keep_config(&game, ModKind::Eml, "speedy", "config.txt", b"a=2").unwrap();
+        assert_eq!(next.file_name().unwrap().to_str().unwrap(), format!("config.txt.kept-{}", u64::from(u32::MAX) + 1));
+        std::fs::write(dir.join(format!("config.txt.kept-{}", u64::MAX)), b"a=3").unwrap();
+        let err = keep_config(&game, ModKind::Eml, "speedy", "config.txt", b"a=4").unwrap_err();
+        assert_eq!(err.code, ErrorCode::Refused, "{err:?}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "nothing more kept");
     }
 
     /// A file over the read limit is never read as `key = value` text, whatever its first bytes are.
