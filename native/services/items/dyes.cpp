@@ -34,6 +34,7 @@ kiln::MidHook2 row_hook,detail_hook;
 ActorFn actor_fn=nullptr;
 BuildFn build_fn=nullptr;
 uintptr_t pay_ret=0,grid_at=0,row_at=0,detail_at=0,app_at=0,wire_at=0;
+uint32_t play_local=0;  // PlayStateUi's local player entity, per build (sigdb ui/play.localEntity: 0x18 on 26430625, 0x20 on 27054636)
 std::atomic<bool> server_ok{false},ui_ok{false},faulted{false};
 bool server_feature=false,ui_feature=false;
 std::atomic<void*> active_server_storage{nullptr};
@@ -221,7 +222,7 @@ bool ui_player(uint32_t* player){
  __try {const auto app=get<uintptr_t>(reinterpret_cast<void*>(app_at),0);const auto data=get<uintptr_t>(reinterpret_cast<void*>(app),0xd0);
   const auto state=get<uintptr_t>(reinterpret_cast<void*>(data),0);if(!state||get<uint8_t>(reinterpret_cast<void*>(state),0xc)!=KILN_UI_STATE_PLAY)return false;
   const auto play=get<uintptr_t>(reinterpret_cast<void*>(state),0x38);if(!play||get<uint8_t>(reinterpret_cast<void*>(play),0x1cd8)!=42)return false;
-  *player=get<uint32_t>(reinterpret_cast<void*>(play),0x18);return *player!=0;
+  *player=get<uint32_t>(reinterpret_cast<void*>(play),play_local);return play_local&&*player!=0;
  }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool rebuild(void* state){__try {build_fn(static_cast<uint8_t*>(state)+0x90b80);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
@@ -331,7 +332,8 @@ void dyes_resolve(){
  actor_fn=reinterpret_cast<ActorFn>(actor);
  if(api->side()==KILN_SIDE_CLIENT){
   ui_feature=api->feature(str("crafting.dye_ui"))&&layout_is("dyes/ui.palettes",0x90b80)&&layout_is("dyes/ui.palette_count",0x90b88)&&symbol("dyes/client.PaletteGrid",&grid_at)&&symbol("dyes/client.PaletteBuild",&build)&&
-   symbol("dyes/client.RowCount",&row_at)&&symbol("dyes/client.DetailCount",&detail_at)&&symbol("ui/UiApp",&app_at)&&symbol("dyes/WireRoot",&wire_at)&&wire_valid();
+   symbol("dyes/client.RowCount",&row_at)&&symbol("dyes/client.DetailCount",&detail_at)&&symbol("ui/UiApp",&app_at)&&symbol("dyes/WireRoot",&wire_at)&&wire_valid()&&
+   [&]{int64_t v=0;if(api->constant(str("ui/play.localEntity"),&v)!=KILN_OK||v<=0||v>=0x1cd8)return false;play_local=static_cast<uint32_t>(v);return true;}();
   build_fn=reinterpret_cast<BuildFn>(build);
  }else caps.report(UiCap,KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_WRONG_SIDE,"the dye palette screen runs only in a game client");
  if(!server_feature)caps.report(SourceCap,KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_SYMBOL_MISSING,"the tint transaction, sparse accessors or full-u8 input schema did not qualify");
