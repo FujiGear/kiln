@@ -82,8 +82,9 @@ entity from the player template, user-group rights, saves, logout, removal).
 ## What kiln.labbot does
 
 1. join (tick thread): picks the highest player slot and machine index no record, machine slot, published entry or bot
-   uses, the machine index also one no bot held before in this server session (below, "A join after a bot left"); the
-   handles are `slot | 0x55 << 6` and `index | 0x55 << 7` (real ones count up from generation 1).
+   uses, the machine index also one no bot held before in this server session (below, "A join after a bot left") and
+   one the build's voxel store can replicate to (below, "The voxel store's 16 machines"); the handles are
+   `slot | 0x55 << 6` and `index | 0x55 << 7` (real ones count up from generation 1).
 2. Every publish (session thread): the bot's entries go in (or come out after it left).
 3. After each `ServerReceive` (GameServer thread): `Bot::step` (bot.cpp): once the current buffer lists the bot and
    SyncSockets made its machine's sockets (the GameServer's socket set, `net/gs.sockets` `+net/sockets.machines`), the
@@ -239,3 +240,35 @@ for an entity whose template is the favourite food (`0x65bc10`), with an angle c
 `foodBaitAngleCheckMinDistance` (2.5 m for the dog). **Open:** which wildlife states reach that call (p2 suggests the
 alerted ones), and why a dog that sensed the bait did not eat it (the bot next to it; `foodBaitEatAdaptFleeRadiusDistance`
 6 m). Next lab steps for TAME: alert the dog first (or find that state), throw, back off, then the pet sequence.
+
+## The voxel store's 16 machines (server 27054986, gu-altarcrash)
+
+**Symptom [lab].** On server 27054986 every lab where a bot was in game and Kiln spawned `Home_Base_FlameAltar` ended
+about 50 ms after the altar's base zone appeared (`[ecs] Build zones changed` twice, then `[X] SmallDynamicArray is out
+of elements 16`, exit code 41), transient or kept, beside the bot or 280 m away; the same spawn held on 26430253. The bot
+was on machine 16 in every one of those runs (`joins: slot 15, machine 16`).
+
+**Cause [static].** The voxel store's per-peer serializer (`labbot/StoreSync`, S 27054986 `0x845f80`, 26430253
+`0x83ba40`; reached only through the thunk `mov rcx,[rcx+0x1220]; jmp`, i.e. the world's voxel store, from the
+GameServer's per-machine loop S `0x7cd320`, which walks the 17 machine handles at `gs+0x16a0` and passes
+`handle & 0x7f`, the machine index, in r8d) keeps one u64 per machine index for every stored chunk of its map
+(`store+0x128`), filling the array with -1 up to the machine's index before it writes that machine's entry. On
+26430253 that array is a growable DynamicArray `{data, count +8, capacity +0x10, grow +0x18}`; on 27054986 it is a
+SmallDynamicArray with room for 16 inline (count u8 at `+0x80`, `cmp cl, 0x10; je` to the assert). The session still has
+17 machine indices (0 is the server's own), so the first stored chunk ends the server while any machine with index 16
+is connected. Altar or base counts do not matter: each chunk has its own array, and only the machine index sizes it.
+
+**Proof [lab] (gu-altarcrash, the same Kiln build, save and spawn).** A first bot took machine 16 and logged out, the
+next one got machine 15 and spawned the altar: the base zone came up, the server answered for 60 s with a third bot on
+machine 14 too and stopped normally (exit code 0, no assert).
+
+**What kiln.labbot does since.** `labbot/StorePeerPush` (sigdb) is that -1 push: its first strategy is the inline shape
+and captures the room (`labbot/store.peer_slots`, 16), its second the growable shape (`labbot/store.peers_capacity_at`,
+the capacity field); each build captures one of the two, and neither is in a feature. A bot takes only machine indices
+below the room (bot.h `machine_limit`: 1 to 15 on 27054986, 1 to 16 unchanged on 26430253); with neither shape known,
+kiln.labbot stays off with that reason (`labbot: off (...)`, status().why) instead of guessing an index.
+
+**Not Kiln's to fix, and open.** A real server's machines count up from index 1, so on 27054986 a full server's 16th
+remote client gets index 16 and, by the same code, ends the server once any chunk is stored (any base): a game bug
+[static], not reproduced (it needs 16 clients). Kiln's spawn adds nothing this array counts.
+

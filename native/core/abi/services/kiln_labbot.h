@@ -27,7 +27,10 @@
  * acknowledges what the server sent a bot, so a machine index a bot held stays backed up: the next bot there would stay
  * in the game's spawn search (record state 1) for good. Each bot gets a machine index no bot held before in this server
  * session (the highest free one; real clients get the low ones): about 15 joins per server session, less one for each
- * player on it. Then join answers KILN_ERR_NOT_FOUND until the server restarts.
+ * player on it. Then join answers KILN_ERR_NOT_FOUND until the server restarts. On a build whose voxel store keeps room
+ * for fewer machines per stored chunk than the session has (server 27054986: 16, so machine index 16 ends the server at
+ * the first stored chunk, e.g. a Flame Altar's base), bots take only indices below that room: about 14 joins there.
+ * A build whose store shape sigdb does not know keeps kiln.labbot off (status().why says so).
  *
  * The bot's client input (input, since dev.32 labbot-2): what a client sends with every input message and the game's own
  * programs read from PlayerInput: where its camera is and looks (an item use whose spawn starts at the "crosshair", such

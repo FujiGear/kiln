@@ -81,6 +81,9 @@ struct Layout {
 } Ly;
 labbot::SnapLayout g_snap;
 labbot::LoginLayout g_login;
+// The voxel store's per-peer array on this build (bot.h StorePeers): which machine indices a bot can hold at all.
+labbot::StorePeers g_store_shape = labbot::StorePeers::Unknown;
+uint32_t g_store_slots = 0;
 
 bool g_resolved = false;
 bool g_policy_any = false;
@@ -606,8 +609,12 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
                           slot_taken(0xffffffffu, m);
     // a machine index an earlier bot held keeps what the server sent that bot: the next bot's spawn message there is
     // refused every frame (lab p1; bot.h SpentMachines), so each bot gets one no bot held in this server session
+    // ... and below the machine indices the build's voxel store replication can hold (server 27054986: 16 per stored
+    // chunk, so machine 16 would end the server at the first stored chunk; gu-altarcrash)
+    const uint32_t machines = labbot::machine_limit(g_snap.machine_count, g_store_shape, g_store_slots);
+    if (!machines) return KILN_ERR_UNAVAILABLE;  // resolve() keeps labbot off then; never a guessed index
     const int slot = labbot::pick_index(g_snap.player_count, 0, slot_busy, nullptr);
-    const int machine = labbot::pick_index(g_snap.machine_count, 1, machine_busy, &g_spent);
+    const int machine = labbot::pick_index(machines, 1, machine_busy, &g_spent);
     if (slot < 0 || machine < 0) {
         logf(KILN_LOG_WARN, "labbot: join of '%s' refused: %s", name.c_str(),
              slot < 0 ? "no free player slot"
@@ -801,6 +808,9 @@ void KILN_CALL on_ready(void*) {
         g_why_off.clear();
         resolve_input();
         logf(KILN_LOG_WARN, "labbot: on (lab port %u, policy any; bot players for tests only, never on a public server)", g_lab_port);
+        if (const uint32_t m = labbot::machine_limit(g_snap.machine_count, g_store_shape, g_store_slots); m < g_snap.machine_count)
+            logf(KILN_LOG_INFO, "labbot: bots take machine indices 1 to %u: this build's voxel store keeps %u machines per "
+                 "stored chunk (a machine on index %u or above would end the server)", m - 1, g_store_slots, m);
         return;
     }
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why_off);
@@ -848,6 +858,22 @@ bool resolve() {
         c32("labbot/login.new_present", &g_login.new_present) && c32("labbot/login.is_new", &g_login.is_new);
     if (!ok) {
         g_why_off = "a labbot symbol or constant did not resolve on this build";
+        return false;
+    }
+    // the voxel store's per-peer array (labbot/StorePeerPush: each build captures one of the two; bot.h StorePeers)
+    int64_t slots = -1, capacity_at = -1;
+    if (cst("labbot/store.peer_slots", &slots) && slots > 0 && slots < 0x100) {
+        g_store_shape = labbot::StorePeers::Fixed;
+        g_store_slots = static_cast<uint32_t>(slots);
+    } else if (cst("labbot/store.peers_capacity_at", &capacity_at)) {
+        g_store_shape = labbot::StorePeers::Growable;
+    }
+    const uint32_t machines = labbot::machine_limit(g_snap.machine_count, g_store_shape, g_store_slots);
+    if (machines < 2) {
+        g_why_off = g_store_shape == labbot::StorePeers::Unknown
+                        ? "the voxel store's per-machine replication on this build is of no known shape (sigdb "
+                          "labbot/StorePeerPush): no machine index is known not to end the server"
+                        : "the voxel store on this build keeps no machine index a bot could take (labbot/store.peer_slots)";
         return false;
     }
     // the receive's own login buffer: name_max is the room up to the character-present byte
