@@ -4733,6 +4733,13 @@
           "gamePending": true
         },
         {
+          "title": "User group rights are saved under the game's own keys",
+          "text": "The launcher's Server settings page saved user group rights under keys the game ignored, so groups such as Admin lost their rights at the next start. Rights now save under the game's keys and old ones move at the next start or save. Thanks BeerdedFury for the report.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Support reports without Discord",
           "text": "The launcher can send a support report without a Discord sign-in where the support service offers it, keeps your reports with the Kiln team's replies, and keeps its private files owner-only on Windows. Linux restarts cleanly after an update.",
           "area": "launcher",
