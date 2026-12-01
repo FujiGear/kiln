@@ -43,6 +43,7 @@ int g_freezes = 0;
 std::string g_throw_at;       // the stub that throws (an exception in boot()), empty: none
 bool g_throw_other = false;   // throw something that is no std::exception
 bool g_profile_seen = false;  // allow_profile of the last chain call
+bool g_error_log_fails = false;
 bool g_native_never = false;  // kiln.json native.policy never
 
 void maybe_throw(const char* at) {
@@ -68,6 +69,17 @@ std::string read_launch(const char* who) {
 #define KLOG_E(...) (void)0
 #define KILN_BUILD "+test"
 using DWORD = unsigned long;
+using LPWSTR = wchar_t*;
+std::vector<std::wstring> command_args;
+std::vector<LPWSTR> command_argv;
+const wchar_t* GetCommandLineW() { return L"test command"; }
+LPWSTR* CommandLineToArgvW(const wchar_t*, int* count) {
+    command_argv.clear();
+    for (auto& arg : command_args) command_argv.push_back(arg.data());
+    *count = static_cast<int>(command_argv.size());
+    return command_argv.empty() ? nullptr : command_argv.data();
+}
+void LocalFree(LPWSTR*) {}
 inline DWORD GetCurrentProcessId() { return 1; }
 
 namespace kiln {
@@ -110,6 +122,7 @@ struct BootInfo {
 // boot.cpp's proxy handshake state (kiln_boot_with_chain sets it; start_proxy_chain reads it)
 bool g_booted = false;
 bool g_chain_started = false;
+bool g_chain_allowed = true;
 PrepareChainFn g_prepare_chain = nullptr;
 const KilnBootInfo* g_proxy_boot_info = nullptr;
 void take_boot_info(const KilnBootInfo*) {}
@@ -149,11 +162,14 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
 }
 void allow_unverified_session() {}
 bool ask_unverified_build(const std::string&) { calls.push_back("prompt"); return g_yes; }
-bool launcher_allowed_unverified(const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
+bool launcher_allowed_unverified(const std::string&, const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
 void warn_unverified_build(uint32_t, const std::string&) { calls.push_back("warning"); }
 namespace log {
 void start() { calls.push_back("kiln.log"); }
-void writef(int, const char*, const char*, ...) { calls.push_back("boot failed"); }
+void writef(int, const char*, const char*, ...) {
+    calls.push_back("boot failed");
+    if (g_error_log_fails) throw std::bad_alloc();
+}
 }  // namespace log
 namespace profile {
 struct State {
@@ -178,7 +194,9 @@ void apply_early() { calls.push_back("compat early"); maybe_throw("compat early"
 namespace progress_state {
 std::string utc_now_ms() { return "now"; }
 void begin(const std::string&, const char*, double, const std::string&, const std::vector<std::string>&) {}
-void step(const char*, std::string_view = {}, std::string_view = {}, uint64_t = 0, uint64_t = 0) {}
+void step(const char*, std::string_view label = {}, std::string_view = {}, uint64_t = 0, uint64_t = 0) {
+    if (label == "Checking build-record holds") maybe_throw("after answer");
+}
 void idle(const std::string&) {}
 void failed(std::string_view) { calls.push_back("progress failed"); }
 }  // namespace progress_state
@@ -250,9 +268,11 @@ void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, b
     g_throw_at.clear();
     g_throw_other = false;
     g_native_never = false;
+    g_error_log_fails = false;
     kiln::g_boot_info.play_once = g_no_mods ? KILN_PLAY_ONCE_NO_MODS : KILN_PLAY_ONCE_NONE;
     kiln::g_booted = false;
     kiln::g_chain_started = false;
+    kiln::g_chain_allowed = true;
     kiln::g_prepare_chain = record_chain;
     kiln::launch::reset_for_tests();
 }
@@ -316,11 +336,11 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
 // KILN_ERR_INTERNAL, and the chain asked for exactly once. `before`: the stage comes before boot()'s chain step, so the
 // chain loads after the error, allowed (the proxy's own rules, play-once no-mods among them, still apply). `declined`:
 // an unverified ask client whose player said No (the chain skipped) then fails: nothing loads after all.
-void run_failure(const char* stage, bool before, bool other = false, bool declined = false, bool native_never = false) {
+void run_failure(const char* stage, bool before, bool other = false, bool declined = false, bool native_never = false, bool opted_out = false) {
     const std::string name = std::string("boot throws at ") + stage + (other ? " (not a std::exception)" : "") +
                              (declined ? " after a declined prompt" : "") + (native_never ? ", native.policy never" : "");
     if (declined) reset(true, false, false, false, true, false, false, false);
-    else reset(true, true, false, false, false, false, false, false);
+    else reset(true, !opted_out, false, false, false, false, false, false);
     g_native_never = native_never;
     g_throw_at = stage;
     g_throw_other = other;
@@ -333,7 +353,7 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     check(at("throw at " + std::string(stage)) < calls.size(), name + ": the stub threw: " + seen);
     check(count("chain allowed") + count("chain skipped") == 1, name + ": the chain is asked for exactly once: " + seen);
     check(at("progress failed") < calls.size(), name + ": progress.json says failed: " + seen);
-    if (declined) {
+    if (declined || opted_out) {
         check(count("chain skipped") == 1 && count("chain allowed") == 0, name + ": the declined start loads no chain: " + seen);
     } else if (before) {
         check(at("throw at " + std::string(stage)) < at("boot failed") && at("boot failed") < at("chain allowed") &&
@@ -349,6 +369,20 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
 }  // namespace
 
 int main() {
+    const std::wstring flag = L"--kiln-unverified-start=";
+    const std::wstring nonce(32, L'a');
+    command_args = {L"C:\\Games With Spaces\\enshrouded.exe", flag + nonce};
+    check(kiln::launcher_start_nonce() == std::string(32, 'a'), "launch nonce: exact process argument");
+    command_args = {flag + nonce};
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: argv[0] never counts");
+    for (const auto& bad : {std::wstring(L"--other=") + flag + nonce, flag + nonce + L"z", flag + L"bad"}) {
+        command_args = {L"enshrouded.exe", bad};
+        check(kiln::launcher_start_nonce().empty(), "launch nonce: no substring, suffix or malformed match");
+    }
+    command_args = {L"enshrouded.exe", flag + nonce, flag + nonce};
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: duplicate flags refuse consent");
+    command_args.clear();
+    check(kiln::launcher_start_nonce().empty(), "launch nonce: argument parser failure refuses consent");
     for (const bool kiln : {false, true}) {
         run_case(kiln ? "kiln, verified build, verified-only" : "verified build", true, true, false, kiln);
         run_case(kiln ? "kiln, verified build, policy any" : "verified build, policy any", true, true, true, kiln);
@@ -378,7 +412,22 @@ int main() {
     run_failure("compat early", false);
     run_failure("discover", false, true);
     run_failure("compat early", false, false, /*declined=*/true);
+    run_failure("holds", true, false, /*declined=*/true);
+    run_failure("holds", true, true, /*declined=*/true);
+    run_failure("after answer", true, false, /*declined=*/true);
+    run_failure("holds", true, false, false, false, /*opted_out=*/true);
     run_failure("gates", true, false, false, /*native_never=*/true);
+    for (const bool other : {false, true}) {
+        reset(true, true, false, false, false, false, false, false);
+        g_throw_at = "staged";
+        g_throw_other = other;
+        g_error_log_fails = true;  // logging allocates; it can fail while reporting an earlier allocation failure
+        bool escaped = false;
+        KilnResult rc = KILN_OK;
+        try { rc = kiln_boot_with_chain(nullptr, record_chain); } catch (...) { escaped = true; }
+        check(!escaped && rc == KILN_ERR_INTERNAL, "boot failure reporting must not escape the bootstrap export");
+        check(count("chain allowed") == 1, "a failed error log cannot prevent the early-boot chain fallback");
+    }
     std::printf("launch boot order: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

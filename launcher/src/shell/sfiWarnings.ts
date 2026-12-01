@@ -110,6 +110,9 @@ const apiIo: StartIo = {
  *  drops the token and rejects with canceledStart(); any other failure rejects as it came (its token cancelled, in
  *  case the confirm never reached the backend). `gameId` travels with the call: never a closure's game. */
 export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild): Promise<LaunchResult> {
+  // A retry/preflight may carry an earlier answer. Only this invocation's actual Continue can acknowledge this start.
+  req = { ...req };
+  delete req.unverifiedBuild;
   if (req.mode === "profile" || req.mode === "once") {
     const build = await io.gameBuild?.(gameId).catch(() => null);
     if (build && !build.known && (build.policy ?? "ask") === "ask") {

@@ -1525,6 +1525,13 @@ uint64_t addon_log_size() {
     return ok ? static_cast<uint64_t>(size.QuadPart) : KILN_BOOT_LOG_UNKNOWN;
 }
 
+// Failed entry-gate fallback: a new thread cannot enter its routine until DLL_PROCESS_ATTACH has returned.
+// Do not wait for it here: attach runs under the loader lock, where loading a chained mod is unsafe.
+DWORD WINAPI fallback_chain(void*) {
+    prepare_chain(true, true);
+    return 0;
+}
+
 void attach() {
     g_info.size = sizeof(KilnBootInfo);
     g_info.proxy_module = g_self;
@@ -1554,7 +1561,9 @@ void attach() {
     } else {
         plog(L"entry gate not installed; Kiln is off");
         if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log), g_log = INVALID_HANDLE_VALUE;
-        prepare_chain(true, true);  // the standalone chain still works without the core
+        HANDLE worker = CreateThread(nullptr, 0, &fallback_chain, nullptr, 0, nullptr);
+        if (worker) CloseHandle(worker);
+        else trace(L"[kiln] proxy: cannot start the chain fallback worker: %lu; chain is off\n", GetLastError());
     }
 }
 

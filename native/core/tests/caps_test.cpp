@@ -1777,7 +1777,8 @@ void build_policy_config(const std::filesystem::path& dir) {
 
 // kiln/unverified-start.json: the launcher's Continue on its unverified-build question, for the next start's core
 // (config.cpp launcher_allowed_unverified, boot.cpp asks it on the client). Read and deleted whenever it is there; it
-// counts only for this exe's sha256 (any case), at most 10 minutes old and at most 60 s ahead (play-once.ini's rule),
+// counts only for this exe's sha256 (any case) and this launch's command-line nonce, at most 10 minutes old
+// and at most 60 s ahead (play-once.ini's rule),
 // and a file Kiln cannot delete never counts (it would answer every later start).
 void launcher_answer(const std::filesystem::path& dir) {
     const auto old = t_paths.kiln;
@@ -1785,21 +1786,25 @@ void launcher_answer(const std::filesystem::path& dir) {
     std::filesystem::remove_all(t_paths.kiln);
     std::filesystem::create_directories(t_paths.kiln);
     const auto file = t_paths.kiln / "unverified-start.json";
-    const std::string sha(64, 'c');
+    const std::string sha(64, 'c'), nonce(32, 'a');
     const long long now = static_cast<long long>(std::time(nullptr));
     const auto put = [](const std::string& build, long long created) {
-        return R"({"build":")" + build + R"(","created":)" + std::to_string(created) + "}";
+        return R"({"build":")" + build + R"(","created":)" + std::to_string(created) + R"(,"nonce":")" + std::string(32, 'a') + "\"}";
     };
     // what the reader answers for `text`, and whether the file is still there after it
-    const auto answer = [&](const std::string& text) {
+    const auto answer = [&](const std::string& text, const std::string& nonce = std::string(32, 'a')) {
         write(file, text.c_str());
-        const bool yes = kiln::launcher_allowed_unverified(sha);
+        const bool yes = kiln::launcher_allowed_unverified(sha, nonce);
         return std::pair{yes, std::filesystem::exists(file)};
     };
     using R = std::pair<bool, bool>;
-    CHECK(!kiln::launcher_allowed_unverified(sha), "launcher answer: no file, no answer");
+    CHECK(!kiln::launcher_allowed_unverified(sha, nonce), "launcher answer: no file, no answer");
+    CHECK(answer(put(sha, now), "") == R(false, false), "launcher answer: a leftover file without a launch nonce cannot confirm Steam Play");
+    CHECK(answer(put(sha, now), std::string(32, 'b')) == R(false, false), "launcher answer: another launch's nonce never confirms this one");
+    CHECK(answer(R"({"build":")" + sha + R"(","created":)" + std::to_string(now) + "}") == R(false, false),
+          "launcher answer: an old-format file has no launch binding and is ignored");
     CHECK(answer(put(sha, now)) == R(true, false), "launcher answer: this build, written now: yes, and the file is gone");
-    CHECK(!kiln::launcher_allowed_unverified(sha), "launcher answer: one start only");
+    CHECK(!kiln::launcher_allowed_unverified(sha, nonce), "launcher answer: one start only");
     std::string upper = sha;
     for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     CHECK(answer(put(upper, now - 590)) == R(true, false), "launcher answer: upper-case hex, 590 s old: yes");
@@ -1819,7 +1824,7 @@ void launcher_answer(const std::filesystem::path& dir) {
     if (geteuid() != 0) {  // root deletes from a read-only folder
         write(file, put(sha, now).c_str());
         std::filesystem::permissions(t_paths.kiln, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
-        const bool yes = kiln::launcher_allowed_unverified(sha);
+        const bool yes = kiln::launcher_allowed_unverified(sha, nonce);
         std::filesystem::permissions(t_paths.kiln, std::filesystem::perms::owner_all);
         CHECK(!yes && std::filesystem::exists(file), "launcher answer: a file Kiln cannot delete never counts");
     }

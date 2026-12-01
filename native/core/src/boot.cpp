@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "api.h"
+#include <shellapi.h>
 #include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
@@ -77,6 +78,7 @@ namespace {
 
 bool g_booted = false;
 bool g_chain_started = false;  // start_proxy_chain ran (once per start, whatever it decided)
+bool g_chain_allowed = true;   // preserve the build decision even if boot throws before starting the chain
 PrepareChainFn g_prepare_chain = nullptr;
 const KilnBootInfo* g_proxy_boot_info = nullptr;
 KilnBootInfo g_boot_info{};
@@ -140,6 +142,28 @@ void log_proxy() {
     }
 }
 
+// Steam's per-launch args or the direct command carry this nonce, never Steam's persisted launch options.
+// Use Windows' argument parser: a quoted executable/path or another argument containing the flag is not the flag.
+std::string launcher_start_nonce() {
+    int count = 0;
+    LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args) return {};
+    constexpr std::wstring_view prefix = L"--kiln-unverified-start=";
+    std::string nonce;
+    bool seen = false;
+    for (int i = 1; i < count; ++i) {
+        const std::wstring_view arg(args[i]);
+        if (!arg.starts_with(prefix)) continue;
+        if (seen) { nonce.clear(); break; }  // ambiguous flags never acknowledge a start
+        seen = true;
+        const auto value = arg.substr(prefix.size());
+        if (value.size() == 32 && value.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring_view::npos)
+            nonce.assign(value.begin(), value.end());
+    }
+    LocalFree(args);
+    return nonce;
+}
+
 // The proxy's chained DLLs (EMF's loader, shroudlink's addon, displaced dinput8 mods, [profile] dllmain mods), asked for
 // once per start: a second call (the failure path below after boot() already asked) does nothing. The flag is set
 // before the proxy is called, so a chain load that throws is never tried again.
@@ -161,8 +185,11 @@ void start_proxy_chain(bool allowed) {
 void start_proxy_chain_after_failure() noexcept {
     if (g_chain_started) return;
     try {
-        KLOG_W("boot: Kiln's boot failed before the chained DLLs were loaded; loading them now (Kiln stays off)");
-        start_proxy_chain(true);
+        KLOG_W("boot: Kiln's boot failed before the chained DLL step; preserving the build decision (Kiln stays off)");
+    } catch (...) {
+    }
+    try {
+        start_proxy_chain(g_chain_allowed);
     } catch (...) {
     }
 }
@@ -699,19 +726,22 @@ void boot() {
     f.verified = verified;
     // The player's Continue in the launcher for this start (kiln/unverified-start.json): read and deleted on every
     // client start, so it never answers a later one; it stands in for the dialog below, nothing else.
-    const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256);
+    const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256, launcher_start_nonce());
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;
+    g_chain_allowed = allow_mods;  // an opt-out or an unanswered question stays idle if the decision step throws
     if (!allow_mods && ask) {
         if (side == KILN_SIDE_SERVER) allow_mods = true;
         else if (!no_mods && launcher_yes) allow_mods = true;
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
             allow_mods = ask_unverified_build(image().sha256);
+            g_chain_allowed = allow_mods;  // before progress reporting (which may itself fail)
             progress_state::step("native-early", "Checking build-record holds");
         }
     }
+    g_chain_allowed = allow_mods;
     f.unverified_allowed = !verified && allow_mods;
     if (f.unverified_allowed) {
         allow_unverified_session();
@@ -871,13 +901,19 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootI
         kiln::boot();
         return KILN_OK;
     } catch (const std::exception& e) {
-        kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed: %s", e.what());
-        kiln::caps::boot_complete();  // capabilities.json says what there is
-        kiln::progress_state::failed(std::string("Kiln's boot failed: ") + e.what());
+        try {  // error reporting allocates too; it must not prevent the chain fallback below
+            kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed: %s", e.what());
+            kiln::caps::boot_complete();  // capabilities.json says what there is
+            kiln::progress_state::failed(std::string("Kiln's boot failed: ") + e.what());
+        } catch (...) {
+        }
     } catch (...) {
-        kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed");
-        kiln::caps::boot_complete();
-        kiln::progress_state::failed("Kiln's boot failed (kiln.log)");
+        try {
+            kiln::log::writef(KILN_LOG_ERROR, "kiln", "boot failed");
+            kiln::caps::boot_complete();
+            kiln::progress_state::failed("Kiln's boot failed (kiln.log)");
+        } catch (...) {
+        }
     }
     // outside the handlers (the throw's frames are gone): the player's chained DLLs, unless boot() already asked
     kiln::start_proxy_chain_after_failure();

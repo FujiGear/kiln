@@ -41,7 +41,7 @@ end = boot.index('    progress_state::step("signatures");', start)
 (pathlib.Path(sys.argv[2]) / 'launch_boot_order.inc').write_text(boot[start:end] + '}\n')
 # the proxy chain's start (start_proxy_chain and what follows it up to the unverified-build prompt) and the exported
 # entry kiln_boot_with_chain with its catch blocks: a boot that throws still loads the player's chained DLLs, once
-start = boot.index('void start_proxy_chain(bool allowed) {')
+start = boot.index('std::string launcher_start_nonce() {')
 end = boot.index('bool ask_unverified_build(', start)
 (pathlib.Path(sys.argv[2]) / 'launch_boot_chain.inc').write_text(boot[start:end])
 start = boot.index('extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(')

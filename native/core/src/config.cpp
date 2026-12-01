@@ -144,7 +144,7 @@ void allow_unverified_session() {
     if (g_config.native_policy == NativePolicy::VerifiedOnly) g_config.native_policy = NativePolicy::Always;
 }
 
-bool launcher_allowed_unverified(const std::string& sha256) {
+bool launcher_allowed_unverified(const std::string& sha256, const std::string& launch_nonce) {
     const auto file = paths().kiln / L"unverified-start.json";
     std::error_code ec;
     if (!std::filesystem::exists(file, ec)) return false;
@@ -153,8 +153,8 @@ bool launcher_allowed_unverified(const std::string& sha256) {
         std::ifstream in(file, std::ios::binary);
         text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
-    std::filesystem::remove(file, ec);
-    if (ec) {
+    const bool removed = std::filesystem::remove(file, ec);
+    if (!removed || ec) {
         KLOG_W("start: kiln/unverified-start.json cannot be deleted (%s); ignored, the game asks", ec.message().c_str());
         return false;
     }
@@ -168,6 +168,12 @@ bool launcher_allowed_unverified(const std::string& sha256) {
     const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
     if (sha256.size() != build.size() || !std::equal(build.begin(), build.end(), sha256.begin(), same)) {
         KLOG_I("start: kiln/unverified-start.json is for build %.8s, not this one; ignored", build.c_str());
+        return false;
+    }
+    const std::string nonce = doc.contains("nonce") && doc["nonce"].is_string() ? doc["nonce"].get<std::string>() : "";
+    if (launch_nonce.size() != 32 || nonce != launch_nonce ||
+        !std::all_of(nonce.begin(), nonce.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
+        KLOG_I("start: kiln/unverified-start.json is not for this launch; ignored, the game asks");
         return false;
     }
     const long long now = static_cast<long long>(std::time(nullptr));
