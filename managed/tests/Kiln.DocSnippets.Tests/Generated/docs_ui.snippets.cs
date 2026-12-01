@@ -14,7 +14,7 @@ namespace DocSnippets.docs_ui_29
     {
         public async Task Run()
         {
-#line 2323 "docs/kiln/ui.md"
+#line 2324 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -46,7 +46,7 @@ namespace DocSnippets.docs_ui_30
     {
         public async Task Run()
         {
-#line 2382 "docs/kiln/ui.md"
+#line 2383 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
