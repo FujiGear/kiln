@@ -12,7 +12,9 @@ ChestWindow(0) and 28 with ChestWindow(2) (the jump table decoded); ChestWindow 
 models (stride, count, ids) and closes itself without them, and in mode 2 also the factory row, without which it returns
 leaving HUD 28 up; player_ui sets the row only with the player's base byte and after the v1 merge point; the altar UI
 needs HUD 11..17, the level byte and the base byte, hydrated by player_ui after the merge point, and closes itself
-without them; each feature is independent (a changed, missing or ambiguous anchor turns off only its own feature); the
+without them; the client's own view of the press rules (ui.entity_screens.view, review-es2): PlayerPermissions, the
+function player_ui calls for its local player, and the layouts and hashes of what the adapter reads (reflection and
+program catalogs); each feature is independent (a changed, missing or ambiguous anchor turns off only its own feature); the
 adapter's names and values agree.
 """
 import argparse
@@ -53,10 +55,25 @@ FEATURES = {
         {"ui/EntityAltarUi": ALTAR_UI, "ui/EntityAltarGate": 0xBC3FA6, "ui/EntityAltarRefusal": 0xBC6E33},
         {"ui/EntityAltarToggle": 0xD74850, "ui/EntityAltarGateExit": 0xBC6E33},
         {"ui/entity_altar.hud": 0x1CD8, "ui/entity_altar.level": 0x2CAC, "ui/entity_altar.base": 0x2C68}),
+    "ui.entity_screens.view": (
+        {"ui/EntityViewPermissions": 0x3B8410, "ui/EntityViewCall": 0x2BAA56},
+        {"ui/EntityViewPermissionsCall": 0x3B8410},
+        {}),
 }
 # Each captured twin (<Name>Callee, <Name>Exit) must equal its body-pinned name: the adapter refuses otherwise.
-UNSCOPED = {"ui/EntityChestWindow", "ui/EntityChestCases", "ui/EntityFactoryBase", "ui/EntityAltarUi"}
+UNSCOPED = {"ui/EntityChestWindow", "ui/EntityChestCases", "ui/EntityFactoryBase", "ui/EntityAltarUi",
+            "ui/EntityViewPermissions", "ui/EntityViewCall"}
+# the client view's reads (ui_native_entity_screens.cpp): component -> (hash, {field: offset}) from the reflection catalog
+VIEW = {"ClientInteractionOffer": (0x8598AD86, {"isOffered": 0x8}), "ClientInteractionLock": (0xF4158D17, {"itemUsed": 0}),
+        "InteractionLock": (0xFBA1F222, {"requiredItem": 0x10, "requiredPermission": 0x14})}
 HUD_CHEST, HUD_FACTORY, HUD_ALTAR, HUD_INGAME = 22, 28, 12, 1
+
+
+def fnv(text):
+    h = 0x811C9DC5
+    for b in text.encode():
+        h = ((h ^ b) * 0x1000193) & 0xFFFFFFFF
+    return h
 
 
 def changed(image, edits):
@@ -230,6 +247,67 @@ def cases(client, server):
             self.assertIn("[rsi + 0x2cac]", pui[0x2B9BD4].op_str)
             self.assertIn("[rsi + 0x2cac]", pui[0x2B9C6E].op_str)
             self.assertTrue(MERGE < 0x2B969C < 0x2B9C6E)
+
+        # ---- the client's own view of the press rules (review-es2) ----
+
+        def test_client_view(self):
+            self.require("ui.entity_screens.view")
+            # PlayerPermissions: out = infos[(id-1)*0xa0 + 0x9d] for id 1..1023 whose record starts with id, else 0
+            code = self.code(0x3B8410, 0x2E)
+            self.at(code, 0x3B8413, "cmp", "eax, 0x3fe")
+            self.at(code, 0x3B841A, "lea", "r9, [rax + rax*4]")
+            self.at(code, 0x3B841E, "shl", "r9, 5")
+            self.at(code, 0x3B8422, "cmp", "dword ptr [r9 + r8], edx")
+            self.at(code, 0x3B8428, "movzx", "eax, byte ptr [r9 + r8 + 0x9d]")
+            self.at(code, 0x3B8431, "mov", "byte ptr [rcx], al")
+            self.at(code, 0x3B8437, "mov", "byte ptr [rcx], 0")
+            # player_ui calls it for its iterated (local) player with its BasicPlayerInfos slot, into the byte it hands to
+            # its inventory model builds, before its target maintenance
+            pui = self.code(0x2BAA56, 0x40)
+            self.at(pui, 0x2BAA64, "mov", "rbx, qword ptr [rbp + 0x158]")
+            self.at(pui, 0x2BAA6B, "call", hex(0x9BF9E0))
+            self.at(pui, 0x2BAA70, "mov", "r8, rbx")
+            self.at(pui, 0x2BAA73, "lea", "rcx, [rbp + 0x2d5f0]")
+            self.at(pui, 0x2BAA7A, "mov", "edx, dword ptr [rax]")
+            self.at(pui, 0x2BAA7C, "call", hex(0x3B8410))
+            self.at(pui, 0x2BAA81, "movzx", "ecx, byte ptr [rsi + 0x1cd8]")
+            build = self.code(0x2BABB4, 0x10)
+            self.at(build, 0x2BABB4, "movzx", "ecx, byte ptr [rbp + 0x2d5f0]")
+            self.assertTrue(MERGE < 0x2BAA56 < PLAYER_UI + 0x6A1C)
+            # the program catalog: player_ui (a client program) reads what the adapter reads, in the update it opens from
+            catalog = json.loads((ROOT / "sigdb/programs/client" / f"{SHA}.json").read_text())
+            pui_lists = next(p for p in catalog["programs"] if p["name"] == "player_ui")["lists"]
+            self.assertIn("ClientInteractionOffer", pui_lists["other_read"])
+            self.assertIn("ClientInteractionLock", pui_lists["other_read"])
+            self.assertIn("InteractionLock", pui_lists["other_tpl"])
+            self.assertIn("BasicPlayerInfos", pui_lists["sys_read"])
+            # the reflection catalog: layouts and hashes; the names are the exe's own
+            types = json.loads((ROOT / "sigdb/types/client" / f"{SHA}.json").read_text())
+            by = {t["qualifiedName"]: t for t in types["types"] if isinstance(t, dict) and "qualifiedName" in t}
+            for name, (h, fields) in VIEW.items():
+                with self.subTest(component=name):
+                    t = by["keen::ecs::" + name]
+                    self.assertEqual(int(t["hash"], 16), h)
+                    self.assertEqual(fnv("keen::ecs::" + name), h)
+                    offsets = {f["name"]: f["offset"] for f in t["fields"]}
+                    for field, at in fields.items():
+                        self.assertEqual(offsets[field], at, field)
+                    self.assertIn(b"keen::ecs::" + name.encode() + b"\x00", self.image.img)
+            self.assertEqual(by["keen::ecs::ClientInteractionOffer"]["size"], 12)
+            self.assertEqual(by["keen::ecs::ClientInteractionLock"]["size"], 1)
+            # the adapter reads exactly these
+            source = (ROOT / "native/core/src/services/ui_native_entity_screens.cpp").read_text(encoding="utf-8")
+            got = dict(re.findall(r"constexpr uint32_t (kView[A-Za-z]+) = (0x[0-9a-f]+)u;", source))
+            self.assertEqual({k: int(v, 16) for k, v in got.items()},
+                             {"kViewOffer": VIEW["ClientInteractionOffer"][0],
+                              "kViewLockState": VIEW["ClientInteractionLock"][0],
+                              "kViewLock": VIEW["InteractionLock"][0]})
+            line = "kViewOffered" + source.split("constexpr int64_t kViewOffered")[1].split(";")[0]
+            offs = {k: int(v, 16) for k, v in re.findall(r"(kView[A-Za-z]+) = (0x[0-9a-f]+)", line)}
+            self.assertEqual(offs, {"kViewOffered": 0x8, "kViewItemUsed": 0, "kViewLockItem": 0x10,
+                                    "kViewLockPermission": 0x14})
+            self.assertIn('"BasicPlayerInfos"', source)
+            self.assertIn('"ui/EntityViewPermissions", "ui/EntityViewPermissionsCall"', source)
 
         # ---- the setter's back ----
 

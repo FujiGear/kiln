@@ -35,7 +35,9 @@
 //
 // v2 (chest 22, factory 28, altar 12): the head request is asked to the server first (link ask; answer() brings its yes or
 // its refusal; no link or no server: SERVER_MISSING; no answer in KILN_UI_ENTITY_SCREENS_SERVER_FRAMES: NOT_CONFIRMED).
-// After a yes it goes through the same seam. A factory is refused before asking the game when play+base_valid is 0 (the
+// After a yes it goes through the same seam, only while the yes is fresh (KILN_UI_ENTITY_SCREENS_YES_MS from the
+// question) and the client's own view of the press rules agrees (client_view(), read in the same update just before the
+// seam writes: offered, the lock's permission, a required item used; a disagreement waits, bounded). A factory is refused before asking the game when play+base_valid is 0 (the
 // local player stands in no base: the game finds the factory row only inside the station's base). The look reads what
 // the game's drawers read: chest = HUD 22, the target and both models in play+models (count, stride: the target's and
 // play.entity's, ChestWindow's own two lookups; tested before the HUD, as the game's queued close may have reset it);
@@ -112,11 +114,22 @@ constexpr Twin kChestTwins[] = {{"ui/EntityChestWindow", "ui/EntityChestCasesCal
 constexpr Twin kFactoryTwins[] = {{"ui/EntityFactorySilent", "ui/EntityFactoryRowExit"}};
 constexpr Twin kAltarTwins[] = {{"ui/EntityAltarRefusal", "ui/EntityAltarGateExit"}};
 constexpr uint64_t kModelsMax = 256;  // models looked at (the game keeps the player's, the target's and a few more)
+// v2: the client's own view of the press rules, checked again at the open (review-es2): every v2 kind needs it. The
+// player-UI update itself reads these (client 26430625's program catalog: player_ui reads ClientInteractionOffer and
+// ClientInteractionLock, the InteractionLock template and BasicPlayerInfos, and calls PlayerPermissions for the local
+// player); the layouts are the reflection catalog's (ui_entity_screens_v2_sigdb_test.py checks every value below).
+constexpr const char* kViewRow = "ui.entity_screens.view";
+constexpr Twin kViewTwins[] = {{"ui/EntityViewPermissions", "ui/EntityViewPermissionsCall"}};
+constexpr uint32_t kViewOffer = 0x8598ad86u;  // keen::ecs::ClientInteractionOffer {verbId, lastAcceptionId, isOffered}
+constexpr uint32_t kViewLockState = 0xf4158d17u;  // keen::ecs::ClientInteractionLock {itemUsed}
+constexpr uint32_t kViewLock = 0xfba1f222u;       // keen::ecs::InteractionLock (template data)
+constexpr int64_t kViewOffered = 0x8, kViewItemUsed = 0x0, kViewLockItem = 0x10, kViewLockPermission = 0x14;
 
 struct Layout {
     int64_t target = 0, workshop = 0, hud = 0, entity = 0;
     uintptr_t merge = 0, setter = 0;
     int64_t models = 0, count = 0, stride = 0, row = 0, base_valid = 0, altar_level = 0, altar_base = 0;
+    uintptr_t perms = 0;  // v2: the game's PlayerPermissions (the client view)
     uint32_t kinds = 0;  // bit (1u << kind) for each kind available
 };
 Layout g_layout;  // written before the hook is published (ensure, then install_on_tick)
@@ -334,11 +347,45 @@ uint32_t look2(const Request& h, uint8_t hud, uint32_t target, const Seen2& s, b
     }
 }
 
+// v2: the press rules this client sees in its own replicated state, for the local player and `target` (review-es2):
+// the entity offers an interaction now (ClientInteractionOffer.isOffered), its lock's requiredPermission is in the
+// local player's permission bits (the game's PlayerPermissions with this client's BasicPlayerInfos), and a required item
+// was used on the lock (ClientInteractionLock.itemUsed). *why NONE: it agrees with the server's yes. Missing data
+// refuses (stricter than the game alone, never weaker). False: PlayerPermissions faulted. Game code: no lock held.
+bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
+    *why = KILN_UI_ENTITY_SCREEN_WHY_NONE;
+    const Env& e = env();
+    const uintptr_t w = e.client_world ? e.client_world() : 0;
+    const uintptr_t offer = w ? e.component(w, kViewOffer, target) : 0;
+    uint8_t offered = 0;
+    if (!offer || !game_read(offer + kViewOffered, &offered) || !offered)
+        return *why = KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, true;
+    const uintptr_t lock = e.template_component(w, kViewLock, target);
+    if (!lock) return true;
+    uint8_t required = 0;
+    uint32_t item = 0;
+    if (!game_read(lock + kViewLockPermission, &required) || !game_read(lock + kViewLockItem, &item))
+        return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
+    if (required) {
+        uint8_t perm = 0;
+        const uintptr_t infos = e.singleton(w, "BasicPlayerInfos");
+        if (infos && !e.call_permissions(g_layout.perms, local, infos, &perm)) return false;
+        if ((perm & required) != required) return *why = KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, true;
+    }
+    if (item) {
+        const uintptr_t state = e.component(w, kViewLockState, target);
+        uint8_t used = 0;
+        if (!state || !game_read(state + kViewItemUsed, &used) || !used) return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
+    }
+    return true;
+}
+
 // ---- the game's player-UI update (the client's main thread) ----
 
 void merge(uintptr_t play) {
     uint64_t head = 0;
     uint32_t head_target = 0, head_kind = 0;
+    bool head_opens = false;  // a v2 head with the server's yes, not asked yet: the client view is checked
     {
         std::lock_guard lk(g->mu);
         if (g->queue.empty()) return;
@@ -346,6 +393,7 @@ void merge(uintptr_t play) {
         head = h.id;
         head_target = h.target;
         head_kind = h.kind;
+        head_opens = v2(h.kind) && h.server == 2 && !h.asked;
     }
     ClientNow c{};
     if (!env().client || !env().client(&c) || !c.local_player) return;
@@ -360,6 +408,11 @@ void merge(uintptr_t play) {
         return;
     Seen2 seen;
     if (v2(head_kind) && !read_seen2(play, head_target, entity, &seen)) return;
+    uint32_t view = KILN_UI_ENTITY_SCREEN_WHY_NONE;
+    if (head_opens && !client_view(head_target, entity, &view)) {
+        off(KILN_UI_ENTITY_SCREEN_FAILED, "the game's PlayerPermissions faulted inside Kiln's call");
+        return;
+    }
     uint64_t id = 0;
     uint32_t want = 0;
     uint8_t screen = 0;
@@ -401,6 +454,12 @@ void merge(uintptr_t play) {
                 // the local player stands in no base: the game would leave HUD 28 up empty; never asked
                 not_opened_locked(h, KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_STATION_BASE);
                 g->queue.pop_front();
+                return;
+            }
+            if (v2(h.kind) && (!head_opens || view != KILN_UI_ENTITY_SCREEN_WHY_NONE)) {
+                // the client's own view disagrees with the server's yes (it may lag the server): it waits, bounded by
+                // the yes's time and the step's frames, and ends with the client's reason; never opened meanwhile
+                h.wait_why = head_opens ? view : h.wait_why;
                 return;
             }
             id = h.id;
@@ -608,6 +667,19 @@ bool ensure(std::string* why) {
                 &off2) &&
         altar_hud == l.hud)
         l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR;
+    // every v2 kind needs the client's own view of the press rules (review-es2): without it none opens
+    const Env& ev = env();
+    const bool readers = ev.client_world && ev.component && ev.template_component && ev.singleton && ev.call_permissions;
+    if (!readers || !kind_on(kViewRow, nullptr, 0, nullptr, kViewTwins, std::size(kViewTwins), &off2) ||
+        !sig_symbol("ui/EntityViewPermissions", &l.perms)) {
+        if (!readers) off2 = "the client world's readers (GetComponent, GetTemplateComponent) did not resolve";
+        if (l.kinds & ((1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
+                       (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR)))
+            off2 = "chests, factories and altars need the client's view of the press rules: " + off2;
+        l.kinds &= ~((1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
+                     (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR));
+        l.perms = 0;
+    }
     if (!off2.empty())
         logf(KILN_LOG_WARN, "ui.entity_screens: a chest, factory or altar screen is not available: %s", off2.c_str());
     // kiln.ui publishes kiln.ui after the core started: not there yet is no verdict

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Since 0.2.0-dev.32.3 the chest (22), factory (28) and Flame Altar (12) screens have their own features below (ui.entity_screens.chest, .factory, .altar): what proves each opened, read by Kiln's look; they open only after the server's yes (server.d/ui-entity-check.json).",
+  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Since 0.2.0-dev.32.3 the chest (22), factory (28) and Flame Altar (12) screens have their own features below (ui.entity_screens.chest, .factory, .altar): what proves each opened, read by Kiln's look; they open only after the server's yes (server.d/ui-entity-check.json). Review es2 (0.2.0-dev.32.3): ui.entity_screens.view is the client's own view of the press rules, checked again at the open of every v2 kind (the entity offered now, the lock's requiredPermission in the local player's permission bits, a required item used on the lock): the game's PlayerPermissions, which the player-UI update itself calls for the local player; without it no v2 kind opens.",
   "symbols": {
     "ui/EntityScreenUpdate": {
       "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
@@ -279,6 +279,22 @@
           "pattern": "B2 01 48 8B CB E8 {ui/EntityAltarToggle:rel32}"
         }
       ]
+    },
+    "ui/EntityViewPermissions": {
+      "comment": "PlayerPermissions (C 0x3b8410; whole body, a leaf): out = BasicPlayerInfos[id-1]+0x9d (stride 0xa0) when id is 1..1023 and the record's first dword is id, else 0. Called by kiln.ui.entityscreens at the open of a chest, factory or altar for the local player with the client world's BasicPlayerInfos (the client view, review-es2). Independent anchor of ui.entity_screens.view (ui.entity_check's ui/EntityCheckPermissions names the same body); not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "8D 42 FF 3D FE 03 00 00 77 1D 4C 8D 0C 80 49 C1 E1 05 43 39 14 01 75 0F 43 0F B6 84 01 9D 00 00 00 88 01 48 8B C1 C3 C6 01 00 48 8B C1 C3"
+        }
+      ]
+    },
+    "ui/EntityViewCall": {
+      "comment": "player_ui +0x2626 (C 0x2baa56): the player-UI update's own permission byte for its iterated (local) player: IterEntity, then PlayerPermissions(&[rbp+0x2d5f0], id, [rbp+0x158] = its BasicPlayerInfos sys_read slot), the byte it hands to its inventory model builds (C 0x2babb4); right before the target maintenance (+0x2651). Capture site of ui/EntityViewPermissionsCall: Kiln calls the function the game calls here, with the same kind of arguments.",
+      "find": [
+        {
+          "pattern": "48 8B 8D E0 D5 02 00 48 8D 95 54 06 00 00 48 8B 9D 58 01 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D F0 D5 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32} 0F B6 8E D8 1C 00 00 80 F9 01"
+        }
+      ]
     }
   },
   "constants": {
@@ -448,6 +464,21 @@
         "steam_build": 26430625,
         "level": "static",
         "runtime_requirement": "kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+      }
+    },
+    "ui.entity_screens.view": {
+      "symbols": [
+        "ui/EntityViewPermissions",
+        "ui/EntityViewCall",
+        "ui/EntityViewPermissionsCall"
+      ],
+      "constants": [],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."
       }
     }
   }

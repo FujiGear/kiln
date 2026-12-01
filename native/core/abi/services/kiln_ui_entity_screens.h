@@ -12,9 +12,13 @@
  * selection, the press's locks, the screen the press would open) and Kiln opens only on a yes. The question goes to the
  * server through a link Kiln's managed side sets (link, answer): Kiln.Ui sends it on its network channel, or on a host
  * asks its own server world. No link, or a server without that channel: NOT_OPENED with SERVER_MISSING, never a
- * client-only open. A factory opens only while the local player stands in a base (the game shows a station's
- * production only from inside its base): else NOT_IN_STATION_BASE before asking; in another base than the station's
- * the game leaves its screen up empty, so Kiln puts the HUD back (the game's own back) and answers NOT_IN_STATION_BASE.
+ * client-only open. A yes opens only within KILN_UI_ENTITY_SCREENS_YES_MS of the question, and only while the press
+ * rules this client sees itself agree (the entity offers an interaction, its lock's permission is in the local player's
+ * permission bits, a required item was used on the lock; sigdb feature ui.entity_screens.view, required by every v2
+ * kind): a disagreement waits within the step's frames, then ends with the client's reason. A factory opens only while
+ * the local player stands in a base (the game shows a station's production only from inside its base): else
+ * NOT_IN_STATION_BASE before the game is asked; in another base than the station's the game leaves its screen up empty,
+ * so Kiln puts the HUD back (the game's own back) and answers NOT_IN_STATION_BASE.
  *
  * The entity: an id of this client's world (on a host the same as the server world's), present there now, with a
  * crafting workshop (the game reads it from the entity itself). Kiln adds no distance limit: the game's own open path

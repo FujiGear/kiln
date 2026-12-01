@@ -927,6 +927,31 @@ uint32_t KILN_CALL fake_ask(uint64_t id, KilnEntity target, uint32_t screen, voi
     if (on_asked) on_asked(asked_server.back());
     return link_sends;
 }
+// The client world's replicated view of the press rules (review-es2): ClientInteractionOffer {isOffered +8},
+// ClientInteractionLock {itemUsed +0}, the InteractionLock template {requiredItem +0x10, requiredPermission +0x14},
+// BasicPlayerInfos and the game's PlayerPermissions (the local player's permission bits).
+constexpr uint32_t kClientOfferHash = 0x8598ad86u, kClientLockHash = 0xf4158d17u, kLockHash = 0xfba1f222u;
+alignas(16) uint8_t client_world_obj[16], view_perms_code[16];
+std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> view_comps, view_templates;
+std::vector<uint8_t> client_infos(16 * 0xa0);
+uint8_t local_perms = 0xff;
+bool perms_faults = false;
+struct PermsCall {
+    uint32_t id;
+    uintptr_t infos;
+};
+std::vector<PermsCall> perms_calls;
+uint8_t* view_comp(uint32_t hash, uint32_t e, size_t n) {
+    auto& v = view_comps[{hash, e}];
+    v.assign(n, 0);
+    return v.data();
+}
+uint8_t* view_lock(uint32_t e) {  // the InteractionLock template of e
+    auto& v = view_templates[{kLockHash, e}];
+    v.assign(0x100, 0);
+    return v.data();
+}
+
 void setup2(bool linked = true) {
     setup();
     v2_world = true;
@@ -948,6 +973,34 @@ void setup2(bool linked = true) {
              {"ui/EntityChestModelsExit", 0x1011}, {"ui/EntityFactorySilent", 0x1020}, {"ui/EntityFactoryRowExit", 0x1020},
              {"ui/EntityAltarRefusal", 0x1040}, {"ui/EntityAltarGateExit", 0x1040}})
         fake::symbols[n] = v;
+    open.insert("ui.entity_screens.view");
+    fake::symbols["ui/EntityViewPermissions"] = addr(view_perms_code);
+    fake::symbols["ui/EntityViewPermissionsCall"] = addr(view_perms_code);
+    view_comps.clear();
+    view_templates.clear();
+    for (uint32_t e : {kChest, kStationE, kAltar, kNoInv}) view_comp(kClientOfferHash, e, 12)[8] = 1;  // offered
+    local_perms = 0xff;
+    perms_faults = false;
+    perms_calls.clear();
+    Env& ev = env();
+    ev.client_world = []() -> uintptr_t { return addr(client_world_obj); };
+    ev.component = [](uintptr_t w, uint32_t hash, uint32_t e) -> uintptr_t {
+        auto it = view_comps.find({hash, e});
+        return w == addr(client_world_obj) && it != view_comps.end() ? addr(it->second.data()) : 0;
+    };
+    ev.template_component = [](uintptr_t w, uint32_t hash, uint32_t e) -> uintptr_t {
+        auto it = view_templates.find({hash, e});
+        return w == addr(client_world_obj) && it != view_templates.end() ? addr(it->second.data()) : 0;
+    };
+    ev.singleton = [](uintptr_t w, const char* name) -> uintptr_t {
+        return w == addr(client_world_obj) && std::string(name) == "BasicPlayerInfos" ? addr(client_infos.data()) : 0;
+    };
+    ev.call_permissions = [](uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) {
+        perms_calls.push_back({id, infos});
+        if (fn != addr(view_perms_code) || perms_faults) return false;
+        *out = id == kLocal && infos == addr(client_infos.data()) ? local_perms : 0;
+        return true;
+    };
     asked_server.clear();
     link_sends = 1;
     on_asked = nullptr;
@@ -988,6 +1041,10 @@ void es2_table_and_kinds() {
         {"the altar's twins disagree", [] { fake::symbols["ui/EntityAltarGateExit"] = 0x9999; },
          v1 | (1u << CHEST) | (1u << FACTORY)},
         {"the chest's target field not v1's", [] { fake::constants["ui/entity_chest.target"] = 0x2c58; }, v1 | (1u << ALTAR)},
+        // review-es2: no client view of the press rules, no v2 kind (never an open the client cannot check itself)
+        {"no client view feature", [] { open.erase("ui.entity_screens.view"); }, v1},
+        {"the client view's twins disagree", [] { fake::symbols["ui/EntityViewPermissionsCall"] = 0x9998; }, v1},
+        {"no client world reader", [] { env().component = nullptr; }, v1},
     };
     for (const auto& c : cases) {
         setup2();
@@ -1328,6 +1385,110 @@ void es2_yes_fresh() {
           KILN_UI_ENTITY_SCREENS_YES_MS);
 }
 
+// Review (review-es2): at the open the client checks the press rules it sees in its own replicated state too (the offer,
+// the lock's permission against the local player's permission bits, a required item not yet used): it opens only when
+// the server's yes and its own view agree. A disagreement waits (the client's view may lag the server's) within the
+// yes's time and the step's frames, then ends with the client's reason; nothing is written meanwhile.
+void es2_client_view() {
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t why;
+    };
+    const Case cases[] = {
+        {"not offered now (this client's view)", [] { view_comps[{kClientOfferHash, kChest}][8] = 0; },
+         KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED},
+        {"no offer this client knows", [] { view_comps.erase({kClientOfferHash, kChest}); },
+         KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED},
+        {"a lock permission the local player lacks", [] { view_lock(kChest)[0x14] = 0x02; local_perms = 0x01; },
+         KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION},
+        {"a required item not used yet", [] { uint32_t i = 77; std::memcpy(view_lock(kChest) + 0x10, &i, 4);
+                                             view_comp(kClientLockHash, kChest, 1)[0] = 0; },
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED},
+        {"a required item, no lock state this client knows", [] { uint32_t i = 77;
+                                                                  std::memcpy(view_lock(kChest) + 0x10, &i, 4); },
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED},
+    };
+    for (const auto& c : cases) {
+        setup2();
+        prepared();
+        c.make();
+        const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+        ui_frame();
+        answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+        for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(a); ++i) step();
+        CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, c.why) && writes.empty() && setter_calls.empty(),
+              "entity screens v2 client view: the server's yes but %s -> NOT_OPENED %u, nothing written (%u)", c.name,
+              c.why, result_of(a) ? result_of(a)->r.why : 0);
+    }
+    struct Pass {
+        const char* name;
+        std::function<void()> make;
+    };
+    const Pass passes_[] = {
+        {"a lock permission the local player has", [] { view_lock(kChest)[0x14] = 0x06; local_perms = 0x07; }},
+        {"a required item used", [] { uint32_t i = 77; std::memcpy(view_lock(kChest) + 0x10, &i, 4);
+                                      view_comp(kClientLockHash, kChest, 1)[0] = 1; }},
+        {"a lock without a permission or an item", [] { view_lock(kChest)[0x19] = 1; }},
+    };
+    for (const auto& p : passes_) {
+        setup2();
+        prepared();
+        p.make();
+        const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+        yes_and_open();
+        CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2 client view: %s -> OPENED", p.name);
+    }
+    // the permission is the game's PlayerPermissions(the local player, this client's BasicPlayerInfos)
+    setup2();
+    prepared();
+    view_lock(kChest)[0x14] = 0x02;
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && !perms_calls.empty() && perms_calls[0].id == kLocal &&
+              perms_calls[0].infos == addr(client_infos.data()),
+          "entity screens v2 client view: PlayerPermissions(the local player, the client's BasicPlayerInfos)");
+    // the client's view catches up within the wait: opens then
+    setup2();
+    prepared();
+    view_comps[{kClientOfferHash, kChest}][8] = 0;
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(!result_of(c) && writes.empty(), "entity screens v2 client view: a disagreement waits, nothing written");
+    view_comps[{kClientOfferHash, kChest}][8] = 1;
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2 client view: the view agreeing later opens it");
+    // a faulting PlayerPermissions: FAILED, off for the session
+    setup2();
+    prepared();
+    view_lock(kChest)[0x14] = 0x02;
+    perms_faults = true;
+    const uint64_t d = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_FAILED) && writes.empty() && !entscreens::g_on.load(),
+          "entity screens v2 client view: a faulting PlayerPermissions -> FAILED, off for the session");
+    // v1 kinds never read the view
+    setup2();
+    prepared();
+    view_comps.clear();
+    const uint64_t e = ask(fake::owner("mod:v2"), 500, NPC);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_OPENED) && perms_calls.empty(),
+          "entity screens v2 client view: an NPC's crafting screen (v1) does not read it");
+}
+
 }  // namespace estest
 
 static void native_entity_screens_tests() {
@@ -1358,6 +1519,7 @@ static void native_entity_screens_tests() {
     estest::es2_local_player_and_order();
     estest::es2_hosted_cancel_world();
     estest::es2_yes_fresh();
+    estest::es2_client_view();
     estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
 }

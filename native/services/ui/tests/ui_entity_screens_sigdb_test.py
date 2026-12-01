@@ -451,10 +451,10 @@ def cases(client, server):
             source = (ROOT / "native/core/src/services/ui_native_entity_screens.cpp").read_text(encoding="utf-8")
             gate = self.doc["features"][FEATURE]["qualification"]["exe_sha256"]
             self.assertEqual(re.findall(r'kMeasuredClient = "([0-9a-f]{64})"', source), [gate])
-            # v1's names (v2's chest, factory and altar names are ui_entity_screens_v2_sigdb_test.py's)
+            # v1's names (v2's chest, factory, altar and client view names are ui_entity_screens_v2_sigdb_test.py's)
             named = {n for n in re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source)
                      if not n.startswith(("ui/entity_chest.", "ui/entity_factory.", "ui/entity_altar.", "ui/EntityChest",
-                                          "ui/EntityFactory", "ui/EntityAltar"))}
+                                          "ui/EntityFactory", "ui/EntityAltar", "ui/EntityView"))}
             self.assertEqual(named, {"ui/EntityScreenMerge", "ui/EntityScreenSetter", "ui/entity_screens.target",
                                      "ui/entity_screens.workshop", "ui/entity_screens.hud", "ui/entity_screens.entity"})
             self.assertTrue(named <= set(self.doc["features"][FEATURE]["symbols"]) | set(CONSTANTS))

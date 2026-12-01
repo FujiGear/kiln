@@ -161,6 +161,14 @@ struct Env {
     // false = it faulted.
     bool (*call_entity_screen_ask)(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen, void* user,
                                    uint32_t* sent) = nullptr;
+    // v2's client view of the press rules (review-es2): the client world (0 = none); its components (GetComponent:
+    // dynamic, GetTemplateComponent: template data) and singletons, guarded (0 = none or faulted); the game's
+    // PlayerPermissions(&out, id, infos) under a structured-exception guard (false = it faulted).
+    uintptr_t (*client_world)() = nullptr;
+    uintptr_t (*component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
+    uintptr_t (*template_component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
+    uintptr_t (*singleton)(uintptr_t world, const char* name) = nullptr;
+    bool (*call_permissions)(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
