@@ -668,26 +668,67 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gameplay",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ],
+        "symbols": [
+          "SimStep",
+          "gameplay/DeliverEvents"
+        ]
+      },
+      "writes": [
+        {
+          "what": "pending ECS events in the per-job buffers read in Pre (before DeliverEvents) and, for a zone's denial, changed",
+          "constants": [
+            "gameplay/storage.pending",
+            "gameplay/storage.pending_count",
+            "gameplay/buffer.used",
+            "gameplay/buffer.stride",
+            "gameplay/record.size"
+          ],
+          "literals": [
+            "native/services/gameplay/gameplay.cpp:490 record.size must be 6, buffer.used 0x10, stride >= 0x18"
+          ],
+          "at": "native/services/gameplay/intercept.cpp:180-215"
+        }
+      ],
+      "api": [
+        "Gameplay.Intercept"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gameplay.json:352"
-      ]
+        "native/services/gameplay/gameplay.cpp:486-494",
+        "native/services/gameplay/intercept.cpp:1-6",
+        "native/services/gameplay/intercept.cpp:180-215"
+      ],
+      "confidence": "guess",
+      "note": "the file says the events are 'readable and still changeable'; which change path runs was not walked"
     },
     "gameplay.kinds": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gameplay",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "GetComponent"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "api": [
+        "Gameplay"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gameplay-protect.json:195"
-      ]
+        "native/services/gameplay/protect.cpp:616"
+      ],
+      "confidence": "guess",
+      "note": "entity kinds classified by component reads; not walked"
     },
     "gems.craft": {
       "kind": "sigdb-feature",
@@ -895,13 +936,21 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "items.read"
+        ]
+      },
+      "api": [
+        "Items.Catalog"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:456"
-      ]
+        "native/services/items/items.cpp:2202"
+      ],
+      "confidence": "checked",
+      "note": "the item registry walked for the catalog (max stack, flags)"
     },
     "items.costs.exact": {
       "kind": "managed-row",
@@ -1248,13 +1297,37 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ]
+      },
+      "writes": [
+        {
+          "what": "an item's fuel attribute written through the game's tracked write (WriteOther with the job tracker and write flag), then AttrChanged",
+          "via": [
+            "items/WriteOther",
+            "items/JobTracker",
+            "items/JobWriteFlag",
+            "items/AttrFind",
+            "items/AttrChanged"
+          ],
+          "constants": [
+            "items/attr.fuel"
+          ],
+          "at": "native/services/items/items.cpp:2294-2297"
+        }
+      ],
+      "api": [
+        "Items.Fuel"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:467"
-      ]
+        "native/services/items/items.cpp:2294-2297"
+      ],
+      "confidence": "guess",
+      "note": "the fuel write path's call site in fuel code was not opened; the resolve lines show the functions it needs"
     },
     "items.gear": {
       "kind": "sigdb-feature",
@@ -1895,26 +1968,69 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.read"
+        ],
+        "symbols": [
+          "spawn/CreateEntity",
+          "items/RecordBuild"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "item instances stamped: the entity id counter read and instance records built with durability/fuel/level attributes",
+          "via": [
+            "items/AttrFind",
+            "items/RecordBuild"
+          ],
+          "constants": [
+            "items/storage.next_id",
+            "items/queue.next_id",
+            "items/attr.durability",
+            "items/attr.durability_max",
+            "items/attr.fuel",
+            "items/attr.fuel_max",
+            "items/attr.level"
+          ],
+          "at": "native/services/items/items.cpp:2298-2317"
+        }
+      ],
+      "api": [
+        "Items.Instances",
+        "ItemInstanceRef"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:498"
-      ]
+        "native/services/items/items.cpp:2298-2317"
+      ],
+      "confidence": "guess",
+      "note": "whether stamping writes game memory or only reads the id counter was not settled from the resolve lines; class 4 until traced"
     },
     "items.inventory_kinds": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.items.inventory_kinds"
+        ]
+      },
+      "api": [
+        "InventoryOwners"
+      ],
       "evidence": [
         "managed/services/Kiln.Items/InventoryOwners.cs:38"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "inventory kinds read"
     },
     "items.lock_sources": {
       "kind": "sigdb-feature",
@@ -2037,65 +2153,176 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.items",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ]
+      },
+      "writes": [
+        {
+          "what": "stacks moved between inventories through the game's QuickStack/MoveAll/SlotTransfer inside a Kiln transaction",
+          "via": [
+            "items/QuickStack",
+            "items/MoveAll",
+            "items/SlotTransfer"
+          ],
+          "at": "native/services/items/items.cpp:2213-2221"
+        }
+      ],
+      "api": [
+        "Items.Move",
+        "Items.QuickStack",
+        "Items.MoveAll"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:475"
-      ]
+        "native/services/items/items.cpp:2213-2221",
+        "native/services/items/xfer.cpp:636-637"
+      ],
+      "confidence": "checked"
     },
     "items.names": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "items.read"
+        ],
+        "symbols": [
+          "items/SetString"
+        ]
+      },
+      "api": [
+        "Items.ContainerName"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:486"
-      ]
+        "native/services/items/items.cpp:2244-2260"
+      ],
+      "confidence": "checked",
+      "note": "container names read from the string table (its map must have the item registry's layout); writes are items.rename"
     },
     "items.pide_options": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/PideSpawn",
+          "mode": "steer",
+          "at": "native/services/items/pide.cpp:351"
+        }
+      ],
+      "writes": [
+        {
+          "what": "gear options at creation (unlock, gem slot, sockets) written into the item's pide list inside createPide",
+          "via": [
+            "items/PideSpawn",
+            "items/PideLevelIndex",
+            "items/CreatePide"
+          ],
+          "constants": [
+            "items/pide.list",
+            "items/pide.count",
+            "items/item.category",
+            "items/item.pid_entity"
+          ],
+          "literals": [
+            "native/services/items/pide.cpp:347-350 the PideSpawn site's code bytes compared (item_info::pide_spawn_code) before hooking"
+          ],
+          "at": "native/services/items/pide.cpp:330-352"
+        }
+      ],
+      "api": [
+        "Items.Create(options)"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:463"
-      ]
+        "native/services/items/pide.cpp:330-352"
+      ],
+      "confidence": "checked"
     },
     "items.program": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.items",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "items.read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's own item program registered into the game's program list (RegisterProgram inside RegisterAllPrograms)",
+          "via": [
+            "items/RegisterProgram",
+            "items/RegisterAllPrograms",
+            "items/IterBegin"
+          ],
+          "constants": [
+            "items/world.program_count",
+            "items/world.program_stride"
+          ],
+          "at": "native/services/items/items.cpp:754"
+        }
+      ],
+      "api": [
+        "Items (program-thread work)"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:447"
-      ]
+        "native/services/items/items.cpp:2204-2206",
+        "native/services/items/items.cpp:754"
+      ],
+      "confidence": "guess",
+      "note": "the registration wraps RegisterAllPrograms; not walked past the call site"
     },
     "items.read": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "items/ItemRegistryFind",
+          "items/ComponentMapFind"
+        ],
+        "constants": [
+          "items/registry.components",
+          "items/registry.items",
+          "items/hmap.capacity",
+          "items/hmap.count",
+          "items/hmap.bits",
+          "items/hmap.keys",
+          "items/hmap.values",
+          "items/setup_c.initialized",
+          "items/item.flags"
+        ]
+      },
+      "api": [
+        "Items.Inventory",
+        "Items.Read"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:452"
-      ]
+        "native/services/items/items.cpp:2193-2202"
+      ],
+      "confidence": "checked",
+      "note": "inventory components and item infos read through GetComponent and the registry maps"
     },
     "items.recipe": {
       "kind": "sigdb-feature",
@@ -2146,13 +2373,40 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.names"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a container renamed as the game's rename handler does: set_string with the old id, a tracked write of the name component, AddComponent; refused before the string table is full",
+          "via": [
+            "items/SetString",
+            "items/WriteComponentTick",
+            "items/AddComponent",
+            "items/StringsInsert"
+          ],
+          "constants": [
+            "items/strings.used",
+            "items/strings.limit",
+            "items/strings.map",
+            "items/strings.pool_cap",
+            "items/strings.pool_used",
+            "items/strings.bitmap"
+          ],
+          "at": "native/services/items/items.cpp:2262-2286"
+        }
+      ],
+      "api": [
+        "Items.Rename"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:491"
-      ]
+        "native/services/items/items.cpp:2262-2290"
+      ],
+      "confidence": "checked"
     },
     "items.result_peek": {
       "kind": "managed-row",
@@ -2160,95 +2414,187 @@
         "client",
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ]
+      },
+      "api": [
+        "Items (result peek)"
+      ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:17",
-        "managed/Kiln.TestKit/Fakes/ItemsTable.cs:879"
-      ]
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:17"
+      ],
+      "confidence": "guess",
+      "note": "peeks a transaction's result (a read)"
     },
     "items.scan": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "items.read"
+        ]
+      },
+      "api": [
+        "Items.Scan"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:471"
-      ]
+        "native/services/items/items.cpp:2203"
+      ],
+      "confidence": "checked",
+      "note": "entities' inventories found through the storage's entity map (ReadOtherImpl, HashMapFindEntity: reads)"
     },
     "items.storage": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items.storage",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "saves/CapturesDone",
+          "mode": "steer",
+          "at": "native/services/items/storage.cpp:1859"
+        }
+      ],
+      "writes": [
+        {
+          "what": "extra player storage pages: records written into the character's saved structure, page entities created and destroyed, client transfers guarded",
+          "via": [
+            "items/RecordWrite",
+            "items/RecordFromStack",
+            "items/CreateEntity",
+            "items/PideFromRecord",
+            "characters/JoinApply",
+            "characters/Write",
+            "items/StorageDestroyEntity"
+          ],
+          "constants": [
+            "characters/struct.equip0",
+            "characters/struct.equip1",
+            "characters/struct.equip_last",
+            "characters/struct.extra_pages",
+            "characters/struct.list",
+            "characters/struct.main_pages",
+            "characters/struct.refs",
+            "items/record.stride",
+            "items/record.binding.durability",
+            "items/record.binding.level",
+            "items/record.binding.gem"
+          ],
+          "at": "native/services/items/storage.cpp:1812-1860"
+        }
+      ],
+      "api": [
+        "PlayerStorage"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/player-storage.json:585"
-      ]
+        "native/services/items/storage.cpp:1812-1860",
+        "native/services/items/storage.cpp:157"
+      ],
+      "confidence": "guess",
+      "note": "large service; the resolve lines name every layout; the guard (items/guard.*) and persistence paths were not walked"
     },
     "items.storage.client": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.items.storage",
+          "kiln.net"
+        ]
+      },
+      "api": [
+        "PlayerStorage"
+      ],
       "evidence": [
-        "managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs:1051",
         "managed/services/Kiln.Items/PlayerStorage.cs:468"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "the client's view of extra storage pages (Kiln channel)"
     },
     "items.storage.main_page_baseline": {
       "kind": "service-row",
       "sides": [
         "server"
       ],
-      "producer": "kiln.items",
+      "producer": "kiln.items.storage",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "items.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the main page's baseline kept for extra pages",
+          "at": "native/services/items/storage.cpp:215"
+        }
+      ],
       "evidence": [
         "native/services/items/storage.cpp:215"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "the main page's baseline kept for extra pages; not walked"
     },
     "items.storage.persist": {
       "kind": "service-row",
       "sides": [
         "server"
       ],
-      "producer": "kiln.items",
+      "producer": "kiln.items.storage",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "items.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "extra pages persisted with the character save",
+          "at": "native/services/items/storage.cpp:1861"
+        }
+      ],
       "evidence": [
-        "native/services/items/storage.cpp:1861",
-        "native/services/items/storage.cpp:1960"
-      ]
+        "native/services/items/storage.cpp:1861"
+      ],
+      "confidence": "guess",
+      "note": "extra pages persisted with the character save; not walked"
     },
     "items.storage.persistence_health": {
       "kind": "service-row",
       "sides": [
         "server"
       ],
-      "producer": "kiln.items",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items.storage",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "items.storage"
+        ]
+      },
       "evidence": [
-        "native/services/items/storage.cpp:545",
-        "native/services/items/storage.cpp:582"
-      ]
+        "native/services/items/storage.cpp:545"
+      ],
+      "confidence": "guess",
+      "note": "the persistence's health (failed or late writes); not walked"
     },
     "items.tool_wear_debit": {
       "kind": "sigdb-feature",
@@ -2357,39 +2703,142 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "inventory transactions Kiln builds and commits (add/remove items through the game's InventoryTx, rollback on failure)",
+          "via": [
+            "items/InventoryTxCtor",
+            "items/InventoryTxInit",
+            "items/InventoryAddItems",
+            "items/InventoryRemoveItems",
+            "items/InventoryCommit",
+            "items/InventoryRollback",
+            "items/InventoryFreeArrays"
+          ],
+          "constants": [
+            "items/tx.result",
+            "items/tx.ops",
+            "items/tx.operator",
+            "items/setup.operator",
+            "items/setup_c.initialized"
+          ],
+          "literals": [
+            "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
+            "native/services/items/items.cpp:2187-2188 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
+          ],
+          "at": "native/services/items/items.cpp:2173-2190"
+        }
+      ],
+      "api": [
+        "Items.Give",
+        "Items.Take",
+        "Items.Transaction"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:439"
-      ]
+        "native/services/items/items.cpp:2173-2190",
+        "native/services/items/engine.h:188"
+      ],
+      "confidence": "checked"
     },
     "items.transfer": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.items",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ]
+      },
+      "writes": [
+        {
+          "what": "area deposit and quick stack across nearby containers",
+          "via": [
+            "items/AreaDeposit",
+            "items/QuickStack",
+            "items/MoveAll"
+          ],
+          "at": "native/services/items/items.cpp:2219-2222"
+        }
+      ],
+      "api": [
+        "Items.AreaDeposit"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:478"
-      ]
+        "native/services/items/items.cpp:2213-2222"
+      ],
+      "confidence": "checked"
     },
     "items.transfer.sort": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.items",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "items.transfer"
+        ],
+        "symbols": [
+          "gameplay/InventorySort"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/SortPut",
+          "mode": "steer",
+          "at": "native/services/items/xfer.cpp:599"
+        },
+        {
+          "symbol": "items/SortTake",
+          "mode": "steer",
+          "at": "native/services/items/xfer.cpp:600"
+        },
+        {
+          "symbol": "items/SortTxReady",
+          "mode": "steer",
+          "at": "native/services/items/xfer.cpp:601"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the game's sort keeps a keep-rule's stack in its slot (three mid links in the sort steer what it takes and puts)",
+          "via": [
+            "items/SortTxReady",
+            "items/SortTake",
+            "items/SortTakeNext",
+            "items/SortPut"
+          ],
+          "constants": [
+            "items/sort.tx",
+            "items/sort.pages",
+            "items/sort.input",
+            "gameplay/pi.sort.target"
+          ],
+          "literals": [
+            "native/services/items/items.cpp:2236-2238 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
+          ],
+          "at": "native/services/items/xfer.cpp:599-601"
+        }
+      ],
+      "api": [
+        "Items.KeepRules"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:481"
-      ]
+        "native/services/items/items.cpp:2223-2243",
+        "native/services/items/xfer.cpp:595-605"
+      ],
+      "confidence": "checked"
     },
     "kiln.gemcraft": {
       "kind": "service",
@@ -2489,13 +2938,30 @@
         "server",
         "client"
       ],
-      "producer": "kiln.internal.items",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln-internal entry into kiln.items' transactions",
+          "via": [
+            "items/InventoryCommit"
+          ],
+          "constants": [
+            "items/tx.result"
+          ],
+          "at": "native/services/items/items.cpp:2173-2190"
+        }
+      ],
       "evidence": [
         "native/services/items/items_internal.h:19"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "internal table; members not read"
     },
     "kiln.internal.toolwear": {
       "kind": "service",
@@ -2596,25 +3062,60 @@
         "server"
       ],
       "producer": "kiln.items",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.transaction",
+          "items.read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: transactions, moves, renames, fuel, gear options (see the feature rows)",
+          "via": [
+            "items/InventoryCommit",
+            "items/SetString",
+            "items/WriteOther"
+          ],
+          "constants": [
+            "items/tx.result",
+            "items/tx.ops"
+          ],
+          "literals": [
+            "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)"
+          ],
+          "at": "native/services/items/items.cpp:2173-2190"
+        }
+      ],
+      "api": [
+        "Items"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_items.h:36"
-      ]
+        "native/core/abi/services/kiln_items.h:36",
+        "native/services/items/items.cpp:2173-2320"
+      ],
+      "confidence": "checked"
     },
     "kiln.items.inventory_kinds": {
       "kind": "service",
       "sides": [
         "server"
       ],
-      "producer": "kiln.items.inventory_kinds",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "items.read"
+        ]
+      },
+      "api": [
+        "InventoryKindsNative"
+      ],
       "evidence": [
         "native/core/abi/services/kiln_items_inventory_kinds.h:35"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "a read table (inventory kinds of entities); not walked"
     },
     "kiln.items.layout": {
       "kind": "service",
@@ -2676,12 +3177,33 @@
         "server"
       ],
       "producer": "kiln.items.storage",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "items.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "items.storage: extra pages (see that row)",
+          "via": [
+            "items/RecordWrite"
+          ],
+          "constants": [
+            "characters/struct.extra_pages",
+            "items/record.stride"
+          ],
+          "at": "native/services/items/storage.cpp:1812-1860"
+        }
+      ],
+      "api": [
+        "StorageNative"
+      ],
       "evidence": [
         "native/core/abi/services/kiln_items_storage.h:88"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "highest class of its table"
     },
     "kiln.stations": {
       "kind": "service",
@@ -2819,39 +3341,103 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.markers",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.types"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "spawn/CreateEntity",
+          "mode": "observe",
+          "at": "native/services/markers/anchors.cpp:343"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/markers/anchors.cpp:344"
+        }
+      ],
+      "api": [
+        "Markers.Anchor"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/dev28-04-markers.json:8"
-      ]
+        "native/services/markers/anchors.cpp:1-10",
+        "native/services/markers/anchors.cpp:338-346"
+      ],
+      "confidence": "checked",
+      "note": "the observers forward every argument and the return unchanged; follow reads of transforms at Post check the reflected layouts through kiln.types"
     },
     "markers.client_map_steps": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.markers",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "world.storage",
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "SimStep",
+          "mode": "observe",
+          "at": "native/services/markers/surfaces.cpp:445"
+        }
+      ],
+      "api": [
+        "Markers"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/dev28-04-markers.json:117"
-      ]
+        "native/services/markers/surfaces.cpp:440-448"
+      ],
+      "confidence": "guess",
+      "note": "a SimStep link marking the end of each client step for the map rows; the link body was not read"
     },
     "players.client_action_hold": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.playerstate",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "symbols": [
+          "SimStep"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gameplay/DeliverEvents",
+          "mode": "steer",
+          "at": "native/services/players/playerstate.cpp:1434"
+        }
+      ],
+      "writes": [
+        {
+          "what": "client actions refused before the step's programs run (held in DeliverEvents)",
+          "via": [
+            "gameplay/DeliverEvents",
+            "players/InputApply"
+          ],
+          "at": "native/services/players/playerstate.cpp:1431-1436"
+        }
+      ],
+      "api": [
+        "PlayerStates.HoldClientActions"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/players.json:138"
-      ]
+        "native/services/players/playerstate.cpp:1431-1436"
+      ],
+      "confidence": "checked"
     },
     "rules.consume_buff": {
       "kind": "sigdb-feature",
@@ -2949,39 +3535,89 @@
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.spawn",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "entities destroyed through the game's DestroyEntity",
+          "via": [
+            "spawn/DestroyEntity"
+          ],
+          "at": "native/services/spawn/game.cpp:373"
+        }
+      ],
+      "api": [
+        "Spawn.Destroy"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/spawn.json:135"
-      ]
+        "native/services/spawn/game.cpp:373"
+      ],
+      "confidence": "checked"
     },
     "spawn.entities": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.spawn",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "GetEntityTransform"
+        ],
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "api": [
+        "Spawn.Entities"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/spawn.json:157"
-      ]
+        "native/services/spawn/game.cpp:375-379"
+      ],
+      "confidence": "checked",
+      "note": "the entity map and records read; entity_cap/records must sit at +0x10/+0x40 from the map (compiled relation)"
     },
     "spawn.templates": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.spawn",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "constants": [
+          "world.storage"
+        ]
+      },
+      "writes": [
+        {
+          "what": "entities spawned from templates (SpawnWrapper / CreateEntity)",
+          "via": [
+            "spawn/CreateEntity",
+            "SpawnWrapper"
+          ],
+          "constants": [
+            "spawn/registry.template_map",
+            "spawn/template.name",
+            "spawn/template.components"
+          ],
+          "at": "native/services/spawn/game.cpp:363-370"
+        }
+      ],
+      "api": [
+        "Spawn.Template",
+        "Spawn.Create"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/spawn.json:143"
-      ]
+        "native/services/spawn/game.cpp:362-390"
+      ],
+      "confidence": "checked"
     },
     "stations.client_view": {
       "kind": "sigdb-feature",
@@ -3592,13 +4228,29 @@
         "server"
       ],
       "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "world.storage",
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "WorldDestroy",
+          "mode": "observe",
+          "at": "native/core/src/tick.cpp:798"
+        }
+      ],
+      "api": [
+        "World lifecycle events"
+      ],
       "evidence": [
-        "sigdb/symbols/server.json:252",
-        "sigdb/symbols/client.json:264"
-      ]
+        "native/core/src/tick.cpp:709-720",
+        "native/core/src/tick.cpp:796-800"
+      ],
+      "confidence": "checked",
+      "note": "the WorldDestroy detour waits for the world's jobs, then calls on with the same argument (it reads the world's kind byte only)"
     }
   }
 }
