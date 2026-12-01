@@ -116,11 +116,17 @@
           ],
           "constants": [
             "chat/gs.chat",
-            "chat/max_text"
+            "chat/max_text",
+            "chat/gs.players",
+            "chat/gs.player_stride",
+            "chat/gs.players_size",
+            "chat/player.entity",
+            "chat/player.account"
           ],
           "literals": [
             "native/services/chat/chat.cpp:245 line types typed=0, notice=4",
-            "native/services/chat/chat.cpp:68 ChatResult/StrView/OptTime layouts passed to ChatLogAdd"
+            "native/services/chat/chat.cpp:68 ChatResult/StrView/OptTime layouts passed to ChatLogAdd",
+            "native/services/chat/chat.cpp:196 a connection record's index = handle & 0x3F"
           ],
           "at": "native/services/chat/chat.cpp:249-258"
         },
@@ -134,11 +140,13 @@
             "chat/node.handle",
             "chat/node.len",
             "chat/node.mask",
-            "chat/sys.readers"
+            "chat/sys.readers",
+            "chat/player.peer"
           ],
           "literals": [
             "native/services/chat/chat.cpp:271 pending size = len + 0x17 rounded up to 4",
-            "native/services/chat/chat.cpp:272 at most 32 readers (mask bits)"
+            "native/services/chat/chat.cpp:272 at most 32 readers (mask bits)",
+            "native/services/chat/chat.cpp:200 the recipient's reader = peer & 0x7F"
           ],
           "at": "native/services/chat/chat.cpp:259-281"
         }

@@ -1306,7 +1306,7 @@
       },
       "writes": [
         {
-          "what": "an item's fuel attribute written through the game's tracked write (WriteOther with the job tracker and write flag), then AttrChanged",
+          "what": "a container's water (its Fuel attribute's current value) written through the game's tracked write (WriteOther with the job tracker and write flag, only when it returns the block Kiln read), then AttrChanged for the attribute's own clamp",
           "via": [
             "items/WriteOther",
             "items/JobTracker",
@@ -1314,20 +1314,25 @@
             "items/AttrFind",
             "items/AttrChanged"
           ],
-          "constants": [
-            "items/attr.fuel"
+          "literals": [
+            "native/services/items/engine.cpp:725-745 the Fuel component's attribute block {u32 group; u16 values offset at +4; u8 flags at +6 (bit 0: has values); u8 count at +7; s32 values[]}",
+            "native/services/items/engine.cpp:736 an attribute descriptor's value index (u16) at +0xC",
+            "native/services/items/engine.h:203-204 attribute ids Fuel 0x05b0bf75 and FuelMax 0xa00e2601 (FNV-1a of the attributes' GUIDs)",
+            "native/services/items/engine.cpp:812-815 an Inventory component's 8 slots of 12 bytes {u32 item; u32 count; u32 item entity} (the container walk)"
           ],
-          "at": "native/services/items/items.cpp:2294-2297"
+          "at": "native/services/items/engine.cpp:761-782"
         }
       ],
       "api": [
         "Items.Fuel"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2294-2297"
+        "native/services/items/items.cpp:2285-2287",
+        "native/services/items/engine.cpp:725-822",
+        "native/services/items/engine.h:198-204"
       ],
-      "confidence": "guess",
-      "note": "the fuel write path's call site in fuel code was not opened; the resolve lines show the functions it needs"
+      "confidence": "checked",
+      "note": "run_fuel_impl walks the target's inventories (or one entity) and changes each matched container's current water within its max. The attribute ids and the attribute block layout are compiled in; items/attr.fuel (the constant items.instances reads) is not used on this path."
     },
     "items.gear": {
       "kind": "sigdb-feature",
