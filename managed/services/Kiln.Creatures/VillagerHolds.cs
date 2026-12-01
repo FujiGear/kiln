@@ -302,7 +302,8 @@ internal sealed class VillagerHolds
         var takes = NativeFlags();
         var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0);
         if ((reasons & (ForFollow | ForSpot)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
-        if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive)) flags |= KeepHome | Passive;
+        if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive))
+            flags |= KeepHome | ((reasons & ForFight) == 0 ? Passive : 0);  // a fight still skips the worker; PASSIVE must stand alone
         return flags;
     }
 

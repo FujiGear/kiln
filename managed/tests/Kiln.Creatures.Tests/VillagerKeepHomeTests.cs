@@ -66,6 +66,28 @@ public sealed class VillagerKeepHomeTests
         Assert.Equal(5, released.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_stay_does_not_make_a_fights_worker_hold_passive(bool stayFirst)
+    {
+        var (h, held, _) = Holds(All);
+        // Match kiln.routines: PASSIVE is legal only with KEEP_HOME and no other flag.
+        h.NativeHoldWith = (_, flags) =>
+        {
+            held.Add(flags);
+            return (flags & VillagerHolds.Passive) == 0 || flags == (VillagerHolds.Passive | VillagerHolds.KeepHome);
+        };
+        h.Retain(E, Npc, stayFirst ? VillagerHolds.ForStay : VillagerHolds.ForFight);
+        h.Retain(E, Npc, stayFirst ? VillagerHolds.ForFight : VillagerHolds.ForStay);
+        Assert.True(h.SkipsWorker(E));
+        Assert.True(h.KeepsHome(E));
+        Assert.Equal(VillagerHolds.SkipWorker | VillagerHolds.KeepHome, held[^1]);
+        h.Drop(E, VillagerHolds.ForFight);
+        Assert.False(h.SkipsWorker(E));
+        Assert.Equal(VillagerHolds.Passive | VillagerHolds.KeepHome, held[^1]);
+    }
+
     [Fact]
     public void A_build_without_routines_keep_home_holds_as_before()
     {
