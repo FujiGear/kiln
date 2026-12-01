@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.labbot (lab servers only): bot players the dedicated server hosts itself. The session publishes its machines and players to the GameServer in a double-buffered state (session +0x3c the published buffer, +0x48 the two 0x2668-byte buffers; players at +0x178, 16 x 0x150; machines at +0x1678, 17 x 0xf0); SessionPublish(session, buffer) makes a filled back buffer current, so a bot added to it there is seen by every reader. The join then calls the game's own receive handlers, as ServerReceive does for a client: AddPlayer (machine channel 0, Login), Save2Receive (player save channel, the character upload, acks and the final request) and net/MachineLogin (SystemsReady, GameplayReady). Evidence: docs/re/labbot.md (server f0d824be, svn 1287369).",
+  "comment": "kiln.labbot (lab servers only): bot players the dedicated server hosts itself. The session publishes its machines and players to the GameServer in a double-buffered state (session +0x3c the published buffer, +0x48 the two 0x2668-byte buffers; players at +0x178, 16 x 0x150; machines at +0x1678, 17 x 0xf0); SessionPublish(session, buffer) makes a filled back buffer current, so a bot added to it there is seen by every reader. The join then calls the game's own receive handlers, as ServerReceive does for a client: AddPlayer (machine channel 0, Login), Save2Receive (player save channel, the character upload, acks and the final request) and net/MachineLogin (SystemsReady, GameplayReady). Evidence: docs/re/labbot.md (server f0d824be, svn 1287369). The voxel store's per-peer serializer (labbot/StoreSync, reached through the thunk mov rcx,[rcx+0x1220]; jmp) keeps one u64 per machine index for every stored chunk: server 26430253 grows that array (labbot/store.peers_capacity_at, its capacity field: no limit), server 27054986 keeps it inline with room for labbot/store.peer_slots (16) and asserts \"SmallDynamicArray is out of elements 16\" for machine index 16, so a bot takes no index at or above it; neither shape known: no bot joins. labbot/StorePeerPush is the per-peer push of -1 that fills that array (strategy 0 the inline shape, 1 the growable one; the first that matches captures its constant), so each build captures one of the two constants and neither is in a feature (gu-altarcrash, docs/re/labbot.md).",
   "symbols": {
     "labbot/SessionPublish": {
       "find": [
@@ -70,6 +70,17 @@
     "@labbot/UserGroups": {
       "find": [
         { "scope": { "symbol": "players/UpdatePlayers", "size": 2048 }, "pattern": "48 8B 96 {labbot/gs.groups_count:d32} 4D 8B C4 48 85 D2 74 ?? 48 8B 8E {labbot/gs.groups:d32} 8B 85 ?? ?? ?? ?? 90 39 01 74 ?? 49 FF C0 48 83 C1 {labbot/group.stride:d8} 4C 3B C2 72" }
+      ]
+    },
+    "@labbot/StoreSyncThunk": {
+      "find": [
+        { "pattern": "48 8B 89 20 12 00 00 E9 {labbot/StoreSync:rel32} CC CC CC CC 48 8D 41 30 C3" }
+      ]
+    },
+    "labbot/StorePeerPush": {
+      "find": [
+        { "scope": { "symbol": "labbot/StoreSync", "size": 2560 }, "pattern": "80 F9 {labbot/store.peer_slots:d8} 0F 84 ?? ?? ?? ?? 0F B6 C1 49 C7 04 C4 FF FF FF FF 41 FE 84 24" },
+        { "scope": { "symbol": "labbot/StoreSync", "size": 2560 }, "pattern": "48 8D 50 01 48 89 54 24 ?? 49 3B 56 {labbot/store.peers_capacity_at:d8} 76 ?? 49 8B 46 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 45 33 C0 49 8B CE FF D0 84 C0 74 ?? 49 8B 4E 08 49 8B 06 48 C7 04 C8 FF FF FF FF 49 FF 46 08" }
       ]
     }
   },

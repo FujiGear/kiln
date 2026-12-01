@@ -143,9 +143,9 @@ public static unsafe class LabBots
     /// <exception cref="ArgumentException">A bad name, or a live bot has it. The message says which.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="group"/> is none of <see cref="LabBotGroup"/>.</exception>
     /// <exception cref="InvalidOperationException"><see cref="Max"/> bots are live, no player slot is free, no machine
-    /// index is free that no bot held in this server session (each bot needs a fresh one, about 15 per server session:
-    /// restart the lab), or no such user group. The message says which (the slot and machine cases together; kiln.log
-    /// tells them apart).</exception>
+    /// index is free that no bot held in this server session (each bot needs a fresh index the build's voxel store can
+    /// use: up to 15 joins on server 27054986 or 16 on 26430253, fewer with connected players; restart the lab), or no
+    /// such user group. The message says which (the slot and machine cases together; kiln.log tells them apart).</exception>
     /// <exception cref="KilnUnavailableException"><c>labbot.join</c> is off (not a lab server) or no server world runs.</exception>
     [ServerOnly]
     [TickThreadOnly]
@@ -338,8 +338,9 @@ public static unsafe class LabBots
         var groups = Status().Groups;
         if (groups == 0) return "the server has no user groups";
         if (group == LabBotGroup.Index && groupIndex >= groups) return $"the server has no user group {groupIndex} (it has {groups})";
-        return "no machine index is left that no bot held in this server session (each bot needs a fresh one: about 15 joins " +
-               "per server session, less one for each player on it; restart the lab), or no player slot is free (kiln.log says which)";
+        return "no machine index is left that no bot held in this server session (each bot needs a fresh index the build's " +
+               "voxel store can use: the number of joins depends on the server build and connected players; restart the lab), " +
+               "or no player slot is free (kiln.log says which)";
     }
 
     private static LabBotInfo Convert(LabBotNative.Info* i) =>
