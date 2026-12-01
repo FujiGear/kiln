@@ -4825,6 +4825,35 @@
   ],
   "upcoming": [
     {
+      "version": "0.2.0-dev.32.4",
+      "status": "next",
+      "title": "Kiln on the updated Enshrouded server, and a command browser",
+      "summary": "Kiln runs again on dedicated servers that took Enshrouded's update of 2026-12-01 (build 27054986), EML mods load again on Windows 10, and Kiln's menu gets a command browser by bisdat. Mod API 0.2.36, unchanged. The updated game client follows in the next patch.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The updated Enshrouded server",
+          "text": "Kiln knows dedicated server build 27054986: registry edits, gear, gems, item gives with options, pickups and ShroudForge mods work there as before. Terraforming tool mods, enemy targets and SET combat XP follow in a patch.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "EML mods on Windows 10",
+          "text": "EML mods load again on native Windows 10 when Kiln rebuilds the game data after a game update. Thanks yzc03371552-gif (GitHub #171).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Command browser",
+          "text": "Kiln's menu lists every chat command you may use, how each is typed, and puts one into the chat for you. Thanks bisdat (pull request 169).",
+          "area": "core",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33",
       "status": "next",
       "title": "Attach, drive and move anything",
