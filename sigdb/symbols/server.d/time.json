@@ -89,7 +89,8 @@
     },
     "time/WeatherRemoveInstance": {
       "find": [
-        {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 53 57 48 83"}
+        {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 53 57 48 83"},
+        {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 53 56 48 83 EC 28 8B DA"}
       ]
     },
     "time/SendServerInfo": {
