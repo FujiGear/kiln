@@ -4899,7 +4899,8 @@
       "auto-loot": "Auto Loot Plus' own log",
       "optiscaler-settings": "OptiScaler's settings",
       "optiscaler-log": "OptiScaler's own log",
-      "mod-log": "Another mod's own log"
+      "mod-log": "Another mod's own log",
+      "mod-data-log": "A mod's own log from its data folder"
     },
     "never": {
       "title": "Never in a report",
@@ -4907,7 +4908,8 @@
       "settings": "Mod settings and Kiln's config folder (they can hold server passwords)",
       "admin": "Kiln.Admin's token and address",
       "mods": "What's inside your mods (only file and folder names, sizes and dates are listed, plus ShroudForge manifest IDs and versions in findings)",
-      "steam": "Steam's own files"
+      "steam": "Steam's own files",
+      "mod-data": "Mods' saved data and settings, Kiln's server keys and ban list, and the web panels' sign-in files (only the log files of the mods that are on are collected)"
     }
   },
   "supportReport": {

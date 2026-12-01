@@ -16,7 +16,8 @@
 //! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS), the newest crash
 //! report; `kiln/state/*.json`, `kiln/profile.json`,
 //! `kiln/chain.ini`, `kiln/kiln.json`, `kiln/.install.json`), `greeneye-mods/<id>/<game|library>/*.log|*.status` (tails of each Greeneye
-//! mod's own log and status files, with Greeneye Loader's logs under `game/`), `launcher/launcher.log` (tail), `listings/*.txt` (names,
+//! mod's own log and status files, with Greeneye Loader's logs under `game/`), `mod-data/<id>/*.log` (tails of each enabled
+//! Kiln and native mod's own logs in its data folder: [`mod_data_logs`]), `launcher/launcher.log` (tail), `listings/*.txt` (names,
 //! sizes and times of the game folder's top level, `kiln/` two levels deep, each engine's mods folder).
 
 use crate::engine_mods;
@@ -46,6 +47,15 @@ pub const GREENEYE_LOG_MAX: u64 = 64 * 1024;
 /// Greeneye mod folders whose own log and status files are read, and files read in each.
 const GREENEYE_MOD_FOLDERS: usize = 12;
 const GREENEYE_FILES_PER_MOD: usize = 4;
+/// (0.2.0-dev.32.3) One mod's own `*.log` in its data folder (`kiln/data/<id>/`, [`mod_data_logs`]).
+pub const MOD_DATA_LOG_MAX: u64 = 128 * 1024;
+/// One rotated `*.log.old` beside it, read only while [`MOD_DATA_TOTAL`] has room after every mod's current logs.
+pub const MOD_DATA_OLD_MAX: u64 = 64 * 1024;
+/// All mods' data-folder logs together (inside [`TOTAL_MAX`]).
+pub const MOD_DATA_TOTAL: u64 = 1 << 20;
+/// Mod data folders read, and files read in each.
+const MOD_DATA_FOLDERS: usize = 12;
+const MOD_DATA_FILES_PER_MOD: usize = 2;
 /// One JSON or INI file (hooks.json may be 8 MiB: its head is kept).
 pub const FILE_MAX: u64 = 1 << 20;
 /// Lines of one listing.
@@ -885,7 +895,7 @@ pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `no-game`, `sf-startup-failed`, `sf-startup-skipped`,
-    /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`,
+    /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `optiscaler`, `install-blocked`; from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`.
     pub id: String,
     pub level: Level,
@@ -1008,6 +1018,10 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
     use FileGroup::*;
     let low = path.to_ascii_lowercase();
     let name = low.rsplit('/').next().unwrap_or("");
+    // (0.2.0-dev.32.3) a mod's own log from its data folder, whatever its file is called
+    if path.starts_with("mod-data/") {
+        return (Mods, "mod-data-log");
+    }
     match path {
         "summary.txt" => return (Kiln, "summary"),
         "report.json" => return (Kiln, "findings"),
@@ -1610,6 +1624,15 @@ pub fn build(input: &ReportInput) -> Report {
                 red.add_players_from(&t);
             }
         }
+    }
+    // (0.2.0-dev.32.3) the enabled mods' own logs in their data folders: read now, so that the players they name are
+    // known before any file is redacted (kiln/profile.json is read again, with its errors, in the profile section)
+    let mod_logs = game_dir.as_deref().map(|g| {
+        let launcher = dirs.as_ref().map(|d| d.root.as_path());
+        mod_data_logs(g, install.as_ref(), launcher, crate::profile::read_game_profile(g).ok().flatten().as_ref())
+    }).unwrap_or_default();
+    for (_, text, _, _) in &mod_logs.files {
+        red.add_players_from(text);
     }
     let mut cx = Ctx { game: game_dir.as_deref(), red: &red, exclude: &input.exclude, files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(),
         findings: Vec::new() };
@@ -2273,6 +2296,7 @@ pub fn build(input: &ReportInput) -> Report {
     for name in OTHER_MOD_LOGS {
         cx.add_tail(name, SMALL_LOG_MAX);
     }
+    check_auto_loot_double(&mut cx, game, profile.as_ref());
     // the profile's Kiln mods that need a newer Kiln (game::newer_mods, as on Play)
     if let (Some(d), Some(i)) = (dirs.as_ref(), install.as_ref()) {
         if let Ok(st) = crate::install::status(d, i) {
@@ -2323,6 +2347,13 @@ pub fn build(input: &ReportInput) -> Report {
         cx.add_file(f);
     }
     greeneye_logs(&mut cx, &game, install.as_ref(), dirs.as_ref());
+    for (name, why) in &mod_logs.skipped {
+        cx.err(name, why);
+    }
+    for (name, text, cut, max) in &mod_logs.files {
+        let note = cut.then(|| format!("... (older lines left out: the last {} only)", crate::util::human_size(*max)));
+        cx.add_text(name, text, note.as_deref());
+    }
     // listings: names, sizes and times only
     let skip_none = |_: &str| false;
     let mut top = Vec::new();
@@ -2518,6 +2549,362 @@ fn greeneye_logs(cx: &mut Ctx, game: &Path, install: Option<&GameInstall>, dirs:
              (or is reached through a link), and the report reads no other folder.",
             skipped.join(", "), if skipped.len() == 1 { "its" } else { "their" }));
     }
+}
+
+/// [`mod_data_logs`]' result, read once: (name in the zip, the tail's text, older lines cut, bytes asked) and (name in the
+/// zip, why it is left out).
+#[derive(Debug, Default)]
+struct ModDataLogs {
+    files: Vec<(String, String, bool, u64)>,
+    skipped: Vec<(String, String)>,
+}
+
+/// Folders of the data root that are never a mod's, whatever a profile says: world data, Kiln's characters, Kiln.Admin's
+/// token and endpoint, Kiln.Network's server keys, Kiln's player bans, and the web panels' accounts and sign-in files
+/// (Kilnwarden, Kiln Web Admin): their logs may hold sign-in codes, so they are left out whole. Kiln's own `kiln.*`
+/// folders too ([`mod_data_never`]).
+const MOD_DATA_NEVER: [&str; 7] = ["worlds", "characters", "kiln-admin", "kiln-network", "kiln-players", "kilnwarden", "kiln-webadmin"];
+
+/// True for a folder name of [`MOD_DATA_NEVER`] (or a `kiln.*` one) as Windows and Wine open it: case ignored, trailing dots
+/// and spaces dropped (the id `kiln-admin.` opens kiln-admin/ there).
+fn mod_data_never(name: &str) -> bool {
+    let n = name.trim_end_matches(['.', ' ']);
+    MOD_DATA_NEVER.iter().any(|x| x.eq_ignore_ascii_case(n)) || n.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("kiln."))
+}
+
+/// `root` resolved, when it is a data root Kiln itself makes: `<game>/kiln/data`, Copy mode's
+/// `<game>/kiln/profiles/<pid>/data`, or the launcher's `<launcher data>/profiles/<pid>/data`, by the path the profile
+/// gives or once resolved (a link the player put in its place is followed); Ok(None): such a path, not there (yet). Any
+/// other folder, a path with `..` or a network path (never opened: Windows would sign in to its server): Err.
+fn kiln_data_root(root: &Path, game: &Path, launcher: Option<&Path>) -> std::result::Result<Option<PathBuf>, ()> {
+    use std::path::Component;
+    let text = root.to_string_lossy();
+    if text.starts_with("\\\\") || text.starts_with("//") || root.components().any(|c| c == Component::ParentDir) {
+        return Err(());
+    }
+    // `p` below `base` as `data` (only under kiln/) or `profiles/<pid>/data`
+    let shaped = |p: &Path, base: &Path, kiln: bool| -> bool {
+        let Ok(rest) = p.strip_prefix(base) else { return false };
+        let parts: Vec<String> = rest.components().map(|c| match c {
+            Component::Normal(n) => n.to_string_lossy().to_ascii_lowercase(),
+            _ => String::from(".."),
+        }).collect();
+        match parts.as_slice() {
+            [d] => kiln && d == "data",
+            [profiles, pid, d] => profiles == "profiles" && pid != ".." && d == "data",
+            _ => false,
+        }
+    };
+    let kiln = game.join(crate::paths::game::KILN);
+    let by_name = shaped(root, &kiln, true) || launcher.is_some_and(|l| shaped(root, l, false));
+    let Ok(real) = root.canonicalize() else {
+        return if by_name { Ok(None) } else { Err(()) };
+    };
+    let resolved = kiln.canonicalize().is_ok_and(|k| shaped(&real, &k, true))
+        || launcher.and_then(|l| l.canonicalize().ok()).is_some_and(|l| shaped(&real, &l, false));
+    if by_name || resolved { Ok(Some(real)) } else { Err(()) }
+}
+
+/// How many names a file has (hard links), from its open handle.
+#[cfg(unix)]
+fn link_count(_: &std::fs::File, m: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(m.nlink())
+}
+
+#[cfg(windows)]
+fn link_count(f: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    // SAFETY: a valid open handle and a zeroed out-struct of the right type.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        (GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0).then_some(u64::from(info.nNumberOfLinks))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn link_count(_: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+/// The last `max` bytes of a mod's own log (from a line start), CR removed: (text, older lines cut). One handle, opened
+/// without following a link (Unix O_NOFOLLOW; Windows: the reparse point itself, which is then refused), and read only
+/// when it is a plain file with one name: a hard link to a file elsewhere (a token in kiln-admin/) is refused as a link
+/// is. At most `max` bytes are read however large the file is or grows meanwhile.
+fn mod_log_tail(path: &Path, max: u64) -> std::result::Result<(String, bool), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const LINK: &str = "a link, not followed";
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let mut f = o.open(path).map_err(|e| {
+        #[cfg(unix)]
+        {
+            if e.raw_os_error() == Some(libc::ELOOP) {
+                return LINK.to_string();
+            }
+        }
+        e.to_string()
+    })?;
+    let m = f.metadata().map_err(|e| e.to_string())?;
+    if crate::quick::import_is_link(&m) {
+        return Err(LINK.into());
+    }
+    if !m.is_file() {
+        return Err("not a file".into());
+    }
+    if link_count(&f, &m) != Some(1) {
+        return Err("the file has more than one name (a hard link), not read".into());
+    }
+    let start = m.len().saturating_sub(max);
+    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.take(max).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    // begin at the first full line (unless the tail has no line break at all)
+    let from = if start > 0 { buf.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1) } else { 0 };
+    Ok((String::from_utf8_lossy(&buf[from..]).replace('\r', ""), start > 0))
+}
+
+/// The data root mods write to (`Context.DataDirectory` = `<root>/<id>`): the profile's `dataDir` (a game-side path,
+/// relative to `<game>/kiln/` or absolute: Copy mode's `profiles/<pid>/data`, or the launcher's `<data>/profiles/<pid>/data`),
+/// else `<game>/kiln/data` (docs/kiln/profiles.md).
+fn mod_data_root(game: &Path, install: Option<&GameInstall>, profile: &ProfileFile) -> Option<PathBuf> {
+    let Some(d) = profile.data_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) else {
+        return Some(game.join(crate::paths::game::DATA));
+    };
+    match install {
+        Some(i) => crate::winpath::to_host(d, i).ok(),
+        None if d.starts_with('/') => Some(PathBuf::from(d)),
+        None if !crate::winpath::is_absolute_game_path(d) => {
+            let parts: Vec<&str> = d.split(['\\', '/']).filter(|c| !c.is_empty() && *c != ".").collect();
+            (!parts.contains(&"..")).then(|| parts.iter().fold(game.join(crate::paths::game::KILN), |p, c| p.join(c)))
+        }
+        None => None,
+    }
+}
+
+/// (0.2.0-dev.32.3) Each enabled Kiln and native mod's own logs in its data folder (Kiln Auto Loot's kiln-auto-loot.log, HTR's
+/// barrel case of 11-30): the `*.log` files directly in `<data root>/<id>/` ([`mod_data_root`]), newest first, then each
+/// one's rotated `*.log.old` while [`MOD_DATA_TOTAL`] has room; at most [`MOD_DATA_FILES_PER_MOD`] files of
+/// [`MOD_DATA_FOLDERS`] mods, each a tail of [`MOD_DATA_LOG_MAX`] (`.log.old`: [`MOD_DATA_OLD_MAX`]), the budget counted in
+/// bytes read. Never a subfolder (worlds/, a mod's own data), never another file (settings, saved data), never
+/// [`MOD_DATA_NEVER`]'s folders (as Windows opens names: [`mod_data_never`]), never a data root Kiln does not make
+/// ([`kiln_data_root`]), never through a link or a hard link (neither the mod's folder nor the file, [`mod_log_tail`]; named in
+/// the report's errors), and the folder must lie directly inside the resolved root under the id's own name. Zip names
+/// `mod-data/<id>/<file>` ([`file_kind`] `mod-data-log`: the player may leave them out). Read once, before the redactor is
+/// made, so the players these logs name are replaced in every file.
+fn mod_data_logs(game: &Path, install: Option<&GameInstall>, launcher: Option<&Path>, profile: Option<&ProfileFile>) -> ModDataLogs {
+    let mut out = ModDataLogs::default();
+    let Some(p) = profile else { return out };
+    let Some(root) = mod_data_root(game, install, p) else { return out };
+    let real_root = match kiln_data_root(&root, game, launcher) {
+        Ok(Some(r)) => r,
+        Ok(None) => return out, // not made yet: no mod wrote anything there
+        Err(()) => {
+            out.skipped.push(("mod-data".into(), "the profile's data folder (dataDir) is none of Kiln's data folders: its mods' logs are not read".into()));
+            return out;
+        }
+    };
+    let mut ids: Vec<&str> = Vec::new();
+    for m in p.mods.kiln.iter().chain(&p.mods.native).filter(|m| m.enabled) {
+        let id = m.id.as_str();
+        if crate::manifest::is_mod_id(id) && !id.ends_with('\n') && !mod_data_never(id) && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let ends = |n: &str, s: &str| n.len() > s.len() && n.is_char_boundary(n.len() - s.len()) && n[n.len() - s.len()..].eq_ignore_ascii_case(s);
+    type Row = (SystemTime, String, PathBuf);
+    // per mod folder: current logs and rotated logs, each newest first
+    let mut found: Vec<(Vec<Row>, Vec<Row>)> = Vec::new();
+    for id in ids {
+        let dir = real_root.join(id);
+        let link = match std::fs::symlink_metadata(&dir) {
+            Ok(m) if crate::quick::import_is_link(&m) => true,
+            Ok(m) if m.is_dir() => false,
+            _ => continue,
+        };
+        // itself (not a link), directly in the root, under its own name once resolved (Windows opens `x.` as `x`, any case)
+        let own = !link
+            && dir.canonicalize().is_ok_and(|d| d.parent() == Some(real_root.as_path())
+                && d.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(id) && !mod_data_never(&n.to_string_lossy())));
+        if !own {
+            out.skipped.push((format!("mod-data/{id}"), "its data folder is a link or not the mod's own folder in the data folder: not followed".into()));
+            continue;
+        }
+        let (mut logs, mut old): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rotated = ends(&name, ".log.old");
+            if !rotated && !ends(&name, ".log") { continue; }
+            let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._+-".contains(c) { c } else { '_' }).collect();
+            let zip = format!("mod-data/{id}/{safe}");
+            let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
+            if crate::quick::import_is_link(&m) {
+                out.skipped.push((zip, "a link, not followed".into()));
+                continue;
+            }
+            if !m.is_file() { continue; }
+            let row = (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), zip, e.path());
+            if rotated { old.push(row) } else { logs.push(row) }
+        }
+        if logs.is_empty() && old.is_empty() { continue; }
+        if found.len() == MOD_DATA_FOLDERS {
+            out.skipped.push(("mod-data".into(), format!("more than {MOD_DATA_FOLDERS} mods have logs in their data folders: the others are left out")));
+            break;
+        }
+        for v in [&mut logs, &mut old] {
+            v.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        }
+        found.push((logs, old));
+    }
+    // every mod's current logs first, then the rotated ones while the budget lasts (bytes as read, not as listed: a log
+    // may grow between the two)
+    let mut budget = MOD_DATA_TOTAL;
+    let mut taken: Vec<usize> = vec![0; found.len()];
+    for rotated in [false, true] {
+        for (i, (logs, old)) in found.iter().enumerate() {
+            let (list, cap) = if rotated { (old, MOD_DATA_OLD_MAX) } else { (logs, MOD_DATA_LOG_MAX) };
+            for (_, zip, path) in list {
+                if taken[i] == MOD_DATA_FILES_PER_MOD || budget == 0 { break; }
+                if out.files.iter().any(|f| f.0 == *zip) { continue; } // two names that read the same once made safe
+                let max = cap.min(budget);
+                match mod_log_tail(path, max) {
+                    Ok((text, cut)) => {
+                        budget = budget.saturating_sub(text.len() as u64);
+                        taken[i] += 1;
+                        out.files.push((zip.clone(), text, cut, max));
+                    }
+                    Err(why) => out.skipped.push((zip.clone(), format!("could not read: {why}"))),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Other auto loot mods that do what Kiln Auto Loot does: (profile id, name, what both do, folder names of a copy installed
+/// by hand in the game's mods/, its mod.json id there, its own log in the game folder). Auto Loot Plus (and Lite, the same
+/// Library id): imported from its package a native `auto-loot-plus` (dinput8.dll) and, Full only, an EML `auto-loot-plus`;
+/// installed by hand mods/AutoLootPlus or mods/auto-loot-plus (mod.json id auto-loot-plus), its native part writing
+/// auto-loot-plus.log next to the game. XHL Auto Loot (picks up drops on the ground, smashes nothing): XHL's Kiln build,
+/// his EML + XHL-Core package (an EML `xhl-auto-loot` in the Library) or plugin, mods/XHL-Auto-Loot (mod.json id
+/// XHL-Auto-Loot).
+const OTHER_AUTO_LOOT: [(&str, &str, &str, &[&str], &str, Option<&str>); 2] = [
+    ("auto-loot-plus", "Auto Loot Plus", "smash and loot", &["AutoLootPlus", "auto-loot-plus"], "auto-loot-plus", Some("auto-loot-plus.log")),
+    ("xhl-auto-loot", "XHL Auto Loot", "pick up", &["XHL-Auto-Loot"], "XHL-Auto-Loot", None),
+];
+
+/// Kiln's own auto loot mod.
+const KILN_AUTO_LOOT: &str = "kiln-auto-loot";
+
+/// When the last start began, for "written at the last start": the time on proxy.log's first line ([`proxy_start`]); without
+/// it, kiln/logs/proxy.log's or kiln/state/boot.json's last write less two minutes (the proxy's last line can come after a
+/// chained DLL's, and its entry-gate line after the core's boot).
+fn last_start(game: &Path) -> Option<SystemTime> {
+    if let Some(t) = proxy_start(&rel(game, crate::paths::game::PROXY_LOG)) {
+        return Some(t);
+    }
+    let at = [crate::paths::game::PROXY_LOG, crate::paths::game::BOOT_JSON].iter()
+        .find_map(|r| std::fs::metadata(rel(game, r)).and_then(|m| m.modified()).ok())?;
+    at.checked_sub(std::time::Duration::from_secs(120))
+}
+
+/// When the proxy began the last start, less 2 s: proxy.log's first line, written anew before any chained DLL loads, is
+/// `Kiln proxy <version> (dinput8.dll, pid <n>) YYYY-MM-DD HH:MM:SS` in local time (native/proxy/dinput8.cpp open_log). The
+/// clock's offset from UTC is the whole quarter hour that puts that time just before the file's last write (the proxy's
+/// lines end seconds after its first, its entry-gate line after the core's boot). None when the line or the times do not
+/// fit (more than 7.5 minutes apart, an offset beyond 14 hours).
+fn proxy_start(proxy: &Path) -> Option<SystemTime> {
+    let (bytes, _) = head(proxy, 512).ok()??;
+    let text = String::from_utf8_lossy(&bytes);
+    let line = text.lines().next()?.trim_end();
+    if !line.starts_with("Kiln proxy ") || line.len() < 19 + 11 {
+        return None;
+    }
+    let stamp = line.get(line.len() - 19..)?.as_bytes();
+    let num = |a: usize, b: usize| -> Option<i64> {
+        stamp.get(a..b)?.iter().try_fold(0i64, |n, c| c.is_ascii_digit().then(|| n * 10 + i64::from(c - b'0')))
+    };
+    if (stamp[4], stamp[7], stamp[10], stamp[13], stamp[16]) != (b'-', b'-', b' ', b':', b':') {
+        return None;
+    }
+    let (y, mo, d, h, mi, s) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    let local = crate::util::days_from_civil(y, mo as u32, d as u32) * 86_400 + h * 3600 + mi * 60 + s;
+    let written = crate::util::unix(std::fs::metadata(proxy).ok()?.modified().ok()?);
+    let offset = (local - written + 450).div_euclid(900) * 900;
+    let start = local - offset;
+    if offset.abs() > 14 * 3600 || !(-2..450).contains(&(written - start)) || start < 2 {
+        return None;
+    }
+    Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs((start - 2) as u64))
+}
+
+/// (0.2.0-dev.32.3, HTR's barrel case) `auto-loot-double`: Kiln Auto Loot is on in the profile and another auto loot mod
+/// ([`OTHER_AUTO_LOOT`]) runs beside it: on in the profile (any kind), its own folder in the game's mods/ that a loader runs
+/// (by name with a mod.json or native-plugin.ini, or by its mod.json id; a folder of settings alone runs nothing; only when
+/// the profile does not list the mod, else the profile's switch decides and the folder is Kiln's copy), or its own log
+/// written at the last start ([`last_start`]).
+fn check_auto_loot_double(cx: &mut Ctx, game: &Path, profile: Option<&ProfileFile>) {
+    let Some(p) = profile else { return };
+    if !p.mods.kiln.iter().any(|m| m.enabled && m.id == KILN_AUTO_LOOT) { return; }
+    // the profile's switches for an id, every kind
+    let switches = |id: &str| -> Vec<bool> {
+        ModKind::ALL.iter().flat_map(|k| match p.mods.folders(*k) {
+            Some(l) => l.iter().filter(|m| m.id == id).map(|m| m.enabled).collect::<Vec<_>>(),
+            None => p.mods.plugin.iter().filter(|m| m.id.as_deref() == Some(id)).map(|m| m.enabled).collect(),
+        }).collect()
+    };
+    let folders: Vec<PathBuf> = std::fs::read_dir(game.join("mods")).into_iter().flatten().flatten()
+        .filter(|e| std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir()))
+        .map(|e| e.path()).collect();
+    let folder_name = |f: &Path| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let manifest_id = |f: &Path| match head(&f.join("mod.json"), 64 * 1024) {
+        Ok(Some((b, false))) => serde_json::from_slice::<serde_json::Value>(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b)).ok()
+            .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_owned)),
+        _ => None,
+    };
+    // what a loader runs: an EML mod (mod.json) or an XHL-Core plugin (native-plugin.ini); Auto Loot Plus Lite's
+    // config.txt alone, left when its DLL is gone, runs nothing (the DLL, when it runs, writes its log)
+    let runs = |f: &Path| ["mod.json", "native-plugin.ini"].iter().any(|n| std::fs::symlink_metadata(f.join(n)).is_ok_and(|m| m.is_file()));
+    let since = last_start(game);
+    let mut found: Vec<String> = Vec::new();
+    let mut smash = false;
+    for (id, name, what, own_folders, own_id, log) in OTHER_AUTO_LOOT {
+        let listed = switches(id);
+        let own = || folders.iter().find(|f| {
+            (own_folders.iter().any(|x| x.eq_ignore_ascii_case(&folder_name(f))) && runs(f))
+                || manifest_id(f).is_some_and(|m| m.eq_ignore_ascii_case(own_id) || m.eq_ignore_ascii_case(id))
+        });
+        let fresh_log = || log.filter(|l| since.is_some_and(|s| std::fs::symlink_metadata(rel(game, l))
+            .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= s))));
+        let before = found.len();
+        if listed.iter().any(|on| *on) {
+            found.push(format!("{name} is on in the profile"));
+        } else if let Some(f) = listed.is_empty().then(own).flatten() {
+            found.push(format!("{name}'s own folder mods/{} is in the game folder", folder_name(f)));
+        } else if let Some(l) = fresh_log() {
+            found.push(format!("{name} wrote {l} at the last start"));
+        }
+        smash |= found.len() > before && what == "smash and loot";
+    }
+    if found.is_empty() { return; }
+    cx.find("auto-loot-double", Level::Warning, format!(
+        "Kiln Auto Loot and {} both run in this game ({}): both {} the same things. Turn one of them off.",
+        if found.len() == 1 { "another auto loot mod" } else { "other auto loot mods" }, found.join("; "),
+        if smash { "smash and loot" } else { "pick up" }));
 }
 
 /// Identify packages without the general detector's INI/DLL probes: a report reads manifests, never native payloads.
@@ -3045,8 +3432,9 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
 }
 
 /// What a report never holds, one by one (id, the words in [`LEFT_OUT`]): "What's in this report" lists them.
-pub const NEVER_COLLECTED: [(&str, &str); 5] = [
-    ("saves", "your saves and world data (the game's savegame folder, kiln/data/)"),
+pub const NEVER_COLLECTED: [(&str, &str); 6] = [
+    ("saves", "your saves and world data (the game's savegame folder, kiln/data/worlds/, kiln/data/characters/)"),
+    ("mod-data", "mods' saved data and settings in kiln/data/ or the profile's own data folder (only enabled Kiln and native mods' own log files are collected: *.log and *.log.old directly in kiln/data/<mod>/), and every file of Kiln's own folders and the web panels' folders there (server keys, tokens, bans, sign-in files)"),
     ("settings", "mod settings and Kiln's config folder (kiln/config/, the profile's config folder): they may hold server passwords and tokens"),
     ("admin", "Kiln.Admin's files (kiln/data/kiln-admin/: the admin token and endpoint)"),
     ("mods", "the contents of your mods (only folder and file names, sizes and times are listed, plus ShroudForge manifest ids and versions in findings)"),
@@ -3055,7 +3443,8 @@ pub const NEVER_COLLECTED: [(&str, &str); 5] = [
 
 /// What a report never holds (summary.txt's last section).
 pub const LEFT_OUT: &str = "Never collected:
-- your saves and world data (the game's savegame folder, kiln/data/);
+- your saves and world data (the game's savegame folder, kiln/data/worlds/, kiln/data/characters/);
+- mods' saved data and settings in kiln/data/ or the profile's own data folder (only enabled Kiln and native mods' own log files are collected: *.log and *.log.old directly in kiln/data/<mod>/), and every file of Kiln's own folders and the web panels' folders there (server keys, tokens, bans, sign-in files);
 - mod settings and Kiln's config folder (kiln/config/, the profile's config folder): they may hold server passwords and tokens;
 - Kiln.Admin's files (kiln/data/kiln-admin/: the admin token and endpoint);
 - the contents of your mods (only folder and file names, sizes and times are listed, plus ShroudForge manifest ids and versions in findings);

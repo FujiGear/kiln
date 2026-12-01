@@ -85,6 +85,8 @@ int main(int, char** argv){
  auto shipped=parse_rules(shipped_text.str(),"shipped");
  {std::vector<std::string> ids;for(const auto& r:shipped.rules)ids.push_back(r.id);
   const std::vector<std::string> want={"shroudtopia-item-skill-text-original-code","auto-loot-plus-before-ultimate-asi-loader",
+   "auto-loot-plus-beside-kiln-auto-loot","auto-loot-plus-eml-beside-kiln-auto-loot","xhl-auto-loot-beside-kiln-auto-loot",
+   "xhl-auto-loot-eml-beside-kiln-auto-loot","xhl-auto-loot-xhl-beside-kiln-auto-loot",
    "livemap-known-hooks","creative-mode-building-tools-hud-dispatch","creative-mode-building-tools-native-hud-dispatch"};
   check(shipped.ok && shipped.dropped==0 && ids==want,"all shipped rules parse");}
  // 0.2.0-dev.31.13 (XHL): Creative Mode 3.2.0 rewrites the HUD screen dispatch Building Tools looks for. A warning when
@@ -99,7 +101,15 @@ int main(int, char** argv){
   Facts tools_only;tools_only.modules={"BuildingTools.dll"};tools_only.mods={"native:building-tools"};
   check(fired(creative_only).empty() && fired(tools_only).empty(),"one of them alone: no warning");
   bool says=false;for(const auto& r:shipped.rules)if(r.id=="creative-mode-building-tools-hud-dispatch")says=r.message.find("+0xC60A22")!=std::string::npos&&r.message.find("not through Kiln")!=std::string::npos;
-  check(says,"the warning names the patched bytes and that Kiln is not the cause");}
+  check(says,"the warning names the patched bytes and that Kiln is not the cause");
+  // 0.2.0-dev.32.3 (HTR's barrel case): another auto loot mod beside Kiln Auto Loot, as the core's own facts name them
+  // (compat.cpp gather_facts: kiln:<id> for Kiln, native and plugin entries, <kind>:<id> for eml, no xhl kind)
+  auto loot=[&](std::vector<std::string> mods){Facts f;f.engines={"kiln"};f.mods=std::move(mods);return fired(f);};
+  check(loot({"kiln:kiln-auto-loot","kiln:auto-loot-plus"})==std::vector<std::string>{"auto-loot-plus-beside-kiln-auto-loot"},"native Auto Loot Plus (kiln: in the core) beside Kiln Auto Loot");
+  check(loot({"kiln:kiln-auto-loot","eml:auto-loot-plus"})==std::vector<std::string>{"auto-loot-plus-eml-beside-kiln-auto-loot"},"EML Auto Loot Plus beside Kiln Auto Loot");
+  check(loot({"kiln:kiln-auto-loot","eml:xhl-auto-loot"})==std::vector<std::string>{"xhl-auto-loot-eml-beside-kiln-auto-loot"},"XHL Auto Loot's EML package beside Kiln Auto Loot");
+  check(loot({"kiln:kiln-auto-loot","kiln:xhl-auto-loot"})==std::vector<std::string>{"xhl-auto-loot-beside-kiln-auto-loot"},"XHL's Kiln build beside Kiln Auto Loot");
+  check(loot({"kiln:auto-loot-plus","eml:auto-loot-plus","eml:xhl-auto-loot"}).empty() && loot({"kiln:kiln-auto-loot"}).empty(),"one auto loot mod alone: no warning");}
  Facts package_start;package_start.mods={"shroudtopia:item-skill-text"};Facts package_own;
  package_own.mods={"native:auto-doors-new-version"};package_own.modules={"powrprof.dll","AutoDoors/bin/ad_core.dll"};
  // 0.2.0-dev.29.5 (inbox 33): Auto Doors started late does nothing (it must start before the game registers its programs),
