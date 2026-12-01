@@ -269,7 +269,10 @@ folder inside a Kiln tree: tables, entries and values hold the game's names and 
    lab's raw member values, with the build's gear constants.
 3. **Round trip** in the lab, live fields in a live generation and boot fields in a boot generation (file below).
 4. **Values diff** of the old and new build's exports, with each base's origin (file below); never assumed vanilla.
-5. **Aliases**: ids never move, removals are recorded and never reused, pins hold, kiln.content's table agrees.
+5. **Aliases**: ids never move, removals are recorded and never reused, pins hold, kiln.content's table agrees. The lab's
+   kiln.content runs without the candidate's pins, so the comparison leaves out the pinned entries and the entries a pinned
+   entry of their key registry names (a spawn, impact or creature by its template's GUID, a loot entry by its item's id):
+   server 27054986, the first update with renames under the proof, renamed 136 entries.
 
 A row is `ok` when every step proved it, `unproven` when only lab evidence is missing, `changed` otherwise. The lab writes
 its files into `<game>/kiln/data/content/registry/proof/`; kilnctl finds them (and kiln.content's id tables) by content.

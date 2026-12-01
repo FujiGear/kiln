@@ -476,6 +476,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         map::RegMap rm;
         std::vector<std::string> errs;
+        std::map<std::string, map::BuildRow> server_rows;  // f0d824be's, for the 27054986 record below
         for (const char* side : {"server", "client"}) {
             const std::string sha = std::string(side) == "server" ? "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
                                                                   : "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
@@ -655,7 +656,35 @@ int main(int argc, char** argv) {
                             same_layout, one.build.rows.size(), client_only);
                 CHECK(one.build.game_build == rm.build.game_build && one.build.regmap_digest == rm.build.regmap_digest);
             }
+            if (std::string(side) == "server") server_rows = one.build.rows;
             rm = std::move(one);
+        }
+        // server 27054986 (d6037fd6, game build 1313305): its record from the lab proof of gu-regproof, bound to this
+        // regmap/common. Every row as on f0d824be (the same unproven rows with the same reasons) but one: the game removed
+        // GameSettings.fishingDifficulty, so difficultyPresets.fishingDifficulty is unmapped on it and refused per entry.
+        {
+            map::RegMap nb;
+            std::vector<std::string> e2;
+            CHECK(map::load_dir(argv[1], "server", "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", &nb, &e2));
+            for (const std::string& e : e2) std::printf("  regmap 27054986: %s\n", e.c_str());
+            CHECK(e2.empty());
+            CHECK(nb.has_build && nb.build.verified && nb.build.side == "server" && nb.build.game_build == "1313305");
+            CHECK(nb.build.regmap_digest == nb.common_digest);
+            std::string why;
+            CHECK(nb.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0 &&
+                  why.find("1313305") != std::string::npos);
+            CHECK(nb.mapping("items", "toolWear", &why) == Mapping::Mapped);  // tool wear approved on this build (wear.h)
+            int same = 0, differ = 0;
+            for (const auto& [q, state] : server_rows) {
+                const auto it = nb.build.rows.find(q);
+                if (it != nb.build.rows.end() && it->second == state) { ++same; continue; }
+                ++differ;
+                if (q != "difficultyPresets.fishingDifficulty") std::printf("  27054986: %s differs from f0d824be's\n", q.c_str());
+            }
+            std::printf("regmap server 27054986: %d rows as on f0d824be, %d differ\n", same, differ);
+            CHECK(differ == 1 && nb.build.rows.size() == server_rows.size());
+            const auto fishing = nb.build.rows.find("difficultyPresets.fishingDifficulty");
+            CHECK(fishing != nb.build.rows.end() && fishing->second == map::BuildRow::Unmapped);
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }
