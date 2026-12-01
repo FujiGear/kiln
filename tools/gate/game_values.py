@@ -21,7 +21,9 @@ out) for literals that look like such values. Kinds:
   build   an exe SHA-256, a link time stamp or a game build id in code
   bytes   a byte pattern outside sigdb: four or more byte literals in a row ("\\x48\\x8b.." or {0x48, 0x8b, ..}), or an
           IDA-style pattern string ("48 8B ?? 05")
-An enum body or a constant list spread over several lines is judged by its opening line and the comment above it.
+An enum body or a constant list spread over several lines is judged by its opening line and the comment above it; a
+run of constant declarations with no blank line between them is judged with the comments above all of them (a heading
+over the block).
 Comments and the text of string literals are not scanned (a comment or a message naming an offset is documentation);
 the SHA-256 and "\\x.." patterns are, being strings. Hashes and sentinels of 8 or more hex digits are not offsets.
 
@@ -311,6 +313,7 @@ def sources(root, only=None):
 
 
 MAX_COVER = 64
+MAX_ABOVE = 2000  # characters of the comment block above a line kept as its context (a long block names its type first)
 
 
 def scan(root, path):
@@ -326,6 +329,7 @@ def scan(root, path):
     covered = False   # an annotation covers the statement until its `;` (MAX_COVER lines at most)
     span = 0
     above = ''        # the comment lines right above the current line
+    heading = ''      # the comments above the earlier lines of a run of constant declarations (no blank line between)
     pending = False   # a comment-only annotation line: covers the next statement
     cont, cont_span = None, 0  # an enum body or a constant list still open: ('enum' | 'const', its opening line)
     enum_head = ''             # the line before was `enum X : byte` with its brace still to come (C#)
@@ -334,7 +338,10 @@ def scan(root, path):
             break
         code, comment, state = split(line, state)
         if not code.strip():
-            above = (above + ' ' + comment)[-400:] if comment else ''
+            if comment:
+                above = (above + ' ' + comment)[-MAX_ABOVE:]
+            else:
+                above = heading = ''
         m = ANNOTATION.search(comment)
         if m:
             text = m.group(1)
@@ -349,9 +356,17 @@ def scan(root, path):
             continue
         if pending:
             covered, pending = True, False
+        # a heading comment over a block of constants names the game type for the whole block:
+        #   // keen::actor::StateFlag and PlayerInputType bits
+        #   constexpr uint8_t kGrounded = 0, kDead = 7, ...,
+        #                     kUnderWater = 44;
+        #   constexpr int kJump = 32, kSprint = 53, kSneak = 55;   <- judged with the heading (flight.cpp before 419d6459)
+        decl = bool(cont) or bool(CONST.search(code))
+        context = (heading + ' ' + above).strip() if decl else above
         if not covered:
-            for kind, lit in hits_in(code, comment, above, cont):
+            for kind, lit in hits_in(code, comment, context, cont):
                 hits.append((i, kind, lit, line.strip()))
+        heading = context[-MAX_ABOVE:] if decl else ''
         if cont:
             cont_span += 1
             if ('}' in code if cont[0] == 'enum' else ';' in code) or cont_span > MAX_COVER:

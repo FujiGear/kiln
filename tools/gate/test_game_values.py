@@ -94,6 +94,27 @@ class Lines(unittest.TestCase):
         # Kiln's own flag list over several lines: only its first line is judged as before
         self.assertEqual(scan('public const uint ReasonNone = 0, ReasonNoWorld = 1,\n    ReasonLayoutOff = 9;\n', 'x.cs'), [])
 
+    def test_heading_over_a_block_of_constants(self):
+        # flight.cpp before 419d6459: the heading names PlayerInputType two declarations above kSprint (53 became 54)
+        self.assertEqual(self.scan('// keen::actor::StateFlag and PlayerInputType bits\n'
+                                   'constexpr uint8_t kGrounded = 0, kDead = 7,\n                  kUnderWater = 44;\n'
+                                   'constexpr int kJump = 32, kSprint = 53, kSneak = 55;\n'
+                                   'constexpr uint32_t kFlies = KILN_RULES_CHARACTER_FLIGHT;\n'),
+                         [(2, 'enum', 'kDead=7'), (3, 'enum', 'kUnderWater=44'), (4, 'enum', 'kJump=32'),
+                          (4, 'enum', 'kSprint=53'), (4, 'enum', 'kSneak=55')])
+        # creative.h before 419d6459: a second comment inside the block names only members; kInWater 17 became 18
+        self.assertEqual(self.scan('// The build cursor\'s refusal flags (keen::ecs::CursorFlag) each rule waives.\n'
+                                   'constexpr uint32_t kOutsideZone = 1u << 1;\n'
+                                   '// since 0.2.0-dev.32.2: CursorTooFarAway, CursorInsideWater\n'
+                                   'constexpr uint32_t kTooFar = 1u << 3,\n                   kInWater = 1u << 17;\n'),
+                         [(2, 'enum', 'kOutsideZone=1u<<1'), (4, 'enum', 'kTooFar=1u<<3'), (5, 'enum', 'kInWater=1u<<17')])
+        # a blank line or other code ends the block: Kiln's own constants after it are not judged by the heading
+        self.assertEqual(self.scan('// PlayerInputType bits\nconstexpr int kSprint = 53;\n\nconstexpr int kSlots = 12;\n'
+                                   'int f();\nconstexpr int kRetries = 3;\n'),
+                         [(2, 'enum', 'kSprint=53')])
+        self.assertEqual(self.scan('// PlayerInputType bits\nconstexpr int kSprint = 53;\nint f();\nconstexpr int kRetries = 3;\n'),
+                         [(2, 'enum', 'kSprint=53')])
+
     def test_layout(self):
         self.assertEqual(self.line('inline constexpr size_t kDynamicAggroSize = 0xb20;'), [('layout', 'kDynamicAggroSize=0xb20')])
         self.assertEqual(self.line('constexpr size_t kU_Known = 0x4, kU_Levels = 0x804;'),
