@@ -49,10 +49,15 @@ address: the entity manager inside the world (`GetComponent`, `GetEntityTransfor
 occupancy bits, keys and id hash (the map lookup `GetComponentByType` calls), the record's layout, chunk and row and the
 layout's bits, offsets and strides (`GetComponentByType`), the record's id (the change tracker), its definition pointer
 and the definition's 16-byte fields (the engine's entity-to-template readers), and the world inside the GameServer.
-Every exact build passes with 15 of the 29 fields shown by code. The rest are listed with what confirms them at run time
-(`RUNTIME_ONLY`): the generation (no function reads it alone), the registry owner offset (every view checks the entity
-manager's owner word against it), the Scene list fields (every view resolves them twice), the two bounds, and which of
-the definition's 16-byte fields is the template UUID. Since server 27054986 it also reads the fields a game update
+Since client 27054636 it also reads the Scene's fields out of the Scene's ready-entry query (its lock, the entry list's
+pointer, count and stride, the entry's 16-byte UUID, its state and the ready state), on a client the Scene the client
+passes to that query (`clientSceneOwnerOffset`), and `resourceLayout.contextItemRegistryOffset` out of the world
+contexts' stores of the ItemRegistry service their factory returns (the one function holding the hash of
+`keen::ItemRegistryResource`). Every exact build passes with 21 (server) or 22 (client) of the 29 fields shown by code.
+The rest are listed with what confirms them at run time (`RUNTIME_ONLY`): the generation (no function reads it alone),
+the registry owner offset (every view checks the entity manager's owner word against it), the Scene list's capacity and
+the entry's context (every view resolves them twice), the two bounds, which of the definition's 16-byte fields is the
+template UUID, and on the dedicated server `clientSceneOwnerOffset` (never read there). Since server 27054986 it also reads the fields a game update
 moves with the world's program table: the named-service records and each system's binding lists and counts (the binding
 writer), the program table, its stride and count (the program runner and loop), `executionModeOffset` (the world
 constructor), `sourceEntityIdsOffset` (ShroudForge's source helper and the spawn owner) and the change tracker's context;
@@ -82,7 +87,10 @@ changed layout always changes its consumer. `port.py` completes exactly those fi
 from the image's own data; the program table from the functions that use its whole group; reflected fields from the
 reflection), and exits 2 naming any field it cannot complete. The template UUID offset is derived from the paired
 entity-to-template loads at the baseline's validated offset; missing or unpaired readers refuse instead of silently
-copying the old offset. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
+copying the old offset. The Scene entry's UUID, state and ready state come from the Scene's ready-entry query found in
+the old exe by its code (it must show every Scene field of the old profile), the client's Scene from the load before each
+call to it, and `contextItemRegistryOffset` from the store of what the ItemRegistry service's factory returns; each is
+then mapped as consumers. The tuple rule ignores a function's own stack slots. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
 its profiles, and the same file goes into the ShroudForge fork
 (`modules/game-runtime/profiles/enshrouded/<side>/`) for the bundled runtime. `tools/engine/test_port.py` reproduces
 every Kiln port from its source when `KILN_ENGINE_BINARIES`, `KILN_ENGINE_KFC_DIR` and `KILN_ENGINE_REBASE` are set.

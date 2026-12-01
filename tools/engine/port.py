@@ -31,6 +31,18 @@ Two steps, the first ShroudForge's own:
      every other field of the header are unchanged;
    - template reader (entityDefinitionUuidOffset): the old entity-to-template readers that load at the baseline's
      validated UUID offset, mapped as consumers; missing or unpaired readers refuse, never silently copy the offset.
+   - Scene query (sceneEntryUuidOffset, sceneEntryStateOffset, sceneEntryReadyState): the Scene's ready-entry query,
+     found in the old exe by its code (validate.SCENE_QUERY) and showing every Scene field of the old profile; its UUID
+     compare and its state test are the consumers. Taken before the rebase's own consumers: its owner scope for these
+     fields is every function with the Scene's three header offsets, which on client 27054636 holds an unrelated
+     constructor whose copies the alignment pairs one instruction off;
+   - Scene owner (clientSceneOwnerOffset, client only): the load into rcx before each call to that query (the client
+     passes its Scene); every call must have it;
+   - item registry store (contextItemRegistryOffset): `mov [context + offset], rax` right after each call to the
+     ItemRegistry service's factory (the one old function holding the hash of keen::ItemRegistryResource) at the old
+     offset.
+The tuple rule ignores a function's stack slots ([rsp + d], and [rbp + d] under a frame pointer): on client 27054636 a
+large function's locals sit at the binding offsets.
 Every reflected type the profile names (contracts' qualifiedType, itemIdMap targetType) must keep its size and hash.
 
 The result is the old profile with the new identity (id, image) and the new values; everything else (provenance,
@@ -41,6 +53,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 
@@ -49,7 +62,7 @@ sys.path.insert(0, str(ROOT / 'tools/sigport'))
 from exeinfo import DEFAULT_CACHE, Exe, norm_token  # noqa: E402
 from matcher import Matcher, align  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from validate import compile_pattern, find  # noqa: E402
+from validate import ITEM_REGISTRY, SCENE_QUERY, compile_pattern, find, fnv1a32, scene_queries  # noqa: E402
 
 # The game-program table's fields, by group (the tuple rule): a function that uses every old value of the group's
 # `with` fields is a consumer of each field of the group.
@@ -64,6 +77,12 @@ TUPLES = [
 REFLECTION = {'/resourceLayout/itemIdMap/guidOffset': 'objectId', '/resourceLayout/itemIdMap/itemIdOffset': 'itemId'}
 FORMAT = {'/resourceLayout/map/valueCountOffset': '/resourceLayout/map/'}
 TEMPLATE_UUID = '/ecsReadLayout/entityDefinitionUuidOffset'
+# The Scene fields the Scene's ready-entry query shows (validate.SCENE_QUERY), the client's Scene the load before each
+# call to it shows, and the world context's ItemRegistry service the store of its factory's result shows.
+SCENE_FIELDS = {'/ecsReadLayout/sceneEntryUuidOffset': 'uuid_rva', '/ecsReadLayout/sceneEntryStateOffset': 'state_rva',
+                '/ecsReadLayout/sceneEntryReadyState': 'state_rva'}
+CLIENT_SCENE_OWNER = '/ecsReadLayout/clientSceneOwnerOffset'
+CONTEXT_ITEM_REGISTRY = '/resourceLayout/contextItemRegistryOffset'
 CONTRACT_KEYS = ('metadataRva', 'registrySlotRva', 'mutableSystemDescriptorRva', 'mutableSystemFunctionRva')
 SAME_SHAPE = 0.85  # sigport's alignment quality of an instruction of the same shape (numbers and registers aside)
 
@@ -113,6 +132,22 @@ def operands(ins):
         out['disp'] = 0
     if ins['imm_off']:
         out['imm'] = int.from_bytes(ins['b'][ins['imm_off']:ins['imm_off'] + ins['imm_size']], 'little')
+    return out
+
+
+def frame_pointer(insns):
+    """Does the function make rbp its frame pointer (lea rbp, [rsp +- d] or mov rbp, rsp in its prologue)?"""
+    return any((i['m'] == 'lea' and i['o'].startswith('rbp, [rsp')) or (i['m'] == 'mov' and i['o'] == 'rbp, rsp')
+               for i in insns[:32])
+
+
+def world_operands(ins, frame):
+    """operands() without a stack slot's displacement: [rsp + d], and [rbp + d] under a frame pointer, are the function's
+    own locals, never an engine object's fields."""
+    out = operands(ins)
+    base = re.search(r'\[(\w+)', ins['o'])
+    if 'disp' in out and base and (base.group(1) == 'rsp' or (frame and base.group(1) == 'rbp')):
+        del out['disp']
     return out
 
 
@@ -342,7 +377,9 @@ class Porter:
                 at = k + 1
             uses = set()
             for f in fs:
-                if any(v in operands(i).values() for i in a.function_insns(f)):
+                insns = a.function_insns(f)
+                frame = frame_pointer(insns)
+                if any(v in world_operands(i, frame).values() for i in insns):
                     uses.add(f)
             users = uses if users is None else users & uses
         if not users:
@@ -350,8 +387,10 @@ class Porter:
         for path, before in fields:
             items = []
             for f in sorted(users):
-                for ins in a.function_insns(f):
-                    if before in operands(ins).values():
+                insns = a.function_insns(f)
+                frame = frame_pointer(insns)
+                for ins in insns:
+                    if before in world_operands(ins, frame).values():
                         items.append({'sourceProcedureRva': f, 'sourceInstructionRva': ins['a']})
             self.consumers(path, before, items)
             self.evidence[-1]['rule'] = 'tuple'
@@ -386,6 +425,91 @@ class Porter:
             raise PortError('%s: no original entity-to-template reader loads the validated UUID offset' % path)
         self.consumers(path, before, items)
 
+    def scene_query(self, path):
+        """The old exe's Scene ready-entry query, found by its code; it must show every Scene field of the old profile."""
+        a = self.img.a
+        hits = [h for h in scene_queries(a.img, 0, a.text_lo, a.text_hi) if 'state' in h[1]]
+        if len(hits) != 1:
+            raise PortError('%s: the Scene ready-entry query found %d times in the old exe' % (path, len(hits)))
+        at, q = hits[0]
+        ecs, w = self.old['ecsReadLayout'], self.old['ecsWriteLayout']
+        want = {'lock': w['sceneLockOffset'], 'entries': ecs['sceneEntriesPointerOffset'], 'count': ecs['sceneEntriesCountOffset'],
+                'stride': ecs['sceneEntryStride'], 'uuid': ecs['sceneEntryUuidOffset'], 'state': ecs['sceneEntryStateOffset'],
+                'ready': ecs['sceneEntryReadyState']}
+        if any(q[k] != v for k, v in want.items()) or q['uuid_hi'] != q['uuid'] + 8:
+            raise PortError('%s: the old exe\'s Scene query shows %s, the profile %s' % (
+                path, {k: q[k] for k in want}, want))
+        return at, q
+
+    def scene_field(self, path):
+        at, q = self.scene_query(path)
+        fo = self.img.a.func_of(at)
+        self.consumers(path, pointer_get(self.old, path), [{'sourceProcedureRva': fo, 'sourceInstructionRva': q[SCENE_FIELDS[path]]}])
+        self.evidence[-1]['rule'] = 'scene-query'
+        self.evidence[-1]['sceneQuery'] = '0x%x' % at
+
+    def client_scene_owner(self, path):
+        """The client's Scene: the load into rcx (the last write of rcx) before each call to the Scene query."""
+        if self.old.get('target') != 'enshrouded.exe':
+            raise PortError('%s: only a client reads its Scene through the client object' % path)
+        at, _ = self.scene_query(path)
+        a, before, items = self.img.a, pointer_get(self.old, path), []
+        for caller in sorted(set(a.callers.get(at, ()))):
+            insns = a.function_insns(caller)
+            for k, ins in enumerate(insns):
+                if ins['m'] != 'call' or ins['o'] != hex(at):
+                    continue
+                load = None
+                for prior in reversed(insns[max(0, k - 8):k]):
+                    if prior['branch'] or prior['m'] in ('call', 'ret', 'jmp'):
+                        break
+                    if prior['o'].split(',')[0] in ('rcx', 'ecx', 'cx', 'cl'):
+                        load = prior
+                        break
+                if (load is None or load['m'] != 'mov' or not re.fullmatch(r'rcx, qword ptr \[r\w+ \+ 0x[0-9a-f]+\]', load['o']) or
+                        operands(load) != {'disp': before}):
+                    raise PortError('%s: the call at 0x%x is not given the client\'s Scene at + %d (%s)' % (
+                        path, ins['a'], before, load and '%s %s' % (load['m'], load['o'])))
+                items.append({'sourceProcedureRva': caller, 'sourceInstructionRva': load['a']})
+        if not items:
+            raise PortError('%s: no call to the Scene query at 0x%x in the old exe' % (path, at))
+        self.consumers(path, before, items)
+        self.evidence[-1]['rule'] = 'scene-owner'
+
+    def context_item_registry(self, path):
+        """The world context's ItemRegistry service: the store of what the service's factory (the one old function holding
+        the hash of keen::ItemRegistryResource) returns, `mov qword ptr [context + offset], rax` right after the call."""
+        a, h = self.img.a, fnv1a32(ITEM_REGISTRY)
+        for e in (a, self.img.b):
+            if self.img.type_facts(e, ITEM_REGISTRY)[2] != h:
+                raise PortError('%s: %s does not carry its hash in %s' % (path, ITEM_REGISTRY, getattr(e, 'path', e)))
+        if self.img.type_facts(a, ITEM_REGISTRY)[1] != self.img.type_facts(self.img.b, ITEM_REGISTRY)[1]:
+            raise PortError('%s: %s changed size' % (path, ITEM_REGISTRY))
+        factories, at, text = set(), 0, a.img[a.text_lo:a.text_hi]
+        while True:
+            k = text.find(struct.pack('<I', h), at)
+            if k < 0:
+                break
+            f = a.func_of(a.text_lo + k)
+            if f is not None and any(h == operands(i).get('imm') for i in a.function_insns(f)):
+                factories.add(f)
+            at = k + 1
+        if len(factories) != 1:
+            raise PortError('%s: %d old functions hold the hash of %s' % (path, len(factories), ITEM_REGISTRY))
+        factory, before, items = next(iter(factories)), pointer_get(self.old, path), []
+        for caller in sorted(set(a.callers.get(factory, ()))):
+            insns = a.function_insns(caller)
+            for k, ins in enumerate(insns[:-1]):
+                store = insns[k + 1]
+                if (ins['m'] == 'call' and ins['o'] == hex(factory) and store['m'] == 'mov' and
+                        re.fullmatch(r'qword ptr \[r\w+ \+ 0x[0-9a-f]+\], rax', store['o']) and operands(store) == {'disp': before}):
+                    items.append({'sourceProcedureRva': caller, 'sourceInstructionRva': store['a']})
+        if not items:
+            raise PortError('%s: no old caller of the %s factory 0x%x stores its service at + %d' % (path, ITEM_REGISTRY, factory, before))
+        self.consumers(path, before, items)
+        self.evidence[-1]['rule'] = 'item-registry-store'
+        self.evidence[-1]['factory'] = '0x%x' % factory
+
     def run(self, unresolved):
         # every reflected type the profile names keeps its size and hash
         mp = self.old.get('resourceLayout', {}).get('itemIdMap')
@@ -410,6 +534,12 @@ class Porter:
             elif path in tuples:
                 if tuples[path] not in done_tuples:
                     done_tuples.append(tuples[path])
+            elif path in SCENE_FIELDS:
+                self.scene_field(path)
+            elif path == CLIENT_SCENE_OWNER:
+                self.client_scene_owner(path)
+            elif path == CONTEXT_ITEM_REGISTRY:
+                self.context_item_registry(path)
             elif entry.get('failedConsumers'):
                 self.consumers(path, before, entry['failedConsumers'])
             elif path.endswith('Rva') and 'sourceRva' in entry:
