@@ -52,10 +52,13 @@ pub fn channel(setting: Option<&str>, baked: &str, version: &str) -> &'static st
     })
 }
 
-/// This launcher's channel now.
+/// This launcher's channel now. The version is the release's own (tools/release hands it to Tauri; Cargo's
+/// CARGO_PKG_VERSION is the tree's placeholder 0.2.0-dev, which would make every release "dev"), as the update check
+/// reads it; the `updateChannel` setting counts only in a build that follows a channel (the Nexus build follows none,
+/// as commands/logs.rs `report_channel` has it: a settings file a direct build left does not move its count).
 fn current_channel() -> &'static str {
-    let setting = crate::state::read_settings().ok().and_then(|s| s.update_channel);
-    channel(setting.as_deref(), env!("KILN_LAUNCHER_BUILD_CHANNEL"), env!("CARGO_PKG_VERSION"))
+    let setting = if crate::distribution::CURRENT.self_updates() { crate::state::read_settings().ok().and_then(|s| s.update_channel) } else { None };
+    channel(setting.as_deref(), env!("KILN_LAUNCHER_BUILD_CHANNEL"), crate::commands::community::version())
 }
 
 /// What one count came to.
@@ -91,11 +94,17 @@ pub fn send(transport: &dyn Transport, url: &str) -> Outcome {
     }
 }
 
-/// [`send`] in its own thread, its outcome written with `log`; the start that called it goes on at once.
-pub fn spawn(transport: Box<dyn Transport>, url: String, log: fn(&str, &str)) -> Option<std::thread::JoinHandle<Outcome>> {
+/// [`send`] in its own thread, its outcome written with `log`; the start that called it goes on at once. `target`
+/// (the transport and the address) runs in that thread too, so nothing of the count (the settings file it reads, the
+/// TLS setup) happens on the start's own thread.
+pub fn spawn(
+    target: impl FnOnce() -> (Box<dyn Transport>, String) + Send + 'static,
+    log: fn(&str, &str),
+) -> Option<std::thread::JoinHandle<Outcome>> {
     std::thread::Builder::new()
         .name("kiln-game-start-count".into())
         .spawn(move || {
+            let (transport, url) = target();
             let o = send(transport.as_ref(), &url);
             log("start", &o.line());
             o
@@ -106,8 +115,13 @@ pub fn spawn(transport: Box<dyn Transport>, url: String, log: fn(&str, &str)) ->
 /// Counts one game start: the real request, in the background (commands/launch.rs, after Steam's opener or the direct
 /// start returned without an error).
 pub fn count() {
-    let transport = Box::new(kiln_manage::net::UreqTransport::with_timeouts(TIMEOUT, TIMEOUT));
-    let _ = spawn(transport, url(current_channel()), crate::commands::app::launcher_log);
+    let _ = spawn(
+        || {
+            let transport: Box<dyn Transport> = Box::new(kiln_manage::net::UreqTransport::with_timeouts(TIMEOUT, TIMEOUT));
+            (transport, url(current_channel()))
+        },
+        crate::commands::app::launcher_log,
+    );
 }
 
 #[cfg(test)]
@@ -237,9 +251,15 @@ mod tests {
         fake.reply(Method::Get, &url("dev"), Reply::status(204));
         static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
         let started = std::time::Instant::now();
-        let h = spawn(Box::new(Slow(fake, Duration::from_millis(600))), url("dev"), |area, line| {
-            LINES.lock().unwrap().push(format!("{area}: {line}"));
-        })
+        let slow = Slow(fake, Duration::from_millis(600));
+        let h = spawn(
+            move || {
+                // as count() does: the transport is made in the count's own thread
+                std::thread::sleep(Duration::from_millis(400));
+                (Box::new(slow) as Box<dyn Transport>, url("dev"))
+            },
+            |area, line| LINES.lock().unwrap().push(format!("{area}: {line}")),
+        )
         .unwrap();
         assert!(started.elapsed() < Duration::from_millis(300), "the caller waited for the answer");
         assert_eq!(h.join().unwrap(), Outcome::Counted);
