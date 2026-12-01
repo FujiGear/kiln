@@ -344,7 +344,7 @@ still apply and templates made crafting stock are refused per entry with that re
 
 Validation so far is host/fake-world tests and static signature qualification, **not a lab or game proof**. The live storage
 lab phase, the updated `craftingStock` regproof, hosted-world behavior and a joined client's actual inventory/count visibility
-remain follow-ups; see [the release-note fragment](../release-notes/0.2.0-dev.32.3.next-cstock-live.md).
+remain follow-ups; see [the 0.2.0-dev.32.3 release notes](../release-notes/0.2.0-dev.32.3.md#not-yet-seen-in-a-real-game).
 
 ## Ordinary chests
 
