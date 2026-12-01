@@ -228,7 +228,8 @@ internal static unsafe class UiEntityScreensNet
         lock (Gate) Waiting.Remove(key);
         Reply(WhyNotConfirmed, rc switch
         {
-            UiEntityScreens.BufferTooSmall => "the server is checking too many entity screens now: try again",
+            UiEntityScreens.BufferTooSmall =>
+                "the server is checking another entity screen for this player, or too many now: try again",
             UiEntityScreens.ErrUnavailable => "the server's check is not available: " + Status(t),
             _ => $"the server's check refused the question ({rc})",
         });

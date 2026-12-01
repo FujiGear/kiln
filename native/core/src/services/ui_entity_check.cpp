@@ -569,6 +569,10 @@ KilnResult KILN_CALL check(KilnOwner owner, KilnEntity player, KilnEntity target
         std::lock_guard lk(g->mu);
         if (g->ready < 0) return KILN_ERR_UNAVAILABLE;
         if (g->pending.size() >= KILN_UI_ENTITY_CHECK_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
+        // one open check per player: a client asks one at a time, so a second is a hostile or broken client's; it
+        // must not take the slots every other player shares, nor run the game's test more than once per update
+        if (std::any_of(g->pending.begin(), g->pending.end(), [player](const Check& c) { return c.player == player; }))
+            return KILN_ERR_BUFFER_TOO_SMALL;
         if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
         Check c;
         c.id = ++g->next_id;

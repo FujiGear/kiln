@@ -420,8 +420,26 @@ void ec_arguments() {
           "entity check args: a v1 kind -> UNAVAILABLE (the server checks only chests, factories and altars)");
     CHECK(table()->check(2, kPlayer, kChest, CHEST, &on_done, nullptr, &id) == KILN_ERR_REVOKED,
           "entity check args: a retired owner -> REVOKED");
-    for (uint32_t i = 0; i < KILN_UI_ENTITY_CHECK_WAITING; ++i) ask(owner(1), kChest, CHEST);
-    CHECK(table()->check(owner(1), kPlayer, kChest, CHEST, &on_done, nullptr, &id) == KILN_ERR_BUFFER_TOO_SMALL &&
+    // one open check per player (a client asks one at a time): a second for the same player is refused at once and
+    // runs nothing; another player's is taken
+    const uint64_t first = ask(owner(1), kChest, CHEST);
+    id = 9;
+    const KilnResult again = table()->check(owner(1), kPlayer, kAltar, ALTAR, &on_done, nullptr, &id);
+    const uint64_t other = ask(owner(1), kChest, CHEST, kOtherPlayer);
+    CHECK(first != 0 && again == KILN_ERR_BUFFER_TOO_SMALL && id == 0 && other != 0 && status_now().pending == 2,
+          "entity check args: a second open check for the same player -> BUFFER_TOO_SMALL (one per player); another "
+          "player's is taken");
+    query(kPlayer);
+    CHECK(candidate_calls.size() == 1, "entity check args: one call of the game's test for the player per update");
+    tick();
+    CHECK(ended(first, KILN_UI_ENTITY_SCREEN_WHY_NONE) && ask(owner(1), kAltar, ALTAR) != 0,
+          "entity check args: once decided, the player may ask again");
+    // the process-wide bound, many players
+    setup();
+    prepared();
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_CHECK_WAITING; ++i) ask(owner(1), kChest, CHEST, 100 + i);
+    CHECK(table()->check(owner(1), 100 + KILN_UI_ENTITY_CHECK_WAITING, kChest, CHEST, &on_done, nullptr, &id) ==
+                  KILN_ERR_BUFFER_TOO_SMALL &&
               status_now().pending == KILN_UI_ENTITY_CHECK_WAITING,
           "entity check args: %u open -> BUFFER_TOO_SMALL", KILN_UI_ENTITY_CHECK_WAITING);
 }
@@ -452,9 +470,10 @@ void ec_yes() {
     regs.rip = 0x1234;
     on_geometry(&regs, nullptr);
     CHECK(regs.rip == 0x1234, "entity check yes: the geometry hook changes nothing for the game's own candidates");
-    // the factory and the altar
-    const uint64_t f = ask(owner(1), kStation, FACTORY), al = ask(owner(1), kAltar, ALTAR);
-    step();
+    // the factory and the altar (two players, the same step)
+    const uint64_t f = ask(owner(1), kStation, FACTORY), al = ask(owner(1), kAltar, ALTAR, kOtherPlayer);
+    query(kPlayer);
+    step(kOtherPlayer);
     CHECK(ended(f, KILN_UI_ENTITY_SCREEN_WHY_NONE) && ended(al, KILN_UI_ENTITY_SCREEN_WHY_NONE),
           "entity check yes: a factory (28) and an altar (12), both in the same step");
 }
@@ -617,7 +636,7 @@ void ec_wait_fault_delivery() {
     // a revoked owner: no call; retired: its checks go
     setup();
     prepared();
-    const uint64_t e = ask(owner(1), kChest, CHEST), f = ask(owner(6), kChest, CHEST);
+    const uint64_t e = ask(owner(1), kChest, CHEST), f = ask(owner(6), kChest, CHEST, kOtherPlayer);
     alive.erase(1);
     owner_retired(6);
     step();

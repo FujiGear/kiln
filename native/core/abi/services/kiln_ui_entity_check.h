@@ -36,7 +36,7 @@ extern "C" {
 #define KILN_UI_ENTITY_CHECK_VERSION 1u
 
 #define KILN_UI_ENTITY_CHECK_STEPS 30u    /* server steps a check may wait for the game's query of its player */
-#define KILN_UI_ENTITY_CHECK_WAITING 64u  /* checks open at once, process-wide */
+#define KILN_UI_ENTITY_CHECK_WAITING 64u  /* checks open at once, process-wide (and one per player) */
 
 typedef struct KilnUiEntityCheckStatus {
     uint32_t size;      /* sizeof(KilnUiEntityCheckStatus): set by the caller */
@@ -56,7 +56,8 @@ typedef struct KilnUiEntityCheckApi {
     KilnResult(KILN_CALL* status)(KilnUiEntityCheckStatus* out);
     /* Runs the game's checks for `player` (a player entity of the server world) using `target` as `screen`
      * (KILN_UI_ENTITY_SCREEN_STORAGE_CHEST, FACTORY or FLAME_ALTAR). OK: *id (never 0) and done(user) once.
-     * UNAVAILABLE: not here (status() says why), or another kind. BUFFER_TOO_SMALL: KILN_UI_ENTITY_CHECK_WAITING open.
+     * UNAVAILABLE: not here (status() says why), or another kind. BUFFER_TOO_SMALL: KILN_UI_ENTITY_CHECK_WAITING open,
+     * or one open for this player already (one at a time per player: a client asks one at a time).
      * INVALID_ARGUMENT: owner, player, target or screen 0, done or id NULL. REVOKED: a retired owner. Every answer but OK
      * leaves *id 0 (when id is not NULL) and never calls done. */
     KilnResult(KILN_CALL* check)(KilnOwner owner, KilnEntity player, KilnEntity target, uint32_t screen,
