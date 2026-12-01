@@ -143,7 +143,7 @@ public static class DisplayNames
 
     private const int MaxDebugName = 256;
 
-    // Kind words the game's debug names start with (items.tsv's 4,262 names, the template and roster names, a client
+    // Kind words the game's debug names start with (items.tsv's names, the template and roster names, a client
     // catalog's perks and templates): dropped from the front, as whole parts, while another part follows.
     private static readonly HashSet<string> Prefixes = new(StringComparer.OrdinalIgnoreCase)
     {

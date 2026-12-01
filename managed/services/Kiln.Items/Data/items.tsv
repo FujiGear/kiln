@@ -1,11 +1,12 @@
-# id	debug name	display name	category  (from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)
+# id	debug name	display name	category  (from the game's own item data and English texts, game data 1314962; rows of older builds kept; first made from the Enshrouded Save Editor's data/items.json, MIT, see ITEMS-LICENSE.txt)
 3087876	Consumable_Potion_Mana_T5	Superior Mana Potion	Consumables
 3372205	Armor_T4_Mage_BattleWand_Chest_Loot	Warlock Shirt	Equipment
 3681806	Prop_Decoration_T3_Window_Round_Ornamented_Stone_Frame	Round Stone Window Frame	BuildTools
 7015425	Weapon_T6_2H_HammerEpic_01	Hammer Of The Piercing Gaze	Weapons
 8841766	Prop_Decoration_Comfort_T0_IlluminationFloor	Standing Torch	BuildTools
-9501187	Armor_T7_Ranger_Archer_DPS_Legs_Loot	Ashwind Strider Pants	Equipment
+9501187	Armor_T7_Ranger_Archer_DPS_Legs_Loot	Sky Specter Pants	Equipment
 9995480	Craft_Weapon_T6_1H_Lore_Wand_Ministory_02_Lightning	Reaper's Wand	Weapons
+12775639	Craft_Weapon_T7_1H_Lore_Axe_ministory_33	Dimweald Axe	Weapons
 12917412	Vanity_TwitchDrop_T7_ancientOutfit_Chest	Artificer's Chest	Equipment
 13759280	Armor_T3_Ranger_FogProtection_Chest	Plaguebringer Chest	Equipment
 14195262	Prop_Decoration_Comfort1_T0_Chair_Stool	Crude Wooden Stool	BuildTools
@@ -107,7 +108,7 @@
 102274580	Weapon_T4_1H_Mace_01	Iron Claw Club	Weapons
 103008069	Ammo_T5_Arrow_SteelPoison_lvl35	Poisoned Steel Arrow	Ammunition
 103217131	ColorPalette_T1_ColorPalette_03	Polished Stone	ColorPalette
-103223166	Weapon_T5_2H_Daggers_Poison	Grey Blades	Weapons
+103223166	Weapon_T5_2H_Daggers_Poison	Gray Blades	Weapons
 105288636	Craft_Weapon_T6_1H_Lore_SwordEpic_Ministory_09	Wailing Blade	Weapons
 106014299	Prop_Decoration_Comfort2_T1_Hearth_Bonfire	Scavenger Bonfire	BuildTools
 107187277	Prop_Decoration_T1_Mines_Wall_4m_04	Wood Wall IV	BuildTools
@@ -126,8 +127,10 @@
 122889537	VC_Beard06_moustache	VC_Beard06_moustache	Customization
 123726817	Prop_Decoration_T6_Boardwalk_4m_02_A	Veilwater Basin Boardwalk I	BuildTools
 124010475	Prop_Decoration_Comfort_T7_Ancients_Illumination_01_A_Ceiling_Blue_On	Ancient Ceiling Lamp	BuildTools
+125763438	Prop_Decoration_Comfort_T4_Pillow_cylinder_02	Cylindrical Pillow II	BuildTools
+126208549	Prop_Decoration_Comfort_T4_Pillow_cylinder_01	Cylindrical Pillow I	BuildTools
 127804572	Consumable_Scroll_Fog_Meteor_Shower	Shroud Meteor Scroll	Consumables
-128408027	Armor_T7_Ranger_Assassin_Chest	Sky Specter Chest	Equipment
+128408027	Armor_T7_Ranger_Assassin_Chest	Ashwind Strider Chest	Equipment
 129761788	Vanity_TwitchDrop_T2_faedeer_Boots	Fae Deer Farmer Boots	Equipment
 130322938	Prop_Decoration_T2_Cup_Copper	Copper Cup	BuildTools
 130991675	Prop_Decoration_T0_Fence_Crude_Wooden_03	Crude Wooden Fence III	BuildTools
@@ -158,6 +161,7 @@
 160895742	Armor_T6_Unique_Greatsword_Arms	Greatsword Gauntlets	Equipment
 161588181	Prop_Decoration_T6_Fence_Wood_Pole_01	Carved Tropical Wood Fence Pole	BuildTools
 161814920	Armor_T3_Ranger_Archer_DPS_Boots	Hunter Boots	Equipment
+162805861	Prop_Decoration_T4_Curtain_Toppiece_01	Red Curtain Toppiece I	BuildTools
 163823517	Flower_Pot_Long_Ground_Yellow	Yellow Flower	BuildTools
 165339728	Ability_JumpAttack_SlashUp_2H_Greatsword	Ability_JumpAttack_SlashUp_2H_Greatsword	Materials
 166917849	_Material_TX_Damaged_FurBoot_Fishing	Wet Boot	Materials
@@ -176,6 +180,7 @@
 180131416	VC_Body_Hands_01	VC_Body_Hands_01	Customization
 184567648	Collection_mosaics_01_flame_piece4	Flame Mosaic Piece IV	Collectibles
 186386614	Prop_Decoration_Book_Pile_05_E	Collection Of Books III	BuildTools
+188294768	Prop_Decoration_T4_Curtain_Long	Red Curtain Long	BuildTools
 188693796	Armor_T5_Warrior_DPS_Legs_Loot	Mountain's Shadow Trousers	Equipment
 190504416	Prop_Decoration_T7_Door_Huge_Ancient_01	Huge Ancient Door	BuildTools
 191356948	Weapon_T7_2H_DaggersEpic_Poison_Parry	Ascendant Daggers	Weapons
@@ -239,9 +244,11 @@
 246760110	Armor_T2_Ranger_Assassin_Chest_Loot	Cutthroat Chest	Equipment
 246967425	Tool_T6_Axe_Steel_Gold_Wetlands	Gilded Axe	Tools
 248650235	Armor_T7_Ranger_Chest_Vorgoth	Vorgoth's Soulbound Chest	Equipment
+252345144	Props_Decoration_WinterSeason01_Illumination_Brazier_Large_Floor	Golden Floor Brazier	BuildTools
 254775798	Prop_Decoration_T7_AncientTemple_Shelf_Medium01	Medium Ancient Temple Shelf	BuildTools
 254978705	Weapon_T5_2H_StaffEpic_02	Crystalwater Staff	Weapons
 255353296	Craft_Shield_T7_Lore_ShieldEpic_carpenter_hint06	Pikemead's Bulwark	Equipment
+255814471	Prop_Decoration_Comfort_T4_Pillow_02	Pillow II	BuildTools
 256634933	Tool_T1_Pickaxe_Scrap_Grassland	Scrappy Pickaxe	BuildTools
 257051972	Prop_Decoration_T2_Villageprops_Pottery_03	Clay Pot III	BuildTools
 260133819	Build_TerrainMaterial_T4_Farmsoil_Improved	Fertilised Farm Soil	Materials
@@ -269,12 +276,14 @@
 284749629	Ward_T2_Loot	Ghostly Ward	Equipment
 286526122	VC_Body_Head_Male_06_elder_asian	VC_Body_Head_Male_06_elder_asian	Customization
 287018928	Material_T4_Paper	Paper	Materials
+288252544	Props_Decoration_WinterSeason01_Deco_Stollen	Stollen	BuildTools
 288559093	Armor_T6_MultiClass_SkeletonArmor_Arms	Venerable Hollow Gloves	Equipment
 288905176	Weapon_T5_2H_Greatsword_02	Summit Greatsword	Weapons
 289913176	Ammo_T4_Spell_ManaLeechBeam_Channel_lvl22	Mana Drain V	Ammunition
 291354741	Armor_T3_Ranger_Sniper_Chest_Loot	Sharpshooter Vest	Equipment
 291752398	Material_T2_Reptile_Leather	Reptile Leather	Materials
 293663305	VC_Hair_04_04_hanfu_ponytail	VC_Hair_04_04_hanfu_ponytail	Customization
+294465420	Vanity_Tx_DLC_Cozy_Female_Gloves	Festive Dainty Rings	Equipment
 294915422	Food_T6_processed_meat_grilled_CrabMeat	Grilled Crab Meat	Consumables
 296290399	Base_Floor_Secret_Wood01	Secret Wooden Floor Passage	BuildTools
 296562836	Block_T3_Stone_Fancy_CRAFTING	Refined Stone Block	BuildTools
@@ -379,7 +388,7 @@
 397898214	Animal_Baby_Goat	Baby Common Goat	BuildTools
 398094556	Armor_T4_Mage_Wizard_DPS_Arms	Archmage Gloves	Equipment
 398142464	Material_T4_Blue_Fabric	Blue Fabric	Materials
-403460397	_Ammo_Consumable_Fireworks_02_Projectile	Fireworks	Ammunition
+403460397	_Ammo_Consumable_Fireworks_02_Green_Projectile	Fireworks	Ammunition
 403577806	Armor_T4_Warrior_Tank_Chest	Warden Chestplate	Equipment
 403749265	VC_Hair_08_01_inverted_bob	VC_Hair_08_01_inverted_bob	Customization
 406279847	Ability_Evade	Dodge Roll	Materials
@@ -406,6 +415,7 @@
 425570534	Tool_T1_FishingRod_basic	Simple Fishing Rod	FishingRod
 425702640	Ring_T3_Ring_of_Health	Greater Ring of Health	Equipment
 426586658	Food_T7_raw_fruit_Artichoke	Bloomheart Fruit	Consumables
+428534823	Props_Decoration_WinterSeason01_Deco_CandyCane_01	Candy Cane I	BuildTools
 429199834	Collection_Worldmap_Grassland	Springlands Miniature Piece	Collectibles
 430276931	Craft_Weapon_T7_2H_Lore_Hammer_townsfolk_male_01_hint_01	Ancestral Star	Weapons
 431218523	Craft_Weapon_T7_1H_Lore_Axe_Ministory_10	Fenrig's Axe	Weapons
@@ -474,6 +484,7 @@
 476048257	VC_Body_LowerLegs_Male_04_elder	VC_Body_LowerLegs_Male_04_elder	Customization
 476656696	Prop_Decoration_T2_Barrel_Wooden02	Lying Wooden Barrel	BuildTools
 476811263	Weapon_T1_2H_BowEpic_01	Ornate Wood Bow	Weapons
+476949555	Props_Decoration_WinterSeason01_Deco_Cookies_02	Cookie Platter II	BuildTools
 476989835	VC_Haircap_01_buzz	VC_Haircap_01_buzz	Customization
 480197774	Armor_T6_Unique_Drak_Boots	Drakian Boots	Equipment
 484392245	Weapon_T6_2H_Hammer_01	Massive Hammer	Weapons
@@ -486,11 +497,13 @@
 491393994	Consumable_Potion_Health_T6	Ultimate Health Potion	Consumables
 492657660	Prop_Decoration_Comfort_T7_IlluminationWall_AncientTemple_Brazier_01_Wall	Ancient Temple Wall Brazier	BuildTools
 492907259	Prop_Decoration_T0_Scaffold_02	Scaffold II	BuildTools
+494761569	Weapon_TX_2H_GreatSword_Fishing	Barnacle Breaker	Weapons
 495901376	ColorPalette_T7_ColorPalette_night_01	Gilded Depths	ColorPalette
 497414641	Tool_T0_Axe_Stone_Grassland	Axe	Tools
-499319458	Armor_T7_Ranger_Archer_DPS_Arms_Loot	Ashwind Strider Gloves	Equipment
+499319458	Armor_T7_Ranger_Archer_DPS_Arms_Loot	Sky Specter Gloves	Equipment
 500025462	BuildTool_Voxel_Placement_House_Roof_Side_Bricks	BuildTool_Voxel_Placement_House_Roof_Side_Bricks	BuildTools
 500134615	Prop_Decoration_T5_WallTapestry_01	Wall Tapestry I	BuildTools
+500509501	Prop_Decoration_WinterSeason01_Chair_02	Hardwood Chair II	BuildTools
 500747971	Craft_Weapon_T7_2H_Lore_GreatAxeEpic_outpost	Golden Recruit Axe	Weapons
 501181105	_Prop_Decoration_Boss_Trophy_critterQueen_04_gold	Gold Fell Critter Queen Trophy	BuildTools
 501208175	Prop_Collection_Mannequin_Armor_pose06	Mannequin "Let Me Serve You"	BuildTools
@@ -522,7 +535,7 @@
 533002465	Vanity_TX_skeleton_armor_purple_Chest	Exclusive Hollow Chestplate	Equipment
 533338885	VC_Body_Head_Female_05_elder_indian	VC_Body_Head_Female_05_elder_indian	Customization
 533387743	Prop_Decoration_T2_Barrel_Wooden_water_container	Water Barrel	BuildTools
-533886859	Armor_T7_Ranger_Assassin_Helmet_Loot	Sky Specter Helmet	Equipment
+533886859	Armor_T7_Ranger_Assassin_Helmet_Loot	Ashwind Strider Hood	Equipment
 533905592	Flower_Pot_Small_Wall_Pink	Pink Wall Flower	BuildTools
 534488958	Weapon_T6_1H_MaceEpic_02	Totemhead Mace	Weapons
 534947609	Armor_T7_Mage_Wizard_Helmet_Loot	Flame Arcanist Hat	Equipment
@@ -561,6 +574,7 @@
 562059957	Prop_Decoration_Comfort9_T7_Templeprop_Bench_02	Large Ancient Temple Bench	BuildTools
 562817724	Armor_T2_Warrior_Tank_Arms_Loot	Tank Gloves	Equipment
 564499940	Weapon_T7_1H_AxeEpic_01	Lucent Axe	Weapons
+566088949	Prop_Decoration_WinterSeason01_Carpet_Rectangle_Long_01	Long Carpet I	BuildTools
 568670850	Prop_Decoration_Comfort9_T7_Stool	Ancient Stool	BuildTools
 569379791	Armor_T5_Mage_BattleWand_Arms	Hailcaster Gloves	Equipment
 571264024	Prop_Decoration_T0_Fence_Palisade_05	Wooden Palisade V	BuildTools
@@ -637,6 +651,8 @@
 653572237	_Prop_Decoration_Boss_Trophy_Wildbeast_Wolf_Heavy_02_bronze	Bronze Direwolf Trophy	BuildTools
 654842831	Animal_Pet_Housing_Sleeping_Bed_Cat	Cat Pillow	BuildTools
 655672626	Prop_Decoration_T4_Banner_06	Vorgoth's War Banner II	BuildTools
+656104335	Props_Decoration_WinterSeason01_Deco_Goose	Roast Redtail	BuildTools
+656616517	Prop_Decoration_WinterSeason01_Carpet_Oval_01	Oval Carpet I	BuildTools
 659026720	Vanity_TX_roseWarrior_anniversary_Gloves	Blood Rose Gloves	Equipment
 659354544	Prop_Decoration_Comfort_T5_IlluminationCeiling2	Steel Chandelier	BuildTools
 661026568	Material_T1_Animal_Fur_Patch	Fur Patch	Materials
@@ -650,6 +666,7 @@
 663961575	Food_T6_raw_fish_FishCutlet	Fish Cutlet	Consumables
 664097033	Base_Door_Secret_Basement_Fake	Fake Basement Door	BuildTools
 664951543	Food_T5_dish_nightplant_NightHerbTea	Glimmer Gentian Tea	Consumables
+665018900	Vanity_Tx_DLC_Cozy_Christmas_Sweater_Vukah	Vukah Sweater	Equipment
 665220347	Prop_Decoration_Comfort_T3_IlluminationWall	Bronze Wall Torch	BuildTools
 667012962	Prop_Decoration_T6_Bamboo_Cage_02	Bamboo Cage II	BuildTools
 669605144	Prop_Decoration_T6_Boardwalk_2m_01_A	Veilwater Basin Boardwalk I	BuildTools
@@ -670,7 +687,7 @@
 683007667	Prop_Collection_WeaponStand_Bow	Bow Weapon Rack	BuildTools
 683546152	_Prop_Decoration_Boss_Trophy_Skeleton_Heavy_Hero_02_bronze	Bronze Hollow Titan Trophy	BuildTools
 685713190	Ammo_T3_Arrow_Magic_Fire_Eternal_lvl15	Eternal Ember Arrow I	Ammunition
-686006841	Armor_T7_Ranger_Archer_DPS_Legs	Ashwind Strider Pants	Equipment
+686006841	Armor_T7_Ranger_Archer_DPS_Legs	Sky Specter Pants	Equipment
 688362181	VC_Beard11_goatee	VC_Beard11_goatee	Customization
 688553119	T1_Seedling_Greenhillzone_Tree_03	Evergreen Tree Seedling	BuildTools
 688801496	Block_T5_Stone_StarMaterial_REWARD	Starlight Block	BuildTools
@@ -685,9 +702,11 @@
 694526468	Armor_T5_Mage_Healer_Helmet	Pearlfrost Mentor Hat	Equipment
 694698355	Prop_Decoration_T6_Windows_Frame_Bamboo_Small_01	Small Bamboo Window I	BuildTools
 695777106	Prop_Decoration_T5_Cabinet_Medium	Medium Boreal Wood Cabinet	BuildTools
+696366572	Vanity_Tx_DLC_Cozy_Christmas_Helmet_BobbleHat	Bobble Hat	Equipment
 697485895	Instrument_Hangdrum_Epic	Exceptional Handpan	Instrument
 697993352	T1_Gem_GemOfBleeding	Gem of Bleeding	WeaponGem
 698608775	Prop_Decoration_T6_Skull_Trophy_03_A	Skull Trophy V	BuildTools
+698823697	Props_Decoration_WinterSeason01_Deco_CandyCane_02	Candy Cane II	BuildTools
 699269342	Armor_T3_Ranger_Assassin_Arms	Fowler Gloves	Equipment
 700318057	Material_T4_DesertBug_FishingBait	Scarab	Ammunition
 700880476	Weapon_T7_2H_GreatAxeEpic_01	Axe Of Phobos	Weapons
@@ -719,6 +738,7 @@
 734108899	Vanity_T6_SummerGames_Boots	Summer Games Boots	Equipment
 734901823	Armor_T5_Mage_BattleWand_Legs_Loot	Hailcaster Pants	Equipment
 735111003	Weapon_T2-TX_2H_Bow_Enemy_Fogger_Ranger_Elite	Fell Sentinel Bow	Weapons
+736125481	Props_Decoration_WinterSeason01_Deco_Vase_Holly	Golden Vase with Holly	BuildTools
 736400222	_Prop_Decoration_Boss_Trophy_Drak_Heavy_01_wood	Hydrak'Dal Trophy	BuildTools
 736877897	Prop_Decoration_T4_Shelf_Palmwood	Palm Wood Shelf	BuildTools
 737777235	Prop_Decoration_Comfort_T6_IlluminationFloor_Throneroom_Brazier_large	Large Throne Room Brazier	BuildTools
@@ -729,7 +749,7 @@
 743954578	Prop_Decoration_Book_07	Book I	BuildTools
 744633751	Z_Material_Pearls_DEPRECATED	Pearls	Materials
 749738317	Food_T4_processed_sweets_grilled_YuccaFruit	Grilled Yucca Fruit	Consumables
-749923180	Armor_T7_Ranger_Archer_DPS_Boots	Ashwind Strider Boots	Equipment
+749923180	Armor_T7_Ranger_Archer_DPS_Boots	Sky Specter Boots	Equipment
 750528805	Vanity_TwitchDrop_Sheep_Boots	Fluffy Boots	Equipment
 751194917	Craft_Weapon_T7_1H_Lore_SwordEpic_ministory_28	Greater Golden Twinflame Sword	Weapons
 751481953	T1_Seedling_Mushroom_brown	Penny Bun Seedling	BuildTools
@@ -769,6 +789,7 @@
 790393972	Food_T4_dish_grain_cooked_OpenSandwich	Open Sandwich	Consumables
 790494456	Prop_Decoration_T0_Door_Round_Wooden	Round Wooden Door	BuildTools
 791796170	Prop_Collection_Shroud_Enemydrop	Pikemead Statue Showcase	BuildTools
+792791557	Prop_Decoration_WinterSeason01_Sofa	Hardwood Sofa	BuildTools
 794458642	ColorPalette_T7_ColorPalette_night_02	Royal Temper	ColorPalette
 800792662	_Material_TX_Trophy_Fell_Heavy_Berserker_head	Fell Striker Head	Materials
 803538053	Ammo_T7_Spell_Fog_Beam_Channel_lvl45_Eternal	Eternal Shroud Beam	Ammunition
@@ -827,6 +848,7 @@
 863174638	Prop_Decoration_T5_Window_Round_Steel	Round Steel Window Frame	BuildTools
 863496468	Armor_T4_Warrior_Tank_Arms_Loot	Warden Gloves	Equipment
 863684883	Craft_Weapon_T7_2H_Lore_DaggersEpic_DPS_hunter_hint04	Lupa's Scalper	Weapons
+864518746	Prop_Decoration_WinterSeason01_Carpet_Oval_02	Oval Carpet II	BuildTools
 866649871	Material_T6_LizardScales	Drak Scales	Materials
 867322513	Prop_NPC_barber_hairstyle_dummy_wigHead_01_braid	"Braid" Wig Head	BuildTools
 868088885	Prop_Decoration_T7_Ancients_Container_04	Vat Of The Ancients IV	BuildTools
@@ -846,6 +868,7 @@
 877616264	Prop_Sign_Writable_Direction	Direction Sign	BuildTools
 878081534	Icon_HairColor_blonde_bright	Light Blonde Hair	Equipment
 878567414	Prop_Collection_16_Ancients_Meteorite_Showcase_1LSlot	Meteorite Showcase (1 Large Slot)	BuildTools
+879594109	Props_Decoration_WinterSeason01_Deco_MincePies_02	Mince Pies II	BuildTools
 881062229	Armor_T5_Ranger_Sniper_Helmet_Loot	Trailblazer Hood	Equipment
 881092637	Prop_Decoration_T2_Jug_Clay	Clay Jug	BuildTools
 883401509	Prop_Collection_02_Skeletons_Showcase_Cyclops	Cyclops Showcase	BuildTools
@@ -864,6 +887,7 @@
 890042107	Vanity_T2_NPC_Barber_Helmet	Vanity_T2_NPC_Barber_Helmet	Equipment
 890360552	Build_TerrainMaterial_T1_Dirt_Underwater_mud	Underwater Mud	Materials
 890590294	Craft_Weapon_T5_2H_Lore_Daggers_DPS_ministory_02	Circus Knives	Weapons
+891782780	Props_Decoration_WinterSeason01_Deco_Pudding	Chocolate Pudding	BuildTools
 894806732	Prop_Decoration_T6_Lizard_Boardwalk_4m_01_A	Bamboo Boardwalk I	BuildTools
 895710916	Prop_Component_Scientific_Instruments	Scientific Instruments	BuildTools
 896912556	Prop_Decoration_T1_GardenGnome_01d	Lantern Garden Gnome	BuildTools
@@ -883,6 +907,7 @@
 913658620	Weapon_T6_2H_GreatSword_01	Sharktooth Greatsword	Weapons
 914979767	Prop_Decoration_Ancients_Banner_Standing_02	Standing Banner of the Ancients II	BuildTools
 917304835	Food_T4_dish_fruit_FruitBowl	Fruit Bowl	Consumables
+917796257	Weapon_TX_1H_Wand_Fishing_Ice	Shorecast Wand	Weapons
 917858421	Prop_Production_T6_MedievalGrill	Seafood Grill	BuildTools
 919267046	Weapon_T6_2H_GreatAxe_01	Fallen Wing Axe	Weapons
 920344359	VC_Body_UpperArms_Female_05_elder	VC_Body_UpperArms_Female_05_elder	Customization
@@ -890,8 +915,10 @@
 924954650	Prop_Decoration_Comfort7_T5_Table_Magnificent	Magnificent Granite Stone Table	BuildTools
 926608992	ColorPalette_T4_ColorPalette_night_04	Green-Winged Orchid	ColorPalette
 926705200	Prop_Decoration_T1_Jug_Scrap	Scrap Jug	BuildTools
+928495244	Prop_Decoration_WinterSeason01_Platter_02	Golden Platter with Napkin	BuildTools
 929023122	Armor_T6_Ranger_Archer_DPS_Legs_Loot	Quetzal Hunter Pants	Equipment
 931273837	Food_T1_Bunny_Bait	Hophare Food Bait	AnimalFood
+931408767	Props_Decoration_WinterSeason01_Deco_ServingPlatter	Serving Platter	BuildTools
 932638062	ZZ_Material_Poison_Gland_LATER	Poison Gland	Materials
 934401519	Prop_Decoration_Comfort2_T1_BathroomTub	Wooden Bathtub	BuildTools
 934699219	Prop_Decoration_T6_Lizard_Wall_4m_01_A	Bamboo Room Divider II	BuildTools
@@ -919,7 +946,7 @@
 956590983	VC_Body_Feet_Female_05_elder	VC_Body_Feet_Female_05_elder	Customization
 957162158	Material_T2_Bug_Dust	Bug Dust	Materials
 957618427	Weapon_T6_2H_Bow_02	Tomb Raider's Bow	Weapons
-957857094	Armor_T7_Ranger_Archer_DPS_Arms	Ashwind Strider Gloves	Equipment
+957857094	Armor_T7_Ranger_Archer_DPS_Arms	Sky Specter Gloves	Equipment
 960184859	Armor_T4_Ranger_Archer_DPS_Chest	Deerstalker Chest	Equipment
 960232612	T5_Gem_GemOfMeteoricDescent	Gem of Meteoric Impact	WeaponGem
 960903453	Armor_T5_Warrior_DPS_Boots_Loot	Mountain's Shadow Boots	Equipment
@@ -986,7 +1013,7 @@
 1024922960	Armor_T5_Ranger_Sniper_Legs	Trailblazer Trousers	Equipment
 1025627126	Armor_T3_Ranger_Archer_DPS_Helmet_Loot	Hunter Hood	Equipment
 1026141130	Material_T6_PaperReed	Paper Reed	Materials
-1027373177	Armor_T7_Ranger_Assassin_Legs	Sky Specter Pants	Equipment
+1027373177	Armor_T7_Ranger_Assassin_Legs	Ashwind Strider Pants	Equipment
 1028290781	Tool_Glider_T1	Glider	Tools
 1029972982	Weapon_TX_2H_Greataxe_HollowHall	Spinechill Axe	Weapons
 1030664241	Prop_Decoration_T0_Window_Wooden_Frame	Wooden Window Frame	BuildTools
@@ -1026,6 +1053,7 @@
 1060167728	Prop_Decoration_T5_Divider_Pinewood_03	Pinewood Room Divider III	BuildTools
 1060230019	Material_T6_Gold_Dust	Gold Dust	Materials
 1062282832	Weapon_T7_2H_StaffEpic_02	Dragoncore Staff	Weapons
+1063116385	Props_Decoration_WinterSeason01_Illumination_Lantern_Small_Ceiling	Golden Ceiling Lantern	BuildTools
 1063813998	Weapon_T4_2H_Staff_01	Deceiving Staff	Weapons
 1064138195	Vanity_T6_SummerGames_Gloves	Summer Games Bangles	Equipment
 1064940291	Weapon_T5_2H_Hammer_01	Head Pounder	Weapons
@@ -1036,14 +1064,16 @@
 1068232992	Build_TerrainMaterial_T6_GlowDirt_Green_Underwater	Underwater Luminous Growth	Materials
 1069361064	Craft_Weapon_T7_2H_Lore_StaffEpic_ministory_17	Shroud Weaver	Weapons
 1069919690	Prop_Decoration_T7_Ancient_Cultivation_centrifuge_01_a	Ancient Centrifuge	BuildTools
+1071515478	Props_Decoration_WinterSeason01_Deco_BreadDumplings	Bread Dumplings	BuildTools
 1072066690	Food_T4_dish_fish_fishChowderSoup	Fish Chowder	Consumables
 1072446832	Craft_Weapon_T3_2H_Lore_Daggers_townsfolk_female_02_hint_01	Sacrificial Vukah Dagger	Weapons
 1072522988	Material_T3_Tin_Bars	Tin Bars	Materials
 1073007208	T4_Gem_GemOfCorruption	Gem of Corruption	WeaponGem
 1074128047	Weapon_T7_2H_Hammer_01	Constantio's Constructeer, V1.0	Weapons
+1075678985	Ammo_Trap_Projectile_Player_Logic_Fireball	Trap Fireball	Ammunition
 1075741759	Animal_Pet_Feeder_Dog	Dog Bowl	BuildTools
 1077295552	Prop_Decoration_Boss_Trophy_Fell_Dragon_01_wood	Fell Dragon Youngling Trophy	BuildTools
-1079068592	_Ammo_Consumable_Fireworks_01_Projectile	Fireworks	Ammunition
+1079068592	_Ammo_Consumable_Fireworks_01_Purple_Projectile	Fireworks	Ammunition
 1080572961	_Prop_Decoration_Boss_Trophy_Fell_Well_Heavy_Berserker_04_gold	Gold Fell Striker Trophy	BuildTools
 1080812742	Weapon_T3_1H_MaceEpic_01	Fleshgrinder	Weapons
 1081861051	Armor_T0_Fur_Legs	Fur Trousers	Equipment
@@ -1052,7 +1082,9 @@
 1084669011	Armor_T6_Ranger_Sniper_Helmet_Loot	Skull Stalker Helmet	Equipment
 1086680661	Armor_lvl02_Tinko_Legs	Armor_lvl02_Tinko_Legs	Equipment
 1087441899	Ammo_T4_Spell_Heal_Beam_Channel_lvl27	Heal Beam	Ammunition
+1089080622	Vanity_Tx_DLC_Cozy_Male_Boots	Festive Shoes	Equipment
 1090544834	Armor_T4_Warrior_Rogue_Arms_Loot	Rogue Gloves	Equipment
+1092129562	Props_Decoration_WinterSeason01_Deco_RedCabbage	Red Cabbage	BuildTools
 1092596290	Craft_Weapon_T5_1H_Lore_SwordEpic_Ministory_04	Hailscourge	Weapons
 1092886567	Animal_Farming_Capybara	Capybara	BuildTools
 1093351843	Prop_Collection_WeaponStandWall_Staff	Staff Wall Mount	BuildTools
@@ -1073,6 +1105,7 @@
 1104809330	Vanity_T5_Villager_Chest	Winterly Chest	Equipment
 1105034035	Z_Prop_NPC_Cat_Totem_DEPRECATED	Z_Prop_NPC_Cat_Totem_DEPRECATED	BuildTools
 1105258830	Consumable_Necromancer_Grenade_T3	Skull Summoning Vessel II	Weapons
+1105479727	Prop_Decoration_WinterSeason01_Table_round_01	Round Hardwood Table I	BuildTools
 1105859784	Prop_Decoration_T1_Sacks_03	Supply Sacks III	BuildTools
 1105965780	Food_T4_dish_vegetables_StirFriedVegetables	Stir-Fried Vegetables	Consumables
 1108317357	Armor_T2_Warrior_DPS_Arms	Adventurer Gloves	Equipment
@@ -1088,6 +1121,7 @@
 1113531582	Weapon_T3_2H_BowEpic_chineseNewYear_01	Bow Of The Serpent	Weapons
 1118012982	Prop_Furniture_Distillery_Pot_02	Closed Copper Jar	BuildTools
 1118839659	Prop_Decoration_T2_Window_Talltree_Frame_1	Rustic Window Frame I	BuildTools
+1121455390	Prop_Decoration_T4_Curtain_Short	Red Curtain Short	BuildTools
 1123010635	Vanity_T2_springButterfly_Boots	Efflorescent Hope Boots	Equipment
 1123016064	Armor_T4_Ranger_Archer_DPS_Legs	Deerstalker Trousers	Equipment
 1123328896	Prop_WaterDrain_Stone_Wall	Stone Wall Drain	BuildTools
@@ -1109,6 +1143,7 @@
 1138406068	Weapon_T7_1H_SwordEpic_02	Pyreheart Blade	Weapons
 1138733565	Material_TX_Trophy_Fell_Monstrosity_head	Fell Monstrosity Head	Materials
 1139796255	Armor_T5_Mage_Wizard_DPS_Legs_Loot	Thaumaturge Pants	Equipment
+1140666474	Material_T2_Piglet_Feeding_CozyWinter_DLC	Piglet Food	AnimalFood
 1142953776	Craft_Weapon_T7_1H_Lore_Wand_ministory_29_Fog	Darya's Wand	Weapons
 1144190206	Ammo_T7_Spell_Ice_Bolt_lvl45_Eternal	Eternal Ice Bolt IV	Ammunition
 1144423378	Blueprint_Terrain_Whitebox_3x3_Disc	Disc 3m	Blueprints
@@ -1134,6 +1169,7 @@
 1167552454	Prop_Decoration_Comfort_T2_Illumination_Small_HollowHalls	Crypt Candle	BuildTools
 1171016429	Collection_mosaics_01_flame_piece5	Flame Mosaic Piece V	Collectibles
 1172450293	Material_T4_FogTerrain_ShroudSand	Shroud Sand	Materials
+1173938703	Prop_Decoration_WinterSeason01_Carpet_Round_02	Round Carpet II	BuildTools
 1174019207	Weapon_T3_1H_AxeEpic_01	Hair Splitter	Weapons
 1174705547	T1_Seedling_Fruit_BerryBushes	Berry Bush Seedling	BuildTools
 1174944655	Vanity_TwitchDrop_Wetlands_Helmet	Siren Seeker Headband	Equipment
@@ -1187,6 +1223,7 @@
 1216878011	_Food_raw_T3_fish_uncommon_03	Whiskerfin	Consumables
 1217351495	Prop_Decoration_Comfort_T6_IlluminationFloor_Throneroom_Brazier_small	Small Throne Room Brazier	BuildTools
 1219225497	Prop_Fognest_Ressource_item_05c	Prop_Fognest_Ressource_item_05c	BuildTools
+1221547626	Prop_Decoration_Comfort_T4_Pillow_Roll_01	Pillow Roll I	BuildTools
 1221959339	Armor_T3_Warrior_Tank_Helmet	Guardian Helmet	Equipment
 1223361895	Vanity_TX_Helmet_01_trader_01	Minstrel Hat	Equipment
 1224911612	Prop_Decoration_T6_Skull_Trophy_02_A	Skull Trophy III	BuildTools
@@ -1196,9 +1233,11 @@
 1227021926	Build_TerrainMaterial_T2_TallTree_Bark	Blackmire Bark	Materials
 1228884892	Flower_Pot_Medium_Fern	Fern	BuildTools
 1229707250	Prop_Decoration_T1_Pumpkin_Halloween_Big_01b	Big Hollow's Eve Pumpkin I	BuildTools
+1229824179	Block_Cozy_Wallpaper_WinterSeason01_DLC	Ornamental Wallpaper	BuildTools
 1234354752	Prop_Decoration_T4_Banner_03	Jezmina's War Banner II	BuildTools
 1234854024	Ring_T1_ministory_05	Gemini Ring	Equipment
 1236068115	Armor_T3_Ranger_Archer_DPS_Legs	Hunter Trousers	Equipment
+1236283073	Props_Decoration_WinterSeason01_Illumination_FairyLights_04	Acorn Fairy Lights IV	BuildTools
 1237085664	Prop_Decoration_Comfort_T4_Wall_Painting_1	"Still Life"	BuildTools
 1237193461	Craft_Shield_T3_Lore_ShieldEpic_carpenter_hint06	Pikemead's Bulwark	Equipment
 1237349730	Icon_HairColor_red_dark	Dark Red Hair	Equipment
@@ -1265,9 +1304,10 @@
 1310308759	Prop_Decoration_T0_Door_Wooden	Wooden Door	BuildTools
 1310445763	Prop_WaterDispenser_Stone_spillUntilCovered_nature	Stone Water Dispenser	BuildTools
 1310569034	Prop_Decoration_T4_Desert_Vase_01	Ornamented Vase I	BuildTools
-1311709265	Armor_T7_Ranger_Archer_DPS_Helmet_Loot	Ashwind Strider Hood	Equipment
+1311709265	Armor_T7_Ranger_Archer_DPS_Helmet_Loot	Sky Specter Helmet	Equipment
 1313427371	Material_T6_03RARE_FishingBait_Improved	Rare Fishing Bait	Ammunition
-1313835688	Prop_Decoration_T1_RessourceBundle_01	Resource  Bundle I	BuildTools
+1313765113	Prop_Logic_Sound	Sound Player	BuildTools
+1313835688	Prop_Decoration_T1_RessourceBundle_01	Resource Bundle I	BuildTools
 1314474617	Armor_T2_Ranger_Assassin_Legs_Loot	Cutthroat Trousers	Equipment
 1316536777	ColorPalette_T4_ColorPalette_Reward_01	Harvest Festival	ColorPalette
 1318672109	_Prop_Decoration_Boss_Trophy_critterQueen_02_bronze	Bronze Fell Critter Queen Trophy	BuildTools
@@ -1312,6 +1352,7 @@
 1353828797	_Material_TX_Trophy_Fell_Critter_Queen_head	Fell Critter Queen Head	Materials
 1354482103	Animal_Farming_SandDigger	Dune Armadillo	BuildTools
 1355070973	Material_T5_Wolfsbane	Wolfsbane	Materials
+1355970817	Prop_Decoration_Comfort_T4_Pillow_03	Pillow III	BuildTools
 1356112072	Weapon_TX_1H_Axe_HollowHall	Veilrift Axe	Weapons
 1356764848	_Prop_Decoration_Boss_Trophy_Scavenger_Tyrant_Heavy_04_gold	Gold Scavenger Tyrant Trophy	BuildTools
 1356876810	Ammo_T5_Spell_Fire_Ball_lvl30	Fireball III	Ammunition
@@ -1324,6 +1365,7 @@
 1361138714	Vanity_TwitchDrop_PactMoon_Chest	Scholar Of The Empyrean Cloak	Equipment
 1361344405	ColorPalette_T3_ColorPalette_Reward_03	Pastel Yearwake	ColorPalette
 1362050004	Armor_T4_Mage_Wizard_DPS_Helmet_Loot	Archmage Hat	Equipment
+1363286569	Props_Decoration_WinterSeason01_Deco_CinnamonStars	Cinnamon Stars	BuildTools
 1363992823	Armor_T4_Ranger_Sniper_Boots_Loot	Deadeye Boots	Equipment
 1364879646	Prop_Production_T6_Water_Wheel_Power_Small	Small Water Wheel	BuildTools
 1365809698	ColorPalette_T6_ColorPalette_05	Waves Of Valor	ColorPalette
@@ -1386,6 +1428,7 @@
 1425634981	Vanity_TwitchDrop_Noble_Gloves	Flame Pact Gloves	Equipment
 1426570448	T5_Gem_GemOfNecromancy	Gem of Necromancy	WeaponGem
 1432860573	Prop_Decoration_TX_RedMarble_Arc_2m	Small Red Marble Arc	BuildTools
+1434284689	Weapon_TX_2H_Bow_Fishing	Ambergris Bow	Weapons
 1434339102	Collection_fossils_03_Gastropods_gastropod_01	Single Gastropod	Collectibles
 1434543946	Prop_Decoration_Comfort5_T4_Table_Medium	Palm Wood Table	BuildTools
 1434999137	Prop_Decoration_T3_TrainingTarget_01	Standing Target	BuildTools
@@ -1437,6 +1480,7 @@
 1468357474	Tool_Quickbuilder_Hammer_Improved	Improved Construction Hammer	Blueprints
 1468687235	VC_Body_LowerLegs_Dummy	VC_Body_LowerLegs_Dummy	Customization
 1470377793	Prop_Decoration_Comfort6_T5_Hearth_Granite	Granite Fireplace	BuildTools
+1471308986	Vanity_Tx_DLC_Cozy_Female_Legs	Festive Skirt	Equipment
 1473052608	Animal_Baby_Sanddigger	Baby Dune Armadillo	BuildTools
 1473193465	_UNUSED_Food_T6_raw_herb_Basil	_UNUSED_Food_T6_raw_herb_Basil	Consumables
 1474722178	Weapon_T1-TX_1H_Mace_Enemy_Fogger_Soldier	Feathered Mace	Weapons
@@ -1460,6 +1504,7 @@
 1487232849	Prop_Logic_Goalpost	Goalpost	BuildTools
 1488697302	Prop_Decoration_T0_Bowl_Wooden	Wooden Bowl	BuildTools
 1489186554	quest_reward_icon_shroud_root	quest_reward_icon_shroud_root	BuildTools
+1490438186	Prop_Decoration_WinterSeason01_Table_02	Hardwood Table II	BuildTools
 1492892444	Food_T1_raw_bad_meat_LeanMeat	Raw Lean Meat	Consumables
 1493687266	Prop_Decoration_Comfort_T1_Illumination_Skull_Candle_01_A_On	Skull Candle	BuildTools
 1494587688	Prop_Decoration_T7_Ancients_Vase_Small_03_A	Vase Of The Ancients IV	BuildTools
@@ -1526,6 +1571,7 @@
 1551372920	Prop_Collection_16_Ancients_Meteorite_Showcase_3Slot	Meteorite Showcase (3 Small Slots)	BuildTools
 1552891650	Weapon_T3_1H_AxeEpic_02	Bonebreaker	Weapons
 1553729854	Ability_JumpAttack_AOE_Projectile_Wand	Ability_JumpAttack_AOE_Projectile_Wand	Materials
+1554098086	Animal_Pet_Housing_Sleeping_Bed_Piglet_CozyWinterDLC	Piglet Pillow	BuildTools
 1555044917	Vanity_T3_SkeletonArmor2_TwitchDrop_Legs	Exclusive Hollow Pants	Equipment
 1555483091	Block_T4_SandStone_Sandstone_Fancy_CRAFTING	Refined Sandstone Block	BuildTools
 1555932121	Armor_T2_Warrior_Tank_Chest	Tank Chestplate	Equipment
@@ -1533,6 +1579,7 @@
 1558115984	Build_TerrainMaterial_T1_Dirt_Grassland	Springlands Dirt	Materials
 1558334899	Prop_Decoration_T2_Fence_Plank_High_03	High Paling Fence III	BuildTools
 1559651833	Armor_T4_Mage_BattleSword_Arms_Loot	Spellbreaker Gloves	Equipment
+1559693428	Props_Decoration_WinterSeason01_Deco_GingerBreadMan_01	Gingerbread Man	BuildTools
 1559741302	Armor_T3_Mage_FogProtection_Chest	Omen Chest	Equipment
 1560142232	Prop_Decoration_T5_Divider_Pinewood_01	Pinewood Room Divider I	BuildTools
 1561187159	Craft_Weapon_T6_1H_Lore_Wand_ministory_29_Fog	Darya's Wand	Weapons
@@ -1549,9 +1596,10 @@
 1571663933	Ammo_Trap_Projectile_Electro	Trap Fireball	Ammunition
 1572355779	Armor_T1_Mage_Wizard_DPS_Helmet	Alchemist Apprentice Hat	Equipment
 1572670059	Armor_T5_Warrior_Rogue_Helmet_Loot	Wolf's Fang Hood	Equipment
+1574285395	Props_Decoration_WinterSeason01_Deco_Foodcloche	Food Cloche	BuildTools
 1577451608	Collection_Meteorites_05	Achondrite	Collectibles
 1581972653	Prop_Decoration_T7_AncientTemple_PrayerBeacon_Large	Large Ancient Prayer Beacon	BuildTools
-1582257216	Armor_T7_Ranger_Assassin_Legs_Loot	Sky Specter Pants	Equipment
+1582257216	Armor_T7_Ranger_Assassin_Legs_Loot	Ashwind Strider Pants	Equipment
 1582871397	Armor_T3_Ranger_Assassin_Chest_Loot	Fowler Chest	Equipment
 1583140967	Icon_HairColor_turquoise	Turquoise Hair	Equipment
 1584311280	Prop_Decoration_Comfort1_T0_Table_Night	Crude Wooden Nightstand	BuildTools
@@ -1572,6 +1620,7 @@
 1596758429	Prop_Decoration_T5_Fence_PineWood_01	Pinewood Fence I	BuildTools
 1596806993	Prop_Decoration_T5_Flagpole_02	Flag Pole II	BuildTools
 1596935538	Consumable_Necromancer_Grenade_T6	Skull Summoning Vessel V	Weapons
+1598881118	Animal_Pet_Feeder_Piglet_CozyWinterDLC	Piglet Bowl	BuildTools
 1600834944	Tool_T7_Axe_Celesthium_Ancientlands	Celestium Axe	Tools
 1600837224	Armor_T5_Mage_BattleWand_Chest_Loot	Hailcaster Chest	Equipment
 1601676418	Prop_Decoration_T0_Fence_Palisade_02	Wooden Palisade II	BuildTools
@@ -1647,16 +1696,17 @@
 1666657738	Food_T6_dish_hydration_GingerTea	Ginger Tea	Consumables
 1668003136	Ammo_Enemy_AncientConstruct_Modular_Flamethrower_Projectile	Trap Fireball	Ammunition
 1668858460	Prop_Decoration_T4_Clutter_Flask_Small	Small Flask	BuildTools
+1671338533	_Ammo_Consumable_Fireworks_Confetti_02_Green_Projectile	Fireworks	Ammunition
 1674086102	Ammo_T7_Spell_Acid_Cone_lvl45_Eternal	Eternal Acid Bite II	Ammunition
 1674254183	Material_T1_Bunny_Feeding	Hophare Food	AnimalFood
 1675072409	_Food_raw_T5_fish_rare_03	Crimsonback	Consumables
 1676088364	Weapon_T2_1H_MaceEpic_01	Twin Soul Mace	Weapons
-1676125574	Armor_T7_Ranger_Archer_DPS_Boots_Loot	Ashwind Strider Boots	Equipment
+1676125574	Armor_T7_Ranger_Archer_DPS_Boots_Loot	Sky Specter Boots	Equipment
 1676245323	Armor_T4_Warrior_Rogue_Chest	Rogue Chestplate	Equipment
 1677017695	Armor_T1_Ranger_Archer_DPS_Boots_Loot	Scout Boots	Equipment
 1677413497	Ammo_T7_Arrow_Blunt_lvl47	Blunt Arrow	Ammunition
 1679323364	Armor_T3_Warrior_Tank_Helmet_Loot	Guardian Helmet	Equipment
-1679532175	_Ammo_Consumable_Fireworks_03_Projectile	Fireworks	Ammunition
+1679532175	_Ammo_Consumable_Fireworks_03_Blue_Projectile	Fireworks	Ammunition
 1682046505	Flower_Pot_Small_Ground_Pink	Pink Flower	BuildTools
 1682430863	Food_T7_raw_vegetable_Cabbage	Grandleaf Cabbage	Consumables
 1683614553	Prop_Decoration_Comfort_T5_Illumination_MemorialHall_Brazier_Small_01	Small Silver Brazier	BuildTools
@@ -1673,6 +1723,7 @@
 1695295500	Prop_WaterDrain_Metal_Ancient_Wall	Metal Wall Drain II	BuildTools
 1695495104	Prop_Decoration_Comfort4_T3_BathroomTub	Bronze Bathtub	BuildTools
 1698793327	Prop_Decoration_T6_Fence_Wood_Pole_02	Carved Tropical Wood Fence Pole	BuildTools
+1698992824	Props_Decoration_WinterSeason01_Deco_TeaPot	Golden Teapot	BuildTools
 1699388154	Block_Roof_T1_StoneShingles_CRAFTING	Stone Shingle Roof Block	BuildTools
 1699546726	Flower_Pot_Long_Wall_Red	Red Wall Flower	BuildTools
 1701190539	Prop_Decoration_Comfort_T4_Illumination_Ceiling_HallowHalls_Huge	Iron Crypt Chandelier	BuildTools
@@ -1746,6 +1797,7 @@
 1767022245	Food_T1_dish_vegetable_TomatoSkewer	Meat and Tomato Skewer	Consumables
 1768334325	Surprise_Enemy_SkeletonSkull	Surprise_Enemy_SkeletonSkull	Consumables
 1768658046	Food_T3_processed_hydration_ButterMilk	Buttermilk	Consumables
+1769256587	Prop_Decoration_WinterSeason01_Carpet_Round_01	Round Carpet I	BuildTools
 1769669748	Ability_Jump_Swim_Jump_Out	Ability_Jump_Swim_Jump_Out	Materials
 1773390521	Armor_T0_Fur_Helmet	Fur Hood	Equipment
 1774062421	Blueprint_Voxel_Roof_Flat_2m	Flat Roof	Blueprints
@@ -1760,7 +1812,7 @@
 1782638906	Material_T1_Fognest_Ressource	Archaic Essence I	Materials
 1782997504	Consumable_Potion_Flask_Fog_Survival_Flask_T1	Shroud Survival Flask	Consumables
 1783208373	T5_Seedling_YellowFogMushroom	Chanterelle Seedling	BuildTools
-1783580935	Armor_T7_Ranger_Assassin_Helmet	Sky Specter Helmet	Equipment
+1783580935	Armor_T7_Ranger_Assassin_Helmet	Ashwind Strider Hood	Equipment
 1784351970	Vanity_T6_SummerGames_Helmet	Summer Games Headband	Equipment
 1785286209	T2_Seedling_Elderberry_bush	Butterfly Bloom Seedling	BuildTools
 1785296023	Weapon_T3_2H_Hammer_01	Aerostriker	Weapons
@@ -1799,7 +1851,7 @@
 1811689543	T3_Seedling_Grain_Wheat	Wheat Seedling	BuildTools
 1811997178	Ward_T4_Loot	Ethereal Ward	Equipment
 1813777138	VC_Body_Head_01_old	VC_Body_Head_01_old	Customization
-1814302688	Armor_T7_Ranger_Archer_DPS_Chest	Ashwind Strider Chest	Equipment
+1814302688	Armor_T7_Ranger_Archer_DPS_Chest	Sky Specter Chest	Equipment
 1815424180	Material_T2_Linen	Linen	Materials
 1815671523	Tool_T3_FishingRod_cursed_Loot	Cursed Fishing Rod	FishingRod
 1818315440	Base_Floor_Secret_Stone01	Secret Stone Floor Passage	BuildTools
@@ -1913,11 +1965,13 @@
 1932536216	ColorPalette_T6_ColorPalette_Reward_01	Heart's Desire	ColorPalette
 1933985479	Prop_Decoration_Comfort_T5_Illumination_MemorialHall_Wall_01	Small Wall Mounted Silver Lamp	BuildTools
 1936163292	Prop_Decoration_Comfort_T4_Pillow_Animal_02	Fae Deer Pillow	BuildTools
+1936195914	Props_Decoration_WinterSeason01_Deco_MincePies_01	Mince Pies I	BuildTools
 1937493913	Ammo_T4_Spell_Lightning_Wisp_lvl20_Eternal	Eternal Shock Wisp I	Ammunition
 1940764111	Weapon_T3_2H_GreatAxeEpic_01	Deeproot Axe	Weapons
 1940778781	Material_T7_Vorgoth_Blood	Vorgoth's Bound Essence	Materials
 1941388436	Icon_EyeColor_red_dark	Dark Red Eyes	Equipment
 1942545282	Shield_T5_Tank_Loot	Brazen Bull Shield	Equipment
+1942916928	_Ammo_Consumable_Fireworks_Confetti_01_Red_Projectile	Fireworks	Ammunition
 1943367547	Ammo_T7_Spell_Lightning_Chain_lvl45_Eternal	Eternal Chain Lightning III	Ammunition
 1943569378	Prop_Fognest_Ressource_item_01a	Prop_Fognest_Ressource_item_01a	BuildTools
 1947086683	Armor_T4_Mage_Healer_Chest	Sage Tunic	Equipment
@@ -1930,6 +1984,7 @@
 1950809514	Prop_Decoration_Comfort3_T2_Table_Small	Polished Wooden Side Table	BuildTools
 1951407227	Material_T5_MountainWoodlouse_FishingBait_WIP	Pillbug	Ammunition
 1951710379	Prop_Decoration_T1_Pan_Scrap_01	Scrap Pan I	BuildTools
+1953112972	Prop_DLCDelivery_CozyWinter26_Complete_Container	Winter Hearth Pack Items	BuildTools
 1953528963	Armor_T4_Mage_Wizard_DPS_Boots	Archmage Boots	Equipment
 1956408861	Block_T2_Stone_Nation01_Citywall01_REWARD	Citywall Block	BuildTools
 1958118816	BuildTool_Voxel_Placement_Desert_House_Corner_A	BuildTool_Voxel_Placement_Desert_House_Corner_A	BuildTools
@@ -1990,6 +2045,7 @@
 2012474258	Block_T1_Wood_Rough_CRAFTING	Rough Wood Block	BuildTools
 2012645754	Food_T2_raw_bad_hydration_CatdeerMilk	Uncooked Fae Deer Milk	Consumables
 2013116716	Material_T4_Sanddigger_Feeding	Dune Armadillo Food	AnimalFood
+2015347661	Prop_Decoration_T4_Curtain_Toppiece_02	Red Curtain Toppiece II	BuildTools
 2015512989	Ring_T4_Ring_of_Health	Superior Ring of Health	Equipment
 2019452880	Food_T6_processed_mushroom_Shiitake	Roasted Shiitake Mushroom	Consumables
 2019603203	Flower_Pot_Small_Ground_Fern	Fern	BuildTools
@@ -2044,7 +2100,7 @@
 2059656108	Material_T6_Water_Reptile_Leather	Water Reptile Leather	Materials
 2060058239	Craft_Weapon_T7_2H_Lore_Hammer_ministory_31	Blessed Club	Weapons
 2060473756	_Block_T7_Ancient_Gray_Stone_CRAFTING	Ancient Stone Block	BuildTools
-2062654155	_Ammo_Consumable_Fireworks_04_Projectile	Fireworks	Ammunition
+2062654155	_Ammo_Consumable_Fireworks_04_Yellow_Projectile	Fireworks	Ammunition
 2063620928	Prop_Decoration_Comfort6_T6_Bamboo_Table_Night	Bamboo Bedside Table	BuildTools
 2065473526	Food_T4_raw_herb_DevilsClaw	Grapple Plant	Consumables
 2065648677	Armor_T6_Ranger_Assassin_Chest_Loot	Bloodfeather Chest	Equipment
@@ -2064,6 +2120,7 @@
 2079216961	Prop_Decoration_Comfort_T6_IlluminationWall_Throneroom	Throne Room Wall Lamp	BuildTools
 2079485053	Armor_T4_Ranger_Archer_DPS_Legs_Loot	Deerstalker Trousers	Equipment
 2080424991	Build_TerrainMaterial_T5_Dirt_ColdHeights	Albaneve Summits Dirt	Materials
+2085561893	Vanity_Tx_DLC_Cozy_Male_Gloves	Festive Plain Rings	Equipment
 2085710950	Consumable_Potion_Mana_T3	Greater Mana Potion	Consumables
 2088950950	Prop_Logic_Spawner	Spawner	BuildTools
 2090825266	Food_T1_processed_meat_Grilled_LeanMeat	Grilled Lean Meat	Consumables
@@ -2089,8 +2146,10 @@
 2108531401	Shield_T3_Rogue	Stormshield	Equipment
 2108853004	Blueprint_Voxel_Block_Stair_Corner_Inverted_4m	Stair	Blueprints
 2109907931	Weapon_T2_2H_HammerEpic_01	Club of Defiance	Weapons
+2110338566	Prop_Decoration_WinterSeason01_Carpet_Rectangle_Long_02	Long Carpet II	BuildTools
 2112093542	ColorPalette_T6_ColorPalette_Reward_06	Daylilies For Emily	ColorPalette
 2112620844	BuildTool_Voxel_Placement_House_Stairs_Inside	BuildTool_Voxel_Placement_House_Stairs_Inside	BuildTools
+2118595356	Props_Decoration_WinterSeason01_Deco_GingerBreadHouse_01	Gingerbread House I	BuildTools
 2118938591	ColorPalette_T3_ColorPalette_02	Mossy Stone	ColorPalette
 2120886966	Weapon_T6_1H_Mace_01	Freshblood Mace	Weapons
 2125128982	Weapon_T6_1H_Wand_01_Fire	Totem Wand	Weapons
@@ -2156,6 +2215,7 @@
 2178370335	Weapon_T5_2H_BowEpic_02	Devilish Bow	Weapons
 2179075323	Material_T1_FogTerrain_ActiveMycelium	Active Mycelium	Materials
 2181045178	Build_TerrainMaterial_T6_Dirt_Wetlands_Sand	Veilwater Basin Sand	Materials
+2184042935	Props_Decoration_WinterSeason01_Deco_HotChocolate	Hot Chocolate	BuildTools
 2185477815	Armor_T4_Mage_Wizard_DPS_Boots_Loot	Archmage Boots	Equipment
 2187829385	Prop_Decoration_T4_WallEmblem_Shield_01	Shield Wall Emblem I	BuildTools
 2187973877	Craft_Weapon_T7_2H_Lore_Bow_ministory_03	Spearfisher Bow	Weapons
@@ -2169,6 +2229,7 @@
 2202063914	Food_T7_dish_sweets_PomegranateTarte_Cake	Prickle Pearl Tart	Consumables
 2202659557	Armor_T3_Warrior_DPS_Arms	Mercenary Gloves	Equipment
 2202966376	NPC_Assistant_Crafter_Alchemy_01_PauletteElovere	Lady Leclair	BuildTools
+2203741158	Weapon_T2-TX_2H_Mace_Enemy_Scavenger_Heavy_DeepForest	Scatterbomb Bat	Weapons
 2204868420	Flower_Pot_Square_White	White Flower	BuildTools
 2205178126	NPC_Assistant_Crafter_Carpenter_01_BraelynHawthorn	Aunt Braelyn	BuildTools
 2206143874	Prop_Decoration_Comfort_T3_Floor_FurStraw_big	Big Furry Straw Mat	BuildTools
@@ -2227,16 +2288,19 @@
 2260715396	Prop_Decoration_T5_Banner_Wall_yellow_big	Big Yellow Wall Banner	BuildTools
 2260780998	Craft_Weapon_T6_2H_Lore_HammerEpic_ministory_19	Soothsayer	Weapons
 2261499623	Tool_T6_GoldSieve_Prospector_Wetlands	Mining Sieve	BuildTools
+2263028608	_Prop_Decoration_WinterSeason01_Wallpaper_Recipe	Ornamental Wallpaper Recipe	Consumables
 2263742516	Prop_Logic_Trap_Door_Wood_00_2m	Trapdoor Wood 2m	BuildTools
 2264411387	Craft_Weapon_T4_1H_Lore_Mace_ministory_04	Wolf's Hydra	Weapons
 2264547367	Armor_T6_Unique_Adventurer_Legs	Wayfarer Pants	Equipment
 2264918946	Collection_skeletons_04_cyclops_arml	Left Cyclops Arm	Collectibles
-2267057318	Armor_T7_Ranger_Assassin_Arms_Loot	Sky Specter Gloves	Equipment
+2267057318	Armor_T7_Ranger_Assassin_Arms_Loot	Ashwind Strider Gloves	Equipment
+2267496687	Props_Decoration_WinterSeason01_Deco_Chestnuts	Chestnuts	BuildTools
 2267960734	T6_Gem_GemOfGreaterNecromancy	Gem of Greater Necromancy	WeaponGem
 2269127555	Ammo_Enemy_Projectile_Magical_Ice_Lightning	Trap Fireball	Ammunition
 2269196323	Weapon_T6_2H_Lore_GreatAxeLeg_forge	Golden War Hero Axe	Weapons
 2273370026	Vanity_TwitchDrop_T2_springButterfly_Legs	Efflorescent Hope Pants	Equipment
 2273496401	Prop_Decoration_T2_Decorative_Skull_03	Decorative Skull III	BuildTools
+2274176213	Weapon_TX_2H_Hammer_Fishing	Starfish Swinger	Weapons
 2276260824	_Prop_Decoration_Boss_Trophy_Scavenger_Desert_Heavy_04_gold	Gold Scavenger Artificer Trophy	BuildTools
 2277507438	Prop_Decoration_Comfort_T4_IlluminationWall_Torch	Iron Wall Torch	BuildTools
 2278407208	Prop_Decoration_T3_Fence_Stone_01_NEW	Fine Stone Fence	BuildTools
@@ -2257,7 +2321,7 @@
 2296172399	Weapon_T2_2H_BowEpic_01	Banebringer	Weapons
 2297010177	Build_TerrainMaterial_T2_TallTree_BoxTree	Foliage	Materials
 2297453360	Blueprint_Voxel_Roof_Corner_In_4m	Inner Roof Corner	Blueprints
-2298603989	T2_Seedling_Herb_Nettle	Nettle  Seedling	BuildTools
+2298603989	T2_Seedling_Herb_Nettle	Nettle Seedling	BuildTools
 2299237068	ColorPalette_T1_ColorPalette_04	Cloudy Brook	ColorPalette
 2300763299	Prop_Decoration_T1_Stone_Stair_02	Stone Stair II	BuildTools
 2301277967	Armor_T3_Ranger_Assassin_Chest	Fowler Chest	Equipment
@@ -2275,7 +2339,7 @@
 2314914919	Prop_Decoration_Comfort_T3_IlluminationFloor_Brazier_Small	Small Stone Brazier	BuildTools
 2317965327	_Consumable_Potion_Mana_T7_MoT	Ancient Mana Potion +	Consumables
 2318087595	VC_Hair08_dreads_hightop	VC_Hair08_dreads_hightop	Customization
-2318148753	Material_TX_Trophy_Scavenger_Deep_Forest_Heavy_head	Scavenger Scattershot Head	Materials
+2318148753	Material_TX_Trophy_Scavenger_Deepforest_Heavy_head	Scavenger Scattershot Head	Materials
 2321570331	Prop_Decoration_T1_Door_Carved_Wooden	Carved Wooden Door	BuildTools
 2321674829	TestItem_Football2	TestItem_Football2	Weapons
 2326445767	Prop_Decoration_T6_Crate_Bamboo_Large_02	Large Bamboo Crate	BuildTools
@@ -2300,6 +2364,7 @@
 2341333485	Material_T3_Night_AurumLily	Calla Luna	Materials
 2341461355	Vanity_T7_NPC_Adventurer_Helmet	Loraine's Glasses	Equipment
 2342031255	Material_T3_SteppesGrasshopper_FishingBait	Grasshopper	Ammunition
+2342508961	Props_Decoration_WinterSeason01_Deco_TeaCup	Golden Teacup	BuildTools
 2342616229	Vanity_TX_Helmet_04_bandana	Headscarf	Equipment
 2342880136	Consumable_Potion_Flask_DrakBloodLoreReading_T6	Drak Soulward Flask	Consumables
 2343620458	ColorPalette_T2_ColorPalette_Reward_03	Draped In Envy	ColorPalette
@@ -2308,7 +2373,7 @@
 2346845127	Prop_Decoration_T4_Statue_Snake	Big Bronze Statue "Snake"	BuildTools
 2346994404	Vanity_TwitchDrop_RoseWarrior_Legs	Blood Rose Pants	Equipment
 2347176360	Craft_Weapon_T7_2H_Lore_GreatAxeLeg_forge	Golden War Hero Axe	Weapons
-2348338388	Prop_Decoration_T1_Mines_Banister_4m_04	Wood Banister VI	BuildTools
+2348338388	Prop_Decoration_T1_Mines_Banister_4m_04	Wood Banister IV	BuildTools
 2348656032	Material_T5_Coal	Coal	Materials
 2349092660	Icon_EyeColor_brown_dark	Dark Brown Eyes	Equipment
 2349386772	VC_Body_Head_Female_09_young_mixed	VC_Body_Head_Female_09_young_mixed	Customization
@@ -2330,9 +2395,11 @@
 2369213215	Collection_Planetarium_piece1	Inner Orrery Rings	Collectibles
 2369582730	Ammo_T4_Arrow_Iron_Poison_lvl27	Poisoned Iron Arrow	Ammunition
 2370176830	Prop_Decoration_T2_Cup_Clay	Clay Cup	BuildTools
+2370182531	Vanity_Tx_DLC_Cozy_Male_Chest	Festive Waistcoat	Equipment
 2370474630	Collection_fossils_06_seaCreatures_crab_02	Prawn Fossil	Collectibles
 2371220722	Ammo_T3_Arrow_Stun_lvl20	Stun Arrow	Ammunition
 2371777842	Material_T3_Alchemical_Base	Alchemical Base	Materials
+2372126889	Props_Decoration_WinterSeason01_Deco_GlazedApples_01	Glazed Apples I	BuildTools
 2372384011	Armor_T7_Warrior_Tank_Legs	Crestflame Pants	Equipment
 2373764287	Flower_Pot_Long_Ground_Red	Red Flower	BuildTools
 2374813707	Material_T6_raw_Rice	Raw Rice	Materials
@@ -2366,6 +2433,7 @@
 2399372107	Vanity_Tx_DLC_Supporter_Mage_Helmet	Spellweaver Helmet	Equipment
 2401198841	Prop_Decoration_T7_Ancient_Column_Start	Ancient Colum Base II	BuildTools
 2401631770	Ammo_T0_Spell_Fire_Bolt_lvl3	Fire Bolt I	Ammunition
+2401761590	Vanity_TX_WinterSeason01_Cozy_Sweater_FaeDeer	Fae Deer Sweater	Equipment
 2402001907	Collection_skeletons_03_books_book_03	Tome of Agony	Collectibles
 2404490725	Ammo_T6_Spell_ManaLeechBeam_Channel_lvl38	Mana Drain VII	Ammunition
 2405125031	Consumable_Potion_Health_T5	Superior Health Potion	Consumables
@@ -2424,6 +2492,7 @@
 2451952640	Prop_Decoration_Comfort5_DLC_Supporter_Warrior_Throne	Vanguard Throne	BuildTools
 2452070869	Prop_Decoration_T4_Prison_Fence_Fixed	Prison Fence	BuildTools
 2453015274	Ammo_T6_Arrow_Magic_Lightning_Eternal_lvl36	Eternal Voltaic Arrow II	Ammunition
+2453436793	Prop_Decoration_WinterSeason01_Chair_01	Hardwood Chair I	BuildTools
 2454392618	VC_Body_Neck_Dummy	VC_Body_Neck_Dummy	Customization
 2455654433	Shield_T7_DPS	Emberguard Shield	Equipment
 2456648530	VC_Body_Hands_Male_04_elder	VC_Body_Hands_Male_04_elder	Customization
@@ -2433,6 +2502,7 @@
 2461388514	Vanity_T5_Sheep_Helmet	Fluffy Hood	Equipment
 2461700133	Armor_T4_Mage_BattleWand_Boots_Loot	Warlock Boots	Equipment
 2461980355	_Consumable_Potion_Health_T6_HoT	Ultimate Health Potion +	Consumables
+2462091910	Prop_Decoration_Comfort_T4_Pillow_Roll_02	Pillow Roll II	BuildTools
 2463706463	Prop_Storage_32_T2_Box_Magic	Medium Magic Chest	BuildTools
 2465126757	Prop_Production_T5_BlastFurnace	Blast Furnace	BuildTools
 2466361529	Prop_Decoration_T4_Window_Round_Iron_Large	Large Round Iron Window Frame	BuildTools
@@ -2455,7 +2525,8 @@
 2482228218	Prop_Decoration_T1_Ladder_Wooden	Wooden Ladder	BuildTools
 2482289794	Blueprint_Voxel_Roof_Straight_2m	Roof Side	Blueprints
 2482366505	Material_T7_Maggot_FishingBait	Maggots	Ammunition
-2482854588	Armor_T7_Ranger_Assassin_Boots	Sky Specter Boots	Equipment
+2482843676	Props_Decoration_WinterSeason01_Deco_Cookies_01	Cookie Platter I	BuildTools
+2482854588	Armor_T7_Ranger_Assassin_Boots	Ashwind Strider Boots	Equipment
 2483686617	Prop_Decoration_T0_Fence_Palisade_04	Wooden Palisade IV	BuildTools
 2484507603	ColorPalette_T6_ColorPalette_Reward_03	Homage To Drak Slurp	ColorPalette
 2485450044	Armor_lvl08_Fogbound_Upgrade_Boots	Armor_lvl08_Fogbound_Upgrade_Boots	Equipment
@@ -2477,7 +2548,7 @@
 2505765670	Prop_Decoration_T3_TrainingDoll_03	Training Doll III	BuildTools
 2506485819	Ammo_T5_Spell_Fire_Bolt_lvl30	Fire Bolt VI	Ammunition
 2506823744	Collection_Meteorites_04	Mesosiderite	Collectibles
-2509370398	Armor_T7_Ranger_Archer_DPS_Helmet	Ashwind Strider Hood	Equipment
+2509370398	Armor_T7_Ranger_Archer_DPS_Helmet	Sky Specter Helmet	Equipment
 2509571957	Craft_Weapon_T4_1H_Lore_AxeEpic_Ministory_02	Jezmina's Apotheosis	Weapons
 2509853978	Armor_T2_Warrior_Tank_Legs	Tank Trousers	Equipment
 2510133755	Prop_Decoration_Comfort3_T2_Table_Small_HollowHalls	Small Crypt Table	BuildTools
@@ -2534,6 +2605,7 @@
 2562946422	Weapon_T5_1H_WandEpic_02_Lightning	Mythic Wand	Weapons
 2563601506	Craft_Weapon_T6_1H_Lore_WandEpic_Ministory_09_Lightning	Cryptic Wand	Weapons
 2564145075	Prop_Collection_02_Skeletons_Showcase_3S2MSlot	Hollow Halls Showcase (3 Small and 2 Medium Slots)	BuildTools
+2564706070	Prop_Decoration_WinterSeason01_Carpet_Rectangle_01	Rectangular Carpet I	BuildTools
 2565597863	ColorPalette_T7_ColorPalette_05	Just Enough	ColorPalette
 2566805157	Shield_T1_DPS	Rising Fighter Shield	Equipment
 2566943046	Weapon_T6_1H_WandEpic_01_Fire	Wand Of Bloodflow	Weapons
@@ -2596,6 +2668,7 @@
 2628714681	Weapon_T6_2H_GreatAxeEpic_01	Abyssal Wing Axe	Weapons
 2630618097	Material_T2_raw_dish_GrainSkewer	Raw Meat and Hazelnut Skewer	Materials
 2631845272	VC_Body_Head_Male_05_mid_mixed	VC_Body_Head_Male_05_mid_mixed	Customization
+2632583590	Ring_TX_Fishing	Rosy Pearl Ring	Equipment
 2632607216	Material_T6_Poison_Sting	Venom Stinger	Materials
 2634459448	Food_T5_dish_meat_YakStew	Beef Stew	Consumables
 2635793540	Consumable_Potion_Flask_Of_The_Fallen	Flask of the Fell	Consumables
@@ -2611,6 +2684,7 @@
 2649752781	Prop_Furniture_Distillery_Pot_07	Pottery Vase	BuildTools
 2649776256	Prop_Decoration_T2_Cupboard_Small_Dungeon	Small Crypt Cupboard	BuildTools
 2649880194	Prop_Decoration_Comfort6_T5_Bench	Boreal Wood Bench	BuildTools
+2650786981	Props_Decoration_WinterSeason01_Illumination_Brazier_Large_Ceiling	Golden Ceiling Brazier	BuildTools
 2651036233	Prop_Decoration_T2_Window_Ornamented_Wooden_Frame	Polished Window Frame	BuildTools
 2652134441	Armor_T2_Warrior_DPS_Chest_Loot	Adventurer Chest	Equipment
 2652246715	Food_T6_dish_hydration_CoffeeMilk	Latte	Consumables
@@ -2626,6 +2700,7 @@
 2663529018	Prop_Decoration_T1_Mines_Wall_4m_01	Wood Wall I	BuildTools
 2664004828	Ward_T6_Loot	Prismatic Ward	Equipment
 2664238131	Weapon_T2_2H_Lore_BowEpic_Ministory_15	Talion's Bow	Weapons
+2665691640	_Ammo_Consumable_Fireworks_Confetti_03_Blue_Projectile	Fireworks	Ammunition
 2666667832	Armor_T4_Ranger_Archer_DPS_Helmet	Deerstalker Hood	Equipment
 2666682889	Ring_T1_Ring_of_Endless_Life	Ring of Endless Life	Equipment
 2666875137	T2_Seedling_Material_Hazelnuts	Hazelnut Bush Seedling	BuildTools
@@ -2665,6 +2740,7 @@
 2691529004	Collection_fossils_04_SharkTeeth_sharkTooth_01	Sharp Shark Tooth	Collectibles
 2692198359	Prop_Decoration_T6_Fish_Cage_01	Fish Trap	BuildTools
 2694217922	Prop_Decoration_T6_Basket_Large_04	Large Bamboo Basket	BuildTools
+2694513109	Craft_Weapon_T7_1H_Lore_Hammer_ministory_33	Dimweald Hammer	Weapons
 2696524924	Prop_Decoration_Boss_Trophy_Scavenger_Mage_04_gold	Gold Scavenger Matron Trophy	BuildTools
 2697997511	Blueprint_Voxel_Block_Wall_Door_4m	Door Frame	Blueprints
 2698032927	Weapon_T2_2H_Hammer_01	Great Mace	Weapons
@@ -2672,9 +2748,12 @@
 2698923038	Material_T4_FellMist	Mist of a Fell Sicklescythe	Materials
 2700082044	Prop_Decoration_Comfort4_T3_Table_Large	Stone Banquet Table	BuildTools
 2700871988	Weapon_T2_2H_Lore_DaggersEpic_Parry_bard_Hint02	Valor Heart Daggers	Weapons
+2702062942	Props_Decoration_WinterSeason01_Deco_Cookies_03	Cookie Platter III	BuildTools
 2702448213	Prop_Decoration_T7_Ancient_Cultivation_cooling_01_a	Ancient Cooling Unit	BuildTools
 2703731966	T4_Seedling_Desert_Tree_DatePalm	Date Palm Seedling	BuildTools
+2703777829	Vanity_Tx_DLC_Cozy_Male_Helmet	Festive Cap	Equipment
 2703911785	Prop_Decoration_Comfort_T7_Ancients_Illumination_Ceiling_Astronomy	Astronomy Ceiling Lamp	BuildTools
+2704829867	Props_Decoration_WinterSeason01_Deco_Chalice	Golden Chalice	BuildTools
 2706897970	Prop_WaterDrain_Metal_Floor	Metal Floor Drain I	BuildTools
 2707015938	Prop_Decoration_T0_Fence_Palisade_06	Wooden Palisade VI	BuildTools
 2707505297	BuildTool_Voxel_Placement_Fort_Floor_A	BuildTool_Voxel_Placement_Fort_Floor_A	BuildTools
@@ -2728,6 +2807,7 @@
 2758437730	Armor_T4_Ranger_Archer_DPS_Boots_Loot	Deerstalker Boots	Equipment
 2758814780	Prop_Decoration_Comfort3_T2_Bench_HollowHalls	Crypt Bench	BuildTools
 2759432034	Armor_lvlxx_Ranger_Boots1	Armor_lvlxx_Ranger_Boots1	Equipment
+2761401050	Props_Decoration_WinterSeason01_Deco_Bowl_Tree_filled_01	Filled Tree Bowl	BuildTools
 2762005592	Armor_T5_Ranger_Assassin_Chest_Loot	Frostbite Slasher Chest	Equipment
 2762446918	T1_Seedling_Herb_St_Johns_Wort	Aureolin Flower Seedling	BuildTools
 2762553617	Block_T2_Stone_Vukah_PlaitedWalll_REWARD	Plaited Block	BuildTools
@@ -2760,12 +2840,14 @@
 2787817047	8kLoreText_scroll_bard_song_03	Of Daggers And Wine	Collectibles
 2792102526	Vanity_T5_Villager_Helmet	Winterly Hat	Equipment
 2792360705	Prop_Production_T4_Beehive	Honey Beehive	BuildTools
+2792894006	Prop_Decoration_Comfort_T4_Pillow_Roll_03	Pillow Roll III	BuildTools
 2793438000	Food_T2_dish_Vegetable_Puree	Vegetable Puree	Consumables
 2793515653	Armor_T3_Mage_Healer_Chest	Herbalist Tunic	Equipment
 2796408306	Weapon_TX_2H_Daggers_DPS_FogNest	Half-Light Halos	Weapons
+2796665299	Weapon_T4-TX_2H_Mace_Enemy_Scavenger_Heavy_Desert	Artificer's Harpoon-Hammer	Weapons
 2797806241	Prop_Decoration_T2_Vat_Wooden03	Vat III	BuildTools
 2798628269	Armor_T5_Mage_BattleWand_Helmet_Loot	Hailcaster Hat	Equipment
-2799025465	Prop_Logic_Trap_Lightning	Lightning Trap	BuildTools
+2799025465	Prop_Logic_Trap_Projectile_Launcher	Projectile Launcher	BuildTools
 2799925853	_Food_grilled_T4_fish_rare_02	Grilled Waveleaper	Consumables
 2801663651	Prop_Decoration_T1_Window_Carved_Wooden_Frame_High_02	High Carved Wooden Window Frame II	BuildTools
 2801667479	NPC_Townsfolk_Male_Villager_03_OscarGodwin	Oscar Godwin	BuildTools
@@ -2777,6 +2859,7 @@
 2809920098	Prop_Decoration_T7_Ancient_Column_End	Ancient Colum Base I	BuildTools
 2810680206	Animal_Pet_Dog_01_Bright	Ruffles	BuildTools
 2811112772	Tool_T1_Axe_Scrap_Grassland	Scrappy Axe	Tools
+2812732494	Props_Decoration_WinterSeason01_Illumination_Lantern_Small_Floor	Golden Floor Lantern	BuildTools
 2813408350	Craft_Weapon_T5_2H_BowEpic_chineseNewYear_01	Bow Of The Serpent	Weapons
 2813422596	Prop_Collection_12_Wetland_Showcase_FishBoard	Fish Trophy Board	BuildTools
 2813708659	Prop_Decoration_T3_Barrel_Bronzen	Bronze Barrel	BuildTools
@@ -2807,6 +2890,7 @@
 2830104367	Ammo_T3_Spell_Fire_Totem_lvl17	Fire Totem I	Ammunition
 2832157981	Weapon_T3_1H_Axe_02	Meat Chopper	Weapons
 2832562682	Material_T1_AeratedShroudGel	Aerated Banshee Gel	Materials
+2833641580	Vanity_Tx_DLC_Cozy_Female_Helmet	Festive Hat	Equipment
 2833687320	Collection_fossils_06_seaCreatures_crab_01	Crab Fossil	Collectibles
 2834235854	Prop_Storage_56_T4_Box	Huge Chest	BuildTools
 2834778283	Vanity_T2_NPC_Barber_Boots	Vanity_T2_NPC_Barber_Boots	Equipment
@@ -2834,6 +2918,7 @@
 2852876137	Weapon_T6_2H_GreatAxeEpic_02	Curse Bringer Axe	Weapons
 2854812789	Prop_Decoration_Boss_Trophy_Skeleton_Heavy_01_wood	Hollow Cyclops Trophy	BuildTools
 2860029933	_Food_grilled_T7_fish_epic_04	Grilled Specklefin	Consumables
+2860536420	Props_Decoration_WinterSeason01_Illumination_Chandelier_Ceiling	Golden Chandelier with Candles	BuildTools
 2860747780	Weapon_T1_2H_Lore_Daggers_townsfolk_female_02_hint_01	Sacrificial Vukah Dagger	Weapons
 2861061161	Prop_Fognest_Ressource_item_07c	Prop_Fognest_Ressource_item_07c	BuildTools
 2861211892	Material_T5_EvilCyclopsEye	Enshrouded Cyclops Eye	Materials
@@ -2869,6 +2954,7 @@
 2886126838	T6_Seedling_Bamboo	Bamboo Seedling	BuildTools
 2886465219	VC_Body_Head_Female_03_young_asian	VC_Body_Head_Female_03_young_asian	Customization
 2887144646	_Food_grilled_T6_fish_epic_01	Grilled Thornridge	Consumables
+2888539300	Vanity_Tx_DLC_Cozy_Male_Legs	Festive Pants	Equipment
 2891068633	Material_T6_Fabric_Orange	Orange Fabric	Materials
 2892618521	Prop_Decoration_T6_WoodTotem_02_A	Drak Wood Totem II	BuildTools
 2893449858	Prop_Decoration_T4_Door_Carved_Round_Wooden	Iron Adorned Round Door	BuildTools
@@ -2890,14 +2976,17 @@
 2908794392	Armor_T3_Warrior_Rogue_Chest_Loot	Knight Chestplate	Equipment
 2908822452	_Flower_Pot_Medium_T3_NightFlower	Calla Luna Plant	BuildTools
 2911988984	Ring_T3_Ring_of_Mana	Greater Ring of Mana	Equipment
+2912502510	Prop_Decoration_WinterSeason01_Table_01	Hardwood Table I	BuildTools
 2913134461	Weapon_T5_1H_Axe_02	Batwing Axe	Weapons
 2913802289	Prop_Decoration_Comfort8_T6_BathroomShower	Maritime Shower	BuildTools
 2916308043	Consumable_Potion_Mana_T6	Ultimate Mana Potion	Consumables
 2916317144	Ability_DodgerollAttack	Dodge Roll Attack	Materials
 2916372744	Weapon_T1-TX_2H_GreatSword_Enemy_Fogger_Knight	Fell Black Knight Greatsword	Weapons
 2917228480	Shield_T5_Rogue	Wolf's Fang Shield	Equipment
+2917791325	Props_Decoration_WinterSeason01_Deco_GlazedApples_02	Glazed Apples II	BuildTools
 2917848991	Prop_Decoration_T0_Door_Crude_Wooden	Crude Wooden Door	BuildTools
 2918524342	Prop_Decoration_T4_WallEmblem_Diamond_01	Diamond Wall Emblem I	BuildTools
+2918525384	Props_Decoration_WinterSeason01_Illumination_FairyLights_03	Acorn Fairy Lights III	BuildTools
 2919162497	Collection_Wetland_DrakRelief_Piece_07	Drak Relief VII	Collectibles
 2919301642	Ammo_T2_Arrow_Copper_Poison_lvl15	Poisoned Copper Arrow	Ammunition
 2919589956	Armor_T5_Ranger_Sniper_Helmet	Trailblazer Hood	Equipment
@@ -2919,6 +3008,7 @@
 2936889942	T2_Seedling_Talltree_Tree_Laurel_01	Laurel Tree Seedling	BuildTools
 2937561739	Armor_T1_Warrior_DPS_Chest	Rising Fighter Chest	Equipment
 2938349424	Prop_NPC_T3_Scarecrow_ONLY_DECO_FOR_NOW	Scare Crow	BuildTools
+2938386803	Weapon_TX_2H_Daggers_DPS_Fishing	Keelripper Daggers	Weapons
 2939168228	Prop_Decoration_Comfort_T1_IlluminationSmall_Candle	Candle	BuildTools
 2940001508	Prop_Decoration_Comfort2_T1_Bed	Wooden Bed	BuildTools
 2941384776	Ammo_T5_Arrow_Bone_lvl35	Giant Bone Arrow III	Ammunition
@@ -2954,6 +3044,7 @@
 2966872976	Collection_skeletons_02_urns_urn_02	Bejeweled Golden Urn	Collectibles
 2967793968	ColorPalette_T2_ColorPalette_03	Icy Brook	ColorPalette
 2968802610	Food_T1_raw_bad_meat_WolfMeat	Raw Wolf Meat	Consumables
+2969769051	Weapon_TX_1H_Sword_Fishing	Seabed Sword	Weapons
 2970585284	Prop_Decoration_Boss_Trophy_Scavenger_Mage_01_wood	Scavenger Matron Trophy	BuildTools
 2971039479	Ammo_T5_Spell_ManaLeechBeam_Channel_lvl28	Mana Drain VI	Ammunition
 2971345775	Instrument_Flute	Flute	Instrument
@@ -2981,12 +3072,14 @@
 2989848851	Prop_Decoration_Boss_Trophy_Fell_Cyclops_01_wood	Fell Cyclops Trophy	BuildTools
 2989969365	Ability_SprintJump	Ability_SprintJump	Materials
 2990813217	Armor_T5_Mage_Wizard_DPS_Arms	Thaumaturge Gloves	Equipment
+2991292028	Props_Decoration_WinterSeason01_Illumination_FairyLights_05	Acorn Fairy Lights V	BuildTools
 2992710503	Prop_Decoration_Comfort4_T3_Table_Medium	Stone Table	BuildTools
 2992740264	Build_TerrainMaterial_T1_FieldStoneWall	Field Stones	Materials
 2994143055	Collection_Worldmap_Steppe	Nomad Highlands Miniature Piece	Collectibles
 2994798992	T6_Seedling_Tree_Mangrove	Mangrove Seedling	BuildTools
 2995278025	Prop_Decoration_T5_Divider_Pinewood_02	Pinewood Room Divider II	BuildTools
 2995833654	Collection_Worldmap_Ancientland	Cinder's Cradle Miniature Piece	Collectibles
+2995988786	Ammo_Trap_Projectile_Player_Logic_Arrow	Trap Fireball	Ammunition
 2996817370	Empty_Flower_Pot_Tiny_Empty	Tiny Plant Pot	BuildTools
 3000989055	Blueprint_Voxel_Roof_Corner_Out_4m	Outer Roof Corner	Blueprints
 3002231083	Prop_Component_Athanor	Athanor	BuildTools
@@ -3048,7 +3141,7 @@
 3057743376	Armor_T7_Warrior_Boots_Vorgoth	Vorgoth's Soulbound Boots	Equipment
 3061600810	8kLoreText_scroll_bard_song_flute_unlocked	Morning Sun	Collectibles
 3062146687	Shield_T5_Tank	Brazen Bull Shield	Equipment
-3063700121	Prop_Decoration_Comfort_T4_Pillow_cylinder	Cylindrical Pillow	BuildTools
+3063700121	Prop_Decoration_Comfort_T4_Pillow_cylinder	Cylindrical Pillow III	BuildTools
 3068246206	Weapon_T6_2H_GreatAxe_02	Blood Omen Axe	Weapons
 3069185779	VC_Hair_03_03_mid_back	VC_Hair_03_03_mid_back	Customization
 3069345802	Prop_Decoration_T3_Basket_03	Basket III	BuildTools
@@ -3074,6 +3167,7 @@
 3095897119	Armor_T7_Warrior_Tank_Legs_Loot	Crestflame Pants	Equipment
 3096148752	Craft_Weapon_T7_2H_Lore_DaggersEpic_Parry_bard_Hint02	Valor Heart Daggers	Weapons
 3098589233	Prop_Decoration_T0_Shelf_Roughwood	High Crude Wooden Shelf	BuildTools
+3100296622	Props_Decoration_WinterSeason01_Illumination_Lantern_Small_Ceiling_with_chain	Golden Ceiling Lantern with Chain	BuildTools
 3101300981	Armor_T2_Warrior_DPS_Chest	Adventurer Chest	Equipment
 3102924359	Consumable_Potion_Health_T2_T3	Greater Health Potion	Consumables
 3103489139	Prop_Decoration_Comfort_T5_Illumination_Small	Silver Candleholder	BuildTools
@@ -3094,7 +3188,9 @@
 3121223720	Prop_Decoration_T6_Fence_Bamboo_Pole_01	Bamboo Fence Pole	BuildTools
 3121479110	Armor_T7_Mage_Healer_Chest_Loot	Lifelock Chest	Equipment
 3123715137	Vanity_TX_Farmer_Helmet	Farmer Hat	Equipment
+3124252343	Craft_Weapon_T6_1H_Lore_Hammer_ministory_33	Dimweald Hammer	Weapons
 3124613974	Consumable_Necromancer_Grenade_T2	Skull Summoning Vessel I	Weapons
+3124773597	Props_Decoration_WinterSeason01_Deco_GingerBreadMan_03	Gingerbread Vukah	BuildTools
 3125832694	Empty_Flower_Pot_CNY_Cymbidum_01	Yellow Cymbidum Flower	BuildTools
 3126070902	Vanity_TwitchDrop_RoseWarrior_Chest	Blood Rose Chestplate	Equipment
 3126364375	VC_Hair_01_02_pony_bun	VC_Hair_01_02_pony_bun	Customization
@@ -3159,6 +3255,7 @@
 3183764632	Armor_T4_Mage_Healer_Legs	Sage Pants	Equipment
 3183937026	Armor_T6_Ranger_Archer_DPS_Helmet_Loot	Quetzal Hunter Helmet	Equipment
 3184017600	_no_blueprint_flag_Blueprint_Terrain_Whitebox_4x4_Cube	Cube 4m	Blueprints
+3185724176	Props_Decoration_WinterSeason01_Illumination_Candleholder_Big_Floor_02	Big Golden Floor Candleholder II	BuildTools
 3185865067	Prop_Production_T7_Force_Generator	Prop_Production_T7_Force_Generator	BuildTools
 3186070284	Prop_Decoration_T3_Clutter_Fire_Bowl	Fire Bowl	BuildTools
 3186603067	Armor_T4_MultiClass_SkeletonArmor_Helmet	Elite Hollow Helmet	Equipment
@@ -3222,6 +3319,7 @@
 3244772462	Consumable_Bandage_T3	Cleaned Bandage	Consumables
 3247058638	Philipp_Buoyancy_Platform	Philipp_Buoyancy_Platform	Weapons
 3248551594	Prop_Decoration_T1_Pot_Scrap_05	Scrap Pot V	BuildTools
+3249395021	Vanity_Tx_DLC_Cozy_Female_Boots	Festive Boots	Equipment
 3250908839	_Prop_T7_Player_GemForge	Placeable Gem Forge	BuildTools
 3251331271	VC_Hair_04_08_curly_long	VC_Hair_04_08_curly_long	Customization
 3252367634	Icon_HairColor_green_red	Green Hair	Equipment
@@ -3230,6 +3328,7 @@
 3254225118	Consumable_Potion_Flask_SwimSprintStaminaReductionMod_T6	Diver’s Endurance Flask	Consumables
 3255447356	Armor_T3_Warrior_DPS_Helmet	Mercenary Helmet	Equipment
 3255588039	Prop_Decoration_Comfort9_T7_Templeprop_Bench_01	Ancient Temple Bench	BuildTools
+3257132016	Props_Decoration_WinterSeason01_Illumination_Lantern_Small_Wall	Golden Wall Lantern	BuildTools
 3258711765	Craft_Weapon_T5_1H_SwordEpic_chineseNewYear_01	Sword Of The Serpent	Weapons
 3259443869	Prop_Decoration_Book_Pile_01_A	Collection Of Books I	BuildTools
 3260045641	Material_T6_LizardClaws	Drak Claws	Materials
@@ -3247,6 +3346,7 @@
 3276829374	Armor_T3_Mage_Wizard_DPS_Boots_Loot	Magician Boots	Equipment
 3281783103	Armor_T3_Ranger_Assassin_Legs	Fowler Trousers	Equipment
 3282248735	Armor_T6_Mage_Healer_Chest	Waveborne Ritualist Tunic	Equipment
+3284660611	Weapon_TX_2H_Staff_Fishing	Shellcrown Staff	Weapons
 3286071567	Tool_Building_Decay	Decay Tool	Blueprints
 3286272712	Food_T1_dish_mushroom_MushroomSkewer	Meat and Mushroom Skewer	Consumables
 3286648280	Prop_Decoration_T7_Fence_Ancient_01	Golden Fence	BuildTools
@@ -3299,7 +3399,7 @@
 3331017965	Collection_paintings_09	Jezmina's Journey Begins	BuildTools
 3331736531	Flower_Pot_Round_Large_Daylily	Daylily Plant	BuildTools
 3331812155	Prop_Decoration_Comfort6_T5_Chair_Magnificent	Magnificent Granite Stone Chair	BuildTools
-3332654176	_Ammo_Consumable_Fireworks_05_Projectile	Fireworks	Ammunition
+3332654176	_Ammo_Consumable_Fireworks_05_Red_Projectile	Fireworks	Ammunition
 3333535459	Ammo_T7_Arrow_Fog_lvl50	Shroud Arrow III	Ammunition
 3334364433	Prop_Decoration_T0_Door_Wooden_Double	Wooden Double Door	BuildTools
 3337807364	Block_T1_Stone_Nation01_Basement_REWARD	Roughly Cut Stone Block	BuildTools
@@ -3310,6 +3410,7 @@
 3342011345	Ammo_T6_Arrow_Explosive_lvl44	Explosive Arrow III	Ammunition
 3342060710	ColorPalette_T7_ColorPalette_night_04	Gilded Contrast	ColorPalette
 3343616857	Prop_Decoration_T5_Fence_GardenFence_PineWood_02	Boreal Wood Garden Fence II	BuildTools
+3344567238	Shield_TX_Fishing	Reefbound Shield	Equipment
 3347185270	BuildTool_Voxel_Placement_House_Floor_A	BuildTool_Voxel_Placement_House_Floor_A	BuildTools
 3347772032	Armor_T4_Ranger_Assassin_Arms_Loot	Assassin Gloves	Equipment
 3349466374	Prop_Decoration_T6_Fence_Bamboo_Pole_02	Bamboo Fence Pole	BuildTools
@@ -3330,6 +3431,7 @@
 3360155667	Weapon_T7_2H_GreatSword_01	Lorekeeper's Greatsword	Weapons
 3360608010	Food_T2_raw_grain_Hazelnut	Hazelnut	Consumables
 3364880867	Collection_Meteorites_03	Chondrite	Collectibles
+3364955653	Props_Decoration_WinterSeason01_Deco_GingerBreadHouse_02	Gingerbread House II	BuildTools
 3366430041	_Food_T2_dish_grain_HazelnutSkewer	Meat and Hazelnut Skewer	Consumables
 3367211688	Flower_Pot_Tiny_White	White Flower	BuildTools
 3368833635	Ring_T1_ministory_01	Sigil Ring of the Elder Guard	Equipment
@@ -3408,17 +3510,20 @@
 3434002836	Prop_Decoration_Comfort_T5_IlluminationFloor_Brazier_medium	Medium Albaneve Summits Brazier	BuildTools
 3434035481	Prop_Decoration_T4_Fence_Prison	Prison Fence	BuildTools
 3434497058	Craft_Weapon_T4_1H_Lore_SwordEpic_ministory_29	Dragon Sword	Weapons
+3435927287	Animal_Pet_Piglet_01_CozyWinterDLC	Pipsqueak	BuildTools
 3436474234	Consumable_Potion_Health_T1	Health Potion	Consumables
 3436629486	Material_T4_Fabric_Yellow	Yellow Fabric	Materials
 3437772244	Armor_T5_Warrior_DPS_Arms_Loot	Mountain's Shadow Gloves	Equipment
 3438055168	Material_TX_Trophy_Fell_Mage_head	Fell Sicklescythe Head	Materials
 3438770437	Armor_T7_Mage_Wizard_Legs_Loot	Flame Arcanist Pants	Equipment
+3440146546	Props_Decoration_WinterSeason01_Deco_Bowl_Tree_empty_01	Empty Tree Bowl	BuildTools
 3440719310	Armor_T1_Mage_Wizard_DPS_Chest	Alchemist Apprentice Chest	Equipment
 3441701492	Consumable_Potion_Antidote_Poison_T2	Antidote	Consumables
 3445329106	_Food_raw_bad_T2_fish_uncommon_01	Sunscale	Consumables
 3445636557	Build_TerrainMaterial_T3_Stone_Steppes_Limestone	Limestone	Materials
 3447568951	_Flower_Pot_Large_T5_NightFlower_02	Stapelia Starflower Plant	BuildTools
 3448122060	Prop_Collection_WeaponStand_SwordAndShield	Sword and Shield Rack	BuildTools
+3449400304	Craft_Weapon_T5_1H_Lore_Hammer_ministory_33	Dimweald Hammer	Weapons
 3452463502	Armor_T4_Ranger_Sniper_Chest	Deadeye Vest	Equipment
 3456746978	Icon_HairColor_blue_saturated	Saturated Blue Hair	Equipment
 3456819812	Prop_Decoration_T6_WoodTotem_01_A	Drak Wood Totem I	BuildTools
@@ -3529,7 +3634,9 @@
 3556995300	Food_T6_dish_sweets_HoneyBanana	Honey Baked Banana	Consumables
 3559413170	Armor_T2_Ranger_Assassin_Legs	Cutthroat Trousers	Equipment
 3559583218	Ammo_T5_Arrow_Steel_lvl30	Steel Arrow	Ammunition
+3560672972	Prop_Decoration_WinterSeason01_Platter_01	Golden Platter	BuildTools
 3561488499	Material_T4_Fognest_Ressource	Archaic Essence IV	Materials
+3561940859	Prop_Decoration_WinterSeason01_Carpet_Rectangle_02	Rectangular Carpet II	BuildTools
 3561979363	Prop_Decoration_Boss_Trophy_Cyclops_03_iron	Iron Cyclops Trophy	BuildTools
 3562500384	Food_T3_raw_herb_Sage_Leaves	Sage Leaves	Consumables
 3562885124	Armor_T4_Mage_BattleSword_Chest_Loot	Spellbreaker Chest	Equipment
@@ -3577,6 +3684,7 @@
 3594337385	Material_T3_PetrifiedFellShell	Petrified Shroud Stalker Shell	Materials
 3595411093	Weapon_T2_2H_GreatSword_01	Copperblade Greatsword	Weapons
 3597494234	Weapon_T6_2H_BowEpic_01	Drak Whistle Bow	Weapons
+3598042726	Craft_Weapon_T5_1H_Lore_Axe_ministory_33	Dimweald Axe	Weapons
 3599207220	Vanity_T3_moth_Helmet	Mothling Hood	Equipment
 3599394660	Material_T6_Frogs_FishingBait	Frog	Ammunition
 3600031474	Prop_Decoration_Comfort2_T1_Table_Night	Carved Wooden Nightstand	BuildTools
@@ -3598,6 +3706,7 @@
 3616614020	Armor_T2_Mage_Healer_Arms_Loot	Healer Gloves	Equipment
 3618025467	Prop_Decoration_T2_Fence_Wood_Tavern_Corner	Fine Wooden Fence Pole	BuildTools
 3618171376	Craft_Weapon_T7_2H_Lore_Daggers_DPS_ministory_02	Circus Knives	Weapons
+3619034599	Props_Decoration_WinterSeason01_Illumination_FairyLights_02	Acorn Fairy Lights II	BuildTools
 3619077986	Prop_Decoration_Comfort3_T2_Chair_TallTree_Stool	Rustic Chair	BuildTools
 3619572274	Vanity_TX_skeleton_armor_purple_Helmet	Exclusive Hollow Helmet	Equipment
 3620677285	Build_TerrainMaterial_T2_TallTree_Rubble	Blackmire Rubble	Materials
@@ -3624,6 +3733,7 @@
 3646011305	_Prop_Decoration_Boss_Trophy_Wildbeast_Wolf_Heavy_01_wood	Direwolf Trophy	BuildTools
 3646353094	Vanity_TX_CryptKeeper_Chest	Gravedigger Garb	Equipment
 3646522155	Prop_Decoration_Comfort3_T2_Table_TallTree_Large	Rustic Banquet Table	BuildTools
+3646631316	Prop_Decoration_WinterSeason01_Table_round_02	Round Hardwood Table II	BuildTools
 3648209951	Armor_T4_Mage_BattleWand_Arms	Warlock Gloves	Equipment
 3648424321	Armor_T1_Mage_Wizard_DPS_Boots_Loot	Alchemist Apprentice Boots	Equipment
 3649373448	Base_Door_Secret_Sandstone	Secret Sandstone Door	BuildTools
@@ -3631,6 +3741,7 @@
 3650314067	Vanity_TX_CNY_snakeArmor_Boots	Serpent Warrior Boots	Equipment
 3650841772	Weapon_TX_2H_Staff_HollowHall	Sinister Crescent Staff	Weapons
 3652154887	Prop_NPC_barber_hairstyle_dummy_wigHead_05_afro	"Afro" Wig Head	BuildTools
+3652440834	Weapon_TX_1H_Mace_Fishing	Shellburst Mace	Weapons
 3652824994	Prop_Decoration_Comfort_T2_Illumination_Floor_HollowHalls_Standing_Torch	Crypt Standing Torch	BuildTools
 3653119547	_Food_raw_bad_T4_fish_rare_02	Waveleaper	Consumables
 3656080316	_Food_T2_dish_mushroom_MushroomSkewer	Meat and Azure Russula Skewer	Consumables
@@ -3721,6 +3832,7 @@
 3737838005	Prop_Logic_Trigger	Sparkworks Trigger Zone	BuildTools
 3738285842	Craft_Shield_T2_Lore_ShieldEpic_carpenter_hint06	Pikemead's Bulwark	Equipment
 3739626235	Weapon_T2_1H_Lore_WandEpic_Ministory_09_Lightning	Cryptic Wand	Weapons
+3739756010	Prop_Decoration_WinterSeason01_Chair_Armchair	Hardwood Armchair	BuildTools
 3744513726	Shield_T2_DPS_Loot	Hero's Shield	Equipment
 3744591176	Food_T4_dish_meat_cooked_Wrap	Meat Wrap	Consumables
 3748173823	Weapon_T0_1H_Wand_Bone_Ice_Craft	Wand	Weapons
@@ -3761,6 +3873,7 @@
 3777469353	Prop_Decoration_T2_Cabinet_Large_Ornamented_Wooden	Large Polished Wooden Cabinet	BuildTools
 3779366146	Food_T5_raw_herb_Gentian	Gentian	Consumables
 3782344101	Prop_Decoration_Comfort_T6_IlluminationCeiling1_purple	Purple Pendant Light II	BuildTools
+3782379858	Props_Decoration_WinterSeason01_Illumination_FairyLights_01	Acorn Fairy Lights I	BuildTools
 3784661464	Prop_Decoration_Comfort2_T1_Bench	Bench	BuildTools
 3786259260	Weapon_T1_2H_StaffEpic_chineseNewYear_01	Staff Of The Serpent	Weapons
 3787286809	VC_Body_Head_Male_07_mid_caucasian	VC_Body_Head_Male_07_mid_caucasian	Customization
@@ -3768,6 +3881,7 @@
 3791962857	Weapon_T5_2H_Lore_Staff_ministory_29	Darya's Staff	Weapons
 3793200211	Blueprint_Voxel_Block_Wall_Door_2m	Door Frame	Blueprints
 3794499900	8kLoreText_scroll_bard_song_02	Cup Runneth Over	Collectibles
+3795127224	Props_Decoration_WinterSeason01_Deco_Bowl_Star_filled_01	Filled Star Bowl	BuildTools
 3795599645	T3_Seedling_Steppes_Tree_02	Nomad Highlands Broad Tree Seedling	BuildTools
 3799859133	Vanity_T3_moth_Legs	Mothling Pants	Equipment
 3800404508	Armor_T3_Warrior_DPS_Chest	Mercenary Chest	Equipment
@@ -3782,7 +3896,7 @@
 3816262638	Prop_Decoration_Comfort8_T5_Sofa01	Small Elegant Sofa	BuildTools
 3816427504	T5_Seedling_Pine	Conifer Tree Seedling	BuildTools
 3816626611	Weapon_TX_2H_Greatsword_HollowHall_01	Fool's Errand	Weapons
-3816958569	Armor_T7_Ranger_Assassin_Arms	Sky Specter Gloves	Equipment
+3816958569	Armor_T7_Ranger_Assassin_Arms	Ashwind Strider Gloves	Equipment
 3821140117	VC_Beard05_goatee	VC_Beard05_goatee	Customization
 3821569806	Vanity_TX_PactMoon_Helmet	Scholar Of The Empyrean Helmet	Equipment
 3826008738	VC_Body_Head_Male_08_mid_indian	VC_Body_Head_Male_08_mid_indian	Customization
@@ -3797,6 +3911,7 @@
 3836740140	Armor_T4_Warrior_Rogue_Chest_Loot	Rogue Chestplate	Equipment
 3838422264	Ammo_T7_Spell_Fire_Ball_lvl45_Eternal	Eternal Fireball III	Ammunition
 3838906683	Material_T3_Feather	Feather	Materials
+3840825983	Craft_Weapon_T6_1H_Lore_Axe_ministory_33	Dimweald Axe	Weapons
 3841156584	Armor_T5-TX_Warrior_DPS_Boots_Loot	Radiant Paladin Boots	Equipment
 3841827233	Armor_T3_Ranger_Assassin_Boots_Loot	Fowler Boots	Equipment
 3841845306	ColorPalette_T3_ColorPalette_Reward_01	Verily Verdant	ColorPalette
@@ -3812,7 +3927,7 @@
 3847678429	Weapon_T1-TX_1H_Sword_Enemy_Fogger_Soldier	Soldier's Broadsword	Weapons
 3847929949	Vanity_TX_Maid_Farmer_Chest	Milkmaid Garb	Equipment
 3848003771	Prop_Decoration_T1_Window_Round_Carved_Large_Wooden_Frame	Large Round Carved Window Frame	BuildTools
-3848555966	Armor_T7_Ranger_Assassin_Boots_Loot	Sky Specter Boots	Equipment
+3848555966	Armor_T7_Ranger_Assassin_Boots_Loot	Ashwind Strider Boots	Equipment
 3848774794	Craft_Weapon_T7_1H_Lore_Wand_ministory_25_lightning	Electric Initialiser	Weapons
 3849285728	Armor_T7_Warrior_DPS_Arms_Loot	Emberguard Gloves	Equipment
 3851016100	Weapon_T1_1H_WandEpic_01_Fire	Scorching Wand	Weapons
@@ -3825,7 +3940,7 @@
 3855021353	Weapon_T2_2H_GreatSword_02	Protector Greatsword	Weapons
 3856381953	Armor_T4_Warrior_Tank_Legs	Warden Trousers	Equipment
 3856498506	Prop_Decoration_Comfort3_T2_Table_Medium	Polished Wooden Table	BuildTools
-3859579931	Armor_T7_Ranger_Assassin_Chest_Loot	Sky Specter Chest	Equipment
+3859579931	Armor_T7_Ranger_Assassin_Chest_Loot	Ashwind Strider Chest	Equipment
 3859722488	Empty_Flower_Pot_CNY_Lily_02	Yellow Lily Flower	BuildTools
 3860180960	Armor_T4_Ranger_Sniper_Chest_Loot	Deadeye Vest	Equipment
 3860327004	Consumable_Toy_Fireworks_04_Yellow_Mortar_T3	Yellow Fountain	BuildTools
@@ -3865,6 +3980,7 @@
 3892261645	_Prop_Collection_InstrumentHolder_Ground	Instrument Stand	BuildTools
 3892994199	Armor_T4_Warrior_DPS_Chest_Loot	Soldier Chestplate	Equipment
 3893809288	Vanity_TwitchDrop_T2_faedeer_Helmet	Fae Deer Farmer Hood	Equipment
+3894085866	Props_Decoration_WinterSeason01_Illumination_Candleholder_Small_Wall	Golden Wall Candleholder	BuildTools
 3895216255	Material_T5_Giant_Bones	Icy Giant Bones	Materials
 3897041145	BuildTool_Voxel_Placement_Desert_House_Foundation_A	BuildTool_Voxel_Placement_Desert_House_Foundation_A	BuildTools
 3897312417	Prop_Decoration_T7_Ancient_Cultivation_Microscope_01_a	Ancient Microscope I	BuildTools
@@ -3883,8 +3999,10 @@
 3910511825	Prop_Decoration_Comfort_T1_Floor_Fur	Fur Rug	BuildTools
 3911304042	Prop_Decoration_T6_Door_Bamboo	Bamboo Door	BuildTools
 3913483832	Tool_Torch03_Wax	Wax Torch	Weapons
+3914403124	Ammo_Trap_Projectile_Player_Logic_Lightning	Trap Fireball	Ammunition
 3916550351	Ammo_T7_Spell_Fire_Totem_lvl45_Eternal	Eternal Fire Totem II	Ammunition
 3916554796	Prop_Decoration_Farmbed_01a	Empty Farmbed	BuildTools
+3916925204	Props_Decoration_WinterSeason01_Deco_GingerBreadMan_02	Gingerbread Woman	BuildTools
 3918049792	Ammo_T1_Spell_Fire_Ball_lvl10	Fireball I	Ammunition
 3918097779	Prop_Decoration_T4_Divider_Iron_Prison_01	Prison Room Divider I	BuildTools
 3918198601	Prop_Logic_Trap_FloorSpikes	Spike Trap	BuildTools
@@ -3942,6 +4060,7 @@
 3965963935	Flower_Pot_Round_Large_Indigo	Indigo Plant	BuildTools
 3966046547	Prop_Decoration_T1_Door_Carved_Wooden_Double	Carved Wooden Double Door	BuildTools
 3971823801	Weapon_T5_2H_BowEpic_01	Avalanche Starter	Weapons
+3971929490	Props_Decoration_WinterSeason01_Deco_Vase	Golden Vase	BuildTools
 3972122124	Armor_T0_Starter_Legs	Threadbare Pants	Equipment
 3973020884	Armor_T2_Mage_Wizard_DPS_Arms_Loot	Mage Gloves	Equipment
 3973442219	Vanity_TwitchDrop_Noble_Helmet	Flame Pact Hat	Equipment
@@ -3973,6 +4092,7 @@
 3996280801	Prop_Decoration_T2_Door_TallTree_Big	Blackmire Temple Door	BuildTools
 3996283384	Armor_T1_Ranger_Archer_DPS_Boots	Scout Boots	Equipment
 3996827562	_Prop_Decoration_Boss_Trophy_Skeleton_Lizard_04_gold	Gold Hollow Wispwyvern Trophy	BuildTools
+3999039155	Props_Decoration_WinterSeason01_Illumination_Candleholder_Small_Floor	Golden Table Cadleholder	BuildTools
 3999300572	Food_T6_dish_sweets_CandiedGinger	Candied Ginger	Consumables
 4000975642	Craft_Weapon_T5_2H_Lore_Staff_ministory_29	Darya's Staff	Weapons
 4002507265	Animal_Baby_Turkey	Baby Flightless Redtail	BuildTools
@@ -3993,6 +4113,8 @@
 4030944652	Prop_Decoration_Boss_Trophy_Fell_HeavyMage_03_iron	Iron Fell Sicklescythe Trophy	BuildTools
 4032968739	Collection_fossils_06_seaCreatures_seaLily_01	Larger Sea Lily Fossil	Collectibles
 4034691180	Prop_Decoration_T3_CoffinHollow_01	Large Crypt Coffin I	BuildTools
+4034883594	Icon_HairColor_purple_pale	Muted Purple Hair	Equipment
+4035783053	Weapon_TX_2H_GreatAxe_Fishing	Kelpforest Axe	Weapons
 4036190833	_Material_TX_Trophy_Vorgoth_Eye_head	Vorgoth's Eye	Materials
 4040241990	Armor_T2_Mage_Healer_Helmet	Healer Headwrap	Equipment
 4040513107	Prop_Decoration_T7_Ancient_Divider_01	Large Golden Room Divider	BuildTools
@@ -4014,6 +4136,7 @@
 4048093059	Craft_Weapon_T2_1H_Lore_WandEpic_Ministory_09_Lightning	Cryptic Wand	Weapons
 4049226960	Craft_Weapon_T3_1H_SwordEpic_chineseNewYear_01	Sword Of The Serpent	Weapons
 4050776388	Z_Prop_Component_T5_Anvil_DEPRECATED	Anvil	BuildTools
+4051065693	Ring_TX_HollowHall	Plasmacrystal Ring	Equipment
 4053229560	Key_Skeleton_Bone_Dungeon04	Kindlewastes Bone Key	Tools
 4053516652	Backpack_T2	Medium Backpack	Equipment
 4053860811	Armor_T3_Mage_Healer_Arms	Herbalist Gloves	Equipment
@@ -4024,6 +4147,7 @@
 4055833197	Prop_Decoration_Comfort_T7_Ancients_Illumination_Wall_Astronomy	Astronomy Wall Lamp	BuildTools
 4056696698	Build_TerrainMaterial_T4_Desert_Rubble	Kindlewastes Rubble	Materials
 4057512959	_Prop_Decoration_Boss_Trophy_Wildbeast_Wolf_Heavy_03_iron	Iron Direwolf Trophy	BuildTools
+4058950267	Props_Decoration_WinterSeason01_Illumination_Candleholder_Big_Floor_01	Big Golden Floor Candleholder I	BuildTools
 4061027962	Weapon_T6_1H_Sword_01	Explorer's Machete	Weapons
 4061156246	Armor_T4_Ranger_Adventurer_Chest_Loot	Hawk Chest	Equipment
 4063900812	Armor_T5_Warrior_Tank_Chest	Brazen Bull Chest	Equipment
@@ -4060,6 +4184,7 @@
 4090772336	Material_T1_Shroud_Medicine	Fresh Shroud Spore	Materials
 4091387567	Prop_Decoration_T3_CoffinLid_02	Coffin Lid	BuildTools
 4091795277	Material_T4_MushroomDrop_BrittleShroudFlakes	Brittle Shroud Flakes	Materials
+4092121180	Props_Decoration_WinterSeason01_Deco_Bowl_Star_empty_01	Empty Star Bowl	BuildTools
 4093332456	Vanity_TX_roseWarrior_anniversary_Helmet	Blood Rose Mail Coif	Equipment
 4093835492	Armor_T4_Warrior_DPS_Arms_Loot	Soldier Gloves	Equipment
 4094316095	Food_T3_raw_vegetable_RedPepper	Bell Pepper	Consumables
@@ -4133,6 +4258,7 @@
 4166256477	Food_T6_dish_fish_GrilledFishCoconutRice	Grilled Fish with Coconut Rice	Consumables
 4167058878	Animal_Pet_Cat_02_Striped	Tyger	BuildTools
 4167872472	Prop_Decoration_T5_Bowl_Silver	Silver Bowl	BuildTools
+4169748429	Prop_Decoration_Comfort_T4_Pillow_01	Pillow I	BuildTools
 4170361020	Armor_T0_Fur_Arms	Fur Gloves	Equipment
 4171383651	Weapon_T3_1H_Wand_01_Fire	Cracklewood Wand	Weapons
 4171928021	BuildTool_Voxel_Placement_House_Foundation_A	BuildTool_Voxel_Placement_House_Foundation_A	BuildTools
@@ -4162,6 +4288,7 @@
 4193786610	Prop_Decoration_T2_Farm_Waggon_01	Waggon	BuildTools
 4194334506	Icon_HairColor_green_saturated	Saturated Green Hair	Equipment
 4195393452	Ammo_T5_Spell_Ice_Blizzard_lvl28_Eternal	Eternal Blizzard I	Ammunition
+4195570840	Weapon_TX_1H_Axe_Fishing	Shellblade Axe	Weapons
 4199799645	Build_TerrainMaterial_T5_Ice	Ice	Materials
 4203062243	Weapon_T3_2H_BowEpic_02	Shadowbane	Weapons
 4203731022	_Prop_Decoration_Boss_Trophy_Skeleton_Heavy_Hero_04_gold	Gold Hollow Titan Trophy	BuildTools
@@ -4195,7 +4322,7 @@
 4231900495	Food_T4_raw_fruit_Date	Date	Consumables
 4232861370	Flower_Pot_Round_Large_Licuala	Licuala Plant	BuildTools
 4233298973	Consumable_Grenade_Explosive_PowderBall_T3	Explosive Powder Ball Net	Weapons
-4233399791	Armor_T7_Ranger_Archer_DPS_Chest_Loot	Ashwind Strider Chest	Equipment
+4233399791	Armor_T7_Ranger_Archer_DPS_Chest_Loot	Sky Specter Chest	Equipment
 4233423640	Build_TerrainMaterial_T1_Grassland_Rubble	Springlands Rubble	Materials
 4234118833	Armor_T2_Mage_Healer_Boots_Loot	Healer Boots	Equipment
 4234270396	Prop_Decoration_T6_ThroneRoom_Column	Stone Column	BuildTools
@@ -4228,6 +4355,7 @@
 4266264621	Prop_Decoration_Comfort7_T5_Bed	Boreal Wood Bed	BuildTools
 4269102990	Vanity_TX_noble_Legs	Flame Pact Pants	Equipment
 4269163064	Armor_T6_Mage_Wizard_DPS_Arms_Loot	Tidecaller Gloves	Equipment
+4269260606	Vanity_Tx_DLC_Cozy_Female_Chest	Festive Blouse	Equipment
 4269700656	Craft_Weapon_T7_2H_Lore_GreatSwordLegendary_Vorgoth	Shroud Vessel's Greatsword	Weapons
 4270376854	Icon_HairColor_black	Black Hair	Equipment
 4271896226	Material_T1_Metal_Sheets	Metal Sheets	Materials
