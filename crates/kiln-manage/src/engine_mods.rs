@@ -4789,16 +4789,16 @@ pub fn live_configs(dirs: &DataDirs, profile: &crate::profile::Profile, kind: Mo
         if live.is_none() && default.is_none() { continue; }
         let path = live.clone().unwrap_or_else(|| at.dir.join(default.as_deref().and_then(Path::file_name).map(PathBuf::from).unwrap_or_else(|| name.into())));
         refuse_symlink_path(&at.root, &path)?;
-        let live_bytes = read_config(&path)?;
-        let default_bytes = match (&default, &at.defaults) {
+        let live_file = read_config(&path)?;
+        let default_file = match (&default, &at.defaults) {
             (Some(f), Some(d)) => { refuse_symlink_path(library_root(d), f)?; read_config(f)? }
             _ => None,
         };
-        let (differs, keyed, changed_keys) = config_diff(live_bytes.as_deref(), default_bytes.as_deref());
+        let (differs, keyed, changed_keys) = file_diff(live_file.as_ref(), &path, default_file.as_ref(), default.as_deref().unwrap_or(&path))?;
         let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(crate::util::unix);
         let kept = if at.owner == ConfigOwner::Library { None } else { newest_kept(game, kind, &m.id, &file_name_of(&path))? };
         out.push(LiveConfig {
-            file: file_name_of(&path), live: path.display().to_string(), present: live_bytes.is_some(),
+            file: file_name_of(&path), live: path.display().to_string(), present: live_file.is_some(),
             library: default.map(|p| p.display().to_string()), differs, changed_keys, keyed, mtime, owner: at.owner,
             kept_at: kept.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map(crate::util::unix),
             kept: kept.map(|p| file_name_of(&p)),
@@ -4811,20 +4811,65 @@ fn file_name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The largest config file Kiln reads as text; a larger one is compared by its bytes alone.
+/// The largest config file Kiln reads as text, keeps or writes; a larger one is compared by its bytes alone.
 const MAX_CONFIG: u64 = 4 * 1024 * 1024;
 
-/// The bytes of a config file (None: not there). A file over [`MAX_CONFIG`] reads as its SHA-256 alone, prefixed so it
-/// never reads as `key = value` text.
-fn read_config(path: &Path) -> Result<Option<Vec<u8>>> {
+/// A config file as [`read_config`] read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ConfigFile {
+    /// Its bytes (at most [`MAX_CONFIG`]).
+    Bytes(Vec<u8>),
+    /// Larger than [`MAX_CONFIG`] (its length): never read as text, never kept or written over ([`config_bytes`]).
+    Oversize(u64),
+}
+
+impl ConfigFile {
+    /// The bytes [`config_diff`] gets: none of a file over the limit (only compared with a file that is not there).
+    fn bytes(&self) -> &[u8] {
+        match self { ConfigFile::Bytes(b) => b, ConfigFile::Oversize(_) => &[] }
+    }
+}
+
+/// A config file (None: not there): its bytes, or its length when it is over [`MAX_CONFIG`]. At most that much and one
+/// byte more is ever read, also of a file that grows meanwhile. Refused: not a regular file (a folder, or a pipe that
+/// would never end).
+fn read_config(path: &Path) -> Result<Option<ConfigFile>> {
+    use std::io::Read;
     match std::fs::metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_at(path, "reading")(e)),
         Ok(m) if !m.is_file() => return Err(Error::new(ErrorCode::Refused, format!("{}: not a regular file", path.display()))),
-        Ok(m) if m.len() > MAX_CONFIG => return Ok(Some(format!("\0sha256:{}", crate::hash::sha256_file(path)?.0).into_bytes())),
+        Ok(m) if m.len() > MAX_CONFIG => return Ok(Some(ConfigFile::Oversize(m.len()))),
         Ok(_) => {}
     }
-    std::fs::read(path).map(Some).map_err(io_at(path, "reading"))
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(MAX_CONFIG + 1).read_to_end(&mut bytes)).map_err(io_at(path, "reading"))?;
+    let len = bytes.len() as u64;
+    Ok(Some(if len > MAX_CONFIG { ConfigFile::Oversize(len) } else { ConfigFile::Bytes(bytes) }))
+}
+
+/// The bytes of a config file Kiln keeps, writes over or writes from ([`read_config`]; None: not there). One over
+/// [`MAX_CONFIG`] is refused with nothing changed: Kiln never replaces a file it could not keep whole.
+fn config_bytes(path: &Path, what: &str) -> Result<Option<Vec<u8>>> {
+    match read_config(path)? {
+        None => Ok(None),
+        Some(ConfigFile::Bytes(b)) => Ok(Some(b)),
+        Some(ConfigFile::Oversize(_)) => Err(Error::new(ErrorCode::Refused, format!(
+            "{}: over {} MiB, larger than the config files Kiln {what}; nothing was changed", path.display(), MAX_CONFIG >> 20))),
+    }
+}
+
+/// (differs, keyed, changed keys) of the live file `live` (read from `live_path`) against the package's `default` (from
+/// `default_path`), as [`config_diff`] says. A file over [`MAX_CONFIG`] is compared by its bytes alone: it differs from
+/// one of another length, from one of the same length when their SHA-256 differ.
+fn file_diff(live: Option<&ConfigFile>, live_path: &Path, default: Option<&ConfigFile>, default_path: &Path) -> Result<(bool, bool, Vec<ChangedKey>)> {
+    use ConfigFile::Oversize;
+    Ok(match (live, default) {
+        (Some(Oversize(a)), Some(Oversize(b))) =>
+            (a != b || crate::hash::sha256_file(live_path)?.0 != crate::hash::sha256_file(default_path)?.0, false, Vec::new()),
+        (Some(Oversize(_)), Some(_)) | (Some(_), Some(Oversize(_))) => (true, false, Vec::new()),
+        (l, d) => config_diff(l.map(ConfigFile::bytes), d.map(ConfigFile::bytes)),
+    })
 }
 
 /// The text of a config file: UTF-8 (a BOM allowed) or UTF-16LE with its BOM. None: neither.
@@ -4979,8 +5024,9 @@ fn config_target(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKi
 /// `<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/` ([`keep_config`]; [`config_restore`] puts it back). Under the
 /// engine lock; `running` is asked under it, and a running game is `game_running`. Refuses: `unsupported` for another
 /// kind, `invalid_argument` for another file name, `not_found` (no such profile entry, no copy in the game yet, a package
-/// without that file), `refused` for a mod kiln-eml runs from its Library entry (the live file is the package's) and for
-/// a link on the way, `conflict` for a folder the player installed by hand unless `own_ok` (the launcher asks first).
+/// without that file), `refused` for a mod kiln-eml runs from its Library entry (the live file is the package's), for
+/// a link on the way and for a live or package file over [`MAX_CONFIG`] (Kiln never replaces a file it could not keep
+/// whole), `conflict` for a folder the player installed by hand unless `own_ok` (the launcher asks first).
 /// The next start reads the new values; ShroudForge's startup pass runs again once (its input changed).
 #[allow(clippy::too_many_arguments)]
 pub fn config_default(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: &Path, file: &str, own_ok: bool,
@@ -4990,12 +5036,10 @@ pub fn config_default(dirs: &DataDirs, profile: &crate::profile::Profile, kind: 
     let defaults = t.at.defaults.as_deref().ok_or_else(|| Error::not_found(format!("the Library has no package for {id}")))?;
     let default = file_ignoring_case(defaults, name).ok_or_else(|| Error::not_found(format!("{id}'s package ships no {name}")))?;
     refuse_symlink_path(library_root(defaults), &default)?;
-    let bytes = read_config(&default)?.ok_or_else(|| Error::not_found(format!("{id}'s package ships no {name}")))?;
-    if std::fs::metadata(&default).is_ok_and(|m| m.len() > MAX_CONFIG) {
-        return Err(Error::new(ErrorCode::Refused, format!("{}: larger than Kiln resets", default.display())));
-    }
+    let bytes = config_bytes(&default, "puts in place")?.ok_or_else(|| Error::not_found(format!("{id}'s package ships no {name}")))?;
     let live_name = file_name_of(&t.live);
-    let before = read_config(&t.live)?;
+    // the player's file whole, or refused before anything is kept or written
+    let before = config_bytes(&t.live, "keeps")?;
     let show = t.live.display().to_string();
     if before.as_deref() == Some(bytes.as_slice()) {
         return Ok(ConfigChange { file: live_name, live: show.clone(), changed: false, kept: None, kept_path: None,
@@ -5013,7 +5057,8 @@ pub fn config_default(dirs: &DataDirs, profile: &crate::profile::Profile, kind: 
 /// [`LiveConfig::kept`] or [`ConfigChange::kept`] names it) back as the live `file`, and removes it from there. What the
 /// live file holds then is kept too (a next `.kept-N`) unless it is the package's own file or already those bytes, so
 /// no value of the player's is lost. Same lock, game check and refusals as [`config_default`]; a folder the player
-/// installed by hand needs no second confirmation (these are their own bytes going back). `not_found`: no such copy.
+/// installed by hand needs no second confirmation (these are their own bytes going back). `not_found`: no such copy;
+/// `refused` also for a kept copy or live file over [`MAX_CONFIG`], with nothing changed.
 #[allow(clippy::too_many_arguments)]
 pub fn config_restore(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: &Path, file: &str, kept: &str,
                       running: &dyn Fn() -> Result<bool>) -> Result<ConfigChange> {
@@ -5026,13 +5071,18 @@ pub fn config_restore(dirs: &DataDirs, profile: &crate::profile::Profile, kind: 
     let dir = kept_dir(game, kind, &t.m.id);
     let from = dir.join(kept);
     refuse_symlink_path(game, &from)?;
-    let bytes = read_config(&from)?.filter(|_| from.is_file()).ok_or_else(|| Error::not_found(format!("{}: no such kept copy", from.display())))?;
-    if std::fs::metadata(&from).is_ok_and(|m| m.len() > MAX_CONFIG) {
-        return Err(Error::new(ErrorCode::Refused, format!("{}: larger than Kiln restores", from.display())));
-    }
+    let bytes = config_bytes(&from, "puts back")?.filter(|_| from.is_file()).ok_or_else(|| Error::not_found(format!("{}: no such kept copy", from.display())))?;
     let live_name = file_name_of(&t.live);
-    let before = read_config(&t.live)?;
-    let package = t.at.defaults.as_deref().and_then(|d| file_ignoring_case(d, name)).map(|f| read_config(&f)).transpose()?.flatten();
+    // the file it replaces whole, or refused before anything is kept or written
+    let before = config_bytes(&t.live, "keeps")?;
+    // (the package's file only spares keeping a copy of it: one Kiln cannot read whole is never taken as it)
+    let package = match t.at.defaults.as_deref().and_then(|d| file_ignoring_case(d, name).map(|f| (d, f))) {
+        Some((d, f)) => {
+            refuse_symlink_path(library_root(d), &f)?;
+            match read_config(&f)? { Some(ConfigFile::Bytes(b)) => Some(b), _ => None }
+        }
+        None => None,
+    };
     let parked = match &before {
         Some(b) if *b != bytes && Some(b) != package.as_ref() => Some(keep_config(game, kind, &t.m.id, &live_name, b)?),
         _ => None,
@@ -6710,6 +6760,23 @@ mod tests {
         // no live file: the mod runs with its built-in values; nothing shipped: nothing to compare with
         assert_eq!(config_diff(None, Some(b"a=1")), (true, false, vec![]));
         assert_eq!(config_diff(Some(b"a=1"), None), (false, false, vec![]));
+    }
+
+    /// A file over the read limit is never read as `key = value` text, whatever its first bytes are.
+    #[test]
+    fn a_config_over_the_read_limit_is_compared_by_its_bytes_alone() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "huge-config").unwrap();
+        let (a, b) = (tmp.path().join("a.txt"), tmp.path().join("b.txt"));
+        let huge: Vec<u8> = b"speed=2\n".iter().copied().cycle().take(MAX_CONFIG as usize + 8).collect();
+        std::fs::write(&a, &huge).unwrap();
+        std::fs::write(&b, b"speed=2\n").unwrap();
+        assert_eq!(read_config(&a).unwrap(), Some(ConfigFile::Oversize(huge.len() as u64)));
+        assert_eq!(file_diff(read_config(&a).unwrap().as_ref(), &a, read_config(&b).unwrap().as_ref(), &b).unwrap(), (true, false, vec![]));
+        assert_eq!(file_diff(read_config(&a).unwrap().as_ref(), &a, read_config(&a).unwrap().as_ref(), &a).unwrap(), (false, false, vec![]));
+        assert_eq!(file_diff(None, &a, read_config(&a).unwrap().as_ref(), &a).unwrap(), (true, false, vec![]));
+        assert_eq!(file_diff(read_config(&a).unwrap().as_ref(), &a, None, &b).unwrap(), (false, false, vec![]));
+        assert_eq!(config_bytes(&a, "keeps").unwrap_err().code, ErrorCode::Refused);
+        assert_eq!(config_bytes(&b, "keeps").unwrap(), Some(b"speed=2\n".to_vec()));
     }
 
     #[test]

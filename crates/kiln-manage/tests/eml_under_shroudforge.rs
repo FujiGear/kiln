@@ -1607,3 +1607,25 @@ fn a_kept_back_copy_the_game_no_longer_reads_is_not_the_live_config() {
     assert_eq!(err.code, kiln_manage::ErrorCode::Refused, "{err:?}");
     assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"speed=2\n");
 }
+
+/// A live config file over Kiln's read limit (4 MiB) is compared by its bytes alone (never read as key = value text, no
+/// made-up key in the list), and a reset refuses it with nothing written or kept: Kiln never replaces a file it could
+/// not keep whole.
+#[test]
+fn a_huge_live_config_is_never_replaced_and_never_listed_by_keys() {
+    let s = setup("live-config-huge");
+    let src = legacy(&s.t.0, "speedy", "1.0.0");
+    put(&src, "config.txt", b"speed=20\n");
+    let m = import(&s.dirs, &src, ModKind::Eml, "speedy");
+    let p = s.profile(vec![pm(&m, true)]);
+    engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    let copy = s.game.join("mods/speedy");
+    let huge: Vec<u8> = b"speed=2\n".iter().copied().cycle().take(5 * 1024 * 1024).collect();
+    put(&copy, "config.txt", &huge);
+    let c = engine_mods::live_configs(&s.dirs, &p, ModKind::Eml, "speedy", Some(&s.game)).unwrap().remove(0);
+    assert!(c.present && c.differs && !c.keyed && c.changed_keys.is_empty(), "{c:?}");
+    let err = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, "speedy", &s.game, "config.txt", false, &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::Refused, "{err:?}");
+    assert!(std::fs::read(copy.join("config.txt")).unwrap() == huge, "the player's file is as it was");
+    assert!(!s.game.join("kiln/kept-mod-files").exists(), "nothing kept");
+}
