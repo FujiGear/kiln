@@ -6,7 +6,7 @@
 // ids the server's static map lacks at every load (a character passing through a server without the mod would lose them). So
 // channel "kiln:character" v1 (not required), and a sidecar in the client's kiln/data/characters/, never in the save folder:
 // the game's migration scan moves unknown files there, and Steam cloud owns the other set. In a hosted game the local player's
-// sidecar is read and written directly.
+// sidecar is read and written directly (written by Kiln.Saves' writer, off the tick: CharacterSidecar).
 //
 //   server -> client  CharHello    the player is in game: which character, does this server take imports
 //   client -> server  CharOffer    the sidecar: revision + mod -> key -> JSON
@@ -252,7 +252,7 @@ internal static class CharacterSync
         if (s.Local)
         {
             CharacterStore.SetRevision(s.Key, revision);
-            CharacterSidecar.Apply(s.Key.Id, revision, changes, SavesRuntime.WorldId);
+            CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
             _sidecarWrites++;
             s.Acked[at] = storage;
             SavesRuntime.Log(LogLevel.Info, $"characters: {s}: its leave save's storage written to the sidecar (revision {revision})");
@@ -303,6 +303,7 @@ internal static class CharacterSync
         foreach (var s in Sessions.Values.Concat(LabSessions.Values)) Close(s);
         Sessions.Clear();
         LabSessions.Clear();
+        CharacterSidecar.Forget();
     }
 
     private static Dictionary<(string Mod, string Key), string> Flat(IReadOnlyDictionary<string, Dictionary<string, string>> mods)
@@ -530,7 +531,7 @@ internal static class CharacterSync
         _updateBytes += bytes;
         if (s.Local)
         {
-            CharacterSidecar.Apply(s.Key.Id, revision, changes, SavesRuntime.WorldId);
+            CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
             _sidecarWrites++;
             s.Acked = snap;
             SavesRuntime.Log(LogLevel.Debug, $"characters: {s}: sidecar at revision {revision}");
@@ -684,22 +685,66 @@ internal static class CharacterSync
 /// <summary>The client's copy of what a character carries: <c>kiln/data/characters/&lt;id&gt;.json</c> (with one older copy,
 /// <c>.prev</c>). Not in the game's save folder: the game's migration scan moves unknown files there, and Steam cloud owns the
 /// other set of saves. A copy of a character made with the game's copy function has another id, so it starts without this.</summary>
+/// <remarks>
+/// <para><b>Off the tick (saves-io, the patch after 0.2.0-dev.32.11).</b> A hosted world's own player had its sidecar read
+/// twice, copied to <c>.prev</c> and written with a forced write on the tick thread at every save, twice per save (the
+/// request and the world-written event): on a slow disk that was most of a 205 ms tick. Kiln now keeps what it last read or
+/// wrote of each file in memory (<see cref="Known"/>), so a merge reads nothing, and the hosted player's file is written by
+/// Kiln.Saves' writer (<see cref="ApplyLater"/>, <see cref="SaveWriter.Background"/>): the tick thread only merges and
+/// serializes. The writer always writes the newest contents, so a later save's changes are never overwritten by an
+/// earlier one still queued, and a write waiting behind another of the same file is done by the first (one write).
+/// The client's copy from a server (<see cref="Apply"/>) is still written before its ack. Sidecars are written through
+/// (<see cref="WorldStore.Durability.Through"/>), not forced: a crash keeps the old file or the new one, as before.</para>
+/// <para>What is in memory is Kiln's own: nothing else writes this folder while the game runs (the launcher refuses to
+/// edit or restore it then). A world that closes forgets what it read, so the next one starts from the files.</para>
+/// </remarks>
 internal static class CharacterSidecar
 {
     internal sealed record Contents(long Revision, Dictionary<string, Dictionary<string, string>> Mods);
+
+    /// <summary>What a file holds, or will hold once its queued write is done.</summary>
+    private sealed class Latest
+    {
+        public required Contents Now;
+        public byte[]? Pending;  // the newest contents, not written yet (the writer's job takes them)
+    }
+
+    /// <summary>By path, under its own lock (never held across a file operation).</summary>
+    private static readonly Dictionary<string, Latest> Known = new(StringComparer.Ordinal);
+
+    /// <summary>One write of the folder at a time: the writer's and a synchronous one.</summary>
+    private static readonly object Writing = new();
 
     private static string Dir => Path.Combine(KilnPaths.Root, "data", "characters");
 
     internal static string PathOf(Guid id) => Path.Combine(Dir, $"{id:N}.json");
 
+    private static Contents Copy(Contents c) =>
+        new(c.Revision, c.Mods.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value, StringComparer.Ordinal), StringComparer.Ordinal));
+
+    /// <summary>The character's carried data: what Kiln last wrote or read of the file (no file read), else the file, else
+    /// its <c>.prev</c>.</summary>
     public static Contents Load(Guid id)
     {
         var path = PathOf(id);
+        lock (Known)
+            if (Known.TryGetValue(path, out var known))
+                return Copy(known.Now);
+        var read = Read(path);
+        lock (Known)
+            if (!Known.ContainsKey(path))
+                Known[path] = new Latest { Now = Copy(read) };
+        return read;
+    }
+
+    private static Contents Read(string path)
+    {
         foreach (var p in new[] { path, path + ".prev" })
         {
             try
             {
                 if (!File.Exists(p)) continue;
+                WorldStore.Io("read");
                 if (JsonNode.Parse(File.ReadAllBytes(p)) is not JsonObject doc) continue;
                 var mods = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
                 if (doc["mods"] is JsonObject ms)
@@ -720,11 +765,22 @@ internal static class CharacterSidecar
         return new Contents(0, new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal));
     }
 
+    /// <summary>A world closed: what was read of the files is read again by the next one (what is still to be written
+    /// stays, and is written).</summary>
+    internal static void Forget()
+    {
+        lock (Known)
+            foreach (var path in Known.Where(kv => kv.Value.Pending is null).Select(kv => kv.Key).ToArray())
+                Known.Remove(path);
+    }
+
     private static bool Readable(string path)
     {
         try
         {
-            if (!File.Exists(path) || JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject doc) return false;
+            if (!File.Exists(path)) return false;
+            WorldStore.Io("read");
+            if (JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject doc) return false;
             if (doc["revision"] is { } revision && revision.GetValue<long>() < 0) return false;
             if (doc["mods"] is not null && doc["mods"] is not JsonObject) return false;
             return doc["mods"] is not JsonObject mods || mods.All(m => m.Value is JsonObject);
@@ -741,8 +797,28 @@ internal static class CharacterSidecar
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return false; }
     }
 
-    /// <summary>Merges changes (keys of mods this update doesn't name stay) and writes the file atomically.</summary>
+    /// <summary>Merges changes (keys of mods this update doesn't name stay) and writes the file atomically, now (a client's
+    /// copy from its server: acked once written).</summary>
     public static void Apply(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
+    {
+        var path = Merge(id, revision, changes, world);
+        Flush(path);
+    }
+
+    /// <summary>As <see cref="Apply"/>, but the file is written by Kiln.Saves' writer, off the tick thread (a hosted world's
+    /// own player, at each save); <see cref="Load"/> returns the new contents at once.</summary>
+    public static void ApplyLater(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
+    {
+        var path = Merge(id, revision, changes, world);
+        SaveWriter.Shared.Background(new SaveWriter.FileJob
+        {
+            Epoch = 0, Root = "", WorldId = world, What = $"character sidecar {Path.GetFileName(path)}", Work = () => Flush(path),
+        });
+    }
+
+    /// <summary>The merge, in memory: the contents become the newest (<see cref="Load"/> sees them); their bytes wait for
+    /// <see cref="Flush"/>. Returns the file's path.</summary>
+    private static string Merge(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
     {
         var path = PathOf(id);
         var now = Load(id);
@@ -760,6 +836,7 @@ internal static class CharacterSidecar
             }
             if (d.Count == 0) now.Mods.Remove(mod);
         }
+        now = now with { Revision = revision };
         var doc = new JsonObject
         {
             ["format"] = 1,
@@ -776,14 +853,39 @@ internal static class CharacterSidecar
             mods[mod] = o;
         }
         doc["mods"] = mods;
-        Directory.CreateDirectory(Dir);
-        if (Readable(path)) File.Copy(path, path + ".prev", overwrite: true);  // never a broken file over the good older copy
-        else if (File.Exists(path))
+        var bytes = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString());
+        lock (Known) Known[path] = new Latest { Now = now, Pending = bytes };
+        return path;
+    }
+
+    /// <summary>Writes the newest contents of <paramref name="path"/> if they are not written yet (a later save's job finds
+    /// them written by an earlier one, which took the newest). On a failure they stay to be written by the next write of
+    /// the file.</summary>
+    private static void Flush(string path)
+    {
+        lock (Writing)
         {
-            // If preservation fails, abort the replacement: the only copy of the damaged bytes must not disappear.
-            var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
-            WorldStore.WriteAtomic(archive, File.ReadAllBytes(path));
+            byte[]? bytes;
+            Latest? known;
+            lock (Known)
+            {
+                if (!Known.TryGetValue(path, out known) || known.Pending is null) return;
+                bytes = known.Pending;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (Readable(path)) File.Copy(path, path + ".prev", overwrite: true);  // never a broken file over the good older copy
+            else if (File.Exists(path))
+            {
+                // If preservation fails, abort the replacement: the only copy of the damaged bytes must not disappear.
+                var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
+                var none = new DiskTime();
+                WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref none, WorldStore.Durability.Through);
+            }
+            var disk = new DiskTime();
+            WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+            lock (Known)
+                if (ReferenceEquals(known.Pending, bytes))
+                    known.Pending = null;  // else a newer merge came meanwhile: its own job writes it
         }
-        WorldStore.WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()));
     }
 }

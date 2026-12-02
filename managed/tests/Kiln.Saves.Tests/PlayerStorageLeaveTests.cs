@@ -45,6 +45,7 @@ public sealed partial class PlayerStorageStoreTests
         public void Dispose()
         {
             Sessions.Clear();
+            SaveWriter.Shared.Drain("test");  // a hosted player's sidecar is written by the writer (saves-io)
             typeof(CharacterSync).GetField("_started", Hidden)!.SetValue(null, _oldStarted);
             typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _oldRoot);
             if (Directory.Exists(_root)) Directory.Delete(_root, true);
@@ -76,6 +77,58 @@ public sealed partial class PlayerStorageStoreTests
             Assert.Equal("final", hosted.SidecarWitness());
         }
         finally { store.Native = null; }
+    }
+
+    [Fact]
+    public void A_hosted_players_save_writes_its_sidecar_off_the_tick_thread()
+    {
+        // saves-io: the hosted world's own player had its sidecar read twice, copied and written with a forced write on the
+        // tick thread at every save (twice per save), most of a 205 ms tick on a slow disk. The tick thread now only merges;
+        // Kiln.Saves' writer writes the file (written through, not forced), and a read sees the new contents at once.
+        using var h = new InstanceHarness();
+        using var hosted = new HostedSession();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        store.Native = persist;
+        var hook = WorldStore.IoHook;
+        using var disk = new ManualResetEventSlim();
+        try
+        {
+            store.Join(hosted.Character, new EntityId(1), "join", null, true, local: true);
+            h.Save(1);
+            CharacterSync.OnWorldSaving(SaveReason.Request);  // the first save of the session reads the file once
+            Assert.True(SaveWriter.Shared.Drain("test"), "error the writer did not write the first sidecar");
+            persist.Frozen = new("second", PlayerStorageDocumentTests.Storages(2));
+            h.Save(2);
+            var tick = Environment.CurrentManagedThreadId;
+            var onTick = new List<string>();
+            WorldStore.IoHook = op =>
+            {
+                if (Environment.CurrentManagedThreadId == tick)
+                    lock (onTick) onTick.Add(op);
+                else
+                    disk.Wait(TimeSpan.FromSeconds(30));  // a disk that does not answer yet
+            };
+            var through = WorldStore.FilesThrough;
+            var forced = WorldStore.FilesForced;
+            CharacterSync.OnWorldSaving(SaveReason.Autosave);
+            CharacterSync.OnWorldSaving(SaveReason.Autosave);  // the world-written event pushes again: nothing new
+            Assert.True(onTick.Count == 0, "error the tick thread did file work: " + string.Join(", ", onTick));
+            Assert.Equal("second", hosted.SidecarWitness());   // read while the writer still waits for the disk
+            Assert.Empty(onTick);
+            disk.Set();
+            Assert.True(SaveWriter.Shared.Drain("test"), "error the writer did not write the sidecar");
+            var file = JsonNode.Parse(File.ReadAllBytes(CharacterSidecar.PathOf(hosted.Character.Id)))!;
+            Assert.Equal("second", JsonNode.Parse(file["mods"]!["kiln-items"]!["storage"]!.ToJsonString())!["current"]!["witness"]!.GetValue<string>());
+            Assert.True(WorldStore.FilesThrough > through, "error the sidecar was not written through");
+            Assert.Equal(forced, WorldStore.FilesForced);  // no FlushFileBuffers for it (other tests force their own files)
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            disk.Set();
+            store.Native = null;
+        }
     }
 
     [Fact]

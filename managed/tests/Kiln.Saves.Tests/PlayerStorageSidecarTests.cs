@@ -90,10 +90,10 @@ public sealed class PlayerStorageSidecarTests : IDisposable
         changes["missing-mod"] = new() { ["key"] = JsonSerializer.Deserialize<JsonElement>("{\"untouched\":true}") };
         CharacterSidecar.Apply(id, 1, changes, null);
         var before = File.ReadAllBytes(CharacterSidecar.PathOf(id));
-        var forced = WorldStore.FilesForced;
+        var through = WorldStore.FilesThrough;
         CharacterSidecar.Apply(id, 2, Change(PlayerStorageDocumentTests.Doc("b", 2).Write(8)), null);
         Assert.Equal(before, File.ReadAllBytes(CharacterSidecar.PathOf(id) + ".prev"));
         Assert.Contains("untouched", CharacterSidecar.Load(id).Mods["missing-mod"]["key"]);
-        Assert.True(WorldStore.FilesForced > forced);
+        Assert.True(WorldStore.FilesThrough > through);  // written through, not forced (saves-io)
     }
 }
