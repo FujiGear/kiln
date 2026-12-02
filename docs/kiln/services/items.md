@@ -486,19 +486,38 @@ Events.On<ItemsReceivedEvent>(e =>
   `KILN_ITEMS_REPLACE`: still no event at all), `Items.GiveEquip` with `Replaced.Take` (taking what is worn to make room is no
   statement that the new piece is a copy of it), and moves (`MoveOptions.AsPickup` included: a move keeps its item entity).
 - **One for one.** `old` is gear (an item entity); a gear `item` comes as one piece (`count` 1, else `Refused`), a plain item
-  in any count (one event of the whole count, with the link). Worn or held gear and gear with a gem slot are `Refused`, as
-  for Kiln's re-creation: the old item entity is destroyed, a gem in it with it (owner question: an empty gem slot is refused
-  too). `GiveOptions.Notify` adds the game's "+N" popup and PickupEvent for the new item (a mod that reacts to pickups should
+  in any count (one event of the whole count, with the link). Worn or held gear is `Refused`: the old item entity is
+  destroyed. `GiveOptions.Notify` adds the game's "+N" popup and PickupEvent for the new item (a mod that reacts to pickups should
   skip its own replacements); `DryRun` says what would happen; all or nothing and no merging always hold.
+- **Gem slots.** Gear with an **empty** gem slot is replaced (looted weapons often roll one); a gem in it is never destroyed.
+  `Replace` reads the old item's gem slot when you call it (a gem in it: `Refused` at once, nothing is sent) and tells
+  kiln.items what it saw; kiln.items reads the gem slot again **when the replacement runs, in the same transaction, right
+  before the take** (through its own program's `WeaponGemSlot` accessor, nothing of the game's runs in between):
+  - still empty: replaced. The empty gem slot goes with the old item entity (nothing is in it, nothing is lost). The new
+    item is made as any give makes it: a weapon gets a gem slot only by the game's own roll at creation, or ask for one
+    with `Gear.GemSlot` (`new Gear(Level: 30) { GemSlot = true }`, capability `items.pide_options`); it is never carried
+    over;
+  - a gem in it now (put in since you called): `Refused`, nothing changes;
+  - a gem slot Kiln cannot read (no `WeaponGemSlot` accessor in kiln.items' program, a component that is no item stack, a
+    gem slot by the item's ItemState without the component, a fault): `Refused`, nothing changes;
+  - a gem slot that appeared or went since you called (the request named none and there is one, or the other way round):
+    `SlotChanged`, nothing changes: read the item again and decide again.
+
+  Kiln's own re-creation (`Gems.AddSocket`, `KILN_ITEMS_REPLACE`) still refuses any gem slot, empty or not. Without kiln.world
+  (kiln.items' own program registration, a fallback) the accessor is not there: gear with a gem slot is `Refused` and kiln.log
+  says so once ("no verified WeaponGemSlot read accessor").
 - **Statuses:** a give's (`Done`, `SlotChanged`, `Refused`, `NoRoom`, `Unavailable`, `Invalid`, `Dropped`); only `Done`
   changed anything. Runs in the next sim step in kiln.items' program, like a give.
 - `Items.ReplacesAvailable`: kiln.items with item instances (capability `items.instances`; the stamps are what the old item
   is checked against) and a kiln.items that takes declared replacements (status2 bit `KILN_ITEMS_HAS_REPLACE_LINKED`; an older
   Kiln: false, and `Replace` is `Unavailable`, "update Kiln", without sending anything).
 - C: a give with `KILN_ITEMS_REPLACE_LINKED` (0x4000) and a `KilnItemsReplaceRequest` (`kiln_items.h`: the `KilnItemsRequestEx`,
-  then `old_item` and `old_stamp`; `slot` and `pide` name the old item, `item`, `count` and the gear options the new one; an
-  older kiln.items refuses the flag). The link: `kiln.items.received` v2 (above). Tests: `move_test.cpp` modes `replace` (the
-  checks and the transaction) and `received` (the link through the hooked commit), `received_test.cpp` (the rule: refused
+  then `old_item`, `old_stamp` and `old_socket`; `slot` and `pide` name the old item, `item`, `count` and the gear options the
+  new one; an older kiln.items refuses the flag). `old_socket` is the gem slot you saw on the old item:
+  `KILN_ITEMS_REPLACE_SOCKET_NONE` (0, none) or `KILN_ITEMS_REPLACE_SOCKET_EMPTY` (1, an empty one: item instances'
+  `KILN_ITEMS_INSTANCE_GEM` with `gem` 0); any other value is `KILN_ERR_INVALID_ARGUMENT`, and the checks above apply.
+  The link: `kiln.items.received` v2 (above). Tests: `move_test.cpp` modes `replace` (the checks and the transaction, the gem
+  slot cases: empty, a gem in it, unreadable, changed since the request, read right before the take) and `received` (the link through the hooked commit), `received_test.cpp` (the rule: refused
   links), `Kiln.Items.Tests/ReplaceTests.cs`. Not seen in a real game yet (the game calls are those of Kiln's re-creation and
   of items received, both lab-checked).
 
