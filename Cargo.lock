@@ -2587,6 +2587,7 @@ name = "kiln-launcher"
 version = "0.2.0-dev"
 dependencies = [
  "arboard",
+ "embed-resource",
  "evdev",
  "gtk",
  "kiln-manage",
