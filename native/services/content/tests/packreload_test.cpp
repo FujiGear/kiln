@@ -1047,12 +1047,16 @@ void level_guard_cases() {
     fake::mem[fake::kLevelClamp] = 0xc8;
     fake::mem[fake::kLevelClamp + 1] = 0x44;
     fake::lines.clear();
+    // server 27054986's shifted pair qualifies where its reflection puts itemLevelRange there too (f89bdd88: the captures
+    // are checked against the build's reflected field; the same pair against +0x674 is refused further down)
     fake::level_min = 0x678;
     fake::level_max = 0x67c;
+    fake::level_range = 0x678;
     resolve();
     check(E.level_guard, "level guard: server 27054986 captures the shifted min/max pair (0x678, 0x67c)");
     fake::level_min = 0x674;
     fake::level_max = 0x678;
+    fake::level_range = 0x674;
     resolve();
     check(E.level_guard && E.level_clamp == fake::kLevelClamp, "level guard: qualified symbol and fields are available");
     check(!level_guard_on() && fake::mem[fake::kLevelClamp] == 0xc8 && fake::level_patch_calls == 0,
