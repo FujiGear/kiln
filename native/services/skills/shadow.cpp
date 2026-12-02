@@ -169,6 +169,9 @@ struct PendingUnlock {
     bool counted = false;  // the cost check's PointsSpent took it off (once: a later sum on this thread is not the check)
 };
 thread_local PendingUnlock t_pending;
+// Kiln's own unlock (cost_unlock with note, unlock-pricing): what the game's Reachable would have noted, for the scoped
+// NodeSet of that node that follows on this thread. Ends at that NodeSet and at any shadow_scope change.
+thread_local PendingUnlock t_kiln_unlock;
 thread_local bool t_kiln_query = false;  // Kiln's own call of the game's functions (t_is_unlocked, t_spent) runs
 struct GivenBack {  // an unlearn's discount, kept for the game's undo (it sets the level again when the respec items lack)
     bool on = false;
@@ -369,6 +372,17 @@ int list_level(uint32_t id, const uint8_t* unlocked) {
     }
 }
 
+// What an unlock of one level of `id` notes for `key` (the one rule of the game's unlock and of Kiln's own, cost_unlock):
+// the discount under the player's factor. False: nothing to note (the game's price and no record of this node).
+bool unlock_note(uint64_t key, uint32_t id, void* tree, PendingUnlock* out) {
+    if (!key || !g_cost_any.load(std::memory_order_relaxed)) return false;
+    const CostEntry* e = cost_of(key);
+    const float f = factor_of(key, e);
+    if (!(f < 1.0f) && !(e && e->ledger.has(id))) return false;
+    *out = PendingUnlock{true, key, id, cost::discount(price_of(id, tree), f), false};
+    return true;
+}
+
 bool hk_reach(uint32_t id, const uint8_t* ui, void* tree) {
     // an unlearn's discount waits for the game's undo inside that same unlearn (no Reachable in it, S 0xbbab0): a new
     // unlock through the game's handler starts here, so a discount given back earlier can never ride on it
@@ -377,13 +391,10 @@ bool hk_reach(uint32_t id, const uint8_t* ui, void* tree) {
     if (!g_cost_any.load(std::memory_order_relaxed)) return r;
     t_pending.on = false;
     // only the game's own unlock handler (Reachable's one call site): never Kiln's queries (t_is_unlocked) or its scoped
-    // sums on scratch copies (kiln.progression), which pay the game's price and must not reach the record
+    // calls (kiln.progression: its plan on scratch copies, its own unlock, which notes through cost_unlock instead)
     if (!r || t_scope_key || t_kiln_query) return r;
-    const uint64_t key = owner_of(ui);
-    const CostEntry* e = cost_of(key);
-    const float f = factor_of(key, e);
-    if (!(f < 1.0f) && !(e && e->ledger.has(id))) return r;  // the game's price and no record of this node
-    t_pending = PendingUnlock{true, key, id, cost::discount(price_of(id, tree), f), false};
+    PendingUnlock p;
+    if (unlock_note(owner_of(ui), id, tree, &p)) t_pending = p;
     return r;
 }
 
@@ -409,12 +420,20 @@ bool set_game(uint32_t id, uint8_t* unlocked, bool unlock, void* tree);
 
 bool hk_set(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
     // what this thread noted is for this NodeSet only, whatever happens to it
-    const PendingUnlock p = t_pending;
+    PendingUnlock p = t_pending;
     const GivenBack g = t_given_back;
+    const PendingUnlock k = t_kiln_unlock;
     t_pending.on = false;
     t_given_back.on = false;
+    t_kiln_unlock.on = false;
     const bool ok = set_game(id, unlocked, unlock, tree);
-    if (!ok || !g_cost_any.load(std::memory_order_relaxed) || t_scope_key) return ok;  // a scoped scratch copy: no record
+    if (!ok || !g_cost_any.load(std::memory_order_relaxed)) return ok;
+    if (t_scope_key) {
+        // kiln.progression's scoped calls write no record (its plan's scratch copy, a forced unlock, its lock), except
+        // its own unlock that cost_unlock noted: recorded exactly as the game's unlock records the level it let through
+        if (!unlock || !(k.on && k.key == t_scope_key && k.node == id)) return ok;
+        p = k;
+    }
     const uint64_t key = owner_of(unlocked);
     if (!key) return ok;
     // the node's level now: the record's rows follow it (a row per level), so rows left by a reset or an unlearn the
@@ -965,6 +984,7 @@ KilnResult t_set(uint32_t world, KilnEntity e, const KilnSkillsShadowEntry* in, 
 
 KilnResult t_scope(uint32_t world, KilnEntity e) {
     t_scope_key = e ? key_of(world, e) : 0;
+    t_kiln_unlock.on = false;  // a note never outlives the unlock it was made for
     return KILN_OK;
 }
 
@@ -1163,6 +1183,22 @@ KilnResult t_cost_client(float factor, int32_t discount) {
 }
 
 uint64_t t_cost_seq() { return g_cost_seq.load(); }
+
+// unlock-pricing: Kiln's own unlock charges what the game's own unlock charges under the player's rules. The price and
+// the note come from unlock_note, the rule hk_reach applies to the game's unlock; hk_set records a noted level the same way.
+KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid) {
+    if (!paid || !e || !tree) return KILN_ERR_INVALID_ARGUMENT;
+    const uint64_t key = key_of(world, e);
+    if (note && t_scope_key != key) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_level) return KILN_ERR_UNAVAILABLE;
+    const uint16_t price = price_of(node, tree);
+    PendingUnlock p;
+    const bool noted = unlock_note(key, node, tree, &p);
+    *paid = static_cast<uint32_t>(price - (noted ? std::min(p.discount, price) : uint16_t{0}));
+    t_kiln_unlock.on = false;
+    if (note && noted) t_kiln_unlock = p;
+    return KILN_OK;
+}
 
 KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t* reachable) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;

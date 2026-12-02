@@ -1431,6 +1431,9 @@ KilnResult KILN_CALL t_cost_client(float f, int32_t d) { return shadow::t_cost_c
 uint64_t KILN_CALL t_cost_seq() { return shadow::t_cost_seq(); }
 KilnResult KILN_CALL t_cost_wait(int32_t on) { return shadow::t_cost_wait(on); }
 KilnResult KILN_CALL t_cost_forget(uint32_t w, KilnEntity e) { return shadow::t_cost_forget(w, e); }
+KilnResult KILN_CALL t_cost_unlock(uint32_t w, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid) {
+    return shadow::t_cost_unlock(w, e, node, tree, note, paid);
+}
 
 // A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9), its
 // max level and its levelIndex (the byte PointsSpent reads, S 0x922367).
@@ -1447,6 +1450,7 @@ const KilnSkillsApi kTable = {
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
     &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq, &t_cost_wait, &t_cost_forget,
+    &t_cost_unlock,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------

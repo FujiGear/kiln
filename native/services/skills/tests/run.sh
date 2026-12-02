@@ -11,6 +11,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/skills-host-test
 mkdir -p "$out"
 KILN_OUT="$KILN_OUT" bash "$here/login_diagnostic_test.sh"
+# Kiln's own unlock pays what the game's unlock pays under PlayerRules.SkillCost (cost_unlock, 0.2.0-dev.32.11)
+KILN_OUT="$KILN_OUT" bash "$here/unlock_cost_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_player_scan.cpp" -o "$out/test_player_scan"
 # what skill unlocks cost under a factor (cost_ledger.h, PlayerRules.SkillCost, 0.2.0-dev.31.33)
