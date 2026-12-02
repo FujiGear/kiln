@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.32.9, mod API 0.2.37, MDK packs 0.2.0-dev.32.9 (dev.32.7 and dev.32.8 shipped no SDK).
+**Current:** Kiln 0.2.0-dev.32.10, mod API 0.2.38, MDK packs 0.2.0-dev.32.10.
 The native checks are measured on client builds 27063612 and 27054636 and dedicated-server builds 27054986 and 26430253.
 Availability still depends on the capability row for the API you use.
 
@@ -82,6 +82,7 @@ Availability still depends on the capability row for the API you use.
 | dev.32.7 | 0.2.36 | dev.32.6 | no SDK shipped; no API change: hotfix, bundled ShroudForge gains the client 27063612 profile (kiln-dev32.6-client-27063612); 32.6's bundled ShroudForge retried profile discovery on the game's start path and hung client 27063612 |
 | dev.32.8 | 0.2.36 | dev.32.6 | no API change (launcher-only release, MDK stays 32.6): client item UI family back on 27054636/27063612; ui.confirm and entity screens on 27063612; Patch #2 content catalogs (+121 items, Scavengers, pet Pipsqueak); bundled ShroudForge 1.8.2 with the no-profile guard and no write without a startup mod; mods-off starts warn and back up saves incl. kiln/data/worlds, worldtables/worlds, kiln.build regions, kiln.terrain; overlay crash guard ignores game stalls; kilnctl gate capability sweep |
 | dev.32.9 | 0.2.37 | dev.32.9 | mod API 0.2.37: **Kiln.Combat** `Combat.OnDamageCalculated`, `DamageCalculation`, `EntityHurtEvent.DamageByType`; every landed damage tick raises `EntityHurtEvent` (kiln#174); `ActionSpeed.SetCategory`, `SetCategoryDefault`, `GetEffective`, `WeaponCategories`, `WeaponCategoryOf`, `GameComboSpeedOf` / `GameComboSpeedWith` return sealed `GameComboSpeed` (kiln#172); **Kiln.Rules** `NoClip.SetQuietly` (PR #170); **Kiln.Ui** `UiKit`, `ModIcons.Image`, `UiGameArt.Image`, `UiDraw.MeasureHintBar`; a screen's size capped at the display; **Kiln.Skills** `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (hosted worlds only); `Items.DisplayName` null for the 244 debug-named items; capabilities `combat.damage_calc`, `client.skill_input`, `players.admin_rights`; native appends kiln.world template_component, kiln.combat.speed/damage, kiln.ui.widgets item_slot_look/hint_bar_size, new kiln.client.skill_input v1; typed-name aliases for renamed game fields; samples CritMultiplies, WeaponSpeeds, TalentLoadout |
+| dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
 

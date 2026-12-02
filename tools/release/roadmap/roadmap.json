@@ -5020,8 +5020,42 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.10",
       "status": "next",
+      "title": "Skill-point rewards and website data-pack install",
+      "summary": "Set the skill points from Shroud Roots, Elixir Wells and level-ups in a data pack. Review and install packs from the website in the launcher. Restores the spell and ammo picker hooks and corrects map ground search. Mod API 0.2.38.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Set skill-point rewards without code",
+          "text": "Give 2 points per Shroud Root, 4 per Elixir Well and 3 per level-up, or choose your own values. The combined root and well total can exceed 255.",
+          "area": "content"
+        },
+        {
+          "title": "Add a data pack from the website",
+          "text": "Review a pack from the Data Pack Generator in the launcher, then choose a profile and approve the install.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "Spell and ammo picker hooks",
+          "text": "Mods can add rows to the Q/scroll picker on the updated client.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Map ground search",
+          "text": "Map actions find the first real crossing into solid ground instead of returning a starting point already in solid.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
