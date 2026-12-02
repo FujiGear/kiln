@@ -28,9 +28,10 @@
  *     (the menu's state, its sound, the fade, the return to the screen before or to the game, the menu's state reset).
  *     Only in a frame that draws the map and while no mouse button is held (a held press's release goes to the map as
  *     without Kiln; waits KILN_MAP_INPUT_WAIT_MS at most, then INPUT_HELD). From that decision until the menu is gone
- *     and the game shows its InGame HUD, the state carries KILN_MAP_STATE_KILN_CLOSING: Kiln.Map's press listener keeps
- *     every new mouse press (and its release) from the game, so nothing clicks the fading map and no press carries into
- *     the game's own controls.
+ *     and the game left the menu's HUD screen (for its InGame HUD or the screen the menu returns to; KILN_MAP_FRAMES UI
+ *     frames at most), the state carries KILN_MAP_STATE_KILN_CLOSING: Kiln.Map's press listener keeps every new mouse
+ *     press (and its release) from the game, so nothing clicks the fading map and no press carries into the game's own
+ *     controls.
  *   - OPEN asks with toggleHudScreen, the call every game UI path makes (HUD Map for STANDALONE; the in-game menu on its
  *     map tab for MENU_TAB), from the game's InGame HUD; while the in-game menu is up on another tab it switches the tab;
  *     any other game screen: BUSY.
@@ -185,7 +186,8 @@ typedef struct KilnMapApi {
      * hooks like view()). KILN_OK also when nothing shows. INVALID_ARGUMENT: out null or too small. UNAVAILABLE: a server,
      * map.view off (out->reason says why when out is big enough). Any thread. */
     KilnResult(KILN_CALL* state)(KilnMapState* out);
-    /* Asks for `req` (above). OK: *id (never 0) and done(user) comes once. INVALID_ARGUMENT: owner 0, req/done/id null,
+    /* Asks for `req` (above). OK: *id (never 0) and done(user) comes once (none when `owner` is retired first: its open
+     * requests end without a call and Kiln does nothing more for them). INVALID_ARGUMENT: owner 0, req/done/id null,
      * req->size too small, an unknown op, screen or tab. UNAVAILABLE: a server, or `op` is not available on this build
      * (state's ops/reason). WRONG_THREAD: not the game's main thread (the thread of its UI frames). BUFFER_TOO_SMALL:
      * KILN_MAP_REQUESTS are open. REVOKED: a retired owner. Every answer but OK leaves *id 0 and never calls done. The

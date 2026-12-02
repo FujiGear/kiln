@@ -339,6 +339,42 @@ void close_normal() {
     CHECK(s.flags == KILN_MAP_STATE_IN_GAME, "back in game: closing ends");
 }
 
+// Kiln's close keeps presses from the game only until the game left the menu's HUD screen: also when it returns to
+// another screen than InGame (the screen the menu was opened over), and where kiln.types does not name InGame.
+void close_returns_to_another_screen() {
+    FakeGame g;
+    uint64_t id = 0;
+    reset();
+    state_now();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_CLOSE, &id);
+    frame(g);
+    CHECK(state_now().flags & KILN_MAP_STATE_KILN_CLOSING, "(set up: Kiln's close runs)");
+    g_ui.menu = false;  // the fade is done; the toggle lands a frame later
+    frame(g);
+    CHECK(state_now().flags & KILN_MAP_STATE_KILN_CLOSING, "the menu gone, its HUD screen still up: presses still kept");
+    g_ui.hud = kChest;  // the game returns to the screen the map was opened over
+    frame(g);
+    CHECK(!(state_now().flags & KILN_MAP_STATE_KILN_CLOSING),
+          "the game returned to another screen than InGame: presses go to it again at once");
+
+    reset();
+    huds.erase("InGame");
+    state_now();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_CLOSE, &id);
+    frame(g);
+    g_ui.menu = false;
+    frame(g);
+    g_ui.hud = kInGame;
+    frame(g);
+    CHECK(!(state_now().flags & KILN_MAP_STATE_KILN_CLOSING),
+          "kiln.types without InGame: the close still ends when the game leaves the menu's HUD screen");
+    huds["InGame"] = kInGame;
+}
+
 void close_waits_for_the_mouse() {
     reset();
     state_now();
@@ -589,6 +625,7 @@ void run() {
     arguments_and_threads();
     state_and_generations();
     close_normal();
+    close_returns_to_another_screen();
     close_waits_for_the_mouse();
     close_refusals();
     switch_tabs();

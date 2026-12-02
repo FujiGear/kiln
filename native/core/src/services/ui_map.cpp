@@ -231,7 +231,7 @@ std::vector<Ended> g_ended;  // under ctl_mu: ends not delivered yet
 struct Track {
     uint64_t frame = 0, session = 0, generation = 0;
     bool open = false, menu = false, closing = false, kiln_closing = false, in_game = false;
-    int64_t hud = -1, tab = -1;
+    int64_t hud = -1, tab = -1, kiln_hud = -1;  // kiln_hud: the HUD screen Kiln's close began on
     uint32_t kiln_frames = 0;
 };
 Track g_tr;
@@ -488,10 +488,13 @@ void control_after_frame(const MapCollect& c) {
     t.hud = hud;
     if (c.game_close || c.kiln_close) t.closing = true;
     if (!t.open && !t.menu) t.closing = false;
+    // Kiln's close keeps mouse presses from the game until the menu is gone and the game left the menu's HUD screen (to
+    // InGame or to the screen the menu returns to; also where kiln.types does not name InGame), KILN_MAP_FRAMES at most
     if (c.kiln_close) {
-        t.kiln_closing = true;
+        t.kiln_closing = true, t.kiln_hud = hud;
         t.kiln_frames = 0;
-    } else if (t.kiln_closing && ((!t.open && !t.menu && (t.in_game || hud < 0)) || ++t.kiln_frames > KILN_MAP_FRAMES)) {
+    } else if (t.kiln_closing && ((!t.open && !t.menu && (t.in_game || hud < 0 || hud != t.kiln_hud)) ||
+                                  ++t.kiln_frames > KILN_MAP_FRAMES)) {
         t.kiln_closing = false;
     }
     g_tr = t;
