@@ -157,6 +157,35 @@ internal static unsafe class CombatNative
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, int, AttributeValue*, int> AttributeAddBy;
     }
 
+    /// <summary>KilnMaxHealth (kiln_combat.h, 32 bytes): an entity's maximum health and Kiln's raise of it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MaxHealth
+    {
+        public uint Size, Refusal;
+        public int Current, Max, Natural, Bonus, Target, OwnTarget;
+    }
+
+    /// <summary>Since 0.2.0-dev.32.11 (appended): raising a creature's maximum health (max_health_raise, _release, _get).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV5
+    {
+        public TableV4 V4;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int, MaxHealth*, int> MaxHealthRaise;
+        public delegate* unmanaged[Cdecl]<ulong, uint, MaxHealth*, int> MaxHealthRelease;
+        public delegate* unmanaged[Cdecl]<ulong, uint, MaxHealth*, int> MaxHealthGet;
+    }
+
+    /// <summary>The table with the max-health functions, or null (kiln.combat missing, or a runtime before 0.2.0-dev.32.11).</summary>
+    public static TableV5* V5
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableV5)) return null;
+            return (TableV5*)t;
+        }
+    }
+
     /// <summary>The table with the owner-carrying writes, or null (kiln.combat missing, or a runtime before the Gate's).</summary>
     public static TableV4* V4
     {

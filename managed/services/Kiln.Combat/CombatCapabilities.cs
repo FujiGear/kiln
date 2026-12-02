@@ -16,6 +16,10 @@ internal static unsafe class CombatCaps
     /// attribute functions, and the game's attribute resource read once a server world runs).</summary>
     public const string Attributes = "combat.attributes";
 
+    /// <summary>Kiln.Combat's session row (since 0.2.0-dev.32.11): <see cref="Combat.RaiseMaxHealth"/> works: kiln.combat has
+    /// the max-health functions, the game's Health_Max_Adder was found in its attribute resource and a server world runs.</summary>
+    public const string MaxHealth = "combat.max_health";
+
     /// <summary>The sigdb features kiln.combat serves.</summary>
     public static readonly string[] Features =
         ["combat.actor_states", "combat.attr_heals", "combat.deaths", "combat.falls", "combat.health", "combat.hits", "combat.regen"];
@@ -34,6 +38,25 @@ internal static unsafe class CombatCaps
                 "this Kiln runtime's kiln.combat has no attribute functions (update Kiln)");
         else
             ServiceCaps.Session(Attributes, global::Kiln.Attributes.Available && WorldReady(t),
+                "the game's attribute resource is read once a server world runs", Service);
+        // max health (since 0.2.0-dev.32.11): get(0, 0) answers UNAVAILABLE while it is off (no world yet, or no modifier
+        // slot on this build: then kiln.log says why) and INVALID_ARGUMENT (entity 0) while it works
+        var v5 = CombatNative.V5;
+        var probe = CombatNative.ErrUnavailable;
+        CombatNative.MaxHealth m = default;
+        if (v5 != null)
+        {
+            m.Size = (uint)sizeof(CombatNative.MaxHealth);
+            probe = v5->MaxHealthGet(0, 0, &m);
+        }
+        if (t != null && v5 == null)
+            ServiceCaps.Report(MaxHealth, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "this Kiln runtime's kiln.combat has no max-health functions (update Kiln)");
+        else if (v5 != null && probe == CombatNative.ErrUnavailable && m.Refusal == 4)
+            ServiceCaps.Report(MaxHealth, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+                "this game build has no max-health modifier Kiln understands, or no way to identify creatures (kiln.log: \"max health\")");
+        else
+            ServiceCaps.Session(MaxHealth, v5 != null && probe == CombatNative.ErrInvalidArgument,
                 "the game's attribute resource is read once a server world runs", Service);
     }
 

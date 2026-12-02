@@ -1217,7 +1217,17 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, has_max) == 37);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, is_current) == 38);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, reserved) == 39);
-    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 160);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnMaxHealth>() == 32);
+    assert!(core::mem::align_of::<crate::services::kiln_combat::KilnMaxHealth>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, refusal) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, current) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, max) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, natural) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, bonus) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, target) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnMaxHealth, own_target) == 28);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 184);
     assert!(core::mem::align_of::<crate::services::kiln_combat::KilnCombatApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, health) == 8);
@@ -1239,6 +1249,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, heal_by) == 136);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_set_by) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_add_by) == 152);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, max_health_raise) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, max_health_release) == 168);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, max_health_get) == 176);
     assert!(core::mem::size_of::<crate::services::kiln_combat_damage::KilnDamageHit>() == 384);
     assert!(core::mem::align_of::<crate::services::kiln_combat_damage::KilnDamageHit>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_damage::KilnDamageHit, size) == 0);
