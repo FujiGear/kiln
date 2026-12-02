@@ -117,6 +117,14 @@ enum {
                                             KILN_ERR_UNAVAILABLE while item instances are off). A plain stack (no item
                                             entity) has no gem slot and is taken as any exact-slot take. Nothing is
                                             taken unless every check passes */
+    /* since 0.2.0-dev.32.12 (KILN_ITEMS_HAS_MOVE_MARKS in KilnItemsStatus2.reserved; an older kiln.items refuses the flag
+       with KILN_ERR_INVALID_ARGUMENT) */
+    KILN_ITEMS_TAKE_UNMOVED = 0x10000u,  /* with TAKE_CHECKED, in a KilnItemsUnmovedTakeRequest: the item entity `pide`
+                                            must not have moved since the read whose move mark the request names (see
+                                            "move marks"): checked in the take's own transaction right before the
+                                            removal, with the stamp; moved since (even back into the same slot):
+                                            SLOT_CHANGED, nothing taken. KILN_ERR_UNAVAILABLE (at submit) and UNAVAILABLE
+                                            (when it runs) while the move history is off */
 };
 
 typedef struct KilnItemsRequest {
@@ -173,6 +181,15 @@ typedef struct KilnItemsCheckedTakeRequest {
                               instances: a read's, a result's or an event's); needs base.pide */
     uint32_t reserved;     /* 0 */
 } KilnItemsCheckedTakeRequest;
+
+/* Since 0.2.0-dev.32.12: a checked take that also requires the item not to have moved since a read (the A -> B -> A round
+ * trip keeps the item entity, its stamp and its slot): base.flags KILN_ITEMS_TAKE_CHECKED | KILN_ITEMS_EXACT_SLOT |
+ * KILN_ITEMS_TAKE_UNMOVED (DRY_RUN allowed), base.size = sizeof(KilnItemsUnmovedTakeRequest) (56). A `mark` without the
+ * flag is KILN_ERR_INVALID_ARGUMENT (never silently unchecked). */
+typedef struct KilnItemsUnmovedTakeRequest {
+    KilnItemsCheckedTakeRequest checked; /* as above; checked.base.pide required (marks name item entities) */
+    uint64_t mark;                       /* not 0: the move mark read_marked gave for checked.base.pide */
+} KilnItemsUnmovedTakeRequest;
 
 /* KilnItemsResult.status */
 enum {
@@ -492,6 +509,22 @@ typedef struct KilnItemsCheckedMoveRequest {
 /* Since 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (and a KilnItemsCheckedTakeRequest). Gear is taken only while
  * kiln.items' program has a verified WeaponGemSlot accessor; otherwise it is REFUSED (plain stacks are taken). */
 #define KILN_ITEMS_HAS_CHECKED_TAKE 0x20u
+/* Since 0.2.0-dev.32.12: the move history runs here or starts at the first read_marked (feature items.received: the hook
+ * on the game's inventory commit), so read_marked gives move marks and take takes KILN_ITEMS_TAKE_UNMOVED. Clear: the
+ * feature is off, the hook could not be placed, or the history turned itself off (faults; kiln.log says why). */
+#define KILN_ITEMS_HAS_MOVE_MARKS 0x40u
+
+/* Move marks (since 0.2.0-dev.32.12). An item entity's move mark is a 64-bit number (never 0 while the move history runs)
+ * that kiln.items gives it anew every time it moves: every committed inventory transaction of the game's (a player's
+ * drag, quick stack, move all, the sort, equip and unequip, another loader's moves through the game's transaction) and
+ * of Kiln's own is read by the hook on the game's commit before it commits, and each item entity one of its moves takes
+ * or puts (ops items/op.take_moved and items/op.put_moved) gets the commit's new mark. A move inside one holder counts,
+ * and so does a move back into the same slot: a mark that is still the read's means the item has not moved at all
+ * since. Marks only grow; they are comparable only as "the same or not". Every mark handed out so far is forgotten
+ * (stale: a take naming one is SLOT_CHANGED) when a commit cannot be read whole (a fault, an op list too long), when the
+ * history's table is full (65536 item entities moved since the last forget), when a server world closes or starts, and
+ * when the entity id counter goes down; after 8 faults the history is off until a restart. Not seen: anything that
+ * writes the game's inventories without its transaction. */
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */
@@ -1733,6 +1766,14 @@ typedef struct KilnItemsApi {
      * are told to the Gate's itemState under that owner (owned, journaled, in Conflicts). gear_scale itself is told under
      * kiln.items' own owner. Same arguments and answers as gear_scale. */
     KilnResult(KILN_CALL* gear_scale_by)(KilnOwner owner, const KilnItemsGearScale* scale);
+    /* since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of each slot's
+     * item entity in marks[i] (see "move marks"; 0 for an empty slot, a plain stack, and while the move history cannot
+     * run: KILN_ITEMS_HAS_MOVE_MARKS clear). The first call starts the history (it places the hook on the game's commit
+     * if it is not in yet). A take with KILN_ITEMS_TAKE_UNMOVED and that mark refuses the item if it has moved since.
+     * `marks` holds `capacity` entries (required when capacity is not 0); the same answers as read() otherwise. Tick
+     * thread (Pre / Post). */
+    KilnResult(KILN_CALL* read_marked)(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint64_t* marks,
+                                       uint32_t capacity, uint32_t* out_count);
 } KilnItemsApi;
 
 #ifdef __cplusplus

@@ -40,6 +40,7 @@
 #include "stations.h"
 #include "basestock.h"
 #include "dyes.h"
+#include "history.h"
 #include "instances.h"
 #include "moves.h"
 #include "slotmove_logic.h"  // moves within one owner (KILN_ITEMS_MOVE_WITHIN)
@@ -117,7 +118,11 @@ static_assert(offsetof(KilnItemsApi, gear_scale) == 344 && offsetof(KilnItemsApi
 static_assert(offsetof(KilnItemsApi, container_rename) == 368 && offsetof(KilnItemsApi, rename_status) == 376 &&
               offsetof(KilnItemsApi, give_equip) == 384);
 // 0.2.0-dev.32 (the Gate, lane G8): gear_scale_by appended (a table before it ends at 392)
-static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392 && sizeof(KilnItemsApi) == 400);
+static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
+// 0.2.0-dev.32.12 (take-unchanged): read_marked appended (a table before it ends at 400)
+static_assert(offsetof(KilnItemsApi, read_marked) == 400 && sizeof(KilnItemsApi) == 408);
+static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
+static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
 static_assert(sizeof(KilnItemsRenameRequest) == 272 && offsetof(KilnItemsRenameRequest, text) == 16);
 static_assert(sizeof(KilnItemsRenameResult) == 192 && offsetof(KilnItemsRenameResult, game_error) == 20 &&
@@ -1185,6 +1190,7 @@ void drop_world(const char* why) {
     g_registry.store(nullptr);
     names_world_closed();
     instances_world_reset();  // v4: entity ids start again in the next world: every stamp is forgotten
+    history_forget("the server world closed");  // 0.2.0-dev.32.12: and every move mark (take-unchanged)
     toolwear::world_reset();  // its queued records name entities of the world that went
     equip_world_closed();     // v5: waiting equips end as dropped
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
@@ -1229,7 +1235,12 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     storage_pre(tick->step);
     xfer_set_step(tick->step);
     received_set_step(tick->step);
-    instances_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v4: the id counter check, prune
+    {
+        const uint64_t epoch = instances_epoch();
+        instances_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v4: the id counter check, prune
+        // take-unchanged: the id counter went down (the stamps were forgotten): ids name other items now
+        if (instances_epoch() != epoch) history_forget("the entity id counter went down");
+    }
     poll_world_program();
     if (E.wear_ok) toolwear::tick();
     if (E.wear_ok && g_api->server_world())  // dev.28: the debit's two programs, by the game's own directory
@@ -1258,7 +1269,8 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if (!r || r->size < sizeof(KilnItemsRequest) || r->entity == 0 || r->item == 0 || r->count == 0 ||
         r->count > kMaxCount)
         return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t allowed = take ? (KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_DRY_RUN | KILN_ITEMS_TAKE_CHECKED)
+    const uint32_t allowed = take ? (KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_DRY_RUN | KILN_ITEMS_TAKE_CHECKED |
+                                     KILN_ITEMS_TAKE_UNMOVED)
                                   : (KILN_ITEMS_LEVEL | KILN_ITEMS_RARITY | KILN_ITEMS_ALL_OR_NOTHING |
                                      KILN_ITEMS_NOTIFY | KILN_ITEMS_NO_MERGE | KILN_ITEMS_DRY_RUN | KILN_ITEMS_RECIPE |
                                      KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT | KILN_ITEMS_GEM_SLOT_ANY |
@@ -1292,12 +1304,16 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if ((r->flags & KILN_ITEMS_EXACT_SLOT) && !r->slot) return KILN_ERR_INVALID_ARGUMENT;
     // checked-take (0.2.0-dev.32.11): exact slot only; a KilnItemsCheckedTakeRequest may name the item entity's stamp
     const bool checked = take && (r->flags & KILN_ITEMS_TAKE_CHECKED) != 0;
+    if (take && (r->flags & KILN_ITEMS_TAKE_UNMOVED) && !checked) return KILN_ERR_INVALID_ARGUMENT;
     uint32_t take_stamp = 0;
+    uint64_t take_mark = 0;  // take-unchanged (0.2.0-dev.32.12): the move mark the item entity must still have
     if (checked) {
         if (!checked_take_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
         if (r->size >= sizeof(KilnItemsCheckedTakeRequest))
             take_stamp = reinterpret_cast<const KilnItemsCheckedTakeRequest*>(r)->stamp;
+        if (r->flags & KILN_ITEMS_TAKE_UNMOVED) take_mark = reinterpret_cast<const KilnItemsUnmovedTakeRequest*>(r)->mark;
         if (take_stamp && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the item is checked against
+        if (take_mark && history_check(r->pide, take_mark) == 2) return KILN_ERR_UNAVAILABLE;  // no history to check against
     }
     if (!E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
     const int state = g_program.load();
@@ -1317,7 +1333,10 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         q.job.old_stamp = rr->old_stamp;
         q.job.old_socket = rr->old_socket;
     }
-    if (checked) q.job.old_stamp = take_stamp;
+    if (checked) {
+        q.job.old_stamp = take_stamp;
+        q.job.mark = take_mark;
+    }
     q.submitted = g_step.load();
     {
         std::lock_guard lock(g_mu);
@@ -1584,6 +1603,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.11: give takes the declared replacement
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
+    if (history_available()) out->reserved |= KILN_ITEMS_HAS_MOVE_MARKS;  // 0.2.0-dev.32.12: read_marked, KILN_ITEMS_TAKE_UNMOVED
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {
@@ -1648,6 +1668,24 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
     if (info) *info = ro.info;
     if (out_count) *out_count = ro.written;
     return ro.written < ro.info.slot_total ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+// 0.2.0-dev.32.12 (take-unchanged): read() with each slot's move mark (history.h). The history starts here, on the tick
+// thread where no world job runs; the sequence is taken before the slots are read, so a move during the read can only make
+// a mark stale (history.h MoveHistory::mark_seen), never fresh.
+KilnResult KILN_CALL t_read_marked(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint64_t* marks,
+                                   uint32_t capacity, uint32_t* out_count) {
+    if (out_count) *out_count = 0;
+    if (capacity && !marks) return KILN_ERR_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < capacity; ++i) marks[i] = 0;
+    // the start needs read()'s own preconditions: the tick thread and a server world (read() answers the rest)
+    const bool can = E.read_ok && g_api->on_tick_thread() && g_world.load() && entity != 0;
+    const uint64_t snapshot = can ? history_read_begin() : 0;
+    uint32_t n = 0;
+    const KilnResult rc = t_read(entity, info, slots, capacity, &n);
+    if (out_count) *out_count = n;
+    if (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) history_read_marks(slots, n < capacity ? n : capacity, snapshot, marks);
+    return rc;
 }
 
 KilnResult KILN_CALL t_find(uint32_t flags, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
@@ -1960,6 +1998,7 @@ const KilnItemsApi kTable = {
     &t_container_rename, &t_rename_status,
     &t_give_equip,
     &t_gear_scale_by,
+    &t_read_marked,  // 0.2.0-dev.32.12 (take-unchanged)
 };
 
 // ============================================================================================= self-test =======

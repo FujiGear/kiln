@@ -249,6 +249,8 @@ struct Job {
     uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have; a take with KILN_ITEMS_TAKE_CHECKED
                                //   (KilnItemsCheckedTakeRequest.stamp, checked-take): the same for the item it takes
     uint32_t old_socket = 0;   //   and the gem slot the caller saw on it (KILN_ITEMS_REPLACE_SOCKET_*)
+    uint64_t mark = 0;         // a take with KILN_ITEMS_TAKE_UNMOVED (KilnItemsUnmovedTakeRequest.mark, 0.2.0-dev.32.12,
+                               //   take-unchanged): the move mark the item entity (r.pide) must still have
 };
 
 // A Fuel request (set / add / fill) or one keep-full entry, as the program sees it.
@@ -272,8 +274,9 @@ bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t
 // its reserved words 0. submit's check; tested on the host.
 bool replace_linked_request_valid(const KilnItemsRequest* r);
 // KILN_ITEMS_TAKE_CHECKED (0.2.0-dev.32.11, checked-take): with EXACT_SLOT and a slot; the request is a plain
-// KilnItemsRequest or a whole KilnItemsCheckedTakeRequest (reserved 0; a stamp only with a pide). submit's check; tested on
-// the host.
+// KilnItemsRequest or a whole KilnItemsCheckedTakeRequest (reserved 0; a stamp only with a pide). With
+// KILN_ITEMS_TAKE_UNMOVED (0.2.0-dev.32.12, take-unchanged) a whole KilnItemsUnmovedTakeRequest with a pide and a mark
+// not 0; a mark without the flag is refused. submit's check; tested on the host.
 bool checked_take_request_valid(const KilnItemsRequest* r);
 // gem-slot-replace: `accessor` (kiln.items' program's other-read slot of WeaponGemSlot) when its component type index is
 // the world's WeaponGemSlot (the registry of a.storage), else 0 (a declared replacement of gear with a gem slot is then
