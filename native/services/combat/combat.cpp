@@ -2079,16 +2079,8 @@ const AttrPair* mh_pair() {
 kc::maxhp::IdentityNow mh_identity_now(uint32_t e) {
     kc::maxhp::IdentityNow n;
     if (mh_world_reads()) {
-        KilnObjectRef ref{};
-        ref.size = sizeof ref;
-        KilnResult rc = KILN_ERR_UNAVAILABLE;
-        for (int attempt = 0; attempt < 3; ++attempt) {  // STALE: the entity's layout moved during the read; read again
-            rc = mh_world()->entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, e, &ref);
-            if (rc != KILN_ECS_ERR_STALE) break;
-        }
-        if (rc == KILN_OK) n.gen_read = true, n.gen = ref.generation;
-        else if (rc == KILN_ERR_NOT_FOUND) n.absent = true;
-        else if (g_mh_open_said < 3 && ++g_mh_open_said)
+        const KilnResult rc = kc::maxhp::open_identity(g_owner, e, &n, mh_world()->entity_open);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND && g_mh_open_said < 3 && ++g_mh_open_said)
             LOGI("max health: kiln.world entity_open(%u) answered %d (no generation this time; the spawn stamp decides)", e, rc);
     }
     uint64_t stamp = 0;

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "services/kiln_combat.h"  // KILN_MAX_HEALTH_REFUSAL_*, KILN_ERR_* (kiln_api.h)
+#include "services/kiln_world.h"   // entity_open, KILN_ECS_ERR_STALE
 
 namespace kc::maxhp {
 
@@ -45,6 +46,24 @@ struct IdentityNow {
     uint32_t gen = 0;
     uint64_t stamp = 0;     // kiln.spawn's stamp now (0: none, or kiln.spawn not here)
 };
+
+// The generation read used by the service, over kiln.world's entity_open (injected in the host tests). Only an OK
+// read supplies an identity; a layout that keeps moving is refused after three attempts, never trusted from a failed ref.
+template <class Open>
+inline KilnResult open_identity(KilnOwner owner, KilnEntity entity, IdentityNow* now, Open&& open) {
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    KilnResult rc = KILN_ERR_UNAVAILABLE;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        // kiln.combat's creatureState binder uses this same owner at epoch 1 (gate_binder.cpp): epoch 0 stays STALE
+        // after that binder's first read, regardless of retries. Share its epoch; neither part hot-reloads on its own.
+        rc = open(owner, 1, KILN_WORLD_SERVER, 0, entity, &ref);
+        if (rc != KILN_ECS_ERR_STALE) break;
+    }
+    if (rc == KILN_OK) now->gen_read = true, now->gen = ref.generation;
+    else if (rc == KILN_ERR_NOT_FOUND) now->absent = true;
+    return rc;
+}
 
 enum class Match { Same, Other, Unknown };
 

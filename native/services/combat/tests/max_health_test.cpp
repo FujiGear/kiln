@@ -17,6 +17,7 @@
 
 #include "../attr_table.h"
 #include "../max_health_core.h"
+#include "../../world/ecs_epochs.h"
 #include "services/kiln_combat.h"
 
 static int g_fail = 0, g_pass = 0;
@@ -392,6 +393,66 @@ void identity() {
     CHECK(match(Identity{}, now(false, false, 0, 0)) == Match::Other, "an unknown identity never matches");
 }
 
+void identity_open() {
+    // creatureState's binder opens refs under kiln.combat's own owner at epoch 1 (gate_binder.cpp). The world's real
+    // epoch book refuses epoch 0 thereafter: a stamp-less save-loaded creature must not be refused for that reason.
+    kw::ecs::OwnerEpochs epochs;
+    epochs.open(A, 1);
+    int attempts = 0;
+    IdentityNow n;
+    auto rc = kc::maxhp::open_identity(A, 7000, &n,
+        [&](KilnOwner owner, uint64_t epoch, uint32_t world, uint64_t session, KilnEntity entity, KilnObjectRef* ref) -> KilnResult {
+            ++attempts;
+            if (epochs.open(owner, epoch) != epoch) return KILN_ECS_ERR_STALE;
+            if (world != KILN_WORLD_SERVER || session != 0 || entity != 7000 || ref->size != sizeof *ref) return KILN_ERR_INVALID_ARGUMENT;
+            ref->generation = 7;
+            return KILN_OK;
+        });
+    CHECK(rc == KILN_OK && n.gen_read && n.gen == 7 && attempts == 1,
+          "a prior creatureState read must not strand generation reads at epoch 0: rc %d attempts %d", rc, attempts);
+    Book book;
+    uint32_t why = 0;
+    CHECK(book.raise(7000, A, 400, Id(n.stamp, n.gen_read, n.gen), &why) && why == KILN_MAX_HEALTH_REFUSAL_NONE,
+          "a generation-only creature is identifiable after the binder opened its epoch (refusal %u)", why);
+
+    // A transient STALE followed by OK uses only the final generation, even if failed reads left ref data behind.
+    attempts = 0;
+    n = {};
+    rc = kc::maxhp::open_identity(A, 7000, &n,
+        [&](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef* ref) -> KilnResult {
+            ref->generation = ++attempts < 3 ? 7 : 8;
+            return attempts < 3 ? KILN_ECS_ERR_STALE : KILN_OK;
+        });
+    const auto m = kc::maxhp::match(Id(0, true, 7), n);
+    const Plan p = kc::maxhp::plan(Entry{}, rd(119, 119, 0, m));
+    CHECK(rc == KILN_OK && attempts == 3 && n.gen_read && n.gen == 8 && m == Match::Other && p.gone && p.adder_delta == 0,
+          "retry sees a reused id's final generation and never writes the old raise");
+
+    attempts = 0;
+    n = {};
+    rc = kc::maxhp::open_identity(A, 7000, &n,
+        [&](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef* ref) -> KilnResult {
+            ++attempts;
+            ref->generation = 7;  // failed output must never become an identity
+            return KILN_ECS_ERR_STALE;
+        });
+    CHECK(rc == KILN_ECS_ERR_STALE && attempts == 3 && !n.gen_read && !n.absent,
+          "persistent STALE is bounded and supplies no generation");
+    CHECK(kc::maxhp::plan(Entry{}, rd(119, 119, 0, kc::maxhp::match(Id(0, true, 7), n))).wait,
+          "a raised generation-only creature waits without a write on persistent STALE");
+    CHECK(book.raise(7001, A, 400, Id(n.stamp, n.gen_read, n.gen), &why) == nullptr && why == KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY,
+          "persistent STALE without a spawn stamp refuses a new raise");
+
+    attempts = 0;
+    n = {};
+    rc = kc::maxhp::open_identity(A, 7000, &n,
+        [&](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) -> KilnResult {
+            ++attempts;
+            return KILN_ERR_NOT_FOUND;
+        });
+    CHECK(rc == KILN_ERR_NOT_FOUND && attempts == 1 && n.absent && !n.gen_read, "NOT_FOUND ends the read without retry");
+}
+
 // Sol review P1-3: the entry checks, in order; a call from inside a game program's step is WRONG_THREAD before anything.
 void enter_checks() {
     using kc::maxhp::EnterState;
@@ -432,6 +493,7 @@ int main() {
     slots();
     plan();
     identity();
+    identity_open();
     health_floor();
     signed_modifier();
     negative_natural_release();
