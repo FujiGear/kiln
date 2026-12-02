@@ -111,6 +111,77 @@ int main() {
         check(!bd.compose(10, true, f) && !bd.active(), "and ends");
     }
     {
+        // which showing a frame belongs to: the kept eighth (Settle) starts again with each one
+        Backdrop bd;
+        KilnScreenBackdrop b = kiln_screen_backdrop_defaults();
+        b.fade_in = 0.5f;
+        b.fade_out = 1;
+        BackdropFrame f;
+        bd.ask(1, b);
+        bd.compose(5.0, false, f);
+        const uint64_t r0 = f.run;
+        bd.compose(6.0, true, f);
+        const uint64_t r1 = f.run;
+        check(r1 != r0 && near(static_cast<float>(f.now), 6.0f), "the first frame it can draw starts a new showing, with the frame's time");
+        bd.compose(6.25, true, f);
+        check(f.run == r1, "the frames after it are the same showing");
+        bd.let_go(1, false);
+        bd.compose(6.5, true, f);
+        bd.ask(1, b);
+        bd.compose(6.6, true, f);
+        check(f.run == r1, "asked again while it fades out: the same showing goes on (the world behind did not stop)");
+        bd.let_go(1, true);
+        bd.ask(1, b);
+        bd.compose(7.0, true, f);
+        check(f.run != r1, "let go at once and asked again (the menu opens again): a new showing");
+        const uint64_t r2 = f.run;
+        bd.let_go(1, false);
+        bd.compose(7.1, true, f);
+        bd.compose(9.0, true, f);  // faded out
+        bd.ask(1, b);
+        bd.compose(10.0, true, f);
+        check(f.run != r2, "faded out and asked again: a new showing");
+    }
+    {
+        // the temporal smoothing's blend factor (chain.cpp's kept eighth): 1 - exp(-dt / seconds), 1 = write over
+        Settle s;
+        const float tau = kBackdropSmoothSeconds;
+        check(near(tau, 0.6f), "the smoothing's time constant is 0.6 s");
+        check(s.next(10.0, 1, tau) == 1.0f, "nothing kept yet: the first frame is written over (the fade in is unchanged)");
+        check(near(s.next(10.0 + tau, 1, tau), 1.0f - std::exp(-1.0f)), "a frame one time constant later: 1 - 1/e of it goes in");
+        check(s.next(10.0 + tau, 1, tau) == 0.0f, "a frame at the same time adds nothing");
+        // frame-rate independent: what is left of the old picture after 0.5 s is exp(-0.5 / tau) at any frame rate
+        for (const int fps : {20, 60, 144, 240}) {
+            Settle r;
+            r.next(0.0, 7, tau);
+            double left = 1.0;
+            for (int i = 1; i <= fps / 2; ++i) left *= 1.0 - r.next(static_cast<double>(i) / fps, 7, tau);
+            char what[96];
+            std::snprintf(what, sizeof what, "at %d fps, half a second leaves exp(-0.5/0.6) of the old picture (%.4f)", fps, left);
+            check(std::fabs(left - std::exp(-0.5 / tau)) < 1e-4, what);
+        }
+        check(s.next(11.0, 2, tau) == 1.0f, "a new showing (the menu opened again) is written over");
+        check(s.next(11.5, 2, tau) < 1.0f, "and blended after that");
+        s.reset();
+        check(s.next(12.0, 2, tau) == 1.0f, "reset (new images, a frame drawn without the blur): written over");
+        check(s.next(11.0, 2, tau) == 1.0f, "a clock that went back: written over");
+        check(s.next(13.0, 2, 0.0f) == 1.0f && s.next(13.5, 2, 0.0f) == 1.0f, "smoothing off (0 s): every frame written over");
+        check(near(s.next(14.0, 2, tau), 1.0f - std::exp(-0.5f / tau)), "turned on again: blended with the last frame, which was written over");
+        check(s.next(1e9, 2, tau) == 1.0f, "after a long gap all of the new frame goes in");
+        check(sanitize_smooth_seconds(NAN) == kBackdropSmoothSeconds && sanitize_smooth_seconds(-1) == 0 && sanitize_smooth_seconds(99) == 5 &&
+                  near(sanitize_smooth_seconds(1.5f), 1.5f),
+              "the configured time constant: NaN reads as 0.6, the rest into 0..5 s");
+        // kiln/config/screen.json, white space removed (screen.cpp reads it so)
+        check(smooth_seconds_from_config("") == kBackdropSmoothSeconds && smooth_seconds_from_config("{\"enabled\":true}") == kBackdropSmoothSeconds,
+              "screen.json without backdropSmoothing: on, 0.6 s");
+        check(smooth_seconds_from_config("{\"backdropSmoothing\":false}") == 0 && smooth_seconds_from_config("{\"backdropSmoothing\":0}") == 0,
+              "backdropSmoothing false or 0: off");
+        check(smooth_seconds_from_config("{\"backdropSmoothing\":true}") == kBackdropSmoothSeconds &&
+                  near(smooth_seconds_from_config("{\"enabled\":true,\"backdropSmoothing\":1.25}"), 1.25f) &&
+                  smooth_seconds_from_config("{\"backdropSmoothing\":60}") == 5 && smooth_seconds_from_config("{\"backdropSmoothing\":\"x\"}") == kBackdropSmoothSeconds,
+              "backdropSmoothing true: 0.6 s; a number: its seconds, at most 5; anything else: 0.6 s");
+    }
+    {
         // asks and let-gos from other threads against a render thread
         Backdrop bd;
         std::atomic<bool> stop{false};

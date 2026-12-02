@@ -48,6 +48,10 @@ static_assert(sizeof(Push) == 80);
 
 enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim = 5 };
 
+// How a pipeline writes: over what is there, over the swapchain image by the fade's weight (the step's alpha), or into the kept eighth by
+// the smoothing's factor (a blend constant, so that the shader's steps stay as they are).
+enum class Blend { Over, Fade, Keep };
+
 #define KCHAIN_DEVICE_FNS(X)                                                                                                         \
     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindImageMemory)     \
     X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateRenderPass) X(vkDestroyRenderPass) X(vkCreateFramebuffer)                  \
@@ -56,7 +60,8 @@ enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim 
     X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets)                           \
     X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateQueryPool) X(vkDestroyQueryPool)                     \
     X(vkGetQueryPoolResults) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)          \
-    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp)
+    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp)          \
+    X(vkCmdSetBlendConstants)
 
 struct Fns {
 #define KCHAIN_FN(n) PFN_##n n = nullptr;
@@ -95,6 +100,10 @@ struct Chain::Impl {
     VkRenderPass level_pass = VK_NULL_HANDLE;
     VkPipeline level_pipeline = VK_NULL_HANDLE;
     bool blur_device_failed = false;
+    // the smoothing's (since 0.2.0-dev.32.11): the kept eighth with LOAD, kept readable between frames, and the step that blends into it
+    VkRenderPass keep_pass = VK_NULL_HANDLE;
+    VkPipeline keep_pipeline = VK_NULL_HANDLE;
+    bool keep_device_failed = false;
     // the swapchain format's
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkRenderPass load_pass = VK_NULL_HANDLE;    // the swapchain image with LOAD, for the fades
@@ -108,6 +117,11 @@ struct Chain::Impl {
     VkDescriptorSet copy_set = VK_NULL_HANDLE;
     Level l1, l2, l3a, l3b;
     bool levels = false;
+    // the smoothing: last frames' blurred eighth (BlurY's values, the look and the encoding in them), blended into by settle's factor; no
+    // image: every frame is its own blur (its own reason logged)
+    Level kept;
+    Settle settle;
+    std::atomic<float> smooth_seconds{kBackdropSmoothSeconds};
     std::vector<VkFramebuffer> load_framebuffers;  // each swapchain image with load_pass: a render pass is used with framebuffers made for it
     VkQueryPool queries = VK_NULL_HANDLE;
     uint32_t slots = 0;
@@ -202,7 +216,10 @@ struct Chain::Impl {
             deps[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-            deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            // read too: the smoothing's kept eighth is loaded and blended into (last frame's write and its read on the way up come
+            // first). The same for every level: the kept eighth is written with the levels' own pass too, and render passes used with one
+            // framebuffer must have the same dependencies
+            deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
@@ -233,7 +250,7 @@ struct Chain::Impl {
         return out;
     }
 
-    VkPipeline make_pipeline(VkRenderPass rp, bool blend) {
+    VkPipeline make_pipeline(VkRenderPass rp, Blend blend) {
         VkPipelineShaderStageCreateInfo stages[2]{};
         stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -256,7 +273,7 @@ struct Chain::Impl {
         multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
         VkPipelineColorBlendAttachmentState b{};
         b.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        if (blend) {
+        if (blend == Blend::Fade) {
             // the calmed picture over the game's by the fade's weight; the image's alpha stays the game's
             b.blendEnable = VK_TRUE;
             b.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -265,13 +282,19 @@ struct Chain::Impl {
             b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
             b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             b.alphaBlendOp = VK_BLEND_OP_ADD;
+        } else if (blend == Blend::Keep) {
+            // this frame's eighth into the kept one by the smoothing's factor (the blend constant's alpha): kept + (new - kept) * k
+            b.blendEnable = VK_TRUE;
+            b.srcColorBlendFactor = b.srcAlphaBlendFactor = VK_BLEND_FACTOR_CONSTANT_ALPHA;
+            b.dstColorBlendFactor = b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+            b.colorBlendOp = b.alphaBlendOp = VK_BLEND_OP_ADD;
         }
         VkPipelineColorBlendStateCreateInfo colour{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         colour.attachmentCount = 1;
         colour.pAttachments = &b;
-        const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
         VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-        dynamic.dynamicStateCount = 2;
+        dynamic.dynamicStateCount = blend == Blend::Keep ? 3 : 2;
         dynamic.pDynamicStates = dynamics;
         VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         gp.stageCount = 2;
@@ -340,9 +363,34 @@ struct Chain::Impl {
         if (level_pipeline) return true;
         if (blur_device_failed) return false;
         level_pass = make_pass(kLevelFormat, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
-        if (level_pass) level_pipeline = make_pipeline(level_pass, false);
+        if (level_pass) level_pipeline = make_pipeline(level_pass, Blend::Over);
         blur_device_failed = !level_pipeline;
         return level_pipeline != VK_NULL_HANDLE;
+    }
+
+    // The smoothing's render pass and pipeline (the kept eighth's first frame is written with the levels' own). A failure here leaves the blur
+    // without smoothing; why goes into *why.
+    bool build_keep_device(std::string* why) {
+        if (keep_pipeline) return true;
+        if (keep_device_failed) {
+            *why = "it could not be built on this device";
+            return false;
+        }
+        const std::string before = reason_text();
+        keep_pass = make_pass(kLevelFormat, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                              true);
+        if (keep_pass) keep_pipeline = make_pipeline(keep_pass, Blend::Keep);
+        keep_device_failed = !keep_pipeline;
+        if (keep_device_failed) {
+            *why = reason_text();
+            set_reason("%s", before.c_str());  // the blur runs: its reason stays what it was
+        }
+        return keep_pipeline != VK_NULL_HANDLE;
+    }
+
+    std::string reason_text() const {
+        std::lock_guard<std::mutex> lk(reason_mu);
+        return reason;
     }
 
     bool build_format(const ChainTarget& t) {
@@ -351,7 +399,7 @@ struct Chain::Impl {
         format = t.format;
         made_for = t.render_pass;
         // the pass's own render pass for the dim and the last step up at full weight (compatible with its framebuffers), LOAD for the fades
-        out_pipeline = make_pipeline(t.render_pass, false);
+        out_pipeline = make_pipeline(t.render_pass, Blend::Over);
         if (!out_pipeline) return false;
         // the fades blend over the swapchain image: a format the device cannot blend into (no mandatory support for A2R10G10B10)
         // shows the blur at full weight from its first frame instead
@@ -363,7 +411,7 @@ struct Chain::Impl {
         }
         load_pass = make_pass(t.format, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, false);
         if (!load_pass) return false;
-        out_blend = make_pipeline(load_pass, true);
+        out_blend = make_pipeline(load_pass, Blend::Fade);
         return out_blend != VK_NULL_HANDLE;
     }
 
@@ -387,18 +435,18 @@ struct Chain::Impl {
         extent = t.extent;
         transfer = t.transfer == 0 && t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? static_cast<int>(kTransferScrgb) : t.transfer;
         VkResult r;
-        // five sets: the copy, then each level
-        VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_SAMPLER, 5}};
+        // six sets: the copy, then each level and the kept eighth
+        VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 6}, {VK_DESCRIPTOR_TYPE_SAMPLER, 6}};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dp.maxSets = 5;
+        dp.maxSets = 6;
         dp.poolSizeCount = 2;
         dp.pPoolSizes = sizes;
         if ((r = fn.vkCreateDescriptorPool(device, &dp, nullptr, &pool)) != VK_SUCCESS) return no("a descriptor pool", r);
-        VkDescriptorSetLayout layouts[5] = {set_layout, set_layout, set_layout, set_layout, set_layout};
-        VkDescriptorSet sets[5]{};
+        VkDescriptorSetLayout layouts[6] = {set_layout, set_layout, set_layout, set_layout, set_layout, set_layout};
+        VkDescriptorSet sets[6]{};
         VkDescriptorSetAllocateInfo sa{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         sa.descriptorPool = pool;
-        sa.descriptorSetCount = 5;
+        sa.descriptorSetCount = 6;
         sa.pSetLayouts = layouts;
         if ((r = fn.vkAllocateDescriptorSets(device, &sa, sets)) != VK_SUCCESS) return no("descriptor sets", r);
         copy_set = sets[0];
@@ -406,6 +454,7 @@ struct Chain::Impl {
         l2.set = sets[2];
         l3a.set = sets[3];
         l3b.set = sets[4];
+        kept.set = sets[5];
         write_set(copy_set, t.copy_view);
         load_framebuffers.assign(load_pass ? t.views.size() : 0, VK_NULL_HANDLE);  // none where the format cannot blend: no fades
         for (size_t i = 0; i < load_framebuffers.size(); ++i) {
@@ -481,6 +530,18 @@ struct Chain::Impl {
         return make_level(l3b, l3a.extent);
     }
 
+    // The kept eighth, after the levels. False: no smoothing (why in *why); the blur goes on without it.
+    bool build_kept(std::string* why) {
+        settle.reset();  // a new image holds nothing yet: its first frame is written over
+        if (!build_keep_device(why)) return false;
+        const std::string before = reason_text();
+        if (make_level(kept, l3a.extent)) return true;
+        *why = reason_text();
+        set_reason("%s", before.c_str());
+        destroy_level(kept);
+        return false;
+    }
+
     void destroy_level(Level& l) {
         if (l.framebuffer) fn.vkDestroyFramebuffer(device, l.framebuffer, nullptr);
         if (l.view) fn.vkDestroyImageView(device, l.view, nullptr);
@@ -495,6 +556,8 @@ struct Chain::Impl {
         destroy_level(l2);
         destroy_level(l3a);
         destroy_level(l3b);
+        destroy_level(kept);
+        settle.reset();
         levels = false;
         for (auto f : load_framebuffers)
             if (f) fn.vkDestroyFramebuffer(device, f, nullptr);
@@ -525,6 +588,11 @@ struct Chain::Impl {
         destroy_format();
         if (level_pipeline) fn.vkDestroyPipeline(device, level_pipeline, nullptr);
         if (level_pass) fn.vkDestroyRenderPass(device, level_pass, nullptr);
+        if (keep_pipeline) fn.vkDestroyPipeline(device, keep_pipeline, nullptr);
+        if (keep_pass) fn.vkDestroyRenderPass(device, keep_pass, nullptr);
+        keep_pipeline = VK_NULL_HANDLE;
+        keep_pass = VK_NULL_HANDLE;
+        keep_device_failed = false;
         if (layout) fn.vkDestroyPipelineLayout(device, layout, nullptr);
         if (set_layout) fn.vkDestroyDescriptorSetLayout(device, set_layout, nullptr);
         if (sampler) fn.vkDestroySampler(device, sampler, nullptr);
@@ -542,7 +610,7 @@ struct Chain::Impl {
     }
 
     void step(VkCommandBuffer cb, VkRenderPass rp, VkFramebuffer fb, VkExtent2D to, VkPipeline pipe, VkDescriptorSet set, Push& push,
-              uint32_t stage, VkExtent2D from, float level_scale) {
+              uint32_t stage, VkExtent2D from, float level_scale, float keep = -1) {
         VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         bi.renderPass = rp;
         bi.framebuffer = fb;
@@ -554,6 +622,10 @@ struct Chain::Impl {
         VkRect2D scissor{{0, 0}, to};
         fn.vkCmdSetViewport(cb, 0, 1, &viewport);
         fn.vkCmdSetScissor(cb, 0, 1, &scissor);
+        if (keep >= 0) {
+            const float constants[4] = {0, 0, 0, keep};
+            fn.vkCmdSetBlendConstants(cb, constants);
+        }
         push.stage = stage;
         push.source[0] = static_cast<float>(from.width);
         push.source[1] = static_cast<float>(from.height);
@@ -586,7 +658,7 @@ bool Chain::build(const ChainTarget& t) {
     dim_.store(true, std::memory_order_release);
     // the blur's levels: without them the backdrop is the dim alone
     if (!d.build_blur_device() || !d.build_levels()) {
-        for (Level* l : {&d.l1, &d.l2, &d.l3a, &d.l3b}) d.destroy_level(*l);
+        for (Level* l : {&d.l1, &d.l2, &d.l3a, &d.l3b, &d.kept}) d.destroy_level(*l);
         const std::string why = reason();
         d.set_reason("the blur cannot run (%s): the backdrop is dimmed only", why.c_str());
         d.logf(KILN_LOG_WARN, "screen: %s", reason().c_str());
@@ -594,6 +666,9 @@ bool Chain::build(const ChainTarget& t) {
     }
     d.levels = true;
     blur_.store(true, std::memory_order_release);
+    // the smoothing's kept eighth: without it every frame is its own blur, as before 0.2.0-dev.32.11
+    std::string why;
+    if (!d.build_kept(&why)) d.logf(KILN_LOG_WARN, "screen: the backdrop's smoothing cannot run (%s): each frame is blurred on its own", why.c_str());
     d.logf(KILN_LOG_INFO, "screen: backdrop built for %ux%u in %.1f ms (blur levels %ux%u, %ux%u, %ux%u)", t.extent.width, t.extent.height,
            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), d.l1.extent.width, d.l1.extent.height,
            d.l2.extent.width, d.l2.extent.height, d.l3a.extent.width, d.l3a.extent.height);
@@ -616,6 +691,7 @@ void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint
     std::memcpy(push.vignette, f.look.vignette, sizeof push.vignette);
     std::memcpy(push.shape, f.look.shape, sizeof push.shape);
     if (mode != KILN_SCREEN_BACKDROP_BLUR || !d.levels) {
+        d.settle.reset();  // the kept eighth misses this frame: the next blur starts from its own
         d.step(cb, d.made_for, target, d.extent, d.out_pipeline, d.copy_set, push, Dim, d.extent, 1);
         return;
     }
@@ -624,8 +700,18 @@ void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint
     d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, d.l1.set, push, Halve, e1, 4);
     d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l2.set, push, Halve, e2, 8);
     d.step(cb, d.level_pass, d.l3b.framebuffer, e3, d.level_pipeline, d.l3a.set, push, BlurX, e3, 8);
-    d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l3b.set, push, BlurY, e3, 8);
-    d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, d.l3a.set, push, Up, e3, 4);
+    VkDescriptorSet eighth = d.l3a.set;
+    if (d.kept.image) {
+        // the smoothing: this frame's eighth into the kept one, k = 1 - exp(-dt / seconds); written over (k 1) when nothing is kept yet, for
+        // a new showing, or with the smoothing off. The way up reads the kept one.
+        const float k = d.settle.next(f.now, f.run, d.smooth_seconds.load(std::memory_order_relaxed));
+        if (k >= 1.0f) d.step(cb, d.level_pass, d.kept.framebuffer, e3, d.level_pipeline, d.l3b.set, push, BlurY, e3, 8);
+        else d.step(cb, d.keep_pass, d.kept.framebuffer, e3, d.keep_pipeline, d.l3b.set, push, BlurY, e3, 8, std::max(0.0f, k));
+        eighth = d.kept.set;
+    } else {
+        d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l3b.set, push, BlurY, e3, 8);
+    }
+    d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, eighth, push, Up, e3, 4);
     d.step(cb, d.level_pass, d.l1.framebuffer, e1, d.level_pipeline, d.l2.set, push, Up, e2, 2);
     // full weight: written over the picture; while it fades: blended over it by the weight (no framebuffers: the format cannot blend)
     const bool full = push.weight >= 1.0f || slot >= d.load_framebuffers.size() || !d.out_blend;
@@ -689,6 +775,10 @@ void Chain::forget_times() {
     std::lock_guard<std::mutex> lk(d_->times_mu);
     d_->times_n = d_->times_at = d_->measured = 0;
 }
+
+void Chain::set_smoothing(float seconds) { d_->smooth_seconds.store(sanitize_smooth_seconds(seconds), std::memory_order_relaxed); }
+
+float Chain::smoothing() const { return d_->smooth_seconds.load(std::memory_order_relaxed); }
 
 void Chain::destroy_swapchain() {
     dim_.store(false, std::memory_order_release);
