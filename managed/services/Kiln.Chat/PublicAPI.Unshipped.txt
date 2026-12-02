@@ -1,1 +1,104 @@
 #nullable enable
+Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Click = 4 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.LineColor = 2 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Log = 8 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.None = 0 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Rich = 1 -> Kiln.ChatClientFeatures
+Kiln.ClickAction
+Kiln.ClickAction.Kind.get -> Kiln.ClickKind
+Kiln.ClickAction.Value.get -> string!
+Kiln.ClickKind
+Kiln.ClickKind.Copy = 2 -> Kiln.ClickKind
+Kiln.ClickKind.OpenUrl = 3 -> Kiln.ClickKind
+Kiln.ClickKind.Run = 0 -> Kiln.ClickKind
+Kiln.ClickKind.Suggest = 1 -> Kiln.ClickKind
+Kiln.Text
+Kiln.Text.Append(Kiln.Text! text) -> Kiln.Text!
+Kiln.Text.Append(string! text) -> Kiln.Text!
+Kiln.Text.Bold(bool on = true) -> Kiln.Text!
+Kiln.Text.Children.get -> System.Collections.Generic.IReadOnlyList<Kiln.Text!>!
+Kiln.Text.Click.get -> Kiln.ClickAction?
+Kiln.TextColor
+Kiln.TextColor.Equals(Kiln.TextColor other) -> bool
+Kiln.TextColor.IsInherit.get -> bool
+Kiln.Text.Color(Kiln.TextColor color) -> Kiln.Text!
+Kiln.TextColor.Rgb.get -> int
+Kiln.TextColor.TextColor(uint value) -> void
+Kiln.TextColor.TextColor() -> void
+Kiln.TextColor.Value.get -> uint
+Kiln.Text.Content.get -> string!
+Kiln.Text.Hover.get -> Kiln.Text?
+Kiln.Text.Italic(bool on = true) -> Kiln.Text!
+Kiln.TextKind
+Kiln.Text.Kind.get -> Kiln.TextKind
+Kiln.TextKind.Image = 5 -> Kiln.TextKind
+Kiln.TextKind.Item = 1 -> Kiln.TextKind
+Kiln.TextKind.Key = 4 -> Kiln.TextKind
+Kiln.TextKind.Player = 3 -> Kiln.TextKind
+Kiln.TextKind.Text = 0 -> Kiln.TextKind
+Kiln.Text.OnClick(Kiln.ClickAction! action) -> Kiln.Text!
+Kiln.Text.OnHover(Kiln.Text! text) -> Kiln.Text!
+Kiln.Text.Plain.get -> string!
+Kiln.Text.Strikethrough(bool on = true) -> Kiln.Text!
+Kiln.ChatTextStyle
+Kiln.ChatTextStyle.Bold.get -> bool
+Kiln.ChatTextStyle.Bold.init -> void
+Kiln.ChatTextStyle.Color.get -> Kiln.TextColor
+Kiln.ChatTextStyle.Color.init -> void
+Kiln.ChatTextStyle.Deconstruct(out Kiln.TextColor Color, out bool Bold, out bool Italic, out bool Underline, out bool Strikethrough) -> void
+Kiln.ChatTextStyle.Equals(Kiln.ChatTextStyle other) -> bool
+Kiln.Text.Style.get -> Kiln.ChatTextStyle
+Kiln.ChatTextStyle.Italic.get -> bool
+Kiln.ChatTextStyle.Italic.init -> void
+Kiln.ChatTextStyle.Strikethrough.get -> bool
+Kiln.ChatTextStyle.Strikethrough.init -> void
+Kiln.ChatTextStyle.ChatTextStyle(Kiln.TextColor Color, bool Bold, bool Italic, bool Underline, bool Strikethrough) -> void
+Kiln.ChatTextStyle.ChatTextStyle() -> void
+Kiln.ChatTextStyle.Underline.get -> bool
+Kiln.ChatTextStyle.Underline.init -> void
+Kiln.Text.ToMarkup() -> string!
+Kiln.Text.Underline(bool on = true) -> Kiln.Text!
+override Kiln.ClickAction.ToString() -> string!
+~override Kiln.TextColor.Equals(object obj) -> bool
+override Kiln.TextColor.GetHashCode() -> int
+override Kiln.TextColor.ToString() -> string!
+~override Kiln.ChatTextStyle.Equals(object obj) -> bool
+override Kiln.ChatTextStyle.GetHashCode() -> int
+~override Kiln.ChatTextStyle.ToString() -> string
+override Kiln.Text.ToString() -> string!
+static Kiln.ClickAction.Copy(string! text) -> Kiln.ClickAction!
+static Kiln.ClickAction.OpenUrl(string! url) -> Kiln.ClickAction!
+static Kiln.ClickAction.Run(string! line) -> Kiln.ClickAction!
+static Kiln.ClickAction.Suggest(string! text) -> Kiln.ClickAction!
+static Kiln.TextColor.Aqua.get -> Kiln.TextColor
+static Kiln.TextColor.Black.get -> Kiln.TextColor
+static Kiln.TextColor.Blue.get -> Kiln.TextColor
+static Kiln.TextColor.DarkAqua.get -> Kiln.TextColor
+static Kiln.TextColor.DarkBlue.get -> Kiln.TextColor
+static Kiln.TextColor.DarkGray.get -> Kiln.TextColor
+static Kiln.TextColor.DarkGreen.get -> Kiln.TextColor
+static Kiln.TextColor.DarkPurple.get -> Kiln.TextColor
+static Kiln.TextColor.DarkRed.get -> Kiln.TextColor
+static Kiln.TextColor.FromRgb(int r, int g, int b) -> Kiln.TextColor
+static Kiln.TextColor.Gold.get -> Kiln.TextColor
+static Kiln.TextColor.Gray.get -> Kiln.TextColor
+static Kiln.TextColor.Green.get -> Kiln.TextColor
+static Kiln.TextColor.Inherit.get -> Kiln.TextColor
+static Kiln.TextColor.LightPurple.get -> Kiln.TextColor
+static Kiln.TextColor.operator !=(Kiln.TextColor left, Kiln.TextColor right) -> bool
+static Kiln.TextColor.operator ==(Kiln.TextColor left, Kiln.TextColor right) -> bool
+static Kiln.TextColor.Red.get -> Kiln.TextColor
+static Kiln.TextColor.White.get -> Kiln.TextColor
+static Kiln.TextColor.Yellow.get -> Kiln.TextColor
+static Kiln.Text.Empty.get -> Kiln.Text!
+static Kiln.Text.Image(string! legacyName) -> Kiln.Text!
+static Kiln.Text.Item(Kiln.ItemId item) -> Kiln.Text!
+static Kiln.Text.Key(string! bindingId) -> Kiln.Text!
+static Kiln.Text.Legacy(string! codes) -> Kiln.Text!
+static Kiln.Text.Of(string! text) -> Kiln.Text!
+static Kiln.Text.Parse(string! markup) -> Kiln.Text!
+static Kiln.Text.Player(Kiln.PlayerRef player) -> Kiln.Text!
+static Kiln.ChatTextStyle.operator !=(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
+static Kiln.ChatTextStyle.operator ==(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
+static Kiln.Text.TryParse(string! markup, out Kiln.Text! text, out string? error) -> bool
