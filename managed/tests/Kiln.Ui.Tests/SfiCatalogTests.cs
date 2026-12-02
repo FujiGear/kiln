@@ -609,6 +609,30 @@ public sealed class SfiCatalogTests : IDisposable
         Assert.True(Directory.Exists(noReceipt));
     }
 
+    /// <summary>sf-settings-eml: an EML mod's copy that activation keeps switched off in the mods root for the player's
+    /// ShroudForge values (kiln-manage engine_mods::keep_sf_values) is no row in a kiln-backend start either; without the
+    /// launcher's receipt the folder still shows.</summary>
+    [Fact]
+    public void A_removed_eml_mods_switched_off_kiln_copy_is_no_row()
+    {
+        const string values = """{ "stack": { "value": 200, "control": "slider" } }""";
+        var removed = Package(Path.Combine(Mods, "better-stacks"), "better-stacks", on: false, caps: "patch", marker: "eml", launcher: "EML", settings: values);
+        Package(Path.Combine(Mods, "marker-only"), "marker-only", on: false, caps: "patch", marker: "eml", launcher: "EML", settings: values);
+        Profile();
+        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { new
+        {
+            path = removed, marker = new { format = 1, kind = "eml", id = "better-stacks", version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
+            files = new Dictionary<string, string>(),
+        } }));
+        SfStatus("kiln");
+        WriteSfi(Record("running", [Pkg("better-stacks", intent: "absent", lua: "not-needed", runtime: false, epoch: null)]));
+        var s = Read();
+
+        Assert.DoesNotContain(s.Mods, m => m.Id == "better-stacks");
+        Assert.Equal("folder", Row(s, "shroudforge", "marker-only").Source);
+        Assert.Contains("200", File.ReadAllText(Path.Combine(removed, "extended.mod.json")));
+    }
+
     [Fact]
     public void A_receipt_for_another_installation_does_not_hide_an_interpreter_folder_row()
     {

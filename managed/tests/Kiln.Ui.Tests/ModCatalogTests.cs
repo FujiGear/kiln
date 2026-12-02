@@ -479,6 +479,48 @@ public sealed class ModCatalogTests : IDisposable
         Assert.True(Directory.Exists(hand));
     }
 
+    /// <summary>sf-settings-eml: an EML mod's copy in ShroudForge's mods folder that activation keeps switched off after the
+    /// profile dropped the mod, because it holds the ShroudForge values the player set (kiln-manage
+    /// <c>engine_mods::keep_sf_values</c>), is no row either: the same ownership proof as a ShroudForge mod's copy (marker
+    /// eml and a launcher receipt for that folder). A marker without a receipt, a copy whose switch is on and the player's
+    /// own EML folder still show.</summary>
+    [Theory]
+    [InlineData("hosted")]
+    [InlineData("self-hosted")]
+    public void A_removed_eml_mods_switched_off_kiln_copy_is_no_row(string mode)
+    {
+        var mods = Dir("mods");
+        string Eml(string id, bool on, bool kilns)
+        {
+            var dir = Dir("mods", id);
+            File.WriteAllText(Path.Combine(dir, "mod.json"), $$"""{"id":"{{id}}","name":"Name {{id}}","version":"1.1.0","capabilities":["patch"]}""");
+            File.WriteAllText(Path.Combine(dir, "extended.mod.json"), "{\"schemaVersion\":1,\"enabled\":" + (on ? "true" : "false") +
+                ",\"targets\":[\"client\",\"server\"],\"launcher\":\"EML\",\"settings\":{\"stack\":{\"value\":200,\"control\":\"slider\"}}}");
+            if (kilns)
+                File.WriteAllText(Path.Combine(dir, ".kiln-library.json"), JsonSerializer.Serialize(new { format = 1, kind = "eml", id, version = "1.1.0", hash = UtHash }));
+            return dir;
+        }
+        var removed = Eml("better-stacks", on: false, kilns: true);
+        var runs = Eml("still-on", on: true, kilns: true);
+        Eml("marker-only", on: false, kilns: true);
+        Eml("hand-made", on: false, kilns: false);
+        Profile(new());
+        Write("library-placements.json", new[] { removed, runs }.Select(p => new
+        {
+            path = p, marker = new { format = 1, kind = "eml", id = Path.GetFileName(p), version = "1.1.0", hash = UtHash },
+            files = new Dictionary<string, string> { ["mod.json"] = "x" },
+        }).ToArray());
+        Write("shroudforge.json", new { pid = Pid, mode, menu = mode == "hosted" ? "kiln" : null, runtime = "running", modsDir = mods, startupPrepared = true });
+        SfRuntimeActive("still-on");
+        var s = Read();
+
+        Assert.DoesNotContain(s.Mods, m => m.Id == "better-stacks" || m.Folder is { } f && ModCatalog.SamePath(f, removed));
+        Assert.NotEqual(ModRunState.Disabled, Mod(s, "shroudforge", "still-on").State);
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "marker-only").Source, Mod(s, "shroudforge", "marker-only").State));
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "hand-made").Source, Mod(s, "shroudforge", "hand-made").State));
+        Assert.Contains("\"value\":200", File.ReadAllText(Path.Combine(removed, "extended.mod.json")));
+    }
+
     [Theory]
     [InlineData("hosted")]
     [InlineData("self-hosted")]
