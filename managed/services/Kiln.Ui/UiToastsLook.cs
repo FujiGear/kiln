@@ -11,14 +11,18 @@ internal sealed class ToastItem
 {
     private static long _ids;
 
-    internal ToastItem(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now)
+    /// <summary>How long a toast the player clicks away takes to leave once dismissed (the fallback look's fade).</summary>
+    internal const double LeaveSeconds = 0.5;
+
+    internal ToastItem(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now, bool dismiss = false)
     {
         Text = text;
         Kind = kind;
         At = at;
         Start = now;
         Seconds = seconds;
-        Until = now.AddSeconds(seconds);
+        Dismiss = dismiss;
+        Until = dismiss ? DateTime.MaxValue : now.AddSeconds(seconds);
         Id = Interlocked.Increment(ref _ids);
         (Title, Body) = UiToastsLook.Split(text, UiToastsLook.PlaceOf(at) == ChromeNative.PlaceTopCenter);
     }
@@ -27,8 +31,30 @@ internal sealed class ToastItem
     public ToastKind Kind { get; }
     public HudAnchor At { get; }
     public DateTime Start { get; }
-    public DateTime Until { get; }
+    /// <summary>When it leaves: its timer's end, or (one the player clicks away) never until <see cref="DismissAt"/>.</summary>
+    public DateTime Until { get; private set; }
     public double Seconds { get; }
+    /// <summary>One the player clicks away (0.2.0-dev.32.11, the mods-did-not-start notice): no timer; a click on it, a click
+    /// on a game screen with a free pointer, or the Kiln menu opening dismisses it (UiEngine.DismissToasts). Never input of
+    /// its own: the click reaches the game.</summary>
+    public bool Dismiss { get; }
+    /// <summary>When it was dismissed (null: not yet, or an everyday toast).</summary>
+    public DateTime? DismissedAt { get; private set; }
+
+    /// <summary>Dismisses it at <paramref name="now"/> (it leaves from there); false when it is not one the player clicks
+    /// away, or was dismissed already.</summary>
+    internal bool DismissAt(DateTime now)
+    {
+        if (!Dismiss || DismissedAt is not null) return false;
+        DismissedAt = now;
+        Until = now.AddSeconds(LeaveSeconds);
+        return true;
+    }
+
+    /// <summary>How long kiln.ui.chrome holds it after it entered: its seconds, or (one the player clicks away) until it was
+    /// dismissed, a day while it is not (the native look leaves it from there).</summary>
+    internal double HoldMs(DateTime now) => !Dismiss ? Seconds * 1000
+        : DismissedAt is { } d ? Math.Max(0, (d - Start).TotalMilliseconds - Math.Max(0, DelayMs)) : TimeSpan.FromDays(1).TotalMilliseconds;
     public long Id { get; }
     public string Title { get; }
     public string Body { get; }
@@ -111,8 +137,9 @@ internal static unsafe class UiToastsLook
                     Title = Put(it.Title, text, buf, ref at),
                     Body = Put(it.Body, text, buf, ref at),
                     AgeMs = (float)Math.Max(0, (now - it.Start).TotalMilliseconds),
-                    HoldMs = (float)(it.Seconds * 1000),
+                    HoldMs = (float)it.HoldMs(now),
                     DelayMs = it.DelayMs,
+                    Flags = it.Dismiss && it.DismissedAt is null ? ChromeNative.ToastDismiss : 0,
                 };
             }
             t->Toasts(list, (uint)n);
@@ -120,6 +147,7 @@ internal static unsafe class UiToastsLook
         for (var i = 0; i < n; i++)
         {
             items[i].DelayMs = list[i].DelayMs;
+            if ((list[i].Flags & ChromeNative.ToastClicked) != 0) items[i].DismissAt(now);  // a click on it (seen, never taken)
             if (list[i].State == ChromeNative.Done) done.Add(items[i]);
         }
         return done;

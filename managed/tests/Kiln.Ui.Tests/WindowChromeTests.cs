@@ -22,6 +22,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static readonly List<uint> Options = [];
     private static float _scale;
     private static readonly List<(string Caption, string Title, string Body, uint Place, uint Tone, float Age, float Hold, float Delay)> Seen = [];
+    private static readonly List<uint> ToastFlags = [];
+    private static bool _clickOnDismiss;
     private static readonly List<(uint Anchor, string Text, uint Color)> HudLines = [];
     private static readonly List<(ulong Icon, string Value)> HudParts = [];
     private static readonly List<(string Name, string Caption, uint Flags, uint WindowFlags, float Alpha)> Begun = [];
@@ -82,8 +84,11 @@ public sealed unsafe class WindowChromeTests : IDisposable
         {
             ref var e = ref list[i];
             Seen.Add((e.Caption.ToString(), e.Title.ToString(), e.Body.ToString(), e.Place, e.Tone, e.AgeMs, e.HoldMs, e.DelayMs));
+            ToastFlags.Add(e.Flags);
             if (e.DelayMs < 0) e.DelayMs = 160 * i;
-            e.State = i == 1 ? ChromeNative.Done : ChromeNative.Shown;
+            e.State = i == 1 && !_clickOnDismiss ? ChromeNative.Done : ChromeNative.Shown;
+            // kiln.ui.chrome's click on a toast the player clicks away (window_skin.h toast_clicked)
+            if (_clickOnDismiss && (e.Flags & ChromeNative.ToastDismiss) != 0) e.Flags |= ChromeNative.ToastClicked;
         }
         return n - 1;
     }
@@ -120,6 +125,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         UiWindowChrome.ResetForTests();
         Options.Clear();
         Seen.Clear();
+        ToastFlags.Clear();
+        _clickOnDismiss = false;
         HudLines.Clear();
         HudParts.Clear();
         Begun.Clear();
@@ -155,6 +162,49 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(16, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.Id)));
         Assert.Equal(72, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.AgeMs)));
         Assert.Equal(80, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.DelayMs)));
+        Assert.Equal(84, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.Flags)));
+        // kiln_ui_chrome.h KILN_UI_TOAST_DISMISS, KILN_UI_TOAST_CLICKED
+        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native", "core", "abi", "services", "kiln_ui_chrome.h"));
+        Assert.Matches(@"KILN_UI_TOAST_DISMISS = 1u,", header);
+        Assert.Matches(@"KILN_UI_TOAST_CLICKED = 0x10000u,", header);
+        Assert.Equal((1u, 0x10000u), (ChromeNative.ToastDismiss, ChromeNative.ToastClicked));
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
+    }
+
+    /// <summary>(0.2.0-dev.32.11, notice-dup) a toast the player clicks away goes to kiln.ui.chrome flagged, held a day (no
+    /// timer) while an everyday one keeps its seconds; a click kiln.ui.chrome saw on it dismisses it, and from then on it
+    /// is held only to the moment of the click (it leaves) and no longer flagged.</summary>
+    [Fact]
+    public void A_toast_the_player_clicks_away_is_flagged_held_and_dismissed_by_a_click_on_it()
+    {
+        var now = new DateTime(2026, 12, 2, 18, 0, 0, DateTimeKind.Utc);
+        var items = new List<ToastItem>
+        {
+            new("Kiln: 3 mods did not start.\nA, B, C\nSee Mods.", ToastKind.Warning, 12, HudAnchor.BottomRight, now, dismiss: true),
+            new("Altar pinned", ToastKind.Success, 3, HudAnchor.BottomRight, now),
+        };
+        Assert.DoesNotContain(items[0], UiToastsLook.Draw(items, now.AddMinutes(5)));  // five minutes on: still there (no click yet)
+        Assert.Equal(new[] { ChromeNative.ToastDismiss, 0u }, ToastFlags);
+        Assert.Equal(TimeSpan.FromDays(1).TotalMilliseconds, Seen[0].Hold, 1);
+        Assert.Equal(3000f, Seen[1].Hold);
+        Assert.Null(items[0].DismissedAt);
+        _clickOnDismiss = true;
+        var at = now.AddMinutes(6);
+        UiToastsLook.Draw(items, at);
+        Assert.Equal(at, items[0].DismissedAt);
+        Assert.Null(items[1].DismissedAt);  // an everyday toast is never dismissed by a click
+        ToastFlags.Clear();
+        Seen.Clear();
+        _clickOnDismiss = false;
+        UiToastsLook.Draw(items, at.AddMilliseconds(100));
+        Assert.Equal(new[] { 0u, 0u }, ToastFlags);  // no close mark while it leaves
+        Assert.Equal((at - now).TotalMilliseconds - items[0].DelayMs, Seen[0].Hold, 1);  // it leaves from the click
     }
 
     [Fact]

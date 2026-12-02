@@ -7249,7 +7249,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, age_ms) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, hold_ms) == 76);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, delay_ms) == 80);
-    assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, reserved) == 84);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, flags) == 84);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeToast, reserved) == 88);
     assert!(core::mem::size_of::<crate::services::kiln_ui_chrome::KilnUiChromeLine>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_ui_chrome::KilnUiChromeLine>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chrome::KilnUiChromeLine, text) == 0);

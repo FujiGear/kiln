@@ -156,6 +156,26 @@ inline void stagger(KilnUiChromeToast* list, size_t n, float stagger_ms) {
     }
 }
 
+// ---- notices: the ones the player clicks away (KILN_UI_TOAST_DISMISS, 0.2.0-dev.32.11) ----
+
+// Its close mark: a small cross where the ember diamond is (the top right corner), in the toast's canvas box `b` at scale
+// `s`; its arms reach kCloseMark / 2 from the centre.
+inline constexpr float kCloseMark = 10;
+inline Box close_mark(const Box& b, float s) {
+    const float cx = b.x1 - (units::kSparkRight + units::kSpark * 0.5f) * s, cy = b.y0 + (units::kSparkTop + units::kSpark * 0.5f) * s;
+    const float h = kCloseMark * 0.5f * s;
+    return {cx - h, cy - h, cx + h, cy + h};
+}
+
+// A left click (`pressed`: Dear ImGui's this frame, also while Kiln does not have the input) at (`x`, `y`) on a toast the
+// player clicks away, drawn in box `b`, and still on screen (`state` entering or shown): its KILN_UI_TOAST_CLICKED. The
+// click is only seen, never taken (it reaches the game).
+inline bool toast_clicked(uint32_t flags, uint32_t state, const Box& b, bool pressed, float x, float y) {
+    if (!(flags & KILN_UI_TOAST_DISMISS) || !pressed || !std::isfinite(x) || !std::isfinite(y)) return false;
+    if (state != KILN_UI_TOAST_ENTERING && state != KILN_UI_TOAST_SHOWN) return false;
+    return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
+}
+
 // ---- notices: places ----
 
 inline uint32_t place_of_anchor(uint32_t hud_anchor) {

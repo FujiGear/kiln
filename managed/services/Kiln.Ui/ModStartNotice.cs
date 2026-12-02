@@ -5,7 +5,10 @@
 // is read once on a worker; when any need attention (the Mods page's "Needs attention": failed, or listed and missing),
 // one toast says how many, names at most three (then "and N more": 32.11, the player asked) and where to look. The
 // launcher's Play page names each one with its reason (launch_state.failed); the launcher shows no desktop notification
-// for it while the game runs (32.11, notice-dup: the same news twice, bottom right with the system's sound).
+// for it while the game runs (32.11, notice-dup: the same news twice, bottom right with the system's sound). The toast stays
+// until the player clicks it away (32.11, the player's call): a click on it (its close mark), any click on a game screen
+// where the pointer is free (the main menu, the pause menu...), or the Kiln menu opening (the full list is there; also the
+// controller's way). Clicks are only seen, never taken: they reach the game as before, and the toast captures nothing.
 //
 // A client's mods load at the menu world's first step, and Kiln.Ui starts at the first service tick after that (or in a
 // mod's OnLoad), so the game can be at its main menu already when Kiln.Ui starts, and the main menu can come before the
@@ -15,6 +18,7 @@ namespace Kiln;
 
 internal static class ModStartNotice
 {
+    /// <summary>Its seconds as an everyday toast (it is one the player clicks away: no timer, UiEngine.AddToast).</summary>
     internal const double Seconds = 12;
     /// <summary>How long the read waits for the start's mods to finish loading; after that it says nothing.</summary>
     private static readonly TimeSpan WaitForMods = TimeSpan.FromMinutes(3);
@@ -86,7 +90,7 @@ internal static class ModStartNotice
                 var snap = ModCatalog.Read(sources());
                 var names = Names(snap.Mods);
                 if (Text(names) is not { } text) return;
-                UiEngine.AddToast(text, ToastKind.Warning, Seconds);
+                UiEngine.AddToast(text, ToastKind.Warning, Seconds, HudAnchor.BottomRight, dismiss: true);
                 UiEngine.Log(LogLevel.Info, $"mod start notice shown: {names.Count} mod(s) need attention");
             }
             catch (Exception e)

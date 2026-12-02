@@ -83,6 +83,14 @@ enum {
     KILN_UI_TOAST_DONE = 4,             /* gone: the caller drops it */
 };
 
+/* KilnUiChromeToast.flags (since 0.2.0-dev.32.11; 0 before: a toast as it always was) */
+enum {
+    KILN_UI_TOAST_DISMISS = 1u,         /* in: one the player clicks away: a small close mark at its top right; a left click
+                                           on it sets KILN_UI_TOAST_CLICKED. The click is never taken: it reaches the game as
+                                           every click does (no capture, no hover claim). Its hold_ms says how long it stays */
+    KILN_UI_TOAST_CLICKED = 0x10000u,   /* out: a left click landed on this (KILN_UI_TOAST_DISMISS) toast this frame */
+};
+
 typedef struct KilnUiChromeToast {
     uint32_t size;          /* sizeof(KilnUiChromeToast) */
     uint32_t tone;          /* KILN_UI_CHROME_TONE_* */
@@ -96,7 +104,8 @@ typedef struct KilnUiChromeToast {
     float hold_ms;          /* how long it stays after it entered */
     float delay_ms;         /* in/out: its stagger, set by toasts the first frame it sees the notice (< 0: not yet);
                                the caller keeps what toasts wrote */
-    uint32_t reserved[3];
+    uint32_t flags;         /* in/out: KILN_UI_TOAST_* flags (since 0.2.0-dev.32.11; an older kiln.ui ignores them) */
+    uint32_t reserved[2];
 } KilnUiChromeToast;        /* 96 bytes */
 
 /* hud anchors: Kiln.HudAnchor's values */
@@ -165,6 +174,7 @@ typedef struct KilnUiChromeApi {
 #ifdef __cplusplus
 static_assert(sizeof(KilnUiChromeWindow) == 56, "KilnUiChromeWindow is 56 bytes");
 static_assert(sizeof(KilnUiChromeToast) == 96, "KilnUiChromeToast is 96 bytes");
+static_assert(offsetof(KilnUiChromeToast, flags) == 84, "KilnUiChromeToast.flags is where reserved[0] was");
 static_assert(sizeof(KilnUiChromeLine) == 48, "KilnUiChromeLine is 48 bytes");
 static_assert(sizeof(KilnUiChromeOptions) == 32, "KilnUiChromeOptions is 32 bytes");
 #endif

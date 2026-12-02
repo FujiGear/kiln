@@ -781,3 +781,7 @@ The same pieces are C tables next to `kiln.ui`: `kiln.ui.theme` (`native/core/ab
 scale, styled text, the game's art, nine-slice, sounds, pad glyphs), `kiln.ui.widgets` (`kiln_ui_widgets.h`: the widget
 set, the scroll list, the input snapshot) and `kiln.ui.chrome` (`kiln_ui_chrome.h`: the window frame, notices and HUD
 boxes). Check `header.size` before calling a member, as for every Kiln table.
+Since 0.2.0-dev.32.11 a notice can be one the player clicks away: set `KILN_UI_TOAST_DISMISS` in `KilnUiChromeToast.flags`
+(it draws a small close mark) and keep it listed with a long `hold_ms`; `toasts` sets `KILN_UI_TOAST_CLICKED` on the frame a
+left click lands on it. The click is only seen, never taken: it reaches the game, and the notice captures no input. An
+older `kiln.ui` ignores the flags (the field was reserved).

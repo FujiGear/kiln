@@ -391,6 +391,30 @@ static void tone_art() {
     CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_BAD]) == "icons.genericIcons.missing");
 }
 
+// (0.2.0-dev.32.11, notice-dup) a toast the player clicks away: a left click on it is seen (KILN_UI_TOAST_CLICKED), one
+// beside it, an everyday toast, a frame without a press or a toast not on screen are not; its close mark sits where the
+// ember diamond does, inside the box.
+static void dismiss() {
+    const skin::Box b{100, 600, 570, 700};
+    const uint32_t on = KILN_UI_TOAST_DISMISS;
+    CHECK(skin::toast_clicked(on, KILN_UI_TOAST_SHOWN, b, true, 300, 650));
+    CHECK(skin::toast_clicked(on, KILN_UI_TOAST_ENTERING, b, true, 100, 600));
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_SHOWN, b, true, 960, 540));   // the world's centre (mouse look): not on it
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_SHOWN, b, true, 570, 650));   // the right edge is outside
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_SHOWN, b, false, 300, 650));  // no press this frame
+    CHECK(!skin::toast_clicked(0, KILN_UI_TOAST_SHOWN, b, true, 300, 650));    // an everyday toast keeps its timer only
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_LEAVING, b, true, 300, 650)); // already going
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_WAITING, b, true, 300, 650)); // not drawn yet
+    CHECK(!skin::toast_clicked(on, KILN_UI_TOAST_SHOWN, b, true, NAN, 650));
+    CHECK(KILN_UI_TOAST_CLICKED != KILN_UI_TOAST_DISMISS && (KILN_UI_TOAST_CLICKED & KILN_UI_TOAST_DISMISS) == 0);
+    for (float s : {1.0f, 1.5f, 2.0f}) {
+        const skin::Box m = skin::close_mark(b, s);
+        CHECK(m.x0 > b.x0 && m.x1 <= b.x1 && m.y0 >= b.y0 && m.y1 < b.y1);
+        CHECK(near(m.w(), skin::kCloseMark * s) && near(m.h(), skin::kCloseMark * s));
+        CHECK(near((m.x0 + m.x1) * 0.5f, b.x1 - (units::kSparkRight + units::kSpark * 0.5f) * s));
+    }
+}
+
 int main() {
     window_frame();
     scale_switch();
@@ -402,6 +426,7 @@ int main() {
     wrap();
     toast_lines();
     tone_art();
+    dismiss();
     std::printf("window_skin_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -280,15 +280,67 @@ internal static unsafe class UiEngine
 
     /// <summary>A toast at <paramref name="at"/>: a corner, or the middle of the top edge (since 0.2.0-dev.31.34, the
     /// server notices' NoticePlace); every other anchor is the bottom right corner.</summary>
-    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at)
+    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at) => AddToast(text, kind, seconds, at, false);
+
+    /// <summary>A toast; <paramref name="dismiss"/>: one the player clicks away (no timer: <see cref="ToastItem.Dismiss"/>).
+    /// An everyday toast past the eight shown pushes the oldest everyday one out, never one waiting to be clicked away.</summary>
+    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at, bool dismiss)
     {
         if (at is not (HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight or HudAnchor.BottomLeft)) at = HudAnchor.BottomRight;
         lock (Toasts)
         {
-            if (Toasts.Count >= 8) Toasts.RemoveAt(0);
-            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, DateTime.UtcNow));
+            if (Toasts.Count >= 8 && Toasts.FindIndex(t => !t.Dismiss) is var oldest and >= 0) Toasts.RemoveAt(oldest);
+            else if (Toasts.Count >= 8) Toasts.RemoveAt(0);
+            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, DateTime.UtcNow, dismiss));
         }
         Recount();
+    }
+
+    /// <summary>The toasts now (tests).</summary>
+    internal static ToastItem[] ToastsNow()
+    {
+        lock (Toasts) return Toasts.ToArray();
+    }
+
+    /// <summary>A game screen where the pointer is free (a menu): a left click anywhere there dismisses the toasts the player
+    /// clicks away (the click still reaches the game). The play view (mouse look), loading, cinematics, the title, the credits
+    /// and the chat are not: there only a click on the toast itself does (pure: tests). Kiln.Ui's screen reading (Ui.Screens,
+    /// the game's HUD screen and UI state); a build whose screens Kiln does not read says None: no click anywhere dismisses.</summary>
+    internal static bool PointerFree(ScreenKind k) => k is ScreenKind.MainMenu or ScreenKind.PauseMenu or ScreenKind.Settings or
+        ScreenKind.Inventory or ScreenKind.Map or ScreenKind.Journal or ScreenKind.Character or ScreenKind.Crafting or
+        ScreenKind.SkillTree or ScreenKind.Storage or ScreenKind.Dialog or ScreenKind.Other;
+
+    /// <summary>This frame dismisses the toasts the player clicks away (pure: tests): the Kiln menu is open (the full list is
+    /// there), or a left click went down on a screen where the pointer is free. A click on the toast itself is the look's
+    /// (kiln.ui.chrome's KILN_UI_TOAST_CLICKED, or the fallback's own rectangle).</summary>
+    internal static bool DismissesToasts(bool menuOpen, bool pressed, ScreenKind screen) => menuOpen || (pressed && PointerFree(screen));
+
+    /// <summary>Dismisses every toast the player clicks away (they leave from <paramref name="now"/>); how many were.</summary>
+    internal static int DismissToasts(DateTime now)
+    {
+        var n = 0;
+        lock (Toasts)
+            foreach (var t in Toasts)
+                if (t.DismissAt(now)) n++;
+        return n;
+    }
+
+    private static bool _leftWasHeld, _leftPressed;
+
+    /// <summary>The toasts' rules of one frame (render thread): the Kiln menu open, or a left press (only seen: the game gets
+    /// it) on a screen with a free pointer. <paramref name="leftHeld"/>: the left button held now (UiDraw.ButtonHeld).</summary>
+    internal static void ToastFrame(bool menuOpen, bool leftHeld, ScreenKind screen, DateTime now)
+    {
+        var pressed = _leftPressed = leftHeld && !_leftWasHeld;
+        _leftWasHeld = leftHeld;
+        if (DismissesToasts(menuOpen, pressed, screen) && DismissToasts(now) > 0) Recount();
+    }
+
+    /// <summary>How many things capture the player's input now: open interactive windows and screens. Toasts never do
+    /// (Recount; tests).</summary>
+    internal static uint CaptureWanted()
+    {
+        lock (Lock) return (uint)(_windows.Count(w => w.Open && w.Options.Interactive) + _screens.Count(s => s.IsOpen && !s.Disposed));
     }
 
     /// <summary>Drops every toast (the UI preview between its plates).</summary>
@@ -372,8 +424,8 @@ internal static unsafe class UiEngine
         {
             screens = _screens.Count(s => s.IsOpen && !s.Disposed);
             demand = (uint)(_hud.Length + _windows.Count(w => w.Open) + screens);
-            capture = (uint)(_windows.Count(w => w.Open && w.Options.Interactive) + screens);
         }
+        capture = CaptureWanted();
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
         demand += SfiSafetyNotice.Demand;
@@ -428,6 +480,7 @@ internal static unsafe class UiEngine
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
+        ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), ScreenNow(), DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
         UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && KilnShell.AsksBackdrop(host, page, KilnShell.Visible)));
@@ -821,6 +874,12 @@ internal static unsafe class UiEngine
         HudAnchor.BottomLeft => (0, 2), HudAnchor.BottomCenter => (1, 2), _ => (2, 2),
     };
 
+    private static ScreenKind ScreenNow()
+    {
+        try { return Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return ScreenKind.None; }
+    }
+
     private static void DrawToasts(UiDraw ui)
     {
         List<ToastItem> list;
@@ -881,6 +940,8 @@ internal static unsafe class UiEngine
                 y0 = y - h - 12 * s;
                 ys[t.At] = y0 - 8 * s;
             }
+            // one the player clicks away: a click on it (only seen: the game gets it too)
+            if (t.Dismiss && _leftPressed && ui.Pointer is { } ptr && ptr.X >= x0 && ptr.X < x1 && ptr.Y >= y0 && ptr.Y < y1) t.DismissAt(now);
             ui.DrawRect(x0, y0, x1, y1, GameColors.Night.WithAlpha((byte)(alpha * 0.88)), 5 * s);
             ui.DrawRect(x0, y0, x0 + 5 * s, y1, accent.WithAlpha(alpha), 2 * s);
             ui.DrawText(x0 + 16 * s, y0 + 6 * s, t.Text, p.Text.WithAlpha(alpha));
