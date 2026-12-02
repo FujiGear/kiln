@@ -413,7 +413,7 @@ enum: Pending, Applied, Dropped
 - `WeaponCategory()` — A class by the game's name of it (`"GreatSword"`).
 - `WeaponCategory(string name)` — A class by the game's name of it (`"GreatSword"`).
 - `DisplayName { get; } -> string` — A readable name for players and logs (`"Great Sword"` for `"GreatSword"`), never null.
-- `Equals(WeaponCategory other) -> bool` — Equal when the names are, without regard to case.
+- `Equals(WeaponCategory other) -> bool`
 - `Id { get; } -> uint` — The game's id of the class's weapon category (`keen::WeaponCategoryId`: FNV-1a of the category's GUID, the weapon...
 - `IsKnown { get; } -> bool` — Whether the game's data has this class (known once the item catalog was read, or on a joined client once the...
 - `Name { get; init; } -> string` — The game's name of the class, never null (`default(WeaponCategory)` has `""`).
