@@ -110,6 +110,18 @@ test("kiln.json ui.offlineChat: a Kiln-in-the-game switch after the chat ones, o
   expect(native).toContain('chat_kiln_json_option("offlineChat", true)');
 });
 
+test("kiln.json ui.chatLinks: the links-in-chat switch after offline chat, on by default, applied without a restart", () => {
+  // #44 phase 3 (lane chat-click-server): Kiln.Ui reads "ui": {"chatLinks": false} when kiln.json changes
+  const e = schema.entries.find((x) => x.path === "ui.chatLinks");
+  expect(e).toBeDefined();
+  expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, false]);
+  expect(kilnGroupOf("ui.chatLinks")).toBe("kiln");
+  expect(KILN_GAME_PATHS[KILN_GAME_PATHS.indexOf("ui.offlineChat") + 1]).toBe("ui.chatLinks");
+  expect(kilnLabels()["ui.chatLinks"]).toBe("Links in chat");
+  const managed = readFileSync(join(import.meta.dirname, "..", "..", "managed", "services", "Kiln.Ui", "ChatLineActions.cs"), "utf8");
+  expect(managed).toContain('TryGetProperty("chatLinks"');
+});
+
 test("every row a section draws has its words in the index", () => {
   const sections = join(SRC, "pages", "settings", "sections");
   const rows = new Set<string>();

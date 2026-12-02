@@ -2,6 +2,7 @@
 // kiln:chatlines v1 (GitHub issue 44 phase 2, DESIGN 4.1 / 7): the optional channel that carries a rich line's pieces to a
 // Kiln client that draws them (RichLine), and what each client says it can draw (Caps). kiln:chat v1 (Tab completion) stays
 // as shipped. The send decision per recipient is ChatRichSend below; the codec is ChatLinesProtocol.cs.
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace Kiln;
@@ -68,7 +69,11 @@ internal static class ChatLinesNetwork
                     .Register<ChatRichLineBody>(ChatRichLineBody.MessageId,
                         static (m, w) => ChatRichLineBody.Encode(m, w),
                         static (ref NetReader r) => ChatRichLineBody.Decode(ref r),
-                        static (m, ctx) => ChatLinesClient.Deliver(ctx.Sender, m.Body), NetDirection.ToClient);
+                        static (m, ctx) => ChatLinesClient.Deliver(ctx.Sender, m.Body), NetDirection.ToClient)
+                    .Register<ChatLinesClick>(ChatLinesClick.MessageId,
+                        static (m, w) => ChatLinesClick.Encode(m, w),
+                        static (ref NetReader r) => ChatLinesClick.Decode(ref r),
+                        static (m, ctx) => ChatClickServer.OnClick(ctx.Sender, ctx.Player, m), NetDirection.ToServer);
                 ch.Ready += static peer =>
                 {
                     if (peer.IsServer) SendCaps(force: true);
@@ -81,6 +86,7 @@ internal static class ChatLinesNetwork
                     Events.On<NetPeerLeftEvent>(static e =>
                     {
                         lock (Gate) PeerFeatures.Remove(e.Peer);
+                        ChatClickServer.Forget(e.Peer);  // its clickable lines (#44 phase 3)
                     });
                 }
                 _channel = ch;
@@ -102,6 +108,7 @@ internal static class ChatLinesNetwork
         {
             if (_channel is null) Start();
             SendCaps(force: false);
+            DrainLocalClicks();
         });
         Start();
     }
@@ -172,6 +179,48 @@ internal static class ChatLinesNetwork
         }
     }
 
+    // ---- Click (#44 phase 3) ----
+
+    private static readonly ConcurrentQueue<ChatLinesClick> LocalClicks = new();
+    internal const int MaxLocalClicks = 16;
+
+    /// <summary>Client: the player clicked a run or callback action of line <paramref name="id"/>, which came over
+    /// <paramref name="link"/> (the server <see cref="NetPeer"/>, or <see cref="ChatLinesClient.Hosted"/> for a world this
+    /// process hosts: then the server's own handler takes it on the next service tick). False: not sent (no channel, the
+    /// link is gone, too many waiting). Any thread.</summary>
+    internal static bool SendClick(object? link, uint id, byte index)
+    {
+        var click = new ChatLinesClick(id, index);
+        if (ReferenceEquals(link, ChatLinesClient.Hosted))
+        {
+            if (LocalClicks.Count >= MaxLocalClicks) return false;
+            LocalClicks.Enqueue(click);
+            return true;
+        }
+        if (link is not NetPeer peer || !ReferenceEquals(Network.Server, peer) || _channel is not { } ch) return false;
+        try { return ch.SendToServer(click); }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException) { return false; }
+    }
+
+    /// <summary>Server tick: the hosted player's own clicks, through the same handler as a remote one's.</summary>
+    internal static void DrainLocalClicks()
+    {
+        if (LocalClicks.IsEmpty) return;
+        var (hosting, local) = LocalState();
+        while (LocalClicks.TryDequeue(out var click))
+            if (hosting && !local.IsNone) ChatClickServer.OnClick(ChatClickTokens.Local, local, click);
+    }
+
+    /// <summary>A rich line went to <paramref name="player"/>: remember its run and callback actions for that reader's
+    /// connection (the hosted player: <see cref="ChatClickTokens.Local"/>).</summary>
+    internal static void Issued(EntityId player, uint id, IReadOnlyList<ClickAction> actions)
+    {
+        if (actions.Count == 0) return;
+        var (hosting, local) = LocalState();
+        object? key = hosting && player == local ? ChatClickTokens.Local : Network.PeerOf(player);
+        if (key is not null) ChatClickTokens.Issue(key, id, actions);
+    }
+
     /// <summary>The next rich line id: <c>0x80000000 | n</c>, never 0, unique per line and so per recipient.</summary>
     internal static uint NextId()
     {
@@ -182,7 +231,16 @@ internal static class ChatLinesNetwork
 
     internal static void ResetForTests()
     {
-        lock (Gate) PeerFeatures.Clear();
+        lock (Gate)
+        {
+            PeerFeatures.Clear();
+            // a test's loopback engine: the next test opens its own channel (as CommandIndexNetwork), so a peer that
+            // joins before Start really lacks it whatever ran before
+            _channel?.Dispose();
+            _channel = null;
+            _started = false;
+        }
+        while (LocalClicks.TryDequeue(out _)) { }
         _lastChanges = uint.MaxValue;
         _lastFeatures = ChatClientFeatures.None;
         LocalState = ReadLocalState;
@@ -213,6 +271,8 @@ internal static class ChatRichSend
         ChatClientFeatures Features(EntityId player);
         bool Deliver(EntityId player, byte[] body);
         uint NextId();
+        /// <summary>The line <paramref name="id"/> with these actions (wire order) reached <paramref name="player"/>'s client.</summary>
+        void Issued(EntityId player, uint id, IReadOnlyList<ClickAction> actions) { }
     }
 
     internal sealed class NetRichOut : IRichOut
@@ -221,6 +281,7 @@ internal static class ChatRichSend
         public ChatClientFeatures Features(EntityId player) => ChatLinesNetwork.FeaturesOf(player);
         public bool Deliver(EntityId player, byte[] body) => ChatLinesNetwork.Deliver(player, body);
         public uint NextId() => ChatLinesNetwork.NextId();
+        public void Issued(EntityId player, uint id, IReadOnlyList<ClickAction> actions) => ChatLinesNetwork.Issued(player, id, actions);
     }
 
     /// <summary>One line as sent: who, the bytes' text, tag2 (0 = plain).</summary>
@@ -284,9 +345,10 @@ internal static class ChatRichSend
         {
             var id = net.NextId();
             byte[]? body = null;
+            List<ClickAction> actions = [];
             try
             {
-                body = ChatLinesCodec.Write(new ChatRichLine(id, category, ownerId ?? "kiln", full));
+                body = ChatLinesCodec.Write(new ChatRichLine(id, category, ownerId ?? "kiln", full), out actions);
             }
             catch (NetFormatException e)
             {
@@ -297,6 +359,8 @@ internal static class ChatRichSend
             {
                 var rc = o.SendTagged(player.Value, lines[0], id, out var d);
                 sent.Add(new Sent(player.Value, lines[0], id, rc, d));
+                // the reader may click it from now on (#44 phase 3): its run and callback actions, for this reader only
+                if (rc == 0) net.Issued(player, id, actions);
                 return sent;
             }
         }

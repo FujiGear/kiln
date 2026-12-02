@@ -5,6 +5,8 @@
 //
 //   1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log)
 //   2 RichLine S->C  u32 id, u8 category, str owner (<= 64 B), Component root, u8 action count (<= 16), Action[count]
+//   3 Click    C->S  u32 id (bit 31), u8 action index (< 16): the player clicked a run or callback action of that line
+//                    (#44 phase 3, WIRE-DECISIONS.md "Phase 3"; the server runs only what it issued to that connection)
 //   Component: u8 kind (0 text, 1 item, 2 entity, 3 player, 4 key, 5 img), str text (<= 1024 B), u8 flags (1 bold, 2 italic,
 //              4 underline, 8 strike, 0x10 hover is an index), u32 colour (0 inherit, 0x01RRGGBB, 0x02000000 | 0..15),
 //              hover: u16 index into the pre-order component list when flag 0x10, else str (<= 512 B, plain; empty = none),
@@ -79,6 +81,25 @@ internal sealed record ChatRichLine(uint Id, ChatLineCategory Category, string O
     internal static ChatRichLine Decode(ref NetReader r) => ChatLinesCodec.Read(r.Rest());
 }
 
+/// <summary>Click (3, client to server, #44 phase 3): the player clicked action <see cref="Index"/> of the line
+/// <see cref="Id"/>. Sent only for run and callback actions; the server looks up what it issued to that connection.</summary>
+internal sealed record ChatLinesClick(uint Id, byte Index)
+{
+    internal const ushort MessageId = 3;
+
+    internal static void Encode(ChatLinesClick m, NetWriter w) => w.UInt32(m.Id).Byte(m.Index);
+
+    internal static ChatLinesClick Decode(ref NetReader r)
+    {
+        var id = r.UInt32();
+        if ((id & 0x80000000u) == 0) throw new NetFormatException("chatlines: click on an id without the Kiln bit");
+        var index = r.Byte();
+        if (index >= TextLimits.Actions) throw new NetFormatException("chatlines: click on an action index past 15");
+        ChatLinesCodec.End(ref r);
+        return new ChatLinesClick(id, index);
+    }
+}
+
 internal static class ChatLinesCodec
 {
     internal const string ChannelName = "kiln:chatlines";
@@ -91,9 +112,13 @@ internal static class ChatLinesCodec
     private static readonly int[] ActionCaps = [TextLimits.RunBytes, TextLimits.SuggestBytes, TextLimits.CopyBytes, TextLimits.UrlBytes, 256, 256];
 
     /// <summary>The message body; throws <see cref="NetFormatException"/> when the line passes a cap (the caller sends it plain).</summary>
-    internal static byte[] Write(ChatRichLine m)
+    internal static byte[] Write(ChatRichLine m) => Write(m, out _);
+
+    /// <summary>As <see cref="Write(ChatRichLine)"/>; <paramref name="actions"/> is the line's action list in wire order
+    /// (a Click's index points into it).</summary>
+    internal static byte[] Write(ChatRichLine m, out List<ClickAction> actions)
     {
-        var actions = new List<ClickAction>();
+        actions = new List<ClickAction>();
         var w = new NetWriter(256);
         w.UInt32(m.Id).Byte((byte)m.Category);
         Str(w, m.Owner, TextLimits.OwnerBytes);
@@ -158,7 +183,11 @@ internal static class ChatLinesCodec
         public readonly List<Pending> Children = [];
     }
 
-    internal static ChatRichLine Read(ReadOnlySpan<byte> body)
+    internal static ChatRichLine Read(ReadOnlySpan<byte> body) => Read(body, out _);
+
+    /// <summary>As <see cref="Read(ReadOnlySpan{byte})"/>; <paramref name="actionList"/> is the line's action list in wire
+    /// order (the components' <see cref="ChatText.Click"/> are these same objects).</summary>
+    internal static ChatRichLine Read(ReadOnlySpan<byte> body, out ClickAction[] actionList)
     {
         if (body.Length > MaxMessageBytes) throw new NetFormatException("chatlines: line over 16 KiB");
         var r = new NetReader(body);
@@ -196,6 +225,7 @@ internal static class ChatLinesCodec
             p.Hover = plain.ToString();
             if (Encoding.UTF8.GetByteCount(p.Hover) > TextLimits.HoverBytes) throw new NetFormatException("chatlines: hover over 512 bytes");
         }
+        actionList = actions;
         return new ChatRichLine(id, (ChatLineCategory)category, owner, Build(root, actions));
     }
 

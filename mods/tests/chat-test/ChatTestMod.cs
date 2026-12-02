@@ -160,6 +160,12 @@ public sealed partial class ChatTestMod : Mod
         Commands.Register("kt-rich", c => c.ReplyRich(ChatText.Parse(
                 "<gold><b>[Rich]</b></gold> <red>red</red> <click:run:'/kt-say clicked'><hover:'Runs /kt-say'>click me</hover></click> <img:info_circle>")),
             CommandPermission.Everyone, "", "a rich reply (issue 44 phase 2)");
+        // issue 44 phase 3 (lab chat-click-server): a callback button (one use per reader) and a run button; a Kiln client
+        // with clickable lines clicks them (kiln:chatlines Click), anyone else gets the plain line with the run hint
+        Commands.Register("kt-click", c => c.ReplyRich(ChatText.Of("[Click]")
+                .OnClick(ClickAction.Callback(k => Chat.Tell(k.Player.Entity, $"callback ran for {k.PlayerName} ({k.UsesLeft} left)")))
+                .Append(" ").Append(ChatText.Of("[run]").OnClick(ClickAction.Run("/kt-say via click")))),
+            CommandPermission.Everyone, "", "a line with a callback and a run button (issue 44 phase 3)");
         Commands.Register("kt-keep", c => { c.KeepLine = true; c.Reply("kept"); });
     }
 

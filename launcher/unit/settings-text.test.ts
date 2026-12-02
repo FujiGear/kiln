@@ -29,6 +29,7 @@ test("a comment that opens with the row's name, or a few words, shows the help a
   expect(head("ui.chatHistory")).toBe("Up/Down recall sent lines; Ctrl+R searches them; / commands persist across restarts");
   expect(head("ui.chatCompletion")).toBe("Tab suggests the Kiln commands you may use in the HUD and Social chat");
   expect(head("ui.offlineChat")).toBe("The game's own chat in a world you play offline");
+  expect(head("ui.chatLinks")).toBe("Links in servers' and mods' chat lines, offered when you click a line");
   expect(head("ui.overlay")).toBe("Auto, off or on. Applies from the next game start");
 });
 
