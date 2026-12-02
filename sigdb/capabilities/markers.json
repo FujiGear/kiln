@@ -536,7 +536,7 @@
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:1945"
+          "at": "native/services/net/net.cpp:2103"
         }
       ],
       "writes": [
@@ -550,14 +550,14 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:1944 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2102 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:1944"
+          "at": "native/services/net/net.cpp:2102"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:1940-1948",
-        "native/services/net/net.cpp:1303-1320"
+        "native/services/net/net.cpp:2098-2106",
+        "native/services/net/net.cpp:1367-1384"
       ],
       "confidence": "checked",
       "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses"
@@ -570,7 +570,7 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:1949-1958",
+        "native/services/net/net.cpp:2107-2116",
         "sigdb/symbols/client.d/net.json:283"
       ],
       "confidence": "checked",

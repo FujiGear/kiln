@@ -680,6 +680,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   "bytesPerSecond": 524288,
   "floodKickDrops": 2000,
   "labPort": 0,               // LAB ONLY: UDP 127.0.0.1:<port> for tools/nettest's fake clients
+  "receiveBudget": true,      // dedicated server: end the game's receive step after 512 packets or 25 ms (below)
   "serverId": null,           // default: kiln/data/kiln-network/server-id (generated once, "srv-" + 12 hex)
   "serverName": null,         // default: enshrouded_server.json name
   "modpack": null,            // {url, sha256, name?, version?, size?}: where players get the mods (launcher publish)
@@ -688,6 +689,24 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 ```
 The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/config`, or the active profile's
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
+
+## The game's session watch and the receive budget
+Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"; the owner's server stall of
+2026-12-01):
+- **The receive budget** (sigdb feature `net.receive_budget`). The game's session thread takes every received packet
+  before it sends anything, with no bound: when packets come in at least as fast as it handles them it never sends
+  again (no acks, no world, no kicks), the clients resend, its packet pool (2048 packets) fills and stays full, and
+  every player freezes until a restart. kiln.net ends a call of that receive step after 512 packets, or after 25 ms once
+  it handled 64, at the top of a turn and along the loop's own exit; the next call goes on where it stopped. A normal
+  call handles a few packets and never meets either bound. `"receiveBudget": false` in network.json (or the environment's
+  `KILN_NET_RECEIVE_BUDGET=0`) leaves the game's step as it is; read when kiln.net loads (restart to change it).
+- **The watch** (sigdb feature `net.packet_pool`): the packet pool read once per server frame, the game's own trouble
+  lines counted from its log, and kiln.log lines when the session looks stuck (the pool at 98% or more for 3 s, or 100
+  "acknowledge not stored" lines in 10 s): `net: the game's network session looks stuck (the receive livelock): ...`,
+  a reminder each minute, and `net: the game's network session sends again after N s stuck` at its end. The numbers
+  go into the `net` section of tick-stats.jsonl ([architecture.md](architecture.md)).
+- kiln.log says what is on at boot: `net: session watch: packet pool reading on, receive budget on (...), tick-stats
+  "net" section on`.
 
 ## Server modpacks
 A server tells joining players what they need and where to get it; the launcher turns that into a consent modal

@@ -209,7 +209,7 @@
             "world.storage",
             "world.jobs"
           ],
-          "at": "native/core/src/tick.cpp:518-520"
+          "at": "native/core/src/tick.cpp:597-599"
         },
         {
           "what": "the same wait in the WorldDestroy detour before a server or client world's STOPPING (world.lifecycle installs that detour)",
@@ -217,13 +217,13 @@
             "WaitWorldJobs",
             "WorldDestroy"
           ],
-          "at": "native/core/src/tick.cpp:725-731"
+          "at": "native/core/src/tick.cpp:804-810"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:773-777",
-        "native/core/src/tick.cpp:513-530",
-        "native/core/src/tick.cpp:719-734",
+        "native/core/src/tick.cpp:852-856",
+        "native/core/src/tick.cpp:592-609",
+        "native/core/src/tick.cpp:798-813",
         "sigdb/symbols/server.json:38-47",
         "native/services/saves/saves.cpp:1071-1072",
         "native/services/decisions/decisions.cpp:563"

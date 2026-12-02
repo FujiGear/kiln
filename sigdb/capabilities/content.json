@@ -1108,7 +1108,7 @@
       ],
       "evidence": [
         "native/services/content/include/kiln_registry_host.h:30-35",
-        "native/core/src/api.cpp:347"
+        "native/core/src/api.cpp:351"
       ],
       "confidence": "guess",
       "note": "internal table the managed host drives; its writes are kiln.registry's"

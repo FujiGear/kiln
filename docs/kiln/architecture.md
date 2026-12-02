@@ -82,7 +82,15 @@ subscriber by owner), `pre_parts` (the eight slowest Pre subscribers) and `worst
 apart). Since 0.2.0-dev.29.19 a server-world gap of a second or more that the world's clock did not cover (a
 single-player world stands still while the game's menu is open) goes into `paused_ms` (count, total, max), written only
 when there was one, and not into `interval_ms`: a stall shows as a long interval with `clock_rate` staying at 60 (the
-clock catches up), a pause as `paused_ms`. Since 0.2.0-dev.29.19 each server and client world line ends with `impact` (the game's impact memory pool: `used_pct`, `peak_pct`, `capacity_mib`, `live`, `live_peak`; [services/abilities.md](services/abilities.md#impact-memory-watch)). A support report keeps the last 1 MiB of the file. `kilnctl tick-compare` compares two such files
+clock catches up), a pause as `paused_ms`. Since 0.2.0-dev.29.19 each server and client world line ends with `impact` (the game's impact memory pool: `used_pct`, `peak_pct`, `capacity_mib`, `live`, `live_peak`; [services/abilities.md](services/abilities.md#impact-memory-watch)). Since 0.2.0-dev.32.9 the server world's line ends with `net`, written by kiln.net through the core's
+`kiln.internal.tickstats` table (one section per service key, after every older field): `pool` (the game's network
+packet pool: `used` now, `max` in the minute, the game's all-time `peak`, `cap`, `full_ms` at 98% or more,
+`allocs` in the minute), `game` (the game's own trouble lines in the minute: `pool_empty`, `ack_full`, `prune_fail`,
+`congestion`, `timeouts`, `session_failed`, `pending_full`), `recv` (the session thread's receive step under kiln.net's
+receive budget: `calls`, `packets`, `max_packets`, `max_ms`, `cut`), `kiln` (Kiln's own frames: `sent`, `bytes`,
+`refused`, `dropped`, `queued_max`) and, only around a stall, `stall` (`active`, `began`, `ms`); see
+[network.md](network.md#the-games-session-watch-and-the-receive-budget) and docs/re/network.md "The receive livelock".
+A support report keeps the last 1 MiB of the file. `kilnctl tick-compare` compares two such files
 (before/after a change; `kiln_manage::tick_compare`, the method in [kilnctl.md](kilnctl.md#measuring-a-task-change-tick-compare-t12)).
 
 Since 0.2.0-dev.32.2, a `worst` step longer than 50 ms can also carry `slowHooks`, the five hook targets with the
