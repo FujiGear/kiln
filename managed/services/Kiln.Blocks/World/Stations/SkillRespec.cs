@@ -27,7 +27,19 @@ public enum SkillRespecSourceKind
 /// <param name="Holds">How many of the item it holds now.</param>
 /// <param name="Take">How many the game's payer would take from it for <see cref="SkillRespecPrice.Count"/>: the sources in
 /// order until the count is met. 0 for every source when the sources together are short (the game then takes nothing).</param>
-public readonly record struct SkillRespecSource(SkillRespecSourceKind Kind, EntityId Entity, long Holds, int Take);
+public readonly record struct SkillRespecSource(SkillRespecSourceKind Kind, EntityId Entity, long Holds, int Take)
+{
+    // Capture optional entity reads with the price on the server tick; reading this value later needs no live entity.
+    internal (string Name, DisplayNameSource Source)? Label { get; init; }
+
+    /// <summary>The container's name, captured with the price: the game's renamed-container text, else its template's
+    /// display name, else a readable name from its kind and entity id. "Bag" for the player's bag. Never null or empty;
+    /// safe to read on any thread, also for a default value or after the entity goes away.</summary>
+    public string DisplayName => Label?.Name ?? (Kind == SkillRespecSourceKind.Bag ? "Bag" :
+        DisplayNames.Derived(null, $"{(Kind == SkillRespecSourceKind.BaseChest ? "chest" : "container")}_{Entity.Value:x8}"));
+    /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
+    public DisplayNameSource DisplayNameSource => Label?.Source ?? DisplayNameSource.Derived;
+}
 
 /// <summary>What the game's skill reset (the Flame Altar's) would charge <see cref="Player"/> now and where it would take it
 /// from (<see cref="SkillRespec.Price"/>). Since 0.2.0-dev.32.11.</summary>
@@ -54,6 +66,10 @@ public sealed record SkillRespecPrice(EntityId Player, ItemId Item, int Count, i
     string? IKilnResult.Reason => Ok ? null : Reason;
     /// <summary>The item's name players see ("Runes"); never null or empty.</summary>
     public string ItemDisplayName => DisplayNames.Item(Item.Value, null).Name;
+    /// <summary>The price's item name, as <see cref="ItemDisplayName"/>; never null or empty.</summary>
+    public string DisplayName => ItemDisplayName;
+    /// <summary>Where <see cref="DisplayName"/> (and <see cref="ItemDisplayName"/>) comes from.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.Item(Item.Value, null).Source;
     /// <summary>What the sources hold together.</summary>
     public long Available => Sources.Sum(s => s.Holds);
     /// <summary>The sources cover <see cref="Count"/> (always for a count of 0).</summary>
@@ -72,6 +88,8 @@ public static class SkillRespec
 {
     /// <summary>Test seam: the player's progression instead of kiln.progression's.</summary>
     internal static Func<EntityId, ProgressionSnapshot?>? SnapshotHook;
+    /// <summary>Test seam: the kit has no v3 container-name reader, even though it models renames.</summary>
+    internal static Func<EntityId, string?>? ContainerNameHook;
 
     /// <summary>What the game's skill reset would charge <paramref name="player"/> now, and the sources it would take it from
     /// in its own order (<see cref="SkillRespecPrice"/>). Read-only; changes nothing.</summary>
@@ -137,8 +155,32 @@ public static class SkillRespec
                 StationsNative.RespecBaseChest => SkillRespecSourceKind.BaseChest,
                 _ => SkillRespecSourceKind.Link,
             };
-            sources.Add(new SkillRespecSource(kind, new EntityId(r.Entity), holds, take));
+            var entity = new EntityId(r.Entity);
+            sources.Add(new SkillRespecSource(kind, entity, holds, take) { Label = SourceLabel(kind, entity) });
         }
         return new SkillRespecPrice(player, item, count, spent, free, sources, baseAccess, links, "");
+    }
+
+    private static (string Name, DisplayNameSource Source)? SourceLabel(SkillRespecSourceKind kind, EntityId entity)
+    {
+        if (kind == SkillRespecSourceKind.Bag || entity.IsNone) return null;
+        try
+        {
+            var renamed = ContainerNameHook is { } hook ? hook(entity) : Items.ContainerName(entity);
+            if (DisplayNames.Clean(renamed) is { } name) return (name, DisplayNameSource.Game);
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            // Names are optional: an older runtime or an unreadable name must not hide the price.
+        }
+        try
+        {
+            if (Spawn.Inspect(entity) is { } info) return (info.DisplayName, info.DisplayNameSource);
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            // The value still has its readable kind/entity fallback without kiln.spawn.
+        }
+        return null;
     }
 }

@@ -17,6 +17,7 @@ public sealed class SkillRespecTests : IDisposable
     {
         CraftingCore.RespecSourcesHook = null;
         SkillRespec.SnapshotHook = null;
+        SkillRespec.ContainerNameHook = null;
     }
 
     private static ProgressionSnapshot Snap(int spent, bool skills = true) =>
@@ -103,6 +104,66 @@ public sealed class SkillRespecTests : IDisposable
         Assert.Contains("older native", Assert.Throws<KilnUnavailableException>(() => h.Run(() => SkillRespec.Price(Player))).Message);
         Serve(StationsNative.Ok, false, true, true);
         Assert.Throws<InvalidOperationException>(() => SkillRespec.Price(Player));  // off the tick thread
+    }
+
+    [Fact]
+    public void Every_price_and_source_has_a_never_null_display_name_and_source()
+    {
+        using var h = new KilnHarness();
+        SkillRespec.SnapshotHook = _ => Snap(1);
+        Serve(StationsNative.Ok, false, false, false, Row(StationsNative.RespecBag, 3, 2));
+        var price = h.Run(() => SkillRespec.Price(Player));
+        foreach (object value in new object[] { price, price.Sources.Single(), default(SkillRespecSource) })
+        {
+            var name = value.GetType().GetProperty("DisplayName");
+            Assert.NotNull(name);
+            Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(name.GetValue(value))));
+            var source = value.GetType().GetProperty("DisplayNameSource");
+            Assert.NotNull(source);
+            Assert.IsType<DisplayNameSource>(source.GetValue(value));
+        }
+    }
+
+    [Fact]
+    public void Source_names_are_captured_on_the_tick_and_survive_a_rename()
+    {
+        using var h = new KilnHarness();
+        var chest = h.Entities.Create(new WorldPosition(1, 0, 1));
+        h.Items.AddContainer(chest);
+        SkillRespec.ContainerNameHook = h.Items.ContainerName;  // the kit models renames but has no v3 name reader
+        var renamed = h.Run(() => Items.SetContainerName(chest, "Runes chest"));
+        h.Step();
+        Assert.True(renamed.Result);
+        SkillRespec.SnapshotHook = _ => Snap(1);
+        Serve(StationsNative.Ok, false, true, false, Row(StationsNative.RespecBaseChest, chest.Value, 2));
+        var row = h.Run(() => SkillRespec.Price(Player)).Sources.Single();
+        var name = typeof(SkillRespecSource).GetProperty("DisplayName");
+        Assert.NotNull(name);
+        Assert.Equal("Runes chest", name.GetValue(row));  // off-tick: no entity read here
+        renamed = h.Run(() => Items.SetContainerName(chest, "Changed later"));
+        h.Step();
+        Assert.True(renamed.Result);
+        Assert.Equal("Runes chest", name.GetValue(row));
+        Assert.Equal(DisplayNameSource.Game, typeof(SkillRespecSource).GetProperty("DisplayNameSource")!.GetValue(row));
+    }
+
+    [Theory]
+    [InlineData("Magic Chest", DisplayNameSource.Catalog)]
+    [InlineData("", DisplayNameSource.Derived)]
+    public void An_unrenamed_source_uses_the_existing_template_name_chain(string catalogName, DisplayNameSource expectedSource)
+    {
+        using var h = new KilnHarness();
+        h.Boot();
+        var template = h.Spawned.AddTemplate("Prop_Chest_Magic", TemplateKind.Prop, catalogName);
+        var spawned = h.Run(() => Spawn.Entity(template, new WorldPosition(1, 0, 1)));
+        h.Step();
+        var chest = spawned.Result;
+        SkillRespec.SnapshotHook = _ => Snap(1);
+        Serve(StationsNative.Ok, false, false, true, Row(StationsNative.RespecLink, chest.Value, 2));
+        var row = h.Run(() => SkillRespec.Price(Player)).Sources.Single();
+        Assert.Equal(h.Run(() => Spawn.Inspect(chest))!.DisplayName, row.DisplayName);
+        Assert.Equal(expectedSource, row.DisplayNameSource);
+        Assert.False(string.IsNullOrWhiteSpace(row.DisplayName));
     }
 
     [Fact]

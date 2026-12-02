@@ -255,6 +255,11 @@ public sealed record SkillBuildCheck(EntityId Player, SkillBuildProblem Problem,
     string? IKilnResult.Reason => Ok ? null : Reason;
     /// <summary>The name players see for <see cref="Node"/>; never null ("" when the problem names no node).</summary>
     public string NodeDisplayName => Node == 0 ? "" : DisplayNames.SkillNode(Node).Name;
+    /// <summary>The problem node's name, as <see cref="NodeDisplayName"/>, or "Skill build" when no node is named.
+    /// Never null or empty.</summary>
+    public string DisplayName => Node == 0 ? "Skill build" : NodeDisplayName;
+    /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
+    public DisplayNameSource DisplayNameSource => Node == 0 ? DisplayNameSource.Derived : DisplayNames.SkillNode(Node).Source;
     /// <summary>The outcome on one line, for a log.</summary>
     public override string ToString() => Ok ? $"build ok: {Order.Count} unlock(s), {PointsNeeded} of {PointsHave} points" : $"build: {Reason}";
 }

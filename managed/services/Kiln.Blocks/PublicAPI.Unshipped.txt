@@ -9,6 +9,8 @@ Kiln.SkillRespecPrice.BaseChestsPay.init -> void
 Kiln.SkillRespecPrice.Count.get -> int
 Kiln.SkillRespecPrice.Count.init -> void
 Kiln.SkillRespecPrice.Deconstruct(out Kiln.EntityId Player, out Kiln.ItemId Item, out int Count, out int PointsSpent, out bool? FreeSkills, out System.Collections.Generic.IReadOnlyList<Kiln.SkillRespecSource>! Sources, out bool BaseChestsPay, out bool LinksPay, out string! Reason) -> void
+Kiln.SkillRespecPrice.DisplayName.get -> string!
+Kiln.SkillRespecPrice.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SkillRespecPrice.Equals(Kiln.SkillRespecPrice? other) -> bool
 Kiln.SkillRespecPrice.FreeSkills.get -> bool?
 Kiln.SkillRespecPrice.FreeSkills.init -> void
@@ -29,6 +31,8 @@ Kiln.SkillRespecPrice.Sources.get -> System.Collections.Generic.IReadOnlyList<Ki
 Kiln.SkillRespecPrice.Sources.init -> void
 Kiln.SkillRespecSource
 Kiln.SkillRespecSource.Deconstruct(out Kiln.SkillRespecSourceKind Kind, out Kiln.EntityId Entity, out long Holds, out int Take) -> void
+Kiln.SkillRespecSource.DisplayName.get -> string!
+Kiln.SkillRespecSource.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SkillRespecSource.Entity.get -> Kiln.EntityId
 Kiln.SkillRespecSource.Entity.init -> void
 Kiln.SkillRespecSource.Equals(Kiln.SkillRespecSource other) -> bool

@@ -605,6 +605,8 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 ## SkillBuildCheck `upcoming` — What `Progression.CheckBuild` found: the build can be restored (`SkillBuildCheck.Ok`, with an `SkillBuildCheck.Order`), or the first reason it cannot.
 - `SkillBuildCheck(EntityId Player, SkillBuildProblem Problem, uint Node, int Level, int CurrentLevel, int MaxLevel, int PointsNeeded, int PointsHave, IReadOnlyList<uint> Order, string Reason)`
 - `CurrentLevel { get; init; } -> int` — NeedsReset: the player's level of `Node` now.
+- `DisplayName { get; } -> string` — The problem node's name, as `SkillBuildCheck.NodeDisplayName`, or "Skill build" when no node is named.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `SkillBuildCheck.DisplayName` comes from.
 - `Level { get; init; } -> int` — The build's level of `Node` (NeedsReset: 0 when the build lacks it).
 - `MaxLevel { get; init; } -> int` — BadLevel: the node's highest level (0: a plain node, level 1 only).
 - `Node { get; init; } -> uint` — The node the problem is about; 0 when none.

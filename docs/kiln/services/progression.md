@@ -91,7 +91,8 @@ foreach (var node in check.Order)
   1..`MaxLevel`), `NeedsReset` (the player has `Node` at `CurrentLevel` and the build has it lower, `Level` 0 = not at
   all: unlocks only add), `ShadowNode`, `NotConnected` or `ListFull` (while planning), `NotEnoughPoints` (`PointsNeeded`
   of `PointsHave`).
-  Root nodes may be listed; they need nothing.
+  Root nodes may be listed; they need nothing. `SkillBuildNode` and `SkillBuildCheck` have never-empty `DisplayName`
+  and `DisplayNameSource` properties; the check names the problem node, or `Skill build` when it names no node.
 - **The game's own link rule:** kiln.progression copies the player's node list and runs the game's link check
   (`SkillReachable`) and node setter on the copy, one level of every reachable node per pass, then the game's
   whole-tree connectivity check (`SkillTreeConnected`) on the result. Nothing re-implements the links. The player's own

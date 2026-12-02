@@ -413,7 +413,7 @@ read-only.
 
 | `SkillRespecPrice` | What |
 |---|---|
-| `Item`, `ItemDisplayName` | the reset's item: the game's own (its payer's constant, sigdb `respec/item`; Runes) |
+| `Item`, `ItemDisplayName`, `DisplayName`, `DisplayNameSource` | the reset's item: the game's own (its payer's constant, sigdb `respec/item`; Runes). `DisplayName` is the item's never-empty player-facing name; its source follows the usual game text, Kiln catalog, mod text, derived-name chain |
 | `Count` | what the reset charges now: `PointsSpent`, or 0 when the world's free-skills flag is on or nothing is spent |
 | `PointsSpent` | the points spent as the reset sums them: Kiln shadow nodes included, a level taken under `PlayerRules.SkillCost` counted as paid |
 | `FreeSkills` | the world's free-skills flag, read with the game's own function (sigdb `respec/FreeSkills`); null when it did not resolve. Off on every shipped build Kiln has read (server 26430253 / 27054986, clients 26430625 / 27054636 / 27063612) |
@@ -421,6 +421,11 @@ read-only.
 | `Available`, `Affordable` | what the sources hold together; whether it covers `Count` |
 | `BaseChestsPay`, `LinksPay` | the base's Magic chests pay (the player's right), the links pay on this server (`crafting.respec_sources`) |
 | `Ok`, `Reason` | no price for an entity that is not a player in game, or before the player's points read |
+
+Each source also has a never-empty `DisplayName` and `DisplayNameSource`: the game's renamed-container text, else the
+entity's existing template-name chain, else a readable kind/entity name (`Bag` for the player's bag). Names are captured
+with the price on the tick thread; displaying a source later does not read the entity or require the tick thread.
+Missing optional name services do not hide price data.
 
 Native: `KilnStationsApi.respec_sources` (kiln-items, appended; `KilnRespecPayInfo`, `KilnRespecSource`). Host test:
 `native/services/items/tests/respec_price_logic_test.sh`; the sigdb probe on static copies: `respec_price_sigdb_test.py`.

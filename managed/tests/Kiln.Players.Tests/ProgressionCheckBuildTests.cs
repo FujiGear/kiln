@@ -115,6 +115,35 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     }
 
     [Fact]
+    public void Build_nodes_and_checks_have_the_standard_display_name_contract()
+    {
+        Answer(0, new Progression.NativePlanResult { Problem = 3, Node = 0x99 });
+        var check = Progression.CheckBuild(new EntityId(1), [new SkillBuildNode(0x99, 1)]);
+        foreach (object value in new object[] { new SkillBuildNode(0x99, 1), check,
+                     new SkillBuildCheck(new EntityId(1), SkillBuildProblem.None, 0, 0, 0, 0, 0, 0, [], "") })
+        {
+            var name = value.GetType().GetProperty("DisplayName");
+            Assert.NotNull(name);
+            Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(name.GetValue(value))));
+            var source = value.GetType().GetProperty("DisplayNameSource");
+            Assert.NotNull(source);
+            Assert.IsType<DisplayNameSource>(source.GetValue(value));
+        }
+    }
+
+    [Fact]
+    public void The_plan_mirrors_and_appended_table_slot_match_the_native_header()
+    {
+        Assert.Equal(8, System.Runtime.InteropServices.Marshal.SizeOf<Progression.NativePlanEntry>());
+        Assert.Equal(48, System.Runtime.InteropServices.Marshal.SizeOf<Progression.NativePlanResult>());
+        Assert.Equal((nint)24, System.Runtime.InteropServices.Marshal.OffsetOf<Progression.NativePlanResult>("Need"));
+        Assert.Equal((nint)40, System.Runtime.InteropServices.Marshal.OffsetOf<Progression.NativePlanResult>("Steps"));
+        var tail = typeof(Progression).GetNestedType("TableTail", System.Reflection.BindingFlags.NonPublic)!;
+        Assert.Equal((nint)104, System.Runtime.InteropServices.Marshal.OffsetOf(tail, "Plan"));
+        Assert.Equal(112, System.Runtime.InteropServices.Marshal.SizeOf(tail));
+    }
+
+    [Fact]
     public void It_is_a_tick_thread_member_of_kiln_progression()
     {
         var m = typeof(Progression).GetMethod(nameof(Progression.CheckBuild))!;

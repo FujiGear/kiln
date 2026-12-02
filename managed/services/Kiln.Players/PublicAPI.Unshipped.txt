@@ -5,6 +5,8 @@ Kiln.SkillBuildCheck.<Clone>$() -> Kiln.SkillBuildCheck!
 Kiln.SkillBuildCheck.CurrentLevel.get -> int
 Kiln.SkillBuildCheck.CurrentLevel.init -> void
 Kiln.SkillBuildCheck.Deconstruct(out Kiln.EntityId Player, out Kiln.SkillBuildProblem Problem, out uint Node, out int Level, out int CurrentLevel, out int MaxLevel, out int PointsNeeded, out int PointsHave, out System.Collections.Generic.IReadOnlyList<uint>! Order, out string! Reason) -> void
+Kiln.SkillBuildCheck.DisplayName.get -> string!
+Kiln.SkillBuildCheck.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SkillBuildCheck.Equals(Kiln.SkillBuildCheck? other) -> bool
 Kiln.SkillBuildCheck.Level.get -> int
 Kiln.SkillBuildCheck.Level.init -> void
