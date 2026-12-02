@@ -298,7 +298,7 @@ impl Waiting {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn waiting(&self) -> usize {
         self.list.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
