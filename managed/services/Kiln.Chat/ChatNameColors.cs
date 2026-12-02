@@ -82,8 +82,12 @@ public static unsafe partial class Chat
         {
             if (player.IsNone) throw new ArgumentException("no player", nameof(player));
             var mod = ModCalls.Caller;
-            if (mod is not null) ModCalls.Watch(mod);
-            ChatNameColorsServer.Set(mod?.Info.Id ?? "kiln", player, color);
+            if (mod is not null)
+            {
+                if (!mod.Alive) return;
+                ModCalls.Watch(mod);
+            }
+            ChatNameColorsServer.Set(mod, player, color);
         }
 
         /// <summary>The colour <paramref name="player"/>'s name is drawn in (<see cref="NameColor"/>, by any mod);
@@ -97,13 +101,13 @@ public static unsafe partial class Chat
 internal static class ChatNameColorsServer
 {
     /// <summary>A person: their Steam id, else their character, else (neither known) the session entity.</summary>
-    internal readonly record struct Person(ulong SteamId, Guid CharacterId, uint Entity)
+    internal readonly record struct Person(ulong SteamId, Guid CharacterId, EntityRef Entity)
     {
-        internal static Person Of(PlayerRef p) => p.SteamId != 0 ? new(p.SteamId, Guid.Empty, 0)
-            : p.CharacterId != Guid.Empty ? new(0, p.CharacterId, 0) : new(0, Guid.Empty, p.Entity.Id.Value);
+        internal static Person Of(PlayerRef p) => p.SteamId != 0 ? new(p.SteamId, Guid.Empty, EntityRef.None)
+            : p.CharacterId != Guid.Empty ? new(0, p.CharacterId, EntityRef.None) : new(0, Guid.Empty, p.Entity);
 
         internal bool Is(PlayerRef p, EntityId entity) => SteamId != 0 ? p.SteamId == SteamId
-            : CharacterId != Guid.Empty ? p.CharacterId == CharacterId : Entity != 0 && entity.Value == Entity;
+            : CharacterId != Guid.Empty ? p.CharacterId == CharacterId : !Entity.IsNone && p.Entity == Entity && entity == Entity.Id;
     }
 
     private sealed record Entry(string Mod, Person Person, TextColor Color, long Seq);
@@ -116,11 +120,14 @@ internal static class ChatNameColorsServer
     /// <summary>Moves on every change (the tick resends only then, or when a client or player came).</summary>
     internal static int Version { get; private set; }
 
-    internal static void Set(string mod, PlayerRef player, TextColor color)
+    internal static void Set(ModContext? owner, PlayerRef player, TextColor color)
     {
         var person = Person.Of(player);
         lock (Gate)
         {
+            // The retire handler takes this lock too: an async call racing unload cannot add state after cleanup.
+            if (owner is { Alive: false }) return;
+            var mod = owner?.Info.Id ?? "kiln";
             if (!_retiring)
             {
                 _retiring = true;
@@ -165,9 +172,11 @@ internal static class ChatNameColorsServer
         lock (Gate)
         {
             if (Entries.Count == 0) return [];
-            foreach (var (account, pr, entity) in players)
+            // An account shared by two rows cannot identify a speaker safely. Leave it uncoloured, regardless of order.
+            foreach (var group in players.GroupBy(p => p.Account))
             {
-                if (account == 0 || table.ContainsKey(account)) continue;
+                if (group.Key == 0 || group.Count() != 1) continue;
+                var (account, pr, entity) = group.Single();
                 Entry? best = null;
                 foreach (var e in Entries)
                     if (e.Person.Is(pr, entity) && (best is null || e.Seq > best.Seq)) best = e;

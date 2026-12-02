@@ -84,6 +84,17 @@ public sealed class ChatNameColorsTests : KilnTest
     }
 
     [Fact]
+    public void An_unloaded_mod_cannot_restore_its_name_colours()
+    {
+        var mod = NewMod("ranks");
+        As(mod, () => Chat.Styles.NameColor(Ada, TextColor.Gold));
+        mod.Retire();
+        Assert.Equal(TextColor.Inherit, Chat.Styles.NameColorOf(Ada));
+        As(mod, () => Chat.Styles.NameColor(Ada, TextColor.Red));  // a late async continuation still holds its context
+        Assert.Equal(TextColor.Inherit, Chat.Styles.NameColorOf(Ada));
+    }
+
+    [Fact]
     public void The_table_lists_the_connected_players_with_a_colour()
     {
         Chat.Styles.NameColor(Ada, TextColor.Gold);
@@ -100,6 +111,27 @@ public sealed class ChatNameColorsTests : KilnTest
             table.OrderBy(e => e.Account));
         // a later session of the same entity number is another person when no id is known
         Assert.Empty(ChatNameColorsServer.Table([(0xC3ul, new PlayerRef(0, Guid.Empty, new EntityRef(new EntityId(14), 1)), new EntityId(14))]));
+    }
+
+    [Fact]
+    public void A_reused_entity_does_not_inherit_a_session_only_colour()
+    {
+        Chat.Styles.NameColor(Cy, TextColor.Aqua);
+        var later = new PlayerRef(0, Guid.Empty, new EntityRef(Cy.Entity.Id, Cy.Entity.Serial + 1));
+        Assert.Equal(TextColor.Inherit, Chat.Styles.NameColorOf(later));
+        Assert.Empty(ChatNameColorsServer.Table([(0xC3ul, later, later.Entity.Id)]));
+    }
+
+    [Fact]
+    public void An_ambiguous_account_is_not_coloured_in_either_player_order()
+    {
+        Chat.Styles.NameColor(Ada, TextColor.Gold);
+        Chat.Styles.NameColor(Bo, TextColor.Red);
+        (ulong Account, PlayerRef Ref, EntityId Entity)[] players = [
+            (0xA1ul, Ada, Ada.Entity.Id), (0xA1ul, Bo, Bo.Entity.Id),
+        ];
+        Assert.Empty(ChatNameColorsServer.Table(players));
+        Assert.Empty(ChatNameColorsServer.Table(players.Reverse()));
     }
 
     private sealed class Client(string name, ulong account, PlayerRef who, bool draws)
