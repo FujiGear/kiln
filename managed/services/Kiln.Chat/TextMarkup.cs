@@ -48,6 +48,7 @@ internal static class TextMarkup
         var stack = new List<Frame> { new("", default, null, null) };
         var buf = new StringBuilder();
         var bufStart = 0;
+        var i = 0;
 
         void Flush()
         {
@@ -61,10 +62,10 @@ internal static class TextMarkup
         {
             var f = stack[^1];
             stack.RemoveAt(stack.Count - 1);
-            stack[^1].Children.Add(ChatText.Node(f.Style, f.Click, f.Hover, f.Children));
+            try { stack[^1].Children.Add(ChatText.Node(f.Style, f.Click, f.Hover, f.Children)); }
+            catch (ArgumentException e) { throw new ParseError($"{e.Message} (at {i})"); }
         }
 
-        var i = 0;
         while (i < s.Length)
         {
             var c = s[i];
@@ -80,7 +81,8 @@ internal static class TextMarkup
                 var end = TagEnd(s, i);
                 if (end < 0) throw new ParseError($"tag at {i} has no '>'");
                 Flush();
-                Tag(s, i, end, stack, nesting, Pop);
+                try { Tag(s, i, end, stack, nesting, Pop); }
+                catch (ArgumentException e) { throw new ParseError($"{e.Message} (tag at {i})"); }
                 i = end + 1;
                 continue;
             }
@@ -91,12 +93,16 @@ internal static class TextMarkup
         Flush();
         while (stack.Count > 1) Pop();
         var root = stack[0].Children;
-        return root.Count switch
+        try
         {
-            0 => ChatText.Empty,
-            1 => root[0],
-            _ => ChatText.Node(default, null, null, root),
-        };
+            return root.Count switch
+            {
+                0 => ChatText.Empty,
+                1 => root[0],
+                _ => ChatText.Node(default, null, null, root),
+            };
+        }
+        catch (ArgumentException e) { throw new ParseError($"{e.Message} (at {i})"); }
     }
 
     // The '>' that ends the tag starting at `start`, skipping quoted arguments; -1 when none.

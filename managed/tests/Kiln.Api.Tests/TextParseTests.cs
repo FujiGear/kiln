@@ -82,6 +82,16 @@ public sealed class TextParseTests : KilnTest
     }
 
     [Fact]
+    public void Model_limit_errors_also_name_the_source_position()
+    {
+        var markup = "ab" + string.Concat(Enumerable.Repeat("<b>", 9)) + "deep";
+        Assert.False(ChatText.TryParse(markup, out var text, out var error));
+        Assert.Same(ChatText.Empty, text);
+        Assert.Matches(@"\bat \d+", error!);
+        Assert.Contains(error!, Assert.Throws<FormatException>(() => ChatText.Parse(markup)).Message);
+    }
+
+    [Fact]
     public void Legacy_codes()
     {
         var t = ChatText.Legacy("&6Gold &lbold&r plain &cred &&1 &zno");
