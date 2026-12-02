@@ -244,6 +244,38 @@ int main() {
         auto r = run({o}, game_tx());
         check(r.rows.empty(), "an arrival with no holder found: no row");
     }
+    // 21. (review-items-received) GiveEquip of the item the player already wears: the old piece moves to the backpack (an
+    // item entity moved inside), the new one is created in the equipment slot. The new piece is received.
+    {
+        auto r = run({other(P, slot(100, 3)), take_moved(P, slot(100, 3), SWORD, 1, 9, true), put_moved(P, slot(P, 5), SWORD, 1, 9),
+                      put_new(P, slot(100, 3), SWORD, 1), other(P, slot(100, 3))},
+                     kiln_tx(42, 7), 64, {0, 0, 0, 4300, 0});
+        check(r.rows.size() == 1 && at(r, 0).pide == 4300 && at(r, 0).kind == KILN_RECEIVED_CREATED && at(r, 0).owner == 42 &&
+                  (at(r, 0).flags & KILN_RECEIVED_GEAR),
+              "GiveEquip over a worn piece of the same item: the new piece is received (the old one only moved inside)");
+    }
+    // 22. (review-items-received) a swap of two pieces of gear of the same item between a chest and the player: the
+    // player's piece goes in, the chest's comes out. The chest's piece (its own item entity) is received.
+    {
+        auto r = run({take_moved(P, slot(P, 0), SWORD, 1, 9, true), take_moved(C, slot(C, 0), SWORD, 1, 8),
+                      put_moved(P, slot(P, 0), SWORD, 1, 8), put_moved(C, slot(C, 0), SWORD, 1, 9, false)},
+                     game_tx(P));
+        check(r.rows.size() == 1 && at(r, 0).pide == 8 && at(r, 0).count == 1 && at(r, 0).source == C &&
+                  at(r, 0).kind == KILN_RECEIVED_INVENTORY,
+              "a same-item gear swap with a chest: the chest's piece is received, by its item entity");
+    }
+    // 23. (review-items-received) a loot-all of 70 one-item stacks of wood into the player, room for 64 rows: the stacks
+    // of one item from one holder are one row, nothing truncated
+    {
+        std::vector<Op> ops;
+        for (uint32_t k = 0; k < 70; ++k) {
+            ops.push_back(take_moved(C, slot(C, k), WOOD, 1));
+            ops.push_back(put_moved(P, slot(P, k), WOOD, 1));
+        }
+        auto r = run(ops, game_tx(P, C, true));
+        check(!r.truncated && r.rows.size() == 1 && at(r, 0).count == 70 && at(r, 0).slot == slot(P, 0),
+              "70 stacks of wood from one chest in one transaction: one row of 70, not truncated");
+    }
     std::printf("received logic: %d passed, %d failed\n", passes, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

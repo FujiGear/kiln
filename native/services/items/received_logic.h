@@ -7,7 +7,8 @@
 // The rule (docs/kiln/services/items.md "Items received"): per player and item, what arrived in the player's
 // inventories (the game's own arrivals: a created stack, or the put half of a move) minus what left that same player in
 // the same transaction (a take, or the take half of a move). Gear first pairs by item entity: an item entity that left
-// and arrived in one player moved inside. Only a positive net is received.
+// and arrived in one player moved inside. Only a positive net is received; a piece of gear arriving with an item entity
+// that did not leave the player is received on its own, whatever else left.
 #pragma once
 #include <cstdint>
 
@@ -84,27 +85,31 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
     for (uint32_t i = 0; i < n; ++i) {
         const Op& first = ops[i];
         if (used[i] || !arrival(first.kind) || !first.player || first.amount == 0 || first.holder == 0) continue;
-        // the first arrival of this (player, item) not yet handled: handle all of them now
+        // the first arrival of this (player, item) not yet handled: handle all of them now (an arrival the pass above
+        // found moved inside is no first one: review-items-received, GiveEquip over a worn piece of the same item)
         bool seen = false;
         for (uint32_t k = 0; k < i && !seen; ++k)
-            seen = arrival(ops[k].kind) && ops[k].player && ops[k].holder == first.holder && ops[k].item == first.item &&
-                   ops[k].amount != 0;
+            seen = !used[k] && arrival(ops[k].kind) && ops[k].player && ops[k].holder == first.holder &&
+                   ops[k].item == first.item && ops[k].amount != 0;
         if (seen) continue;
         const uint32_t player = first.holder, item = first.item;
+        // A piece of gear that arrives with its item entity did not leave this player (the pass above): it is received
+        // whatever else left (a same-item swap with a chest). What left the player nets against the other arrivals:
+        // stacks, and created gear (an item entity taken and one made in its place is a re-creation, no row).
         uint64_t in = 0, out_of = 0;
         for (uint32_t k = 0; k < n; ++k) {
             const Op& o = ops[k];
             if (used[k] || o.item != item || o.holder != player) continue;
-            if (arrival(o.kind) && o.player) in += o.amount;
+            if (arrival(o.kind) && o.player) in += o.pide ? 0 : o.amount;
             else if (take(o.kind)) out_of += o.amount;
         }
-        if (in <= out_of) continue;
-        uint64_t left = in - out_of;
-        for (uint32_t k = i; k < n && left; ++k) {
+        uint64_t left = in > out_of ? in - out_of : 0;
+        for (uint32_t k = i; k < n; ++k) {
             const Op& a = ops[k];
             if (used[k] || !arrival(a.kind) || !a.player || a.holder != player || a.item != item || a.amount == 0) continue;
-            const uint32_t count = static_cast<uint32_t>(a.amount < left ? a.amount : left);
-            left -= count;
+            if (!a.pide && !left) continue;
+            const uint32_t count = a.pide ? a.amount : static_cast<uint32_t>(a.amount < left ? a.amount : left);
+            if (!a.pide) left -= count;
             // where it came from: a take of the same item (the same item entity for gear) from another holder
             uint32_t from = 0;
             for (uint32_t j = 0; j < n && !from; ++j) {
@@ -112,6 +117,21 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
                 if (!take(t.kind) || t.item != item || t.holder == player || t.holder == 0) continue;
                 if (a.pide != 0 && t.pide != a.pide) continue;
                 from = t.holder;
+            }
+            // a moved stack (no item entity, nothing to read after the commit) from the same holder as an earlier row of
+            // this player and item joins that row, so a loot-all of many stacks is one row, not cap rows and truncated
+            if (a.kind == OpKind::PutMoved && !a.pide) {
+                const uint32_t kind = from ? KILN_RECEIVED_INVENTORY : KILN_RECEIVED_UNKNOWN;
+                const uint32_t source = from ? from : tx.source;
+                bool joined = false;
+                for (uint32_t w = 0; w < out.rows && !joined; ++w) {
+                    KilnItemsReceived& m = rows[w].r;
+                    if (rows[w].read_after || m.pide || m.player != player || m.item != item || m.kind != kind || m.source != source)
+                        continue;
+                    m.count += count;
+                    joined = true;
+                }
+                if (joined) continue;
             }
             if (out.rows >= cap) {
                 out.truncated = true;
