@@ -142,7 +142,11 @@ Reading write(const Reading& r, const Plan& p) {
     Reading n = r;
     n.adder += p.adder_delta;
     n.max = n.base + n.adder;
-    if (r.max > 0) n.current = static_cast<int32_t>(static_cast<int64_t>(r.current) * n.max / r.max);
+    if (r.max > 0) {
+        n.current = static_cast<int32_t>(static_cast<int64_t>(r.current) * n.max / r.max);
+        // server 27054986's ScaleToNewMax (0x3ec83..0x3ec95): a nonzero current whose share truncates to 0 stays at 1.
+        if (n.current == 0 && r.current != 0) n.current = 1;
+    }
     if (p.set_current) n.current = p.current;
     return n;
 }
@@ -257,6 +261,23 @@ void plan() {
     CHECK(many.size() == 0, "clear");
 }
 
+void health_floor() {
+    Book book;
+    bool full = false;
+    Entry* e = book.raise(5000, A, 400, kSpawnStamp, &full);
+    Reading r = rd(119, 119, 0);
+    Plan p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(5000, p, r);
+    book.release(5000, A);
+    // The game's ScaleToNewMax keeps a living creature at 1 when its share would truncate to 0; a dead one stays dead.
+    r.current = 1;
+    p = kc::maxhp::plan(*e, r);
+    CHECK(write(r, p).current == 1, "release at 1/400 must keep the game's living-health floor");
+    r.current = 0;
+    CHECK(write(r, p).current == 0, "release must not revive a dead creature");
+}
+
 void identity() {
     using kc::maxhp::same_entity;
     CHECK(same_entity(kSpawnStamp, kSpawnStamp) && !same_entity(kSpawnStamp, kOtherSpawn), "SpawnTime stamps");
@@ -272,6 +293,7 @@ int main() {
     slots();
     plan();
     identity();
+    health_floor();
     if (const char* path = std::getenv("KILN_ATTR_RESOURCE"); path && *path) {
         std::ifstream f(path, std::ios::binary);
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
