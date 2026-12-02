@@ -476,6 +476,69 @@ namespace Kiln.Sigs.Items
 
 namespace Kiln.Sigs.Routines
 {
+    /// <summary>The game function <c>routines/BaseAdoption</c> as a typed hook and call: <c>void (ptr ctx)</c> (sigdb descriptor;
+    /// its code reads [rcx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/BaseAdoption</c> is on when the symbol resolved
+    /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused
+    /// with the reason and a direct call throws.
+    /// <para>A matching fingerprint does not prove complete type identity: f32 versus f64, two types in one stack slot,
+    /// integer versus pointer, aggregate layout, and the extent of a return buffer are not told apart. Review these
+    /// meanings for this executable; a matching fingerprint is not a substitute for that review.</para></summary>
+    public static unsafe class BaseAdoption
+    {
+        /// <summary>The sigdb symbol.</summary>
+        public const string Symbol = "routines/BaseAdoption";
+
+        /// <summary>The descriptor's capability row: on when the symbol resolved and its code fits the descriptor.</summary>
+        public const string Capability = "sig/routines/BaseAdoption";
+
+        /// <summary>The descriptor as kiln.hooks takes it.</summary>
+        [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        public static readonly global::Kiln.SigDescriptor Descriptor = new(Symbol, global::Kiln.SigKind.Void, 0, false, global::Kiln.SigInvoke.None,
+            new global::Kiln.SigArg("ctx", global::Kiln.SigKind.Ptr, 8));
+
+        /// <summary>One call of the function in flight, inside a <see cref="Handler"/>: its arguments (read and write; a
+        /// narrow integer is masked to its type), <see cref="CallOriginal"/> and <see cref="Skip"/>. Valid during
+        /// the handler only.</summary>
+        public readonly ref struct Call
+        {
+            private readonly global::Kiln.SigCall _c;
+
+            internal Call(global::Kiln.SigCall c) => _c = c;
+
+            /// <summary>Argument 1 <c>ctx</c> (ptr, rcx).</summary>
+            public nint Ctx { get => unchecked((nint)(long)_c.Int(0)); set => _c.SetInt(0, unchecked((ulong)(long)value)); }
+
+            /// <summary>Runs the rest of the hook chain and the game's function once, with the arguments as they are now;
+            /// a second call does nothing. Without it (and without <see cref="Skip"/>) the function runs after the handler.</summary>
+            public void CallOriginal() => _c.CallOriginal();
+
+            /// <summary>Whether <see cref="CallOriginal"/> ran.</summary>
+            public bool OriginalCalled => _c.OriginalCalled;
+
+            /// <summary>Ends the call without the game's function: the caller gets nothing. After
+            /// <see cref="CallOriginal"/> it changes nothing.</summary>
+            public void Skip() => _c.Skip();
+        }
+
+        /// <summary>A handler of the function: it gets the call in flight by reference.</summary>
+        public delegate void Handler(ref Call call);
+
+        /// <summary>Hooks the function: <paramref name="handler"/> runs on every call, on the calling thread (game worker
+        /// threads too), in priority order (higher first). An accepted request can be pending until the next safe Pre:
+        /// inspect the result's Pending and Handle.State. Removed with the handle or when the mod unloads. Refused
+        /// (<c>Ok</c> false with the reason; a <see cref="global::Kiln.HookRefusedEvent"/> is posted) when the function's code
+        /// does not fit the descriptor on this game build or the symbol does not resolve.</summary>
+        /// <exception cref="global::System.ArgumentNullException">A null handler.</exception>
+        /// <exception cref="global::Kiln.KilnUnavailableException"><c>hooks.typed</c> is off (a core without typed links).</exception>
+        /// <exception cref="global::System.InvalidOperationException">The calling mod is not advanced, or has unloaded.</exception>
+        [global::Kiln.AdvancedApi, global::Kiln.AnyThread, global::Kiln.RequiresCapability("hooks.typed")]
+        public static global::Kiln.HookResult Detour(Handler handler, int priority = 0)
+        {
+            if (handler is null) throw new global::System.ArgumentNullException(nameof(handler));
+            return global::Kiln.TypedHooks.Detour(Descriptor, c => { var call = new Call(c); handler(ref call); }, priority);
+        }
+    }
+
     /// <summary>The game function <c>routines/DecideTask</c> as a typed hook and call: <c>void (ptr ctx, u8 phase)</c> (sigdb descriptor;
     /// its code reads [rcx, rdx]). It has no direct call (its descriptor says <c>invoke: none</c>): hook it only. Advanced mods only. Its capability row <c>sig/routines/DecideTask</c> is on when the symbol resolved
     /// and the function's code fits the descriptor on this game build; when it does not, <see cref="Detour"/> is refused

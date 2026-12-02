@@ -35,8 +35,9 @@ public sealed class SigsGeneratorTests
         Assert.Equal(new[]
         {
             "GetComponent", "abilities/RegisterNative", "items/AttrChanged", "items/AttrFind", "items/GetItemVolume",
-            // kiln.routines' seven (dev.31: the villager worker, its chooser, the setters, the sleep check, the commands)
-            "routines/DecideTask", "routines/FinishState", "routines/ProcessCommands", "routines/SetDecision", "routines/SetState",
+            // kiln.routines' eight (dev.31: the villager worker, its chooser, the setters, the sleep check, the commands;
+            // 32.9: the base adoption that restores a villager's home)
+            "routines/BaseAdoption", "routines/DecideTask", "routines/FinishState", "routines/ProcessCommands", "routines/SetDecision", "routines/SetState",
             "routines/SleepCheck", "routines/VillagerWorker",
             "rules/QuatRotate", "time/GetGameTime", "time/SetTimeScale", "weather/SampleAt", "world/ReadOther",
         }, m.Sigs.Keys);

@@ -1,1 +1,15 @@
 #nullable enable
+Kiln.Sigs.Routines.BaseAdoption
+Kiln.Sigs.Routines.BaseAdoption.Call
+Kiln.Sigs.Routines.BaseAdoption.Call.Call() -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.CallOriginal() -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.Ctx.get -> nint
+Kiln.Sigs.Routines.BaseAdoption.Call.Ctx.set -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.OriginalCalled.get -> bool
+Kiln.Sigs.Routines.BaseAdoption.Call.Skip() -> void
+Kiln.Sigs.Routines.BaseAdoption.Handler
+const Kiln.Sigs.Routines.BaseAdoption.Capability = "sig/routines/BaseAdoption" -> string!
+const Kiln.Sigs.Routines.BaseAdoption.Symbol = "routines/BaseAdoption" -> string!
+static Kiln.Sigs.Routines.BaseAdoption.Detour(Kiln.Sigs.Routines.BaseAdoption.Handler! handler, int priority = 0) -> Kiln.HookResult!
+static readonly Kiln.Sigs.Routines.BaseAdoption.Descriptor -> Kiln.SigDescriptor!
+virtual Kiln.Sigs.Routines.BaseAdoption.Handler.Invoke(ref Kiln.Sigs.Routines.BaseAdoption.Call call) -> void
