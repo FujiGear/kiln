@@ -618,17 +618,32 @@ public sealed class SfiCatalogTests : IDisposable
         const string values = """{ "stack": { "value": 200, "control": "slider" } }""";
         var removed = Package(Path.Combine(Mods, "better-stacks"), "better-stacks", on: false, caps: "patch", marker: "eml", launcher: "EML", settings: values);
         Package(Path.Combine(Mods, "marker-only"), "marker-only", on: false, caps: "patch", marker: "eml", launcher: "EML", settings: values);
-        Profile();
-        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { new
+        var on = Package(Path.Combine(Mods, "still-on"), "still-on", marker: "eml", launcher: "EML");
+        var kept = Package(Path.Combine(Mods, "profile-off"), "profile-off", on: false, marker: "eml", launcher: "EML");
+        var other = Package(Path.Combine(Mods, "other-install"), "other-install", on: false, marker: "eml", launcher: "EML");
+        var warned = Package(Path.Combine(Mods, "warned"), "warned", on: false, marker: "eml", launcher: "EML");
+        var selected = Package(Path.Combine(Mods, "selected"), "selected", on: false, marker: "eml", launcher: "EML");
+        Package(Path.Combine(Mods, "hand"), "hand", on: false, launcher: "EML");
+        Profile(("shroudforge", "profile-off", kept, false), ("eml", "profile-off", kept, false));
+        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { removed, on, kept, other, warned, selected }.Select(p => new
         {
-            path = removed, marker = new { format = 1, kind = "eml", id = "better-stacks", version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
+            path = p == other ? Path.Combine(_root, "another-installation", "mods", "other-install") : p,
+            marker = new { format = 1, kind = "eml", id = Path.GetFileName(p), version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
             files = new Dictionary<string, string>(),
-        } }));
+        })));
         SfStatus("kiln");
-        WriteSfi(Record("running", [Pkg("better-stacks", intent: "absent", lua: "not-needed", runtime: false, epoch: null)]));
+        var warning = new JsonObject { ["revision"] = 1, ["trigger"] = "save-sensitive-off", ["presence"] = "not-applied", ["saveSensitive"] = true, ["text"] = "Warned is off. Do not save." };
+        WriteSfi(Record("running", [Pkg("better-stacks", intent: "absent", lua: "not-needed", runtime: false, epoch: null),
+            Pkg("warned", intent: "absent", lua: "not-needed", runtime: false, epoch: null, warning: warning, sensitive: true), Pkg("selected")]));
         var s = Read();
 
         Assert.DoesNotContain(s.Mods, m => m.Id == "better-stacks");
+        Assert.Equal(on, Row(s, "shroudforge", "still-on").Folder);
+        Assert.Equal(("profile", ModRunState.Disabled), (Row(s, "shroudforge", "profile-off").Source, Row(s, "shroudforge", "profile-off").State));
+        Assert.Equal(other, Row(s, "shroudforge", "other-install").Folder);
+        Assert.Equal("folder", Row(s, "shroudforge", "hand").Source);
+        Assert.Contains("Do not save", Row(s, "shroudforge", "warned").Reason);
+        Assert.Equal(ModRunState.Loaded, Row(s, "shroudforge", "selected").State);
         Assert.Equal("folder", Row(s, "shroudforge", "marker-only").Source);
         Assert.Contains("200", File.ReadAllText(Path.Combine(removed, "extended.mod.json")));
     }

@@ -502,12 +502,19 @@ public sealed class ModCatalogTests : IDisposable
         }
         var removed = Eml("better-stacks", on: false, kilns: true);
         var runs = Eml("still-on", on: true, kilns: true);
+        var kept = Eml("profile-off", on: false, kilns: true);
+        var other = Eml("other-install", on: false, kilns: true);
         Eml("marker-only", on: false, kilns: true);
         Eml("hand-made", on: false, kilns: false);
-        Profile(new());
-        Write("library-placements.json", new[] { removed, runs }.Select(p => new
+        Profile(new()
         {
-            path = p, marker = new { format = 1, kind = "eml", id = Path.GetFileName(p), version = "1.1.0", hash = UtHash },
+            ["eml"] = [new { id = "profile-off", version = "1.1.0", path = kept, enabled = false }],
+            ["shroudforge"] = [new { id = "profile-off", version = "1.1.0", path = kept, enabled = false }],
+        });
+        Write("library-placements.json", new[] { removed, runs, kept, other }.Select(p => new
+        {
+            path = p == other ? Path.Combine(_root, "another-installation", "mods", "other-install") : p,
+            marker = new { format = 1, kind = "eml", id = Path.GetFileName(p), version = "1.1.0", hash = UtHash },
             files = new Dictionary<string, string> { ["mod.json"] = "x" },
         }).ToArray());
         Write("shroudforge.json", new { pid = Pid, mode, menu = mode == "hosted" ? "kiln" : null, runtime = "running", modsDir = mods, startupPrepared = true });
@@ -515,6 +522,8 @@ public sealed class ModCatalogTests : IDisposable
         var s = Read();
 
         Assert.DoesNotContain(s.Mods, m => m.Id == "better-stacks" || m.Folder is { } f && ModCatalog.SamePath(f, removed));
+        Assert.Equal(("profile", ModRunState.Disabled), (Mod(s, "shroudforge", "profile-off").Source, Mod(s, "shroudforge", "profile-off").State));
+        Assert.Equal(other, Mod(s, "shroudforge", "other-install").Folder);
         Assert.NotEqual(ModRunState.Disabled, Mod(s, "shroudforge", "still-on").State);
         Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "marker-only").Source, Mod(s, "shroudforge", "marker-only").State));
         Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "hand-made").Source, Mod(s, "shroudforge", "hand-made").State));
