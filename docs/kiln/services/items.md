@@ -426,8 +426,8 @@ Events.On<ItemsReceivedEvent>(e =>
 - **Payload:** `Player`, `Item`, `DisplayName` (never null, as `ItemInfo.DisplayName`), `Count`, `Slot` (the first slot it
   arrived in), `ItemEntity` and `Ref` (gear: the item entity, the one the commit created for new gear), `Level` and
   `Rarity` (gear, read when posting; null for a stack or when `items.gear.read` is off), `Kind`, `Source`, `Pickup`, `Mod`,
-  `Step`, and since 0.2.0-dev.32.12 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
-  `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3212)).
+  `Step`, and since 0.2.0-dev.32.11 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
+  `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3211)).
 - **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
   corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
   named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
@@ -450,14 +450,14 @@ Events.On<ItemsReceivedEvent>(e =>
   covered as far as they pay through the game's inventory transaction, as the code read does (not seen in a lab yet).
 - C: `kiln.items.received` v1 (`kiln_items_received.h`): `listen(owner, fn, user, &handle)` (one batch of 72-byte
   `KilnItemsReceived` rows per Pre), `end`, `status` (commits read, rows, dropped, truncated, faults, why it is off). v2
-  (0.2.0-dev.32.12, check `header.size`): `listen_v2(owner, sizeof(KilnItemsReceivedV2), fn, user, &handle)`, 96-byte rows:
+  (0.2.0-dev.32.11, check `header.size`): `listen_v2(owner, sizeof(KilnItemsReceivedV2), fn, user, &handle)`, 96-byte rows:
   the v1 row, then `replaces`, `replaces_stamp`, `replaces_item`, `replaces_slot` (any other record size is refused). The
   72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. Evidence:
   `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions,
   `received_logic_test.sh`), `move_test.cpp` mode `received` (the hook against the fake inventory world),
   `received_sigdb_test.py` (the five builds), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs` and `ReplaceTests.cs`.
 
-## Replacing an item (since 0.2.0-dev.32.12)
+## Replacing an item (since 0.2.0-dev.32.11)
 `Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one
 transaction: `old` (an `ItemInstanceRef`: an event's `Ref`, a slot's `Ref`, a give result's `ItemChange.Ref`, `Items.Held`)
 is taken out of its slot in `owner`'s inventories and the new item is created, in that slot when it fits there, otherwise in
@@ -503,9 +503,11 @@ Events.On<ItemsReceivedEvent>(e =>
   - a gem slot that appeared or went since you called (the request named none and there is one, or the other way round):
     `SlotChanged`, nothing changes: read the item again and decide again.
 
-  Kiln's own re-creation (`Gems.AddSocket`, `KILN_ITEMS_REPLACE`) still refuses any gem slot, empty or not. Without kiln.world
-  (kiln.items' own program registration, a fallback) the accessor is not there: gear with a gem slot is `Refused` and kiln.log
-  says so once ("no verified WeaponGemSlot read accessor").
+  Kiln's own re-creation (`Gems.AddSocket`, `KILN_ITEMS_REPLACE`) still refuses any gem slot, empty or not. The gem-aware
+  transaction program is optional: a world without `WeaponGemSlot` keeps the original kiln.items program and all its other
+  operations. Without that optional program, or without kiln.world (kiln.items' own program registration, a fallback),
+  the accessor is not there: gear with a gem slot is `Refused` as unreadable and kiln.log says so once
+  ("no verified WeaponGemSlot read accessor").
 - **Statuses:** a give's (`Done`, `SlotChanged`, `Refused`, `NoRoom`, `Unavailable`, `Invalid`, `Dropped`); only `Done`
   changed anything. Runs in the next sim step in kiln.items' program, like a give.
 - `Items.ReplacesAvailable`: kiln.items with item instances (capability `items.instances`; the stamps are what the old item

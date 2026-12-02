@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11; the replaced item since 0.2.0-dev.32.12): which items
+# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11; the replaced item since 0.2.0-dev.32.11): which items
 # of a committed transaction players received, from where, and what a declared replacement took their place of, on fake
 # transactions (tests/received_test.cpp), on the host: no Wine, no game. The hook against the fake inventory world is
 # items-move-test's mode "received" (run.sh). Output: $KILN_OUT/items-host-tests.

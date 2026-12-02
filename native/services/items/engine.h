@@ -233,7 +233,7 @@ struct Access {
     uint64_t acc[A_COUNT] = {};
     void* ev_pickup = nullptr;
     void* ev_full = nullptr;
-    // kiln.items' program only (0.2.0-dev.32.12, gem-slot-replace): its other-read accessor of WeaponGemSlot, checked
+    // kiln.items' program only (0.2.0-dev.32.11, gem-slot-replace): its other-read accessor of WeaponGemSlot, checked
     // against the world's component map; 0 elsewhere (another program, the game's own transaction, kiln.items' own
     // registration), where a declared replacement of gear with a gem slot is refused as unreadable
     uint64_t socket = 0;
@@ -245,7 +245,7 @@ struct Job {
     KilnItemsRequest r{};
     uint32_t dye = 0;          // v7 KILN_ITEMS_DYE (from KilnItemsRequestEx)
     float durability = 1.0f;   // v7 KILN_ITEMS_DURABILITY
-    uint32_t old_item = 0;     // KILN_ITEMS_REPLACE_LINKED (KilnItemsReplaceRequest, 0.2.0-dev.32.12): the item replaced
+    uint32_t old_item = 0;     // KILN_ITEMS_REPLACE_LINKED (KilnItemsReplaceRequest, 0.2.0-dev.32.11): the item replaced
     uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have
     uint32_t old_socket = 0;   //   and the gem slot the caller saw on it (KILN_ITEMS_REPLACE_SOCKET_*)
 };
@@ -266,7 +266,7 @@ bool verify_access(const uint64_t* it, const int* singleton_slots, const int* ac
 // With the equipment program's current player entity; owns fault cleanup and never rolls back after commit starts.
 bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t* tx, KilnItemsEquipResult* result, unsigned long* code);
 
-// KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.12): the request is a whole KilnItemsReplaceRequest naming the old item (slot,
+// KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.11): the request is a whole KilnItemsReplaceRequest naming the old item (slot,
 // item entity, item, a stamp, the gem slot seen: KILN_ITEMS_REPLACE_SOCKET_NONE or _EMPTY), with no RECIPE or REPLACE and
 // its reserved words 0. submit's check; tested on the host.
 bool replace_linked_request_valid(const KilnItemsRequest* r);

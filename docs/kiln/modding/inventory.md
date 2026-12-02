@@ -84,7 +84,7 @@ source, the popup, the knowledge. Slots, rules, ledger and statuses are the plai
 nothing. To see every item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
 ([services/items.md](../services/items.md#items-received-since-020-dev3211)).
 
-### Replacing an item so other mods can follow it (since 0.2.0-dev.32.12)
+### Replacing an item so other mods can follow it (since 0.2.0-dev.32.11)
 A mod that swaps an item for another (a leveller's copy at the player's level, the next tier, a re-rolled piece) used to take
 the old one and give the new one: two transactions, and to every other mod the new piece is just something `Created` that
 nothing ties to what it replaced. A mod that tracks items (Auto Loot's salvage rules apply to looted gear only) then loses it,
@@ -118,7 +118,7 @@ Events.On<ItemsReceivedEvent>(e =>
   take then a give, Kiln's re-creation of gear (gem sockets), or a `GiveEquip` over worn gear; a mod can trust it as far as
   it trusts its own refs. Match it against refs you kept (`Ref` of earlier events, slots, results), never against item ids.
 - Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
-  [services/items.md](../services/items.md#replacing-an-item-since-020-dev3212).
+  [services/items.md](../services/items.md#replacing-an-item-since-020-dev3211).
 
 ### Checked moves
 

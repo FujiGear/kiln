@@ -85,7 +85,7 @@ enum {
     KILN_ITEMS_DYE = 0x1000u,            /* give gear dyed with KilnItemsRequestEx.dye (needs the Ex request) */
     KILN_ITEMS_DURABILITY = 0x2000u,     /* give gear at KilnItemsRequestEx.durability (0..1 of its max; needs the Ex
                                             request), as the game's DurabilityPercentageInit sets it */
-    /* since 0.2.0-dev.32.12 (KILN_ITEMS_HAS_REPLACE_LINKED in KilnItemsStatus2.reserved; an older kiln.items refuses the
+    /* since 0.2.0-dev.32.11 (KILN_ITEMS_HAS_REPLACE_LINKED in KilnItemsStatus2.reserved; an older kiln.items refuses the
        flag with KILN_ERR_INVALID_ARGUMENT) */
     KILN_ITEMS_REPLACE_LINKED = 0x4000u, /* give `count` x `item` in place of one particular item, which the new item's
                                             items-received row then names (kiln_items_received.h KilnItemsReceivedV2):
@@ -129,7 +129,7 @@ typedef struct KilnItemsRequestEx {
     uint32_t reserved[2];/* 0 */
 } KilnItemsRequestEx;
 
-/* Since 0.2.0-dev.32.12: a give with KILN_ITEMS_REPLACE_LINKED passes this, ex.base.size = sizeof(KilnItemsReplaceRequest)
+/* Since 0.2.0-dev.32.11: a give with KILN_ITEMS_REPLACE_LINKED passes this, ex.base.size = sizeof(KilnItemsReplaceRequest)
  * (72). ex.base: `entity` the holder, `slot` and `pide` the item replaced, `item`, `count` and the gear options the new
  * item; ex.dye / ex.durability with DYE / DURABILITY as any give (ex.reserved 0). Kiln checks old_item and old_stamp
  * against the slot and its own stamp of `pide` when the request runs, and names the old item in the new item's
@@ -144,7 +144,7 @@ typedef struct KilnItemsReplaceRequest {
     uint32_t reserved;    /* 0 */
 } KilnItemsReplaceRequest;
 
-/* KilnItemsReplaceRequest.old_socket (0.2.0-dev.32.12, with KILN_ITEMS_REPLACE_LINKED). kiln.items reads the old item's
+/* KilnItemsReplaceRequest.old_socket (0.2.0-dev.32.11, with KILN_ITEMS_REPLACE_LINKED). kiln.items reads the old item's
  * gem slot (keen::ecs::WeaponGemSlot) through its own program's accessor right before the take and replaces it only when
  * the gem slot is still what the request names: a gem in it is REFUSED (it would be destroyed with its carrier), an
  * unreadable one REFUSED, a change since the caller looked SLOT_CHANGED (read the item again). */
@@ -462,7 +462,7 @@ typedef struct KilnItemsCheckedMoveRequest {
 #define KILN_ITEMS_HAS_SORT_KEEP 0x02u
 /* Since 0.2.0-dev.32.11: KILN_ITEMS_MOVE_AS_PICKUP works on this build (feature items.move.pickup, with moves). */
 #define KILN_ITEMS_HAS_PICKUP_MOVE 0x04u
-/* Since 0.2.0-dev.32.12: give takes KILN_ITEMS_REPLACE_LINKED with a KilnItemsReplaceRequest (item instances are on). */
+/* Since 0.2.0-dev.32.11: give takes KILN_ITEMS_REPLACE_LINKED with a KilnItemsReplaceRequest (item instances are on). */
 #define KILN_ITEMS_HAS_REPLACE_LINKED 0x10u
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item

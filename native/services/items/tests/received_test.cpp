@@ -298,7 +298,7 @@ int main() {
                         kiln_tx(77, 33));
         check(gear.rows.empty(), "MoveWithin: two swords swap between the backpack and the action bar, each its item entity: no row");
     }
-    // 25.-31. (items-replaces, 0.2.0-dev.32.12) a replacement kiln.items declared (KILN_ITEMS_REPLACE_LINKED): the row of
+    // 25.-31. (items-replaces, 0.2.0-dev.32.11) a replacement kiln.items declared (KILN_ITEMS_REPLACE_LINKED): the row of
     // the new item names the old one only when the op list itself shows the old item entity taken (a take, kind 1) out of
     // the declared slot of the same player the new item arrived in
     constexpr uint32_t SWORD2 = 0x43108314;  // the next tier of the sword

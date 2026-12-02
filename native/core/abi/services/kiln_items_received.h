@@ -25,7 +25,7 @@
  * to the first entity with an InventorySetup that is not an item entity, when that setup has the IsPlayer flag. A chest,
  * a villager, a tamed animal or a player storage holder (kiln_items_storage.h) is no player.
  *
- * v2 (since 0.2.0-dev.32.12): listen_v2 delivers 96-byte KilnItemsReceivedV2 rows: the v1 row, then the item a row
+ * v2 (since 0.2.0-dev.32.11): listen_v2 delivers 96-byte KilnItemsReceivedV2 rows: the v1 row, then the item a row
  * replaced. A mod declares a replacement with kiln.items' KILN_ITEMS_REPLACE_LINKED give (kiln_items.h); Kiln names the old
  * item only when the committed transaction itself took exactly that item entity (a take, not a move) out of a slot of the
  * same player the new item arrived in, after the request was checked against the slot and Kiln's own stamp of it. Nothing
@@ -40,7 +40,7 @@ extern "C" {
 #endif
 
 #define KILN_ITEMS_RECEIVED_SERVICE "kiln.items.received"
-#define KILN_ITEMS_RECEIVED_VERSION 2u /* v2 (0.2.0-dev.32.12) appends listen_v2; check header.size */
+#define KILN_ITEMS_RECEIVED_VERSION 2u /* v2 (0.2.0-dev.32.11) appends listen_v2; check header.size */
 
 /* KilnItemsReceived.kind: where the items came from. Append-only stable codes; a reader treats an unknown code as UNKNOWN. */
 enum {
@@ -86,7 +86,7 @@ typedef struct KilnItemsReceived {
  * are valid during the call. Never called inside a game transaction. */
 typedef void(KILN_CALL* KilnItemsReceivedFn)(const KilnItemsReceived* rows, uint32_t count, void* user);
 
-/* v2 (0.2.0-dev.32.12): a row and the item it replaced. 96 bytes; listen_v2 takes exactly this size. */
+/* v2 (0.2.0-dev.32.11): a row and the item it replaced. 96 bytes; listen_v2 takes exactly this size. */
 typedef struct KilnItemsReceivedV2 {
     KilnItemsReceived row;    /* 0: the v1 row */
     KilnEntity replaces;      /* 72: REPLACES: the item entity this item replaced (the same transaction destroyed it);
@@ -120,7 +120,7 @@ typedef struct KilnItemsReceivedApi {
     KilnResult(KILN_CALL* listen)(KilnOwner owner, KilnItemsReceivedFn fn, void* user, uint64_t* out_handle);
     KilnResult(KILN_CALL* end)(uint64_t handle);
     KilnResult(KILN_CALL* status)(KilnItemsReceivedStatus* out);
-    /* v2 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be
+    /* v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be
      * sizeof(KilnItemsReceivedV2) (96): any other size is KILN_ERR_INVALID_ARGUMENT, never silently changed. Otherwise as
      * listen (the same 64 listeners, end, cancellation, delivery and batches); the handle is ended with end. */
     KilnResult(KILN_CALL* listen_v2)(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV2Fn fn, void* user,

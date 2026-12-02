@@ -30,7 +30,7 @@ PickupEvent with the container as source, the "+N" popup, item-obtained knowledg
 entered a player's inventories, whatever put them there, one per player and item per transaction (gear: one per piece), with
 `Kind` (`Inventory` / `World` / `Created`), `Source`, `Pickup`, `Mod` (null: the game), gear `Level` / `Rarity`; moves inside
 one player's inventories are none. Guide: `docs/kiln/services/items.md` (Items received).
-dev.32.12+: `await Items.Replace(owner, oldRef, item, count, gear, options)` gives an item in place of one particular item in
+dev.32.11+: `await Items.Replace(owner, oldRef, item, count, gear, options)` gives an item in place of one particular item in
 one transaction (the old one taken out of its slot, the new one created there, or neither); the new item's
 `ItemsReceivedEvent.Replaces` names the old ref (`ReplacesDisplayName` its name), set only when that transaction itself
 removed exactly that item from the same player, after Kiln checked the ref's stamp. A take then a give, gem-socket

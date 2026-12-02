@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Replacing an item so other mods can follow it (0.2.0-dev.32.12) offline, over a made-up kiln.items table: the layouts the
+// Replacing an item so other mods can follow it (0.2.0-dev.32.11) offline, over a made-up kiln.items table: the layouts the
 // managed mirrors share with the C headers, what Items.Replace hands kiln.items (the give in place of the old item, its
 // slot, item entity, item and stamp), what it refuses itself, and ItemsReceivedEvent.Replaces built from a v2 row. The
 // checks and the transaction are native/services/items/tests/move_test.cpp (mode "replace"), the link received_test.cpp
@@ -167,7 +167,7 @@ public sealed unsafe class ReplaceTests : IDisposable
     [Fact]
     public void Replace_on_an_older_kiln_items_or_without_item_instances_is_unavailable_and_never_sent()
     {
-        _reserved = ItemsNative.HasCheckedMove;  // kiln.items before 0.2.0-dev.32.12: no bit, and its give refuses the flag
+        _reserved = ItemsNative.HasCheckedMove;  // kiln.items before 0.2.0-dev.32.11: no bit, and its give refuses the flag
         Assert.False(Items.ReplacesAvailable);
         var r = Items.Replace(new EntityId(Holder), Old(), NextTier).Result;
         Assert.Equal(ItemsStatus.Unavailable, r.Status);

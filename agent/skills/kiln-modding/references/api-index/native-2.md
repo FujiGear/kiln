@@ -284,7 +284,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `upcoming`
 - kiln_items_received.h `KilnItemsReceivedApi.end` @16 `upcoming`
 - kiln_items_received.h `KilnItemsReceivedApi.status` @24 `upcoming`
-- kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `upcoming` — v2 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `upcoming` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes

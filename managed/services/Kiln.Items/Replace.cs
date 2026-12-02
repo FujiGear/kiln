@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Replacing one particular item (0.2.0-dev.32.12, owner pick 12-02 for Loot Leveler and Auto Loot): Items.Replace gives a
+// Replacing one particular item (0.2.0-dev.32.11, owner pick 12-02 for Loot Leveler and Auto Loot): Items.Replace gives a
 // new item in place of an old one in one transaction, and the new item's ItemsReceivedEvent names the old one
 // (ItemsReceivedEvent.Replaces) so other mods can follow it. kiln.items' KILN_ITEMS_REPLACE_LINKED with a
 // KilnItemsReplaceRequest (native/core/abi/services/kiln_items.h); the checks in native/services/items/engine.cpp
@@ -12,7 +12,7 @@ public static unsafe partial class Items
     // asks this before Items.Replace has asked for kiln.items and items.instances
     /// <summary>True when <see cref="Replace"/> works here: kiln.items (capability <c>kiln.items</c>) with item instances
     /// (capability <c>items.instances</c>: the old item is checked against its stamp), and this runtime's kiln.items takes a
-    /// declared replacement (since 0.2.0-dev.32.12; an older one answers false, and <see cref="Replace"/> is then
+    /// declared replacement (since 0.2.0-dev.32.11; an older one answers false, and <see cref="Replace"/> is then
     /// <see cref="ItemsStatus.Unavailable"/> without sending anything). Read live.</summary>
     public static bool ReplacesAvailable => Can(Caps.Service) && Can(Caps.Instances) && ReplacesReported();
 

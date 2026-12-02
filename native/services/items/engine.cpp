@@ -248,7 +248,7 @@ const uint8_t* stack_at(const Access& a, uint64_t slot) {
     return inv ? inv + 12 * KILN_SLOT_INDEX(slot) : nullptr;
 }
 
-// KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.12): the slot must hold exactly this one item
+// KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.11): the slot must hold exactly this one item
 // entity of `old_item` (REPLACE: the request's item); read before the transaction.
 // The re-creation destroys the old item entity, so worn or held gear (a player's equipment slots and the item in hand,
 // as moves protect them, or ItemState IsEquipped) is refused; the caller's earlier read may be a step old. REPLACE refuses
@@ -376,7 +376,7 @@ void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
 
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
-    // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.12) gives a mod's new item in place of a named one,
+    // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.11) gives a mod's new item in place of a named one,
     // checked against Kiln's own stamp of it, and the commit names it in the new item's items-received row
     const bool linked = (r.flags & KILN_ITEMS_REPLACE_LINKED) != 0;
     const bool replace = linked || (r.flags & KILN_ITEMS_REPLACE) != 0;

@@ -468,7 +468,7 @@ public static unsafe partial class Items
     // v7: the request with its extension (Base.Size says which: the v1 size, or sizeof(RequestEx) for a dye / durability)
     internal static Task<ItemsResult> SubmitEx(bool take, ItemsNative.RequestEx rx, string api) => SubmitAt(take, &rx.Base, api);
 
-    // 0.2.0-dev.32.12: a give in place of one item (Base.Size = sizeof(ReplaceRequest), Flags with ReplaceLinked)
+    // 0.2.0-dev.32.11: a give in place of one item (Base.Size = sizeof(ReplaceRequest), Flags with ReplaceLinked)
     private static Task<ItemsResult> SubmitReplace(ItemsNative.ReplaceRequest rq, string api) => SubmitAt(false, &rq.Ex.Base, api);
 
     // `request` is the start of the whole request its Size says (v1, RequestEx or ReplaceRequest), valid during the call

@@ -25,7 +25,7 @@ done
 # the transfer hooks' world check and the sort's kept slots (xfer_logic.h, EMBER #1) on the host (no Wine, no game)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
-# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11; the replaced item since 0.2.0-dev.32.12): which items
+# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11; the replaced item since 0.2.0-dev.32.11): which items
 # of a committed transaction players received, from where, and what a declared replacement took the place of, on fake
 # transactions (no Wine, no game)
 echo "== received_test (host)"
