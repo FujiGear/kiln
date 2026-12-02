@@ -674,17 +674,8 @@ internal static partial class KilnShell
     {
         bool imgui;
         unsafe { imgui = UiNative.ClaimBackSlot != null; }
-        uint held = 0;
-        var polled = false;
-        if (input.Live) held = (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-        else if (PadInput.Available)
-            for (var i = 0; i < 4; i++)
-            {
-                var st = PadInput.Read(i);
-                if (!st.Connected) continue;
-                held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-            }
-        polled = (held & (uint)PadButtons.B) != 0 && (_padHeld & (uint)PadButtons.B) == 0;
+        var held = NavCue.PadHeld(input);  // the same facts UiKit's navigation rule reads in a mod's window
+        var polled = (held & (uint)PadButtons.B) != 0 && (_padHeld & (uint)PadButtons.B) == 0;
         _padHeld = held;
         return imgui ? ui.KeyPressed(UiKey.GamepadB) : polled;
     }

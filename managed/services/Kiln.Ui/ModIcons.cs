@@ -304,10 +304,15 @@ public static class ModIcons
     /// <paramref name="icon"/> as an image to draw (a <see cref="UiRowContent.Icon"/>, <see cref="UiDraw.NineSliceImage"/>,
     /// <see cref="UiKit.ModPicture"/>): the same image Kiln's Mods and Settings pages draw, made once per picture and owned by
     /// Kiln (its <see cref="UiImage.Dispose"/> does nothing). A picture the overlay cannot decode gives its engine's emblem.
-    /// Ask again each frame (it is a dictionary look-up): Kiln may let a picture go that was not asked for in a while. Null
-    /// without an overlay (a server, drawing off). Since 0.2.0-dev.32.9.
+    /// Ask again each frame (it is a dictionary look-up): Kiln may let a picture go when it holds many, and an image kept
+    /// from an earlier frame then draws nothing. Keep the <see cref="ModIcon"/> instead: <see cref="Of"/> and
+    /// <see cref="For"/> read the mod's folder, which a draw callback must not do every frame. Null without an overlay (a
+    /// server, drawing off). Since 0.2.0-dev.32.9.
     /// </summary>
-    /// <example><c>new UiRowContent { Title = "Flamebound Ledger", Icon = ModIcons.Image(ModIcons.Of(Context.Id)) }</c></example>
+    /// <example><code>
+    /// _icon ??= ModIcons.Of(Context.Id);  // once
+    /// var row = new UiRowContent { Title = "Flamebound Ledger", Icon = ModIcons.Image(_icon) };  // each frame
+    /// </code></example>
     [RenderThread]
     public static UiImage? Image(ModIcon icon)
     {

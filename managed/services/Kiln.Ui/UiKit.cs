@@ -39,7 +39,7 @@ namespace Kiln;
 /// (<see cref="UiDraw.ActionButton"/>, <see cref="UiDraw.ListRow"/>, ...) and <see cref="UiScrollList"/> go with it.
 /// </summary>
 /// <remarks>Render thread, inside a draw callback, after <see cref="Begin(UiDraw)"/>. Without kiln.ui.theme (an older Kiln, a
-/// server) the text and art calls draw nothing and the shapes still draw. Since 0.2.0-dev.32.9 (mod API 0.2.36).</remarks>
+/// server) the text and art calls draw nothing and the shapes still draw. Since 0.2.0-dev.32.9.</remarks>
 [ClientOnly]
 [RenderThread]
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
@@ -48,6 +48,7 @@ public sealed class UiKit
     private UiDraw? _ui;
     private (float X, float Y)? _pointerWas;
     private string? _hoverWas, _hoverNow, _focusWas, _focusNow;
+    private ulong _frame;
 
     /// <summary>A kit; start it each frame with <see cref="Begin(UiDraw)"/>.</summary>
     public UiKit() { }
@@ -60,15 +61,16 @@ public sealed class UiKit
     /// <summary>
     /// Starts a frame in a window or screen of your own: the window's game-look scale (<see cref="UiDraw.Scale"/>), the tokens
     /// in effect now, and whether keyboard or controller navigation shows (<see cref="NavVisible"/>, the rule Kiln's menu
-    /// uses: a controller button or a navigation key shows it, moving or clicking the mouse hides it). Answers the kit.
+    /// uses: a controller button or stick or a navigation key shows it, moving or clicking the mouse hides it). Answers the
+    /// kit.
     /// </summary>
     public UiKit Begin(UiDraw ui)
     {
         ArgumentNullException.ThrowIfNull(ui);
         Start(ui, ui.Scale);
         var input = UiWidgets.Input;
-        var pad = input is { Live: true, Device: UiInputDevice.Gamepad } && (input.PadHeld != PadButtons.None || input.DeviceFrame == input.Frame);
-        NavVisible = NavCue.Next(NavVisible, pad, NavCue.NavKeys(ui), NavCue.PointerMoved(ui, input, ref _pointerWas));
+        // the shell's facts (KilnShell.Observe): a controller button held or a stick pushed, a navigation key, the mouse
+        NavVisible = NavCue.Next(NavVisible, NavCue.PadHeld(input) != 0, NavCue.NavKeys(ui), NavCue.PointerMoved(ui, input, ref _pointerWas));
         return this;
     }
 
@@ -97,7 +99,11 @@ public sealed class UiKit
         _ui = ui;
         Scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
         Tokens = UiGameLook.Tokens;
-        (_hoverWas, _hoverNow, _focusWas, _focusNow) = (_hoverNow, null, _focusNow, null);
+        // the areas hovered and focused last frame: once per overlay frame, so a page that begins the kit twice in one frame
+        // (two panels, two windows on one kit) does not forget them and replay its hover sound every frame (0: no frame count)
+        var frame = ui.FrameNumber;
+        if (frame == 0 || frame != _frame) (_hoverWas, _hoverNow, _focusWas, _focusNow) = (_hoverNow, null, _focusNow, null);
+        _frame = frame;
     }
 
     /// <summary>The draw callback's <see cref="UiDraw"/> of this frame (<see cref="Begin(UiDraw)"/>).</summary>
@@ -141,8 +147,9 @@ public sealed class UiKit
 
     // ---- text ----
 
-    private static readonly Dictionary<(GameTextStyle, UiToken), UiTokenOverride> Inks = [];
-    private static uint _inksRevision = uint.MaxValue;
+    // by the exact type token pushed, not the tokens' revision (it changes with the player's settings only): a mod's window
+    // whose own override changes a style's size or face would otherwise hand that size to Kiln's pages, or theirs to it
+    private static readonly Dictionary<(GameTextStyle, UiTypeToken), UiTokenOverride> Inks = [];
 
     /// <summary>Styled text in the game's type (<see cref="UiDraw.StyledText"/>) at (<paramref name="x"/>, <paramref
     /// name="y"/>) screen pixels, its top; <paramref name="size"/> in units (0: the style's); <paramref name="ink"/> another
@@ -162,17 +169,13 @@ public sealed class UiKit
     }
 
     /// <summary>The override that draws <paramref name="style"/> in <paramref name="ink"/> under tokens <paramref name="t"/>
-    /// (made once per tokens' revision). Render thread.</summary>
+    /// (made once per style and type token). Render thread.</summary>
     internal static UiTokenOverride InkOf(UiTokens t, GameTextStyle style, UiToken ink)
     {
-        if (t.Revision != _inksRevision)
-        {
-            Inks.Clear();
-            _inksRevision = t.Revision;
-        }
-        if (!Inks.TryGetValue((style, ink), out var o))
-            Inks[(style, ink)] = o = new UiTokenOverride().SetType(style, t.TypeOf(style) with { Color = ink });
-        return o;
+        var key = (style, t.TypeOf(style) with { Color = ink });
+        if (Inks.TryGetValue(key, out var o)) return o;
+        if (Inks.Count >= 512) Inks.Clear();  // a text-scale change makes new sizes: the old ones are never asked again
+        return Inks[key] = new UiTokenOverride().SetType(style, key.Item2);
     }
 
     /// <summary>The size of styled text in pixels ((0, 0) for null or empty text).</summary>
@@ -303,13 +306,23 @@ public sealed class UiKit
         Draw.DrawRect(UiLayer.Window, cx - q, cy - q, cx + q, cy + q, fill);
     }
 
+    // each mod's picture, looked up once per kit: ModIcons.Of reads the mod's folder (its manifest, its icon file's size),
+    // which must not happen on the render thread every frame
+    private readonly Dictionary<string, ModIcon> _modIcons = new(StringComparer.Ordinal);
+
     /// <summary>The picture of Kiln mod <paramref name="modId"/> (<see cref="ModIcons.Of"/>: its icon, or the Kiln emblem),
     /// <paramref name="size"/> pixels square at (<paramref name="x"/>, <paramref name="y"/>), as Kiln's Mods and Settings
-    /// pages show it. False without an overlay.</summary>
+    /// pages show it. The kit looks the picture up once (a new kit, as your window after a reload, looks again). False
+    /// without an overlay.</summary>
     public bool ModPicture(string modId, float x, float y, float size)
     {
         ArgumentNullException.ThrowIfNull(modId);
-        return ModIcons.Image(ModIcons.Of(modId)) is { } img && Draw.NineSliceImage(img, x, y, x + size, y + size, Stretched);
+        if (!_modIcons.TryGetValue(modId, out var icon))
+        {
+            if (_modIcons.Count >= 64) _modIcons.Clear();
+            _modIcons[modId] = icon = ModIcons.Of(modId);
+        }
+        return ModIcons.Image(icon) is { } img && Draw.NineSliceImage(img, x, y, x + size, y + size, Stretched);
     }
 
     // ---- placing widgets, hand-drawn controls ----
@@ -437,12 +450,17 @@ public sealed class UiKit
     /// the gap between them in units.</summary>
     internal const float BookShare = 1.46f, InfoShare = 0.87f, SplitGap = 22;
 
-    /// <summary>Units from the inspector's bottom edge to its foot buttons' bottom (<see cref="InspectorFootBottom"/>): more
-    /// than the framed panel's padding, so the panel never scrolls.</summary>
-    public const float InspectorFootUnits = 34;
+    /// <summary>The numbers behind <see cref="InspectorFootUnits"/> and <see cref="SectionGapUnits"/> (SystemDraw's constants).</summary>
+    internal const float InspectorFoot = 34, SectionGap = 13;
 
-    /// <summary>Units between an inspector's paragraph and its next <see cref="Divider"/>.</summary>
-    public const float SectionGapUnits = 13;
+    /// <summary>Units from the inspector's bottom edge to its foot buttons' bottom (<see cref="InspectorFootBottom"/>): more
+    /// than the framed panel's padding, so the panel never scrolls. Read at run time (not a constant copied into your mod), so
+    /// your page follows when Kiln's pages change it.</summary>
+    public static float InspectorFootUnits => InspectorFoot;
+
+    /// <summary>Units between an inspector's paragraph and its next <see cref="Divider"/>. Read at run time, as
+    /// <see cref="InspectorFootUnits"/>.</summary>
+    public static float SectionGapUnits => SectionGap;
 
     /// <summary>Kiln's split of a work area: the list book on the left and the framed inspector on the right (1.46 : 0.87 with
     /// a 22-unit gap, Kiln's Keys, Server, Conflicts, Tools and Commands pages). Draw each on a <see cref="UiDraw.BeginGamePanel"/>
@@ -529,7 +547,7 @@ public sealed class UiKit
     }
 
     /// <summary>Where the inspector's foot buttons end (screen pixels): <see cref="InspectorFootUnits"/> over its bottom.</summary>
-    public float InspectorFootBottom(UiRect inspector) => inspector.Y + inspector.Height - U(InspectorFootUnits);
+    public float InspectorFootBottom(UiRect inspector) => inspector.Y + inspector.Height - U(InspectorFoot);
 
     /// <summary>The inspector's head: the motif (the game icon at <paramref name="iconPath"/>, or Kiln's emblem, over a warm
     /// rule), a gold caption in capitals and the heading (43 units, up to two lines). Answers where its body starts.</summary>
@@ -616,8 +634,8 @@ public sealed class UiKit
 }
 
 /// <summary>Whether keyboard or controller navigation shows (the focus outline, the cream focus fill): the rule of Kiln's
-/// menu (KilnShell) and of <see cref="UiKit"/>. A controller button or a navigation key shows it; moving the mouse or holding
-/// a mouse button hides it; a frame with neither keeps it.</summary>
+/// menu (KilnShell) and of <see cref="UiKit"/>. A controller button or stick or a navigation key shows it; moving the mouse
+/// or holding a mouse button hides it; a frame with neither keeps it.</summary>
 internal static class NavCue
 {
     /// <summary>The next state from this frame's facts.</summary>
@@ -639,5 +657,22 @@ internal static class NavCue
             was = (p.X, p.Y);
         }
         return mouse || ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right);
+    }
+
+    /// <summary>The controller buttons held now, a stick pushed past half way as one more (bit 31): kiln.ui's input snapshot
+    /// when it is live (its right stick), else the game's last poll of every controller (either stick). Not 0: a controller
+    /// shows navigation. KilnShell reads its B press from these too.</summary>
+    internal static uint PadHeld(in UiWidgetInput input)
+    {
+        if (input.Live) return (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+        if (!PadInput.Available) return 0;
+        uint held = 0;
+        for (var i = 0; i < PadInput.Controllers; i++)
+        {
+            var st = PadInput.Read(i);
+            if (!st.Connected) continue;
+            held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+        }
+        return held;
     }
 }

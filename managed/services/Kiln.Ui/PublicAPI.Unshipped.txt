@@ -40,8 +40,8 @@
 [KILNX033]Kiln.UiKit.Tokens.get -> Kiln.UiTokens!
 [KILNX033]Kiln.UiKit.U(float units) -> float
 [KILNX033]Kiln.UiKit.UiKit() -> void
-[KILNX033]const Kiln.UiKit.InspectorFootUnits = 34 -> float
-[KILNX033]const Kiln.UiKit.SectionGapUnits = 13 -> float
+[KILNX033]static Kiln.UiKit.InspectorFootUnits.get -> float
+[KILNX033]static Kiln.UiKit.SectionGapUnits.get -> float
 [KILNX033]static Kiln.ModIcons.Image(Kiln.ModIcon! icon) -> Kiln.UiImage?
 [KILNX033]Kiln.UiKit.BookFoot(Kiln.UiRect foot, string? counter) -> float
 [KILNX033]Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)

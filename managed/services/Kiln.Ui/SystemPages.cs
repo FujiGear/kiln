@@ -153,11 +153,11 @@ internal sealed class SystemDraw
     /// <summary>Units from the inspector's bottom edge to its foot's buttons' bottom: more than the framed panel's padding
     /// (32), or the panel (an ImGui child without NoScrollbar) scrolls by the difference: a scrollbar shows and the focus
     /// scrolls its items away from what the page draws at fixed places.</summary>
-    internal const float InfoFoot = UiKit.InspectorFootUnits;
+    internal const float InfoFoot = UiKit.InspectorFoot;
 
     /// <summary>Units between the inspector's paragraph and its first divider (style.css .info p's margin and the section
     /// head's).</summary>
-    internal const float InfoSectionGap = UiKit.SectionGapUnits;
+    internal const float InfoSectionGap = UiKit.SectionGap;
 
     /// <summary>Where the inspector's foot buttons end (screen pixels).</summary>
     public float FootBottom(PageRect info) => Kit.InspectorFootBottom(new UiRect(info.X, info.Y, info.Width, info.Height));

@@ -83,6 +83,20 @@ public sealed class UiKitLayoutTests
         Assert.Equal(next, NavCue.Next(was, pad, keys, mouse));
 
     [Fact]
+    public void AControllerShowsNavigationByTheShellsFacts()
+    {
+        // the facts KilnShell reads (its B press too): a held button, or the right stick past half way (a list scrolled by it)
+        static UiWidgetInput Live(PadButtons held, System.Numerics.Vector2 stick) =>
+            new(UiInputDevice.Gamepad, UiGlyphFamily.Xbox, UiGlyphFamily.Auto, true, true, false, false, 0, 0, stick, held, 7, 3);
+        Assert.Equal(0u, NavCue.PadHeld(Live(PadButtons.None, default)));
+        Assert.Equal((uint)PadButtons.A, NavCue.PadHeld(Live(PadButtons.A, default)));
+        Assert.Equal(1u << 31, NavCue.PadHeld(Live(PadButtons.None, new(0, 0.8f))));
+        Assert.Equal(0u, NavCue.PadHeld(Live(PadButtons.None, new(0.3f, 0))));
+        // the device changing to the controller this frame is no press of its own (the shell does not count it either)
+        Assert.Equal(0u, NavCue.PadHeld(Live(PadButtons.None, default) with { DeviceFrame = 7 }));
+    }
+
+    [Fact]
     public void TextOverARowTakesTheFocusInksOnlyWhileTheFillShows()
     {
         var k = new UiKit();
@@ -116,7 +130,7 @@ public sealed class UiKitLayoutTests
 [Collection(UiSerial.Name)]
 public sealed unsafe class UiKitDrawTests : IDisposable
 {
-    private readonly IKilnBackend? _previous;
+    private readonly IKilnBackend _previous;
     private ThemeNative.Table* _theme;
     private static UiNative.Item _item;
     private static readonly List<uint> Sounds = [];
@@ -202,6 +216,39 @@ public sealed unsafe class UiKitDrawTests : IDisposable
         var count = Sounds.Count;
         d.Hit("##e", 0, 0, 10, 10);
         Assert.Equal(count, Sounds.Count);
+    }
+
+    [Fact]
+    public void TwoBeginsInOneFrameDoNotReplayTheHoverSound()
+    {
+        // a page that begins its kit for each of two panels in one frame: the area hovered last frame is still known
+        var k = new UiKit();
+        var ui = new UiDraw();
+        _item = new UiNative.Item { Hovered = 1, Visible = 1 };
+        for (ulong frame = 10; frame < 14; frame++)
+        {
+            ui.Frame.Number = frame;
+            k.Begin(ui).Hit("##a", 0, 0, 100, 40);
+            k.Begin(ui);  // the second panel
+        }
+        Assert.Single(Sounds);
+    }
+
+    [Fact]
+    public unsafe void AnInkKeepsTheTypeOfTheTokensItIsDrawnUnder()
+    {
+        // a window's own override (UiDraw.TokenOverride) leaves the revision as it is: its UiBody at 40 units must not reach
+        // Kiln's pages through the shared ink cache, nor theirs reach it
+        var t = UiGameLook.Defaults();
+        var big = t;
+        ((ThemeNative.TypeToken*)big.Type)[(int)GameTextStyle.UiBody - UiGameLook.FirstTypeStyle].Size = 40;
+        UiTokens plain = new(t), window = new(big);
+        Assert.Equal(plain.Revision, window.Revision);
+        var a = UiKit.InkOf(plain, GameTextStyle.UiBody, UiToken.Sub);
+        var b = UiKit.InkOf(window, GameTextStyle.UiBody, UiToken.Sub);
+        Assert.NotSame(a, b);
+        Assert.Same(a, UiKit.InkOf(new UiTokens(t), GameTextStyle.UiBody, UiToken.Sub));  // the same type: made once
+        Assert.Same(a, SystemDraw.InkOf(plain, GameTextStyle.UiBody, UiToken.Sub));
     }
 
     [Fact]
