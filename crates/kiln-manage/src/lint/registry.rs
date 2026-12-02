@@ -43,6 +43,7 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/arsenals.json"),
             include_str!("../../../../schema/registry/perks.json"),
             include_str!("../../../../schema/registry/skills.json"),
+            include_str!("../../../../schema/registry/knowledge.json"),
             include_str!("../../../../schema/registry/stations.json"),
             include_str!("../../../../schema/registry/buffs.json"),
             include_str!("../../../../schema/registry/abilities.json"),
