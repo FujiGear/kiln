@@ -1053,3 +1053,60 @@ as for the game's own candidates (static: same function, same block); round-trip
 the server's yes and the client's open (one step plus the network, at most 2 s); the client's view agreeing with the
 server's yes in practice (replication lag); every rule above against data. Server 27054986 at runtime (section 6 is
 static only).
+
+## Entity screens: why the NPC crafting screen needs the NPC window (kiln#179; clients 26430625, 27054636, 27063612; 0.2.0-dev.32.11)
+
+This section uses static evidence only. The exes were read as bytes with Capstone; nothing was run. RVAs below are
+client 26430625, then 27054636 / 27063612. `native/services/ui/tests/ui_entity_screens_npc_sigdb_test.py` checks the
+anchors and facts on all three builds. Full evidence: `out/npc-craft-179/ROOT-CAUSE.md`.
+
+**The report.** `Ui.OpenEntityScreen(NpcCrafting)` set HUD 27 with the Carpenter as target and his workshop
+(`bddd74e6`). The camera moved to his pose, but the game drew no crafting menu. Kiln.Ui's `GameScreen.Crafting` stayed
+null, so kiln.ui's hook on `CraftingMenu` never ran. Kiln still answered `Opened`. After talking to the NPC normally,
+the HUD went from 26 to 27 and the menu appeared in the first frame.
+
+- **The dispatcher draws 27 only for mode 2.** The HUD dispatcher `(type, mode)` is at `0xbe87d0` / `0xbf2f60` /
+  `0xbf2f00`. Its head (`+0x8e`, `+0x8d`) always draws types 18, 19, 20, 25 and 46. It also draws 3, plus 4..10 and 44
+  through a byte map (`0xd65cb0` / `0xd7ebc0` / `0xd7ea70`). Types 27 and 46 are drawn only when `mode == 2`. Anything
+  else returns 0 before the switch, so neither `NpcCase` nor `CraftingMenu` runs.
+- **Only the NPC window uses mode 2.**
+  - PlayStateUi (`0xc603d0` / `0xc706e0` / `0xc70570`) calls the dispatcher every frame with `(hud, 3)` at `+0xdef`.
+    That draws 25 but never 27.
+  - The NPC window (`0xc48d70` / `0xc565e0` / `0xc56570`) is the dispatcher's only mode-2 caller, at `+0xd4c` /
+    `+0xd66`.
+  - PlayStateUi calls the NPC window every frame (`+0xb22`), after the HUD tracker (`+0x333` / `+0x330`).
+- **The NPC window draws 27 only after 26.** At `+0x57`, the window loads `play.hud`. `rcx` already points to
+  `GameUiData+0x31a40` (`+0x31f90` on the newer builds), the UI's record of the previous HUD screen. The window's draw
+  flag is `hud == 26 || (hud == 27 && [rcx] == 26)`. If the flag is 0, the code at `+0xc18` / `+0xc3a` marks the dialog
+  state and jumps to the function's end. The window, dispatcher call and close never run, so HUD 27 stays up with
+  nothing drawn. The window's later close code (`[r13+0x14]` gives 26 or 1) runs only for 46. The dispatcher returns 1
+  for a 27 it drew.
+- **The HUD tracker writes the record only when the HUD changes.** The tracker is `0xb34ce0` (`0xb3b630` /
+  `0xb3b5d0`). Its base is `GameUiData+0x10`. When `play.hud` differs from its last-seen byte
+  (`base+0x31a2a` / `+0x31f7a`), it records the time. Then it stores the HUD as last-seen and the old last-seen as
+  previous (`base+0x31a30` / `+0x31f80`). That previous byte is the one the window reads. The game's 26-to-27 path
+  leaves 26 there while 27 stays up. Kiln's 1-to-27 path left 1. The camera code (`0xd45420`, `0xd4aa00`) and the
+  transfer screen read the same record when the HUD leaves 27 or 46.
+- **Station crafting is not affected.** PlayStateUi's mode-3 call draws 25. `StationCase` then calls the same
+  `CraftingMenu({1, workshop})`.
+- **The crafting sub-mode is not the cause.** The qword at `GameUiData+0x31e90` has four cases. Case 0 is the
+  station's menu, case 1 is `0xc0e380`, case 2 is the player's own menu, and case 3 is `0xb507e0`. It is one value for
+  the whole game, read the same way by both paths.
+
+**What Kiln does (0.2.0-dev.32.11).**
+
+1. **The NPC window gate.** The sigdb feature `ui.entity_screens.npc` covers this path: `ui/EntityNpcWindow`, `Gate`,
+   `Skip`, `Draw`, `ModeGate` and `Tracker`. It captures `play.hud`, the gate's 27 and 26, and both record offsets.
+   It also requires the window's dispatcher call to be `ui/EntityScreenDispatch`. Kiln adds a mid hook at the gate
+   (`+0x57`). The first instruction there is an 8-byte position-independent `movzx`, and the stores after it are also
+   position-independent. The only branch to the site is the null-state jump, which lands on its first byte.
+
+   When Kiln's NPC request has been asked and the play data in `r15` shows 27 with that target, the hook writes the
+   gate's 26 into `[rcx]` once. The game's window then follows its own 27 path. The tracker sees no further change,
+   so the record stays 26 while the screen is up.
+2. **The crafting-model check.** Both crafting kinds answer `OPENED` only when kiln.ui's screen shows the crafting-menu
+   builder running for that HUD and the entity's workshop, in a UI frame after the ask. Otherwise the result is
+   `NO_CRAFTING_MENU` (18), and Kiln puts the HUD back with the setter and InGame.
+
+**Not seen in a game:** the drawn NPC menu after Kiln's change to the record, Esc closing it, and the camera after the
+put-back.

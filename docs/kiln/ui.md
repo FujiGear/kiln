@@ -2459,8 +2459,9 @@ game with its look, mouse, keyboard and controller input. It is not a Kiln overl
 
 The last three open only after the server's yes: see [chests, factories and Flame Altars](#chests-factories-and-flame-altars-since-020-dev323).
 
-The result is an `EntityScreenOpenResult` (an `IKilnResult`): `Opened` (and `Ok`) when the game shows the screen about
-the entity; otherwise `Refusal` and `Reason` say why and nothing is shown.
+The result is an `EntityScreenOpenResult` (an `IKilnResult`). `Opened` (and `Ok`) means the game shows the screen
+about the entity. For `NpcCrafting` and `StationCrafting`, the game must also have drawn its crafting menu for the
+entity's workshop. Otherwise `Refusal` and `Reason` say why, and nothing is shown.
 ```csharp
 try
 {
@@ -2477,9 +2478,11 @@ catch (KilnUnavailableException e)
   `Ui.EntityScreenUnavailableReason(screen)` why not. The first read schedules Kiln's one hook (in the game's player-UI
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
-  `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
-  since 0.2.0-dev.32.6, 27054636; since 0.2.0-dev.32.8, 27063612; the builds and each one's values are the sigdb
-  qualification, data checked by `sigdb::qualified`) only. On 27054636 and 27063612 a chest, factory or altar whose lock
+  `native/core/src/services/ui_native_entity_screens.cpp`). It runs only on client builds it was measured on: 26430625,
+  27054636 (since 0.2.0-dev.32.6) and 27063612 (since 0.2.0-dev.32.8). The builds and each one's values are the sigdb
+  qualification, checked by `sigdb::qualified`. Since 0.2.0-dev.32.11, both crafting kinds also need kiln.ui's view of
+  the game's crafting menu (`ui.crafting`). `NpcCrafting` also needs its own row, `ui.entity_screens.npc`. If either is
+  missing, `Ui.CanOpenEntityScreen` is false for that kind only, and `kiln.log` says why. On 27054636 and 27063612 a chest, factory or altar whose lock
   needs an item stays closed (`Locked`): Kiln has no measured client copy of the lock's item state there and does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
@@ -2488,11 +2491,23 @@ catch (KilnUnavailableException e)
   has none: an entity the client has opens near or far. An entity the client does not have (gone, never there, or
   outside what the client has of the world) is `TargetGone`; one without a crafting workshop is `NoWorkshop`. The game
   does not check that an NPC's crafting screen is about an NPC: pick the kind that fits the entity.
+- **How an NPC's crafting screen opens (since 0.2.0-dev.32.11, kiln#179).** The game draws an NPC's crafting screen
+  only from its NPC window, and only right after that NPC's dialog. Normally the player talks to the NPC first, then
+  picks crafting. The game keeps a record of the HUD screen shown just before the current one, and the NPC window checks
+  that record. Kiln updates that record when it opens the screen, so the game's own NPC window draws it the same way.
+  Kiln changes that record only for its own request about that NPC. Before 0.2.0-dev.32.11, the camera moved to the
+  NPC and the result said `Opened`, but the game drew no recipes.
+- **A crafting screen counts only when its recipes are drawn (since 0.2.0-dev.32.11).** For `NpcCrafting` and
+  `StationCrafting`, Kiln checks that the game drew its crafting menu for the entity's workshop. Kiln.Ui's
+  `GameScreen.Crafting` shows the same menu. If the game sets the screen up but does not draw it, the result is
+  `NoCraftingMenu`. In that case, or when the screen is left up without a workshop, Kiln returns the HUD with the
+  game's own back action and does not leave a camera-only screen.
 - **Refusals** (`EntityScreenRefusal`): `NotInWorld` (asked with no local player in a world), `WorldChanged`,
   `HudHidden` (the game showed no HUD the whole wait: loading, its UI hidden), `NoUpdate` (the local player's HUD did
   not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the
   player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (16 requests
-  open). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
+  open), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
+  entity; the HUD is back). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
   `EntityScreenKind` `ArgumentOutOfRangeException`.
 - **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order, at most
   16 open (every mod together). Kiln asks in the local player's next player-UI update (the entity becomes the screen's
@@ -2587,7 +2602,10 @@ catch (KilnUnavailableException e)
 
 Not verified in a real game (static analysis of clients 26430625, 27054636 and 27063612 and servers 26430253 and
 27054986, and host tests only):
-- an NPC's and a station's crafting screen opened by a mod, standing at them;
+- an NPC's and a station's crafting screen opened by a mod, standing at them, now that both must draw their recipes
+  (kiln#179, 0.2.0-dev.32.11): the NPC's recipes and requirements after Kiln's change to the previous-screen record,
+  the camera, and Esc closing the screen as after talking to the NPC;
+- the put-back after `NoCraftingMenu` (the HUD returns to play, the camera returns to the player);
 - a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
   host, near and far; the server's answer time;
 - the server's check refusing a knowledge-locked, a locked, a permission-locked and a loot entity, and a factory outside
