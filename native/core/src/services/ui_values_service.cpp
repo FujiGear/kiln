@@ -459,6 +459,19 @@ bool call_map_toggle(uintptr_t fn, uintptr_t ctx, uint8_t type) {
         return false;
     }
 }
+// map-178-center: the map's own focus (ui/MapViewFocus) from kiln.map's MapCanvasDraw link, inside the map's frame.
+using MapFocusFn = void(__fastcall*)(uintptr_t view, const float* point, bool cursor);
+bool call_map_focus(uintptr_t fn, uintptr_t view, const float* point, bool cursor) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<MapFocusFn>(fn)(view, point, cursor);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: the game's map focus", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
 bool call_map_done(KilnMapDoneFn fn, const KilnMapResult* r, void* user) {
     crash::Capture cap{};
     unsigned long code = 0;
@@ -727,6 +740,7 @@ void wire() {
     };
     e.call_map_toggle = &call_map_toggle;
     e.call_map_done = &call_map_done;
+    e.call_map_focus = &call_map_focus;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };

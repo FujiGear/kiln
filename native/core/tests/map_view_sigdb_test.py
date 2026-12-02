@@ -60,10 +60,11 @@ used = set(re.findall(r'"((?:ui|map)/[A-Za-z0-9_.]+)"', code)) - {'ui.map/MapCan
 used = {u for u in used if not u.startswith('ui.map/')}
 gated = set(view['symbols']) | set(view['constants'])
 clip_gated = set(clip['symbols']) | set(clip['constants'])
-# kiln.map v2's control (map-control.json, GitHub issue 178) reads the names its own features gate
+# kiln.map v2's control (map-control.json, GitHub issue 178; centre and zoom: map-178-center) reads the names its own
+# features gate
 ctl_doc = parts['map-control.json']
 ctl_gated = set()
-for f in ('map.close', 'map.tabs', 'map.open'):
+for f in ('map.close', 'map.tabs', 'map.open', 'map.center', 'map.zoom'):
     ctl_gated |= set(ctl_doc['features'][f]['symbols']) | set(ctl_doc['features'][f]['constants'])
 check(used and used <= gated | clip_gated | ctl_gated, f'ui_map.cpp reads only gated names ({sorted(used)})')
 check({'ui/MapCenteringOpen', 'map/centering.scope'} <= clip_gated and not ({'ui/MapCenteringOpen', 'map/centering.scope'} & gated),

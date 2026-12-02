@@ -31,11 +31,19 @@
 //                              tab's key): CLOSE sets bl = 1 for one frame, so the game runs its own close (the menu's
 //                              state, sound, fade, toggleHudScreen to the return screen, its UI-state reset);
 //   mid ui/ConfirmFrameInsert  map.open: GameUiFrame's insertion point (UiApp published): OPEN calls the game's
-//                              toggleHudScreen(UiApp, Map or InGameMenu), the call every game UI path makes.
+//                              toggleHudScreen(UiApp, Map or InGameMenu), the call every game UI path makes;
+//   call ui/MapViewFocus       map.center (map-178-center): from the MapCanvasDraw link above, after the game drew the
+//                              map (inside MapCanvas, where the game's own marker buttons call it), CENTER calls the
+//                              map's own focus(view, point in the map's metres, false): the game glides there and keeps
+//                              its view on the map; map.zoom: the zoom buttons' own writes for a zoom step (the index
+//                              behind map/view.zoom_index, map/view.zoom_mode 1, the animation from the zoom at the
+//                              focus's time), and the state's zoom step read in each frame (Kiln orders the steps by
+//                              scale: 0 the widest).
 // The frame link above publishes the state after each frame (map drawn, menu drawn, its tab, the HUD screen, the
 // generation) and ends requests; their done() runs there, after the game's frame. Requests are made on the UI thread
 // only; owner_retired may come from another (ctl_mu). Game values: HudScreenType by name (kiln.types), the tab numbers
 // and sites from sigdb (per build).
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -74,6 +82,8 @@ struct MapCollect {
     bool decided = false;     // its close decision was reached
     bool game_close = false;  // its close decision was set by the game (Escape, the shown tab's key)
     bool kiln_close = false;  // Kiln set it (CLOSE)
+    int32_t zoom_step = -1;   // Kiln's zoom step of the map drawn (map.zoom), -1 unknown
+    uint32_t zoom_steps = 0;
 };
 thread_local MapCollect* t_map = nullptr;
 
@@ -109,8 +119,12 @@ void KILN_CALL on_centering(KilnRegisters* r, void*) {
     if (c->clip) std::memcpy(c->clip_rect, rect, sizeof rect);
 }
 
+void map_draw_after(uintptr_t view, MapCollect& c);  // v2's part of the draw link (the control section below)
+
 void hk_map_draw(void* scope, const void* view) {
+    MapCollect* first = nullptr;  // this frame's collector when this is its map's (first) draw
     if (MapCollect* c = t_map; c && !c->drawn) {
+        first = c;
         c->drawn = true;
         const uintptr_t v = reinterpret_cast<uintptr_t>(view);
         float size[2] = {}, cursor[2] = {};
@@ -133,6 +147,8 @@ void hk_map_draw(void* scope, const void* view) {
         }
     }
     g_map_draw_next(scope, view);
+    // v2 (map-178-center): after the game drew the map, still inside MapCanvas: the zoom step, a CENTER
+    if (first && first->ok) map_draw_after(reinterpret_cast<uintptr_t>(view), *first);
 }
 
 void publish_map(const MapCollect& c, uintptr_t sys10) {
@@ -184,6 +200,8 @@ void publish_map(const MapCollect& c, uintptr_t sys10) {
 constexpr const char* kCloseRow = "map.close";
 constexpr const char* kTabsRow = "map.tabs";
 constexpr const char* kOpenRow = "map.open";
+constexpr const char* kCenterRow = "map.center";
+constexpr const char* kZoomRow = "map.zoom";
 constexpr uint32_t kOpBits = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB);
 // The mouse buttons a CLOSE waits for (left, right, middle, the two side buttons).
 // kiln-game-value: not a game value: Win32 virtual-key codes
@@ -195,9 +213,19 @@ constexpr uint64_t kKilnClosingStaleMs = 2000;
 constexpr const char* kTabNames[] = {"no tab", "Map",       "Journal", "Crafting", "Inventory",
                                      "Character", "Skills", "Social",  "another tab"};
 
+// map.zoom: the view block's zoom fields (sigdb, per build) and how many scales fit before the count byte
+struct ZoomLayout {
+    int64_t step_count = 0, steps = 0, index = 0, mode = 0, from = 0, time = 0;
+    uint32_t max_steps = 0;
+};
+
 struct Control {
     std::atomic<uint32_t> ops{0};  // KILN_MAP_OP_* bits whose hooks are in (a fault clears one for the session)
-    std::string why_close, why_tabs, why_open;  // why_mu
+    std::atomic<bool> zoom{false};  // map.zoom: the steps are read and CENTER takes a zoom step (a fault clears it)
+    std::string why_close, why_tabs, why_open, why_center, why_zoom;  // why_mu
+    uintptr_t focus = 0;     // ui/MapViewFocus
+    int64_t focus_time = 0;  // map/view.focus_time: the UI time the focus stamps (the zoom's animation starts there)
+    ZoomLayout zl;
     uintptr_t ui_app = 0, toggle = 0;
     int64_t tab_of[KILN_MAP_TAB_OTHER + 1] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};  // the game's tab number per Kiln tab
     int64_t tab_last = -1;
@@ -221,6 +249,8 @@ struct Req {
     void* user = nullptr;
     uint32_t op = 0, screen = 0, tab = 0;
     uint64_t session = 0, generation = 0, made_ms = 0;
+    double x = 0, z = 0;     // CENTER: world metres
+    int32_t zoom_step = -1;  // CENTER: Kiln's zoom step, -1 keep
     uint32_t frames = 0;      // UI frames waited (since made; since asked for an asked OPEN)
     bool asked = false;       // OPEN: toggleHudScreen was called (or the tab switched)
     bool switch_map = false;  // OPEN: switch the menu to its map tab at its next tab read
@@ -266,10 +296,11 @@ bool huds_known() {
 // The ops request() takes now and why the others are missing.
 uint32_t ops_now(std::string* why) {
     uint32_t ops = g_ctl.ops.load();
-    std::string why_close, why_tabs, why_open;
+    std::string why_close, why_tabs, why_open, why_center, why_zoom;
     {
         std::lock_guard lk(why_mu());
         why_close = g_ctl.why_close, why_tabs = g_ctl.why_tabs, why_open = g_ctl.why_open;
+        why_center = g_ctl.why_center, why_zoom = g_ctl.why_zoom;
     }
     std::string w;
     auto add = [&](const std::string& t) {
@@ -283,7 +314,8 @@ uint32_t ops_now(std::string* why) {
         ops &= ~(1u << KILN_MAP_OP_OPEN);
         add("map.open: kiln.types does not name keen::HudScreenType InGame, Map and InGameMenu here");
     }
-    add("centre and zoom are not mapped on any game build yet");
+    if (!(ops & (1u << KILN_MAP_OP_CENTER))) add(why_center.empty() ? "map.center is off" : why_center);
+    if (!g_ctl.zoom.load()) add(why_zoom.empty() ? "map.zoom is off" : why_zoom);
     if (why) *why = w;
     return ops;
 }
@@ -387,6 +419,133 @@ void KILN_CALL on_tab_read(KilnRegisters* r, void*) {
         q->asked = true;
         q->frames = 0;
     }
+}
+
+// ---- centre and zoom (map-178-center) ----
+
+// The map's zoom steps in this view (map.zoom): how many, Kiln's order of the game's indices (by scale, 0 the widest),
+// where the step index is and its value, the mode byte. False: unreadable or not a measured map (then nothing is written).
+struct ZoomRead {
+    uint32_t count = 0;
+    uint32_t order[8] = {};  // Kiln's step k -> the game's index
+    uintptr_t index_at = 0;  // the u64 the view points at (the step index the game keeps for the next opening)
+    uint64_t index = 0;
+    uint8_t mode = 0;        // 1: the step's zoom (the buttons'); 0: the wheel's free zoom
+    int32_t step = -1;       // Kiln's step of the index (the game uses index count - 1 for a larger one)
+};
+bool read_zoom(uintptr_t view, ZoomRead* z) {
+    const ZoomLayout& l = g_ctl.zl;
+    uint8_t count = 0;
+    if (!game_read(view + static_cast<uintptr_t>(l.step_count), &count) || count < 1 || count > l.max_steps) return false;
+    float steps[8] = {};
+    if (!env().read(steps, view + static_cast<uintptr_t>(l.steps), sizeof(float) * count) || !finite_all(steps, count))
+        return false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!(steps[i] > 0)) return false;
+    uintptr_t at = 0;
+    if (!game_read(view + static_cast<uintptr_t>(l.index), &at) || !at || !game_read(at, &z->index) ||
+        !game_read(view + static_cast<uintptr_t>(l.mode), &z->mode))
+        return false;
+    z->count = count;
+    z->index_at = at;
+    for (uint32_t i = 0; i < count; ++i) z->order[i] = i;
+    std::stable_sort(z->order, z->order + count, [&](uint32_t a, uint32_t b) { return steps[a] < steps[b]; });
+    const uint64_t shown = std::min<uint64_t>(z->index, count - 1);
+    for (uint32_t k = 0; k < count; ++k)
+        if (z->order[k] == shown) z->step = static_cast<int32_t>(k);
+    return true;
+}
+
+// The zoom buttons' own writes for game index `gi`: the step index, step mode, and the zoom's animation from the zoom
+// that shows, starting at the UI time the focus just stamped. False: a read or a write faulted.
+bool write_zoom(uintptr_t view, const ZoomRead& z, uint64_t gi) {
+    const ZoomLayout& l = g_ctl.zl;
+    float zoom = 0;
+    int64_t now = 0;
+    const uint8_t one = 1;
+    return game_read(view + static_cast<uintptr_t>(g_ml.zoom), &zoom) &&
+           game_read(view + static_cast<uintptr_t>(g_ctl.focus_time), &now) && env().write &&
+           env().write(z.index_at, &gi, sizeof gi) && env().write(view + static_cast<uintptr_t>(l.mode), &one, 1) &&
+           env().write(view + static_cast<uintptr_t>(l.time), &now, sizeof now) &&
+           env().write(view + static_cast<uintptr_t>(l.from), &zoom, sizeof zoom);
+}
+
+// The MapCanvasDraw link after the game drew the map (UI thread, inside MapCanvas, `c` ok): the zoom step for the state,
+// and the first CENTER: checked against this screen, then the map's own focus and, with a zoom step, the buttons' writes.
+void map_draw_after(uintptr_t view, MapCollect& c) {
+    ZoomRead z;
+    const bool zoom_ok = g_ctl.zoom.load() && read_zoom(view, &z);
+    if (zoom_ok) {
+        c.zoom_steps = z.count;
+        c.zoom_step = z.step;
+    }
+    if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_CENTER))) return;
+    std::unique_lock lk(ctl_mu());
+    Req* q = first_locked(KILN_MAP_OP_CENTER);
+    if (!q) return;
+    const uint64_t session = session_now();
+    if (stale_session_locked(*q, session)) return;
+    const uint64_t gen = map_generation(c, session);
+    if (q->generation && q->generation != gen) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
+                   "the map that showed is gone (closed and opened again, or another screen): not centred");
+        return;
+    }
+    if (g_tr.closing && gen) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_CLOSING, "the map is closing: not centred");
+        return;
+    }
+    const int32_t want = q->zoom_step;
+    if (want >= 0 && !zoom_ok) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                   "the map's zoom steps could not be read in this frame: nothing was done");
+        return;
+    }
+    // the point as the game builds a marker's: the map's metres, y down (x / width * width, (1 - z / depth) * depth),
+    // after the position is kept on the map (the game keeps its view there too)
+    const double x = std::clamp(q->x, 0.0, static_cast<double>(c.width));
+    const double zz = std::clamp(q->z, 0.0, static_cast<double>(c.depth));
+    const bool edge = x != q->x || zz != q->z;
+    const float fx = static_cast<float>(x), fz = static_cast<float>(zz);
+    const float point[2] = {fx / c.width * c.width, (1.0f - fz / c.depth) * c.depth};
+    const uint64_t id = q->id;
+    lk.unlock();  // the game's code runs without Kiln's lock
+    const bool ok = env().call_map_focus && env().call_map_focus(g_ctl.focus, view, point, false);
+    lk.lock();
+    Req* r = nullptr;
+    for (Req& x2 : g_reqs)
+        if (x2.id == id && !x2.ended) r = &x2;
+    if (!ok) {
+        g_ctl.ops &= ~(1u << KILN_MAP_OP_CENTER);
+        logf(KILN_LOG_ERROR, "kiln.map: the game's map focus faulted: map.center is off for this session");
+        if (r)
+            end_locked(*r, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                       "the game's map focus faulted: centring is off for this session");
+        return;
+    }
+    if (!r) return;  // its owner went meanwhile: nothing more for it
+    char zoom_text[112] = "";
+    if (want >= 0 && z.count < 2) {
+        std::snprintf(zoom_text, sizeof zoom_text, "; the map has one zoom step: the zoom stays");
+    } else if (want >= 0) {
+        const int32_t k = std::min<int32_t>(want, static_cast<int32_t>(z.count) - 1);
+        const uint64_t gi = z.order[k];
+        if (z.step == k && z.mode == 1) {
+            std::snprintf(zoom_text, sizeof zoom_text, "; zoom step %d shows already", k);
+        } else if (!write_zoom(view, z, gi)) {
+            g_ctl.zoom = false;
+            logf(KILN_LOG_ERROR, "kiln.map: writing the map's zoom step faulted: map.zoom is off for this session");
+            std::snprintf(zoom_text, sizeof zoom_text,
+                          "; its zoom step could not be set (a write faulted: zoom steps are off for this session)");
+        } else if (k != want) {
+            std::snprintf(zoom_text, sizeof zoom_text, "; zoom step %d is past the map's %u steps: the closest (%d)", want,
+                          z.count, k);
+        } else {
+            std::snprintf(zoom_text, sizeof zoom_text, "; zoom step %d of %u", k, z.count);
+        }
+    }
+    end_locked(*r, KILN_MAP_DONE, KILN_MAP_WHY_NONE, "the map glides to %.0f, %.0f%s%s", x, zz,
+               edge ? " (kept on the map's edge)" : "", zoom_text);
 }
 
 bool mouse_held() {
@@ -537,6 +696,8 @@ void control_after_frame(const MapCollect& c) {
                 : hud >= 0 && hud == g_ctl.hud_map.load() ? KILN_MAP_SCREEN_STANDALONE
                                                           : KILN_MAP_SCREEN_MENU_TAB;
     st.tab = t.menu ? kiln_tab(t.tab) : KILN_MAP_TAB_NONE;
+    st.zoom_step = t.open ? c.zoom_step : -1;
+    st.zoom_steps = t.open && c.zoom_step >= 0 ? c.zoom_steps : 0;
 
     std::vector<Ended> ended;
     {
@@ -565,6 +726,17 @@ void control_after_frame(const MapCollect& c) {
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the in-game menu does not show");
                 else if (q.frames > KILN_MAP_FRAMES)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the menu did not read its tab in %u UI frames",
+                               KILN_MAP_FRAMES);
+                break;
+            case KILN_MAP_OP_CENTER:
+                if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_CENTER)))
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "centring went off (a fault): not centred");
+                else if (q.generation && q.generation != t.generation)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN, "the map that showed is gone: not centred");
+                else if (!t.open)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the map does not show: not centred");
+                else if (q.frames > KILN_MAP_FRAMES)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the map did not draw in %u UI frames",
                                KILN_MAP_FRAMES);
                 break;
             case KILN_MAP_OP_OPEN:
@@ -682,11 +854,51 @@ void plan_control() {
         else
             ops |= 1u << KILN_MAP_OP_OPEN;
     }
+    // map.center: the map's own focus (no hook of its own: kiln.map's MapCanvasDraw link calls it)
+    std::string why_center, why_zoom;
+    if (feature(kCenterRow, &why_center)) {
+        int64_t ft = -1;
+        if (!env().symbol("ui/MapViewFocus", &g_ctl.focus) || !g_ctl.focus ||
+            !env().constant("map/view.focus_time", &ft) || ft < 0 || ft > 0x1000)
+            why_center = "map.center: ui/MapViewFocus or map/view.focus_time did not resolve or looks wrong";
+        else if (!env().call_map_focus)
+            why_center = "map.center: this kiln-core cannot call the game's map focus";
+        else {
+            g_ctl.focus_time = ft;
+            ops |= 1u << KILN_MAP_OP_CENTER;
+        }
+    }
+    // map.zoom: the zoom's fields; the scales are floats before their count byte (2 to 8 of them fit)
+    bool zoom = false;
+    if (feature(kZoomRow, &why_zoom)) {
+        ZoomLayout z;
+        int64_t ft = -1;
+        struct NeedZ {
+            const char* name;
+            int64_t* out;
+        };
+        const NeedZ need[] = {{"map/view.step_count", &z.step_count}, {"map/view.steps", &z.steps},
+                              {"map/view.zoom_index", &z.index},      {"map/view.zoom_mode", &z.mode},
+                              {"map/view.zoom_from", &z.from},        {"map/view.zoom_time", &z.time}};
+        bool ok = env().constant("map/view.focus_time", &ft) && ft >= 0 && ft <= 0x1000;
+        for (const NeedZ& n : need) ok = ok && env().constant(n.name, n.out) && *n.out >= 0 && *n.out <= 0x1000;
+        const int64_t fit = ok && z.step_count > z.steps ? (z.step_count - z.steps) / 4 : 0;
+        if (!ok || fit < 2 || fit > 8) {
+            why_zoom = "map.zoom: the map's zoom fields did not resolve or look wrong on this build";
+        } else {
+            z.max_steps = static_cast<uint32_t>(fit);
+            g_ctl.zl = z;
+            g_ctl.focus_time = ft;
+            zoom = true;
+        }
+    }
     huds_known();
     {
         std::lock_guard lk(why_mu());
         g_ctl.why_close = why_close, g_ctl.why_tabs = why_tabs, g_ctl.why_open = why_open;
+        g_ctl.why_center = why_center, g_ctl.why_zoom = why_zoom;
     }
+    g_ctl.zoom = zoom;
     g_ctl.ops = ops;  // planned: request() takes them while the hooks wait for the tick
 }
 
@@ -709,9 +921,10 @@ void hook_control() {
     g_ctl.ops = ops;
     std::string why;
     ops_now(&why);
-    logf(KILN_LOG_INFO, "kiln.map: map control: close %s, open %s, tabs %s (%s)",
+    logf(KILN_LOG_INFO, "kiln.map: map control: close %s, open %s, tabs %s, centre %s, zoom steps %s (%s)",
          ops & (1u << KILN_MAP_OP_CLOSE) ? "on" : "off", ops & (1u << KILN_MAP_OP_OPEN) ? "on" : "off",
-         ops & (1u << KILN_MAP_OP_SWITCH_TAB) ? "on" : "off", why.c_str());
+         ops & (1u << KILN_MAP_OP_SWITCH_TAB) ? "on" : "off", ops & (1u << KILN_MAP_OP_CENTER) ? "on" : "off",
+         g_ctl.zoom.load() ? "on" : "off", why.c_str());
 }
 
 void hk_map_frame(void* sys10, void* p2) {
@@ -886,6 +1099,8 @@ KilnResult KILN_CALL map_state(KilnMapState* out) {
             if (now > g_state_ms + kKilnClosingStaleMs) st.flags &= ~uint32_t{KILN_MAP_STATE_KILN_CLOSING};
         }
         st.size = sizeof st;
+        if (st.frame == 0) st.zoom_step = -1, st.zoom_steps = 0;  // no frame published yet
+        if (g_ctl.zoom.load()) st.flags |= KILN_MAP_STATE_ZOOM;
         std::string why;
         st.ops = ops_now(&why);
         std::snprintf(st.reason, sizeof st.reason, "%s", why.c_str());
@@ -911,11 +1126,14 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
         return KILN_ERR_INVALID_ARGUMENT;
     if (req->op == KILN_MAP_OP_SWITCH_TAB && (req->tab < KILN_MAP_TAB_MAP || req->tab > KILN_MAP_TAB_SOCIAL))
         return KILN_ERR_INVALID_ARGUMENT;
+    if (req->op == KILN_MAP_OP_CENTER && (!std::isfinite(req->x) || !std::isfinite(req->z) || req->zoom_step < -1))
+        return KILN_ERR_INVALID_ARGUMENT;
     try {
         if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         if (!map_ensure()) return KILN_ERR_UNAVAILABLE;
-        if (req->op == KILN_MAP_OP_CENTER || !(ops_now(nullptr) & (1u << req->op))) return KILN_ERR_UNAVAILABLE;
+        if (!(ops_now(nullptr) & (1u << req->op))) return KILN_ERR_UNAVAILABLE;
+        if (req->op == KILN_MAP_OP_CENTER && req->zoom_step >= 0 && !g_ctl.zoom.load()) return KILN_ERR_UNAVAILABLE;
         if (req->op == KILN_MAP_OP_SWITCH_TAB && (req->tab == KILN_MAP_TAB_SOCIAL || game_tab(req->tab) < 0))
             return KILN_ERR_UNAVAILABLE;  // Social: the game offers it only in some sessions (its gate is not mapped)
         if (req->op == KILN_MAP_OP_OPEN && req->screen == KILN_MAP_SCREEN_MENU_TAB &&
@@ -939,6 +1157,9 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
         q.tab = req->tab;
         q.session = req->session;
         q.generation = req->generation;
+        q.x = req->x;
+        q.z = req->z;
+        q.zoom_step = req->zoom_step;
         q.made_ms = env().tick_ms ? env().tick_ms() : 0;
         g_reqs.push_back(q);
         *id = q.id;
@@ -989,12 +1210,18 @@ void map_reset_for_tests() {
     g_tr = Track{};
     g_generations = 0;
     g_ctl.ops = 0;
+    g_ctl.zoom = false;
     {
         std::lock_guard wl(why_mu());
         g_ctl.why_close.clear();
         g_ctl.why_tabs.clear();
         g_ctl.why_open.clear();
+        g_ctl.why_center.clear();
+        g_ctl.why_zoom.clear();
     }
+    g_ctl.focus = 0;
+    g_ctl.focus_time = 0;
+    g_ctl.zl = ZoomLayout{};
     g_ctl.ui_app = g_ctl.toggle = 0;
     for (int64_t& v : g_ctl.tab_of) v = -1;
     g_ctl.tab_last = -1;

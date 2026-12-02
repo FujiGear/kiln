@@ -22,6 +22,7 @@ pub const KILN_MAP_STATE_IN_GAME: i32 = 16;
 pub const KILN_MAP_STATE_KILN_CLOSING: i32 = 8;
 pub const KILN_MAP_STATE_MENU: i32 = 2;
 pub const KILN_MAP_STATE_OPEN: i32 = 1;
+pub const KILN_MAP_STATE_ZOOM: i32 = 32;
 pub const KILN_MAP_TAB_CHARACTER: i32 = 5;
 pub const KILN_MAP_TAB_CRAFTING: i32 = 3;
 pub const KILN_MAP_TAB_INVENTORY: i32 = 4;
@@ -93,6 +94,8 @@ pub struct KilnMapState {
     pub ops: u32,
     pub pending: u32,
     pub reason: [core::ffi::c_char; 160],
+    pub zoom_step: i32,
+    pub zoom_steps: u32,
 }
 
 #[repr(C)]

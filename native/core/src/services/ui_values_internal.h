@@ -182,6 +182,9 @@ struct Env {
     bool (*call_map_toggle)(uintptr_t fn, uintptr_t ctx, uint8_t type) = nullptr;
     // A map request's done callback under a structured-exception guard: false = it faulted.
     bool (*call_map_done)(KilnMapDoneFn fn, const KilnMapResult* result, void* user) = nullptr;
+    // map-178-center: the map's own focus fn(view, point, cursor) (ui/MapViewFocus; point: 2 floats, the map's metres)
+    // under a structured-exception guard; false = it faulted.
+    bool (*call_map_focus)(uintptr_t fn, uintptr_t view, const float* point, bool cursor) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();

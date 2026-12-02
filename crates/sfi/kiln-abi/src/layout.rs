@@ -3926,7 +3926,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, canvas_height) == 116);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hud_screen) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, reserved) == 124);
-    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapState>() == 208);
+    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapState>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, flags) == 4);
@@ -3938,6 +3938,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, ops) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, pending) == 44);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, reason) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, zoom_step) == 208);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, zoom_steps) == 212);
     assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapRequest>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapRequest, size) == 0);
