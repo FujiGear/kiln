@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Compile the real helpers and owner lifecycle against a fake engine; no game or Windows runtime needed.
 #include "../programs.cpp"
+#include "../writer_slots.h"
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -16,7 +18,16 @@ std::atomic<uintptr_t> g_world{0};
 std::atomic<uint64_t> g_internal_runs{0};
 std::atomic<bool> g_world_live{false};
 thread_local bool t_in_program=false;
-void logf(int,const char*,...) {}
+std::string last_error;  // the KW_E lines since it was cleared (refusal reasons)
+void logf(int level,const char* format,...) {
+    if (level!=KILN_LOG_ERROR) return;
+    char b[2048];
+    va_list args;
+    va_start(args,format);
+    std::vsnprintf(b,sizeof b,format,args);
+    va_end(args);
+    last_error+=std::string(b)+"\n";
+}
 uint32_t fnv1a(std::string_view value,uint32_t hash) { for (unsigned char c:value) hash=(hash^c)*16777619u;return hash; }
 uint32_t component_hash(std::string_view value) { return fnv1a(value); }
 std::map<uint32_t,uint16_t> known_components;  // component hash -> the engine's type index
@@ -286,6 +297,145 @@ int main() {
     for (Program* p : g_programs) delete p;
     g_programs.clear();
     std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    // world-writes-slots (0.2.0-dev.32.11): the engine orders a program's slots by the world's type indices, which need
+    // not follow name order (Durability #5 < Fuel #10 < WeaponGemSlot #30 < Health #40; by name Health comes before
+    // WeaponGemSlot). A raw consumer's program that lists them is still refused (it may hold a provisional slot), now
+    // with the group, the names and their indices; the tracked writer is laid out by the world's indices instead.
+    {
+        static std::vector<uint8_t> table(0x40+896*0x30);
+        static uintptr_t registry[64]{};
+        std::fill(table.begin(),table.end(),0);
+        const uintptr_t w1=reinterpret_cast<uintptr_t>(table.data());
+        L.programs_count=0;L.programs_table=0x40;L.programs_stride=0x30;L.programs_max=896;L.entry_id=8;
+        L.world_storage=0x10;L.reg_components=8;L.reg_templates=16;L.reg_singletons=24;F.singletons=true;
+        const uintptr_t reg=reinterpret_cast<uintptr_t>(registry);
+        std::memcpy(table.data()+0x10,&reg,8);
+        *reinterpret_cast<uint16_t*>(w1)=10;  // ten of the game's programs
+        engine_on=true;engine_skip.clear();
+        auto c=[](const char* n) {return fnv1a(n,fnv1a("keen::ecs::"));};
+        known_components={{c("Durability"),5},{c("Fuel"),10},{c("WeaponGemSlot"),30},{c("Health"),40},{c("SpawnTime"),20},
+                          {fnv1a("impact::AttributeRegistry"),3}};
+        g_registered_once=false;
+        const KilnStr ow[]={kstr("Health"),kstr("Fuel"),kstr("Durability"),kstr("WeaponGemSlot")};
+        const KilnStr orr[]={kstr("SpawnTime")};
+        const KilnStr sr[]={kstr("impact::AttributeRegistry")};
+        auto writer_desc=[&](const char* name) {
+            KilnProgramDesc d{};
+            d.size=sizeof d;d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY;d.name=kstr(name);
+            d.update=[](KilnProgramCtx*,void*) {};
+            d.singletons_read=KilnNames{sr,1,0};d.singletons_read_optional=1;
+            d.other_read=KilnNames{orr,1,0};
+            d.other_write=KilnNames{ow,4,0};
+            return d;
+        };
+        KilnProgramDesc raw=writer_desc("raw_consumer"),own=writer_desc("kiln_world_writes");
+        KilnHandle hraw=0,hown=0;
+        check(register_program(g_owner,&raw,&hraw,false)==KILN_OK && register_program(g_owner,&own,&hown,false)==KILN_OK,
+              "a raw consumer and the write program, same lists");
+        check(program_slot(hraw,KILN_SLOT_OTHER_WRITE,kstr("Health"))==5 && program_slot(hraw,KILN_SLOT_OTHER_WRITE,kstr("WeaponGemSlot"))==6,
+              "before the world: provisional slots by name (what a raw consumer may hold)");
+        program_set_prune(hown,[](std::string_view name) {pruned_names.emplace_back(name);});
+        check(program_set_engine_slots(hown),"the write program is laid out by each world's type indices");
+        check(!program_set_engine_slots(9999),"no such program: refused");
+        last_error.clear();
+        register_into(w1);
+        auto st=[&](KilnHandle h) { KilnProgramInfo x{};x.size=sizeof x;program_info(h,&x);return x.state; };
+        check(st(hraw)==KILN_PROGRAM_REFUSED,"the raw-layout guard stays: name order is not the engine's, the raw consumer is refused");
+        check(last_error.find("program raw_consumer refused")!=std::string::npos &&
+              last_error.find("other_write: Durability #5, Fuel #10, Health #40*, WeaponGemSlot #30*")!=std::string::npos,
+              "its refusal names the group, the components and their engine indices");
+        check(program_slot(hraw,KILN_SLOT_OTHER_WRITE,kstr("Health"))==5,"and leaves its provisional slots as they were");
+        check(st(hown)==KILN_PROGRAM_ACTIVE,"the write program registers in the same world (RED before the fix: refused)");
+        WorldSlots map;
+        check(program_world_slots(hown,w1,&map) && map.world==w1 && map.iter_qwords==7,"its layout of this world is kept");
+        auto slot_of=[&](int list,const char* n) { for (auto& e : map.entries) if (e.list==list && e.name==n) return e.slot; return -1; };
+        check(slot_of(L_SREAD,"impact::AttributeRegistry")==1 && slot_of(L_OREAD,"SpawnTime")==2 &&
+              slot_of(L_OWRITE,"Durability")==3 && slot_of(L_OWRITE,"Fuel")==4 && slot_of(L_OWRITE,"WeaponGemSlot")==5 &&
+              slot_of(L_OWRITE,"Health")==6,"slots in the engine's order: by this world's type index");
+        check(!program_world_slots(hown,w1+1,&map),"another world: no layout (a world change invalidates it)");
+        check(!program_world_slots(hraw,w1,&map),"a raw consumer has no per-world layout");
+
+        // The first update: each accessor holds the engine type index of its component (planOtherAccessors' typeinfo+0xB2).
+        static uint16_t types[64]{};
+        for (uint16_t i=0;i<64;++i) types[i]=i;
+        auto acc=[&](uint16_t index) { return reinterpret_cast<uint64_t>(&types[index]); };
+        uint64_t it[128]{};
+        it[0]=1;it[1]=0x1000;it[2]=acc(20);it[3]=acc(5);it[4]=acc(10);it[5]=acc(30);it[6]=acc(40);
+        const HeldIndexFn held=[](uint64_t a,uint16_t* out) { *out=*reinterpret_cast<const uint16_t*>(a);return true; };
+        const MapIndexFn now=[](uint32_t hash,uint16_t* out) { return map_find_u16(0,hash,out); };
+        std::vector<SlotWant> want;
+        for (const char* n : {"Health","Fuel","Durability","WeaponGemSlot"}) want.push_back({n,c(n)});
+        const SlotWant spawn{"SpawnTime",c("SpawnTime")};
+        WriterSlots got;
+        std::string why;
+        check(program_world_slots(hown,w1,&map),"layout again");
+        check(check_writer_slots(map,want,&spawn,"impact::AttributeRegistry",it,128,held,now,got,why) && why.empty(),
+              "a permuted type order verifies: every accessor is its component's");
+        check(got.slots[c("Health")]==6 && got.slots[c("WeaponGemSlot")]==5 && got.slots[c("Durability")]==3 && got.spawn_slot==2 &&
+              got.registry_slot==1,"the writer writes Health through slot 6, the one the engine gave it");
+        // A bad accessor: the engine's slot 5 holds Health's index (as a name-order layout would assume)
+        it[5]=acc(40);
+        why.clear();
+        check(!check_writer_slots(map,want,&spawn,"impact::AttributeRegistry",it,128,held,now,got,why),"a bad accessor is refused");
+        check(why=="other_write: the accessor at iterator slot 5 holds engine index #40, but 'WeaponGemSlot' is #30 (mismatched)",
+              "with its group, slot, component and engine index");
+        it[5]=acc(30);
+        it[2]=0;
+        why.clear();
+        check(!check_writer_slots(map,want,&spawn,"",it,128,held,now,got,why) &&
+              why.find("other_read: 'SpawnTime' (engine index #20) has no accessor at iterator slot 2")==0,"a missing accessor is refused");
+        it[2]=acc(20);
+        why.clear();
+        auto more=want;
+        more.push_back({"Level",c("Level")});
+        check(!check_writer_slots(map,more,&spawn,"",it,128,held,now,got,why) &&
+              why=="other_write: 'Level' has no slot in this world's layout (missing)","a listed type without a slot is refused");
+        why.clear();
+        known_components[c("Fuel")]=11;
+        check(!check_writer_slots(map,want,&spawn,"",it,128,held,now,got,why) &&
+              why=="other_write: 'Fuel' is engine index #11 now, #10 when the program was laid out (mismatched)",
+              "a type index that moved since the layout is refused");
+        known_components[c("Fuel")]=10;
+        why.clear();
+        check(!check_writer_slots(map,want,&spawn,"",it,6,held,now,got,why) && why.find("slot 6 of 6")!=std::string::npos,
+              "an iterator shorter than the layout is refused");
+
+        // The next world: other type indices, laid out anew; the last world's layout is gone.
+        static std::vector<uint8_t> table2(0x40+896*0x30);
+        std::fill(table2.begin(),table2.end(),0);
+        const uintptr_t w2=reinterpret_cast<uintptr_t>(table2.data());
+        std::memcpy(table2.data()+0x10,&reg,8);
+        *reinterpret_cast<uint16_t*>(w2)=10;
+        known_components[c("Health")]=1;
+        register_into(w2);
+        check(st(hown)==KILN_PROGRAM_ACTIVE && !program_world_slots(hown,w1,&map) && program_world_slots(hown,w2,&map) &&
+              slot_of(L_OWRITE,"Health")==3 && slot_of(L_OWRITE,"WeaponGemSlot")==6,"a new world: its own layout, the old one is invalid");
+        known_components[c("Health")]=40;
+
+        // Two names on one engine index: the engine would give them one slot. Refused before the engine is called.
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        g_registered_once=false;
+        known_components[c("Alias")]=10;
+        const KilnStr ow2[]={kstr("Fuel"),kstr("Alias")};
+        KilnProgramDesc amb=writer_desc("kiln_world_writes");
+        amb.other_write=KilnNames{ow2,2,0};
+        KilnHandle hamb=0;
+        check(register_program(g_owner,&amb,&hamb,false)==KILN_OK && program_set_engine_slots(hamb),"a write program with an alias");
+        const int calls=engine_calls;
+        last_error.clear();
+        register_into(w1);
+        check(st(hamb)==KILN_PROGRAM_REFUSED && engine_calls==calls && !program_world_slots(hamb,w1,&map) &&
+              last_error.find("other_write: 'Alias' and 'Fuel' are one engine type index (#10)")!=std::string::npos,
+              "is refused (ambiguous), the group, names and index in the reason");
+        engine_on=false;
+        known_components.clear();
+        F.singletons=false;
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    }
     std::printf("world program boundaries: %s %d checks, %d failures\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }
