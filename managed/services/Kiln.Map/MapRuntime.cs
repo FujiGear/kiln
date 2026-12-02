@@ -94,6 +94,9 @@ internal static class MapRuntime
         EnsureClient();
         var d = MapNative.ReadView();
         if (d is null || !d.Open || !d.HasPixels || d.AgeMs > FreshMs) return null;
+        // the screen it is of (kiln.map v2): the generation of the same UI frame, else unknown (0)
+        if (MapNative.ReadState(out _) is { } st && st.Frame == d.Frame && st.Session == d.Session && st.Open)
+            d = d with { Generation = st.Generation };
         var size = ClientArea.Size();
         return size is { } s && s.X > 0 && s.Y > 0 ? new MapView(d, s) : null;
     }
@@ -170,6 +173,9 @@ internal static class MapRuntime
     private static bool OnKey(KeyPress k)
     {
         if (!k.Down || k.Repeat || k.Owned || k.Captured || k.TextInput) return false;
+        // Kiln's Map.Close runs (the game's close, then its fade): every mouse press is kept from the game with its
+        // release, so nothing clicks the fading map and no press carries into the game's controls (GitHub issue 178)
+        if (k.VirtualKey is 0x01 or 0x02 or 0x04 or 0x05 or 0x06 && MapControl.TakesPresses()) return true;
         MapButton button;
         switch (k.VirtualKey)
         {

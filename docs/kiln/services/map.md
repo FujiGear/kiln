@@ -9,8 +9,9 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | Part | Where | What |
 |---|---|---|
 | `kiln.map` v1 | the core (`native/core/abi/services/kiln_map.h`, `src/services/ui_map.cpp`) | the view of each UI frame, read only |
+| `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission` |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...) |
 
 ## The view (`Map.View`)
 
@@ -172,6 +173,61 @@ every world query, the result is not an atomic snapshot across steps.
 These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
 zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
 
+## Map control: close, open, read its state, switch the menu's tab
+
+Since 0.2.0-dev.32.11 (GitHub issue 178). A mod closes the world map the way the game does, opens it, reads how it shows,
+and switches the in-game menu's tab. Close the map once a teleport from its menu is done:
+
+```csharp
+var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
+[
+    new MapMenuEntry("Teleport here")
+    {
+        Action = "teleport-here",
+        // on the game's main thread; the click's screen: nothing happens once the player closed or reopened that map
+        OnResult = r =>
+        {
+            if (r.Ok) _ = Map.Close(click.View.Screen);   // a Task<MapControlResult>: Ok, or the refusal and its reason
+            else Hud.Toast($"Teleport here: {r.Reason}", ToastKind.Warning);   // with OnResult, refusals are yours to show
+        },
+    },
+]);
+if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client here, or kiln.map is off
+```
+
+- **`Map.Close()` / `Map.Close(screen)`** close the map with the **game's own close**, exactly as Escape does: the game's
+  close sound and fade, then back to the screen before (or to the game). Kiln answers the game's own close decision for
+  one frame; it writes no screen state and calls no screen-stack function. Both the map key's map and the in-game menu's
+  map tab close this way (one game menu draws both).
+- **Mouse input.** Kiln closes only in a frame where no mouse button is held: a press made on the map gets its release on
+  the map, as without Kiln (it waits 5 seconds at most, then `InputHeld`, nothing closed). From the close until the game
+  is back, Kiln keeps every new mouse press, with its release, from the game: nothing clicks the fading map, and no press
+  carries into the game's own controls (an attack). The keyboard is left alone (a held Shift stays held, as after Escape).
+- **`Map.Open(kind)`** opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key
+  does, `MapScreenKind.MenuTab` as the in-game menu on its map tab. From the game's HUD only; while the in-game menu is up
+  on another tab it switches to the map tab; over a chest, a dialogue or the pause menu it refuses (`Busy`). Done when the
+  map shows.
+- **`Map.SwitchTab(tab, screen)`** switches the in-game menu (also the map key's map) to `Map`, `Journal`, `Crafting`,
+  `Inventory`, `Character` or `Skills`, as the game's own tab keys do. Not to `Social` (the game offers it only in some
+  sessions; refused `Unavailable`).
+- **`Map.State`** (any thread): `IsOpen`, `Screen` (`None`, `Standalone`, `MenuTab`), `Tab` and `TabDisplayName` (the menu's
+  tab, also on another tab than the map), `Center` and `Zoom` (as `Map.View`), `Closing`, `InGame`, and `Handle`: the
+  `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made on.
+- **`Map.CenterOn(position, zoomStep, screen)`** is **not available on any game build yet**: the game has no "centre on a
+  point" of its own, and its map view centres and zooms through code that differs between game builds; Kiln does not guess
+  at it. The call answers `Unavailable` with that reason and writes nothing (the game is not asked either), so a later
+  Kiln adds it without a change for mods.
+- **Results, not exceptions.** Every call returns a `Task<MapControlResult>`: `Ok`, or a `Refusal` and its `Reason`, and
+  then nothing happened: `NotOnClient`, `WrongThread` (call on the game's main thread: a mod tick, `Client.Post`, a map
+  callback), `Unavailable` (`Map.ControlUnavailableReason(op)` says why: another game build, a kiln-core without kiln.map
+  v2), `NotOpen`, `StaleScreen` (another map than the handle's shows), `StaleSession` (another world), `Busy`,
+  `InputHeld`, `Closing`, `NotInGame`, `NotSeen` (the game did not do it in 120 UI frames), `QueueFull` (8 open requests,
+  every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
+  game's main thread after that frame. A mod's unload cancels its open tasks, and Kiln then does nothing more for them.
+- **Builds.** Measured statically on clients 26430625, 27054636 and 27063612 (sigdb features `map.close`, `map.open`,
+  `map.tabs`, each with its measured-build qualification): another game build keeps them off until Kiln is updated for it.
+  The game's side: [docs/re/map.md](../../re/map.md) section 9.
+
 ## Threads
 
 | Member | Thread |
@@ -181,6 +237,8 @@ zero; their result, refusal reasons and shared budget are unchanged ([queries.md
 | `MapGameMenu.Opening` | the game's window thread, at the press (keep it short) |
 | `MapGameMenu.Rebind`, `Trigger`, `SetBy` | any |
 | `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
+| `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
+| `Map.Close`, `Map.Open`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame Kiln acted in |
 | a map action's permission check and handler | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 
@@ -194,6 +252,9 @@ zero; their result, refusal reasons and shared budget are unchanged ([queries.md
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`) |
+| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612; static only) |
+| `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
+| `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln, and nothing Kiln reads is written.
@@ -225,4 +286,5 @@ Kiln, and nothing Kiln reads is written.
 ## Later, without an API break
 
 The game's own markers under the cursor (a new `MapMarkerKind`), the explored-map mask (fog), a minimap and canvases
-read more of the same view block; `MapView` and `MapClick` gain members, nothing changes.
+read more of the same view block; `MapView` and `MapClick` gain members, nothing changes. `Map.CenterOn` turns on once the
+game's view centring and zoom steps are mapped per build.

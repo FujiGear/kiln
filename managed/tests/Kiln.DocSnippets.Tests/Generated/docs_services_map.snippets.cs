@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_map_1
     {
         public async Task Run()
         {
-#line 43 "docs/kiln/services/map.md"
+#line 44 "docs/kiln/services/map.md"
 MapMenuRegistration[] entries =
 [
     MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" }),
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_services_map_2
     {
         public async Task Run()
         {
-#line 77 "docs/kiln/services/map.md"
+#line 78 "docs/kiln/services/map.md"
 // the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
 var binding = MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
 if (!binding.Ok) Log.Warn($"the game's map menu stays on right-click: {binding.Reason}");
@@ -49,7 +49,7 @@ namespace DocSnippets.docs_services_map_3
     {
         public async Task Run()
         {
-#line 112 "docs/kiln/services/map.md"
+#line 113 "docs/kiln/services/map.md"
 // both halves in one mod (side "both")
 MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.remove")), r =>
 {
@@ -57,6 +57,32 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
     // ... look the base up again on the server, remove its altars ...
     return MapActionResult.Done("removed");
 });
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 182 "docs/kiln/services/map.md"
+var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
+[
+    new MapMenuEntry("Teleport here")
+    {
+        Action = "teleport-here",
+        // on the game's main thread; the click's screen: nothing happens once the player closed or reopened that map
+        OnResult = r =>
+        {
+            if (r.Ok) _ = Map.Close(click.View.Screen);   // a Task<MapControlResult>: Ok, or the refusal and its reason
+            else Hud.Toast($"Teleport here: {r.Reason}", ToastKind.Warning);   // with OnResult, refusals are yours to show
+        },
+    },
+]);
+if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client here, or kiln.map is off
 #line default
         }
     }

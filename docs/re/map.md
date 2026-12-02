@@ -615,3 +615,63 @@ ground is the map screen's own **free target** at `+0x38`, and the game opens it
   right-click only where the game does not get it.
 - **Not read:** the explored-map (fog) mask, the game's own markers under the cursor (the `+0x38` target), the sub-menu
   byte. A later minimap, fog or canvas reads more of this block; nothing in v1 has to change for that.
+
+## 9. Closing, opening and the menu's tabs (GitHub issue 178; clients 26430625, 27054636, 27063612, static only)
+
+C `5d9ef2f1…` / `9dc2f50d…` / `20f1d447…`, RVAs in that order. Capstone over each exe read as a file; nothing of it was run.
+Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/client.d/map-control.json`), Kiln.Map's
+`Map.State`, `Map.Close`, `Map.Open`, `Map.SwitchTab`. Proofs: `native/core/tests/map_control_sigdb_test.py` (84 checks
+on the three exes).
+
+### One menu draws both maps **[dis]**
+- The **HUD menu** `0xbe87d0` / `0xbf2f60` / `0xbf2f00` (window "HudMenuStateHolder"; four callers, PlayStateUi's among them)
+  draws every *tabbed* HUD screen: `0xd65cb0(type)` is true for keen::HudScreenType 4..10 and 44 (InGameMenu, Map, Journal,
+  Character, PlayerCrafting, Backpack, SkillTree, Social). Its tab is a u64 in GameUiData (`+0x31e88` / `+0x323f0`): the
+  menu switches on it (`movzx eax, byte [rcx]; cmp eax, 6; ja`, a jump table) and **tab 1 calls the map menu** `0xc2e190` /
+  `0xc3b1a0` / `0xc3b130` (its only caller), which draws the map (section 8). When the menu's state block is new, the HUD
+  type picks the tab (Map 1, Journal 2, PlayerCrafting 3, Backpack 4, Character 5, SkillTree 6, Social 0; InGameMenu keeps
+  the last tab). So the **map key's map** is HUD Map and the **map tab** is any other tabbed HUD on tab 1: the same code.
+  Runtime (section 2 of game-ui.md): the tabbed menu stays HUD 4 on every tab, the map key opens HUD 5.
+- **Tab keys** `0xbea2f0` / `0xbf4b00` / `0xbf4aa0` (one caller, the menu; not while a pad drives the UI): per tab key
+  input action, `mov ecx, <tab>`: Backpack 4, Character 5, Crafting 3, Journal 2, Map 1, SkillTree 6 (none 7); Social is
+  `xor ebx, ebx` behind play `+0x464162` / `+0x467732`. The tab already shown answers true (the menu closes: M on the map
+  closes it); another tab is written to GameUiData's tab (`mov [rdi], rbx`, "Open/Close Character Screen Tab" logged for
+  the character tab). **The game's tab switch is that write**; there is no tab function.
+
+### The game's own close **[dis]**
+- At the end of the menu's frame: `bl = backPressed(scope, input, 0)` (`0xbea110`, one caller; inlined in the newer
+  builds: the UI's cancel action 0x10 through `0xda6830` / `0xdbff50`, consumed) when the tab's content returned 0 (a map
+  sub-menu open returns 2: Escape closes the sub-menu first), then `bl |= tabKeys(scope)` when the menu is a tabbed
+  screen and no pad drives the UI, then **`test bl, bl`** (`0xbe9ed6` / `0xbf48d8` / `0xbf4878`).
+- Set: the menu's state `{+8 shown = 0, +9 closing = 1}` (`mov word [r14 | r15 + 8], 0x100`), `+0` = now, the menu's close
+  sound, `0xd9a3f0`. Later frames fade the menu (it still draws and takes input); at the fade's end (`0x8a2930`)
+  `toggleHudScreen(UiApp, play+0x1cd9 return screen, else InGame)` and, while the HUD is still a menu, a reset of the menu's
+  UI state (GameUiData `+0x31ec8` = 1, `+0x31f08` = 0, `+0x32cc0`.. `+0x32e20`).
+- `toggleHudScreen` `0xd74850` / `0xd8dca0` / `0xd8db90` appends `{1, type}` to the UI's command list (`*(GameUiData +
+  0x33ce0)`, "[GameUi] toggleHudScreen to %k"); the app applies it after the frame (`0x85c7f0` case 1): with a client world
+  an OpenHudScreenEvent {player, play `+0x2c50`, type} for the player-UI program, which calls the HUD setter; without one
+  the setter `0x1221d00` (`play+0x1cd8` current, `+0x1cd9` return screen) directly. A bare toggle skips the menu's own
+  close (state, sound, fade, reset): the "additional UI-state updates" of the report.
+- The map key in a world: the client's key program `0x2489b0` calls the setter (play, Map) for its input action; UI paths
+  use toggleHudScreen (83 callers; the pause menu's Resume = toggleHudScreen(InGame)).
+
+### What Kiln does with it
+- **Close**: a mid at `test bl, bl` sets `bl = 1` for one frame (the frame must draw the map, and no mouse button be held):
+  the game runs everything above. When the game set it itself that frame (the player's Escape), Kiln sets nothing.
+  Window: `test, je, mov rcx [rip], lea` (18 bytes), whole instructions, nothing in the menu branches into it.
+- **Tabs**: a mid at the tab read (`rcx` = the tab) reads it and makes a requested switch first (the tab keys' write);
+  window `movzx, cmp, ja rel32, lea rip` (19 bytes).
+- **Open**: `toggleHudScreen(*UiApp, Map | InGameMenu)` from GameUiFrame's insertion point (ui.confirm's mid site, UiApp
+  published), only from the InGame HUD; HudScreenType values by name from kiln.types.
+
+### Centre and zoom: not mapped **[dis]**
+At open the map menu centres by writing the view block's `+0x20` (pad cursor), `+0x30`, `+0x1a8` and, on 26430625 only,
+`+0x1b0` with one point (`0xc2e6d2` / `0xc3b6c4`): the view update `0xd950a0` / `0xdae6e0` was rewritten between the
+builds (26430625 pans from `+0x1b0`, the newer builds from `+0x20`). Zoom is a step index behind `view+0x258` (GameUiData
+`+0x31f38` on 26430625), stepped by the zoom buttons `0xd51ff0` (index +-1, `+0x250` = 1, a sound); the newer builds'
+`+0x250` is no longer that byte. The game has no "centre on a point" of its own; writing these fields on an open map would
+be a guess per build, so `Map.CenterOn` is unavailable everywhere until both view updates are read.
+
+### Not proven without a game client
+The close's fade length and whether a press during the fade acts on the map; that the toggle from GameUiFrame's insertion
+point lands in the same frame order as the game's own; the pad's B with Kiln's close; HUD Map vs InGameMenu's look.

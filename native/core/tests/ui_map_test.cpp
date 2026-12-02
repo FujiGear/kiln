@@ -31,6 +31,14 @@
 
 using namespace kiln::uivalues;
 
+// ui_values.cpp's owner_retired also ends kiln.ui.confirm's and kiln.ui.entityscreens' requests; those files are not part
+// of this test (their own suites build them), so their retire calls are empty here (the test did not link without them
+// since 0.2.0-dev.32.2).
+namespace kiln::uivalues {
+void confirm_owner_retired(KilnOwner) {}
+void entity_screens_owner_retired(KilnOwner) {}
+}  // namespace kiln::uivalues
+
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, ...)                      \
     do {                                      \
@@ -421,6 +429,8 @@ void unmeasured_layout() {
     fake::layout_supported = true;
 }
 
+#include "ui_map_control_test.inc"
+
 int main() {
     fake::install();
     table_and_gate();
@@ -429,6 +439,7 @@ int main() {
     clip_without_feature();
     hook_failure();
     unmeasured_layout();
+    ctl::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

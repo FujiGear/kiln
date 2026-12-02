@@ -94,7 +94,7 @@ public sealed record MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, Wor
 /// as without Kiln.</para>
 /// </remarks>
 [ClientOnly]
-public static class Map
+public static partial class Map
 {
     /// <summary>The map view is read on this client (capability <c>map.view</c>).</summary>
     [AnyThread]

@@ -14,7 +14,8 @@ namespace MapActionsSample;
 ///  - on a client, the opt-in to Kiln's right-click menu: the game's own map menu (its "(Waypoint)" menu) moves to
 ///    Shift+right-click (MapGameMenu.Rebind; Kiln moves nothing by itself), and a plain right-click opens Kiln's menu with
 ///    the two entries: "Teleport here" on empty ground, "Remove base" on this mod's base markers only. Each runs its map
-///    action; Kiln carries the request and shows a refusal as a toast.
+///    action; Kiln carries the request and shows a refusal as a toast. After a teleport the map closes with the game's own
+///    close (Map.Close with the click's screen, GitHub issue 178).
 /// In a hosted game both halves run in your own game; on a dedicated server the actions run there.
 /// </summary>
 public sealed class MapActionsSampleMod : Mod
@@ -32,7 +33,22 @@ public sealed class MapActionsSampleMod : Mod
             IKilnResult[] made =
             [
                 MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift)),
-                MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here", Order = 0 }),
+                // "Teleport here", and back to the game once the teleport is done: the map this click was made on closes with
+                // the game's own close (Map.Close, since 0.2.0-dev.32.11; nothing happens if the player closed or reopened
+                // the map meanwhile, or the game cannot be asked on this build)
+                MapMenu.AddProvider(MapScope.Ground, click =>
+                [
+                    new MapMenuEntry("Teleport here")
+                    {
+                        Action = "teleport-here",
+                        Order = 0,
+                        OnResult = r =>
+                        {
+                            if (r.Ok) _ = CloseAfterTeleport(click.View.Screen);
+                            else Hud.Toast($"Teleport here: {r.Reason}", ToastKind.Warning);
+                        },
+                    },
+                ]),
                 MapMenu.Add(new MapMenuEntry("Remove base")
                 {
                     Scope = MapScope.OwnMarkers("base:"),
@@ -49,6 +65,15 @@ public sealed class MapActionsSampleMod : Mod
         MapActions.Handle("teleport-here", MapPermission.Admin, TeleportHere);
         MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node(RemoveNode)), RemoveBase);
         Context.Tick.Post += OnServerStep;
+    }
+
+    // Close the map after a teleport (kiln#178): the click's screen handle makes it a no-op once that map is gone; a refusal
+    // other than "already gone" is only logged (the player can still close the map with Escape).
+    private async Task CloseAfterTeleport(MapScreen screen)
+    {
+        var closed = await Map.Close(screen);
+        if (!closed.Ok && closed.Refusal is not (MapControlRefusal.NotOpen or MapControlRefusal.StaleScreen))
+            Log.Info($"map-actions-sample: the map stays open: {closed.Reason}");
     }
 
     // The map has no heights: the ground there, loaded first when no player is near (FindGroundAsync); where it does not

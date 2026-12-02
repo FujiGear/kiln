@@ -18,6 +18,30 @@
  * working whatever happens here: a read that faults or a value out of range drops that frame's view (flags 0).
  * Capability: the core's row "kiln.map" (this table) and the sigdb feature "map.view" (the hooks; "map.view.clip" for
  * the clip rectangle). Without map.view: KILN_ERR_UNAVAILABLE. A dedicated server: KILN_ERR_UNAVAILABLE.
+ *
+ * v2 (0.2.0-dev.32.11, GitHub issue 178; check header.size before calling state or request): the map's screen state
+ * and a small control: close the map with the game's own close, open it, switch the in-game menu's tab. Evidence:
+ * docs/re/map.md "Closing, opening and the menu's tabs" (clients 26430625, 27054636, 27063612; static only).
+ *   - One game menu draws the map key's map (HUD screen Map: KILN_MAP_SCREEN_STANDALONE) and the in-game menu's map tab
+ *     (any other tabbed HUD screen on its map tab: KILN_MAP_SCREEN_MENU_TAB). Its tabs: KILN_MAP_TAB_*.
+ *   - CLOSE answers the menu's own close decision for one UI frame, as Escape does: the game then runs its own close
+ *     (the menu's state, its sound, the fade, the return to the screen before or to the game, the menu's state reset).
+ *     Only in a frame that draws the map and while no mouse button is held (a held press's release goes to the map as
+ *     without Kiln; waits KILN_MAP_INPUT_WAIT_MS at most, then INPUT_HELD). From that decision until the menu is gone
+ *     and the game left the menu's HUD screen (for its InGame HUD or the screen the menu returns to; KILN_MAP_FRAMES UI
+ *     frames at most), the state carries KILN_MAP_STATE_KILN_CLOSING: Kiln.Map's press listener keeps every new mouse
+ *     press (and its release) from the game, so nothing clicks the fading map and no press carries into the game's own
+ *     controls.
+ *   - OPEN asks with toggleHudScreen, the call every game UI path makes (HUD Map for STANDALONE; the in-game menu on its
+ *     map tab for MENU_TAB), from the game's InGame HUD; while the in-game menu is up on another tab it switches the tab;
+ *     any other game screen: BUSY.
+ *   - SWITCH_TAB makes the tab switch the game's own tab keys make, at the menu's tab read: that frame draws the tab.
+ *   - CENTER is not mapped on any build yet (state's ops never has it; request answers KILN_ERR_UNAVAILABLE).
+ * Staleness: a request names the client session and the screen (KilnMapState.generation: it moves when the map starts
+ * showing, the menu opens, the HUD screen type or the session changes); 0 = whatever shows when Kiln acts. Another
+ * screen or session when Kiln acts: the request ends STALE_* and nothing happens.
+ * Availability: sigdb features map.close, map.tabs, map.open, each with its measured-build qualification (an unmeasured
+ * build stays off), kiln.types' keen::HudScreenType names, kiln.ui's screen; state's ops/reason say what is missing.
  */
 #ifndef KILN_MAP_H
 #define KILN_MAP_H
@@ -27,7 +51,7 @@ extern "C" {
 #endif
 
 #define KILN_MAP_SERVICE "kiln.map"
-#define KILN_MAP_VERSION 1u
+#define KILN_MAP_VERSION 2u
 
 /* KilnMapView.flags */
 enum {
@@ -56,6 +80,100 @@ typedef struct KilnMapView {
     uint32_t reserved;                 /* 0 */
 } KilnMapView; /* 128 bytes */
 
+/* ---- v2 ---- */
+#define KILN_MAP_REASON 160u          /* bytes of a reason, with its NUL */
+#define KILN_MAP_REQUESTS 8u          /* requests open at once (every owner together) */
+#define KILN_MAP_FRAMES 120u          /* UI frames a request may wait for the game to act or show it */
+#define KILN_MAP_INPUT_WAIT_MS 5000u  /* CLOSE waits this long at most for the mouse buttons to be up */
+
+/* KilnMapState.screen, KilnMapRequest.screen (OPEN) */
+enum {
+    KILN_MAP_SCREEN_NONE = 0u,
+    KILN_MAP_SCREEN_STANDALONE = 1u, /* the map key's map (HUD screen Map) */
+    KILN_MAP_SCREEN_MENU_TAB = 2u,   /* the in-game menu on its map tab */
+};
+
+/* KilnMapState.tab, KilnMapRequest.tab: the in-game menu's tabs (Kiln's ids; each build's own numbers are sigdb's) */
+enum {
+    KILN_MAP_TAB_NONE = 0u, /* no tabbed menu shows */
+    KILN_MAP_TAB_MAP = 1u,
+    KILN_MAP_TAB_JOURNAL = 2u,
+    KILN_MAP_TAB_CRAFTING = 3u,
+    KILN_MAP_TAB_INVENTORY = 4u,
+    KILN_MAP_TAB_CHARACTER = 5u,
+    KILN_MAP_TAB_SKILLS = 6u,
+    KILN_MAP_TAB_SOCIAL = 7u, /* read only: SWITCH_TAB to it is refused (the game offers it only in some sessions) */
+    KILN_MAP_TAB_OTHER = 8u,  /* a tab this build has that Kiln does not name */
+};
+
+/* KilnMapState.flags */
+enum {
+    KILN_MAP_STATE_OPEN = 1u,         /* the last UI frame drew the map */
+    KILN_MAP_STATE_MENU = 2u,         /* the last UI frame drew the game's tabbed menu (tab is set) */
+    KILN_MAP_STATE_CLOSING = 4u,      /* the menu decided to close (Escape, its tab key, or Kiln's CLOSE) and fades */
+    KILN_MAP_STATE_KILN_CLOSING = 8u, /* Kiln's CLOSE runs: mouse presses are kept from the game until it ends (never
+                                         once no UI frame came for 2 s) */
+    KILN_MAP_STATE_IN_GAME = 16u,     /* the game's InGame HUD shows (no screen over the game) */
+};
+
+/* KilnMapRequest.op; KilnMapState.ops has bit (1u << op) for each op this build takes */
+enum { KILN_MAP_OP_CLOSE = 1u, KILN_MAP_OP_OPEN = 2u, KILN_MAP_OP_SWITCH_TAB = 3u, KILN_MAP_OP_CENTER = 4u };
+
+/* KilnMapResult.status */
+enum { KILN_MAP_DONE = 1u, KILN_MAP_REFUSED = 2u };
+
+/* KilnMapResult.why (REFUSED; 0 for DONE) */
+enum {
+    KILN_MAP_WHY_NONE = 0u,
+    KILN_MAP_WHY_UNAVAILABLE = 1u,   /* the operation went unavailable (a fault turned it off) */
+    KILN_MAP_WHY_NOT_OPEN = 2u,      /* CLOSE, SWITCH_TAB: the map (the menu) does not show */
+    KILN_MAP_WHY_STALE_SCREEN = 3u,  /* another screen shows than the one the request named */
+    KILN_MAP_WHY_STALE_SESSION = 4u, /* the client session changed (another world, back to the main menu) */
+    KILN_MAP_WHY_BUSY = 5u,          /* OPEN: another game screen is up (a chest, a dialogue, the pause menu...) */
+    KILN_MAP_WHY_INPUT_HELD = 6u,    /* CLOSE: a mouse button stayed down for KILN_MAP_INPUT_WAIT_MS */
+    KILN_MAP_WHY_NOT_SEEN = 7u,      /* the game did not show it (or reach the point Kiln acts at) in KILN_MAP_FRAMES */
+    KILN_MAP_WHY_CLOSING = 8u,       /* SWITCH_TAB: the menu is closing */
+    KILN_MAP_WHY_NOT_IN_GAME = 9u,   /* no world's HUD: the main menu, loading, the HUD hidden */
+};
+
+typedef struct KilnMapState {
+    uint32_t size;       /* set by the caller to sizeof(KilnMapState) */
+    uint32_t flags;      /* KILN_MAP_STATE_* of the last completed UI frame */
+    uint64_t frame;      /* that UI frame (KilnUiScreen.frame); 0 = none yet */
+    uint64_t session;    /* its client session (kiln.client's client_session) */
+    uint64_t generation; /* its screen (above); 0 = none yet */
+    uint32_t screen;     /* KILN_MAP_SCREEN_* while the map shows, else NONE */
+    uint32_t tab;        /* KILN_MAP_TAB_* while the tabbed menu shows, else NONE */
+    uint32_t ops;        /* bit (1u << KILN_MAP_OP_*) of each operation request() takes on this build */
+    uint32_t pending;    /* requests not ended */
+    char reason[KILN_MAP_REASON]; /* why an operation's bit is missing ("" when only CENTER is); UTF-8, NUL-terminated */
+} KilnMapState; /* 208 bytes */
+
+typedef struct KilnMapRequest {
+    uint32_t size;       /* sizeof(KilnMapRequest) */
+    uint32_t op;         /* KILN_MAP_OP_* */
+    uint64_t session;    /* the client session it is for; 0 = the one when Kiln acts */
+    uint64_t generation; /* CLOSE, SWITCH_TAB: the screen it is for (KilnMapState.generation); 0 = what shows then */
+    uint32_t screen;     /* OPEN: KILN_MAP_SCREEN_STANDALONE or KILN_MAP_SCREEN_MENU_TAB */
+    uint32_t tab;        /* SWITCH_TAB: KILN_MAP_TAB_MAP .. KILN_MAP_TAB_SKILLS */
+    double x, z;         /* CENTER: world metres (not mapped yet) */
+    int32_t zoom_step;   /* CENTER: the game's zoom step, -1 keep (not mapped yet) */
+    uint32_t reserved;   /* 0 */
+} KilnMapRequest; /* 56 bytes */
+
+typedef struct KilnMapResult {
+    uint32_t size;    /* sizeof(KilnMapResult) */
+    uint32_t op;      /* KILN_MAP_OP_* */
+    uint64_t id;      /* request()'s *id */
+    uint32_t status;  /* KILN_MAP_DONE or KILN_MAP_REFUSED */
+    uint32_t why;     /* KILN_MAP_WHY_* (REFUSED) */
+    uint64_t frame;   /* the UI frame it ended in */
+    char reason[KILN_MAP_REASON]; /* DONE: what happened; REFUSED: why. UTF-8, NUL-terminated */
+} KilnMapResult; /* 192 bytes */
+
+/* The end of a request: once, on the game's main thread after the UI frame that ended it. `result` is borrowed. */
+typedef void(KILN_CALL* KilnMapDoneFn)(const KilnMapResult* result, void* user);
+
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
@@ -63,6 +181,20 @@ typedef struct KilnMapApi {
      * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call
      * installs the hooks. Any thread. */
     KilnResult(KILN_CALL* view)(KilnMapView* out);
+
+    /* ---- v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- */
+    /* The screen state of the last completed UI frame and what request() takes here (out->size set first; installs the
+     * hooks like view()). KILN_OK also when nothing shows. INVALID_ARGUMENT: out null or too small. UNAVAILABLE: a server,
+     * map.view off (out->reason says why when out is big enough). Any thread. */
+    KilnResult(KILN_CALL* state)(KilnMapState* out);
+    /* Asks for `req` (above). OK: *id (never 0) and done(user) comes once (none when `owner` is retired first: its open
+     * requests end without a call and Kiln does nothing more for them). INVALID_ARGUMENT: owner 0, req/done/id null,
+     * req->size too small, an unknown op, screen or tab. UNAVAILABLE: a server, or `op` is not available on this build
+     * (state's ops/reason). WRONG_THREAD: not the game's main thread (the thread of its UI frames). BUFFER_TOO_SMALL:
+     * KILN_MAP_REQUESTS are open. REVOKED: a retired owner. Every answer but OK leaves *id 0 and never calls done. The
+     * screen's checks are made when Kiln acts, in a UI frame: done says what happened. */
+    KilnResult(KILN_CALL* request)(KilnOwner owner, const KilnMapRequest* req, KilnMapDoneFn done, void* user,
+                                   uint64_t* id);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -71,6 +203,15 @@ static_assert(sizeof(KilnMapView) == 128, "KilnMapView v1 is 128 bytes");
 static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_width) == 72 &&
                   offsetof(KilnMapView, viewport_x) == 92 && offsetof(KilnMapView, hud_screen) == 120,
               "KilnMapView v1 layout");
-static_assert(sizeof(KilnMapApi) == 16 && offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
+static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
+static_assert(sizeof(KilnMapApi) == 32 && offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24,
+              "KilnMapApi v2 layout");
+static_assert(sizeof(KilnMapState) == 208 && offsetof(KilnMapState, generation) == 24 &&
+                  offsetof(KilnMapState, screen) == 32 && offsetof(KilnMapState, reason) == 48,
+              "KilnMapState v2 layout");
+static_assert(sizeof(KilnMapRequest) == 56 && offsetof(KilnMapRequest, x) == 32 && offsetof(KilnMapRequest, zoom_step) == 48,
+              "KilnMapRequest v2 layout");
+static_assert(sizeof(KilnMapResult) == 192 && offsetof(KilnMapResult, frame) == 24 && offsetof(KilnMapResult, reason) == 32,
+              "KilnMapResult v2 layout");
 #endif
 #endif
