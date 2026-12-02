@@ -8,7 +8,7 @@ it costs you after a game update. The mechanics (descriptors, handlers, faults, 
 
 ## First choice: a Kiln API, not a hook
 
-Kiln's rule for mods (the owner, 2026-11-20): a mod should not need to know the game's functions or memory. Kiln names
+Kiln's rule for mods: a mod should not need to know the game's functions or memory. Kiln names
 things, keeps a registry of them, and translates to the game; when the game updates, Kiln is updated once and every mod
 that used the API keeps working. For the game's own UI that is `Ui.Screens`, `Ui.Menus`, `Ui.Crafting`, `Ui.Values`,
 `Ui.Tooltip`, `Ui.Inventory` (marks and clicks on the game's slots, panels beside the backpack and chests, the chest's
@@ -52,9 +52,10 @@ your log what the player loses (the sample does).
 
 ## What Kiln does for you (and what it refuses)
 
-- **Only on a measured game build.** The client's policy `verified-only` (kiln.json `"client": {"policy": ...}`;
-  [../client.md](../client.md)) installs hooks only on an exe whose sigdb record is verified; an unknown build runs Kiln in
-  safe idle, with no mod hook.
+- **Only where Kiln measured the game.** A hook goes in only where the build's sigdb record has measured its site. On an
+  unverified build the player decides (the default policy `ask`: Yes runs mods, and whatever Kiln cannot use on that build
+  stays off with a reason). With `"client": {"policy": "verified-only"}` in kiln.json ([../client.md](../client.md)) Kiln
+  stays idle on an unverified build, with no mod hook.
 - **Checked installation.** A typed hook goes in at a safe point of the client (client Pre for a joined client, the hosted
   world's Pre when hosting) and the first patch of a function is written only after every other thread of the process was
   stopped and checked (none inside the bytes it replaces). If that is not possible the request waits for the next safe
@@ -77,6 +78,6 @@ your log what the player loses (the sample does).
   each descriptor with the function's code. The offline tool sees only the file: for a descriptor that names one of
   Kiln.Sigs' structs (`OptS32`, ...) check a copy with that struct under `"structs"` (Kiln's loader knows them). The
   sample's descriptor: `match` on client 26430625.
-- Game tests (the owner's dev.30 pass, `tools/client-checks`): `06b-typed-hooks.client` (a typed hook installs and runs in
+- Game tests (`tools/client-checks`): `06b-typed-hooks.client` (a typed hook installs and runs in
   a game client) and `ui-hooks.c8` (a client mod's own fragment). Until they pass, client hooks are built and lab-tested,
   not seen in a real game client.

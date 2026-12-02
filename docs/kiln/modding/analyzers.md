@@ -915,7 +915,8 @@ world reads and compare-exchange writes on the tick. See the [task guide](tasks.
 ## KILNX031: registries
 **What.** The code uses `Kiln.Registry` (the registries' entry types such as `ItemEntry`, `RegistryId`, `RegistrySchema`)
 or `Kiln.RegistryApplies`. They are `[Experimental("KILNX031")]`: generated from Kiln's registry schemas, documented, but
-new; the registry stage that reads and edits through them is not wired yet. The compiler reports the use as an error.
+new: names and fields can still change. The registry stage reads and edits through them since 0.2.0-dev.31
+([registries](registries/README.md)). Without the opt-in the compiler reports the use as an error.
 
 **Since when.** 0.2.0-dev.31.
 
@@ -942,14 +943,16 @@ and the rest, with `UiWidgetOptions`, `UiScrollList`, `UiHint` and `UiWidgets`),
 `UiKey.GamepadB`, `GamepadLT`, `GamepadRT`, a window's `UiWindowOptions.Backdrop`, mod icons (`ModIcons`, `ModIcon`,
 `ModInfo.Icon`), a mod's action buttons in Kiln's Settings (`Ui.AddSettingsActions`, `UiSettingsActions`), a mod's own
 sections in the Kiln menu's rail (`Ui.AddMenuSection`, `Ui.OpenMenuSection`, `UiMenuSection`, `UiMenuPageContext`,
-`UiMenuSectionHandle`; since 0.2.0-dev.32.3: [game-look-ui.md](game-look-ui.md#your-own-menu-section-since-020-dev323)) and the
+`UiMenuSectionHandle`; since 0.2.0-dev.32.3: [game-look-ui.md](game-look-ui.md#your-own-menu-section-since-020-dev323)), the
+mod UI kit (`UiKit`, `UiDraw.MeasureHintBar`, `ModIcons.Image` and `UiGameArt.Image`; since 0.2.0-dev.32.9:
+[ui-kit.md](ui-kit.md)) and the
 typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`:
 [config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)). They are
 `[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every
 mod gets without opting in (its windows' new frame, the new toasts) is not
 behind the id.
 
-**Since when.** 0.2.0-dev.32.2.
+**Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9.
 
 **Fix.** Opt in once in the mod's project file:
 

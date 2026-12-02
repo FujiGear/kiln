@@ -27,7 +27,7 @@ available, and each guided client check's last verdict, is generated from Kiln's
 | MDK template | `dotnet new kiln-mod [--tests]`, `kiln-service` | done |
 | GameTest | `Kiln.Testing` (`[KilnTest]`, ticks/until/delay, JSON reports, `test <mod>`, admin op `mod_test`) | done |
 | JarJar | NuGet dependencies next to the mod, in its own load context | partial |
-| Update checker | — | planned |
+| Update checker | `updates` in `kiln.mod.json`, `kiln updates check`, the launcher's update notices ([modding/updates.md](modding/updates.md)) | done |
 | Loader version resilience (FML remapping across game updates) | `sigport port` + `kilnctl update/port/gate` (blind replay 1273043 → 1285601: 125/125 symbols, 314/314 constants) | done (lab); live Steam path: manual |
 
 ## Mod API backbone
