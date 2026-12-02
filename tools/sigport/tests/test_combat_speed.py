@@ -101,8 +101,12 @@ class SpeedDefinitions(unittest.TestCase):
             consts = {n for f in doc["features"].values() for n in f.get("constants", [])}
             self.assertLessEqual(set(doc["symbols"]), named, side)
             self.assertEqual(set(doc["constants"]), consts, side)
+            text = json.dumps(doc["symbols"])
             for name, c in doc["constants"].items():
-                self.assertIn("value", c, f"{side} {name}: frame constants are fixed values the captures must equal")
+                # a fixed value the captures must equal, or (since the 12-01 client port: the game moved
+                # speed/graph.client_actor) a constant defined by a capture of the symbols' own patterns
+                self.assertTrue("value" in c or ("{" + name + ":") in text,
+                                f"{side} {name}: neither a fixed value nor captured by a pattern")
 
     def test_the_client_only_sites_are_not_in_the_server_composition(self):
         doc = merged(ROOT / "sigdb/symbols/server.json")
