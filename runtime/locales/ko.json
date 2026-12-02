@@ -37,7 +37,8 @@
   "chat": {
     "completion": {
       "title": "명령어 추천",
-      "hint": "Tab: 자동 완성 · Esc: 닫기"
+      "hint": "Tab: 자동 완성 · Esc: 닫기",
+      "hint_pad": "{next}: 자동 완성 · {back}: 닫기"
     },
     "search": {
       "title": "채팅 기록 검색",

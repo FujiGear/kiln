@@ -37,7 +37,8 @@
   "chat": {
     "completion": {
       "title": "コマンド候補",
-      "hint": "Tab: 補完 · Esc: 閉じる"
+      "hint": "Tab: 補完 · Esc: 閉じる",
+      "hint_pad": "{next}: 補完 · {back}: 閉じる"
     },
     "search": {
       "title": "チャット履歴の検索",

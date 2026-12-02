@@ -40,7 +40,8 @@
   "chat": {
     "completion": {
       "title": "Podpowiedzi poleceń",
-      "hint": "Tab: uzupełnij · Esc: zamknij"
+      "hint": "Tab: uzupełnij · Esc: zamknij",
+      "hint_pad": "{next}: uzupełnij · {back}: zamknij"
     },
     "search": {
       "title": "Wyszukiwanie w historii czatu",
