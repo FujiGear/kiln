@@ -128,6 +128,9 @@ inline constexpr int kNoBehaviour = -3;  // laid out and added with its id (navi
 bool begin(Item& it, const Env& e, KilnStr id, float w, float h, uint32_t flags, KilnStr error, int button_flags = 0,
            bool nav = true);
 void end(Item& it, const Env& e);
+// end()'s drawing without recording the widget as the one drawn last (state()): for a look drawn only (item_slot_look),
+// whose Item the caller filled (visible, its rectangle, hover, press, focus_shown, alpha, disabled, travel, vtx0).
+void finish(const Item& it, const Env& e);
 // The rectangle place() set for the next widget (consumed), else false.
 bool take_place(float* x0, float* y0, float* x1, float* y1);
 
@@ -165,6 +168,9 @@ uint32_t KILN_CALL w_card(KilnStr id, const KilnUiCard* card, uint32_t flags);
 uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgba, uint32_t flags, KilnStr error);
 uint32_t KILN_CALL w_meter(KilnStr id, float fraction, KilnStr label, uint32_t flags, KilnStr error);
 int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count);
+// added in 0.2.0-dev.32.9: item_slot's look drawn only, and the hint bar's size
+void KILN_CALL w_item_slot_look(const KilnUiSlotLook* look);
+void KILN_CALL w_hint_bar_size(const KilnUiHint* hints, uint32_t count, float* width, float* height);
 // One hint at the cursor as the hint bar draws it (w::hint_one, so hint() forwards here): B2's widgets_list.cpp.
 uint32_t list_hint_one(const KilnUiHint& h);
 

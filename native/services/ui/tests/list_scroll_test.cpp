@@ -263,6 +263,15 @@ static void positions() {
 
 static void others() {
     CHECK(L::meter_fill(0.5f) == 0.5f && L::meter_fill(-1) == 0 && L::meter_fill(7) == 1 && L::meter_fill(NAN) == 0);
+    // item_slot_look's corner count: as it is while it fits, smaller (never cut: "12.4k" cut reads "2.4k") when the
+    // player's text scale makes it wider or taller than the slot holds, nothing in a room with no space
+    CHECK(L::corner_fit(38, 20, 40, 46) == 1);
+    CHECK(near(L::corner_fit(80, 20, 40, 46), 0.5f));       // too wide: half the size
+    CHECK(near(L::corner_fit(30, 60, 40, 45), 0.75f));      // too tall
+    CHECK(near(L::corner_fit(80, 92, 40, 46), 0.5f));       // both: the tighter of the two
+    CHECK(L::corner_fit(10, 10, 0, 46) == 0 && L::corner_fit(10, 10, 40, -3) == 0 && L::corner_fit(NAN, 10, 40, 46) == 0 &&
+          L::corner_fit(10, 10, INFINITY, 46) == 0);
+    CHECK(L::corner_fit(0, 0, 40, 46) == 1);
     // hint bar: 26 apart, from the cursor or ending at the rectangle's right edge (the shell's footer)
     const float w[3] = {100, 60, 80};
     float x[3];

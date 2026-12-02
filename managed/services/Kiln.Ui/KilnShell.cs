@@ -1478,9 +1478,6 @@ internal static partial class KilnShell
         ui.DrawRect(UiLayer.Window, 0, y0, w, y0 + 1 * s, C(UiToken.Divider, 0.85f));
         var cy = y0 + r.Height / 2;
         Diamond(ui, L.Inset + 3 * s, cy, 6 * s, C(UiToken.Ember));
-        var line = KilnText.T("shell.footer");
-        var (_, lh) = ui.MeasureStyledText(line, GameTextStyle.UiSecondary, 18);
-        Text(ui, L.Inset + 18 * s, cy - lh / 2, line, GameTextStyle.UiSecondary, 18, UiToken.Sub);
         var words = new ShellHintWords(KilnText.T("shell.hints.sections"), KilnText.T("shell.hints.move"), KilnText.T("shell.hints.choose"),
             KilnText.T("shell.hints.back"));
         var bar = Bar;
@@ -1490,7 +1487,15 @@ internal static partial class KilnShell
         // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs (it ships in
         // kiln-ui.dll beside kiln.ui.theme, which the shell needs: Usable)
         ShellHints.ToWidgetsInto(bar, WidgetHints, WidgetOwners);
-        ui.PlaceNextWidget(L.Inset + 360 * s, y0, w - L.Inset, y1);
+        // the footer's line, cut with "…" a gap before where the hints start (their measure: a long translation or a large
+        // Kiln size never runs under them); the bar from 360 units in at the most
+        float lineX = L.Inset + 18 * s, barX0 = L.Inset + 360 * s, barX1 = w - L.Inset;
+        var line = KilnText.T("shell.footer");
+        var (lw, lh) = ui.MeasureStyledText(line, GameTextStyle.UiSecondary, 18);
+        var room = Math.Max(barX0, barX1 - ui.MeasureHintBar(WidgetHints).Width) - 24 * s - lineX;
+        if (lw > room) line = TextFit.Ellipsize(line, Math.Max(0, room), t => ui.MeasureStyledText(t, GameTextStyle.UiSecondary, 18).Width);
+        Text(ui, lineX, cy - lh / 2, line, GameTextStyle.UiSecondary, 18, UiToken.Sub);
+        ui.PlaceNextWidget(barX0, y0, barX1, y1);
         var hit = ui.HintBar(WidgetHints);
         if (!interactive || hit < 0 || hit >= WidgetOwners.Count || WidgetOwners[hit] is not (var k and >= 0)) return (false, false);
         return (bar[k].Action == ShellHintAction.Back, bar[k].With == ShellHintAction.Next);

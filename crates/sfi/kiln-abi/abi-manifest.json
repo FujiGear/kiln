@@ -11272,6 +11272,23 @@
           },
           "size": 120
         },
+        "KilnUiSlotLook": {
+          "align": 8,
+          "fields": {
+            "corner": 40,
+            "image": 24,
+            "look": 4,
+            "rarity_rgba": 32,
+            "reserved": 56,
+            "reserved0": 36,
+            "size": 0,
+            "x0": 8,
+            "x1": 16,
+            "y0": 12,
+            "y1": 20
+          },
+          "size": 72
+        },
         "KilnUiWidgetState": {
           "align": 4,
           "fields": {
@@ -11300,9 +11317,11 @@
             "header": 0,
             "hint": 128,
             "hint_bar": 216,
+            "hint_bar_size": 232,
             "info_tip": 136,
             "input": 24,
             "item_slot": 200,
+            "item_slot_look": 224,
             "list_begin": 168,
             "list_end": 176,
             "list_row": 184,
@@ -11319,7 +11338,7 @@
             "toggle": 48,
             "value_row": 112
           },
-          "size": 224
+          "size": 240
         },
         "KilnUiWidgetsInput": {
           "align": 8,
@@ -11341,7 +11360,7 @@
           "size": 88
         }
       },
-      "sha256": "30ca57b6c0c0dd9621d3340288334a62345c82b72b1ba3e6253591261ad62bcf"
+      "sha256": "0233af4fc2dba69a505b0988f7eb689ab4dd0d0135e4f46b6ec9c30a59866752"
     },
     "native/core/abi/services/kiln_vfx.h": {
       "function_macros": [],
@@ -12405,7 +12424,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "be2c2b3a82cda201be92be4c4b59c91dd3c7172f699bc1b2e5309b3f0e5d1fde",
+    "src/layout.rs": "dfa1591f43245ef39e14662f2bf28e3785e033c5f8cd4557006856cc246b2fd9",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12513,7 +12532,7 @@
     "src/services/kiln_ui_theme.rs": "aab2957dfe988f0bbae384cebcafac3712db9b853be563c53dfd3f4cd5ac9b4d",
     "src/services/kiln_ui_tints.rs": "25f47ba11c95eaff66d0864f1b3c1024c77260e0188d8883d69a70267f6a1f6a",
     "src/services/kiln_ui_values.rs": "a13a3afbfb1ec443322ba4ae250fe499d13ce599a438ba0b9652f8e572073627",
-    "src/services/kiln_ui_widgets.rs": "5a79ce4214932b8de7e7641b52bb25807af407e01aebf3d400b3a9e9628aedd1",
+    "src/services/kiln_ui_widgets.rs": "0433d123f1efef47ff3957860191a55af066d9c840d10e022cb8c54ceb5553b0",
     "src/services/kiln_vfx.rs": "046191c4ab30f4ccd99a52f7fc654e7fb53d74aaa4acaa072c8f86a36f0037a0",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",

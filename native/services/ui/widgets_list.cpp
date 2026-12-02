@@ -69,6 +69,8 @@ constexpr float kCardCaption = 12, kCardTitle = 21;
 // the item slot (.rare, .slot)
 constexpr float kSlot = 54, kSlotCompact = 47, kSlotImage = 0.9f, kSlotOutlineAlpha = 0.38f, kChosenOut = 2;
 constexpr float kSlotLitFrom = 0.2f;              // the slot's light rises from the bottom to here
+// item_slot_look's corner plate (the game's inventory count): its words, its padding, its place in from the slot's edge
+constexpr float kCornerText = 17, kCornerPadX = 4, kCornerPadY = 1, kCornerIn = 3, kCornerAlpha = 0.86f;
 // the meter (.spec-progress)
 constexpr float kMeterW = 118, kMeterH = 10, kMeterGap = 14, kMeterPadY = 9, kMeterText = 20;
 // the hint bar (.hintset, .hint, kbd)
@@ -836,14 +838,12 @@ uint32_t KILN_CALL w_card(KilnStr id, const KilnUiCard* card, uint32_t flags) {
 
 // ---- an item slot ----
 
-uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgba, uint32_t flags, KilnStr error) {
-    if (!str_ok(id) || !str_ok(error) || !in_frame() || !ImGui::GetCurrentContext()) return 0;
-    const w::Env e = w::env();
-    const float size = std::round(w::px(e, (flags & KILN_UI_W_COMPACT) ? geo::kSlotCompact : geo::kSlot));
-    w::Item it;
-    if (!w::begin(it, e, id, size, size, flags, error)) return 0;
-    ImDrawList* d = ImGui::GetWindowDrawList();
-    const float a = it.alpha, x0 = it.x0, y0 = it.y0 + it.travel, x1 = it.x1, y1 = it.y1 + it.travel;
+namespace {
+
+// The slot item_slot and item_slot_look draw over (x0, y0)-(x1, y1) (the press travel already in): the hover glow, the
+// ground and its light, the outline, the image, the chosen slot's gold outline. `hover` 0..1, `a` the state's alpha.
+void slot_body(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, float y1, KilnHandle image, uint32_t rarity_rgba,
+               float hover, bool selected, float a) {
     const bool rare = (rarity_rgba & 0xffu) != 0;
     const uint32_t base = tok(e, KILN_UI_TOKEN_BADGE);
     const uint32_t edge = rare ? (rarity_rgba | 0xffu) : tok(e, KILN_UI_TOKEN_FIELD_EDGE);
@@ -851,7 +851,7 @@ uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgb
     // game's slot mask when it is there (hover and press: the toolkit's glow and filter)
     const uint32_t ground = rare ? ws::mix(base, rarity_rgba | 0xffu, 0.10f) : base;
     const uint32_t lit = ws::mix(ground, rare ? (rarity_rgba | 0xffu) : tok(e, KILN_UI_TOKEN_EDGE), rare ? 0.45f : 0.6f);
-    if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);
+    if (hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, hover, a);
     if (!w::art(d, e, KILN_UI_ART_SLOT, x0, y0, x1, y1, ground, a, nullptr, nullptr, KILN_UI_NINE_STRETCH)) w::rect(d, x0, y0, x1, y1, ground, a);
     const float mid = y0 + (y1 - y0) * geo::kSlotLitFrom;
     d->AddRectFilledMultiColor(ImVec2(x0, mid), ImVec2(x1, y1), im(lit, 0), im(lit, 0), im(lit, a), im(lit, a));
@@ -862,12 +862,76 @@ uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgb
         const float inset = (x1 - x0) * (1.0f - geo::kSlotImage) * 0.5f;
         image_fit(image, x0 + inset, y0 + inset, x1 - inset, y1 - inset, a);
     }
-    if (it.selected) {  // a chosen slot keeps its own gold outline while focus moves (.slot.chosen)
+    if (selected) {  // a chosen slot keeps its own gold outline while focus moves (.slot.chosen)
         const float out = w::px(e, geo::kChosenOut + e.t.metrics[KILN_UI_METRIC_FOCUS_WIDTH] * 0.5f);
         w::rect(d, x0 - out, y0 - out, x1 + out, y1 + out, tok(e, KILN_UI_TOKEN_GOLD), a, w::px(e, e.t.metrics[KILN_UI_METRIC_FOCUS_WIDTH]));
     }
+}
+
+// item_slot_look's corner: `text` on a dark plate in the slot's bottom right corner (the game's inventory count), kept
+// inside the slot. The player's text scale grows it only as far as the slot holds it: past that the words get smaller
+// instead, since a count cut at the slot's edge reads as another number ("2.4k" for "12.4k").
+void slot_corner(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, float y1, KilnStr text, float a) {
+    const size_t n = len_of(text);
+    if (!n) return;
+    const float in = w::px(e, geo::kCornerIn), pad = w::px(e, geo::kCornerPadX), pad_y = w::px(e, geo::kCornerPadY);
+    // the plate sits `in` from the bottom right corner and may reach the slot's other edges
+    const float room_w = (x1 - x0) - in - 2 * pad, room_h = (y1 - y0) - in - 2 * pad_y;
+    float size = geo::kCornerText, tw = 0, th = 0;
+    w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, n, size, &tw, &th);
+    // a second pass for the font's rounding at the new size (a little under the room's measure)
+    for (int pass = 0; pass < 2 && (tw > room_w || th > room_h); ++pass) {
+        const float k = L::corner_fit(tw, th, room_w, room_h) * (pass ? 0.94f : 1.0f);
+        if (!(k > 0)) return;  // a slot too small for any words
+        size *= k;
+        w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, n, size, &tw, &th);
+    }
+    const float right = x1 - in, bottom = y1 - in;
+    const float px0 = right - tw - 2 * pad, py0 = bottom - th - 2 * pad_y;
+    d->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
+    w::rect(d, px0, py0, right, bottom, ws::alpha_times(tok(e, KILN_UI_TOKEN_PANEL_DARK), geo::kCornerAlpha), a);
+    w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, right - pad, py0 + pad_y, text.ptr, n, tok(e, KILN_UI_TOKEN_INK), a,
+            KILN_RENDER_TEXT_RIGHT, size);
+    d->PopClipRect();
+}
+
+}  // namespace
+
+uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgba, uint32_t flags, KilnStr error) {
+    if (!str_ok(id) || !str_ok(error) || !in_frame() || !ImGui::GetCurrentContext()) return 0;
+    const w::Env e = w::env();
+    const float size = std::round(w::px(e, (flags & KILN_UI_W_COMPACT) ? geo::kSlotCompact : geo::kSlot));
+    w::Item it;
+    if (!w::begin(it, e, id, size, size, flags, error)) return 0;
+    slot_body(ImGui::GetWindowDrawList(), e, it.x0, it.y0 + it.travel, it.x1, it.y1 + it.travel, image, rarity_rgba, it.hover,
+              it.selected, it.alpha);
     w::end(it, e);
     return it.result;
+}
+
+void KILN_CALL w_item_slot_look(const KilnUiSlotLook* look) {
+    if (!look || look->size < sizeof(KilnUiSlotLook) || !str_ok(look->corner) || !in_frame() || !ImGui::GetCurrentContext()) return;
+    ImGuiWindow* win = GImGui->CurrentWindow;
+    if (!win || win->SkipItems) return;
+    const float x0 = look->x0, y0 = look->y0, x1 = look->x1, y1 = look->y1;
+    if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1) || !(x1 > x0) || !(y1 > y0)) return;
+    const w::Env e = w::env();
+    const float out = w::px(e, 8);  // the chosen and focus outlines reach past the slot
+    if (!ImGui::IsRectVisible(ImVec2(x0 - out, y0 - out), ImVec2(x1 + out, y1 + out))) return;
+    // no ImGui item: the states come from the caller, item_slot's look and decorations (w::finish) from the same code
+    const ws::Look l = ws::slot_look_of(look->look, e.alpha);
+    w::Item it;
+    it.visible = true;
+    it.x0 = x0, it.y0 = y0, it.x1 = x1, it.y1 = y1;
+    it.hover = l.hover, it.press = l.press, it.focus_shown = l.focused, it.alpha = l.alpha;
+    it.disabled = l.disabled, it.selected = l.selected;
+    it.flags = (l.disabled ? static_cast<uint32_t>(KILN_UI_W_DISABLED) : 0u) | (l.selected ? static_cast<uint32_t>(KILN_UI_W_SELECTED) : 0u);
+    it.travel = it.press * e.t.motion[KILN_UI_MOTION_PRESS_TRAVEL] * e.s;
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    it.vtx0 = d->VtxBuffer.Size;
+    slot_body(d, e, x0, y0 + it.travel, x1, y1 + it.travel, look->image, look->rarity_rgba, it.hover, it.selected, it.alpha);
+    slot_corner(d, e, x0, y0 + it.travel, x1, y1 + it.travel, look->corner, it.alpha);
+    w::finish(it, e);
 }
 
 // ---- a meter ----
@@ -1051,6 +1115,26 @@ uint32_t draw_hint(const w::Env& e, const KilnUiHint& h, const HintLook& k, cons
     return it.result;
 }
 
+// A hint bar's hints measured (hint_bar and hint_bar_size draw and size by the same numbers): each hint's look and width,
+// which ones belong to the hint after them, the tallest. False when a hint's texts are not valid. count <= kMaxHints.
+bool measure_bar(const w::Env& e, const KilnUiHint* hints, uint32_t count, const KilnUiWidgetsInput& in, HintLook* looks, float* widths,
+                 bool* joined, float* line_h) {
+    for (uint32_t i = 0; i < count; ++i)
+        if (!str_ok(hints[i].label) || !str_ok(hints[i].key)) return false;
+    *line_h = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        looks[i] = measure_hint(e, hints[i], in);
+        widths[i] = looks[i].w;
+        joined[i] = !hints[i].label.len && i + 1 < count;  // no words: one hint with the next ([Q][E] Sections)
+        *line_h = std::max(*line_h, looks[i].h);
+    }
+    return true;
+}
+
+// The gaps between a bar's hints, pixels: between two hints, and between a word-less hint and the one it joins.
+float bar_gap(const w::Env& e) { return std::round(w::px(e, geo::kHintSetGap)); }
+float bar_joined_gap(const w::Env& e) { return std::round(w::px(e, geo::kCapGap)); }
+
 }  // namespace
 
 int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
@@ -1062,8 +1146,6 @@ int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
     const bool placed = w::take_place(&x0, &y0, &x1, &y1);
     if (!win || win->SkipItems || !count) return -1;
     count = std::min<uint32_t>(count, kMaxHints);
-    for (uint32_t i = 0; i < count; ++i)
-        if (!str_ok(hints[i].label) || !str_ok(hints[i].key)) return -1;
     KilnUiWidgetsInput in{};
     in.size = sizeof in;
     widgets_table()->input(&in);
@@ -1071,12 +1153,7 @@ int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
     float widths[kMaxHints], xs[kMaxHints];
     bool joined[kMaxHints];
     float line_h = 0;
-    for (uint32_t i = 0; i < count; ++i) {
-        looks[i] = measure_hint(e, hints[i], in);
-        widths[i] = looks[i].w;
-        joined[i] = !hints[i].label.len && i + 1 < count;  // no words: one hint with the next ([Q][E] Sections)
-        line_h = std::max(line_h, looks[i].h);
-    }
+    if (!measure_bar(e, hints, count, in, looks, widths, joined, &line_h)) return -1;
     if (!placed) {
         const ImVec2 p = win->DC.CursorPos;
         x0 = p.x, y0 = p.y, x1 = p.x + ImGui::GetContentRegionAvail().x, y1 = p.y + line_h;
@@ -1084,8 +1161,10 @@ int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
     // placed (the shell's footer): right-aligned in the rectangle and centred in its height, as the game's hint bar; a row
     // wider than the rectangle drops whole hints from its start (the end, Choose and Back, stays), and what still does
     // not fit is clipped to the rectangle: never drawn outside it
-    const float gap = std::round(w::px(e, geo::kHintSetGap)), joined_gap = std::round(w::px(e, geo::kCapGap));
-    const uint32_t keep = placed ? static_cast<uint32_t>(L::hint_keep_from(widths, joined, count, gap, joined_gap, x1 - x0)) : 0;
+    const float gap = bar_gap(e), joined_gap = bar_joined_gap(e);
+    // (half a pixel of slack, as the clip below: a rectangle hint_bar_size's width wide, placed at fractional pixels, keeps
+    // every hint)
+    const uint32_t keep = placed ? static_cast<uint32_t>(L::hint_keep_from(widths, joined, count, gap, joined_gap, x1 - x0 + 0.5f)) : 0;
     const float total = L::hint_positions(widths + keep, joined + keep, count - keep, gap, joined_gap, x0, x1, placed, xs + keep);
     const bool clip = placed && total > x1 - x0 + 0.5f;
     if (clip) ImGui::PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
@@ -1098,6 +1177,26 @@ int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
     if (clip) ImGui::PopClipRect();
     if (!placed) ImGui::ItemSize(ImVec2(total, line_h));  // at the cursor: one item the size of the row
     return clicked;
+}
+
+void KILN_CALL w_hint_bar_size(const KilnUiHint* hints, uint32_t count, float* width, float* height) {
+    if (width) *width = 0;
+    if (height) *height = 0;
+    if (!hints || !count || !in_frame() || !ImGui::GetCurrentContext()) return;
+    count = std::min<uint32_t>(count, kMaxHints);
+    const w::Env e = w::env();
+    KilnUiWidgetsInput in{};
+    in.size = sizeof in;
+    widgets_table()->input(&in);
+    HintLook looks[kMaxHints];
+    float widths[kMaxHints], xs[kMaxHints];
+    bool joined[kMaxHints];
+    float line_h = 0;
+    if (!measure_bar(e, hints, count, in, looks, widths, joined, &line_h)) return;
+    // the row at the cursor, as hint_bar lays it out there (placed in a rectangle this wide, it keeps every hint)
+    const float total = L::hint_positions(widths, joined, count, bar_gap(e), bar_joined_gap(e), 0, 0, false, xs);
+    if (width) *width = total;
+    if (height) *height = line_h;
 }
 
 // One hint at the cursor, drawn as the hint bar draws it (grouping aside): for the toolkit's single hint().

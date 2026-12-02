@@ -2631,7 +2631,9 @@ Since 0.2.0-dev.32.2 (`KILNX033`): the widget set Kiln's menu is drawn with, for
 `ui.EndGamePanel`, with `UiWidgetOptions`, `ui.PlaceNextWidget`, `ui.LastWidget` and `UiWidgets.Available`; and
 `UiLetterBoard` for typing with a controller. One section each, with examples:
 [modding/game-look-ui.md](modding/game-look-ui.md#the-widget-set). Native plugins: `kiln.ui.widgets`
-(`native/core/abi/services/kiln_ui_widgets.h`).
+(`native/core/abi/services/kiln_ui_widgets.h`). Since 0.2.0-dev.32.9 the table also has `item_slot_look` (the item slot
+drawn only, for a page that handles its slots' drag and drop; managed: `UiKit.ItemSlot`) and `hint_bar_size` (the hint
+bar's size, to share a foot with a message; managed: `ui.MeasureHintBar`): check `header.size` before calling them.
 
 ## Working on Kiln's UI (contributors)
 

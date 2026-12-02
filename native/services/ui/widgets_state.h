@@ -113,6 +113,15 @@ inline Look look_of(float hover, float press, bool focused, uint32_t flags, size
     return l;
 }
 
+// item_slot_look's states (KILN_UI_SLOT_*) as the look item_slot draws from input: hover and press whole (a drawn-only slot
+// has no animation of its own), the focus outline, the chosen slot, disabled; never the error state.
+inline Look slot_look_of(uint32_t look, float outer_alpha) {
+    const uint32_t flags = ((look & KILN_UI_SLOT_DISABLED) ? static_cast<uint32_t>(KILN_UI_W_DISABLED) : 0u) |
+                           ((look & KILN_UI_SLOT_SELECTED) ? static_cast<uint32_t>(KILN_UI_W_SELECTED) : 0u);
+    return look_of((look & KILN_UI_SLOT_HOVERED) ? 1.0f : 0.0f, (look & KILN_UI_SLOT_PRESSED) ? 1.0f : 0.0f,
+                   (look & KILN_UI_SLOT_FOCUSED) != 0, flags, 0, outer_alpha);
+}
+
 // ---- hover and press timing ----
 // One widget's animation, kept by its id: linear progress toward the state it is in; the eased value is drawn.
 struct Anim {

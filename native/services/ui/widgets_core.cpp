@@ -1310,8 +1310,9 @@ const KilnUiWidgetsApi kTable = {
     &t_button, &t_toggle, &t_check, &t_slider, &t_dropdown, &t_text_field, &t_search, &t_tabs, &t_divider, &t_value_row, &t_badge,
     &t_hint, &t_info_tip, &t_focus_ring, &t_panel_begin, &t_panel_end,
     &w_list_begin, &w_list_end, &w_list_row, &w_card, &w_item_slot, &w_meter, &w_hint_bar,
+    &w_item_slot_look, &w_hint_bar_size,  // 0.2.0-dev.32.9
 };
-static_assert(sizeof(kTable) == sizeof(KilnServiceHeader) + 27 * sizeof(void*), "kiln.ui.widgets v1: every slot filled");
+static_assert(sizeof(kTable) == sizeof(KilnServiceHeader) + 29 * sizeof(void*), "kiln.ui.widgets: every slot filled");
 
 }  // namespace
 
@@ -1585,6 +1586,12 @@ bool begin(Item& it, const Env& e, KilnStr id, float wpx, float hpx, uint32_t fl
 
 void end(Item& it, const Env& e) {
     if (!it.visible) return;
+    finish(it, e);
+    record(it);
+}
+
+void finish(const Item& it, const Env& e) {
+    if (!it.visible) return;
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float s = e.s, hl = e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s;
     // the state's filter over what the widget drew (the plate's CSS filters): hover brightens, a press darkens, disabled
@@ -1614,7 +1621,6 @@ void end(Item& it, const Env& e) {
         text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, x, my + geo::kErrorGap * s, msg.data(), msg.size(), color(e, KILN_UI_TOKEN_BAD),
              e.alpha * (it.disabled ? ws::kDisabledAlpha : 1.0f), 0, geo::kErrorText);
     }
-    record(it);
 }
 
 void rect(ImDrawList* d, float x0, float y0, float x1, float y1, uint32_t rgba, float alpha, float thick) {

@@ -1,7 +1,7 @@
 #nullable enable
 [KILNX033]Kiln.UiKit
 [KILNX033]Kiln.UiKit.At(float x, float y) -> void
-[KILNX033]Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone) -> float
+[KILNX033]Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone, float maxWidth = 0) -> float
 [KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui) -> Kiln.UiKit!
 [KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui, Kiln.UiMenuPageContext! page) -> Kiln.UiKit!
 [KILNX033]Kiln.UiKit.BookHead(Kiln.UiRect book, string! title, string? counter = null, Kiln.UiTone? counterTone = null) -> float
@@ -47,3 +47,8 @@
 [KILNX033]Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)
 [KILNX033]Kiln.UiKit.RangeText(Kiln.UiScrollList! list) -> string!
 [KILNX033]Kiln.UiGameArt.Image.get -> Kiln.UiImage?
+[KILNX033]Kiln.UiDraw.MeasureHintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> (float Width, float Height)
+[KILNX033]Kiln.UiKit.BadgeWidth(string! text) -> float
+[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, Kiln.UiImage? picture, string! caption, string! heading) -> float
+[KILNX033]Kiln.UiKit.ItemSlot(float x0, float y0, float x1, float y1, Kiln.UiImage? icon, bool selected, in Kiln.UiItem item, Kiln.Color? rarity = null, string? corner = null, bool disabled = false) -> bool
+[KILNX033]static Kiln.UiKit.CountText(long count) -> string!

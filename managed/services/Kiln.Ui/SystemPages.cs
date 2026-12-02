@@ -133,6 +133,10 @@ internal sealed class SystemDraw
     /// name="cy"/>; answers its left edge.</summary>
     public float Badge(float right, float cy, string text, UiTone tone) => Kit.Badge(right, cy, text, tone);
 
+    /// <summary>The width <see cref="Badge"/> gives a badge with <paramref name="text"/> (the kit's: its words at the player's
+    /// text scale), to place one by its left edge.</summary>
+    public float BadgeWidth(string text) => Kit.BadgeWidth(text);
+
     /// <summary>A thin scroll rail with the game's thumb at the right edge of a scrolled region (x is the rail's left).</summary>
     public void ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) => Kit.ScrollRail(x, y0, y1, scroll, scrollMax);
 

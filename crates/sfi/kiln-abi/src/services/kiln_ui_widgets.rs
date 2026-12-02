@@ -58,6 +58,11 @@ pub const KILN_UI_PANEL_FRAMED: i32 = 1;
 pub const KILN_UI_PANEL_PLAIN: i32 = 0;
 pub const KILN_UI_ROW_CHEVRON: i32 = 1;
 pub const KILN_UI_ROW_SMALL_ICON: i32 = 2;
+pub const KILN_UI_SLOT_DISABLED: i32 = 16;
+pub const KILN_UI_SLOT_FOCUSED: i32 = 4;
+pub const KILN_UI_SLOT_HOVERED: i32 = 1;
+pub const KILN_UI_SLOT_PRESSED: i32 = 2;
+pub const KILN_UI_SLOT_SELECTED: i32 = 8;
 pub const KILN_UI_TONE_BAD: i32 = 4;
 pub const KILN_UI_TONE_INFO: i32 = 2;
 pub const KILN_UI_TONE_NEUTRAL: i32 = 0;
@@ -174,6 +179,22 @@ pub struct KilnUiHint {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiSlotLook {
+    pub size: u32,
+    pub look: u32,
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub image: KilnHandle,
+    pub rarity_rgba: u32,
+    pub reserved0: u32,
+    pub corner: KilnStr,
+    pub reserved: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiWidgetsApi {
     pub header: KilnServiceHeader,
     pub place: Option<unsafe extern "C" fn(f32, f32, f32, f32)>,
@@ -203,4 +224,6 @@ pub struct KilnUiWidgetsApi {
     pub item_slot: Option<unsafe extern "C" fn(KilnStr, KilnHandle, u32, u32, KilnStr) -> u32>,
     pub meter: Option<unsafe extern "C" fn(KilnStr, f32, KilnStr, u32, KilnStr) -> u32>,
     pub hint_bar: Option<unsafe extern "C" fn(*const KilnUiHint, u32) -> i32>,
+    pub item_slot_look: Option<unsafe extern "C" fn(*const KilnUiSlotLook)>,
+    pub hint_bar_size: Option<unsafe extern "C" fn(*const KilnUiHint, u32, *mut f32, *mut f32)>,
 }
