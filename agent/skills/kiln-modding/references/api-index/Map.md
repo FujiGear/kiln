@@ -11,8 +11,8 @@
 - `AccountId { get; init; } -> ulong` — The game's account id of the player (0 when unknown).
 - `Action { get; init; } -> string` — The action's id.
 - `Argument { get; init; } -> string?` — The entry's `MapMenuEntry.Argument`, or null.
-- `FindGround(double fromHeight = 1500) -> WorldPosition?` — The ground at `MapActionRequest.Position` on the server world as far as it is loaded now: the first voxel surface...
-- `FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null) -> Task<WorldPosition?>` — `MapActionRequest.FindGround`, after asking the server to load the column under `MapActionRequest.Position`...
+- `FindGround(double fromHeight = 1500) -> WorldPosition?` — The first downward air-to-solid voxel crossing below `fromHeight`, down to Y=-200.
+- `FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null) -> Task<WorldPosition?>` — `MapActionRequest.FindGround`, with a bounded load/retry when the column is unresolved.
 - `Height { get; init; } -> double?` — The height the client knew there (a marker's), or null.
 - `Hosted { get; init; } -> bool` — The game is hosted by the player who asked: client and server are this process.
 - `Marker { get; init; } -> MapMarkerRef?` — The Kiln marker that was under the cursor, or null.

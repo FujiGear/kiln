@@ -314,7 +314,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Entity { get; } -> EntityId` — The player's entity.
 - `Experience { get; } -> uint` — Experience into the current level; 0 when the entity is not a player in game.
 - `ExperienceNeeded { get; } -> uint` — What the current level needs for the next one; 0 when the game has not set it yet or the entity is not a player in game.
-- `GiveSkillPoints(int points) -> Task<ProgressionResult>` — Gives unspent skill points as the game's +1 skill-point knowledge (at most `ProgressionSnapshot.GivableSkillPoints`...
+- `GiveSkillPoints(int points) -> Task<ProgressionResult>` — Gives unspent skill points by unlocking whole, unowned knowledge rewards.
 - `Level { get; } -> int` — The player's level; 0 when the entity is not a player in game.
 - `Lock(uint node, bool force = false) -> Task<ProgressionResult>` — Locks a node (one level less).
 - `Read() -> ProgressionSnapshot?` — The progression now, or null when the entity is not a player in game.
@@ -513,7 +513,7 @@ enum: None, Actor, Locomotion, Player, Motion, ClientUi, Ability, Input, Action,
 - `static Available { get; } -> bool` — True when any part of kiln.progression works on this build (see `Progression.Status`; capability `kiln.progression`).
 - `static FindNode(uint id) -> SkillNode?` — The node with this id, or null.
 - `static Get(EntityId entity) -> ProgressionSnapshot?` — A player's progression, or null when the entity is not a player in game.
-- `static GiveSkillPoints(EntityId entity, int points) -> Task<ProgressionResult>` — Gives unspent skill points as the game's +1 skill-point knowledge, at most `ProgressionSnapshot.GivableSkillPoints`.
+- `static GiveSkillPoints(EntityId entity, int points) -> Task<ProgressionResult>` — Gives unspent skill points by unlocking whole, unowned knowledge rewards, at most...
 - `static Lock(EntityId entity, uint node, bool force = false) -> Task<ProgressionResult>` — Locks a node for a player (one level less for a node with levels).
 - `static ParseNode(string text) -> SkillNode?` — Parses a node given as "0x1234abcd", hex digits ("ffd5f940") or a decimal id; null when it is not in the tree.
 - `static Respec(EntityId entity) -> Task<ProgressionResult>` — Locks every node and gives the spent points back, free, like the game's own reset.
@@ -585,8 +585,8 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `Applied { get; init; } -> ulong` — Requests applied so far.
 - `ExperienceEvents { get; init; } -> bool` — The game's experience-gained event is sent for `Progression.AddExperience`.
 - `Failed { get; init; } -> ulong` — Requests that failed so far.
-- `KnowledgeEntries { get; init; } -> int` — How many skill-point knowledge entries the game has (+1 and +3).
-- `KnowledgePlusOne { get; init; } -> int` — Of those, how many give +1 (what `Progression.GiveSkillPoints` uses).
+- `KnowledgeEntries { get; init; } -> int` — How many skill-point knowledge reward entries the game has.
+- `KnowledgePlusOne { get; init; } -> int` — Of those, how many give +1 (a diagnostic count; `Progression.GiveSkillPoints` also uses larger rewards).
 - `LevelCap { get; init; } -> int` — The game's player level cap.
 - `Levels { get; init; } -> bool` — Levels and experience work.
 - `Pending { get; init; } -> int` — Requests not applied yet.
