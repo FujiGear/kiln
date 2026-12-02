@@ -85,6 +85,18 @@ export function WarningButtons({ kind, continueLabel, answer }: { kind: StartWar
   );
 }
 
+/** The Deck dialog's two buttons: the default one has the first focus (A presses it) and the primary style. */
+export function DeckWarningButtons({ kind, continueLabel, answer }: { kind: StartWarningKind; continueLabel: string; answer: (yes: boolean) => void }) {
+  const t = useT();
+  const yesFirst = continueIsDefault(kind);
+  return (
+    <>
+      <DeckButton autoFocus={!yesFirst} onClick={() => answer(false)}>{t("common.cancel")}</DeckButton>
+      <DeckButton primary={yesFirst} danger={!yesFirst} autoFocus={yesFirst} onClick={() => answer(true)}>{continueLabel}</DeckButton>
+    </>
+  );
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
@@ -114,11 +126,7 @@ export function DeckSfiWarningHost() {
   const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
   return (
     <Dialog key={ask.id} name="sfi-warning" title={title} onClose={no} backLabel={t("common.cancel")} wide
-      buttons={<>
-        <DeckButton autoFocus={!continueIsDefault(ask.kind)} onClick={no}>{t("common.cancel")}</DeckButton>
-        <DeckButton primary={continueIsDefault(ask.kind)} danger={!continueIsDefault(ask.kind)} autoFocus={continueIsDefault(ask.kind)}
-          onClick={() => ask.answer(true)}>{continueLabel}</DeckButton>
-      </>}>
+      buttons={<DeckWarningButtons kind={ask.kind} continueLabel={continueLabel} answer={ask.answer} />}>
       {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Dialog>
   );

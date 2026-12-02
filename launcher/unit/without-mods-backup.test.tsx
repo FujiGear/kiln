@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LaunchResult, SaveBackup } from "../src/api/commands";
 import { backupReasonText } from "../src/components/SaveBackups";
-import { BuildWarning, continueIsDefault, WarningButtons } from "../src/components/SfiWarningDialog";
+import { BuildWarning, continueIsDefault, DeckWarningButtons, WarningButtons } from "../src/components/SfiWarningDialog";
 import { WithoutModsNote, withoutModsLines } from "../src/components/WithoutModsNote";
 import { t } from "../src/i18n";
 import en from "../src/i18n/en.json";
@@ -42,10 +42,21 @@ test("the unverified-build question opens with Continue focused; every other sta
     .toEqual(["sfi-warning-continue"]);
   expect(focused(renderToStaticMarkup(<WarningButtons kind="sfi" continueLabel="Continue" answer={() => {}} />)))
     .toEqual(["sfi-warning-cancel"]);
+  // the Deck: A presses the first focus (data-deck-autofocus), which is Continue, styled primary, only on that question
+  const deck = (html: string) => [...html.matchAll(/<button([^>]*)>([^<]*)</g)].map((m) => ({
+    label: m[2], focus: m[1].includes("data-deck-autofocus"), primary: /class="[^"]*\bprimary\b/.test(m[1]), danger: /class="[^"]*\bdanger\b/.test(m[1]),
+  }));
+  const cancel = t("common.cancel");
+  expect(deck(renderToStaticMarkup(<DeckWarningButtons kind="unverified-build" continueLabel="Continue" answer={() => {}} />))).toEqual([
+    { label: cancel, focus: false, primary: false, danger: false }, { label: "Continue", focus: true, primary: true, danger: false }]);
+  expect(deck(renderToStaticMarkup(<DeckWarningButtons kind="sfi" continueLabel="Continue" answer={() => {}} />))).toEqual([
+    { label: cancel, focus: true, primary: false, danger: false }, { label: "Continue", focus: false, primary: false, danger: true }]);
 });
 
 test("every locale has the new words, and none of them is English's", () => {
-  const keys = ["gameStart.withoutModsLoss", "gameStart.withoutModsBackup", "saveBackups.reason.withoutMods", "saveBackups.reason.unverified"];
+  const keys = ["gameStart.withoutModsLoss", "gameStart.withoutModsBackup", "saveBackups.reason.withoutMods", "saveBackups.reason.unverified",
+    // (0.2.0-dev.32.9) the server Backups page's "before mods off" backups
+    "servers.backups.modsOff", "servers.backups.modsOffHint", "servers.backups.stopToRestoreModsOff"];
   const english = flatten(en as never) as Record<string, string>;
   const dir = new URL("../src/i18n/", import.meta.url).pathname;
   const files = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "en.json");
@@ -64,7 +75,7 @@ const backup = (o: Partial<SaveBackup>): SaveBackup => ({ id: "x", created: "202
 
 test("a backup before a start without mods says so; one before an unverified start too", () => {
   expect(backupReasonText(backup({}))).toBe(t("saveBackups.reason.launch"));
-  for (const w of ["vanilla", "no-mods", "unverified"] as const) expect(backupReasonText(backup({ withoutMods: w }))).toBe(t("saveBackups.reason.withoutMods"));
+  for (const w of ["vanilla", "no-mods", "unverified", "safe-idle"] as const) expect(backupReasonText(backup({ withoutMods: w }))).toBe(t("saveBackups.reason.withoutMods"));
   expect(backupReasonText(backup({ withoutMods: "ask" }))).toBe(t("saveBackups.reason.unverified"));
   expect(backupReasonText(backup({ reason: "manual" }))).toBe(t("saveBackups.reason.manual"));
   expect(backupReasonText(backup({ reason: "restore", withoutMods: null }))).toBe(t("saveBackups.reason.restore"));
