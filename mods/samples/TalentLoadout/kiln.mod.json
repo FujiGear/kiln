@@ -5,6 +5,6 @@
   "apiVersion": "0.2.37",
   "entryAssembly": "TalentLoadout.dll",
   "side": "client",
-  "clients": "optional",
+  "clients": "none",
   "description": "Sample for ClientSkills.Unlock and ResetAll: Ctrl+Shift+7 saves the skill nodes your character has, Ctrl+Shift+8 resets the tree and unlocks them again, one request at a time, through your own input as the game's skill screens send it. The server checks and pays as for your own clicks (the reset costs Runes unless the world's free-skills setting is on). Works in a hosted world; a joined game is refused with a reason."
 }
