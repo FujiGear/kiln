@@ -221,7 +221,8 @@ feature `chat.ui.completion` resolved. The game's UI thread owns every game read
 only gets copies:
 - operation 1: a snapshot of the focused HUD or Social chat field (the line, the cursor, the field and a revision that
   changes with every edit, its rectangle in screen pixels) and one queued key action (3 Tab, 4 Shift+Tab, 5 Up, 6 Down,
-  7 Escape);
+  7 Escape; also from a controller's RB, LB, D-pad and B in the chat field since 0.2.0-dev.32.11,
+  [chat-history.md](../chat-history.md#with-a-controller-or-on-a-steam-deck));
 - operation 2: whether there are suggestions and whether the list is active, which decides what the window procedure
   takes (Tab only with suggestions; Up, Down and Escape only with the list active). Turning them on names the
   snapshot's field and revision and is refused for a stale one;

@@ -122,6 +122,10 @@ button stays the game's.
   mod that draws its own text field, or another loader that hooks the same function, is not touched.
 - `subscribe_key` handlers do not get Up/Down presses (no modifiers) while the chat field has typing focus. Releases
   always reach everyone.
+- Controller presses (`subscribe_key_ex` with `KILN_UI_KEYS_PAD`, `KeyInput.Listen` with `KeyListenFlags.Pad`, "Pad:"
+  bindings): D-pad Up/Down, RB, LB, B and Y alone (no shoulder or trigger held) do not reach you while the chat field
+  has typing focus and the chat uses them ([With a controller](#with-a-controller-or-on-a-steam-deck)); owners of the
+  controller (`kiln.ui.input`) still come first. Releases always reach everyone.
 - While Ctrl+R search is open it owns the keyboard: `subscribe_key` handlers and Kiln's key bindings (the menu key
   too) get no presses apart from Alt shortcuts. Releases still reach everyone.
 

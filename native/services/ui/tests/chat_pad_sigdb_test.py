@@ -4,7 +4,7 @@
 chat.ui.padkeyboard in sigdb/symbols/client.d/chatui.json); no game process.
 
 1. chat_input_probe.cpp reads chatui/TextInputFocus only after feature chat.ui.padkeyboard, and calls it from the scoped
-   TextInputProcess hook only (pad_keyboard, behind take_keyboard). The feature lists what that call relies on.
+   TextInputProcess hook only (pad_keyboard: the editing field takes one request per press). The feature lists what that call relies on.
 2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): the
    feature resolves; TextInputFocus calls TextInputState (its rel32, so no hash or offset is compiled in) and has
    exactly three direct callers on every measured build, one of them the Social tab's chat right after its
@@ -44,7 +44,11 @@ assert code.count('game_focus(') == 2, 'one definition, one call'
 assert 'if (!game_focus(widget, label))' in code[code.index('void pad_keyboard('):]
 hook = code[code.index('void* __fastcall hk_input('):]
 hook = hook[:hook.index('\n}\n')]
-assert 'scoped && g_pad_keyboard_on.load(std::memory_order_relaxed) && g_keys.take_keyboard()' in hook
+assert 'if (scoped && g_pad_keyboard_on.load(std::memory_order_relaxed)) pad_keyboard(widget, label, hud);' in hook
+body = code[code.index('void pad_keyboard('):]
+assert body.index('g_keys.take_keyboard()') < body.index('game_focus('), 'one request per accepted press, focused field only'
+assert body.index('editing(game_state(widget))') < body.index('g_keys.take_keyboard()'), 'the focused field takes it'
+
 assert hook.index('pad_keyboard(widget, label, hud)') < hook.index('g_input.call<'), 'asked before the game processes the field'
 input_cpp = (root / 'native/services/ui/input.cpp').read_text()
 assert 'if (!captured)' in input_cpp and 'chat(vk, mods, down)' in input_cpp, 'the chat gets pad buttons only without capture'

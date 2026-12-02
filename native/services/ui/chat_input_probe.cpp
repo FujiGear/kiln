@@ -720,7 +720,8 @@ void history_after(void* widget, void* result, bool hud) {
 // The pad's Y (chat_keys.h Router::pad) in the focused HUD or Social field: the game's own keyboard request for it.
 // UI thread, before the game's TextInputProcess of this frame, so that call already sees the request.
 void pad_keyboard(void* widget, const void* label, bool hud) {
-    if (!editing(game_state(widget))) return;
+    // The field with typing focus takes the request (the HUD and the Social field may both be processed in a frame).
+    if (!g_keys.keyboard_pending() || !editing(game_state(widget)) || !g_keys.take_keyboard()) return;
     if (!game_focus(widget, label)) {
         g_pad_keyboard_on.store(false, std::memory_order_release);
         g_keys.pad_keyboard(false);
@@ -741,8 +742,7 @@ void* __fastcall hk_input(void* widget, void* result, const GameText* label, uin
     const bool hud = caller == g_hud_ret;
     const bool social = caller == g_social_ret;
     const bool scoped = hud || social;
-    if (scoped && g_pad_keyboard_on.load(std::memory_order_relaxed) && g_keys.take_keyboard())
-        pad_keyboard(widget, label, hud);
+    if (scoped && g_pad_keyboard_on.load(std::memory_order_relaxed)) pad_keyboard(widget, label, hud);
     if (scoped && g_completion_on.load(std::memory_order_relaxed)) completion_before(widget, hud);
     if (g_history_on.load(std::memory_order_relaxed) && scoped)
         history_before(widget, hud);

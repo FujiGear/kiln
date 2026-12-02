@@ -79,9 +79,11 @@ int main() {
         Router r;
         r.pad_keyboard(true);
         r.focus(true);
+        assert(!r.keyboard_pending());
         assert(r.pad(kY, 0, true));
         assert(!r.pad(kY, 0, false));
-        assert(r.take_keyboard() && !r.take_keyboard());
+        assert(r.keyboard_pending());
+        assert(r.take_keyboard() && !r.take_keyboard() && !r.keyboard_pending());
         assert(next(r) == Action{});  // not a queued action: the scoped hook takes it
         assert(r.pad(kY, 0, true));
         r.focus(false);

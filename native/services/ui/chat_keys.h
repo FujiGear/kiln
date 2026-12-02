@@ -283,6 +283,8 @@ public:
         pad_keyboard_.store(enabled, std::memory_order_release);
         if (!enabled) keyboard_.store(false, std::memory_order_release);
     }
+    // An accepted Y press waits (a cheap check before the scoped hook looks at the field).
+    bool keyboard_pending() const { return keyboard_.load(std::memory_order_acquire); }
     // UI thread, in the scoped TextInputProcess for the focused field: one request per accepted Y press.
     bool take_keyboard() {
         if (!focused()) return false;
