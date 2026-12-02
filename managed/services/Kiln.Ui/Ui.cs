@@ -996,7 +996,8 @@ public static partial class Ui
 }
 
 /// <summary>A PNG image for Kiln windows (<see cref="UiDraw.Image(UiImage, float, float)"/>); Dispose frees it (also when the owning mod unloads).
-/// An item's icon (<see cref="Ui.ItemImage"/>) is shared and owned by Kiln: its Dispose does nothing.</summary>
+/// An item's icon (<see cref="Ui.ItemImage"/>), a mod's icon (<see cref="ModIcons.Image"/>) and a piece of the game's art
+/// (<see cref="UiGameArt.Image"/>) are shared and owned by Kiln: their Dispose does nothing.</summary>
 public sealed class UiImage : IDisposable
 {
     internal ulong Handle;
@@ -1010,8 +1011,20 @@ public sealed class UiImage : IDisposable
     /// Since 0.2.0-dev.29.15.</summary>
     public ItemId? Item { get; internal init; }
 
-    /// <summary>Frees the image. Does nothing for an item's icon (<see cref="Ui.ItemImage"/>), which Kiln owns.</summary>
-    public unsafe void Dispose()
+    /// <summary>Frees the image. Does nothing for an item's icon (<see cref="Ui.ItemImage"/>), a mod's icon
+    /// (<see cref="ModIcons.Image"/>) or the game's art (<see cref="UiGameArt.Image"/>), which Kiln owns.</summary>
+    public void Dispose()
+    {
+        if (KilnOwned) return;
+        Free();
+    }
+
+    /// <summary>Shared and kept by Kiln (a mod icon's image, ModIcons.Image; the game's art, UiGameArt.Image):
+    /// <see cref="Dispose"/> does nothing; Kiln frees a mod icon's with <see cref="Free"/> (the game's art is never freed).</summary>
+    internal bool KilnOwned;
+
+    /// <summary>Frees the image whoever owns it (Kiln's own clean-up; a mod's goes through <see cref="Dispose"/>).</summary>
+    internal unsafe void Free()
     {
         if (Handle == 0) return;
         if (UiNative.HasGameUi) UiNative.T->ImageFree(Handle);

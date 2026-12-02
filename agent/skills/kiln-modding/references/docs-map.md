@@ -167,6 +167,7 @@ dev.28+ and dev.29+ (pages in the repository's `docs/kiln/`):
 | Bases and stations | `services/stations.md` |
 | Item icons and names, looks and themes, fonts | `ui.md` |
 | dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu (KILNX033) | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
+| dev.32.9+: a mod window that looks exactly like Kiln's pages: `UiKit` (book and inspector split, `BookHead`, `InspectorTop`, `Divider`, `Pair`, `Hit`, `Tile`, `EmptyState`), `ModIcons.Image`, `UiGameArt.Image` (KILNX033) | `modding/ui-kit.md` |
 | The game's own texts (`Content.Text`) | `services/content.md` |
 | Kiln tasks, `WorldConcurrent` | `modding/tasks.md`, `services/tasks.md`, `services/world.md` |
 | Analyzers, retired KILNX003 | `modding/analyzers.md` |

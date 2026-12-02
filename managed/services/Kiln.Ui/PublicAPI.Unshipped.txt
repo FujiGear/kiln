@@ -1,1 +1,49 @@
 #nullable enable
+[KILNX033]Kiln.UiKit
+[KILNX033]Kiln.UiKit.At(float x, float y) -> void
+[KILNX033]Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone) -> float
+[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui) -> Kiln.UiKit!
+[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui, Kiln.UiMenuPageContext! page) -> Kiln.UiKit!
+[KILNX033]Kiln.UiKit.BookHead(Kiln.UiRect book, string! title, string? counter = null, Kiln.UiTone? counterTone = null) -> float
+[KILNX033]Kiln.UiKit.ContentArea.get -> Kiln.UiRect
+[KILNX033]Kiln.UiKit.Diamond(float cx, float cy, float size, Kiln.Color fill) -> void
+[KILNX033]Kiln.UiKit.Divider(float x0, float x1, float y, string! caption, string? trailing = null) -> float
+[KILNX033]Kiln.UiKit.Draw.get -> Kiln.UiDraw!
+[KILNX033]Kiln.UiKit.EmptyState(Kiln.UiRect area, string! title, string? hint = null, string? action = null, Kiln.UiWidgetOptions actionOptions = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiKit.FillShown(in Kiln.UiWidgetState row) -> bool
+[KILNX033]Kiln.UiKit.Fit(string! text, Kiln.GameTextStyle style, float size, float width) -> string!
+[KILNX033]Kiln.UiKit.Focus(float x0, float y0, float x1, float y1) -> void
+[KILNX033]Kiln.UiKit.Hit(string! id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false) -> (bool Clicked, Kiln.UiItem Item)
+[KILNX033]Kiln.UiKit.Icon(string! path, float x, float y, float size, Kiln.Color tint) -> bool
+[KILNX033]Kiln.UiKit.IconOr(string! path, float x, float y, float size, Kiln.Color tint) -> void
+[KILNX033]Kiln.UiKit.InspectorFootBottom(Kiln.UiRect inspector) -> float
+[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, string! iconPath, string! caption, string! heading) -> float
+[KILNX033]Kiln.UiKit.LineHeight(Kiln.GameTextStyle style, float size = 0) -> float
+[KILNX033]Kiln.UiKit.LinesIn(float height, Kiln.GameTextStyle style, float size = 0, float lineGap = 1.3) -> int
+[KILNX033]Kiln.UiKit.Measure(string? text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+[KILNX033]Kiln.UiKit.ModPicture(string! modId, float x, float y, float size) -> bool
+[KILNX033]Kiln.UiKit.NavVisible.get -> bool
+[KILNX033]Kiln.UiKit.NavVisible.set -> void
+[KILNX033]Kiln.UiKit.Pair(float x0, float x1, float y, string! key, string! value, Kiln.UiToken valueInk = Kiln.UiToken.Ink, float height = 42) -> float
+[KILNX033]Kiln.UiKit.Paragraph(float x, float y, float width, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, int maxLines = 2147483647, float lineGap = 1.3) -> float
+[KILNX033]Kiln.UiKit.Rect(float x0, float y0, float x1, float y1, Kiln.Color color, float thickness = 0) -> void
+[KILNX033]Kiln.UiKit.RowInk(in Kiln.UiWidgetState row, Kiln.UiToken normal = Kiln.UiToken.Ink) -> Kiln.UiToken
+[KILNX033]Kiln.UiKit.Rule(float x0, float x1, float y, Kiln.UiToken token = Kiln.UiToken.Rule, float alpha = 1) -> void
+[KILNX033]Kiln.UiKit.Scale.get -> float
+[KILNX033]Kiln.UiKit.ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) -> void
+[KILNX033]Kiln.UiKit.Split(Kiln.UiRect area) -> (Kiln.UiRect Book, Kiln.UiRect Inspector)
+[KILNX033]Kiln.UiKit.Text(float x, float y, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+[KILNX033]Kiln.UiKit.TextGrow.get -> float
+[KILNX033]Kiln.UiKit.Tile(float x0, float y0, float x1, float y1, bool selected, in Kiln.UiItem item) -> bool
+[KILNX033]Kiln.UiKit.Tip(float x, float y, string! text, float right) -> void
+[KILNX033]Kiln.UiKit.TokenColor(Kiln.UiToken token, float alpha = 1) -> Kiln.Color
+[KILNX033]Kiln.UiKit.Tokens.get -> Kiln.UiTokens!
+[KILNX033]Kiln.UiKit.U(float units) -> float
+[KILNX033]Kiln.UiKit.UiKit() -> void
+[KILNX033]static Kiln.UiKit.InspectorFootUnits.get -> float
+[KILNX033]static Kiln.UiKit.SectionGapUnits.get -> float
+[KILNX033]static Kiln.ModIcons.Image(Kiln.ModIcon! icon) -> Kiln.UiImage?
+[KILNX033]Kiln.UiKit.BookFoot(Kiln.UiRect foot, string? counter) -> float
+[KILNX033]Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)
+[KILNX033]Kiln.UiKit.RangeText(Kiln.UiScrollList! list) -> string!
+[KILNX033]Kiln.UiGameArt.Image.get -> Kiln.UiImage?

@@ -1,0 +1,200 @@
+# Mod UI kit: make your window look like Kiln's pages (since 0.2.0-dev.32.9)
+
+Kiln's own menu pages (Keys, Server, Conflicts, Tools, Commands) are drawn with one small kit: a list "book" beside a
+framed inspector, a head with the screen title and a counter, captions with the diamond-tipped rule, key and value
+pairs, wrapped and cut text in the game's type, the game's icons, badges, a thin scroll rail, rows drawn by hand with
+the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 that kit is public: `UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
+when Kiln's look changes.
+
+This page shows how to put a window together with it. The pieces it builds on are in
+[game-look-ui.md](game-look-ui.md): the window frame, UI units and the scale, the tokens, the text styles, the game's
+art and sounds, and the widget set (`ActionButton`, `SearchField`, `ListRow`, `UiScrollList`, ...).
+
+Everything of the game's (its font, UI textures, sounds, controller glyphs) is read from the player's own game files
+while the game runs. Kiln never ships them, and neither should your mod. Where a piece cannot be read (an older game
+build, the first frames while it loads, a build without the data), the kit draws Kiln's flat fallback: plain colours, a
+diamond emblem in place of a missing icon, the system font, no sound. Your window stays usable.
+
+## Opting in
+
+`UiKit` is part of the experimental game-look surface: `[Experimental("KILNX033")]`, like the widget set. Opt in once
+in your project ([analyzers.md](analyzers.md#kilnx033)):
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX033</NoWarn>
+</PropertyGroup>
+```
+
+A mod built with the 0.2.0-dev.32.9 dev kit (or later) asks for that release's mod API, so an older Kiln, which has no
+`UiKit`, refuses to load it instead of failing at the first call.
+
+## The window
+
+A `Ui.Screen` (or `Ui.Window`) of a mod made for mod API 0.2.35 or later already wears the game look: the solid reading
+surface, the game's ornamented gold frame, the title row with a close button, the world dimmed and blurred behind it,
+and the player's UI scale. Leave `Style` at `UiStyle.Player` and don't define a theme of your own for it: a custom
+`UiThemeSpec` takes the window back to plain ImGui colours. For the few plain ImGui calls you keep, `ui.TokenLook()`
+gives them the design's colours, square corners and the game's font.
+
+Keep one `UiKit` per window, and start it at the top of every frame:
+
+```csharp
+private readonly UiKit _kit = new();
+
+void Draw(UiDraw ui)
+{
+    var k = _kit.Begin(ui);              // the window's scale, the tokens now, controller navigation
+    var (book, info) = k.Split(k.ContentArea);
+    // ... the book on the left, the inspector on the right
+}
+```
+
+`Begin(ui)` takes the window's game-look scale (`k.Scale`, pixels per UI unit) and the tokens in effect (`k.Tokens`),
+and keeps `k.NavVisible`: whether keyboard or controller navigation shows, by the rule Kiln's menu uses (a controller
+button or stick or a navigation key shows it; moving or clicking the mouse hides it). In your own section of Kiln's menu
+(`Ui.AddMenuSection`) start it with `Begin(ui, page)` instead: it takes the shell's scale and navigation state, so your
+page matches the pages around it.
+
+Sizes in the kit are UI units: pixels at 1920x1080, times `k.Scale` on screen (`k.U(units)` converts). Positions are
+screen pixels. `k.ContentArea` is the space left in the window at the cursor: lay your page out in it rather than in fixed
+numbers, because the room changes. Since 0.2.0-dev.32.9 Kiln keeps a screen's `Width` and `Height` inside the display, so
+a screen sized for 1080p (1560 x 860, say) still fits at the player's largest Kiln size (150 %), where the display is only
+1280 x 720 units; the page then gets that room.
+
+## A page: the book and the inspector
+
+| Kiln's page | The kit |
+|---|---|
+| The work area split into the list book and the framed inspector (1.46 : 0.87, a 22-unit gap) | `k.Split(area)` → `(Book, Inspector)` |
+| Each half on its panel | `ui.BeginGamePanel(id, UiPanelStyle.Book or Framed, rect.Width / k.Scale, rect.Height / k.Scale)` after `k.At(rect.X, rect.Y)` |
+| The book's head: the screen title in capitals and a counter | `k.BookHead(book, title, counter, counterTone)` |
+| The search line, the list, the foot | `k.BookLayout(book)` → `(Search, List, Foot)` |
+| The foot's hairline and range counter ("12–19 of 46") | `k.BookFoot(foot, k.RangeText(list))` (answers the foot's middle, for a button) |
+| The inspector's motif, caption and heading | `k.InspectorTop(info, iconPath, caption, heading)` (answers where the body starts) |
+| A paragraph | `k.Paragraph(x, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines, 1.36f)` |
+| A caption with the diamond-tipped rule | `k.Divider(x0, x1, y, caption, trailing)` (at the cursor: `ui.SectionDivider`) |
+| A key and value over a hairline | `k.Pair(x0, x1, y, key, value)` (at the cursor: `ui.ValueRow`) |
+| The inspector's foot buttons | `k.InspectorFootBottom(info)`, then `ui.PlaceNextWidget` and `ui.ActionButton` |
+| Nothing to list | `k.EmptyState(list, title, hint, action)` |
+
+The inspector's text starts 35 units in from its sides: `info.X + k.U(35)` to `info.X + info.Width - k.U(35)`. Leave
+`UiKit.SectionGapUnits` under a paragraph before the next divider.
+
+### The list
+
+Rows are `ui.ListRow` in a `UiScrollList`: the game's gold scroll thumb, fades at a cut edge, smooth wheel and right
+stick, the arrows and the d-pad moving the selection, the cream focus fill, the hover and focus sounds. Put the list in a
+child region of `List`'s size so it scrolls alone:
+
+```csharp
+var (search, list, foot) = k.BookLayout(book);
+ui.PlaceNextWidget(search.X, search.Y, search.X + search.Width, search.Y + search.Height);
+if (ui.SearchField("##ledger.search", ref _term, "Search your stock")) _rows.ScrollToTop();
+k.At(list.X, list.Y);
+if (ui.BeginChild("##ledger.rows", list.Width, list.Height, UiChildFlags.NavFlattened,
+        UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
+{
+    if (shown.Count == 0)
+    {
+        if (k.EmptyState(list, "Nothing matches.", "Try another word.", "Clear search##ledger.clear")) _term = "";
+    }
+    else if (_rows.Begin(ui, "ledger.rows", shown.Count, k.Tokens.Metric(UiMetric.LibraryRow)))
+    {
+        foreach (var i in _rows.Visible)
+        {
+            var s = shown[i];
+            var row = new UiRowContent { Title = Items.DisplayName(s.Item), Trailing = s.Count.ToString("N0"), Icon = Ui.ItemImage(s.Item) };
+            if (ui.ListRow("##ledger.row" + i, row, new UiWidgetOptions { Selected = i == _rows.Selected })) _rows.Selected = i;
+        }
+        _rows.End();
+    }
+}
+ui.EndChild();
+k.BookFoot(foot, k.RangeText(_rows));
+```
+
+A row's icon is any `UiImage`: an item's (`Ui.ItemImage(item)`), your mod's (`ModIcons.Image(icon)`, with the
+`ModIcon` from `ModIcons.Of(Context.Id)` kept in a field: looking it up reads your mod's folder), a picture of the game's
+UI art (`UiGameLook.ArtAt("icons.crafting.resources")?.Image`) or your own PNG (`Ui.LoadImage`). The images Kiln gives
+you are Kiln's: ask for them again each frame (an image Kiln let go draws nothing), and their `Dispose` does nothing.
+
+For content of your own over a row (a column, a second badge), draw it after the row over `ui.LastWidget`'s rectangle and
+take its colours from `k.RowInk(ui.LastWidget, UiToken.Sub)`: on the cream focus fill the text turns dark
+(`UiToken.FocusInk`, `UiToken.FocusSub`), elsewhere it keeps the token you give. `k.FillShown(state)` says whether the
+fill shows. Kiln's Tools page draws its log rows this way.
+
+### Rows and tiles drawn by hand
+
+When a row is not a list row (a boxed record, a tile with a picture), make it clickable with `k.Hit`, draw it, and give it
+the focus outline:
+
+```csharp
+var (clicked, item) = k.Hit("##chest" + i, x0, y, x1, y + h);
+var fill = k.Tile(x0, y, x1, y + h, i == _chosen, item);   // ground, hover, selection bar, cream fill, focus outline
+k.Text(x0 + k.U(20), y + k.U(14), chest.Name, GameTextStyle.UiSubsection, 28, fill ? UiToken.FocusInk : UiToken.Ink);
+if (clicked) _chosen = i;
+```
+
+`Hit` takes the mouse, the keyboard and the controller like any widget, and plays the game's hover sound when the pointer
+arrives and its focus sound when navigation lands on it (once per arrival). `Tile` is Kiln's Conflicts and Server
+records. `k.Focus(x0, y0, x1, y1)` draws the outline alone, only while navigation shows.
+
+## Text
+
+`k.Text(x, y, text, style, size, ink)` draws one of the game's type styles (`GameTextStyle.UiScreenTitle`,
+`UiWindowTitle`, `UiSubsection`, `UiListName`, `UiBody`, `UiControl`, `UiSecondary`, `UiCaption`, ...; sizes in units,
+0 for the style's) in any colour token. `k.Measure` sizes it, `k.LineHeight(style, size)` is the line a stack of rows
+takes (1.2 em, so rows keep Kiln's rhythm with any font), `k.Fit(text, style, size, width)` cuts it with "…", and
+`k.Tip(x, y, text, right)` shows the whole of a cut name while the row is hovered or focused. `k.Paragraph` wraps (and
+cuts at `maxLines`); `k.LinesIn(height, ...)` says how many lines fit above a foot. The player's text scale is in every
+size already; `k.TextGrow` is how much to grow the height of rows that hold text (Kiln's settings rows do).
+
+## The game's art, your icon
+
+- `k.Icon(path, x, y, size, tint)` draws a white-mask icon of the game's UI configuration by its field path, tinted;
+  `k.IconOr(...)` draws Kiln's diamond emblem where the build has no such icon or it is still loading. Paths Kiln's pages
+  use: `icons.genericIcons.settings`, `icons.genericIcons.edit`, `icons.genericIcons.protectionShield`,
+  `icons.genericIcons.dedicatedServer`, `icons.genericIcons.textEnabled`, `icons.baseInfo.iconFlameAltar`,
+  `icons.crafting.*` (resources, weapon, armor, ammo, farming, magical, production, ...). Any texture field works
+  (`UiGameLook.ArtAt`); `UiArt` names the frames, buttons, rules and shapes.
+- `UiGameArt.Image` is a piece of the game's art as a `UiImage`, for every place that takes one (a list row's or card's
+  icon, a HUD line's).
+- `k.Diamond`, `k.Rule`, `k.Rect`: the design's small diamond, a hairline in a token's colour, a square-cornered
+  rectangle.
+- `k.ModPicture(Context.Id, x, y, size)` draws your mod's icon as Kiln's Mods and Settings pages show it (your
+  `mod-icon.png`, else the Kiln emblem: [mod-icons.md](mod-icons.md); the kit looks it up once);
+  `ModIcons.Image(icon)` is the same picture as a `UiImage`.
+- `k.Badge(right, cy, text, tone)` places a state badge by its right edge; `k.ScrollRail` is the thin rail for a region
+  you scroll yourself.
+
+## Names, pickers and the controller
+
+Kiln's pages follow a few rules; follow them and your window reads like theirs.
+
+- **Names, never ids, in rows.** A row shows what the player knows: an item's, creature's or ability's `DisplayName`
+  (`Items.DisplayName(item)`, [display-names.md](display-names.md)), never `game:wood_logs` or `0x1a2b3c4d` and never an id
+  line under the name. Show an id only on hover (`ui.InfoTip`) or in a raw view the player opens on purpose.
+- **Pick, don't type.** A choice is a `Dropdown`, a `Toggle`, a `ValueSlider`, item slots (`ItemSlotTile`) or a list to
+  pick from, not a text field the player types an id, an enum or a time into. Text fields are for words that are the
+  player's own (a name, a search).
+- **Words with colour.** A state is a badge with its words (`StateBadge`, `ListRow`'s `Badge` and `Tone`), never a colour
+  alone.
+- **The controller works everywhere.** Every action is a widget or a `k.Hit` area, so the d-pad reaches it; give the safe
+  choice `DefaultFocus`; draw the hints of the device the player uses with `ui.HintBar` at the window's foot (`ui.PlaceNextWidget`
+  over a strip `k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f` units tall), and focus visuals only while `k.NavVisible`.
+- **Kiln's sizes.** Use the tokens' metrics (`UiMetric.ButtonHeight`, `ControlHeight`, `LibraryRow`, `PanelPadding`) and
+  colours (`UiToken.*`) instead of numbers and colours of your own, so the player's size and text settings reach your
+  window.
+
+## Seeing it without the game
+
+The repository's UI preview draws a sample mod screen made only of the kit and the widget set (the stock view of a
+ledger-like mod, its empty state, a controller, the largest size):
+
+```sh
+tools/ui-preview/preview.sh --shell-scene ui-kit            # also ui-kit-empty, ui-kit-controller, ui-kit-max, or all
+```
+
+The pictures land in `$KILN_OUT/preview/shell/`. The sample's code is `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`:
+copy it as the start of your own window.

@@ -543,6 +543,16 @@ public sealed class UiGameArt
     /// <summary>The configuration's nine-slice border, left, top, right and bottom, as fractions of the texture; all 0 for a
     /// plain texture.</summary>
     public (float Left, float Top, float Right, float Bottom) Border { get; internal init; }
+
+    private UiImage? _image;
+
+    /// <summary>The picture as an image, for every place that takes one: a list row's or a card's icon
+    /// (<see cref="UiRowContent.Icon"/>, <see cref="UiCardContent.Image"/>), a HUD line's (<see cref="HudLine.Icon"/>),
+    /// <see cref="UiDraw.Image(UiImage, float, float)"/>. Null until <see cref="State"/> is <see cref="UiArtState.Ready"/>
+    /// (ask again each frame). Kiln's, shared for the session: its <see cref="UiImage.Dispose"/> does nothing. Drawn as it
+    /// is: most of the game's icons are white masks, which read on Kiln's dark rows; for a tinted one draw it with
+    /// <see cref="UiDraw.NineSlice"/> or <see cref="UiKit.Icon"/>. Since 0.2.0-dev.32.9.</summary>
+    public UiImage? Image => Handle == 0 ? null : _image ??= new UiImage { Handle = Handle, Width = Width, Height = Height, KilnOwned = true };
 }
 
 /// <summary>How <see cref="UiDraw.NineSlice"/> and <see cref="UiDraw.NineSliceImage"/> cut and draw an image.</summary>

@@ -5,7 +5,8 @@
 // 0.2.0-dev.32.3): Flame Altars' two and Hearth & Home's one under the Mods caption between Conflicts and Developer, the
 // rail full (16, it scrolls), a large Kiln size (the rows give way), a controller; the Commands section (PR #169's command
 // browser, on the rail in a world only) with a server's sample list, a shortened one and a server that shares none. The plates
-// themselves have no mod section and no world (gate.sh proves they did not move). Output: $KILN_OUT/preview/shell/<scene>.png.
+// themselves have no mod section and no world (gate.sh proves they did not move). The mod UI kit's sample (KitSample.cs): a
+// mod's screen made of UiKit and the widget set. Output: $KILN_OUT/preview/shell/<scene>.png.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -58,6 +59,13 @@ internal static unsafe class ShellScenes
         ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
         ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
         ["keys-many-max"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f, TextScale = 1.4f },
+        // the mod UI kit's sample (0.2.0-dev.32.9, docs/kiln/modding/ui-kit.md): a mod's own screen drawn only with public API
+        // (UiKit and the widget set) to look like Kiln's pages; a search with no match (the empty state), a controller (the
+        // focus fill on the third row) and the largest Kiln size and text scale (the screen kept inside the display)
+        ["ui-kit"] = new(1920, 1080, r => KitSample.Scene(r)),
+        ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
+        ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
+        ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
     };
 
     private const int ImGuiKeyRight = 514;

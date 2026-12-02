@@ -27,9 +27,12 @@ public sealed record UiScreenOptions
     /// <summary>Your own theme for the screen (<see cref="Ui.Themes.Define"/>), over <see cref="Style"/>. Since 0.2.0-dev.29.16.</summary>
     public UiTheme? Theme { get; init; }
 
-    /// <summary>Size in pixels at UI scale 1, centred on the screen (or at <see cref="Position"/>). Default 720.</summary>
+    /// <summary>Size in pixels at UI scale 1, centred on the screen (or at <see cref="Position"/>). Default 720. Since
+    /// 0.2.0-dev.32.9 at most the viewport's width (a larger UI scale or a small display): lay the content out in the room
+    /// the screen gets.</summary>
     public float Width { get; init; } = 720;
-    /// <summary>Size in pixels at UI scale 1, centred on the screen (or at <see cref="Position"/>). Default 520.</summary>
+    /// <summary>Size in pixels at UI scale 1, centred on the screen (or at <see cref="Position"/>). Default 520. Since
+    /// 0.2.0-dev.32.9 at most the viewport's height, as <see cref="Width"/>.</summary>
     public float Height { get; init; } = 520;
 
     /// <summary>Where the screen opens: its centre, as a fraction of the viewport (0..1, as

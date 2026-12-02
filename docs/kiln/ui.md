@@ -222,7 +222,8 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
 - **Kept on the screen.** Kiln keeps the whole rect inside the current viewport when it places by a position (the option,
   a remembered placement, `MoveTo`; a window whose size is not known yet: its pivot point), and caps a size from
   `Resize` or a remembered placement at the viewport, so a screen saved on a bigger monitor or at another resolution
-  cannot open off-screen (`Width` and `Height` themselves are used as given, as before). ImGui's own
+  cannot open off-screen. Since 0.2.0-dev.32.9 a screen's `Width` and `Height` are capped at the viewport too (a screen
+  sized for 1080p at a 150 % Kiln size, or on a small display, fits; a window's are used as given). ImGui's own
   minimum window size and any size constraints still apply on top (they are applied inside `Begin`). Without
   `Position` or a remembered placement a screen opens centred at its size, exactly as before 0.2.0-dev.31.11.
 - **Remembered sizes** apply only where the player can resize: a `Resizable` screen, a window that is not `AutoResize`.

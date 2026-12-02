@@ -230,11 +230,7 @@ internal sealed class PageConflicts : IKilnPage
         }
         if (y + h < view0 || y > view1) return y + h;
         var chosen = i == _chosen;
-        var focusFill = item.Focused && d.Ctx.NavVisible;
-        d.Rect(x0, y, x1, y + h, d.C(focusFill ? UiToken.FocusFill : chosen ? UiToken.Selected : item.Hovered ? UiToken.Hover : UiToken.Panel));
-        d.Rect(x0, y, x1, y + h, d.C(UiToken.Edge), d.U(1));
-        if (chosen) d.Rect(x0, y, x0 + d.U(3), y + h, d.C(UiToken.SelectedBar));
-        if (item.Focused) d.Focus(x0, y, x1, y + h);
+        var focusFill = d.Kit.Tile(x0, y, x1, y + h, chosen, item);  // UiKit's boxed record tile (mods draw the same)
         float ix = x0 + d.U(19), iy = y + (h - d.U(60)) / 2;
         d.Rect(ix, iy, ix + d.U(58), iy + d.U(60), d.C(UiToken.Field));
         d.Rect(ix, iy, ix + d.U(58), iy + d.U(60), d.C(UiToken.FieldEdge), d.U(1));

@@ -195,15 +195,17 @@ internal sealed class UiPlacer
 
     private UiPlacements.Entry? Remembered => Id is { } id ? UiPlacements.Get(Mod, IsWindow, id) : null;
 
-    /// <summary>A screen's frame (not a full-screen one): its options' size and place whenever it appears (unchanged from
-    /// before 0.2.0-dev.31.11 when nothing new is used), the remembered placement over them, the waiting calls over both.</summary>
+    /// <summary>A screen's frame (not a full-screen one): its options' size (at most the viewport) and place whenever it appears
+    /// (as before 0.2.0-dev.31.11 when nothing new is used), the remembered placement over them, the waiting calls over both.</summary>
     public UiPlan PlanScreen(in UiViewport vp, UiScreenOptions o)
     {
         var (move, size, appearing) = Take();
         var s = vp.Scale;
         var plan = default(UiPlan);
         var remembered = Remembered;
-        float bw = o.Width * s, bh = o.Height * s;
+        // the options' size kept inside the viewport too (0.2.0-dev.32.9): a screen sized for 1080p at a 150 % Kiln size, or on
+        // a small display, no longer runs off its edges (its content lays out in the room it gets)
+        var (bw, bh) = ClampSize(vp, o.Width * s, o.Height * s);
         if (remembered is { } r && o.Resizable) (bw, bh) = ClampSize(vp, r.Width * s, r.Height * s);
         plan = plan.WithSize(bw, bh, UiPlan.Appearing);
         if (size is { } z)

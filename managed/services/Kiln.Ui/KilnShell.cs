@@ -652,20 +652,11 @@ internal static partial class KilnShell
     private static void Observe(UiDraw ui, in UiWidgetInput input, bool padBack)
     {
         var pad = padBack || _padHeld != 0;
-        var keys = ui.KeyPressed(UiKey.Up, true) || ui.KeyPressed(UiKey.Down, true) || ui.KeyPressed(UiKey.Left, true) ||
-                   ui.KeyPressed(UiKey.Right, true) || ui.KeyPressed(UiKey.Tab) || ui.KeyPressed(UiKey.Enter) ||
-                   Volatile.Read(ref _letters) != 0;
-        var mouse = input.Live && input.PointerMoved;
-        if (ui.Pointer is { } p)
-        {
-            if (_pointerWas is { } was && (MathF.Abs(p.X - was.X) > 3 || MathF.Abs(p.Y - was.Y) > 3)) mouse = true;
-            _pointerWas = (p.X, p.Y);
-        }
-        if (ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right)) mouse = true;
+        var keys = NavCue.NavKeys(ui) || Volatile.Read(ref _letters) != 0;
+        var mouse = NavCue.PointerMoved(ui, input, ref _pointerWas);
         ShellDevice? reported = input.Live ? input.Device == UiInputDevice.Gamepad ? ShellDevice.Gamepad : ShellDevice.Keyboard : null;
         Devices.Observe(pad, keys || mouse, reported);
-        if (pad || keys) _navVisible = true;
-        else if (mouse) _navVisible = false;
+        _navVisible = NavCue.Next(_navVisible, pad, keys, mouse);  // the rule UiKit keeps for mods' windows too
     }
 
     /// <summary>The game's input art folder of a glyph family ("inputAssets.gamepadButtons.&lt;this&gt;.faceBottom").</summary>
@@ -683,17 +674,8 @@ internal static partial class KilnShell
     {
         bool imgui;
         unsafe { imgui = UiNative.ClaimBackSlot != null; }
-        uint held = 0;
-        var polled = false;
-        if (input.Live) held = (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-        else if (PadInput.Available)
-            for (var i = 0; i < 4; i++)
-            {
-                var st = PadInput.Read(i);
-                if (!st.Connected) continue;
-                held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-            }
-        polled = (held & (uint)PadButtons.B) != 0 && (_padHeld & (uint)PadButtons.B) == 0;
+        var held = NavCue.PadHeld(input);  // the same facts UiKit's navigation rule reads in a mod's window
+        var polled = (held & (uint)PadButtons.B) != 0 && (_padHeld & (uint)PadButtons.B) == 0;
         _padHeld = held;
         return imgui ? ui.KeyPressed(UiKey.GamepadB) : polled;
     }
@@ -1431,7 +1413,7 @@ internal static partial class KilnShell
     // while the row is neither chosen nor hovered; Kiln's square glyph in the row's tint until it loads, or when it cannot.
     private static void ModIconOnRail(UiDraw ui, MenuSections.Entry e, float x, float y, float size, float alpha, Color fallback)
     {
-        if (MenuSections.PictureOf(e) is { } icon && ModIcons.Texture(icon) is { } img &&
+        if (MenuSections.PictureOf(e) is { } icon && ModIcons.Image(icon) is { } img &&
             ui.NineSliceImage(img, x, y, x + size, y + size, Stretched, Color.White.WithAlpha((byte)Math.Clamp(MathF.Round(255 * alpha * _alpha), 0, 255))))
             return;
         Glyph(ui, (int)ShellSection.Tools, x, y, size, fallback);

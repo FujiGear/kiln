@@ -145,6 +145,17 @@ public sealed unsafe class UiPlacementTests : IDisposable
     }
 
     [Fact]
+    public void A_screen_larger_than_the_viewport_is_kept_inside_it()
+    {
+        // a screen sized for 1080p at 100 % opened at a 150 % Kiln size (or on a small display): it fits, centred (0.2.0-dev.32.9)
+        var s = Screen(new UiScreenOptions { DimBackground = false, Width = 2400, Height = 1300 });
+        s.Open();
+        var (pos, size) = FrameScreens();
+        Assert.Equal((1920f, 1080f, Appearing), size);
+        Assert.Equal((960f, 540f, Appearing, 0.5f, 0.5f), pos);
+    }
+
+    [Fact]
     public void The_position_option_places_the_screen_s_centre_as_a_fraction_of_the_viewport()
     {
         var s = Screen(new UiScreenOptions { DimBackground = false, Position = (0.25f, 0.5f) });
