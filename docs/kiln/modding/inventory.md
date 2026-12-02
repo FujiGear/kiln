@@ -110,6 +110,42 @@ if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player 
   member as false, as Flamebound Ledger does.
 - The test kit does not model moves: offline, `CheckedMovesAvailable` is false and `MoveChecked` is `Unavailable`.
 
+### Moves within one owner
+
+`Items.Move` and `Items.MoveChecked` move between two owners and refuse `from == to`. To rearrange one owner's inventory, as
+a player's drag inside an inventory does (a mod's own backpack grid, a sorted chest), use `Items.MoveWithin` (since
+0.2.0-dev.32.11, asked for by Flamebound Ledger). It takes both slots as a read listed them, like `MoveChecked`, and detects
+through `Items.MovesWithinAvailable`:
+
+```csharp
+if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
+var bag = Items.Read(player)!.Slots;
+var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
+var dropped = bag.First(s => s.IsEmpty);                          // where they dropped it
+MoveResult r = await Items.MoveWithin(player, dragged, dropped, dragged.Count);
+if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+else if (r.Status == ItemsStatus.Partial) Log.Info($"{r.Done} of {r.Requested} fit on that stack; the rest stayed");
+else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
+```
+
+- What happens is what the game's own drag does (the same game function): an empty destination takes `count`; a stack of the
+  same plain item takes what fits up to its max stack and the rest stays where it was (`Partial`, `Done` says how many; a
+  full one is `NoRoom`); another item, or gear on either side, swaps with the whole source stack (`Done`; `Changes[0]` is
+  the source stack going to the destination, `Changes[1]` the destination's stack going to the source slot), and part of a
+  stack onto it is `NoRoom`. Gear keeps its item entity either way.
+- Both slots must still hold what the read saw (empty: still empty; gear: the same item entity and stamp), checked inside
+  the move's own transaction: `SlotChanged` otherwise, nothing moves, and a request sent twice moves once. After the move
+  and before it is kept, Kiln reads the inventory again: anything but the expected result rolls it back (`Refused`).
+- A player's backpack (its own pages and the worn backpack's) gives and takes anything. The action bar does too, as in the
+  game's inventory, with `MoveOptions.ActionBar`; without it, it is `Refused`. Equipped things are always `Refused`: the
+  equipment pages, a bow, arrows, spells or bait selected where they lie, and the item in hand (use `Items.Equip` and
+  `Items.Unequip`). A currency page takes only currency. A chest or a station: every slot.
+- Options: `DryRun`, `ActionBar`, `Silent`; others are `Invalid`. No pickup notice, and nothing counts as received: the items
+  stay with the same owner.
+- `Items.MovesWithinAvailable` is false on a Kiln older than 0.2.0-dev.32.11 (then `MoveWithin` is `Unavailable` and says to
+  update Kiln) and while moves are off. Gear also needs capability `items.instances`. Offline, in the test kit, it is false.
+- Details, statuses and the C side: [kiln.items, Moves within one owner](../services/items.md#moves-within-one-owner).
+
 ## Using a consumable for a player (0.2.0-dev.30.3)
 
 To make a player eat, drink or use a potion from code, put the item in one of their own slots and call

@@ -288,17 +288,57 @@ anything elsewhere, or lost items, is rolled back and `Refused`. The rules: `nat
 (`choose_destination`, `may_land`); the tests: `native/services/items/tests/move_test.cpp` (`issue109_logic`,
 `issue109_engine`); the guide: [modding/inventory.md](../modding/inventory.md#moving-items).
 
-**Moves inside one owner** (`from == to`: an equipment slot into the same player's backpack, one chest slot to another)
-are refused, `Invalid` ("from and to are the same entity") before anything runs, and kiln.items refuses them too
-(`KILN_ERR_INVALID_ARGUMENT`). Looked at again for GitHub issue #138 (0.2.0-dev.31) and kept, because nothing proves such a
-move safe: the move's ledger and its issue #109 guard (`build_ledger`, `may_land`, "rolled back: ... left the slot without
-arriving") compare the source owner's pages before and after with the target owner's, and with one owner both pairs are the
-same pages, so a stack leaving one slot and arriving in another reads as both, and "lost" or "astray" cannot be told from a
-good move; a worn item moved by the game's slot transfer is not the game's own unequip (`Items.Unequip`, which the game
-checks and replicates as the player's own); and no test or lab covers the game's transfer within one owner. To take off what
-a player wears: for example, `Items.Unequip(player, EquipmentSlot.ArmourHead)` (into a free backpack slot); to put it on:
-`Items.Equip`. Moving
-between two slots of one chest is not offered.
+**Moves inside one owner.** `Items.Move`, `Items.MoveChecked`, `Items.QuickStack` and `Items.MoveAll` still refuse
+`from == to` (`Invalid`, "from and to are the same entity"; kiln.items `KILN_ERR_INVALID_ARGUMENT`): their ledger and issue
+#109 guard compare the source owner's pages with the target's, and with one owner a good move cannot be told from a lost
+item. A move between two slots of one owner is `Items.MoveWithin` (next paragraph), which checks the result its own way. To
+take off what a player wears: `Items.Unequip(player, EquipmentSlot.ArmourHead)` (into a free backpack slot); to put it on:
+`Items.Equip`.
+
+**Moves within one owner** (since 0.2.0-dev.32.11, asked for by Flamebound Ledger's backpack grid).
+`Items.MoveWithin(owner, expected, destination, count, options)` moves `count` items from one slot of an owner's
+inventories (a player's backpack, a chest, a station) to another slot of the same owner, as a player's drag inside an
+inventory does, only while both slots still hold what a read saw (`expected` and `destination` from `Items.Read(owner)`; gear
+by its item entity and stamp, as `MoveChecked`). The game's own slot transfer decides, the call the player's drag makes
+(docs/re/items.md section 25):
+
+| destination | what happens | status |
+|---|---|---|
+| empty | `count` move there (gear: the same item entity) | `Done` |
+| a stack of the same plain item | merged up to the max stack; what does not fit stays in the source | `Done`, `Partial` (`Done` says how many), `NoRoom` when full |
+| another item, or gear on either side | the whole source stack swaps with it; `Changes[1]` is the destination's stack going to the source slot, `Stacks` 2 | `Done` |
+| another item, or gear, and only part of the source stack | nothing (the game refuses that drag too) | `NoRoom` |
+
+- Both slots are checked inside the move's own transaction, in the step it runs: `SlotChanged` when either no longer holds
+  what was read or is no longer one of the owner's; a request sent twice commits once. After the transfer and before the
+  commit kiln.items reads the owner's inventories again; anything but the planned result in the two slots, or any other
+  slot changed, rolls the move back (`Refused`), as does a game error (`GameError`). No failure path loses or copies an
+  item, and gear never leaves its item entity.
+- **A player's or an NPC's slots:** the backpack (its own Generic pages and the worn backpack's) gives and takes anything; a
+  currency page takes only a currency item; **the action bar** behaves as in the game's inventory (move, merge, swap with
+  the backpack) with `MoveOptions.ActionBar`, and is `Refused` without it. **Equipped slots are refused** whatever the
+  options: equipment, customization and unknown pages, and every slot the game's selection (SlotSelection) names: worn gear,
+  a bow, arrows, spells or bait selected where they lie (an empty slot a spent stack left too), and the item in hand. Use
+  `Items.Equip` / `Items.Unequip`, which write the selection as the game's own equip does. A chest, a station or a
+  player-storage holder: every page, as `Items.Move`; a player storage's filter and slot limits apply to each landing
+  (`Filtered`).
+- Options: `DryRun`, `ActionBar`, `Silent` (taken: a one-stack move runs no transfer rules and posts no
+  `InventoryTransferEvent` either way). `Equipped` and any other option are `Invalid`.
+- Host authority and events as `Items.Move` of one stack: kiln.items' program in the server world's next step, the task
+  completes on the tick thread one step later; operator 0, so no pickup notice and no item knowledge; the item tracker
+  re-reads the gear it moved. Not an item received (the owner's items do not change).
+- `Items.MovesWithinAvailable` is how a mod detects it: capability `items.move`, the kiln_items program running, and a
+  kiln.items that sets `KILN_ITEMS_HAS_MOVE_WITHIN` (an older runtime: false, and `MoveWithin` is `Unavailable`, saying to
+  update Kiln). Gear also needs `items.instances`. No new game function or sigdb name: the slot transfer is `items.move`'s.
+- C: `KILN_ITEMS_MOVE_WITHIN` (0x40) with `KILN_ITEMS_MOVE_CHECKED` on a STACK move, a `KilnItemsCheckedMoveRequest` with
+  `to == from` and `to_slot` the destination; `status2` reports `KILN_ITEMS_HAS_MOVE_WITHIN` (0x08) in `reserved`; an older
+  kiln.items refuses the flag (`KILN_ERR_INVALID_ARGUMENT`).
+- Tests: `native/services/items/tests/slotmove_logic_test.cpp` (the rules, the plan, the after-check; host, no Wine),
+  `move_test.cpp` mode `within` (the engine against a fake world whose transfer does what the game's does: empty, merge
+  whole and partial, full, swap, gear, stale witness on either slot, a request sent twice, the action bar with and without
+  the option, equipment, selected and held slots, currency and customization pages, a player storage, game errors and
+  wrong landings rolled back), `managed/tests/Kiln.Items.Tests/MoveWithinTests.cs`. Not run in a game yet. The guide:
+  [modding/inventory.md](../modding/inventory.md#moves-within-one-owner).
 
 **Checked moves** (since 0.2.0-dev.31.30, mod API 0.2.28, asked for by Flamebound Ledger). `Items.Move` names its source
 by slot number, so a request made on an old view (a drag and drop from a terminal's list, a request sent twice) moves

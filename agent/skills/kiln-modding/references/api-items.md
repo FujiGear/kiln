@@ -24,6 +24,12 @@ dev.31.30+ (mod API 0.2.28): `await Items.MoveChecked(from, expected, to, count,
 listed them and moves only while they still hold that (gear: the same item entity and stamp); with a destination, the whole
 count lands in exactly that slot or nothing moves. `SlotChanged` / `NoRoom` move nothing, a request sent twice moves once.
 Check `Items.CheckedMovesAvailable` first. Guide: `docs/kiln/modding/inventory.md` (Checked moves).
+dev.32.11+: `await Items.MoveWithin(owner, expected, destination, count)` rearranges one owner's inventory (a mod's own
+backpack grid, a chest) as the game's own drag does: into an empty slot; onto the same plain item, merged up to its max stack
+(`Partial`, the rest stays; a full stack `NoRoom`); onto another item or gear, the whole stack swaps (`Changes[1]` is the stack
+that went back to the source slot; part of a stack is `NoRoom`). Both slots are checked as `MoveChecked` checks them; the action
+bar needs `MoveOptions.ActionBar`; equipment pages and equipped, selected or held slots are `Refused` (use `Items.Equip` /
+`Items.Unequip`). Check `Items.MovesWithinAvailable` first. Guide: `docs/kiln/modding/inventory.md` (Moves within one owner).
 
 `MoveOptions.DryRun` rolls back and emits no transfer event; `Equipped` and `ActionBar` opt into those slots; `Silent` skips
 transfer rules/events. `Items.ContainerName(chest)` reads a player's name; check `ContainerNamesAvailable`. `await Items.SetContainerName(chest, "Ores")` (since 0.2.0-dev.30.3, mod API 0.2.13, capability `items.rename`) renames through the game's own rename on the server (replicates, saves; "" clears; at most 48 characters / 64 bytes, no control characters; throws `ArgumentException` for a bad name or a non-container, `InvalidOperationException` on a joined client); check `ContainerRenameAvailable`.

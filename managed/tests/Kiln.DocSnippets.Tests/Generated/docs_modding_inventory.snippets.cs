@@ -25,3 +25,29 @@ if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player 
         }
     }
 }
+
+namespace DocSnippets.docs_modding_inventory_3
+{
+    using static DocSnippets.docs_modding_inventory_3.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+        public static ItemId flint => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 121 "docs/kiln/modding/inventory.md"
+if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
+var bag = Items.Read(player)!.Slots;
+var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
+var dropped = bag.First(s => s.IsEmpty);                          // where they dropped it
+MoveResult r = await Items.MoveWithin(player, dragged, dropped, dragged.Count);
+if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+else if (r.Status == ItemsStatus.Partial) Log.Info($"{r.Done} of {r.Requested} fit on that stack; the rest stayed");
+else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
+#line default
+        }
+    }
+}

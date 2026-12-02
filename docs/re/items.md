@@ -1170,3 +1170,48 @@ holds after the commit (the terminal check failed on it: `Indeterminate`). Read 
 (out/next-enhok/scratch/equip_1b4e70.asm of the dev.32 wave); not run.
 
 **Not shown:** a run in the game (no lab); the second commit loop (`0x1afd1c..`) was not read in full; the client's view.
+
+## 25. The slot transfer between two slots of one owner: move, merge, swap (dev.32 lane items-slot-move; server 26430253 `f0d824be…`) **[dis]**
+
+Static reading with capstone of read-only copies of the exes (no game, server or save was run); what `Items.MoveWithin` /
+`KILN_ITEMS_MOVE_WITHIN` (native/services/items/slotmove_logic.h) rest on. The slot transfer was compared instruction by
+instruction, addresses masked, on server 27054986 (`0x1b7790`) and client 27063612 (`0x419b60`): the same 289 instructions.
+Scratch listings: out/items-slot-move/re/ of the dev.32 wave.
+
+**A player's drag inside an inventory is the slot transfer and nothing else.** The `inventoryTransferAction` handler
+(`0x19ea0f..0x19f35e`, section 13) with a target slot (`+0x1c` / `+0x20` set) and no transfer flags builds a transaction
+(setup flags 4, or 5 for a player target, `| 2`), then calls `items/SlotTransfer` (`0x19f077`) with `dst` the target slot,
+`src` the source slot and the mode from the action's type (One → 2, Half → 1, otherwise 0), or for CustomAmount
+`0x1b4950(out, tx, dst, src, u16 amount)` (`0x19f066`); commit on error 0 (`0x1af860`), rollback otherwise (`0x1b8310`).
+Nothing in that branch looks at pages, equipment or the action bar: the client UI is the only filter. One owner or two
+owners: the same call.
+
+**`items/SlotTransfer (out, tx, dst, src, mode)` (`0x1b4550`), all paths:**
+- `dst == src` (entity and index byte): ok, value 0, nothing queued.
+- Both cells looked up (`0x1b55b0`, error 0x1f); one remap pair `{src, dst}` pushed on `tx+0x6918` (`0x1b9ac0`, a growable
+  array; error 0x27 only when it cannot grow).
+- **Same item id and same item entity** (`[src] == [dst]`, `[src+8] == [dst+8]`: two plain stacks of one item) → merge:
+  the source's count (`0x93a570`: 1 for a stack with an item entity), the destination's room (`0x1b6860`: `maxStack(+0x14) -
+  count`, 0 for an item with HasPIDE, the max stack for an empty cell); n = min(count, room), mode 1 → also at most count / 2,
+  mode 2 → at most 1. n = 0: the remap pair is popped and the call returns ok, value 0 (a full destination: nothing). Else
+  takeItems (`0x1b9460`, op 4) n from the source and putItems (`0x1b7100`, op 5) n into the destination: value n. **A
+  partial merge is the game's own behaviour.**
+- Otherwise (another item, or gear: two item entities never compare equal): mode 1 or 2 with both cells holding something
+  → error 0x15 before anything is taken (the custom amount `0x1b4950` likewise, error 0x1d). Mode 0, or an empty cell:
+  takeFromSlot (`0x1b9620`) the source by the mode → S; an empty destination → putItems(dst, S), value S.count; an occupied
+  one → S must have emptied its cell (takeItems' result byte `+0x14`, set when the whole stack was taken), takeFromSlot the
+  destination whole → D, putItems(src, D), putItems(dst, S): **a swap**, value S.count + D.count.
+- takeItems queues op 4 with the item entity (`op+0x20`, for an item with HasPIDE) and clears the cell; putItems writes the
+  stack and queues op 5; the commit rewrites the item entity's `containedInSlotId` / `OwnerRelationship` (section 13). No
+  path destroys an item entity or makes one. A failed call after a take leaves its ops and remap pair queued: the caller
+  rolls back (the game's handler does; so does kiln.items).
+
+**What kiln.items does with it** (`run_move_within_impl`, engine.cpp): one mode-0 call for a whole stack (move into an empty
+cell, merge, swap), mode 2 once per item for part of a stack (into an empty cell or onto the same item; part of a stack
+onto another item is refused before the transfer, as the game errors). It never names a cell a SlotSelection names (the
+commit's selection pass, section 24, re-points a selection only along the transfer, and a swap with such a cell is the
+case that goes wrong there), nor an equipment, customization or unknown page of a person; the action bar only when the
+caller allows it. Before the commit it reads the owner's pages again and rolls back anything but the planned result.
+
+**Not shown:** a run in the game (no lab); the client's view of a server-side swap while the player's inventory window is
+open (the game's drag is predicted on the client, a server move is replicated).
