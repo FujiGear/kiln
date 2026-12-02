@@ -170,4 +170,74 @@ public sealed unsafe class SettingsFormFaultTests : IDisposable
         Assert.Equal("", SettingsText.Exact(f, null));
     }
 
+    // A mod's form whose owner throws while it is read (any throw while the form is drawn): the page says so in place of the
+    // form, logs it once, keeps every other owner's form working and reads it again at the next selection, Settings from the Mods
+    // page, or the menu opened again. Never the shell's fallback for the section, never a retry every frame.
+    [Fact]
+    public void A_form_that_throws_says_so_in_place_and_the_next_selection_tries_again()
+    {
+        var (nav, ctx) = Shell();
+        var page = new PageSettings();
+        var fails = 1;
+        var reads = 0;
+        page.SourceOf = id => id == Mod ? new Flaky(SettingsOwners.Source(Mod)!, () =>
+        {
+            reads++;
+            return fails-- > 0;
+        }) : SettingsOwners.Source(id);
+        page.Inspected = _file.Id + "/ledgerPages";
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        Frame(page, ctx, 1000);                                     // threw inside: never out of the page
+        Assert.Equal("owner:" + Mod, page.Failed);
+        Assert.Equal(1, Logged("broke while read"));
+        // three seconds of frames (the Mods page's settings answer is asked every 30): the note stays, nothing is read again,
+        // the route and the page stay as they are (no back and forth)
+        for (var i = 1; i <= 180; i++)
+        {
+            Frame(page, ctx, 1000 + i * 16.7);
+            Assert.Equal(("owner:" + Mod, "owner:" + Mod), (nav.Route, page.Failed));
+        }
+        Assert.Equal(1, reads);
+        Assert.Equal(1, Logged("broke while read"));
+        Assert.IsType<PageSettings>(KilnShell.PageFor(ShellSection.Settings));
+
+        // the menu closed and opened again: read again (it works now)
+        page.Hidden();
+        Frame(page, ctx, 5000);
+        Assert.Null(page.Failed);
+        Assert.Equal("3", Exact());                                 // the mod's own form, its inspector
+
+        // it throws again: another mod's form is not touched, and choosing the first mod again reads it again
+        fails = 1;
+        page.Hidden();
+        Frame(page, ctx, 6000);
+        Assert.Equal("owner:" + Mod, page.Failed);
+        Assert.True(page.Open("owner:" + Other, ctx));
+        Frame(page, ctx, 6100);
+        Assert.Equal(("owner:" + Other, (string?)null), (nav.Route, page.Failed));
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        page.Inspected = _file.Id + "/ledgerPages";
+        Frame(page, ctx, 6200);
+        Assert.Null(page.Failed);
+        Assert.Equal("3", Exact());
+
+        // Settings from the Mods page on the same mod while its note shows: read again
+        fails = 1;
+        page.Hidden();
+        Frame(page, ctx, 7000);
+        Assert.Equal("owner:" + Mod, page.Failed);
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        Frame(page, ctx, 7100);
+        Assert.Null(page.Failed);
+        Assert.Equal(1, Logged("broke while read"));                // once for the owner, however often
+    }
+
+    private sealed class Flaky(ISettingsSource inner, Func<bool> fail) : ISettingsSource
+    {
+        public SettingsOwner Owner() => fail() ? throw new InvalidOperationException("the mod's config broke while read") : inner.Owner();
+
+        public bool Set(string key, object value) => inner.Set(key, value);
+
+        public object? Typed(string key, string text) => inner.Typed(key, text);
+    }
 }

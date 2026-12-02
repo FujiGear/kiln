@@ -68,6 +68,15 @@ internal sealed partial class PageSettings : IKilnPage
     private string? _inspected, _lastFocus, _lastHover, _focusField;
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
 
+    /// <summary>An owner id's source (SettingsOwners.Source; tests: a source that fails).</summary>
+    internal Func<string, ISettingsSource?> SourceOf = SettingsOwners.Source;
+
+    /// <summary>The route whose form threw while it was drawn (FormFailed: its note shows until it is opened again); null: none.</summary>
+    internal string? Failed => _failed;
+
+    private string? _failed;
+    private readonly HashSet<string> _failedSaid = new(StringComparer.Ordinal);  // the owners whose throw was logged
+
     /// <summary>Tests and the preview: the field inspected first on an owner's form (null: its first field).</summary>
     internal string? Inspected
     {
@@ -118,10 +127,25 @@ internal sealed partial class PageSettings : IKilnPage
             _confirmReset = null;
             _lastFocus = _lastHover = _focusField = null;
             _inspector.HasFocus = false;
+            _failed = null;  // another selection: a form that threw is read again
             if (OwnerOf(_route) is null) _inspected = null;
         }
         var t = UiGameLook.Tokens;
-        if (OwnerOf(ctx.Route) is { } id && SettingsOwners.Source(id) is { } src) DrawForm(ui, ctx, t, id, src);
+        if (OwnerOf(ctx.Route) is { } id && SourceOf(id) is { } src)
+        {
+            if (_failed == ctx.Route) DrawFailed(ui, ctx, t, id);
+            else
+            {
+                try
+                {
+                    DrawForm(ui, ctx, t, id, src);
+                }
+                catch (Exception e)
+                {
+                    FormFailed(ctx.Route, id, e);
+                }
+            }
+        }
         else
         {
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // the owner went away (its mod unloaded)
@@ -140,6 +164,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// tick instead of after their burst delay: nothing waits for a visit that may never come.</summary>
     public void Hidden()
     {
+        Retry();  // the menu closed or the section changed: a form that threw is read again on the next visit
         _editor.Flush(_target, _nowMs);
         _inspector.Forget();  // its exact-value box applies on Enter only, as on focus loss: what was half typed there goes
         ConfigScreens.SaveLiveSoon();
@@ -172,12 +197,16 @@ internal sealed partial class PageSettings : IKilnPage
     {
         if (!target.StartsWith("owner:", StringComparison.Ordinal)) return false;
         var id = target[6..];
-        if (SettingsOwners.Source(id) is null)
+        if (SourceOf(id) is null)
         {
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // an owner that is gone (or never was): the directory, not a stale form
             return false;
         }
-        if (OwnerOf(ctx.Route) == id) return true;
+        if (OwnerOf(ctx.Route) == id)
+        {
+            Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
+            return true;
+        }
         if (ctx.Route.Length > 0) ctx.PopToRoot();
         ctx.Focused(RowKey(id));  // Back from the form comes to this row
         ctx.Push("owner:" + id);
@@ -495,23 +524,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-
-        // "‹ Settings": back to the directory (Back does the same)
-        var back = "‹  " + KilnText.T("settingspage.title_short");
-        var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
-        if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
-        SettingsDraw.MoveTo(ui, px + 24 * s, py + 39 * s - bh / 2 - 4 * s);
-        if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
-        {
-            ctx.PopToRoot();
-            UiGameLook.PlaySound(UiSound.Back);
-        }
-        var backItem = ui.LastItem;
-        if (backItem.Focused) ctx.Focused("back");
-        SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
-        // plates 16 and 17: the title's middle 91 units under the panel's top
-        var th = ui.MeasureStyledText(owner.Name, GameTextStyle.UiScreenTitle).Height;
-        SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, owner.Name, GameTextStyle.UiScreenTitle);
+        Header(ui, ctx, t, owner.Name, p);
 
         // the fields, in a region of their own that scrolls; the bar stays under it
         var barY = pb - BarHeight * s;
@@ -530,6 +543,74 @@ internal sealed partial class PageSettings : IKilnPage
             }
         }
         Bar(ui, ctx, t, owner, px, pr, barY);
+    }
+
+    // A form's head: "‹ Settings" back to the directory (Back does the same), then the owner's name as the title
+    private static void Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p)
+    {
+        var s = ctx.Scale;
+        float px = p.WindowX, py = p.WindowY;
+        var back = "‹  " + KilnText.T("settingspage.title_short");
+        var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
+        if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
+        SettingsDraw.MoveTo(ui, px + 24 * s, py + 39 * s - bh / 2 - 4 * s);
+        if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
+        {
+            ctx.PopToRoot();
+            UiGameLook.PlaySound(UiSound.Back);
+        }
+        var backItem = ui.LastItem;
+        if (backItem.Focused) ctx.Focused("back");
+        SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
+        // plates 16 and 17: the title's middle 91 units under the panel's top
+        var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
+        SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, name, GameTextStyle.UiScreenTitle);
+    }
+
+    // An owner's form that threw while it was drawn (a mod's settings of a shape the form mishandles, the player's report of
+    // 0.2.0-dev.32.10: the page went to the old page for the session, and every mod's Settings showed Kiln's): logged once per
+    // owner, and its note shows in place of the form (DrawFailed) until it is opened again (Retry). Every other owner, the
+    // directory and the rest of the menu stay as they are. What was begun is ended by the form's own finally blocks.
+    private void FormFailed(string route, string id, Exception e)
+    {
+        _failed = route;
+        _form = null;
+        _inspector.HasFocus = false;  // its note has no inspector: Back leaves the form
+        if (_failedSaid.Add(id))
+            UiEngine.Log(LogLevel.Error, $"the Kiln menu's Settings form of '{id}' threw and shows a note in its place until it is opened again (said once): {e}");
+    }
+
+    // a form that threw is read and drawn again: another selection, Settings again from the Mods page, the menu opened again
+    private void Retry()
+    {
+        if (_failed is null) return;
+        _failed = null;
+        _form = null;
+    }
+
+    // A form that threw (FormFailed): its panel with the way back and the owner's name, and what happened, in words
+    private void DrawFailed(UiDraw ui, ShellPageContext ctx, UiTokens t, string id)
+    {
+        var s = ctx.Scale;
+        var c = ctx.Content;
+        SettingsDraw.MoveTo(ui, c.X, c.Y);
+        if (!ui.BeginGamePanel("kiln.settings.form", UiPanelStyle.Book, c.Width / s, c.Height / s)) return;
+        var p = ui.Cursor;
+        var inside = SettingsDraw.BeginInside(ui, "kiln.settings.form.in", scroll: false);
+        try
+        {
+            if (!inside) return;
+            var name = _known.TryGetValue(id, out var known) ? known.Name
+                : SettingsOwners.ModName(id.StartsWith("mod:", StringComparison.Ordinal) ? id[4..] : id);
+            Header(ui, ctx, t, name, p);
+            SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.form_failed"), GameTextStyle.UiBody, UiToken.Sub, p.WindowX + 33 * s,
+                p.WindowY + 137 * s, p.WindowWidth - 66 * s, s);
+        }
+        finally
+        {
+            ui.EndChild();
+            ui.EndGamePanel();
+        }
     }
 
     // The form's rows, laid out by hand from the region's top (Dear ImGui's item spacing would add 8 units between rows): a
