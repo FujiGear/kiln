@@ -378,7 +378,8 @@ Events.On<ItemsReceivedEvent>(e =>
   Not cancelable: it already happened. A handler that gives or moves items queues them for the next step; their own event
   comes one step later, never inside the dispatch.
 - **What counts:** per player and item, what arrived in the player's inventories (the worn backpack's pages included) minus
-  what left them in the same transaction. A split, merge or sort inside one player's inventories, equip and unequip, a
+  what left them in the same transaction; a piece of gear that arrives with its own item entity (a swap of two swords
+  with a chest) is an event whatever else left. A split, merge or sort inside one player's inventories, equip and unequip, a
   backpack swap and Kiln re-creating gear in place (`KILN_ITEMS_REPLACE`, sockets) are **no** event. A chest, a villager, a
   tamed animal or a player storage holder is no player. A character's inventory loaded at join is no event (no transaction).
 - **Payload:** `Player`, `Item`, `DisplayName` (never null, as `ItemInfo.DisplayName`), `Count`, `Slot` (the first slot it
@@ -424,7 +425,9 @@ if (Items.PickupMovesAvailable)
 - Everything else is the plain move's: the same destination rules, ledger, statuses and rollback. Kiln arms the notice only
   after it decided to commit, right before the commit: a move that does not commit (`Refused`, `NoRoom`, `SlotChanged`, a dry
   run) sends nothing. `Partial`: the notice for what moved. Items never move differently, so nothing is duplicated or lost.
-- Works for `Move`, `QuickStack` and `MoveAll` (not `MoveChecked`). The default `Move` is unchanged: no notice.
+- Works for `Move`, `QuickStack` and `MoveAll` (not `MoveChecked`) into a player; a move into anything else (a chest) commits
+  as a plain move, as `GiveOptions.Notify` does (the game never names a chest as a PickupEvent's receiver). The default
+  `Move` is unchanged: no notice.
 - `Items.PickupMovesAvailable`: moves work and this kiln.items arms the notice on this build (capability `items.move.pickup`,
   the sigdb feature; status2 bit `KILN_ITEMS_HAS_PICKUP_MOVE`). Otherwise the move is `Unavailable` and nothing moves (an older
   Kiln: "update Kiln"). C: `KILN_ITEMS_MOVE_AS_PICKUP` (0x20) on a move request.

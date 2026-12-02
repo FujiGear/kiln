@@ -78,10 +78,10 @@ players and the save follow, as after a drag and drop.
 ### Moving like a pickup (since 0.2.0-dev.32.11)
 A plain move hands the stack over without the game's pickup notice: no "+N" popup, no PickupEvent, no item-obtained
 knowledge, so a mod that reacts to the game's pickups (a loot leveler reading `ItemPickupEvent`) does not see it. Add
-`MoveOptions.AsPickup` (where `Items.PickupMovesAvailable`) to `Items.Move`, `QuickStack` or `MoveAll` and a move that commits
-does so the way the game's own loot-all does: PickupEvent with the player as receiver and the container as source, the popup,
-the knowledge. Slots, rules, ledger and statuses are the plain move's; a move that does not commit sends nothing. To see every
-item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
+`MoveOptions.AsPickup` (where `Items.PickupMovesAvailable`) to `Items.Move`, `QuickStack` or `MoveAll` and a move into a
+player that commits does so the way the game's own loot-all does: PickupEvent with the player as receiver and the container as
+source, the popup, the knowledge. Slots, rules, ledger and statuses are the plain move's; a move that does not commit sends
+nothing. To see every item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
 ([services/items.md](../services/items.md#items-received-since-020-dev3211)).
 
 ### Checked moves

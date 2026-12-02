@@ -32,7 +32,8 @@ public enum ReceivedKind
 /// </summary>
 /// <remarks>
 /// <para>What counts: per player and item, what arrived in that player's inventories (the worn backpack's included) minus
-/// what left them in the same transaction. So a split, merge or sort inside one player's inventories, an equip or unequip,
+/// what left them in the same transaction; a piece of gear that arrives with its own item entity is an event whatever else
+/// left (a swap of two swords with a chest). So a split, merge or sort inside one player's inventories, an equip or unequip,
 /// and Kiln re-creating a piece of gear in place are no event. A chest, a villager, a tamed animal or a player storage
 /// holder is no player. A character's inventory loaded when it joins is no event either (no transaction).</para>
 /// <para>Where the server world runs: a dedicated server, or the game of the player who hosts (every player of its world).

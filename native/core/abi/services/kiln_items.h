@@ -352,7 +352,8 @@ enum {
     KILN_ITEMS_MOVE_AS_PICKUP = 0x20u, /* since 0.2.0-dev.32.11 (KILN_ITEMS_HAS_PICKUP_MOVE; an older kiln.items refuses it):
                                           a move that commits does so the way the game's loot-all does, with its pickup
                                           notice: the game's PickupEvent (receiver `to`, source `from`), the "+N" popup on
-                                          the player's game, item-obtained knowledge for a player. Everything else is the
+                                          the player's game, item-obtained knowledge for a player. Only into a player: a
+                                          move into anything else commits as a plain move. Everything else is the
                                           plain move's: the same slots, rules, ledger and statuses; a move that does not
                                           commit (refused, no room, slot changed, dry run) sends nothing */
 };

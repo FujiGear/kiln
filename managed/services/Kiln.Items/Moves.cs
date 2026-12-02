@@ -696,7 +696,8 @@ public enum MoveOptions
     /// <summary>A move that commits does so the way the game's own loot-all does, with its pickup notice: the game sends its
     /// PickupEvent (receiver <c>to</c>, source <c>from</c>; Kiln.Gameplay's <c>ItemPickupEvent</c>, and what other mods
     /// and loaders read from it), the player's game shows the "+N" popup, and a player gets the game's item-obtained
-    /// knowledge, as for a pickup. Everything else is the plain move's: the same slots, rules, ledger and statuses, so a
+    /// knowledge, as for a pickup. Only a move into a player carries the notice; into anything else (a chest) it is a
+    /// plain move. Everything else is the plain move's: the same slots, rules, ledger and statuses, so a
     /// move that does not commit (refused, no room, a slot changed, a dry run) sends nothing. Only where
     /// <see cref="Items.PickupMovesAvailable"/>; otherwise the move is <see cref="ItemsStatus.Unavailable"/> and nothing
     /// moves. Since 0.2.0-dev.32.11.</summary>

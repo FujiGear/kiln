@@ -8,7 +8,8 @@
  * through: a pickup, a container take, crafting, a Kiln give or move). For each transaction that really commits (not one
  * the commit rolls back by itself) it reads the op list: the items that arrive, the way the game's own event step counts
  * them, and the items taken. Per player and item it keeps the net: what arrived minus what left the same player in that
- * transaction, so a split, merge, sort, equip or unequip inside one player's inventories is no row. A transaction of
+ * transaction, so a split, merge, sort, equip or unequip inside one player's inventories is no row; a piece of gear that
+ * arrives with its own item entity (one that did not leave that player) is a row whatever else left. A transaction of
  * another world (a hosting player's prediction or client world) is left alone. Nothing runs inside the game's
  * transaction but reads: the rows are queued and delivered on the tick thread in Pre of the next step.
  *

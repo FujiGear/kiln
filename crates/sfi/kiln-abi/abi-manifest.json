@@ -4919,7 +4919,7 @@
           "size": 40
         }
       },
-      "sha256": "66cd1b5f2c550e01939e3060837187e3a99b11c82db7c25483bc1452343624e4"
+      "sha256": "89ff3894b7004b019798d29cb12f5c5e52e4ed91c1b53296f8c6c65bb0d46a20"
     },
     "native/core/abi/services/kiln_items_inventory_kinds.h": {
       "function_macros": [],
@@ -5091,7 +5091,7 @@
           "size": 216
         }
       },
-      "sha256": "f5fd5ae34e33ff28691743eef2589d305542709e8a23681e6701c350961dfb66"
+      "sha256": "09a3a3d813fa05329ce26f13a4a99ba786cfd1549ac386b944be2b194ebb4f4d"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
