@@ -200,3 +200,195 @@ fn a_bare_id_file_stays_while_a_mod_of_another_kind_has_the_same_id() {
     assert!(r.notes.iter().any(|n| n.contains("a kiln mod has the same id")), "{:?}", r.notes);
     assert!(!game.join("kiln/state/placed-settings/native/sky").exists(), "its own stash goes");
 }
+
+/// sf-settings-eml: Kiln keeps its copy of a ShroudForge mod the profile no longer lists in ShroudForge's mods folder,
+/// switched off, as the holder of the values the player set there (extended.mod.json), and an EML mod's copy that
+/// ShroudForge read the same when the player set values in it (engine_mods::keep_sf_values). "Remove its settings too"
+/// puts back the values Kiln placed, after a copy into the backup; the copies, their marker and their switch stay. A copy
+/// whose switch is on (the game may use its values) is left as it is, and the result says so.
+#[test]
+fn values_in_kilns_switched_off_shroudforge_copies_go_back_to_the_placed_ones() {
+    use kiln_manage::{engine_mods, profile, shroudforge};
+    let t = tmp("sf-values");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("Enshrouded");
+    client(&dirs, &game);
+    // Kiln hosts ShroudForge (its plugin and runtime): it runs the profile's ShroudForge mods and its EML mods
+    put(&game, "enshrouded.exe", b"MZ");
+    put(&game, "kiln/plugins/kiln-shroudforge.dll", b"x");
+    put(&game, "kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+    let package = |id: &str, launcher: &str, caps: &str| -> PathBuf {
+        let d = t.0.join("src").join(id);
+        put(&d, "mod.json", format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","capabilities":["{caps}"]}}"#).as_bytes());
+        put(&d, "extended.mod.json", format!("{{\n  \"schemaVersion\": 1,\n  \"enabled\": false,\n  \"targets\": [\"client\"],\n  \"launcher\": \"{launcher}\",\n  \"settings\": {{ \"radius\": {{ \"label\": \"Radius\", \"control\": \"slider\", \"min\": 1, \"max\": 50, \"value\": 5 }} }}\n}}\n").as_bytes());
+        put(&d, "src/mod.lua", b"return {}");
+        d
+    };
+    let add = |src: PathBuf, kind: ModKind, id: &str| -> LibraryRef {
+        let r = library::import(&dirs, &[src], &mut NoProgress).unwrap();
+        r.imported.iter().chain(&r.existing).find(|x| x.kind == kind && x.id == id).cloned().unwrap_or_else(|| panic!("{id}: {r:?}"))
+    };
+    let host = add(package("sf-host", "SF", "runtime"), ModKind::ShroudForge, "sf-host");
+    let sf = add(package("altar-cleanup", "SF", "runtime"), ModKind::ShroudForge, "altar-cleanup");
+    let eml = add(package("radius-mod", "EML", "patch"), ModKind::Eml, "radius-mod");
+    let on = |r: &LibraryRef| profile::ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true };
+    let mut p = profile::create(&dirs, "mixed", None).unwrap();
+    p.mods.shroudforge = vec![on(&host), on(&sf)];
+    p.mods.eml = vec![on(&eml)];
+    engine_mods::place(&dirs, &p, &game).unwrap();
+    let (sf_copy, eml_copy) = (game.join("mods/altar-cleanup"), game.join("mods/radius-mod"));
+    shroudforge::set_setting(&sf_copy, "radius", &serde_json::json!(9)).unwrap();
+    shroudforge::set_setting(&eml_copy, "radius", &serde_json::json!(12)).unwrap();
+    // Remove in the launcher: out of the profile (the next activation keeps both copies, switched off), then the Library
+    p.mods.shroudforge = vec![on(&host)];
+    p.mods.eml.clear();
+    engine_mods::place(&dirs, &p, &game).unwrap();
+    let value = |c: &Path| shroudforge::read_mod(c).unwrap().settings[0].value.clone();
+    let enabled = |c: &Path| shroudforge::read_mod(c).unwrap().enabled;
+    assert_eq!((value(&sf_copy), enabled(&sf_copy), value(&eml_copy), enabled(&eml_copy)), (serde_json::json!(9), false, serde_json::json!(12), false));
+
+    // the ShroudForge mod: its values go back to the placed ones, the copy stays as it is otherwise
+    let r = library::remove_and_settings_with(&dirs, &sf, false, true, &mut nothing).unwrap().expect("a settings removal");
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+    assert_eq!(r.removed.len(), 1, "{r:?}");
+    assert!(r.removed[0].ends_with("extended.mod.json (settings)") && r.removed[0].contains("altar-cleanup"), "{r:?}");
+    assert_eq!((value(&sf_copy), enabled(&sf_copy)), (serde_json::json!(5), false));
+    assert!(sf_copy.join(".kiln-library.json").is_file() && sf_copy.join("src/mod.lua").is_file());
+    // the backup holds the file as it was, and the record says only its settings changed
+    let backup = PathBuf::from(r.backup.expect("a backup"));
+    let record: serde_json::Value = serde_json::from_str(&read(&backup, mod_settings::BACKUP_RECORD)).unwrap();
+    let item = &record["items"][0];
+    assert_eq!(item["entry"], "settings");
+    assert!(Path::new(item["from"].as_str().unwrap()).ends_with("mods/altar-cleanup/extended.mod.json"), "{record}");
+    assert_eq!(item["backup"], "games/g-client/mods/altar-cleanup/extended.mod.json");
+    let kept: serde_json::Value = serde_json::from_str(&read(&backup, "games/g-client/mods/altar-cleanup/extended.mod.json")).unwrap();
+    assert_eq!(kept["settings"]["radius"]["value"], 9);
+
+    // the EML mod: its switch turned on by hand meanwhile, so the game may use its values: they stay, and the note says why
+    let r = library::remove_and_settings_with(&dirs, &eml, false, false, &mut nothing).unwrap();
+    assert_eq!(r, None);
+    shroudforge::set_enabled(&eml_copy, true).unwrap();
+    let r = mod_settings::remove_with(&dirs, ModKind::Eml, "radius-mod", &[], &mut nothing).unwrap();
+    assert!(r.removed.is_empty() && r.backup.is_none(), "{r:?}");
+    assert!(r.notes.iter().any(|n| n.contains("radius-mod") && n.contains("switch is on")), "{:?}", r.notes);
+    assert_eq!(value(&eml_copy), serde_json::json!(12));
+    // switched off again: its values go back too
+    shroudforge::set_enabled(&eml_copy, false).unwrap();
+    let r = mod_settings::remove_with(&dirs, ModKind::Eml, "radius-mod", &[], &mut nothing).unwrap();
+    assert_eq!(r.removed.len(), 1, "{r:?}");
+    assert_eq!((value(&eml_copy), enabled(&eml_copy)), (serde_json::json!(5), false));
+    // nothing of the player's is left in the EML copy now: the next activation takes it out; the ShroudForge copy stays
+    // switched off, as every copy of a ShroudForge mod Kiln placed
+    let rep = engine_mods::place(&dirs, &p, &game).unwrap();
+    assert!(rep.removed.contains(&"eml:radius-mod".to_string()) && !eml_copy.exists(), "{rep:?}");
+    assert!(sf_copy.is_dir() && !enabled(&sf_copy));
+    // and asked again: nothing left to put back
+    let r = mod_settings::remove_with(&dirs, ModKind::ShroudForge, "altar-cleanup", &[], &mut nothing).unwrap();
+    assert!(r.removed.is_empty() && r.backup.is_none() && r.notes.is_empty(), "{r:?}");
+}
+
+/// A small receipt-backed copy: settings and extra user files are mutable, but the manifest is not.
+fn kept_sf_copy(game: &Path, kind: ModKind, placed: bool) -> PathBuf {
+    let copy = game.join("mods/radius-mod");
+    put(&copy, "mod.json", br#"{"id":"radius-mod","version":"1.0.0","capabilities":["patch"]}"#);
+    let extension = r#"{"schemaVersion":1,"enabled":false,"launcher":"EML","settings":{"radius":{"value":5,"control":"slider"}}}"#;
+    put(&copy, "extended.mod.json", extension.replace("\"value\":5", "\"value\":12").as_bytes());
+    put(&copy, "player-data.bin", b"keep this data");
+    let marker = serde_json::json!({ "format": 1, "kind": kind.as_str(), "id": "radius-mod", "version": "1.0.0", "hash": format!("kdh1:{}", "0".repeat(64)) });
+    put(&copy, ".kiln-library.json", serde_json::to_string(&marker).unwrap().as_bytes());
+    let mut receipt = serde_json::json!({ "path": copy, "marker": marker,
+        "files": { "mod.json": kiln_manage::hash::sha256_file(&copy.join("mod.json")).unwrap().0 } });
+    if placed { receipt["extension"] = extension.into(); }
+    put(game, "kiln/state/library-placements.json", serde_json::to_string(&vec![receipt]).unwrap().as_bytes());
+    copy
+}
+
+#[test]
+fn unknown_placed_shroudforge_values_stay_with_a_note() {
+    for kind in [ModKind::ShroudForge, ModKind::Eml] {
+        let t = tmp(&format!("unknown-{}", kind.as_str()));
+        let dirs = DataDirs::at(t.0.join("data"));
+        let game = t.0.join("game");
+        client(&dirs, &game);
+        let copy = kept_sf_copy(&game, kind, false);
+        let before = read(&copy, "extended.mod.json");
+        let r = mod_settings::remove_with(&dirs, kind, "radius-mod", &[], &mut nothing).unwrap();
+        assert_eq!(read(&copy, "extended.mod.json"), before);
+        assert!(r.removed.is_empty() && r.backup.is_none(), "{r:?}");
+        assert!(r.notes.iter().any(|n| n.contains("radius-mod") && n.contains("no record")), "{r:?}");
+    }
+}
+
+/// Activation may be writing its first receipt. The absence of that file before the lock is no permission to skip
+/// synchronization and then discover a copy without holding the lock.
+#[test]
+fn shroudforge_settings_discovery_waits_for_an_activations_first_receipt() {
+    let t = tmp("lock-first-receipt");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    client(&dirs, &game);
+    let state = game.join("kiln/state");
+    std::fs::create_dir_all(&state).unwrap();
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
+        .open(state.join("engine-mods.lock")).unwrap();
+    lock.lock().unwrap();
+    let (done, result) = std::sync::mpsc::channel();
+    let worker_dirs = dirs.clone();
+    let worker = std::thread::spawn(move || {
+        done.send(mod_settings::remove_with(&worker_dirs, ModKind::Eml, "radius-mod", &[], &mut nothing).unwrap()).unwrap();
+    });
+    let early = result.recv_timeout(std::time::Duration::from_secs(1)).ok();
+    let copy = kept_sf_copy(&game, ModKind::Eml, true);
+    drop(lock);
+    let r = early.unwrap_or_else(|| result.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
+    worker.join().unwrap();
+    assert_eq!(r.removed.len(), 1, "removal must discover the first receipt after activation finishes: {r:?}");
+    assert!(read(&copy, "extended.mod.json").contains("\"value\":5"));
+}
+
+/// Activation can change the receipt/copy while Remove waits. Both the ownership check and the backup must wait for
+/// its lock, not just the final write: never reset a replacement folder or back up stale values.
+#[test]
+fn shroudforge_settings_ownership_and_backup_wait_for_activation() {
+    for replace in [true, false] {
+        let t = tmp(if replace { "lock-ownership" } else { "lock-backup" });
+        let dirs = DataDirs::at(t.0.join("data"));
+        let game = t.0.join("game");
+        client(&dirs, &game);
+        let copy = kept_sf_copy(&game, ModKind::Eml, true);
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
+            .open(game.join("kiln/state/engine-mods.lock")).unwrap();
+        lock.lock().unwrap();
+        let (started, ready) = std::sync::mpsc::channel();
+        let worker_dirs = dirs.clone();
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            mod_settings::remove_with(&worker_dirs, ModKind::Eml, "radius-mod", &[], &mut nothing).unwrap()
+        });
+        ready.recv().unwrap();
+        // Old code finishes its backup and then waits for this lock. New code waits before even planning it.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while !dirs.backups().join(mod_settings::BACKUP_DIR).exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if replace {
+            std::fs::remove_file(copy.join(".kiln-library.json")).unwrap();
+        } else {
+            let latest = read(&copy, "extended.mod.json").replace("\"value\":12", "\"value\":23");
+            put(&copy, "extended.mod.json", latest.as_bytes());
+        }
+        drop(lock);
+        let r = worker.join().unwrap();
+        assert_eq!(read(&copy, "player-data.bin"), "keep this data");
+        if replace {
+            assert!(read(&copy, "extended.mod.json").contains("\"value\":12"), "unowned replacement was reset: {r:?}");
+            assert!(r.removed.is_empty() && r.backup.is_none(), "{r:?}");
+            assert!(r.notes.iter().any(|n| n.contains("verify")), "{r:?}");
+        } else {
+            assert_eq!(r.removed.len(), 1, "{r:?}");
+            let backup = PathBuf::from(r.backup.unwrap());
+            assert!(read(&backup, "games/g-client/mods/radius-mod/extended.mod.json").contains("\"value\":23"), "the backup must contain the latest values");
+            assert!(read(&copy, "extended.mod.json").contains("\"value\":5"));
+        }
+    }
+}
