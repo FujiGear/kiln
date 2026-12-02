@@ -125,6 +125,7 @@ public sealed class EntityScreenTests : IDisposable
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
+        UiNative.ResetForTests();  // kiln.ui is this fake table now, not one an earlier test cached
         FakeEntityScreens.Install();
         FakeEntityCheck.Install();
         UiEntityScreens.ResetForTests();
@@ -139,6 +140,9 @@ public sealed class EntityScreenTests : IDisposable
         UiEntityScreens.ResetForTests();
         UiKeyDispatch.ResetForTests();
         Backend.Current = _previous;
+        // the kiln.ui table cached while these tests ran is freed below: a later test (GameLookSettingsTests' PlayerLook.Apply
+        // through UiNative.Looks) must not call into it
+        UiNative.ResetForTests();
         FakeEntityScreens.Free();
         FakeUi.FakeUiTable.Free();
     }
