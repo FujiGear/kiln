@@ -977,11 +977,16 @@ typedef struct KilnUiPointer {
  *  2 reset: forget every line; link = the server link the next lines belong to (0: none).
  *  3 features: out flags = what the player's chat can show now (KILN_UI_CHAT_FEATURE_*, the Caps message's flags) and
  *    changes = a count that moves whenever flags change (a fault, the crash guard), so the caller sends Caps again.
+ *  4 keylabels: replace the reader-local binding-id -> display-label map (no RichLine body is changed). data/data_len
+ *    holds u16 count (0..256), then (u8 id byte count, UTF-8 id, u8 label byte count, UTF-8 label) per entry; id 1..64 B,
+ *    label 1..32 B, strict UTF-8 without controls, unique ids, no trailing bytes. At most 25090 bytes. Invalid input is
+ *    refused atomically (KILN_ERR_INVALID_ARGUMENT); the old map stays. Kiln.Ui feeds it on service ticks.
  * Any thread. No game pointer and no chat text crosses it outward; nothing is logged of a line. */
 enum {
     KILN_UI_CHAT_LINES_PUT = 1u,
     KILN_UI_CHAT_LINES_RESET = 2u,
     KILN_UI_CHAT_LINES_FEATURES = 3u,
+    KILN_UI_CHAT_LINES_KEYLABELS = 4u,
 };
 enum {
     KILN_UI_CHAT_FEATURE_RICH = 1u << 0,       /* Kiln lines drawn with the game's markup (bold, italic, style colours, images) */
@@ -994,8 +999,8 @@ typedef struct KilnUiChatLines {
     uint32_t link;           /* put, reset: the server link */
     uint32_t flags;          /* features (out): KILN_UI_CHAT_FEATURE_* */
     uint32_t changes;        /* features (out) */
-    uint32_t data_len;       /* put: bytes at data (at most 16 KiB) */
-    const uint8_t* data;     /* put: the RichLine body */
+    uint32_t data_len;       /* put: body bytes (at most 16 KiB); keylabels: local map bytes (at most 25090) */
+    const uint8_t* data;     /* put: the unchanged RichLine body; keylabels: the reader-local label map */
     uint32_t reason;         /* put (out): 0, or the decoder's refusal (native/services/ui/chat_rich_wire.h Error) */
     uint32_t reserved;
 } KilnUiChatLines;           /* 40 bytes */

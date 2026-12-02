@@ -37,7 +37,7 @@ public sealed class TextParseTests : KilnTest
         Assert.Equal("https://kiln.nexus/a:b", t.Children[2].Click!.Value);
         Assert.Equal(TextKind.Key, t.Children[4].Kind);
         Assert.Equal(TextKind.Image, t.Children[5].Kind);
-        Assert.Equal("[go] docs [kiln.commands]", t.Plain);
+        Assert.Equal("[go] docs [Commands]", t.Plain);
         // the long MiniMessage names too
         var mm = ChatText.Parse("<click:suggest_command:'/msg '><hover:show_text:'h'>m</hover></click>");
         Assert.Equal(ClickKind.Suggest, mm.Click!.Kind);

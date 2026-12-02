@@ -232,7 +232,7 @@ internal static class ChatLinesCodec
 
     private static void Plain(Pending p, StringBuilder sb)
     {
-        if (p.Kind == 4) sb.Append('[').Append(p.Text).Append(']');
+        if (p.Kind == 4) sb.Append('[').Append(ChatText.KeyFallback(p.Text)).Append(']');
         else if (p.Kind != 5) sb.Append(p.Text);
         foreach (var c in p.Children) Plain(c, sb);
     }

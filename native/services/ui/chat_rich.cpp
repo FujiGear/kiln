@@ -81,6 +81,7 @@ std::atomic<bool> g_said_off{false};
 // The cache (render or network thread puts, UI thread reads)
 std::mutex g_mu;
 cr::Cache g_cache;
+std::shared_ptr<const cr::KeyLabels> g_key_labels = std::make_shared<const cr::KeyLabels>();
 std::atomic<bool> g_put_seen{false};
 std::atomic<uint32_t> g_refused{0};
 
@@ -320,14 +321,18 @@ void on_text_escaped(KilnRegisters& r) {
         case cr::Seen::kiln: break;
     }
     std::shared_ptr<cr::Entry> e;
+    std::shared_ptr<const cr::KeyLabels> keys;
     {
         std::lock_guard lk(g_mu);
         e = g_cache.find(id, now_ms());
+        keys = g_key_labels;
     }
     if (!e) return;
     const auto v = vocabulary();
     if (!v) return;
-    cr::prepare(*e, *v, build_options());
+    auto options = build_options();
+    options.key_labels = keys.get();
+    cr::prepare(*e, *v, options);
     g_pins.hold(e);
     t_handoff = cr::Handoff{true, r.rbp, r.rbx, e->line_colour && g_colour_live.load(std::memory_order_relaxed), e->rgb};
     if (!e->ok || !guard_before()) return;
@@ -512,6 +517,13 @@ KilnResult chat_lines_io(KilnUiChatLines* io) {
                 g_cache.put(io->link, std::move(e), now_ms());
             }
             g_put_seen.store(true, std::memory_order_relaxed);
+            return KILN_OK;
+        }
+        case KILN_UI_CHAT_LINES_KEYLABELS: {
+            auto labels = std::make_shared<cr::KeyLabels>();
+            if (!labels->replace(io->data, io->data_len)) return KILN_ERR_INVALID_ARGUMENT;
+            std::lock_guard lk(g_mu);
+            g_key_labels = std::move(labels);
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_RESET: {

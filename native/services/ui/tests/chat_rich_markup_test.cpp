@@ -214,7 +214,7 @@ int main() {
         o.line_colour = true;
         Built b;
         CHECK(build(l, v, o, &b));
-        CHECK(b.markup == "<b>Welcome </b><chatNameSelf>Iron Sword</chatNameSelf><img info_circle><b>kiln.commands</b>"
+        CHECK(b.markup == "<b>Welcome </b><chatNameSelf>Iron Sword</chatNameSelf><img info_circle><b>Commands</b>"
                           "<chatNameOther>Ada</chatNameOther><warning> \\<warn> \\\\ </warning>"
                           "<upgradeHighlight>Wolf</upgradeHighlight>");
         CHECK(b.line_colour && b.rgb == 0xFF8800);

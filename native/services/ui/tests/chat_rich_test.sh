@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/ui-chat-rich-test
 mkdir -p "$out"
-for t in chat_rich_wire_test chat_rich_markup_test chat_rich_cache_test chat_rich_hooks_test; do
+for t in chat_rich_keys_test chat_rich_wire_test chat_rich_markup_test chat_rich_cache_test chat_rich_hooks_test; do
     g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
         "$here/$t.cpp" -o "$out/$t"
     "$out/$t"

@@ -16,7 +16,7 @@ public enum TextKind
     /// <summary>A player's name (<see cref="ChatText.Player"/>): <see cref="ChatText.Content"/> holds the name.</summary>
     Player = 3,
     /// <summary>A key binding's label (<see cref="ChatText.Key"/>), resolved by the reader's client: <see cref="ChatText.Content"/>
-    /// holds the binding's id. Plain text shows it as <c>[id]</c>.</summary>
+    /// holds the binding's id. Plain text shows its readable last segment, for example <c>[Commands]</c>.</summary>
     Key = 4,
     /// <summary>One of the game's small UI images by name (<see cref="ChatText.Image"/>). Clients that do not know the name
     /// leave it out; plain text has nothing for it.</summary>
@@ -335,7 +335,7 @@ public sealed class ChatText
     public ChatText? Hover { get; }
 
     /// <summary>The line as plain text, as every reader without rich chat sees it: the pieces' text in order, a key
-    /// binding as <c>[id]</c>, images left out.</summary>
+    /// binding as a readable last-segment name in brackets (for example <c>[Commands]</c>), images left out.</summary>
     public string Plain
     {
         get
@@ -350,11 +350,33 @@ public sealed class ChatText
     {
         switch (Kind)
         {
-            case TextKind.Key: sb.Append('[').Append(Content).Append(']'); break;
+            case TextKind.Key: sb.Append('[').Append(KeyFallback(Content)).Append(']'); break;
             case TextKind.Image: break;
             default: sb.Append(Content); break;
         }
         foreach (var c in Children) c.AppendPlain(sb);
+    }
+
+    // Same fallback as kiln.ui's key_fallback: the last dotted segment, ASCII title-cased, with word separators.
+    internal static string KeyFallback(string id)
+    {
+        var tail = id.AsSpan(id.LastIndexOf('.') + 1);
+        var text = new StringBuilder(tail.Length);
+        var word = true;
+        foreach (var c in tail)
+        {
+            if (c is '_' or '-' or ' ')
+            {
+                if (text.Length > 0 && text[^1] != ' ') text.Append(' ');
+                word = true;
+                continue;
+            }
+            text.Append(word && c is >= 'a' and <= 'z' ? (char)(c - 'a' + 'A') :
+                !word && c is >= 'A' and <= 'Z' ? (char)(c - 'A' + 'a') : c);
+            word = false;
+        }
+        if (text.Length > 0 && text[^1] == ' ') text.Length--;
+        return text.Length == 0 ? "Key" : text.ToString();
     }
 
     /// <summary>A piece of text. Control characters become spaces.</summary>
@@ -427,7 +449,7 @@ public sealed class ChatText
     }
 
     /// <summary>A key binding's label as the reader's client has it bound (<c>kiln.commands</c>, a mod's binding id); plain
-    /// text shows <c>[id]</c>.</summary>
+    /// text shows its last segment in title case and brackets (<c>kiln.commands</c> becomes <c>[Commands]</c>).</summary>
     /// <exception cref="ArgumentException">Not a binding id (letters, digits, <c>._-</c>, 1-64 characters).</exception>
     public static ChatText Key(string bindingId)
     {

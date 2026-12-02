@@ -82,7 +82,7 @@ int main() {
     CHECK(line.actions[0].kind == ActionKind::run && line.actions[0].value == "/tp 1 2 3");
     CHECK(line.actions[4].kind == ActionKind::callback && line.actions[4].ttl == 600);
     CHECK(line.actions[5].kind == ActionKind::internal && line.actions[5].value == "commands");
-    CHECK(flatten(line) == "Welcome Iron Swordkiln.commandsAda <warn> \\ Wolf");
+    CHECK(flatten(line) == "Welcome Iron Sword[Commands]Ada <warn> \\ Wolf");
 
     // ---- padding and trailing bytes ----
     for (int pad = 1; pad <= 3; ++pad) {
@@ -147,7 +147,7 @@ int main() {
                                    {ActionKind::callback, "", 600}, {ActionKind::internal, "browse", 0}};
             for (size_t k = 0; k < 6; ++k)
                 CHECK(s.actions[k].kind == acts[k].kind && s.actions[k].value == acts[k].value && s.actions[k].ttl == acts[k].ttl);
-            CHECK(flatten(s) == "AIPkZ");
+            CHECK(flatten(s) == "AIP[K]Z");
         }
         auto p = b;
         p.insert(p.end(), 4, 0);

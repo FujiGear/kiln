@@ -201,7 +201,7 @@ int main() {
     GameText got{};
     std::memcpy(&got, f.at(-0x48), sizeof got);
     // this vocabulary has only warning and chatNameOther: gold and green are bold (no style near their hue)
-    const std::string want = "<b>Welcome Iron Sword</b><img info_circle><b>kiln.commands</b><chatNameOther>Ada</chatNameOther>"
+    const std::string want = "<b>Welcome Iron Sword</b><img info_circle><b>Commands</b><chatNameOther>Ada</chatNameOther>"
                              "<warning> \\<warn> \\\\ </warning><b>Wolf</b>";
     CHECK(f.at(-0x50)[0] == 0);
     CHECK(std::string(got.data, got.length) == want && got.hash == text_hash(want.data(), want.size()));

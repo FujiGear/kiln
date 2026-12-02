@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "chat_rich_wire.h"
+#include "chat_rich_keylabels.h"
 
 namespace kui::chat_rich {
 
@@ -187,6 +188,7 @@ struct BuildOptions {
     bool line_colour = false;   // the root colour is set exactly on the text object (chat.ui.linecolor is live)
     bool images = true;         // chat.ui.images
     size_t cap = kMaxMarkupBytes;
+    const KeyLabels* key_labels = nullptr;  // immutable reader-local snapshot, held for the build
 };
 
 struct Built {
@@ -239,7 +241,10 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
             tag = v.italic_tag;
         }
         std::string text;
-        escape_into(text, n.text);
+        if (n.kind == Kind::key)
+            escape_into(text, o.key_labels ? o.key_labels->label(n.text) : key_fallback(n.text));
+        else
+            escape_into(text, n.text);
         if (!pieces.empty() && !pieces.back().image && pieces.back().tag == tag) pieces.back().text += text;
         else pieces.push_back(Piece{std::move(tag), std::move(text), false});
     }

@@ -41,8 +41,19 @@ public sealed class TextModelTests : KilnTest
     {
         var t = ChatText.Of("Press ").Append(ChatText.Key("kiln.commands")).Append(" ").Append(ChatText.Image("info_circle"))
             .Append(ChatText.Of("now").Bold());
-        Assert.Equal("Press [kiln.commands] now", t.Plain);
+        Assert.Equal("Press [Commands] now", t.Plain);
         Assert.Equal(t.Plain, t.ToString());
+    }
+
+    [Theory]
+    [InlineData("kiln.commands", "[Commands]")]
+    [InlineData("mod.open_menu", "[Open Menu]")]
+    [InlineData("mod.OPEN-MENU", "[Open Menu]")]
+    [InlineData("single", "[Single]")]
+    [InlineData("mod.", "[Key]")]
+    public void Plain_key_text_is_a_readable_last_segment_not_a_dotted_id(string id, string expected)
+    {
+        Assert.Equal(expected, ChatText.Key(id).Plain);
     }
 
     [Fact]

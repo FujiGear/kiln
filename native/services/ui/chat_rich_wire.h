@@ -133,6 +133,27 @@ inline bool strict_text(std::string_view s) {
     return true;
 }
 
+// Same readable fallback as ChatText.KeyFallback: the last dotted segment, ASCII title-cased, with word separators.
+inline std::string key_fallback(std::string_view id) {
+    const size_t dot = id.rfind('.');
+    if (dot != std::string_view::npos) id.remove_prefix(dot + 1);
+    std::string out;
+    bool word = true;
+    for (char c : id) {
+        if (c == '_' || c == '-' || c == ' ') {
+            if (!out.empty() && out.back() != ' ') out += ' ';
+            word = true;
+            continue;
+        }
+        if (word && c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        else if (!word && c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        out += c;
+        word = false;
+    }
+    if (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? "Key" : out;
+}
+
 inline size_t action_cap(ActionKind k) {
     switch (k) {
         case ActionKind::run: return 256;
@@ -312,7 +333,8 @@ inline Error decode(const uint8_t* data, size_t len, RichLine* out) {
             for (size_t i = n.hover_node; i < line.nodes.size(); ++i) {
                 const Node& h = line.nodes[i];
                 if (i != n.hover_node && h.depth <= depth) break;
-                if (h.kind != Kind::img) bytes += h.text.size() + (h.kind == Kind::key ? 2 : 0);  // [binding id]
+                if (h.kind == Kind::key) bytes += key_fallback(h.text).size() + 2;  // [readable binding name]
+                else if (h.kind != Kind::img) bytes += h.text.size();
                 if (bytes > kMaxHoverBytes) return fail(Error::bad_hover);
             }
         }
@@ -324,8 +346,10 @@ inline Error decode(const uint8_t* data, size_t len, RichLine* out) {
 // The text a component tree reads as (no styles): the plain fallback's content before the server's 1024-byte cut.
 inline std::string flatten(const RichLine& line) {
     std::string s;
-    for (const Node& n : line.nodes)
-        if (n.kind != Kind::img) s += n.text;
+    for (const Node& n : line.nodes) {
+        if (n.kind == Kind::key) s += '[' + key_fallback(n.text) + ']';
+        else if (n.kind != Kind::img) s += n.text;
+    }
     return s;
 }
 
