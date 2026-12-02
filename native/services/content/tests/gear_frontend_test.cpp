@@ -152,8 +152,10 @@ boothook::OldDoc doc_of(const json& patch, const std::string& mod = "gearmod", c
     return d;
 }
 
-// The resource patch's way: every value set on the bytes as they are (gamedata_bootpatch.cpp build's sets).
-std::vector<uint8_t> patched(std::vector<uint8_t> b, const boothook::OldDoc& d) {
+// The resource patch's way: every value set on the bytes as they are (gamedata_bootpatch.cpp build's sets). refused: collects the
+// members whose value the field cannot hold (an op that takes perkUpgradeCostSeed, a uint32, below 0), which the resource patch
+// refuses one set at a time and leaves as they are (refl.cpp's encode; without it such a value fails the check).
+std::vector<uint8_t> patched(std::vector<uint8_t> b, const boothook::OldDoc& d, std::vector<std::string>* refused = nullptr) {
     const kc::gd::TType* t = kc::gd::type_named("keen::BalancingTable");
     const uintptr_t lo = reinterpret_cast<uintptr_t>(b.data());
     for (const auto& [path, value] : d.sets) {
@@ -164,7 +166,13 @@ std::vector<uint8_t> patched(std::vector<uint8_t> b, const boothook::OldDoc& d) 
         check(kc::gd::leaf_of(found[0].node.t, &f), path + " is a scalar");
         uint8_t out[16] = {};
         bool reset = false;
-        check(kc::gd::parse_leaf(f, kc::gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(found[0].node.addr), out, &reset, &err), path + ": " + err);
+        // parsed before the message is built: a call's arguments have no order, so `path + err` could read err before parse_leaf set it
+        const bool parsed = kc::gd::parse_leaf(f, kc::gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(found[0].node.addr), out, &reset, &err);
+        if (!parsed && refused && !err.empty()) {
+            refused->push_back(path);
+            continue;
+        }
+        check(parsed, path + " " + value.dump() + ": " + err);
         std::memcpy(reinterpret_cast<void*>(found[0].node.addr), out, f.bytes);
     }
     return b;
@@ -285,7 +293,7 @@ void both_ways(const std::string& dir, size_t table) {
     Gen gen;
     const Game g;
     const std::vector<uint8_t> base = bytes_of(g, table);
-    size_t same = 0, lowered = 0, kept_clamp = 0, unchanged = 0;
+    size_t same = 0, lowered = 0, kept_clamp = 0, unchanged = 0, refused_both = 0;
     for (int n = 0; n < 1500; ++n) {
         const bool bad = n % 10 == 9;  // some with an op whose min is above its max: the registry does not take those
         const json rules = gen.rules(bad);
@@ -294,7 +302,8 @@ void both_ways(const std::string& dir, size_t table) {
         if (!errors.empty()) continue;  // the boot leaves such a file out before any of this (bootpatch_test)
         ++lowered;
         const boothook::OldDoc d = doc_of(json::parse(patch.dump()));
-        const std::vector<uint8_t> old_way = patched(base, d);
+        std::vector<std::string> refused;
+        const std::vector<uint8_t> old_way = patched(base, d, &refused);
         const Start s = start(dir, g, {d}, true);
         check(s.fronts.size() == 1, "one candidate");
         const std::string what = "gearRules " + rules.dump();
@@ -318,18 +327,21 @@ void both_ways(const std::string& dir, size_t table) {
         // one outcome per value, every one ok; a value the table already holds (a raiseOnly below the game's number) is not
         // written again (compare-before-write), so the writes can be fewer than the values: the bytes below decide
         const size_t written = boothook::write(s.boot[0].key, s.boot[0].type, &registry_way, s.boot[0], &out, &notes);
-        check(out.size() == d.sets.size() && written <= d.sets.size() && std::all_of(out.begin(), out.end(), [](const auto& o) { return o.ok; }),
-              "every value's outcome ok: " + what);
-        unchanged += d.sets.size() - written;
+        // a value its field cannot hold is refused both ways, that value alone (its outcome names why); the rest is written
+        const size_t not_ok = static_cast<size_t>(std::count_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; }));
+        check(out.size() == d.sets.size() && written <= d.sets.size() - refused.size() && not_ok == refused.size(),
+              "every value's outcome ok but the ones the resource patch refuses too (" + std::to_string(refused.size()) + "): " + what);
+        if (!refused.empty()) ++refused_both;
+        unchanged += d.sets.size() - refused.size() - written;
         size_t at = 0;
         while (at < base.size() && old_way[at] == registry_way[at]) ++at;
         check(at == base.size(), "the same bytes both ways: " + what + " (first difference at byte " + std::to_string(at) + ")");
         ++same;
     }
     check(lowered > 1000 && same + kept_clamp == lowered && kept_clamp > 5, "most generated rules lower and every one is one of the two");
-    std::printf("gear-frontend: %zu generated gearRules: %zu byte-identical through the registry (%zu values already held, not rewritten), %zu kept as "
-                "resource patches (min above max)\n",
-                lowered, same, unchanged, kept_clamp);
+    std::printf("gear-frontend: %zu generated gearRules: %zu byte-identical through the registry (%zu values already held, not rewritten; %zu with a "
+                "value both ways refuse), %zu kept as resource patches (min above max)\n",
+                lowered, same, unchanged, refused_both, kept_clamp);
 }
 
 // The cases each key of gearRules has, at the edges of their ranges, one at a time.
@@ -878,7 +890,9 @@ std::vector<uint8_t> patched_all(std::vector<uint8_t> b, const std::string& type
             check(kc::gd::leaf_of(r.node.t, &f), path + " is a scalar");
             uint8_t out[16] = {};
             bool reset = false;
-            check(kc::gd::parse_leaf(f, kc::gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), out, &reset, &err), path + ": " + err);
+            // parsed before the message is built: a call's arguments have no order, so `path + err` could read err before parse_leaf set it
+            const bool parsed = kc::gd::parse_leaf(f, kc::gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), out, &reset, &err);
+            check(parsed, path + " " + value.dump() + ": " + err);
             std::memcpy(reinterpret_cast<void*>(r.node.addr), out, f.bytes);
         }
     }
