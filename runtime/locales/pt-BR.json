@@ -874,7 +874,6 @@
       "needs_creative": "Pegar itens precisa do modo criativo.",
       "search": "Buscar",
       "no_equipment": "Sem equipamento",
-      "journey": "Só o que já encontrei",
       "journey_tip": "Jornada: itens que você já pegou, produziu ou usou. Encontre ou produza o primeiro como o jogo pretende, depois pegue quantos quiser.",
       "category": "Categoria",
       "found_unknown": "Este servidor não sabe dizer quais itens você já encontrou.",
@@ -882,9 +881,12 @@
       "of": "{count} de {total} itens",
       "none_found": "Nada encontrado aqui ainda: pegue ou produza itens primeiro.",
       "none_match": "Nenhum item corresponde.",
+      "found_only": "Só encontrados",
+      "empty_hint": "Tente outra palavra ou categoria, ou limpe a busca.",
+      "clear": "Mostrar todos os itens",
+      "looks_note": "A aparência do personagem é usada pelo barbeiro e pela tela do personagem. Pegando aqui, ela só fica na sua mochila.",
       "pick": "Escolha um item.",
       "previous": "Anterior",
-      "page": "Página {page} de {pages}",
       "next": "Próxima"
     },
     "category": {
@@ -898,7 +900,7 @@
       "tools": "Ferramentas",
       "instruments": "Instrumentos",
       "fishing": "Pesca",
-      "customization": "Personalização",
+      "customization": "Aparência",
       "gems": "Gemas",
       "palettes": "Paletas de cores",
       "animal_food": "Comida de animais",
@@ -926,7 +928,6 @@
       "count": "Quantidade",
       "take": "Pegar {count}",
       "place": "Colocar...",
-      "place_tip": "Pegue-o e depois clique em um espaço da grade da mochila abaixo para colocá-lo lá.",
       "technical": "Nome interno: {name} ({id})"
     },
     "rarity": {
@@ -939,7 +940,6 @@
     "map": {
       "caption": "Revelar mapa",
       "unavailable": "Revelar o mapa não está disponível nesta versão do jogo.",
-      "radius": "Raio de revelação",
       "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
@@ -949,7 +949,6 @@
     "flight": {
       "caption": "Voo do personagem",
       "unavailable": "Indisponível: o servidor precisa permitir o voo do personagem (allowCharacterFlight no rules.json dele), e os dois jogos precisam de um Kiln que o suporte.",
-      "flight": "Voo",
       "off": "Desativado",
       "unlimited": "Ilimitado",
       "building": "Só em áreas de construção",

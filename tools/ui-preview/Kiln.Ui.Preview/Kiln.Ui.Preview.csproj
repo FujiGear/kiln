@@ -11,5 +11,7 @@
     <ProjectReference Include="../../../managed/services/Kiln.Ui/Kiln.Ui.csproj" />
     <!-- the guided check runner's screen (scene "checks") -->
     <ProjectReference Include="../../../managed/Kiln.Testing/Kiln.Testing.csproj" />
+    <!-- the creative menu's scenes (Kiln.Rules' CreativeMenu, CreativeScenes.cs) -->
+    <ProjectReference Include="../../../managed/services/Kiln.Rules/Kiln.Rules.csproj" />
   </ItemGroup>
 </Project>

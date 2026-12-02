@@ -63,8 +63,12 @@ public static class DisplayNames
     /// inside CamelCase; handedness (<c>1H</c>, <c>2Hander</c>), level tags (<c>lvl47</c>), <c>Loot</c>/<c>CRAFTING</c>-style
     /// markers and a trailing variant (<c>_01</c>, <c>_01_a</c>) go; a leading kind noun moves behind its qualifier (<c>Ore_Copper</c>: "Copper Ore", <c>Potion_Mana</c>: "Mana Potion"); words are capitalised, short
     /// acronyms (<c>DPS</c>), roman numerals (<c>III</c>), sizes (<c>4m</c>, <c>2x2</c>) and hexadecimal ids
-    /// (<c>buff_1a2b3c4d</c>: "Buff 1a2b3c4d") stay as they are. It is not the game's name ("Rusty Sword" is
-    /// <c>Weapon_T1_1H_Sword_01</c>, made "Sword (T1)"), only a readable one.
+    /// (<c>buff_1a2b3c4d</c>: "Buff 1a2b3c4d") stay as they are. A character's looks (the game's customization items,
+    /// <c>VC_...</c>: hair, beards, body parts, which have no text of their own) are named by the part and the style:
+    /// <c>"VC_Beard02_chincurtain"</c> is <c>"Beard: Chin Curtain"</c>, <c>"VC_Hair_01_02_pony_bun"</c> is
+    /// <c>"Hair: Pony Bun"</c>, <c>"VC_Body_LowerArms_Female_05_elder"</c> is <c>"Lower Arms: Female Elder"</c> (since
+    /// 0.2.0-dev.32.9). It is not the game's name ("Rusty Sword" is <c>Weapon_T1_1H_Sword_01</c>, made "Sword (T1)"), only a
+    /// readable one.
     /// </summary>
     /// <param name="debugName">The debug name; null or blank gives "".</param>
     /// <returns>The readable name; "" only for a null or blank <paramref name="debugName"/>. A GUID is returned as it is.</returns>
@@ -74,6 +78,7 @@ public static class DisplayNames
         var s = debugName.Trim();
         if (s.Length > MaxDebugName) s = s[..MaxDebugName];
         if (Guid.TryParse(s, out _)) return s;
+        if (Looks(s) is { } looks) return looks;
 
         // the parts between separators: designer markers out, the first tier tag aside, leading kind words off (whole parts
         // only: "WeaponStandWall" keeps its "Weapon")
@@ -177,6 +182,50 @@ public static class DisplayNames
     private static readonly Regex Roman = new(@"^(?=[IVXLC]+$)C{0,3}(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", RegexOptions.CultureInvariant);
     // a size: 4m, 50cm, 2x2
     private static readonly Regex Size = new(@"^\d+(m|cm|x\d+)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    // A character's looks: VC_<part><variant>_<style words> ("VC_Beard02_chincurtain", "VC_Hair_04_02_frenchcrop"), or
+    // VC_Body_<body part>_<words> ("VC_Body_Head_Female_04_mid_mixed"). "<Part>: <Style>"; the part alone when no style is
+    // left ("VC_Body_Chest_01" is "Body: Chest"). Null for any other name.
+    private static string? Looks(string s)
+    {
+        if (s.Length < 4 || !s.StartsWith("VC_", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = Split.Split(s[3..]).Where(p => p.Length > 0).ToList();
+        if (parts.Count == 0) return null;
+        // the part is the first word of the first part ("Beard01": Beard); a body names its part next ("Body_LowerArms")
+        var first = parts[0].TrimEnd("0123456789".ToCharArray());
+        if (first.Length == 0) return null;
+        var body = first.Equals("Body", StringComparison.OrdinalIgnoreCase) && parts.Count > 1;
+        var part = string.Join(' ', StyleWords(body ? parts[1] : first));
+        var style = new List<string>();
+        foreach (var p in parts.Skip(body ? 2 : 1))
+            if (!IsNumber(p) && !NoisePart.IsMatch(p))
+                foreach (var w in StyleWords(p))
+                    if (!Noise.Contains(w)) style.Add(w);
+        if (part.Length == 0) return null;
+        if (style.Count == 0) return body ? "Body: " + part : part;
+        return part + ": " + string.Join(' ', style);
+    }
+
+    // A looks part's words: CamelCase split, digits out, the run-together words of the game's style names apart
+    // ("chincurtain": Chin Curtain), each capitalised.
+    private static IEnumerable<string> StyleWords(string part)
+    {
+        foreach (Match m in Camel.Matches(part))
+        {
+            if (IsNumber(m.Value)) continue;
+            if (Compounds.TryGetValue(m.Value, out var words))
+                foreach (var w in words.Split(' ')) yield return w;
+            else yield return Word(m.Value.ToLowerInvariant());
+        }
+    }
+
+    // The game's looks names written as one word (items.tsv's VC_ names), and the words a player reads.
+    private static readonly Dictionary<string, string> Compounds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chincurtain"] = "Chin Curtain", ["muttonchops"] = "Mutton Chops", ["circlebeard"] = "Circle Beard",
+        ["soulpatch"] = "Soul Patch", ["longtied"] = "Long Tied", ["frenchcrop"] = "French Crop", ["spacebuns"] = "Space Buns",
+        ["widelong"] = "Wide Long", ["hightop"] = "High Top", ["haircap"] = "Hair Cap", ["sideparting"] = "Side Parting",
+    };
 
     private static List<string> Tokens(List<string> parts)
     {

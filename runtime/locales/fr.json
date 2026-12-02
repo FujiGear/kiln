@@ -874,7 +874,6 @@
       "needs_creative": "Prendre des objets nécessite le mode créatif.",
       "search": "Rechercher",
       "no_equipment": "Sans équipement",
-      "journey": "Seulement ce que j'ai trouvé",
       "journey_tip": "Parcours : les objets que vous avez ramassés, fabriqués ou utilisés. Trouvez ou fabriquez le premier comme le jeu le prévoit, puis prenez-en autant que vous voulez.",
       "category": "Catégorie",
       "found_unknown": "Ce serveur ne peut pas dire quels objets vous avez trouvés.",
@@ -882,9 +881,12 @@
       "of": "{count} objets sur {total}",
       "none_found": "Rien de trouvé ici pour l'instant : ramassez ou fabriquez d'abord des objets.",
       "none_match": "Aucun objet ne correspond.",
+      "found_only": "Trouvés seulement",
+      "empty_hint": "Essayez un autre mot ou une autre catégorie, ou effacez la recherche.",
+      "clear": "Afficher tous les objets",
+      "looks_note": "L'apparence du personnage se porte via le barbier et l'écran du personnage. Prise ici, elle reste simplement dans votre sac.",
       "pick": "Choisissez un objet.",
       "previous": "Précédent",
-      "page": "Page {page} sur {pages}",
       "next": "Suivant"
     },
     "category": {
@@ -898,7 +900,7 @@
       "tools": "Outils",
       "instruments": "Instruments",
       "fishing": "Pêche",
-      "customization": "Personnalisation",
+      "customization": "Apparence",
       "gems": "Gemmes",
       "palettes": "Palettes de couleurs",
       "animal_food": "Nourriture animale",
@@ -926,7 +928,6 @@
       "count": "Quantité",
       "take": "Prendre {count}",
       "place": "Placer...",
-      "place_tip": "Prenez-le, puis cliquez sur un emplacement de la grille du sac à dos ci-dessous pour l'y mettre.",
       "technical": "Nom interne : {name} ({id})"
     },
     "rarity": {
@@ -939,7 +940,6 @@
     "map": {
       "caption": "Révéler la carte",
       "unavailable": "La révélation de la carte n'est pas disponible dans cette version du jeu.",
-      "radius": "Rayon révélé",
       "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
@@ -949,7 +949,6 @@
     "flight": {
       "caption": "Vol du personnage",
       "unavailable": "Indisponible : le serveur doit autoriser le vol du personnage (allowCharacterFlight dans son rules.json), et les deux jeux ont besoin d'un Kiln qui le prend en charge.",
-      "flight": "Vol",
       "off": "Désactivé",
       "unlimited": "Illimité",
       "building": "Zones de construction uniquement",

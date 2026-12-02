@@ -876,7 +876,6 @@
       "needs_creative": "Tomar objetos requiere el modo creativo.",
       "search": "Buscar",
       "no_equipment": "Sin equipo",
-      "journey": "Solo lo que he encontrado",
       "journey_tip": "Recorrido: objetos que has recogido, fabricado o usado. Encuentra o fabrica el primero como el juego pretende y luego toma tantos como quieras.",
       "category": "Categoría",
       "found_unknown": "Este servidor no puede saber qué objetos has encontrado.",
@@ -884,9 +883,12 @@
       "of": "{count} de {total} objetos",
       "none_found": "Aún no se ha encontrado nada aquí: primero recoge o fabrica objetos.",
       "none_match": "Ningún objeto coincide.",
+      "found_only": "Solo lo encontrado",
+      "empty_hint": "Prueba otra palabra u otra categoría, o borra la búsqueda.",
+      "clear": "Mostrar todos los objetos",
+      "looks_note": "La apariencia del personaje se lleva desde el barbero y la pantalla del personaje. Si la tomas aquí, solo queda en tu mochila.",
       "pick": "Elige un objeto.",
       "previous": "Anterior",
-      "page": "Página {page} de {pages}",
       "next": "Siguiente"
     },
     "category": {
@@ -900,7 +902,7 @@
       "tools": "Herramientas",
       "instruments": "Instrumentos",
       "fishing": "Pesca",
-      "customization": "Personalización",
+      "customization": "Apariencia",
       "gems": "Gemas",
       "palettes": "Paletas de colores",
       "animal_food": "Comida para animales",
@@ -928,7 +930,6 @@
       "count": "Cantidad",
       "take": "Tomar {count}",
       "place": "Colocar...",
-      "place_tip": "Tómalo y luego haz clic en un espacio de la cuadrícula de la mochila de abajo para ponerlo ahí.",
       "technical": "Nombre interno: {name} ({id})"
     },
     "rarity": {
@@ -941,7 +942,6 @@
     "map": {
       "caption": "Revelar mapa",
       "unavailable": "Revelar el mapa no está disponible en esta versión del juego.",
-      "radius": "Radio de revelado",
       "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
@@ -951,7 +951,6 @@
     "flight": {
       "caption": "Vuelo del personaje",
       "unavailable": "No disponible: el servidor tiene que permitir el vuelo del personaje (allowCharacterFlight en su rules.json) y ambos juegos necesitan un Kiln que lo admita.",
-      "flight": "Vuelo",
       "off": "Desactivado",
       "unlimited": "Ilimitado",
       "building": "Solo zonas de construcción",

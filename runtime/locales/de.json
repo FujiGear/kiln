@@ -876,7 +876,6 @@
       "needs_creative": "Gegenstände nehmen braucht den Kreativmodus.",
       "search": "Suchen",
       "no_equipment": "Ohne Ausrüstung",
-      "journey": "Nur was ich gefunden habe",
       "journey_tip": "Reise: Gegenstände, die du aufgehoben, hergestellt oder benutzt hast. Finde oder stelle den ersten so her, wie das Spiel es vorsieht, dann nimm so viele, wie du willst.",
       "category": "Kategorie",
       "found_unknown": "Dieser Server kann nicht sagen, welche Gegenstände du gefunden hast.",
@@ -884,9 +883,12 @@
       "of": "{count} von {total} Gegenständen",
       "none_found": "Hier noch nichts gefunden: Hebe zuerst Gegenstände auf oder stelle sie her.",
       "none_match": "Keine Gegenstände passen.",
+      "found_only": "Nur Gefundenes",
+      "empty_hint": "Versuche ein anderes Wort oder eine andere Kategorie, oder leere die Suche.",
+      "clear": "Alle Gegenstände zeigen",
+      "looks_note": "Das Aussehen des Charakters trägt man über den Barbier und den Charakterbildschirm. Hier genommen liegt es nur in deinem Rucksack.",
       "pick": "Wähle einen Gegenstand.",
       "previous": "Zurück",
-      "page": "Seite {page} von {pages}",
       "next": "Weiter"
     },
     "category": {
@@ -900,7 +902,7 @@
       "tools": "Werkzeuge",
       "instruments": "Instrumente",
       "fishing": "Angeln",
-      "customization": "Anpassung",
+      "customization": "Charakter-Aussehen",
       "gems": "Edelsteine",
       "palettes": "Farbpaletten",
       "animal_food": "Tierfutter",
@@ -928,7 +930,6 @@
       "count": "Anzahl",
       "take": "{count} nehmen",
       "place": "Platzieren...",
-      "place_tip": "Nimm es auf und klicke dann auf einen Platz im Rucksack unten, um es dort abzulegen.",
       "technical": "Interner Name: {name} ({id})"
     },
     "rarity": {
@@ -941,7 +942,6 @@
     "map": {
       "caption": "Karte aufdecken",
       "unavailable": "Das Aufdecken der Karte ist in dieser Spielversion nicht verfügbar.",
-      "radius": "Radius",
       "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
@@ -951,7 +951,6 @@
     "flight": {
       "caption": "Charakterflug",
       "unavailable": "Nicht verfügbar: Der Server muss Charakterflug erlauben (allowCharacterFlight in seiner rules.json), und beide Spiele brauchen ein Kiln, das ihn unterstützt.",
-      "flight": "Flug",
       "off": "Aus",
       "unlimited": "Unbegrenzt",
       "building": "Nur Baugebiete",

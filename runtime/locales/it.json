@@ -874,7 +874,6 @@
       "needs_creative": "Per prendere oggetti serve la modalità creativa.",
       "search": "Cerca",
       "no_equipment": "Senza equipaggiamento",
-      "journey": "Solo ciò che ho trovato",
       "journey_tip": "Viaggio: oggetti che hai raccolto, creato o usato. Trova o crea il primo come vuole il gioco, poi prendine quanti vuoi.",
       "category": "Categoria",
       "found_unknown": "Questo server non sa quali oggetti hai trovato.",
@@ -882,9 +881,12 @@
       "of": "{count} di {total} oggetti",
       "none_found": "Qui non hai ancora trovato nulla: prima raccogli o crea degli oggetti.",
       "none_match": "Nessun oggetto corrisponde.",
+      "found_only": "Solo trovati",
+      "empty_hint": "Prova un'altra parola o categoria, oppure cancella la ricerca.",
+      "clear": "Mostra tutti gli oggetti",
+      "looks_note": "L'aspetto del personaggio si indossa dal barbiere e dalla schermata del personaggio. Se lo prendi qui, resta solo nello zaino.",
       "pick": "Scegli un oggetto.",
       "previous": "Precedente",
-      "page": "Pagina {page} di {pages}",
       "next": "Successiva"
     },
     "category": {
@@ -898,7 +900,7 @@
       "tools": "Strumenti",
       "instruments": "Strumenti musicali",
       "fishing": "Pesca",
-      "customization": "Personalizzazione",
+      "customization": "Aspetto",
       "gems": "Gemme",
       "palettes": "Tavolozze di colori",
       "animal_food": "Cibo per animali",
@@ -926,7 +928,6 @@
       "count": "Quantità",
       "take": "Prendi {count}",
       "place": "Posiziona...",
-      "place_tip": "Prendilo, poi clicca uno slot nella griglia dello zaino qui sotto per metterlo lì.",
       "technical": "Nome interno: {name} ({id})"
     },
     "rarity": {
@@ -939,7 +940,6 @@
     "map": {
       "caption": "Rivela mappa",
       "unavailable": "La rivelazione della mappa non è disponibile in questa versione del gioco.",
-      "radius": "Raggio rivelato",
       "game": "Normale",
       "r200": "200 m",
       "r400": "400 m",
@@ -949,7 +949,6 @@
     "flight": {
       "caption": "Volo del personaggio",
       "unavailable": "Non disponibile: il server deve consentire il volo del personaggio (allowCharacterFlight nel suo rules.json) ed entrambi i giochi richiedono un Kiln che lo supporti.",
-      "flight": "Volo",
       "off": "Spento",
       "unlimited": "Illimitato",
       "building": "Solo aree di costruzione",

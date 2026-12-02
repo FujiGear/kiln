@@ -36,7 +36,12 @@ internal static unsafe class ItemCatalog
                 if (line.Length == 0 || line[0] == '#') continue;
                 var f = line.Split('\t');
                 if (f.Length < 3 || !uint.TryParse(f[0], out var id)) continue;
-                d[id] = new Shipped(id, f[1], f[2], f.Length > 3 ? f[3] : "");
+                // a display name that is the debug name is no name: gen_items_tsv.py writes the debug name where the game has
+                // no text for the item (its 129 character looks, VC_Beard01_full, and some 115 others), and taken as a name it
+                // reached every DisplayName as it stands (the creative menu's rows, 0.2.0-dev.32.8); none here, so the chain
+                // goes on to the name made from the debug name ("Beard: Full")
+                var name = string.Equals(f[2], f[1], StringComparison.Ordinal) ? "" : f[2];
+                d[id] = new Shipped(id, f[1], name, f.Length > 3 ? f[3] : "");
             }
         }
         Volatile.Write(ref _shipped, d);
@@ -49,6 +54,11 @@ internal static unsafe class ItemCatalog
 
     /// <summary>The English name of a game item in the catalog Kiln ships (Data/items.tsv), or null. Any thread.</summary>
     public static string? ShippedName(uint id) => ShippedNames().TryGetValue(id, out var s) && s.Name.Length > 0 ? s.Name : null;
+
+    /// <summary>Whether the catalog Kiln ships (Data/items.tsv) has this item, named or not (since 0.2.0-dev.32.9 an entry
+    /// whose name column is its debug name has no <see cref="ShippedName"/>: ask this to know the id is a game item). Any
+    /// thread.</summary>
+    public static bool Ships(uint id) => ShippedNames().ContainsKey(id);
 
     public static IReadOnlyList<ItemInfo> Load(ItemsNative.Table* t)
     {

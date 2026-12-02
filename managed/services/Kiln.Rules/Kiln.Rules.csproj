@@ -13,6 +13,8 @@
     <InternalsVisibleTo Include="Kiln.Rules.Tests" />
     <!-- the contract tests: the rows' names -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
+    <!-- the UI preview's creative menu scenes (tools/ui-preview, ShellScenes.cs) -->
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <ProjectReference Include="../Kiln.Registry/Kiln.Registry.csproj" Private="false" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />

@@ -890,7 +890,6 @@
       "needs_creative": "Branie przedmiotów wymaga trybu kreatywnego.",
       "search": "Szukaj",
       "no_equipment": "Bez ekwipunku",
-      "journey": "Tylko to, co znalazłem",
       "journey_tip": "Wędrówka: przedmioty, które podniosłeś, wytworzyłeś lub użyłeś. Znajdź lub wytwórz pierwszy tak, jak chce gra, a potem bierz, ile chcesz.",
       "category": "Kategoria",
       "found_unknown": "Ten serwer nie potrafi powiedzieć, które przedmioty znalazłeś.",
@@ -898,9 +897,12 @@
       "of": "Przedmioty: {count} z {total}",
       "none_found": "Na razie nic tu nie znaleziono: najpierw podnieś lub wytwórz przedmioty.",
       "none_match": "Żaden przedmiot nie pasuje.",
+      "found_only": "Tylko znalezione",
+      "empty_hint": "Spróbuj innego słowa lub kategorii albo wyczyść wyszukiwanie.",
+      "clear": "Pokaż wszystkie przedmioty",
+      "looks_note": "Wygląd postaci zmienia się u fryzjera i na ekranie postaci. Wzięty tutaj trafia tylko do plecaka.",
       "pick": "Wybierz przedmiot.",
       "previous": "Poprzednia",
-      "page": "Strona {page} z {pages}",
       "next": "Następna"
     },
     "category": {
@@ -914,7 +916,7 @@
       "tools": "Narzędzia",
       "instruments": "Instrumenty",
       "fishing": "Wędkowanie",
-      "customization": "Personalizacja",
+      "customization": "Wygląd postaci",
       "gems": "Klejnoty",
       "palettes": "Palety kolorów",
       "animal_food": "Karma dla zwierząt",
@@ -942,7 +944,6 @@
       "count": "Liczba",
       "take": "Weź {count}",
       "place": "Umieść...",
-      "place_tip": "Podnieś go, potem kliknij miejsce w siatce plecaka poniżej, aby go tam położyć.",
       "technical": "Nazwa wewnętrzna: {name} ({id})"
     },
     "rarity": {
@@ -955,7 +956,6 @@
     "map": {
       "caption": "Odkrywanie mapy",
       "unavailable": "Odkrywanie mapy nie jest dostępne w tej wersji gry.",
-      "radius": "Promień odkrywania",
       "game": "Normalnie",
       "r200": "200 m",
       "r400": "400 m",
@@ -965,7 +965,6 @@
     "flight": {
       "caption": "Lot postaci",
       "unavailable": "Niedostępne: serwer musi zezwolić na lot postaci (allowCharacterFlight w jego rules.json), a obie gry potrzebują Kilna, który go obsługuje.",
-      "flight": "Lot",
       "off": "Wył.",
       "unlimited": "Bez ograniczeń",
       "building": "Tylko obszary budowy",

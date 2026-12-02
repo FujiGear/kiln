@@ -385,6 +385,17 @@ public sealed class VisualSourceTests : IDisposable
         }
     }
 
+    // a number names an item of the shipped list also when that entry has no name of its own (a character look: since
+    // 0.2.0-dev.32.9 its name column, the debug name, is no name), as it did before
+    [Fact]
+    public void An_item_number_of_the_shipped_list_is_an_item_without_a_name_too()
+    {
+        Assert.Equal(new ItemId(3039438419), SettingItems.LookupItem("3039438419"));  // VC_Beard01_full
+        Assert.Equal(new ItemId(3039438419), SettingItems.LookupItem("0xb52a2653"));
+        Assert.Equal(new ItemId(3039438419), SettingItems.LookupItem("vc_beard01_full"));
+        Assert.Null(SettingItems.LookupItem("0x00000001"));
+    }
+
     [Fact]
     public void Units_reach_the_slider_and_Kilns_percent_stays_attached()
     {

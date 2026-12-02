@@ -95,6 +95,8 @@ another's world (a kiln.content item's from kiln.content's listing of it), so ev
 | `Perk_Resistance_Ice_T1` | Resistance Ice (T1) |
 | `Prop_Decoration_T6_Boardwalk_2m_01_A` | Boardwalk 2m (T6) |
 | `buff_1a2b3c4d` | Buff 1a2b3c4d |
+| `VC_Beard02_chincurtain` | Beard: Chin Curtain |
+| `VC_Body_LowerArms_Female_05_elder` | Lower Arms: Female Elder |
 
 The rules:
 - The name is split into parts at `_ - . : /` and spaces. Parts that mark a designer's variant go: animation graph
@@ -112,6 +114,15 @@ The rules:
   Potion", `Torch_Wall` "Wall Torch".
 - Words are capitalised. Short acronyms (`DPS`, `NPC`), roman numerals (`III`), sizes (`4m`, `2x2`) and hexadecimal ids
   keep their case.
+- A character's looks (the game's customization items, `VC_...`: hair, beards, body parts, which have no text of their
+  own) are "Part: Style" (since 0.2.0-dev.32.9): the part is the first word (`Beard01` is "Beard", `Haircap` "Hair Cap"),
+  or for `VC_Body_` the body part after it; the rest is the style, variant numbers out and the game's run-together words
+  apart (`chincurtain` is "Chin Curtain"). With no style left: the part alone, "Body: Chest" for a body part.
+
+Kiln's shipped item list writes the debug name where the game has no text for an item; Kiln reads that as no name (since
+0.2.0-dev.32.9; before, such an item's `DisplayName` was its debug name, `Catalog`), so the derived name answers
+(`DisplayNameSource.Derived`), and `Items.DisplayName` / `Items.DisplayNameIn` answer null for it, as for any item Kiln
+knows no name of. Lookups by the debug name (`Items.Lookup`, a setting's item) find it as before.
 
 Its unit tests run every name of Kiln's shipped item list; a run over a client catalog's item, perk, recipe, workshop,
 boss, place and template names and Kiln's creature catalog (9,994 names) gave no empty one.
