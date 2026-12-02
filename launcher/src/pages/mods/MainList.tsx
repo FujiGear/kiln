@@ -120,18 +120,25 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
   useEffect(() => {
     const el = bar.current, group = acts.current;
     if (!el || !group || typeof ResizeObserver === "undefined") return;
-    // the bar: its width only (its own height changes when its groups wrap, which a step just did)
+    // the bar: its width only (its own height changes when its groups wrap, which a step just did). The width last
+    // fitted for is shared by the resize event and the observer, so one width is fitted once (Sol 12-02)
     let width = -1;
-    const watch = new ResizeObserver((seen) => {
-      const w = seen[seen.length - 1]?.contentRect.width ?? -1;
-      if (w === width) return;
+    const newWidth = (w: number) => {
+      if (Math.abs(w - width) < 0.01) return false;
       width = w;
-      step.current();
+      return true;
+    };
+    const watch = new ResizeObserver((seen) => {
+      if (newWidth(seen[seen.length - 1]?.contentRect.width ?? -1)) step.current();
     });
     watch.observe(el);
     // the window resized: the fit is done before the frame is painted (the observers' steps come after it, so for one
     // frame the actions would overflow the bar; Sol 12-02)
-    const resized = () => flushSync(() => step.current());
+    const resized = () => {
+      const s = getComputedStyle(el), edge = (v: string) => parseFloat(v) || 0;
+      const w = el.getBoundingClientRect().width - edge(s.paddingLeft) - edge(s.paddingRight) - edge(s.borderLeftWidth) - edge(s.borderRightWidth);
+      if (newWidth(w)) flushSync(() => step.current());
+    };
     window.addEventListener("resize", resized);
     // the actions themselves: one that comes, goes or changes its width. Notes and Last adds show by their own state,
     // without a render of this list or a change of the bar's width (Sol 12-02: Notes (12) left Check for updates cut off)

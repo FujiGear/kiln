@@ -224,20 +224,38 @@ test("the last link back takes the More button's room when the menu holds nothin
     const p = await api.profileGet("ember-run");
     await api.profileSave({ ...p, mods: Object.fromEntries(Object.keys(p.mods).map((k) => [k, []])) as typeof p.mods, modSets: undefined });
   });
+  // Notes there before Play opens (Sol 12-02: no flight before, so the genie had never seen the More button fly)
+  await page.evaluate(() => { location.hash = "#/saves"; });
   await page.reload();
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  await expect(say(page)).toHaveText("No mods yet.", { timeout: 10_000 });
   await page.evaluate(async () => {
     const games = await (await import("/src/api/commands.ts")).gameList();
     const { useFolderNotes } = await import("/src/shell/notices.ts");
     const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
     useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
   });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play", exact: true }).click();
+  await expect(say(page)).toHaveText("No mods yet.", { timeout: 10_000 });
   const acts = page.locator(".k-hero .k-mods-acts");
   await expect(acts.getByRole("button", { name: "Notes (12)" })).toBeVisible();
   await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
   const button = bar(page).getByRole("button", { name: MORE });
   await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await noFlight(page, 600, "Play opened");
+  // Catalog back, the button gone: its ember sets off from where the button was, and the link is never unseen with
+  // nothing drawn (toBeVisible takes opacity 0 for seen)
+  await watchBar(page);
+  await page.setViewportSize({ width: 1060, height: 800 });
+  await expect(button).toHaveCount(0);
+  await page.waitForTimeout(1_000);
+  const back = (await frames(page)).filter((f) => f.links.catalog);
+  expect(back.length).toBeGreaterThan(2);
+  // the ember sets off unseen (it fades in out of the button's place) and each sample reads the canvas before that
+  // frame's own drawing: two frames at most with the link unseen and nothing drawn (Sol saw 34, ~0.56 s)
+  const blank = back.filter((f) => f.links.catalog.opacity === 0 && !f.fx.ink);
+  expect(blank.length, "unseen with nothing drawn").toBeLessThanOrEqual(2);
+  expect(back.filter((f) => f.links.catalog.opacity === 0 && f.fx.ink > 0).length, "the flight out of where the button was").toBeGreaterThan(blank.length);
+  expect(back.at(-1)!.links.catalog).toEqual({ opacity: 1, style: "" });
   for (const width of [1060, 1080, 1100]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(bar(page).getByRole("link", { name: "Catalog", exact: true }), `${width}`).toBeVisible();

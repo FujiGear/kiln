@@ -58,6 +58,9 @@ export class BarGenie implements GenieHost {
   private nextInto = 0;
   /** The canvas's place and size as last written ("": hidden). */
   private fxAt = "";
+  /** The More button's place as last seen, from the actions row's right end and top (as `places`): the last link back
+   *  empties a menu that held only links, and its ember sets off from where the button was. */
+  private moreAt: Box | null = null;
 
   constructor(private refs: GenieRefs) {}
 
@@ -88,6 +91,8 @@ export class BarGenie implements GenieHost {
       this.places.set(id, { left: r.left - a.right, top: r.top - a.top, width: r.width, height: r.height });
       if (!this.baselines.has(id)) this.baselines.set(id, baselineIn(el));
     }
+    const more = this.moreEl()?.getBoundingClientRect();
+    if (more) this.moreAt = { left: more.left - a.right, top: more.top - a.top, width: more.width, height: more.height };
   }
 
   private placed(id: string): (() => Box | null) | null {
@@ -124,8 +129,8 @@ export class BarGenie implements GenieHost {
       const from = this.placed(id);
       if (!from) continue;
       const now = performance.now(), at = Math.max(now, this.nextInto);
+      if (!this.engine.fly(id, 1, from, at - now)) continue;
       this.nextInto = at + STAGGER_MS;
-      this.engine.fly(id, 1, from, at - now);
       flew = true;
     }
     // the first link into an empty menu: the dot shows when its ember arrives
@@ -159,7 +164,9 @@ export class BarGenie implements GenieHost {
 
   more(): Box | null {
     const el = this.moreEl();
-    return el ? boxOf(el.getBoundingClientRect()) : null;
+    if (el) return boxOf(el.getBoundingClientRect());
+    const was = this.moreAt, a = was && this.refs.acts.current?.getBoundingClientRect();
+    return was && a ? { ...was, left: a.right + was.left, top: a.top + was.top } : null;
   }
 
   link(id: string): Box | null {

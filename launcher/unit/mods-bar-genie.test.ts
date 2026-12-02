@@ -322,3 +322,20 @@ test("each frame reads every box before it draws or changes the page (one layout
     expect(log.lastIndexOf("read"), `${at} ms: ${log}`).toBeLessThan(firstWrite < 0 ? Infinity : firstWrite);
   }
 });
+
+test("no More button ever seen: nothing flies, and a link coming back is never hidden", () => {
+  const f = frames(), page = host();
+  let more: Box | null = null;
+  const e = new GenieEngine({ ...page.h, more: () => more }, f.clock);
+  expect(e.fly("catalog", -1, at(PLACE))).toBe(false);
+  expect(e.fly("engines", 1, at(PLACE))).toBe(false);
+  expect([page.calls, e.flying, f.pending]).toEqual([[], [], 0]);
+  // seen once: from then on its last place serves, also when it is gone again
+  more = { left: 500, top: 0, width: 32, height: 32 };
+  expect(e.fly("engines", 1, at(PLACE))).toBe(true);
+  more = null;
+  expect(e.fly("catalog", -1, at(PLACE))).toBe(true);
+  expect(page.calls).toEqual(["hide:catalog"]);
+  f.step(100);
+  expect(page.draws().length).toBeGreaterThan(0);
+});

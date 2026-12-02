@@ -119,7 +119,7 @@ export interface Palette { core: string; mid: string; edge: string }
 /** The page side of the genie: live boxes, the canvas, the real links. Every box is looked up when asked (the bar
  *  re-renders and moves while the window is resized: a box or an element kept from before would be stale). */
 export interface GenieHost {
-  /** The More button's box now. */
+  /** The More button's box now, or where it was last seen when it is gone (the last link back emptied its menu). */
   more(): Box | null;
   /** The bar link `id`'s place now (null: not on the bar). */
   link(id: string): Box | null;
@@ -173,14 +173,19 @@ export class GenieEngine {
   constructor(private host: GenieHost, private clock: Clock = pageClock) {}
 
   /** Flies `id`: into … from `from` (its place before it left), or out of … to its place now. `delay`: ms before it
-   *  sets off (links leaving together go one after another); until then its copy waits where it was. */
-  fly(id: string, dir: 1 | -1, from: () => Box | null, delay = 0): void {
+   *  sets off (links leaving together go one after another); until then its copy waits where it was. False: no More
+   *  button to fly from or to was ever seen, so nothing flies and the link is left as it is (never hidden). */
+  fly(id: string, dir: 1 | -1, from: () => Box | null, delay = 0): boolean {
+    const more = this.host.more() ?? this.lastMore;
+    if (!more) return false;
+    this.lastMore = more;
     const old = this.flights.findIndex((f) => f.id === id);
     if (old >= 0) this.flights.splice(old, 1);
     const at = from();
     this.flights.push({ id, dir, from, t0: this.clock.now() + delay, sprite: at ? this.host.sprite(id, at) : null, arrived: false, revealed: false });
     if (dir < 0) this.host.hideLink(id);
     if (!this.loop) this.loop = this.clock.request(this.tick);
+    return true;
   }
 
   /** Links in flight now. */
