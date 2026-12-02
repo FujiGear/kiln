@@ -219,7 +219,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_item_costs.h `KilnItemCostsApi.status` @32 `0.2.33` — What can be submitted now, and the counters.
 
 ## services/kiln_items.h — service `kiln.items`
-### KilnItemsApi — 400 bytes
+### KilnItemsApi — 408 bytes
 - kiln_items.h `KilnItemsApi.give` @8 — Queues a give / take. *out_ticket (optional) = the request's ticket (never 0).
 - kiln_items.h `KilnItemsApi.take` @16
 - kiln_items.h `KilnItemsApi.cancel` @24 — Drops a request's callback (the transaction may still run if it already started).
@@ -269,6 +269,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.rename_status` @376 `0.2.13` — any thread
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
 - kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
+- kiln_items.h `KilnItemsApi.read_marked` @400 `upcoming` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
 
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes

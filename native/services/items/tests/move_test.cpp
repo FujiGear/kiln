@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,30 @@
 #include "../stamps.cpp"
 #include "../instances.cpp"
 #include "../received.cpp"
+
+// Count array allocations made by a short-lived history-only commit thread, including their destruction at thread exit.
+// An allocation header keeps the counter correct even though the thread-local test flag is already false by then.
+thread_local bool count_history_arrays = false;
+std::atomic<int> live_history_arrays{0};
+struct alignas(std::max_align_t) ArrayHeader { bool counted; };
+void* operator new[](size_t n) {
+    auto* h = static_cast<ArrayHeader*>(std::malloc(sizeof(ArrayHeader) + n));
+    if (!h) throw std::bad_alloc();
+    h->counted = count_history_arrays;
+    if (h->counted) ++live_history_arrays;
+    return h + 1;
+}
+void* operator new[](size_t n, const std::nothrow_t&) noexcept {
+    try { return ::operator new[](n); } catch (...) { return nullptr; }
+}
+void operator delete[](void* p) noexcept {
+    if (!p) return;
+    auto* h = static_cast<ArrayHeader*>(p) - 1;
+    if (h->counted) --live_history_arrays;
+    std::free(h);
+}
+void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
 void items_log(int level, const char* fmt, ...) {
@@ -3887,6 +3912,363 @@ void received_test() {
     delete big;
 }
 
+// ---------------------------------------------------------------------------------------------- take-unchanged ----
+// The move history (0.2.0-dev.32.12, lane take-unchanged; history.h, kiln_items.h "move marks"): an item moved A -> B -> A
+// keeps its item entity, its stamp and its slot, so a checked take submitted before the round trip took it (Sol
+// reproduced it with two native run_move calls). The real commit hook (hooks_shim) records every committed move, Kiln's
+// and the game's own; a read hands out move marks (read_marked's two halves around read_slots here) and a take with
+// KILN_ITEMS_TAKE_UNMOVED refuses an item whose mark is not the read's any more. Its own process: hooks are never removed.
+void move_history_unit_test() {
+    MoveHistory h;
+    const uint32_t five = 5, six = 6;
+    check(h.now() == 0 && h.mark(5) == 0 && h.mark_seen(5, 9) == 0, "history: before the start every mark is 0 (unknown)");
+    h.moved(&five, 1);
+    check(h.size() == 0 && h.mark(5) == 0, "history: before the start nothing is recorded");
+    check(h.start() && h.on(), "history: starts");
+    const uint64_t floor = h.mark(5);
+    check(floor != 0 && h.mark(6) == floor && h.now() == floor, "history: after the start every item entity has the floor");
+    check(h.start() && h.mark(6) == floor, "history: a second start changes nothing");
+    h.moved(&five, 1);
+    const uint64_t m5 = h.mark(5);
+    check(m5 > floor && h.mark(6) == floor && h.now() == m5, "history: a move gives the moved item entity a new mark, no other");
+    check(h.mark_seen(5, floor) == floor && h.mark(5) != floor,
+          "history: a mark newer than the read's snapshot is handed out as the snapshot, which it can never be again");
+    check(h.mark_seen(6, m5) == floor && h.mark_seen(5, m5) == m5, "history: a mark older than the snapshot is handed out as is");
+    const uint32_t both[2] = {five, six};
+    h.moved(both, 2);
+    check(h.mark(5) == h.mark(6) && h.mark(5) > m5, "history: one commit, one new mark for every item entity it moved");
+    const uint64_t before = h.mark(6);
+    h.forget();
+    check(h.size() == 0 && h.forgets() == 1 && h.mark(6) > before && h.mark(7) == h.mark(6),
+          "history: a forget makes every mark handed out so far stale (a new floor for all)");
+    const uint64_t floor2 = h.mark(1);
+    for (uint32_t e = 1; e <= MoveHistory::kMaxEntries + 1; ++e) h.moved(&e, 1);
+    check(h.forgets() == 2 && h.size() == 0 && h.mark(1) > floor2 && h.mark(2) == h.mark(1),
+          "history: one item entity more than the table holds forgets everything (never a pruned, stale-fresh mark)");
+    h.kill();
+    check(!h.on() && h.dead() && !h.start() && h.mark(1) == 0 && h.now() == 0, "history: killed: off for good, every mark 0");
+}
+
+bool original_commit_fault_test(void* tx) {
+    __try {
+        received_on_commit(tx, +[](void*) { RaiseException(0xe1230001, 0, 0, nullptr); });
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+    return false;
+}
+
+void take_unchanged_test() {
+    move_history_unit_test();
+    received_setup();
+    received_world();
+    E.remove_items = &rx_remove;
+    E.add_items = &rx_add;
+    E.instances_ok = true;
+    stamps().reset();
+    auto* big = new BigTx;
+    FakeTx ftx;
+    Access access;
+    check(access_from_tx(&ftx, &access), "unchanged: the fake transaction's accessors check out");
+    access.socket = socket_accessor(access, reinterpret_cast<uint64_t>(&g_type[T_GEM]));
+    check(access.socket != 0, "unchanged: the program's WeaponGemSlot accessor is verified");
+    constexpr uint32_t X = 7001, Y = 7002, Z = 7003, G = 7004;
+    auto gear = [](uint32_t inv, uint32_t k, uint32_t pide) {
+        put(inv, k, SWORD, 1, pide);
+        comp(T_ITEMSTATE, pide, kItemStateSize)[0x0E] = 1u << 4;  // HasLevel, no gem slot
+    };
+    gear(A, 1, X);
+    gear(A, 2, Y);
+    gear(A, 3, Z);
+    put(A, 0, WOOD, 9);
+    // a read of A: read_marked's halves (items.cpp t_read_marked) around the slots a read gives
+    struct Seen {
+        uint64_t slot;
+        uint32_t pide, stamp;
+        uint64_t mark;
+    };
+    auto read = [&](uint32_t holder) {
+        KilnItemsSlot rows[64];
+        uint64_t marks[64];
+        const uint64_t snapshot = history_read_begin();
+        const uint32_t n = read_slots(access, holder, rows, 64);
+        history_read_marks(rows, n, snapshot, marks);
+        std::vector<Seen> out;
+        for (uint32_t i = 0; i < n; ++i) out.push_back(Seen{rows[i].slot, rows[i].pide, rows[i].reserved, marks[i]});
+        return out;
+    };
+    auto at = [](const std::vector<Seen>& v, uint64_t slot) {
+        for (const Seen& s : v)
+            if (s.slot == slot) return s;
+        return Seen{slot, 0, 0, 0};
+    };
+    auto take = [&](uint32_t holder, const Seen& s, uint32_t item, uint32_t flags) {
+        Job job;
+        job.take = true;
+        job.r.size = sizeof(KilnItemsRequest);
+        job.r.flags = flags;
+        job.r.entity = holder;
+        job.r.item = item;
+        job.r.count = 1;
+        job.r.slot = s.slot;
+        job.r.pide = s.pide;
+        job.old_stamp = s.stamp;
+        job.mark = (flags & KILN_ITEMS_TAKE_UNMOVED) ? s.mark : 0;
+        KilnItemsResult res{};
+        unsigned long code = 0;
+        check(run_job(access, job, big->b, &res, &code), "unchanged: the take runs without a fault");
+        return res;
+    };
+    auto move = [&](uint32_t from, uint64_t slot, uint32_t to, uint64_t to_slot) {  // Kiln's own move (Items.Move)
+        MoveJob job;
+        job.r.size = sizeof(KilnItemsMoveRequest);
+        job.r.kind = KILN_MOVE_STACK;
+        job.r.from = from;
+        job.r.to = to;
+        job.r.slot = slot;
+        job.r.to_slot = to_slot;
+        KilnItemsMoveResult res{};
+        unsigned long code = 0;
+        run_move(access, job, big->b, &res, &code);
+        return res;
+    };
+    auto game_move = [&](uint64_t src, uint64_t dst) {  // the game's own drag: its slot transfer on its transaction, its commit
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        Result12 out{};
+        rx_transfer(&out, big->b, dst, src, 0);  // moves the stack, queues op 4 (take) and op 5 (put) with its item entity
+        E.commit(big->b);
+        return out.value;
+    };
+    constexpr uint32_t CHECKED = KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_CHECKED;
+    constexpr uint32_t UNMOVED = CHECKED | KILN_ITEMS_TAKE_UNMOVED;
+
+    // before anything starts the history: no hook, no marks
+    check(history_available(), "unchanged: the history can run here (items.received's layout, the commit)");
+    KilnItemsReceivedStatus st{};
+    st.size = sizeof st;
+    check(kReceivedTable.status(&st) == KILN_OK && st.hooked == 0 && !move_history().on(), "unchanged: nothing hooked yet");
+    // the first marked read starts it: the hook goes in, every item entity has the floor
+    std::vector<Seen> r0 = read(A);
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(kReceivedTable.status(&st) == KILN_OK && st.hooked == 1 && move_history().on(),
+          "unchanged: the first marked read places the hook on the game's commit and starts the history");
+    const Seen x0 = at(r0, KILN_SLOT_ID(A, 1)), y0 = at(r0, KILN_SLOT_ID(A, 2)), z0 = at(r0, KILN_SLOT_ID(A, 3)),
+               w0 = at(r0, KILN_SLOT_ID(A, 0)), e0 = at(r0, KILN_SLOT_ID(A, 5));
+    check(x0.pide == X && x0.stamp != 0 && x0.mark != 0 && y0.mark == x0.mark && z0.mark == x0.mark,
+          "unchanged: gear gets a move mark (and its stamp); unmoved items share the floor");
+    check(w0.mark == 0 && e0.mark == 0, "unchanged: a plain stack and an empty slot get no mark");
+    std::vector<Seen> r0b = read(A);
+    check(at(r0b, KILN_SLOT_ID(A, 1)).mark == x0.mark && at(r0b, KILN_SLOT_ID(A, 3)).mark == z0.mark,
+          "unchanged: a second read of unmoved items gives the same marks");
+
+    // 1. the reproduction: Kiln's own moves A -> B -> A, back into the same slot: same item entity, stamp and slot
+    KilnItemsMoveResult out = move(A, KILN_SLOT_ID(A, 1), B, 0);
+    check(out.status == KILN_ITEMS_DONE && item_at(A, 1) == 0, "unchanged: Kiln moves the sword out of the chest");
+    uint64_t in_b = 0;
+    for (uint32_t k = 0; k < 8; ++k)
+        if (pide_at(B, k) == X) in_b = KILN_SLOT_ID(B, k);
+    KilnItemsMoveResult back = move(B, in_b, A, KILN_SLOT_ID(A, 1));
+    check(back.status == KILN_ITEMS_DONE && pide_at(A, 1) == X && stamp_for(X, SWORD) == x0.stamp,
+          "unchanged: and back into the same slot: the same item entity, the same stamp");
+    KilnItemsResult r = take(A, x0, SWORD, CHECKED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE, "unchanged: a checked take without a mark cannot tell (the hole: Done, dry run)");
+    r = take(A, x0, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 1) == X && !stamps().gone(X) && r.done == 0 &&
+              std::strstr(r.message, "moved since the read"),
+          "unchanged: round trip A -> B -> A: the read's mark is SlotChanged, nothing taken");
+    // 2. an untouched item, while another one moved: taken with its mark
+    r = take(A, y0, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 2) == 0 && stamps().gone(Y), "unchanged: an untouched item is taken with its mark");
+    // a read after the round trip: a new mark, and that one takes it
+    const Seen x1 = at(read(A), KILN_SLOT_ID(A, 1));
+    check(x1.pide == X && x1.mark != 0 && x1.mark != x0.mark && x1.stamp == x0.stamp,
+          "unchanged: a read after the round trip: the same stamp, a new mark");
+    r = take(A, x1, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A, 1) == X, "unchanged: the new mark takes it (dry run: nothing changes)");
+
+    // 3. the game's own moves (a player's drag; not Kiln's transaction): out of the chest and back into the same slot
+    check(game_move(KILN_SLOT_ID(A, 3), KILN_SLOT_ID(B, 6)) == 1 && pide_at(B, 6) == Z && item_at(A, 3) == 0,
+          "unchanged: the game's transfer moves the third sword into chest B");
+    check(game_move(KILN_SLOT_ID(B, 6), KILN_SLOT_ID(A, 3)) == 1 && pide_at(A, 3) == Z, "unchanged: and the game moves it back");
+    r = take(A, z0, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 3) == Z, "unchanged: a game-path round trip is detected: SlotChanged");
+    // inside one holder and back (a drag to another slot of the chest and back): moved all the same
+    const Seen z1 = at(read(A), KILN_SLOT_ID(A, 3));
+    check(game_move(KILN_SLOT_ID(A, 3), KILN_SLOT_ID(A2, 7)) == 1 && game_move(KILN_SLOT_ID(A2, 7), KILN_SLOT_ID(A, 3)) == 1,
+          "unchanged: the game moves it inside the chest and back");
+    r = take(A, z1, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 3) == Z, "unchanged: a move inside one holder and back: SlotChanged");
+
+    // the other checks still hold with a good mark: the stamp, the gem slot
+    Seen z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    Seen forged = z2;
+    forged.stamp += 1;
+    r = take(A, forged, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && std::strstr(r.message, "stamp"), "unchanged: a good mark with a wrong stamp: SlotChanged");
+    gear(A, 4, G);
+    comp(T_ITEMSTATE, G, kItemStateSize)[0x0F] = 1;  // HasWeaponGemSlot (1 << 8 of the u16 at 0x0E)
+    {
+        auto& c = comp(T_GEM, G, 12);
+        const uint32_t gem = 0x77, one = 1, gem_pide = 7099;
+        std::memcpy(c.data(), &gem, 4);
+        std::memcpy(c.data() + 4, &one, 4);
+        std::memcpy(c.data() + 8, &gem_pide, 4);
+    }
+    r = take(A, at(read(A), KILN_SLOT_ID(A, 4)), SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_GEM_SOCKETED && pide_at(A, 4) == G, "unchanged: an unmoved item with a gem: still GemSocketed");
+
+    // The per-thread history scratch must be freed when a transient commit thread exits, not leaked for the process.
+    rx_tx_ctor(big);
+    bool scratch_allocated = false;
+    std::thread scratch_thread([&] {
+        count_history_arrays = true;
+        received_on_commit(big->b, +[](void*) {});
+        scratch_allocated = live_history_arrays.load() == 1;
+        count_history_arrays = false;
+    });
+    scratch_thread.join();
+    check(scratch_allocated && live_history_arrays.load() == 0, "unchanged: a terminated commit thread releases its history scratch");
+
+    // A read after the hook recorded the ops but BEFORE the original commit finishes must not get a usable mark.
+    // That commit can move the piece out and back, or forget an unreadable list, after this read. Run the reader on
+    // another thread while the original is held here, then take after it returns (no timing-dependent sleeps).
+    static Seen during{};
+    static KilnItemsSlot during_slot{};
+    during_slot = {};
+    during_slot.slot = KILN_SLOT_ID(A, 3);
+    during_slot.item = SWORD;
+    during_slot.count = 1;
+    during_slot.pide = Z;
+    during_slot.reserved = z2.stamp;
+    auto read_in_original = +[](void*) {
+        std::thread reader([] {
+            const uint64_t snapshot = history_read_begin();
+            uint64_t mark = 0;
+            history_read_marks(&during_slot, 1, snapshot, &mark);
+            during = {during_slot.slot, during_slot.pide, during_slot.reserved, mark};
+        });
+        reader.join();
+    };
+    rx_tx_ctor(big);
+    op_add(4, KILN_SLOT_ID(A, 3), SWORD, 1, Z);
+    op_add(5, KILN_SLOT_ID(A, 3), SWORD, 1, Z);
+    received_on_commit(big->b, read_in_original);
+    check(during.mark != 0, "unchanged: a read overlapping a commit keeps a nonzero mark (never the unchecked fallback)");
+    r = take(A, during, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED, "unchanged: a read inside the original commit is stale after it returns");
+    const Seen after_commit = at(read(A), KILN_SLOT_ID(A, 3));
+    r = take(A, after_commit, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE, "unchanged: a read after the original commit completes is usable");
+    rx_tx_ctor(big);
+    const uint8_t* absent_ops = nullptr;
+    const uint64_t absent_count = 1;
+    std::memcpy(big->b + 0xF0, &absent_ops, 8);
+    std::memcpy(big->b + 0xF8, &absent_count, 8);
+    received_on_commit(big->b, read_in_original);
+    r = take(A, during, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(during.mark != 0 && r.status == KILN_ITEMS_SLOT_CHANGED,
+          "unchanged: a read inside a commit with an unreadable op list is stale, not a fresh floor");
+
+    rx_tx_ctor(big);
+    check(original_commit_fault_test(big->b), "unchanged: an SEH fault in the original commit is propagated");
+    check(move_history().now() != MoveHistory::kStaleMark,
+          "unchanged: an original-commit fault releases the in-flight read guard");
+
+    // 4. fail closed: a commit whose op list cannot be read forgets every mark (a take naming an old one is refused)
+    z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    rx_tx_ctor(big);
+    {
+        const uint8_t* bad = reinterpret_cast<const uint8_t*>(0x10);
+        const uint64_t one = 1;
+        std::memcpy(big->b + 0xF0, &bad, 8);
+        std::memcpy(big->b + 0xF8, &one, 8);
+    }
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    check(g_rx_seen.calls == 1, "unchanged: a commit whose op list faults still commits once");
+    r = take(A, z2, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 3) == Z, "unchanged: after a faulting commit every earlier mark is stale");
+    z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    rx_tx_ctor(big);
+    op_add(4, KILN_SLOT_ID(B, 0), IRON, 1, 0);
+    {
+        const uint64_t many = 20000;  // more ops than the history reads
+        std::memcpy(big->b + 0xF8, &many, 8);
+    }
+    E.commit(big->b);
+    r = take(A, z2, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED, "unchanged: an op list too long to read whole forgets every mark too");
+    // a world that closed (or ids that start again) forgets them as well
+    z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    history_forget("the test closed the world");
+    r = take(A, z2, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED, "unchanged: a world reset makes every mark stale");
+    // a plain stack's move records nothing; gear moving with plain stacks in one commit is recorded
+    z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    check(game_move(KILN_SLOT_ID(A, 0), KILN_SLOT_ID(B, 7)) == 9, "unchanged: the game moves the wood");
+    r = take(A, z2, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE, "unchanged: another stack's move leaves the sword's mark alone");
+
+    // 5. submit's check of the request (items.cpp submit calls it)
+    {
+        KilnItemsUnmovedTakeRequest u{};
+        u.checked.base.size = sizeof u;
+        u.checked.base.flags = UNMOVED;
+        u.checked.base.entity = A;
+        u.checked.base.item = SWORD;
+        u.checked.base.count = 1;
+        u.checked.base.slot = KILN_SLOT_ID(A, 3);
+        u.checked.base.pide = Z;
+        u.checked.stamp = z2.stamp;
+        u.mark = z2.mark;
+        check(checked_take_request_valid(&u.checked.base), "unchanged request: a whole request with a mark is valid");
+        auto refused = [&](auto change, const char* text) {
+            KilnItemsUnmovedTakeRequest b = u;
+            change(b);
+            check(!checked_take_request_valid(&b.checked.base), text);
+        };
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.mark = 0; }, "unchanged request: the flag with mark 0: refused");
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.checked.base.pide = 0; b.checked.stamp = 0; }, "unchanged request: no item entity: refused");
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.checked.base.size = sizeof(KilnItemsCheckedTakeRequest); },
+                "unchanged request: the flag in a 48-byte request: refused");
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.checked.base.size = sizeof(KilnItemsRequest); },
+                "unchanged request: the flag in a 40-byte request: refused");
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.checked.base.flags = CHECKED; },
+                "unchanged request: a mark without the flag (it would go unchecked): refused");
+        refused([](KilnItemsUnmovedTakeRequest& b) { b.checked.reserved = 1; }, "unchanged request: a reserved word: refused");
+        KilnItemsUnmovedTakeRequest plain = u;
+        plain.checked.base.flags = CHECKED;
+        plain.mark = 0;
+        check(checked_take_request_valid(&plain.checked.base), "unchanged request: 56 bytes, no flag, no mark: a checked take as before");
+        plain.checked.base.size = sizeof(KilnItemsCheckedTakeRequest);
+        check(checked_take_request_valid(&plain.checked.base), "unchanged request: the 32.11 request is still valid");
+    }
+
+    // 6. the history turns itself off after 8 faults: marks 0, a take naming a mark is Unavailable, takes without one work
+    z2 = at(read(A), KILN_SLOT_ID(A, 3));
+    for (int i = 0; i < 8; ++i) {
+        rx_tx_ctor(big);
+        const uint8_t* bad = reinterpret_cast<const uint8_t*>(0x10);
+        const uint64_t one = 1;
+        std::memcpy(big->b + 0xF0, &bad, 8);
+        std::memcpy(big->b + 0xF8, &one, 8);
+        E.commit(big->b);
+    }
+    check(!history_available() && !move_history().on() && history_read_begin() == 0,
+          "unchanged: 8 faults turn the history off until a restart (no marks, KILN_ITEMS_HAS_MOVE_MARKS clear)");
+    r = take(A, z2, SWORD, UNMOVED);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 3) == Z, "unchanged: a take naming a mark with the history off: Unavailable");
+    const Seen z3 = at(read(A), KILN_SLOT_ID(A, 3));
+    check(z3.mark == 0, "unchanged: reads give no marks then");
+    r = take(A, z3, SWORD, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 3) == 0, "unchanged: a checked take without a mark still works (as in 32.11)");
+    E.remove_items = nullptr;
+    E.add_items = nullptr;
+    delete big;
+}
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
@@ -3898,6 +4280,11 @@ int main(int argc, char** argv) {
     }
     if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "give-equip") { give_equip_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "take-unchanged") {
+        take_unchanged_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "received") {
         received_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);

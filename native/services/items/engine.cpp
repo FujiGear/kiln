@@ -4,6 +4,7 @@
 // its body in __try. Layouts: docs/re/items.md (svn 1285601, cross-checked against EMF 0.3.3's notes for 1269579 /
 // 1273043, MIT).
 #include "engine.h"
+#include "history.h"
 #include "instances.h"
 #include "pide.h"
 #include "received.h"
@@ -367,15 +368,27 @@ bool replace_socket_ok(const Access& a, const KilnItemsRequest& r, uint32_t seen
 // stamp needs an item entity: SLOT_CHANGED). Gear: its stamp, when the request names one, must still be that
 // (SLOT_CHANGED); its gem slot must hold no gem (GEM_SOCKETED); a gem slot Kiln cannot read, or no verified accessor at
 // all, is REFUSED: a checked take never takes gear blindly.
-bool take_check_ok(const Access& a, uint32_t id, uint32_t pide, uint32_t stamp, KilnItemsResult* res) {
+// take-unchanged (KILN_ITEMS_TAKE_UNMOVED, 0.2.0-dev.32.12): `mark` not 0 is the move mark the read gave the item entity;
+// it must still be its mark (history.h): moved since, even back into this slot, is SLOT_CHANGED; the history off by now is
+// UNAVAILABLE. Checked with the stamp, before the gem slot.
+bool take_check_ok(const Access& a, uint32_t id, uint32_t pide, uint32_t stamp, uint64_t mark, KilnItemsResult* res) {
     if (!pide) {
-        if (stamp) return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds a plain stack of 0x%08x, not the item entity "
-                                                             "stamped", id), false;
+        if (stamp || mark) return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds a plain stack of 0x%08x, not the item "
+                                                                     "entity the read saw", id), false;
         return true;
     }
     if (stamp && stamp_for(pide, id) != stamp)
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u is not the one the request saw (its stamp is not %u now)",
                     pide, stamp), false;
+    if (mark) {
+        const int moved = history_check(pide, mark);
+        if (moved == 2)
+            return fail(res, KILN_ITEMS_UNAVAILABLE, "the move history is off (see kiln.log): item entity %u's moves cannot "
+                                                     "be checked", pide), false;
+        if (moved != 0)
+            return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u moved since the read (it may be back in the same slot): "
+                                                      "read it again", pide), false;
+    }
     // HasWeaponGemSlot; an unreadable ItemState counts as flagged (fail closed: a WeaponGemSlot must then be read)
     uint16_t state = 0;
     const bool flagged = !item_state_bits(a, pide, &state) || (state & (1u << 8)) != 0;
@@ -609,8 +622,9 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
     res->status = KILN_ITEMS_DONE;
 }
 
-// `stamp`: KILN_ITEMS_TAKE_CHECKED's KilnItemsCheckedTakeRequest.stamp (0 = none)
-void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_t* tx, KilnItemsResult* res) {
+// `stamp`: KILN_ITEMS_TAKE_CHECKED's KilnItemsCheckedTakeRequest.stamp (0 = none); `mark`: KILN_ITEMS_TAKE_UNMOVED's
+// KilnItemsUnmovedTakeRequest.mark (0 = none, take-unchanged)
+void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint64_t mark, uint8_t* tx, KilnItemsResult* res) {
     const bool checked = (r.flags & KILN_ITEMS_TAKE_CHECKED) != 0;
     if (checked && stamp && !instances_on())
         return fail(res, KILN_ITEMS_UNAVAILABLE, "item instances are off: the taken item's stamp cannot be checked");
@@ -643,7 +657,7 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_
     E.tx_ctor(tx);
     E.tx_init(tx, s);
     // checked-take: the slot's item entity (stamp, gem slot) in this transaction, the last read before the removal
-    if (checked && !(exact && r.slot && take_check_ok(a, seen_id, seen_pide, stamp, res))) {
+    if (checked && !(exact && r.slot && take_check_ok(a, seen_id, seen_pide, stamp, mark, res))) {
         if (!exact || !r.slot) fail(res, KILN_ITEMS_REFUSED, "a checked take needs an exact slot");
         E.rollback(tx);
         E.free_arrays(tx);
@@ -1418,9 +1432,13 @@ uint64_t socket_accessor(const Access& a, uint64_t accessor) {
 // KILN_ITEMS_TAKE_CHECKED's request (engine.h)
 bool checked_take_request_valid(const KilnItemsRequest* r) {
     if (!r || !(r->flags & KILN_ITEMS_TAKE_CHECKED) || !(r->flags & KILN_ITEMS_EXACT_SLOT) || !r->slot) return false;
-    if (r->size < sizeof(KilnItemsCheckedTakeRequest)) return r->size == sizeof(KilnItemsRequest);
+    const bool unmoved = (r->flags & KILN_ITEMS_TAKE_UNMOVED) != 0;  // take-unchanged (0.2.0-dev.32.12)
+    if (r->size < sizeof(KilnItemsCheckedTakeRequest)) return !unmoved && r->size == sizeof(KilnItemsRequest);
     const auto* c = reinterpret_cast<const KilnItemsCheckedTakeRequest*>(r);
-    return !c->reserved && (!c->stamp || r->pide);
+    if (c->reserved || (c->stamp && !r->pide)) return false;
+    if (r->size < sizeof(KilnItemsUnmovedTakeRequest)) return !unmoved;
+    const uint64_t mark = reinterpret_cast<const KilnItemsUnmovedTakeRequest*>(r)->mark;
+    return unmoved ? mark != 0 && r->pide != 0 : mark == 0;  // a mark without the flag would go unchecked: refused
 }
 
 // KILN_ITEMS_REPLACE_LINKED's request (engine.h)
@@ -1449,7 +1467,7 @@ bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res,
         fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable"); return true;
     }
     __try {
-        if (job.take) run_take(a, job.r, job.old_stamp, tx, res);
+        if (job.take) run_take(a, job.r, job.old_stamp, job.mark, tx, res);
         else if (job.r.flags & KILN_ITEMS_RECIPE) run_recipe(a, job.r, tx, res);
         else run_give(a, job, tx, res);
         return true;

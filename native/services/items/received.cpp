@@ -24,6 +24,7 @@
 
 #include "engine.h"
 #include "gear.h"
+#include "history.h"
 #include "instances.h"
 #include "inventory_kinds_logic.h"
 #include "kiln_hook.hpp"
@@ -69,6 +70,7 @@ std::vector<std::shared_ptr<Listener>> g_listeners;
 std::vector<KilnItemsReceivedV2> g_queue;  // v2 rows; a v1 listener gets their first 72 bytes
 char g_detail[160] = "";
 bool g_install_failed = false;  // g_mu
+std::atomic<bool> g_hook_broken{false};  // g_install_failed, for any thread (history_available, take-unchanged)
 std::atomic<bool> g_on{false};         // a listener exists and the event is on: the hook reads commits
 std::atomic<bool> g_off{false};        // turned off (faults) until a restart
 std::atomic<bool> g_installed{false};
@@ -360,13 +362,14 @@ void __fastcall hk_commit(void* tx) {
     on_commit(tx, [](void* t) { h_commit.call<void>(t); });
 }
 
-// The first listener installs the hook (g_mu held). It is never removed.
+// The first listener (or the move history's start, take-unchanged) installs the hook (g_mu held). It is never removed.
 bool install_locked() {
     if (g_installed.load()) return true;
     if (g_install_failed) return false;
     if (!h_commit.install(items_api(), items_owner(), reinterpret_cast<uintptr_t>(E.commit), reinterpret_cast<void*>(&hk_commit),
                           "items/InventoryCommit")) {
         g_install_failed = true;
+        g_hook_broken.store(true);
         std::snprintf(g_detail, sizeof g_detail, "the hook on the game's inventory commit could not be placed: %s", h_commit.error());
         items_log(KILN_LOG_ERROR, "items received: %s", g_detail);
         return false;
@@ -481,7 +484,103 @@ bool call_listener(const Listener& l, const KilnItemsReceived* rows, const KilnI
 std::atomic<bool> g_listener_fault_warned{false};
 
 
-void on_commit(void* tx, CommitFn original) {
+// ---- the move history (0.2.0-dev.32.12, lane take-unchanged; history.h, kiln_items.h "move marks") ----
+// While it runs, the hook reads every commit's op list before the original commit (nested ones too; every world's, the
+// conservative side) and gives each item entity a move takes or puts the commit's new mark. Whatever cannot be read whole
+// forgets every mark (a take naming an old one is refused); 8 faults turn it off until a restart.
+constexpr uint64_t kMaxHistoryOps = 16384;  // ops of one commit (more: not read whole)
+constexpr uint32_t kMaxHistoryIds = 4096;   // item entities one commit moves (more: not read whole)
+
+MoveHistory g_history;
+std::atomic<bool> g_hist{false};  // the hook records moves (history_start; false again when the history dies)
+std::atomic<uint64_t> g_hist_faults{0}, g_hist_lost{0};
+thread_local std::unique_ptr<uint32_t[]> t_hist_ids;  // lazy scratch, freed when its commit thread exits
+
+// The item entities `tx`'s moves take or put (op kinds items/op.take_moved and items/op.put_moved, item entity at
+// items/op.pide). False: the read faulted (*code). *whole false: an op list too long, records missing, or too many item
+// entities. No C++ object with a destructor lives here (SEH).
+bool history_read(const void* tx, uint32_t* ids, uint32_t* n, bool* whole, unsigned long* code) {
+    __try {
+        const uint8_t* ops = nullptr;
+        uint64_t count = 0;
+        tx_op_list(static_cast<const uint8_t*>(tx), &ops, &count);
+        if (count == 0) return true;
+        if (!ops || count > kMaxHistoryOps) {
+            *whole = false;
+            return true;
+        }
+        for (uint64_t i = 0; i < count; ++i) {
+            const uint8_t* op = ops + i * static_cast<uint64_t>(E.op_stride);
+            const uint8_t k = op[E.op_type];
+            if (k != E.op_take_moved && k != E.op_put_moved) continue;
+            const uint32_t pide = rd<uint32_t>(op, E.op_pide);
+            if (pide == 0 || pide == 0xFFFFFFFFu) continue;  // a plain stack (either "no item entity" word)
+            if (*n && ids[*n - 1] == pide) continue;         // the put of the take just read
+            if (*n >= kMaxHistoryIds) {
+                *whole = false;
+                return true;
+            }
+            ids[(*n)++] = pide;
+        }
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void history_lost(const char* why, bool forgotten = false) {
+    if (!forgotten) g_history.forget();
+    const uint64_t n = g_hist_lost.fetch_add(1) + 1;
+    if (n <= 8 || (n & 1023) == 0)
+        items_log(KILN_LOG_WARN, "move history: every move mark so far is stale (%s; %llu time(s))", why,
+                  static_cast<unsigned long long>(n));
+}
+
+void history_fault(unsigned long code) {
+    const uint64_t n = g_hist_faults.fetch_add(1) + 1;
+    if (n < kMaxFaults) {
+        g_history.forget();
+        items_log(KILN_LOG_WARN, "move history: reading a commit faulted (0x%08lx): every move mark so far is stale", code);
+        return;
+    }
+    g_hist.store(false, std::memory_order_release);
+    g_history.kill();
+    items_log(KILN_LOG_ERROR, "move history: turned off until a restart: reading the game's commit faulted %llu times "
+                              "(last 0x%08lx); takes that name a move mark are Unavailable", static_cast<unsigned long long>(n), code);
+}
+
+// Before the original commit: what it moves gets a new mark.
+void history_note(void* tx) {
+    if (!t_hist_ids) t_hist_ids.reset(new (std::nothrow) uint32_t[kMaxHistoryIds]);
+    if (!t_hist_ids) return history_lost("no memory to read a commit");
+    uint32_t n = 0;
+    bool whole = true;
+    unsigned long code = 0;
+    if (!history_read(tx, t_hist_ids.get(), &n, &whole, &code)) return history_fault(code);
+    if (!whole) return history_lost("a commit's op list could not be read whole");
+    if (!g_history.moved(t_hist_ids.get(), n)) history_lost("no memory to remember a commit", true);
+}
+
+bool history_available_impl() { return E.received_ok && E.commit && !g_hook_broken.load() && !g_history.dead(); }
+
+bool history_start_impl() {
+    if (g_hist.load(std::memory_order_acquire)) return true;
+    if (!history_available_impl()) return false;
+    {
+        std::lock_guard lock(g_mu);
+        if (!install_locked()) return false;
+    }
+    // recording first, then the floor: a read after this returns marks every later move changes
+    g_hist.store(true, std::memory_order_release);
+    if (!g_history.start()) {
+        g_hist.store(false, std::memory_order_release);
+        return false;
+    }
+    items_log(KILN_LOG_INFO, "move history: on (the hook on the game's inventory commit gives every moved item a new move mark)");
+    return true;
+}
+
+void commit_rows(void* tx, CommitFn original) {
     if (!g_on.load(std::memory_order_acquire)) return original(tx);
     if (t_depth) {  // a commit inside a commit (not seen in the game): not read
         g_nested.fetch_add(1, std::memory_order_relaxed);
@@ -492,6 +591,18 @@ void on_commit(void* tx, CommitFn original) {
     around(tx, original, s);
     if (s->nrows) queue(s);
     s->nrows = 0;
+}
+
+void on_commit(void* tx, CommitFn original) {
+    if (!g_hist.load(std::memory_order_acquire)) return commit_rows(tx, original);
+    g_history.commit_begin();
+    __try {
+        history_note(tx);  // before the original commit, nested ones too
+        commit_rows(tx, original);
+    } __finally {
+        // A fault in the original must not leave every later read marked stale forever.
+        g_history.commit_end();
+    }
 }
 
 void set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }
@@ -586,5 +697,29 @@ void received_set_step(uint64_t step) { rcv::set_step(step); }
 void received_deliver() { rcv::deliver(); }
 void received_cancel_owner(KilnOwner owner) { rcv::cancel_owner(owner); }
 void received_world_closed() { rcv::world_closed(); }
+
+// the move history (take-unchanged, history.h)
+MoveHistory& move_history() { return rcv::g_history; }
+bool history_available() { return rcv::history_available_impl(); }
+bool history_start() { return rcv::history_start_impl(); }
+uint64_t history_read_begin() { return history_start() ? rcv::g_history.now() : 0; }
+void history_read_marks(const KilnItemsSlot* slots, uint32_t n, uint64_t snapshot, uint64_t* marks) {
+    for (uint32_t i = 0; i < n; ++i) {
+        const KilnItemsSlot& sl = slots[i];
+        const bool gear = sl.item && sl.count && sl.pide && sl.pide != 0xFFFFFFFFu;
+        marks[i] = snapshot && gear ? rcv::g_history.mark_seen(sl.pide, snapshot) : 0;
+    }
+}
+int history_check(uint32_t pide, uint64_t mark) {
+    if (!rcv::g_hist.load(std::memory_order_acquire)) return 2;
+    const uint64_t now = rcv::g_history.mark(pide);
+    if (now == 0) return 2;
+    return now == mark ? 0 : 1;
+}
+void history_forget(const char* why) {
+    if (!rcv::g_history.on()) return;
+    rcv::g_history.forget();
+    items_log(KILN_LOG_INFO, "move history: every move mark so far is stale (%s)", why);
+}
 
 }  // namespace kitems

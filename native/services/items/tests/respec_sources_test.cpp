@@ -25,7 +25,9 @@ Engine E{};
 KilnResult KILN_CALL dyes_set_stock(KilnEntity,const KilnStationStack*,uint32_t) { return KILN_ERR_UNAVAILABLE; }
 const char* const kAccNames[A_COUNT] = {};
 const uint32_t kAccHashes[A_COUNT] = {};
-// received.cpp supplies the real ReceivedTag. Its commit hook is not installed or exercised by this fixture.
+// received.cpp supplies the real ReceivedTag. Its commit hook and delivery are not exercised by this fixture.
+uint32_t stamp_for(uint32_t, uint32_t) { std::abort(); }
+KilnResult gear_read(KilnEntity, uint32_t, KilnItemsGearState*) { std::abort(); }
 void tx_op_list(const uint8_t*, const uint8_t**, uint64_t*) { std::abort(); }
 bool commit_rolls_back(const uint8_t*) { std::abort(); }
 bool access_from_tx_reads(void*, Access*, TxWhy*) { std::abort(); }

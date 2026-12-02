@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.InventorySlot.MoveMark.get -> ulong
+Kiln.InventorySlot.MoveMark.init -> void
 Kiln.ItemsReceivedEvent
 Kiln.ItemsReceivedEvent.Count.get -> int
 Kiln.ItemsReceivedEvent.DisplayName.get -> string!
@@ -27,6 +29,7 @@ Kiln.ReceivedKind.Unknown = 0 -> Kiln.ReceivedKind
 Kiln.ReceivedKind.World = 2 -> Kiln.ReceivedKind
 override Kiln.ItemsReceivedEvent.ToString() -> string!
 static Kiln.Items.CheckedTakesAvailable.get -> bool
+static Kiln.Items.MoveMarksAvailable.get -> bool
 static Kiln.Items.MoveWithin(Kiln.EntityId owner, Kiln.InventorySlot! expected, Kiln.InventorySlot! destination, int count, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MovesWithinAvailable.get -> bool
 static Kiln.Items.PickupMovesAvailable.get -> bool

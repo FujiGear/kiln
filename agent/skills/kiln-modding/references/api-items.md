@@ -42,6 +42,10 @@ the item's gem slot again in the take's own transaction, right before the remova
 or stamp `SlotChanged`, an unreadable gem slot `Refused` (gear is never taken blindly); nothing is taken then. An empty gem
 slot is taken. `Take` / `TakeSlot` are unchanged. Check `Items.CheckedTakesAvailable`. Guide: `docs/kiln/services/items.md`
 (Taking gear without its gem).
+dev.32.12+: `InventorySlot.MoveMark` is the item's move mark at the read (gear only; 0 = none): the same while the item stays
+put, a new one whenever it moves (by Kiln, the game or another mod), even back into the same slot. `TakeChecked` sends it, so
+gear moved since the read (A -> B -> A) is `SlotChanged`; read again. Check `Items.MoveMarksAvailable`. Guide:
+`docs/kiln/services/items.md` (Move marks).
 dev.32.11+: `await Items.MoveWithin(owner, expected, destination, count)` rearranges one owner's inventory (a mod's own
 backpack grid, a chest) as the game's own drag does: into an empty slot; onto the same plain item, merged up to its max stack
 (`Partial`, the rest stays; a full stack `NoRoom`); onto another item or gear, the whole stack swaps (`Changes[1]` is the stack

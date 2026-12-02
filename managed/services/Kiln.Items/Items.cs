@@ -187,7 +187,18 @@ public static unsafe partial class Items
         ItemsNative.Inventory info = default;
         info.Size = (uint)sizeof(ItemsNative.Inventory);
         uint n = 0;
-        var rc = t->Read(entity.Value, &info, slots, cap, &n);
+        // 0.2.0-dev.32.12 (take-unchanged): each slot's move mark when this kiln.items has read_marked (else marks stay 0)
+        var marks = stackalloc ulong[cap];
+        var marked = t->Header.Size >= (uint)sizeof(ItemsNative.TableWithReadMarked)
+            ? ((ItemsNative.TableWithReadMarked*)t)->ReadMarked
+            : null;
+        int rc;
+        if (marked != null) rc = marked(entity.Value, &info, slots, marks, cap, &n);
+        else
+        {
+            new Span<ulong>(marks, cap).Clear();
+            rc = t->Read(entity.Value, &info, slots, cap, &n);
+        }
         if (rc == ItemsNative.NotFound) return null;
         if (rc != ItemsNative.Ok && rc != ItemsNative.BufferTooSmall) throw Failure("Items.Read", rc);
         var invs = new List<(EntityId, InventoryCategory)>((int)info.InventoryCount);
@@ -202,6 +213,7 @@ public static unsafe partial class Items
                 (s.Flags & 0x04) != 0, (s.Flags & 0x01) != 0, (s.Flags & 0x02) != 0, s.State)
             {
                 Ref = s.Count == 0 ? ItemInstanceRef.None : ItemRefs.Of(s.Pide, s.Item, s.Reserved),
+                MoveMark = i < cap ? marks[i] : 0,
             });
         }
         return new InventoryContents(entity, info.Initialized != 0, info.SetupFlags, info.GenericSlots,
