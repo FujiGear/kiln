@@ -75,6 +75,7 @@ pub const KILN_ITEMS_GIVE_EQUIP_TAKE: u32 = 4;
 pub const KILN_ITEMS_HAS_CHECKED_MOVE: u32 = 1;
 pub const KILN_ITEMS_HAS_MOVE_WITHIN: u32 = 8;
 pub const KILN_ITEMS_HAS_PICKUP_MOVE: u32 = 4;
+pub const KILN_ITEMS_HAS_REPLACE_LINKED: u32 = 16;
 pub const KILN_ITEMS_HAS_SORT_KEEP: u32 = 2;
 pub const KILN_ITEMS_INSTANCES_EXHAUSTED: i32 = 2;
 pub const KILN_ITEMS_INSTANCES_ON: i32 = 1;
@@ -129,6 +130,7 @@ pub const KILN_ITEMS_RENAME_NOT_SERVER: i32 = 5;
 pub const KILN_ITEMS_RENAME_TOO_LONG: i32 = 3;
 pub const KILN_ITEMS_RENAME_UNAVAILABLE: i32 = 7;
 pub const KILN_ITEMS_REPLACE: i32 = 2048;
+pub const KILN_ITEMS_REPLACE_LINKED: i32 = 16384;
 pub const KILN_ITEMS_ROLL_CRAFT: i32 = 1;
 pub const KILN_ITEMS_ROLL_GIVE: i32 = 4;
 pub const KILN_ITEMS_ROLL_LOOT: i32 = 2;
@@ -230,6 +232,15 @@ pub struct KilnItemsRequestEx {
     pub base: KilnItemsRequest,
     pub dye: KilnItemId,
     pub durability: f32,
+    pub reserved: [u32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsReplaceRequest {
+    pub ex: KilnItemsRequestEx,
+    pub old_item: KilnItemId,
+    pub old_stamp: u32,
     pub reserved: [u32; 2],
 }
 
