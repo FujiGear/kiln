@@ -222,12 +222,27 @@ internal static class ChatRichSend
     internal readonly record struct Sent(uint To, string Line, uint Tag2, int Rc, uint Delivered);
 
     /// <summary>The whole line: the server prefix, the mod's prefix, the text; and its plain form with the click hints.</summary>
-    internal static (ChatText Rich, string Plain) Compose(ChatText text, string? ownerId)
+    internal static (ChatText? Rich, string Plain) Compose(ChatText text, string? ownerId)
     {
-        var rich = ChatText.Empty;
-        if (Chat.ServerPrefix.Length > 0) rich = rich.Append(Chat.ServerPrefix);
-        if (Chat.PrefixOf(ownerId) is { } prefix) rich = rich.Append(prefix);
-        rich = rich.Append(text);
+        var prefix = Chat.PrefixOf(ownerId);
+        ChatText? rich = text;
+        try
+        {
+            if (Chat.ServerPrefix.Length > 0 || prefix is not null)
+            {
+                // The caller's root colour is the whole line's exact colour, not a span alias after prefixing.
+                rich = ChatText.Empty.Color(text.Style.Color);
+                if (Chat.ServerPrefix.Length > 0) rich = rich.Append(Chat.ServerPrefix);
+                if (prefix is not null) rich = rich.Append(prefix);
+                rich = rich.Append(text);
+            }
+        }
+        catch (ArgumentException e)
+        {
+            // A valid text and valid prefixes can together exceed the model caps. Never lose the plain send for that.
+            rich = null;
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: a rich line was sent plain ({e.Message})");
+        }
         var plain = new StringBuilder(text.Plain);
         List<string> runs = (ChatConfig.PlainClickHints ?? true) ? Runs(text).Distinct().ToList() : [];
         if (runs.Count > 0)
@@ -237,7 +252,7 @@ internal static class ChatRichSend
             foreach (var run in runs) plain.Append(" (").Append(run).Append(')');
         }
         // the server prefix is put in front by Chat.Lines, as for a string line
-        var modPrefix = Chat.PrefixOf(ownerId)?.Plain ?? "";
+        var modPrefix = prefix?.Plain ?? "";
         return (rich, modPrefix + plain);
     }
 
@@ -260,7 +275,7 @@ internal static class ChatRichSend
         var sent = new List<Sent>();
         var lines = PlainLines(plain).ToList();
         if (lines.Count == 0) return sent;
-        if (rich && lines.Count == 1 && o.CanTag && (net.Features(player) & ChatClientFeatures.Rich) != 0)
+        if (rich && full is not null && lines.Count == 1 && o.CanTag && (net.Features(player) & ChatClientFeatures.Rich) != 0)
         {
             var id = net.NextId();
             byte[]? body = null;

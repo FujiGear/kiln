@@ -148,6 +148,32 @@ public sealed class ChatRichServerTests : KilnTest
         Assert.Equal(0u, Assert.Single(o.Calls).Tag2);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("[Server] ")]
+    public void The_callers_root_colour_is_the_line_colour_even_after_prefixing(string prefix)
+    {
+        Chat.ServerPrefix = prefix;
+        var text = ChatText.Of("exact RGB").Color(TextColor.FromRgb(1, 2, 3));
+        Tell(new FakeLines(), Rich, text);
+        var line = ChatLinesCodec.Read(Assert.Single(_net.Delivered).Body);
+        Assert.Equal(text.Style.Color, line.Root.Style.Color);
+        Assert.Equal(prefix + text.Content, line.Root.Plain);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_prefix_that_takes_the_composed_tree_past_a_limit_still_sends_plain(bool rich)
+    {
+        var text = ChatText.Of("leaf");
+        for (var i = 1; i < 8; i++) text = ChatText.Empty.Append(text);
+        var o = new FakeLines();
+        Tell(o, rich ? Rich : Vanilla, text);
+        Assert.Equal((rich ? Rich.Value : Vanilla.Value, "[Server] leaf", 0u), Assert.Single(o.Calls));
+        Assert.Empty(_net.Delivered);
+    }
+
     [Fact]
     public void A_refused_hosted_delivery_falls_back_to_an_untagged_line()
     {
