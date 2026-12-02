@@ -19,6 +19,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
     private uint _listingPlayer;
     internal PlayerStorageNative(StorageNative.Table* table) => _table = table;
     public bool AutomaticRegistration => true;
+    public bool StagesAtCapturesDone => true;
 
     internal static bool Attach()
     {
@@ -108,7 +109,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         }
         var world = StorageNative.CharacterOf(batch.WorldGuid);
         if (world != Guid.Empty) SavesRuntime.Store.AdoptWorld(world.ToString());
-        SavesRuntime.Store.Stage(batch.Revision, SaveReason.Unknown, late: false, snapshot: true);
+        SavesRuntime.Store.Stage(batch.Revision, SaveReason.Unknown, late: false, snapshot: true, capturesDone: true);
         // Taking the batch transfers retention to Saves. The queued job and the in-memory document retain the pair on a
         // disk failure. The existing native stage barrier holds the world write/publication until it finishes or times out.
         if (_table->ReleaseFrozen(0, tag) != StorageNative.Ok) SavesRuntime.Log(LogLevel.Warn, $"player-storage: batch {tag} was staged but not released");

@@ -224,7 +224,7 @@ public sealed class WriterOrderTests : IDisposable
             Assert.Equal(issued, FakeSavesTable.Done);
             Assert.Equal(3L, Interlocked.Read(ref WorldStore.FilesWritten) - writes);  // two new blobs and one manifest, once
             var line = log.Single("Kiln.Saves: staged mod data generation 3 (autosave, snapshot staging)");
-            Assert.Contains("replacing the save request's staging before it was written", line.Text);
+            Assert.Contains("replacing the earlier staging of this save before it was written (one write per save)", line.Text);
             Assert.DoesNotContain(log.Lines, l => l.Text.StartsWith("Kiln.Saves: staged mod data generation 3 (autosave):", StringComparison.Ordinal));
             Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003);
             Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld()));
@@ -263,6 +263,7 @@ public sealed class WriterOrderTests : IDisposable
             };
             Set(0, 50);
             Dispatch(SavesNative.EvSaving, 300, 3);           // a staging comes while pruning runs
+            Dispatch(SavesNative.EvSnapshot, 301, 3, saveSeq: 300);   // (the save's last staging: the world write waits for it)
             freeze.Release();
             var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
             // the rest of pruning would take 4 x 400 ms (two manifests read, two folders listed); it stops at its next file
@@ -270,7 +271,6 @@ public sealed class WriterOrderTests : IDisposable
             Written();
             WorldStore.IoHook = _hook;
             Assert.Contains("(stopped for a staging; it runs again at the next confirmation)", log.Single("Kiln.Saves: confirmed mod data generation 2 ").Text);
-            Dispatch(SavesNative.EvSnapshot, 301, 3, saveSeq: 300);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003);
             Written();

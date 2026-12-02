@@ -85,9 +85,11 @@ internal sealed unsafe class WorldStore
         return true;
     }
 
-    /// <summary>Files <see cref="WriteAtomic(string, byte[])"/> wrote in this process, and of them the ones forced to disk
-    /// (tests count the writes and the forced writes of a save).</summary>
-    internal static long FilesWritten, FilesForced;
+    /// <summary>Files <see cref="WriteAtomic(string, byte[])"/> wrote in this process, of them the ones forced to disk
+    /// (FlushFileBuffers: the drive empties its whole write cache) and the ones written through (FILE_FLAG_WRITE_THROUGH:
+    /// the file's own data goes to the disk with the write); tests count them per save (saves-io: one forced write per
+    /// save, its pending manifest).</summary>
+    internal static long FilesWritten, FilesForced, FilesThrough;
 
     /// <summary>Test seam: called before every file operation of the save path and of a load (<c>check</c>, <c>create</c>,
     /// <c>flush</c>, <c>rename</c>, <c>read</c>, <c>delete</c>, <c>list</c>, <c>folder</c>) with its name, on the thread that does it. Tests slow the
@@ -262,6 +264,8 @@ internal sealed unsafe class WorldStore
     {
         _epoch = Interlocked.Increment(ref _epochs);
         _stagedGens.Clear();
+        _seenGen = 0;
+        _seenKinds = Staging.None;
     }
 
     private void Load(uint revision, uint unix)
@@ -540,8 +544,11 @@ internal sealed unsafe class WorldStore
     /// before, the tick thread wrote them here). Tick thread, right after the WorldSaving handlers (<paramref name="snapshot"/>
     /// false), and again at the snapshot staging (<paramref name="snapshot"/> true). The game's world write waits until
     /// the writer has it on disk (kiln.saves' stage barrier); without the barrier this thread writes it, as before.</summary>
-    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false)
+    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false)
     {
+        var kind = late ? Staging.None : capturesDone ? Staging.CapturesDone : snapshot ? Staging.Snapshot : Staging.Request;
+        if (capturesDone && reason == SaveReason.Unknown && gen == _seenGen) reason = _seenReason;  // the save's own reason
+        Observe(gen, kind, reason);
         EnsureOpen();
         if (Root == null)
         {
@@ -585,12 +592,62 @@ internal sealed unsafe class WorldStore
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,
             Bundles = bundles, CreatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Kiln = Game.KilnVersion,
+            Hold = Followers(kind, reason) != Staging.None,
         };
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
         Writer.Stage(job);
+    }
+
+    /// <summary>The stagings one save makes, in order (saves-io): the save request's (after the WorldSaving handlers), the
+    /// snapshot staging (the first safe Post after it, <c>Saves.SnapshotStagingAvailable</c>) and the captures-done staging
+    /// (kiln.items.storage, after the game's character captures, right before the world write). Each one replaces the one
+    /// before it; only the last is the save's. <see cref="None"/>: a late staging (after the world write).</summary>
+    [Flags]
+    internal enum Staging
+    {
+        None = 0,
+        Request = 1,
+        Snapshot = 2,
+        CapturesDone = 4,
+    }
+
+    private uint _seenGen;
+    private SaveReason _seenReason;
+    private Staging _seenKinds;
+
+    /// <summary>The stagings the previous save had: a kind this build or this session does not make (no snapshot staging
+    /// while the game is paused, kiln.items.storage off) is not waited for again until it comes back. Null: no save yet,
+    /// the capabilities decide.</summary>
+    private Staging? _learned;
+
+    private void Observe(uint gen, Staging kind, SaveReason reason)
+    {
+        if (kind == Staging.None || gen == 0) return;
+        if (gen != _seenGen)
+        {
+            if (_seenGen != 0) _learned = _seenKinds;
+            _seenGen = gen;
+            _seenKinds = Staging.None;
+            _seenReason = reason;
+        }
+        _seenKinds |= kind;
+    }
+
+    /// <summary>The stagings still to come in this save after one of <paramref name="kind"/> (saves-io): while one is
+    /// expected, the writer holds this staging (bounded, <see cref="SaveWriter.HoldLimit"/>) instead of writing it, so
+    /// a save writes its files once.</summary>
+    internal Staging Followers(Staging kind, SaveReason reason)
+    {
+        if (kind is Staging.None or Staging.CapturesDone) return Staging.None;
+        var can = Staging.None;
+        if (reason != SaveReason.Shutdown && SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.CanSnapshotStage) != 0)
+            can |= Staging.Snapshot;  // a shutdown without another simulation keeps the request's staging (docs)
+        if (Storage.Native is { StagesAtCapturesDone: true }) can |= Staging.CapturesDone;
+        var expected = can & (_learned ?? can);
+        return kind == Staging.Request ? expected & (Staging.Snapshot | Staging.CapturesDone) : expected & Staging.CapturesDone;
     }
 
     /// <summary>A manifest's bundle list in one fixed form (scope, sha256, size; ordinal by scope), to compare two manifests.</summary>
@@ -723,15 +780,34 @@ internal sealed unsafe class WorldStore
         WriteAtomic(path, data, ref disk);
     }
 
-    /// <summary>Writes <paramref name="data"/> to a temp name, forces it to disk (unless <paramref name="force"/> is false:
-    /// only an unchanged generation's pending manifest and confirmation, see the class remarks) and renames it into place;
-    /// each step's time goes into <paramref name="disk"/>.</summary>
-    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, bool force = true)
+    /// <summary>How a file of the save path reaches the disk before its rename (saves-io).</summary>
+    internal enum Durability
     {
+        /// <summary>Written to the system only: an unchanged generation's pending manifest and confirmation (class remarks).</summary>
+        Lazy,
+        /// <summary>Written through (FILE_FLAG_WRITE_THROUGH): its data is on the disk when the write returns, without
+        /// FlushFileBuffers emptying the drive's whole write cache, which held the game's own reads on that disk (a
+        /// player's D:, seconds per flush). Blobs, confirmations, a character's sidecar.</summary>
+        Through,
+        /// <summary>Written through and then forced (FlushFileBuffers, which also commits the file system's journal of the
+        /// renames before it): a staging's pending manifest, the one forced write of a save, after its blobs.</summary>
+        Forced,
+    }
+
+    /// <summary>Writes <paramref name="data"/> to a temp name, makes it durable as <paramref name="how"/> says and renames
+    /// it into place; each step's time goes into <paramref name="disk"/>. <paramref name="force"/> false is
+    /// <see cref="Durability.Lazy"/>, true <see cref="Durability.Forced"/>.</summary>
+    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, bool force = true) =>
+        WriteAtomic(path, data, ref disk, force ? Durability.Forced : Durability.Lazy);
+
+    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, Durability how)
+    {
+        var force = how == Durability.Forced;
         var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         Io("create");
-        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16,
+                                how == Durability.Lazy ? FileOptions.None : FileOptions.WriteThrough);
         var ms = Since(t);
         disk.CreateMs += ms;
         disk.Note("creating", path, ms);
@@ -752,6 +828,11 @@ internal sealed unsafe class WorldStore
                 disk.FlushMs += ms;
                 disk.Note("forcing to disk", path, ms);
                 Interlocked.Increment(ref FilesForced);
+            }
+            else if (how == Durability.Through)
+            {
+                disk.Through++;
+                Interlocked.Increment(ref FilesThrough);
             }
             else
             {

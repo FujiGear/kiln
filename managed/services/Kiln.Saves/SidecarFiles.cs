@@ -107,7 +107,8 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         job.DiskText = disk.Text(job.WorkMs);
         job.Head = $"Kiln.Saves: staged mod data generation {job.Gen} ({Saves.Text(job.Reason)}{(job.Late ? ", late: after the world write" : "")}" +
                    $"{(job.Snapshot ? ", snapshot staging" : "")}): {job.Manifest!["bundles"]!.AsObject().Count} bundles, {fresh} new blobs ({bytes} bytes)" +
-                   $"{(job.Replaced ? ", replacing the save request's staging before it was written" : "")}" +
+                   $"{(job.Replaced > 0 ? $", replacing {(job.Replaced == 1 ? "the earlier staging" : $"{job.Replaced} earlier stagings")} of this save before it was written (one write per save)" : "")}" +
+                   $"{(job.Held ? $", written after waiting {SaveWriter.HoldLimit.TotalMilliseconds:F0} ms for a later staging of this save that did not come" : "")}" +
                    $"{(unchanged ? ", manifest unchanged: nothing written" : "")}" +
                    $"{(same ? $", bundles as in generation {job.Gen - 1}: manifest not forced to disk" : "")}" +
                    $"{(retried != null ? $", written after a failed attempt ({retried})" : "")}";
@@ -137,7 +138,10 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             if (!disk.Exists(path))
             {
                 disk.CreateFolder(Path.GetDirectoryName(path)!);
-                WorldStore.WriteAtomic(path, data, ref disk);
+                // Written through, not forced (saves-io): the pending manifest's forced write after them is the save's one
+                // FlushFileBuffers. A blob is content-addressed and checked (sha256) by every load, so one the disk lost
+                // makes its manifest unusable, never wrong, and no older manifest names a blob new in this one.
+                WorldStore.WriteAtomic(path, data, ref disk, WorldStore.Durability.Through);
                 fresh++;
                 bytes += data.Length;
             }
@@ -174,7 +178,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         // staging with a change force their write as before.
         same = !unchanged && !job.Snapshot && !job.Late && fresh == 0 && _confirmed is { } c && c.Revision == job.Gen - 1 &&
                c.Bundles == job.Key && disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
-        if (!unchanged) WorldStore.WriteAtomic(pending, text, ref disk, force: !same);
+        if (!unchanged) WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
         job.Written = true;
         return (fresh, bytes);
     }
@@ -241,7 +245,10 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             disk.CpuMs += Since(t1);
             same = !retried && _forced != null && _confirmed is { } c && c.Revision == job.Rev - 1 && c.Bundles == bundles &&
                    disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
-            WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk, force: !same);
+            // Written through, not forced (saves-io): its data is on the disk before its rename and before the pending
+            // manifest's delete, which is what forcing gave it; the save's one forced write was its pending manifest.
+            WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk,
+                                   same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
             disk.Delete(pending);
             _confirmed = (job.Rev, unix, bundles);
             if (!same) _forced = (job.Rev, unix);
