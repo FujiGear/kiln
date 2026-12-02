@@ -101,9 +101,10 @@ internal static unsafe class ClientSkillsNative
 /// after a pause of 5 seconds starts the copying and answers from the previous copy (or none yet: null, empty). The reads
 /// write and send nothing.</para>
 /// <para><b>Changing the tree</b> (since 0.2.0-dev.32.9, mod API 0.2.37): <see cref="Unlock"/>, <see cref="Unlearn"/> and
-/// <see cref="ResetAll"/> send one request through the local player's own input, exactly as the game's skill screens do,
-/// hosted or joined; the server checks it and pays the Runes as for the player's own click (row
-/// <see cref="RequestCapability"/>). A server mod changes trees with <see cref="Progression"/> instead.</para>
+/// <see cref="ResetAll"/> send one request through the local player's own input, exactly as the game's skill screens do;
+/// the server checks it and pays the Runes as for the player's own click (row <see cref="RequestCapability"/>). Hosted
+/// worlds only: a joined client's request is unavailable until Kiln has a proven per-action acknowledgement for it
+/// (<see cref="CanRequest"/> is false; <c>Capabilities.Why</c> of the row says why). A server mod changes trees with <see cref="Progression"/> instead.</para>
 /// <para><b>Off.</b> <see cref="Capability"/> (<c>skills.client_view</c>) is off on a dedicated server, on a game build
 /// whose screen data sigdb does not qualify, and after a fault; then every member but <see cref="Available"/> throws
 /// <see cref="KilnUnavailableException"/> naming it.</para>

@@ -11,7 +11,10 @@ upgrades: [api-gear.md](api-gear.md). Signatures are the common ones; the XML do
   [Inventory transfers](#inventory-transfers-dev20). A mod item with a model of its own lies on the ground as that model
   (`VisualBlock.Dropped` names another); before dev.27 it took its base item's ground model. dev.29+ equipment sets,
   dev.28+ tool wear: [gameplay.md](gameplay.md). dev.29.15+: `Items.DisplayName(id)` is the name in the player's
-  language, also on a joined client.
+  language, also on a joined client. It is null for an id Kiln knows no name of: since dev.32.9 that includes the 244 items whose
+  only name is a debug name (character looks, test items; Kiln's lists write a look "Part: Style"). Use `ItemInfo.DisplayName`
+  (never null; `DisplayNameSource` says where the name came from) or `InventorySlot.DisplayName` when you need a string
+  (`docs/kiln/modding/display-names.md`).
 
 ## Inventory transfers (dev.20+)
 `await Items.Move(from, slot, to, count: 0)`, `MoveAll(from, to)`, `QuickStack(from, to)` keep the same gear entity and its
