@@ -3,7 +3,9 @@
 // needed an update for the game build and a Kiln mod threw in OnLoad, and only kiln.log said so). When the game first
 // reaches its main menu, Kiln's mod list (ModCatalog: Kiln mods, native mods, plugins, chain lines and every engine's mods)
 // is read once on a worker; when any need attention (the Mods page's "Needs attention": failed, or listed and missing),
-// one toast says how many and where to look. The launcher's Play page names each one with its reason (launch_state.failed).
+// one toast says how many, names at most three (then "and N more": 32.11, the player asked) and where to look. The
+// launcher's Play page names each one with its reason (launch_state.failed); the launcher shows no desktop notification
+// for it while the game runs (32.11, notice-dup: the same news twice, bottom right with the system's sound).
 //
 // A client's mods load at the menu world's first step, and Kiln.Ui starts at the first service tick after that (or in a
 // mod's OnLoad), so the game can be at its main menu already when Kiln.Ui starts, and the main menu can come before the
@@ -18,8 +20,24 @@ internal static class ModStartNotice
     private static readonly TimeSpan WaitForMods = TimeSpan.FromMinutes(3);
     private static int _armed;
 
-    /// <summary>The toast for a count (pure: tests); null when nothing needs attention.</summary>
-    internal static string? Text(int problems) => problems > 0 ? KilnText.Plural("modstart.toast", problems) : null;
+    /// <summary>The most mods the toast names; the others are "and N more" (the Mods page lists them all).</summary>
+    internal const int NamesShown = 3;
+
+    /// <summary>The toast for the mods that need attention, by name (pure: tests); null when none do. Its first line, the
+    /// count, is the toast's title; the names and where to look are its body, which kiln.ui.chrome draws a size under the
+    /// title (UiToastsLook.Split: the first line is the title).</summary>
+    internal static string? Text(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) return null;
+        var shown = string.Join(", ", names.Take(NamesShown));
+        if (names.Count > NamesShown) shown = KilnText.Plural("modstart.names_more", names.Count - NamesShown, ("names", shown));
+        return KilnText.Plural("modstart.title", names.Count) + "\n" + shown + "\n" + KilnText.T("modstart.where");
+    }
+
+    /// <summary>The names of the rows that need attention (the Mods page's "Needs attention"), in the page's order: a row's
+    /// name, else its id (pure: tests).</summary>
+    internal static List<string> Names(IEnumerable<CatalogMod> mods) =>
+        mods.Where(m => m.NeedsAttention).Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name.Trim()).ToList();
 
     /// <summary>Kiln.Ui started at this screen (pure: tests): the main menu, or a game build whose screens Kiln does not read
     /// (a client's mods load in the menu, so that is where it is).</summary>
@@ -66,9 +84,10 @@ internal static class ModStartNotice
                     return;
                 }
                 var snap = ModCatalog.Read(sources());
-                if (Text(snap.Problems) is not { } text) return;
+                var names = Names(snap.Mods);
+                if (Text(names) is not { } text) return;
                 UiEngine.AddToast(text, ToastKind.Warning, Seconds);
-                UiEngine.Log(LogLevel.Info, $"mod start notice shown: {snap.Problems} mod(s) need attention");
+                UiEngine.Log(LogLevel.Info, $"mod start notice shown: {names.Count} mod(s) need attention");
             }
             catch (Exception e)
             {
