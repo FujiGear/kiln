@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+// Host test of kiln.items.received's pure part (received_logic.h): fake committed transactions as the commit hook reads
+// them (op list, holders, pickup bit, operator, source) and the rows they make. No game, no Wine:
+//   g++ -std=c++20 -Wall -Wextra -I native/core/abi native/services/items/tests/received_test.cpp && ./a.out
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+#include <vector>
+
+#include "../received_logic.h"
+
+using namespace kitems::received;
+
+namespace {
+
+int failures = 0, passes = 0;
+void check(bool ok, const char* text) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
+    (ok ? passes : failures)++;
+}
+
+constexpr uint32_t P = 3, P2 = 4;          // two players
+constexpr uint32_t C = 1500, C2 = 1501;    // two chests
+constexpr uint32_t WOOD = 0x2b0cf1d5, IRON = 0x1111, PLANK = 0x2222, SWORD = 0x43108313;
+constexpr uint64_t slot(uint32_t inv, uint32_t k) { return static_cast<uint64_t>(inv) | (static_cast<uint64_t>(k) << 32); }
+
+Op put_new(uint32_t holder, uint64_t s, uint32_t item, uint32_t n, bool player = true) {
+    Op o;
+    o.slot = s;
+    o.item = item;
+    o.amount = n;
+    o.kind = OpKind::PutNew;
+    o.holder = holder;
+    o.player = player;
+    return o;
+}
+Op put_moved(uint32_t holder, uint64_t s, uint32_t item, uint32_t n, uint32_t pide = 0, bool player = true) {
+    Op o = put_new(holder, s, item, n, player);
+    o.kind = OpKind::PutMoved;
+    o.pide = pide;
+    return o;
+}
+Op take_moved(uint32_t holder, uint64_t s, uint32_t item, uint32_t n, uint32_t pide = 0, bool player = false) {
+    Op o = put_new(holder, s, item, n, player);
+    o.kind = OpKind::TakeMoved;
+    o.pide = pide;
+    return o;
+}
+Op take(uint32_t holder, uint64_t s, uint32_t item, uint32_t n, uint32_t pide = 0, bool player = true) {
+    Op o = take_moved(holder, s, item, n, pide, player);
+    o.kind = OpKind::Take;
+    return o;
+}
+Op other(uint32_t holder, uint64_t s) {
+    Op o = put_new(holder, s, 0, 0);
+    o.kind = OpKind::Other;
+    return o;
+}
+
+struct Run {
+    std::vector<Row> rows;
+    bool truncated = false;
+};
+// classify, then what the hook does after the commit (pides[k]: the item entity op k's slot holds), then finish
+Run run(std::vector<Op> ops, const Tx& tx, uint32_t cap = 64, std::vector<uint32_t> pides = {}) {
+    std::vector<Row> rows(cap);
+    bool used[512];
+    const Result r = classify(ops.data(), static_cast<uint32_t>(ops.size()), tx, rows.data(), cap, used);
+    for (uint32_t i = 0; i < r.rows; ++i)
+        if (rows[i].read_after && rows[i].op < pides.size()) rows[i].r.pide = pides[rows[i].op];
+    const uint32_t n = finish(rows.data(), r.rows);
+    rows.resize(n);
+    return {rows, r.truncated};
+}
+
+// row i, or an empty one when there are fewer rows (a failed check, never a crash)
+const KilnItemsReceived& at(const Run& r, size_t i) {
+    static const KilnItemsReceived none{};
+    return i < r.rows.size() ? r.rows[i].r : none;
+}
+
+Tx game_tx(uint32_t op = 0, uint32_t source = 0, bool pickup = false) {
+    Tx t;
+    t.operator_entity = op;
+    t.source = source;
+    t.pickup = pickup;
+    t.step = 4711;
+    return t;
+}
+Tx kiln_tx(KilnOwner owner, uint64_t ticket) {
+    Tx t = game_tx();
+    t.kiln = true;
+    t.owner = owner;
+    t.ticket = ticket;
+    return t;
+}
+
+}  // namespace
+
+int main() {
+    // 1. the game's pickup of a loose item: created, the drop named as the source, the pickup notice sent
+    {
+        auto r = run({put_new(P, slot(P, 2), WOOD, 5)}, game_tx(P, 900, true));
+        check(r.rows.size() == 1 && at(r, 0).player == P && at(r, 0).item == WOOD && at(r, 0).count == 5 &&
+                  at(r, 0).slot == slot(P, 2),
+              "world pickup: one row, the player, the item, 5, the slot");
+        check(at(r, 0).kind == KILN_RECEIVED_WORLD && at(r, 0).source == 900 && at(r, 0).flags == KILN_RECEIVED_PICKUP &&
+                  at(r, 0).step == 4711 && at(r, 0).rarity == 0xFF,
+              "world pickup: kind World, source = the drop, the game's pickup notice, the step, no rarity");
+    }
+    // 2. a Kiln give that tops up one stack and fills another slot: one row for the player, the first slot
+    {
+        auto r = run({put_new(P, slot(P, 0), WOOD, 3), put_new(P, slot(P, 5), WOOD, 2)}, kiln_tx(77, 12));
+        check(r.rows.size() == 1 && at(r, 0).count == 5 && at(r, 0).slot == slot(P, 0) &&
+                  at(r, 0).kind == KILN_RECEIVED_CREATED && at(r, 0).source == 0,
+              "Kiln give over two slots: one row of 5 at the first slot, Created, no source");
+        check(at(r, 0).flags == KILN_RECEIVED_BY_KILN && at(r, 0).owner == 77 && at(r, 0).ticket == 12,
+              "Kiln give: BY_KILN with the request's owner and ticket, no pickup notice (no Notify)");
+    }
+    // 3. Items.Move from a chest into a player (the take half from the chest, the put half into two player slots)
+    {
+        auto r = run({take_moved(C, slot(C, 1), WOOD, 10), put_moved(P, slot(P, 3), WOOD, 6), put_moved(P, slot(P, 4), WOOD, 4)},
+                     kiln_tx(77, 13));
+        check(r.rows.size() == 1 && at(r, 0).count == 10 && at(r, 0).kind == KILN_RECEIVED_INVENTORY &&
+                  at(r, 0).source == C && at(r, 0).slot == slot(P, 3),
+              "Kiln move from a chest: one row of 10, Inventory, source = the chest");
+        check(!(at(r, 0).flags & KILN_RECEIVED_PICKUP), "a plain Kiln move sends no pickup notice (operator 0, flags 0)");
+    }
+    // 4. the same move like a pickup (armed at the commit: pickup bit, operator = the player, source = the chest)
+    {
+        Tx t = kiln_tx(77, 14);
+        t.pickup = true;
+        t.operator_entity = P;
+        t.source = C;
+        auto r = run({take_moved(C, slot(C, 1), WOOD, 10), put_moved(P, slot(P, 3), WOOD, 10)}, t);
+        check(r.rows.size() == 1 && at(r, 0).flags == (KILN_RECEIVED_PICKUP | KILN_RECEIVED_BY_KILN) &&
+                  at(r, 0).source == C && at(r, 0).kind == KILN_RECEIVED_INVENTORY,
+              "move like a pickup: PICKUP and BY_KILN, from the chest");
+    }
+    // 5. gear from a chest keeps its item entity; the game's own drag (no Kiln tag)
+    {
+        auto r = run({take_moved(C, slot(C, 0), SWORD, 1, 555), put_moved(P, slot(P, 6), SWORD, 1, 555)}, game_tx(P));
+        check(r.rows.size() == 1 && at(r, 0).pide == 555 && at(r, 0).count == 1 && at(r, 0).source == C &&
+                  at(r, 0).flags == KILN_RECEIVED_GEAR,
+              "gear from a chest by the player's drag: its item entity, GEAR, from the chest, not Kiln's");
+    }
+    // 6.-9. inside one player's inventories: nothing is received
+    {
+        auto split = run({take_moved(P, slot(P, 0), WOOD, 5, 0, true), put_moved(P, slot(P, 7), WOOD, 5)}, game_tx(P));
+        check(split.rows.empty(), "a split (half a stack to another slot of the same player): no row");
+        auto merge = run({take_moved(P, slot(P, 1), WOOD, 40, 0, true), put_moved(P, slot(P, 0), WOOD, 40)}, game_tx(P));
+        check(merge.rows.empty(), "a merge of two stacks of the same player: no row");
+        auto sort = run({take_moved(P, slot(P, 0), WOOD, 100, 0, true), take_moved(P, slot(P, 1), IRON, 7, 0, true),
+                         take_moved(P, slot(P, 2), WOOD, 50, 0, true), put_moved(P, slot(P, 0), IRON, 7),
+                         put_moved(P, slot(P, 1), WOOD, 150)},
+                        game_tx(P));
+        check(sort.rows.empty(), "the game's sort of a player's inventory: no row");
+        auto equip = run({other(P, slot(P2, 0)), take_moved(P, slot(P, 4), SWORD, 1, 9, true), put_moved(P, slot(100, 0), SWORD, 1, 9),
+                          take_moved(P, slot(100, 1), SWORD, 1, 8, true), put_moved(P, slot(P, 4), SWORD, 1, 8)},
+                         game_tx(P));
+        check(equip.rows.empty(), "equip with a swap (two item entities moved inside, selection ops): no row");
+        auto replace = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD, 1)}, kiln_tx(5, 1), 64, {0, 10});
+        check(replace.rows.empty(), "Kiln's REPLACE (the old item entity taken, a new one created in place): no row");
+    }
+    // 10. crafting into the player: inputs taken, the output created
+    {
+        auto r = run({take(P, slot(P, 0), WOOD, 4), put_new(P, slot(P, 2), PLANK, 1)}, game_tx(P, 0, true));
+        check(r.rows.size() == 1 && at(r, 0).item == PLANK && at(r, 0).kind == KILN_RECEIVED_CREATED &&
+                  (at(r, 0).flags & KILN_RECEIVED_PICKUP),
+              "crafting output: the plank only, Created, with the game's pickup notice");
+    }
+    // 11. a gift from one player to another
+    {
+        auto r = run({take_moved(P, slot(P, 0), IRON, 7, 0, true), put_moved(P2, slot(P2, 1), IRON, 7)}, game_tx(P));
+        check(r.rows.size() == 1 && at(r, 0).player == P2 && at(r, 0).source == P && at(r, 0).kind == KILN_RECEIVED_INVENTORY &&
+                  !(at(r, 0).flags & KILN_RECEIVED_PICKUP),
+              "a gift: the receiving player only, from the giver; no pickup notice (the giver is the operator)");
+    }
+    // 12. into a chest, a villager or a player storage holder: not a player
+    {
+        auto r = run({take_moved(P, slot(P, 0), WOOD, 5, 0, true), put_moved(C, slot(C, 0), WOOD, 5, 0, false),
+                      put_new(C2, slot(C2, 0), IRON, 3, false)},
+                     game_tx());
+        check(r.rows.empty(), "items into chests (from a player, or created): no row");
+    }
+    // 13. a partial move: only what moved is in the ops
+    {
+        auto r = run({take_moved(C, slot(C, 0), WOOD, 6), put_moved(P, slot(P, 0), WOOD, 6)}, kiln_tx(77, 20));
+        check(r.rows.size() == 1 && at(r, 0).count == 6, "a partial move (6 of 10 fit): a row of 6");
+    }
+    // 14. nothing arrives (a take, a destroy, water)
+    {
+        auto r = run({take(P, slot(P, 0), WOOD, 5), other(P, slot(P, 1))}, game_tx(P, 0, true));
+        check(r.rows.empty(), "takes and other ops only: no row");
+    }
+    // 15. more rows than the capacity
+    {
+        auto r = run({take_moved(C, slot(C, 0), SWORD, 1, 1), take_moved(C, slot(C, 1), SWORD, 1, 2),
+                      take_moved(C, slot(C, 2), SWORD, 1, 3), put_moved(P, slot(P, 0), SWORD, 1, 1),
+                      put_moved(P, slot(P, 1), SWORD, 1, 2), put_moved(P, slot(P, 2), SWORD, 1, 3)},
+                     game_tx(), 2);
+        check(r.truncated && r.rows.size() == 2 && at(r, 0).pide == 1 && at(r, 1).pide == 2,
+              "three pieces of gear and room for two rows: the first two, truncated");
+    }
+    // 16. created gear: the item entity is read after the commit; each piece its own row, plain items merge
+    {
+        auto r = run({put_new(P, slot(P, 0), SWORD, 1), put_new(P, slot(P, 1), SWORD, 1), put_new(P, slot(P, 2), WOOD, 2),
+                      put_new(P, slot(P, 3), WOOD, 3)},
+                     kiln_tx(9, 30), 64, {4242, 4243, 0, 0});
+        check(r.rows.size() == 3 && at(r, 0).pide == 4242 && at(r, 1).pide == 4243 &&
+                  (at(r, 0).flags & KILN_RECEIVED_GEAR) && at(r, 2).item == WOOD && at(r, 2).count == 5 &&
+                  !(at(r, 2).flags & KILN_RECEIVED_GEAR),
+              "two created swords (item entities read after the commit) and 5 wood over two slots: three rows");
+    }
+    // 17. the game's loot-all of a container: several items, one row each, the container as the source
+    {
+        Tx t = game_tx(P, C, true);
+        auto r = run({take_moved(C, slot(C, 0), WOOD, 20), put_moved(P, slot(P, 0), WOOD, 20), take_moved(C, slot(C, 1), IRON, 4),
+                      put_moved(P, slot(P, 1), IRON, 4), take_moved(C, slot(C, 2), SWORD, 1, 77), put_moved(P, slot(P, 2), SWORD, 1, 77)},
+                     t);
+        check(r.rows.size() == 3 && at(r, 0).item == WOOD && at(r, 1).item == IRON && at(r, 2).pide == 77,
+              "loot-all: wood, iron and the sword, in the transaction's order");
+        bool all = true;
+        for (auto& row : r.rows) all = all && row.r.source == C && row.r.kind == KILN_RECEIVED_INVENTORY && (row.r.flags & KILN_RECEIVED_PICKUP);
+        check(all, "loot-all: each from the container, with the game's pickup notice");
+    }
+    // 18. a put with no take anywhere in the transaction: Unknown, the transaction's source when it has one
+    {
+        auto r = run({put_moved(P, slot(P, 0), IRON, 2)}, game_tx(0, 1234));
+        check(r.rows.size() == 1 && at(r, 0).kind == KILN_RECEIVED_UNKNOWN && at(r, 0).source == 1234,
+              "a moved stack with no take: Unknown, the transaction's source");
+    }
+    // 19. the net: 3 wood out of the player and 5 in from a chest in one transaction
+    {
+        auto r = run({take_moved(P, slot(P, 0), WOOD, 3, 0, true), put_moved(C2, slot(C2, 0), WOOD, 3, 0, false),
+                      take_moved(C, slot(C, 0), WOOD, 5), put_moved(P, slot(P, 1), WOOD, 5)},
+                     game_tx());
+        check(r.rows.size() == 1 && at(r, 0).count == 2 && at(r, 0).source == C, "3 out and 5 in: a row of 2 from the chest");
+    }
+    // 20. an arrival whose holder was not found is skipped (never a guess)
+    {
+        Op o = put_new(0, slot(77, 0), WOOD, 5);
+        o.player = true;
+        auto r = run({o}, game_tx());
+        check(r.rows.empty(), "an arrival with no holder found: no row");
+    }
+    std::printf("received logic: %d passed, %d failed\n", passes, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

@@ -25,6 +25,19 @@ done
 # the transfer hooks' world check and the sort's kept slots (xfer_logic.h, EMBER #1) on the host (no Wine, no game)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
+# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11): which items of a committed transaction players
+# received, and from where, on fake transactions (no Wine, no game)
+echo "== received_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
+  "$here/received_test.cpp" -o "$KILN_OUT/received_test" && "$KILN_OUT/received_test" || fail=1
+# the items received / move like a pickup sigdb rows on read-only exe copies (never run); every copy given is checked
+echo "== received_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} ]]; then
+  python3 -I "$here/received_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_SERVER_NEW_EXE:+--exe "$KILN_SERVER_NEW_EXE"} \
+    ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"} || fail=1
+else
+  echo "SKIP items received signatures: supply KILN_SERVER_EXE and/or KILN_CLIENT_EXE static copies"
+fi
 # kiln.items.inventory_kinds' pure part (inventory_kinds_logic.h, GitHub issue #138) on the host (no Wine, no game)
 echo "== inventory_kinds_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_test.cpp" -o "$KILN_OUT/inventory_kinds_test" &&
