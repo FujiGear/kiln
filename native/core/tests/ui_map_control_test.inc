@@ -268,6 +268,7 @@ void reset() {
     fake::ticks = 50000;
     fake::hooks_outside_tick = 0;
     fake::tick_available = true;
+    fake::refused_mid = 0;
 }
 
 // ---- the tests ----
@@ -1013,6 +1014,41 @@ void hooks_on_the_ui_tick() {
           "and kiln.map is unavailable from then on");
 }
 
+// A control mid can fail independently while both frame links install. Its pre-tick requests must not wait for
+// NOT_SEEN (or report NOT_OPEN), and the operations whose hooks installed must remain queued and usable.
+void individual_hook_failures_end_waiters() {
+    FakeGame g;
+    zoom_view(g);
+    const uint32_t ops[] = {KILN_MAP_OP_CLOSE, KILN_MAP_OP_OPEN, KILN_MAP_OP_SWITCH_TAB};
+    const uintptr_t sites[] = {0x4000, 0x6000, 0x5000};
+    for (size_t i = 0; i < 3; ++i) {
+        reset();
+        fake::refused_mid = sites[i];
+        state_now();
+        uint64_t failed = 0, unaffected = 0;
+        CHECK(ask(ops[i], &failed, 0, KILN_MAP_SCREEN_STANDALONE, KILN_MAP_TAB_MAP) == KILN_OK &&
+                  center(&unaffected, 10, 10) == KILN_OK,
+              "a request for op %u and an unaffected CENTER queue before the tick", ops[i]);
+        uint64_t dependent = 0;
+        const size_t refused = ops[i] == KILN_MAP_OP_SWITCH_TAB ? 2 : 1;
+        if (ops[i] == KILN_MAP_OP_SWITCH_TAB)
+            CHECK(ask(KILN_MAP_OP_OPEN, &dependent, 0, KILN_MAP_SCREEN_MENU_TAB) == KILN_OK,
+                  "OPEN as a menu tab also queues while the tab hook is planned");
+        fake::tick();
+        CHECK(ended.size() == refused && ended[0].r.id == failed && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+                  state_now().pending == 1 && !(state_now().ops & (1u << ops[i])),
+              "op %u's mid refused independently: its waiter ends UNAVAILABLE at the tick, CENTER stays", ops[i]);
+        if (dependent)
+            CHECK(ended.size() == 2 && ended[1].r.id == dependent && ended[1].r.why == KILN_MAP_WHY_UNAVAILABLE,
+                  "a failed tab hook also ends the queued OPEN as a menu tab UNAVAILABLE before any toggle");
+        g_ui = Ui{kMap, true, kTabMap};
+        frame(g);
+        CHECK(ended.size() == refused + 1 && ended.back().r.id == unaffected && ended.back().r.status == KILN_MAP_DONE &&
+                  focuses.size() == 1 && state_now().pending == 0,
+              "op %u off: the unaffected CENTER still succeeds once", ops[i]);
+    }
+}
+
 void run() {
     install();
     abi_and_availability();
@@ -1025,6 +1061,7 @@ void run() {
     switch_tabs();
     open_map();
     hooks_on_the_ui_tick();
+    individual_hook_failures_end_waiters();
     centre_on();
     centre_refusals();
     centre_availability();

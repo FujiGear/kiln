@@ -1030,22 +1030,25 @@ struct MapInstaller {
     MapInstaller() { set_installer(kListMap, &install_map); }
 } g_map_installer;
 
-// kiln.ui's UI tick, after the game's UI frame (the UI thread): puts the planned hooks in once. A refused install ends
-// the requests made while it was planned (UNAVAILABLE), here: no frame link will.
+// kiln.ui's UI tick, after the game's UI frame (the UI thread): puts the planned hooks in once. A refused install
+// (the view's links or an individual control mid) ends its queued requests UNAVAILABLE here; the others keep waiting.
 void on_map_tick(uint64_t, void*) {
     if (g_inst.load(std::memory_order_acquire) != 1) return;
     std::lock_guard lk(inst_mu());
     if (g_inst.load(std::memory_order_acquire) != 1) return;
     const bool ok = ensure_installed(kListMap);
     g_inst.store(ok ? 2 : -1, std::memory_order_release);
-    if (ok) return;
     std::vector<Ended> ended;
     {
         std::lock_guard cl(ctl_mu());
+        const uint32_t ops = g_ctl.ops.load();
         for (Req& q : g_reqs)
-            end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
-                       "kiln.map could not put its hooks in (kiln.log says why): nothing was done");
-        g_reqs.clear();
+            if (!ok || !(ops & (1u << q.op)) ||
+                (q.op == KILN_MAP_OP_OPEN && q.screen == KILN_MAP_SCREEN_MENU_TAB &&
+                 !(ops & (1u << KILN_MAP_OP_SWITCH_TAB))))
+                end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
+                           "kiln.map could not put this operation's hooks in (kiln.log says why): nothing was done");
+        g_reqs.erase(std::remove_if(g_reqs.begin(), g_reqs.end(), [](const Req& q) { return q.ended; }), g_reqs.end());
         ended.swap(g_ended);
     }
     deliver(ended);

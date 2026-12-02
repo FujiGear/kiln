@@ -77,6 +77,7 @@ struct Mid {
 };
 std::vector<Mid> mids;
 KilnResult hook_result = KILN_OK;
+uintptr_t refused_mid = 0;
 std::vector<std::string> logs;
 int frame_calls = 0, draw_calls = 0;
 // kiln.ui's post-frame UI tick (subscribe_ui_tick): kiln.map puts its hooks in there (map-178 review); every hook records
@@ -147,6 +148,7 @@ void install() {
     e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
         if (!in_tick) ++hooks_outside_tick;
         if (hook_result != KILN_OK) return hook_result;
+        if (t == refused_mid) return KILN_ERR_UNAVAILABLE;
         mids.push_back({t, label, fn});
         return KILN_OK;
     };
