@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.ui's chat history (GitHub issue 44, phase 1) on the client: Up/Down in the game's chat field (client 26430625, enshrouded.exe 5d9ef2f1). Evidence: docs/re/chat-input.md. TextInputProcess(widget, &result, &label, mode) runs one text field for one UI frame on the UI thread; it writes result {u32 event (0 none, 1 Enter, 2 Escape), u8} and returns &result in rax. The HUD chat (HudChatWindow) and the Social tab (SocialChat) each call it once: Kiln acts only on those two calls, told apart by their return addresses HudInputReturn and SocialInputReturn. The field's widget keeps the caller's chat string at widget+widget.buffer: a pointer to {char* data, u64 length, u64 capacity} (UTF-8, capacity 0x400), the very bytes the caller sends on Enter. TextInputState(widget, state.hash, 1) returns the field's persistent state block (the UI's hash-keyed state store, 0x1990 bytes, freed when the field is not drawn for a frame); its byte state+state.editing is set while the field has typing focus, and state+state.edit is the field's editor. The editor's own text is UTF-32 (one u32 per character, length in characters), so Kiln never reads it. EditSetText(&result, editor, &{data, length}) is the game's own replace-the-text (UTF-8 in; clears the undo history, cursor and selection to the end); the chat calls it with an empty string after sending. Its result is 8 bytes {u8 error, u32 at +4}; error 0 is success. TextInputEdit is TextInputProcess's editing callee, where the layout constants are captured.",
+  "comment": "kiln.ui's chat history (GitHub issue 44, phase 1) on the client: Up/Down in the game's chat field (client 26430625, enshrouded.exe 5d9ef2f1). Evidence: docs/re/chat-input.md. TextInputProcess(widget, &result, &label, mode) runs one text field for one UI frame on the UI thread; it writes result {u32 event (0 none, 1 Enter, 2 Escape), u8} and returns &result in rax. The HUD chat (HudChatWindow) and the Social tab (SocialChat) each call it once: Kiln acts only on those two calls, told apart by their return addresses HudInputReturn and SocialInputReturn. The field's widget keeps the caller's chat string at widget+widget.buffer: a pointer to {char* data, u64 length, u64 capacity} (UTF-8, capacity 0x400), the very bytes the caller sends on Enter. TextInputState(widget, state.hash, 1) returns the field's persistent state block (the UI's hash-keyed state store, 0x1990 bytes, freed when the field is not drawn for a frame); its byte state+state.editing is set while the field has typing focus, and state+state.edit is the field's editor. The editor's own text is UTF-32 (one u32 per character, length in characters), so Kiln never reads it. EditSetText(&result, editor, &{data, length}) is the game's own replace-the-text (UTF-8 in; clears the undo history, cursor and selection to the end); the chat calls it with an empty string after sending. Its result is 8 bytes {u8 error, u32 at +4}; error 0 is success. TextInputEdit is TextInputProcess's editing callee, where the layout constants are captured. chat.ui.offline (lane chat-offline, 0.2.0-dev.32.11): the game's own chat in an offline world. In a session of area Offline the client draws no HUD chat (HudChatGate: the HUD dispatcher's `cmp byte [play+play.online], bl` before its call of HudChatWindow; play.online is written every client update as session area != Offline) and Enter does not open it (ChatOpenGate: the client input program's `cmp byte [rbp+..], 0` of CommunicationSetup.isTextChatEnabled before it asks for HUD screen TextChat; the pattern starts at the Social screen's play.online test just before it, the second capture of play.online). Kiln's mid hooks there only change where the game's code goes on (HudChatGateOpen: the screen test after the je; ChatOpenGateOpen: the screen request), and only when play.online is 0. HudSendCall is HudChatWindow's call of QueueChatMessage (rdx = {char* data, u64 length} of the line, then `test al, al`); HudSendReturn the instruction after it: offline, Kiln takes the line and skips the call with al = 1. Evidence: out/chat-offline/ROOT-CAUSE.md (lane), docs/re/chat-input.md 'Offline worlds'. Qualified statically on 26430625, 27054636 and 27063612: control flow is redirected, so a build is on only when it was measured.",
   "symbols": {
     "chatui/TextInputProcess": {
       "find": [
@@ -162,6 +162,62 @@
           "pattern": "8B C1 89 8F {chatui/edit.cursor:d32} 89 87 44 19 00 00 41 89 06"
         }
       ]
+    },
+    "chatui/HudChatGate": {
+      "find": [
+        {
+          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 ?? ?? ?? ?? 83 E9 01 74 ?? 83 E9 1C 74 ?? 83 E9 02 74 ?? 83 F9 0C 75 ?? E8 {chatui/HudChatWindow:rel32}",
+          "offset": 14
+        }
+      ]
+    },
+    "chatui/HudChatGateOpen": {
+      "find": [
+        {
+          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 ?? ?? ?? ?? 83 E9 01 74 ?? 83 E9 1C 74 ?? 83 E9 02 74 ?? 83 F9 0C 75 ?? E8 {chatui/HudChatWindow:rel32}",
+          "offset": 22
+        }
+      ]
+    },
+    "chatui/ChatOpenGate": {
+      "find": [
+        {
+          "pattern": "41 80 BF {chatui/play.online:d32} 00 74 ?? B2 2C 49 8B CF E8 ?? ?? ?? ?? B2 ?? 49 8B CE E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? B2 ?? 49 8B CE E8 ?? ?? ?? ?? 84 C0 74 ?? 80 BD ?? ?? ?? ?? 00 74 ?? B2 2B 49 8B CF E8",
+          "offset": 49
+        }
+      ]
+    },
+    "chatui/ChatOpenGateOpen": {
+      "find": [
+        {
+          "pattern": "41 80 BF {chatui/play.online:d32} 00 74 ?? B2 2C 49 8B CF E8 ?? ?? ?? ?? B2 ?? 49 8B CE E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? B2 ?? 49 8B CE E8 ?? ?? ?? ?? 84 C0 74 ?? 80 BD ?? ?? ?? ?? 00 74 ?? B2 2B 49 8B CF E8",
+          "offset": 58
+        }
+      ]
+    },
+    "chatui/HudSendCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/HudChatWindow",
+            "size": 8192
+          },
+          "pattern": "48 8D 54 24 70 48 89 4C 24 78 44 8B CF 48 8B 0D ?? ?? ?? ?? 45 33 C0 48 89 44 24 70 89 7C 24 20 E8 {emf/QueueChatMessage:rel32} 84 C0 0F 84",
+          "offset": 32
+        }
+      ]
+    },
+    "chatui/HudSendReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/HudChatWindow",
+            "size": 8192
+          },
+          "pattern": "48 8D 54 24 70 48 89 4C 24 78 44 8B CF 48 8B 0D ?? ?? ?? ?? 45 33 C0 48 89 44 24 70 89 7C 24 20 E8 {emf/QueueChatMessage:rel32} 84 C0 0F 84",
+          "offset": 37
+        }
+      ]
     }
   },
   "constants": {
@@ -184,6 +240,9 @@
       "min_votes": 1
     },
     "chatui/edit.cursor": {
+      "min_votes": 2
+    },
+    "chatui/play.online": {
       "min_votes": 2
     }
   },
@@ -217,6 +276,48 @@
         "chatui/widget.node",
         "chatui/edit.cursor"
       ]
+    },
+    "chat.ui.offline": {
+      "symbols": [
+        "chatui/HudChatWindow",
+        "chatui/HudChatGate",
+        "chatui/HudChatGateOpen",
+        "chatui/ChatOpenGate",
+        "chatui/ChatOpenGateOpen",
+        "emf/QueueChatMessage",
+        "chatui/HudSendCall",
+        "chatui/HudSendReturn"
+      ],
+      "constants": [
+        "chatui/play.online"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "chatui/play.online": 4604258
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "chatui/play.online": 4618034
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "chatui/play.online": 4618034
+            }
+          }
+        ]
+      }
     }
   }
 }
