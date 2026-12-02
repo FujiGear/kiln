@@ -10,6 +10,19 @@ Kiln.ArgumentType
 Kiln.ArgumentType.ArgumentType() -> void
 Kiln.Chat
 Kiln.Chat.Diagnostics
+Kiln.Chat.Styles
+Kiln.ChatClick
+Kiln.ChatClick.Player.get -> Kiln.ChatPlayer!
+Kiln.ChatClick.PlayerName.get -> string!
+Kiln.ChatClick.PlayerRef.get -> Kiln.PlayerRef
+Kiln.ChatClick.UsesLeft.get -> int
+Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Click = 4 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.LineColor = 2 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Log = 8 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.NameColor = 16 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.None = 0 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.Rich = 1 -> Kiln.ChatClientFeatures
 Kiln.ChatLine
 Kiln.ChatLine.Account.get -> ulong
 Kiln.ChatLine.Account.init -> void
@@ -21,6 +34,8 @@ Kiln.ChatLine.Deconstruct(out uint Type, out uint Connection, out ulong Account,
 Kiln.ChatLine.Equals(Kiln.ChatLine other) -> bool
 Kiln.ChatLine.ReaderMask.get -> uint
 Kiln.ChatLine.ReaderMask.init -> void
+Kiln.ChatLine.Tag2.get -> uint
+Kiln.ChatLine.Tag2.init -> void
 Kiln.ChatLine.Text.get -> string!
 Kiln.ChatLine.Text.init -> void
 Kiln.ChatLine.Type.get -> uint
@@ -92,9 +107,51 @@ Kiln.ChatStatus.Sent.get -> ulong
 Kiln.ChatStatus.Sent.init -> void
 Kiln.ChatStatus.Subscribers.get -> int
 Kiln.ChatStatus.Subscribers.init -> void
+Kiln.ChatText
+Kiln.ChatText.Append(Kiln.ChatText! text) -> Kiln.ChatText!
+Kiln.ChatText.Append(string! text) -> Kiln.ChatText!
+Kiln.ChatText.Bold(bool on = true) -> Kiln.ChatText!
+Kiln.ChatText.Children.get -> System.Collections.Generic.IReadOnlyList<Kiln.ChatText!>!
+Kiln.ChatText.Click.get -> Kiln.ClickAction?
+Kiln.ChatText.Color(Kiln.TextColor color) -> Kiln.ChatText!
+Kiln.ChatText.Content.get -> string!
+Kiln.ChatText.Hover.get -> Kiln.ChatText?
+Kiln.ChatText.Italic(bool on = true) -> Kiln.ChatText!
+Kiln.ChatText.Kind.get -> Kiln.TextKind
+Kiln.ChatText.OnClick(Kiln.ClickAction! action) -> Kiln.ChatText!
+Kiln.ChatText.OnHover(Kiln.ChatText! text) -> Kiln.ChatText!
+Kiln.ChatText.Plain.get -> string!
+Kiln.ChatText.Strikethrough(bool on = true) -> Kiln.ChatText!
+Kiln.ChatText.Style.get -> Kiln.ChatTextStyle
+Kiln.ChatText.ToMarkup() -> string!
+Kiln.ChatText.Underline(bool on = true) -> Kiln.ChatText!
+Kiln.ChatTextStyle
+Kiln.ChatTextStyle.Bold.get -> bool
+Kiln.ChatTextStyle.Bold.init -> void
+Kiln.ChatTextStyle.ChatTextStyle() -> void
+Kiln.ChatTextStyle.ChatTextStyle(Kiln.TextColor Color, bool Bold, bool Italic, bool Underline, bool Strikethrough) -> void
+Kiln.ChatTextStyle.Color.get -> Kiln.TextColor
+Kiln.ChatTextStyle.Color.init -> void
+Kiln.ChatTextStyle.Deconstruct(out Kiln.TextColor Color, out bool Bold, out bool Italic, out bool Underline, out bool Strikethrough) -> void
+Kiln.ChatTextStyle.Equals(Kiln.ChatTextStyle other) -> bool
+Kiln.ChatTextStyle.Italic.get -> bool
+Kiln.ChatTextStyle.Italic.init -> void
+Kiln.ChatTextStyle.Strikethrough.get -> bool
+Kiln.ChatTextStyle.Strikethrough.init -> void
+Kiln.ChatTextStyle.Underline.get -> bool
+Kiln.ChatTextStyle.Underline.init -> void
 Kiln.ChoiceAttribute
 Kiln.ChoiceAttribute.ChoiceAttribute(params string![]! options) -> void
 Kiln.ChoiceAttribute.Options.get -> string![]!
+Kiln.ClickAction
+Kiln.ClickAction.Kind.get -> Kiln.ClickKind
+Kiln.ClickAction.Value.get -> string!
+Kiln.ClickKind
+Kiln.ClickKind.Callback = 4 -> Kiln.ClickKind
+Kiln.ClickKind.Copy = 2 -> Kiln.ClickKind
+Kiln.ClickKind.OpenUrl = 3 -> Kiln.ClickKind
+Kiln.ClickKind.Run = 0 -> Kiln.ClickKind
+Kiln.ClickKind.Suggest = 1 -> Kiln.ClickKind
 Kiln.CommandAttribute
 Kiln.CommandAttribute.Aliases.get -> string![]!
 Kiln.CommandAttribute.Aliases.init -> void
@@ -125,6 +182,7 @@ Kiln.CommandContext.Command.get -> Kiln.CommandInfo!
 Kiln.CommandContext.Count.get -> int
 Kiln.CommandContext.Double(int index) -> double
 Kiln.CommandContext.Fail(string! message) -> void
+Kiln.CommandContext.FailRich(Kiln.ChatText! message) -> void
 Kiln.CommandContext.Get<T>(string! name) -> T
 Kiln.CommandContext.GetOrDefault<T>(string! name, T fallback) -> T
 Kiln.CommandContext.Has(string! name) -> bool
@@ -136,6 +194,7 @@ Kiln.CommandContext.Node.get -> Kiln.CommandNode?
 Kiln.CommandContext.Output.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.CommandContext.Player(int index) -> Kiln.ChatPlayer!
 Kiln.CommandContext.Reply(string! text) -> void
+Kiln.CommandContext.ReplyRich(Kiln.ChatText! text) -> void
 Kiln.CommandContext.Rest(int index) -> string!
 Kiln.CommandContext.Source.get -> Kiln.CommandSource!
 Kiln.CommandContext.TryGet<T>(string! name, out T value) -> bool
@@ -261,6 +320,19 @@ Kiln.Selectors
 Kiln.ServerLineStyle
 Kiln.ServerLineStyle.Notice = 0 -> Kiln.ServerLineStyle
 Kiln.ServerLineStyle.Spoken = 1 -> Kiln.ServerLineStyle
+Kiln.TextColor
+Kiln.TextColor.Equals(Kiln.TextColor other) -> bool
+Kiln.TextColor.IsInherit.get -> bool
+Kiln.TextColor.Rgb.get -> int
+Kiln.TextColor.TextColor() -> void
+Kiln.TextColor.TextColor(uint value) -> void
+Kiln.TextColor.Value.get -> uint
+Kiln.TextKind
+Kiln.TextKind.Image = 5 -> Kiln.TextKind
+Kiln.TextKind.Item = 1 -> Kiln.TextKind
+Kiln.TextKind.Key = 4 -> Kiln.TextKind
+Kiln.TextKind.Player = 3 -> Kiln.TextKind
+Kiln.TextKind.Text = 0 -> Kiln.TextKind
 Kiln.TimeOfDayAttribute
 Kiln.TimeOfDayAttribute.TimeOfDayAttribute() -> void
 Kiln.UnknownCommandPolicy
@@ -280,6 +352,9 @@ override Kiln.ChatPlayer.Equals(object? obj) -> bool
 override Kiln.ChatPlayer.GetHashCode() -> int
 override Kiln.ChatPlayer.ToString() -> string!
 override Kiln.ChatStatus.GetHashCode() -> int
+override Kiln.ChatText.ToString() -> string!
+override Kiln.ChatTextStyle.GetHashCode() -> int
+override Kiln.ClickAction.ToString() -> string!
 override Kiln.CommandCompletion.Equals(object? obj) -> bool
 override Kiln.CommandCompletion.GetHashCode() -> int
 override Kiln.CommandCompletion.ToString() -> string!
@@ -290,6 +365,8 @@ override Kiln.EntitySelector.ToString() -> string!
 override Kiln.LiteralNode.Display.get -> string!
 override Kiln.SelectedEntity.GetHashCode() -> int
 override Kiln.SelectedEntity.ToString() -> string!
+override Kiln.TextColor.GetHashCode() -> int
+override Kiln.TextColor.ToString() -> string!
 static Kiln.Arg.Bool() -> Kiln.ArgumentType!
 static Kiln.Arg.Choice(params string![]! options) -> Kiln.ArgumentType!
 static Kiln.Arg.Double(double min = -1.7976931348623157E+308, double max = 1.7976931348623157E+308) -> Kiln.ArgumentType!
@@ -309,6 +386,8 @@ static Kiln.Arg.TimeOfDay() -> Kiln.ArgumentType!
 static Kiln.Arg.Word() -> Kiln.ArgumentType!
 static Kiln.Chat.Available.get -> bool
 static Kiln.Chat.Broadcast(string! text) -> int
+static Kiln.Chat.BroadcastRich(Kiln.ChatText! text) -> int
+static Kiln.Chat.ClientFeatures(Kiln.EntityId player) -> Kiln.ChatClientFeatures
 static Kiln.Chat.Diagnostics.Inject(uint connection, string! text) -> void
 static Kiln.Chat.Diagnostics.LastLine() -> Kiln.ChatLine?
 static Kiln.Chat.FindPlayer(Kiln.EntityId entity) -> Kiln.ChatPlayer?
@@ -321,8 +400,13 @@ static Kiln.Chat.ServerLines.set -> void
 static Kiln.Chat.ServerPrefix.get -> string!
 static Kiln.Chat.ServerPrefix.set -> void
 static Kiln.Chat.Status.get -> Kiln.ChatStatus
+static Kiln.Chat.Styles.NameColor(Kiln.PlayerRef player, Kiln.TextColor color) -> void
+static Kiln.Chat.Styles.NameColorOf(Kiln.PlayerRef player) -> Kiln.TextColor
+static Kiln.Chat.Styles.Prefix(Kiln.ChatText? prefix) -> void
 static Kiln.Chat.Tell(Kiln.EntityId player, string! text) -> bool
 static Kiln.Chat.TellIfOnline(Kiln.PlayerRef player, string! text) -> bool
+static Kiln.Chat.TellRich(Kiln.EntityId player, Kiln.ChatText! text) -> bool
+static Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef player, Kiln.ChatText! text) -> bool
 static Kiln.ChatLine.operator !=(Kiln.ChatLine left, Kiln.ChatLine right) -> bool
 static Kiln.ChatLine.operator ==(Kiln.ChatLine left, Kiln.ChatLine right) -> bool
 static Kiln.ChatPlayer.explicit operator Kiln.PlayerRef(Kiln.ChatPlayer! player) -> Kiln.PlayerRef
@@ -330,6 +414,22 @@ static Kiln.ChatPlayer.operator !=(Kiln.ChatPlayer? left, Kiln.ChatPlayer? right
 static Kiln.ChatPlayer.operator ==(Kiln.ChatPlayer? left, Kiln.ChatPlayer? right) -> bool
 static Kiln.ChatStatus.operator !=(Kiln.ChatStatus left, Kiln.ChatStatus right) -> bool
 static Kiln.ChatStatus.operator ==(Kiln.ChatStatus left, Kiln.ChatStatus right) -> bool
+static Kiln.ChatText.Empty.get -> Kiln.ChatText!
+static Kiln.ChatText.Image(string! legacyName) -> Kiln.ChatText!
+static Kiln.ChatText.Item(Kiln.ItemId item) -> Kiln.ChatText!
+static Kiln.ChatText.Key(string! bindingId) -> Kiln.ChatText!
+static Kiln.ChatText.Legacy(string! codes) -> Kiln.ChatText!
+static Kiln.ChatText.Of(string! text) -> Kiln.ChatText!
+static Kiln.ChatText.Parse(string! markup) -> Kiln.ChatText!
+static Kiln.ChatText.Player(Kiln.PlayerRef player) -> Kiln.ChatText!
+static Kiln.ChatText.TryParse(string! markup, out Kiln.ChatText! text, out string? error) -> bool
+static Kiln.ChatTextStyle.operator !=(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
+static Kiln.ChatTextStyle.operator ==(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
+static Kiln.ClickAction.Callback(System.Action<Kiln.ChatClick!>! onClick, int uses = 1, System.TimeSpan? ttl = null) -> Kiln.ClickAction!
+static Kiln.ClickAction.Copy(string! text) -> Kiln.ClickAction!
+static Kiln.ClickAction.OpenUrl(string! url) -> Kiln.ClickAction!
+static Kiln.ClickAction.Run(string! line) -> Kiln.ClickAction!
+static Kiln.ClickAction.Suggest(string! text) -> Kiln.ClickAction!
 static Kiln.CommandCompletion.operator !=(Kiln.CommandCompletion? left, Kiln.CommandCompletion? right) -> bool
 static Kiln.CommandCompletion.operator ==(Kiln.CommandCompletion? left, Kiln.CommandCompletion? right) -> bool
 static Kiln.CommandSource.Console.get -> Kiln.CommandSource!
@@ -364,10 +464,33 @@ static Kiln.SelectedEntity.operator ==(Kiln.SelectedEntity left, Kiln.SelectedEn
 static Kiln.Selectors.Entities(Kiln.CommandSource! source, string! selector) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Selectors.Players(Kiln.CommandSource! source, string! selector) -> System.Collections.Generic.IReadOnlyList<Kiln.Player!>!
 static Kiln.Selectors.Select(Kiln.CommandSource! source, string! selector) -> System.Collections.Generic.IReadOnlyList<Kiln.SelectedEntity>!
+static Kiln.TextColor.Aqua.get -> Kiln.TextColor
+static Kiln.TextColor.Black.get -> Kiln.TextColor
+static Kiln.TextColor.Blue.get -> Kiln.TextColor
+static Kiln.TextColor.DarkAqua.get -> Kiln.TextColor
+static Kiln.TextColor.DarkBlue.get -> Kiln.TextColor
+static Kiln.TextColor.DarkGray.get -> Kiln.TextColor
+static Kiln.TextColor.DarkGreen.get -> Kiln.TextColor
+static Kiln.TextColor.DarkPurple.get -> Kiln.TextColor
+static Kiln.TextColor.DarkRed.get -> Kiln.TextColor
+static Kiln.TextColor.FromRgb(int r, int g, int b) -> Kiln.TextColor
+static Kiln.TextColor.Gold.get -> Kiln.TextColor
+static Kiln.TextColor.Gray.get -> Kiln.TextColor
+static Kiln.TextColor.Green.get -> Kiln.TextColor
+static Kiln.TextColor.Inherit.get -> Kiln.TextColor
+static Kiln.TextColor.LightPurple.get -> Kiln.TextColor
+static Kiln.TextColor.Red.get -> Kiln.TextColor
+static Kiln.TextColor.White.get -> Kiln.TextColor
+static Kiln.TextColor.Yellow.get -> Kiln.TextColor
+static Kiln.TextColor.operator !=(Kiln.TextColor left, Kiln.TextColor right) -> bool
+static Kiln.TextColor.operator ==(Kiln.TextColor left, Kiln.TextColor right) -> bool
 virtual Kiln.ChatMessageHandler.Invoke(Kiln.ChatMessage! message) -> void
 virtual Kiln.CommandHandler.Invoke(Kiln.CommandContext! context) -> void
 ~override Kiln.ChatLine.Equals(object obj) -> bool
 ~override Kiln.ChatLine.ToString() -> string
 ~override Kiln.ChatStatus.Equals(object obj) -> bool
 ~override Kiln.ChatStatus.ToString() -> string
+~override Kiln.ChatTextStyle.Equals(object obj) -> bool
+~override Kiln.ChatTextStyle.ToString() -> string
 ~override Kiln.SelectedEntity.Equals(object obj) -> bool
+~override Kiln.TextColor.Equals(object obj) -> bool

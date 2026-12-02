@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.EntityScreenRefusal.NoCraftingMenu = 18 -> Kiln.EntityScreenRefusal

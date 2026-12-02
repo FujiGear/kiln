@@ -75,6 +75,33 @@ Kiln.MapClick.ReachedGame.get -> bool
 Kiln.MapClick.ReachedGame.init -> void
 Kiln.MapClick.View.get -> Kiln.MapView!
 Kiln.MapClick.View.init -> void
+Kiln.MapControlRefusal
+Kiln.MapControlRefusal.Busy = 5 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.Closing = 8 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.InputHeld = 6 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.None = 0 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.NotInGame = 9 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.NotOnClient = 10 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.NotOpen = 2 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.NotSeen = 7 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.QueueFull = 12 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.StaleScreen = 3 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.StaleSession = 4 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.Unavailable = 1 -> Kiln.MapControlRefusal
+Kiln.MapControlRefusal.WrongThread = 11 -> Kiln.MapControlRefusal
+Kiln.MapControlResult
+Kiln.MapControlResult.<Clone>$() -> Kiln.MapControlResult!
+Kiln.MapControlResult.Deconstruct(out Kiln.MapOperation Operation, out Kiln.MapControlRefusal Refusal, out string! Message) -> void
+Kiln.MapControlResult.Equals(Kiln.MapControlResult? other) -> bool
+Kiln.MapControlResult.MapControlResult(Kiln.MapOperation Operation, Kiln.MapControlRefusal Refusal, string! Message) -> void
+Kiln.MapControlResult.Message.get -> string!
+Kiln.MapControlResult.Message.init -> void
+Kiln.MapControlResult.Ok.get -> bool
+Kiln.MapControlResult.Operation.get -> Kiln.MapOperation
+Kiln.MapControlResult.Operation.init -> void
+Kiln.MapControlResult.Reason.get -> string?
+Kiln.MapControlResult.Refusal.get -> Kiln.MapControlRefusal
+Kiln.MapControlResult.Refusal.init -> void
 Kiln.MapEntryState
 Kiln.MapEntryState.Deconstruct(out bool Visible, out bool Enabled, out string? Reason) -> void
 Kiln.MapEntryState.Enabled.get -> bool
@@ -149,6 +176,21 @@ Kiln.MapMenuRegistration
 Kiln.MapMenuRegistration.Dispose() -> void
 Kiln.MapMenuRegistration.Ok.get -> bool
 Kiln.MapMenuRegistration.Reason.get -> string?
+Kiln.MapMenuTab
+Kiln.MapMenuTab.Character = 5 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Crafting = 3 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Inventory = 4 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Journal = 2 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Map = 1 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.None = 0 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Other = 8 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Skills = 6 -> Kiln.MapMenuTab
+Kiln.MapMenuTab.Social = 7 -> Kiln.MapMenuTab
+Kiln.MapOperation
+Kiln.MapOperation.CenterOn = 4 -> Kiln.MapOperation
+Kiln.MapOperation.Close = 1 -> Kiln.MapOperation
+Kiln.MapOperation.Open = 2 -> Kiln.MapOperation
+Kiln.MapOperation.SwitchTab = 3 -> Kiln.MapOperation
 Kiln.MapPermission
 Kiln.MapPermission.MapPermission(Kiln.MapPermission! original) -> void
 Kiln.MapRect
@@ -175,6 +217,50 @@ Kiln.MapScope.Equals(Kiln.MapScope? other) -> bool
 Kiln.MapScope.Icon.get -> Kiln.MarkerIcon
 Kiln.MapScope.IdPrefix.get -> string?
 Kiln.MapScope.Matches(Kiln.MapClick! click, string? modId) -> bool
+Kiln.MapScreen
+Kiln.MapScreen.Deconstruct(out ulong Session, out ulong Generation) -> void
+Kiln.MapScreen.Equals(Kiln.MapScreen other) -> bool
+Kiln.MapScreen.Generation.get -> ulong
+Kiln.MapScreen.Generation.init -> void
+Kiln.MapScreen.IsNone.get -> bool
+Kiln.MapScreen.MapScreen() -> void
+Kiln.MapScreen.MapScreen(ulong Session, ulong Generation) -> void
+Kiln.MapScreen.Session.get -> ulong
+Kiln.MapScreen.Session.init -> void
+Kiln.MapScreenKind
+Kiln.MapScreenKind.MenuTab = 2 -> Kiln.MapScreenKind
+Kiln.MapScreenKind.None = 0 -> Kiln.MapScreenKind
+Kiln.MapScreenKind.Standalone = 1 -> Kiln.MapScreenKind
+Kiln.MapState
+Kiln.MapState.<Clone>$() -> Kiln.MapState!
+Kiln.MapState.CanZoom.get -> bool
+Kiln.MapState.CanZoom.init -> void
+Kiln.MapState.Center.get -> Kiln.WorldPosition?
+Kiln.MapState.Center.init -> void
+Kiln.MapState.Closing.get -> bool
+Kiln.MapState.Closing.init -> void
+Kiln.MapState.Deconstruct(out bool IsOpen, out Kiln.MapScreenKind Screen, out Kiln.MapMenuTab Tab, out Kiln.MapScreen Handle) -> void
+Kiln.MapState.Equals(Kiln.MapState? other) -> bool
+Kiln.MapState.Frame.get -> ulong
+Kiln.MapState.Frame.init -> void
+Kiln.MapState.Handle.get -> Kiln.MapScreen
+Kiln.MapState.Handle.init -> void
+Kiln.MapState.InGame.get -> bool
+Kiln.MapState.InGame.init -> void
+Kiln.MapState.IsOpen.get -> bool
+Kiln.MapState.IsOpen.init -> void
+Kiln.MapState.MapState(bool IsOpen, Kiln.MapScreenKind Screen, Kiln.MapMenuTab Tab, Kiln.MapScreen Handle) -> void
+Kiln.MapState.Screen.get -> Kiln.MapScreenKind
+Kiln.MapState.Screen.init -> void
+Kiln.MapState.Tab.get -> Kiln.MapMenuTab
+Kiln.MapState.Tab.init -> void
+Kiln.MapState.TabDisplayName.get -> string!
+Kiln.MapState.Zoom.get -> double?
+Kiln.MapState.Zoom.init -> void
+Kiln.MapState.ZoomStep.get -> int?
+Kiln.MapState.ZoomStep.init -> void
+Kiln.MapState.ZoomStepCount.get -> int?
+Kiln.MapState.ZoomStepCount.init -> void
 Kiln.MapTrigger
 Kiln.MapTrigger.<Clone>$() -> Kiln.MapTrigger!
 Kiln.MapTrigger.Equals(Kiln.MapTrigger? other) -> bool
@@ -196,6 +282,7 @@ Kiln.MapView.IsVisible(Kiln.WorldPosition world) -> bool
 Kiln.MapView.MetresPerPixel.get -> double
 Kiln.MapView.MetresToPixels(double metres) -> float
 Kiln.MapView.PixelsPerMetre.get -> double
+Kiln.MapView.Screen.get -> Kiln.MapScreen
 Kiln.MapView.ScreenToWorld(System.Numerics.Vector2 pixel) -> Kiln.WorldPosition
 Kiln.MapView.TryScreenToWorld(System.Numerics.Vector2 pixel, out Kiln.WorldPosition world) -> bool
 Kiln.MapView.Visible.get -> Kiln.MapRect
@@ -223,6 +310,9 @@ override Kiln.MapActionResult.ToString() -> string!
 override Kiln.MapClick.Equals(object? obj) -> bool
 override Kiln.MapClick.GetHashCode() -> int
 override Kiln.MapClick.ToString() -> string!
+override Kiln.MapControlResult.Equals(object? obj) -> bool
+override Kiln.MapControlResult.GetHashCode() -> int
+override Kiln.MapControlResult.ToString() -> string!
 override Kiln.MapEntryState.GetHashCode() -> int
 override Kiln.MapMarkerRef.Equals(object? obj) -> bool
 override Kiln.MapMarkerRef.GetHashCode() -> int
@@ -237,6 +327,10 @@ override Kiln.MapRect.GetHashCode() -> int
 override Kiln.MapScope.Equals(object? obj) -> bool
 override Kiln.MapScope.GetHashCode() -> int
 override Kiln.MapScope.ToString() -> string!
+override Kiln.MapScreen.GetHashCode() -> int
+override Kiln.MapState.Equals(object? obj) -> bool
+override Kiln.MapState.GetHashCode() -> int
+override Kiln.MapState.ToString() -> string!
 override Kiln.MapTrigger.Equals(object? obj) -> bool
 override Kiln.MapTrigger.GetHashCode() -> int
 override Kiln.MapTrigger.ToString() -> string!
@@ -244,8 +338,16 @@ override Kiln.MapView.Equals(object? obj) -> bool
 override Kiln.MapView.GetHashCode() -> int
 override Kiln.MapView.ToString() -> string!
 static Kiln.Map.Available.get -> bool
+static Kiln.Map.CanControl(Kiln.MapOperation operation) -> bool
+static Kiln.Map.CenterOn(Kiln.WorldPosition position, int? zoomStep = null, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.Clicked -> System.Action<Kiln.MapClick!>?
+static Kiln.Map.Close() -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.Close(Kiln.MapScreen screen) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.ControlUnavailableReason(Kiln.MapOperation operation) -> string!
 static Kiln.Map.IsOpen.get -> bool
+static Kiln.Map.Open(Kiln.MapScreenKind kind = Kiln.MapScreenKind.Standalone) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.State.get -> Kiln.MapState!
+static Kiln.Map.SwitchTab(Kiln.MapMenuTab tab, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.View.get -> Kiln.MapView?
 static Kiln.MapActionRequest.operator !=(Kiln.MapActionRequest? left, Kiln.MapActionRequest? right) -> bool
 static Kiln.MapActionRequest.operator ==(Kiln.MapActionRequest? left, Kiln.MapActionRequest? right) -> bool
@@ -259,6 +361,8 @@ static Kiln.MapActions.Handle(string! id, Kiln.MapPermission! permission, System
 static Kiln.MapActions.Run(string! id, Kiln.MapClick! click, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!
 static Kiln.MapClick.operator !=(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
 static Kiln.MapClick.operator ==(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
+static Kiln.MapControlResult.operator !=(Kiln.MapControlResult? left, Kiln.MapControlResult? right) -> bool
+static Kiln.MapControlResult.operator ==(Kiln.MapControlResult? left, Kiln.MapControlResult? right) -> bool
 static Kiln.MapEntryState.Disabled(string! reason) -> Kiln.MapEntryState
 static Kiln.MapEntryState.Hidden.get -> Kiln.MapEntryState
 static Kiln.MapEntryState.Shown.get -> Kiln.MapEntryState
@@ -295,6 +399,11 @@ static Kiln.MapScope.MarkersOf(string! modId, string? idPrefix = null) -> Kiln.M
 static Kiln.MapScope.OwnMarkers(string? idPrefix = null) -> Kiln.MapScope!
 static Kiln.MapScope.operator !=(Kiln.MapScope? left, Kiln.MapScope? right) -> bool
 static Kiln.MapScope.operator ==(Kiln.MapScope? left, Kiln.MapScope? right) -> bool
+static Kiln.MapScreen.None.get -> Kiln.MapScreen
+static Kiln.MapScreen.operator !=(Kiln.MapScreen left, Kiln.MapScreen right) -> bool
+static Kiln.MapScreen.operator ==(Kiln.MapScreen left, Kiln.MapScreen right) -> bool
+static Kiln.MapState.operator !=(Kiln.MapState? left, Kiln.MapState? right) -> bool
+static Kiln.MapState.operator ==(Kiln.MapState? left, Kiln.MapState? right) -> bool
 static Kiln.MapTrigger.Never.get -> Kiln.MapTrigger!
 static Kiln.MapTrigger.RightClick.get -> Kiln.MapTrigger!
 static Kiln.MapTrigger.RightClickWith(Kiln.KeyMods mods) -> Kiln.MapTrigger!
@@ -309,3 +418,5 @@ virtual Kiln.MapPermission.PrintMembers(System.Text.StringBuilder! builder) -> b
 ~override Kiln.MapEntryState.ToString() -> string
 ~override Kiln.MapRect.Equals(object obj) -> bool
 ~override Kiln.MapRect.ToString() -> string
+~override Kiln.MapScreen.Equals(object obj) -> bool
+~override Kiln.MapScreen.ToString() -> string

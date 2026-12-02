@@ -433,6 +433,39 @@ Kiln.HitState
 Kiln.HitState.Applied = 2 -> Kiln.HitState
 Kiln.HitState.Dropped = 3 -> Kiln.HitState
 Kiln.HitState.Pending = 0 -> Kiln.HitState
+Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.InvalidValue = 3 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoHealth = 1 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoIdentity = 7 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoWorld = 6 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.None = 0 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.Player = 2 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.TooMany = 5 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.Unavailable = 4 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthResult
+Kiln.MaxHealthResult.<Clone>$() -> Kiln.MaxHealthResult!
+Kiln.MaxHealthResult.Bonus.get -> int
+Kiln.MaxHealthResult.Bonus.init -> void
+Kiln.MaxHealthResult.Current.get -> int
+Kiln.MaxHealthResult.Current.init -> void
+Kiln.MaxHealthResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.MaxHealthRefusal Refusal, out int Current, out int Max, out int Natural, out int Bonus, out int Target, out int OwnTarget) -> void
+Kiln.MaxHealthResult.Entity.get -> Kiln.EntityId
+Kiln.MaxHealthResult.Entity.init -> void
+Kiln.MaxHealthResult.Equals(Kiln.MaxHealthResult? other) -> bool
+Kiln.MaxHealthResult.Fraction.get -> double
+Kiln.MaxHealthResult.Max.get -> int
+Kiln.MaxHealthResult.Max.init -> void
+Kiln.MaxHealthResult.MaxHealthResult(Kiln.EntityId Entity, Kiln.MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget) -> void
+Kiln.MaxHealthResult.Natural.get -> int
+Kiln.MaxHealthResult.Natural.init -> void
+Kiln.MaxHealthResult.Ok.get -> bool
+Kiln.MaxHealthResult.OwnTarget.get -> int
+Kiln.MaxHealthResult.OwnTarget.init -> void
+Kiln.MaxHealthResult.Reason.get -> string?
+Kiln.MaxHealthResult.Refusal.get -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthResult.Refusal.init -> void
+Kiln.MaxHealthResult.Target.get -> int
+Kiln.MaxHealthResult.Target.init -> void
 Kiln.PendingHitEvent
 Kiln.PendingHitEvent.Amount.get -> int
 Kiln.PendingHitEvent.Amount.set -> void
@@ -515,6 +548,9 @@ override Kiln.Health.ToString() -> string!
 override Kiln.HitResult.Equals(object? obj) -> bool
 override Kiln.HitResult.GetHashCode() -> int
 override Kiln.HitResult.ToString() -> string!
+override Kiln.MaxHealthResult.Equals(object? obj) -> bool
+override Kiln.MaxHealthResult.GetHashCode() -> int
+override Kiln.MaxHealthResult.ToString() -> string!
 override Kiln.PlayerHostilityStatus.Equals(object? obj) -> bool
 override Kiln.PlayerHostilityStatus.GetHashCode() -> int
 override Kiln.PlayerHostilityStatus.ToString() -> string!
@@ -560,12 +596,15 @@ static Kiln.Attributes.TrySet(Kiln.EntityId entity, Kiln.GameAttribute attribute
 static Kiln.Combat.Available.get -> bool
 static Kiln.Combat.Damage(Kiln.EntityId target, int amount, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
 static Kiln.Combat.GetHealth(Kiln.EntityId entity) -> Kiln.Health?
+static Kiln.Combat.GetMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
 static Kiln.Combat.Heal(Kiln.EntityId entity, int amount) -> int
 static Kiln.Combat.HitsAvailable.get -> bool
 static Kiln.Combat.IsInvulnerable(Kiln.EntityId entity) -> bool
 static Kiln.Combat.IsSheltered(Kiln.EntityId entity) -> bool
 static Kiln.Combat.Kill(Kiln.EntityId target, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
 static Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler! handler, int priority = 0) -> System.IDisposable!
+static Kiln.Combat.RaiseMaxHealth(Kiln.EntityId entity, int atLeast) -> Kiln.MaxHealthResult!
+static Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
 static Kiln.Combat.SetHealth(Kiln.EntityId entity, int value) -> int
 static Kiln.Combat.SetInvulnerable(Kiln.EntityId entity, bool on = true) -> void
 static Kiln.Combat.Shelter(Kiln.EntityId player) -> System.IDisposable!
@@ -582,6 +621,8 @@ static Kiln.Health.operator !=(Kiln.Health left, Kiln.Health right) -> bool
 static Kiln.Health.operator ==(Kiln.Health left, Kiln.Health right) -> bool
 static Kiln.HitResult.operator !=(Kiln.HitResult? left, Kiln.HitResult? right) -> bool
 static Kiln.HitResult.operator ==(Kiln.HitResult? left, Kiln.HitResult? right) -> bool
+static Kiln.MaxHealthResult.operator !=(Kiln.MaxHealthResult? left, Kiln.MaxHealthResult? right) -> bool
+static Kiln.MaxHealthResult.operator ==(Kiln.MaxHealthResult? left, Kiln.MaxHealthResult? right) -> bool
 static Kiln.PlayerHostility.Available.get -> bool
 static Kiln.PlayerHostility.Clear() -> void
 static Kiln.PlayerHostility.ClearGroup(Kiln.EntityId player) -> void

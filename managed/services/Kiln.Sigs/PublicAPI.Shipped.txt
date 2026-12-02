@@ -75,6 +75,15 @@ Kiln.Sigs.OptS32
 Kiln.Sigs.OptS32.Has -> byte
 Kiln.Sigs.OptS32.OptS32() -> void
 Kiln.Sigs.OptS32.Value -> int
+Kiln.Sigs.Routines.BaseAdoption
+Kiln.Sigs.Routines.BaseAdoption.Call
+Kiln.Sigs.Routines.BaseAdoption.Call.Call() -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.CallOriginal() -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.Ctx.get -> nint
+Kiln.Sigs.Routines.BaseAdoption.Call.Ctx.set -> void
+Kiln.Sigs.Routines.BaseAdoption.Call.OriginalCalled.get -> bool
+Kiln.Sigs.Routines.BaseAdoption.Call.Skip() -> void
+Kiln.Sigs.Routines.BaseAdoption.Handler
 Kiln.Sigs.Routines.DecideTask
 Kiln.Sigs.Routines.DecideTask.Call
 Kiln.Sigs.Routines.DecideTask.Call.Call() -> void
@@ -240,6 +249,8 @@ const Kiln.Sigs.Items.AttrFind.Symbol = "items/AttrFind" -> string!
 const Kiln.Sigs.Items.GetItemVolume.Capability = "sig/items/GetItemVolume" -> string!
 const Kiln.Sigs.Items.GetItemVolume.Symbol = "items/GetItemVolume" -> string!
 const Kiln.Sigs.OptS32.SizeOf = 8 -> int
+const Kiln.Sigs.Routines.BaseAdoption.Capability = "sig/routines/BaseAdoption" -> string!
+const Kiln.Sigs.Routines.BaseAdoption.Symbol = "routines/BaseAdoption" -> string!
 const Kiln.Sigs.Routines.DecideTask.Capability = "sig/routines/DecideTask" -> string!
 const Kiln.Sigs.Routines.DecideTask.Symbol = "routines/DecideTask" -> string!
 const Kiln.Sigs.Routines.FinishState.Capability = "sig/routines/FinishState" -> string!
@@ -273,6 +284,7 @@ static Kiln.Sigs.Items.AttrFind.Detour(Kiln.Sigs.Items.AttrFind.Handler! handler
 static Kiln.Sigs.Items.AttrFind.Invoke(uint attribute, nint registry) -> Kiln.Sigs.AttrRef
 static Kiln.Sigs.Items.GetItemVolume.Detour(Kiln.Sigs.Items.GetItemVolume.Handler! handler, int priority = 0) -> Kiln.HookResult!
 static Kiln.Sigs.Items.GetItemVolume.Invoke(nint item) -> Kiln.Sigs.OptS32
+static Kiln.Sigs.Routines.BaseAdoption.Detour(Kiln.Sigs.Routines.BaseAdoption.Handler! handler, int priority = 0) -> Kiln.HookResult!
 static Kiln.Sigs.Routines.DecideTask.Detour(Kiln.Sigs.Routines.DecideTask.Handler! handler, int priority = 0) -> Kiln.HookResult!
 static Kiln.Sigs.Routines.FinishState.Detour(Kiln.Sigs.Routines.FinishState.Handler! handler, int priority = 0) -> Kiln.HookResult!
 static Kiln.Sigs.Routines.ProcessCommands.Detour(Kiln.Sigs.Routines.ProcessCommands.Handler! handler, int priority = 0) -> Kiln.HookResult!
@@ -294,6 +306,7 @@ static readonly Kiln.Sigs.Core.GetComponent.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Items.AttrChanged.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Items.AttrFind.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Items.GetItemVolume.Descriptor -> Kiln.SigDescriptor!
+static readonly Kiln.Sigs.Routines.BaseAdoption.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Routines.DecideTask.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Routines.FinishState.Descriptor -> Kiln.SigDescriptor!
 static readonly Kiln.Sigs.Routines.ProcessCommands.Descriptor -> Kiln.SigDescriptor!
@@ -311,6 +324,7 @@ virtual Kiln.Sigs.Core.GetComponent.Handler.Invoke(ref Kiln.Sigs.Core.GetCompone
 virtual Kiln.Sigs.Items.AttrChanged.Handler.Invoke(ref Kiln.Sigs.Items.AttrChanged.Call call) -> void
 virtual Kiln.Sigs.Items.AttrFind.Handler.Invoke(ref Kiln.Sigs.Items.AttrFind.Call call) -> void
 virtual Kiln.Sigs.Items.GetItemVolume.Handler.Invoke(ref Kiln.Sigs.Items.GetItemVolume.Call call) -> void
+virtual Kiln.Sigs.Routines.BaseAdoption.Handler.Invoke(ref Kiln.Sigs.Routines.BaseAdoption.Call call) -> void
 virtual Kiln.Sigs.Routines.DecideTask.Handler.Invoke(ref Kiln.Sigs.Routines.DecideTask.Call call) -> void
 virtual Kiln.Sigs.Routines.FinishState.Handler.Invoke(ref Kiln.Sigs.Routines.FinishState.Call call) -> void
 virtual Kiln.Sigs.Routines.ProcessCommands.Handler.Invoke(ref Kiln.Sigs.Routines.ProcessCommands.Call call) -> void
