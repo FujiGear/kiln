@@ -252,6 +252,35 @@ static void test_rich() {
     CHECK(b.rich_bytes() == 0);
 }
 
+static void test_waiting_rich_budget() {
+    Store s(kMaxLines);
+    const size_t n = kRichBudget / kMaxRichBody;
+    // Fill the attached budget, then receive bodies before their game chat lines arrive.
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t id = kIdBit | static_cast<uint32_t>(i + 1);
+        s.rich(0, id, body(id, kMaxRichBody - 4));
+        s.add(4, "attached", 0, id, 0, 0, 0, false);
+    }
+    CHECK(s.rich_bytes() == kRichBudget);
+    for (size_t i = 0; i < n + 10; ++i) {
+        const uint32_t id = kIdBit | static_cast<uint32_t>(n + i + 1);
+        s.rich(0, id, body(id, kMaxRichBody - 4));
+        CHECK(s.rich_bytes() <= kRichBudget);
+    }
+    // Replacing a waiting id must neither leak accounting nor count its old body twice.
+    const uint32_t last = kIdBit | static_cast<uint32_t>(2 * n + 10);
+    const size_t before = s.rich_bytes();
+    s.rich(0, last, body(last, 10));
+    CHECK(s.rich_bytes() == before - kMaxRichBody + 14);
+    s.add(4, "newest", 0, last, 0, 0, 0, false);
+    CHECK(s.at(s.size() - 1)->rich == body(last, 10));
+    CHECK(s.rich_bytes() == before - kMaxRichBody + 14);  // waiting -> attached moves, not copies
+    s.session(1);
+    CHECK(s.rich_bytes() == 14);  // only the attached newest body remains
+    s.clear();
+    CHECK(s.rich_bytes() == 0);
+}
+
 static void test_markup() {
     CHECK(plain_from_markup("plain") == "plain");
     CHECK(plain_from_markup("<chatNameSelf>Me:</chatNameSelf> hi") == "Me: hi");
@@ -281,6 +310,7 @@ int main() {
     test_names_and_drawn();
     test_pending_bounds();
     test_rich();
+    test_waiting_rich_budget();
     test_markup();
     test_local_lines();
     std::printf("chat_log_test: %d checks passed\n", g_checks);

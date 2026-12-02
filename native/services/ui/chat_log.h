@@ -143,7 +143,7 @@ public:
     uint32_t first() const { return lines_.empty() ? next_ : lines_.front().seq; }
     uint32_t next() const { return next_; }
     uint32_t generation() const { return generation_; }
-    size_t rich_bytes() const { return rich_bytes_; }
+    size_t rich_bytes() const { return rich_bytes_ + waiting_bytes_; }
     const Record* at(size_t i) const { return i < lines_.size() ? &lines_[i] : nullptr; }
 
     // A line the client's chat took. `local`: Kiln added it itself (the local-line flag).
@@ -168,6 +168,7 @@ public:
         r.pending = needs(r);
         if ((tag2 & kIdBit) && tag1 == 0) {
             if (const auto it = waiting_.find(tag2); it != waiting_.end()) {
+                waiting_bytes_ -= it->second.size();
                 attach(r, std::move(it->second));
                 waiting_.erase(it);
             }
@@ -182,6 +183,7 @@ public:
         if (link == link_) return;
         link_ = link;
         waiting_.clear();
+        waiting_bytes_ = 0;
         if (lines_.empty() || lines_.back().kind == kSeparator) return;
         Record r;
         r.kind = kSeparator;
@@ -202,8 +204,17 @@ public:
                 return;
             }
         }
-        if (waiting_.size() >= kRichWaiting) waiting_.clear();  // a burst of bodies without lines: start over
+        const auto old = waiting_.find(id);
+        const size_t replaced = old == waiting_.end() ? 0 : old->second.size();
+        if (waiting_.size() >= kRichWaiting || waiting_bytes_ - replaced + body.size() > kRichBudget) {
+            waiting_.clear();  // a burst of bodies without lines: start over, within the shared byte budget too
+            waiting_bytes_ = 0;
+        } else {
+            waiting_bytes_ -= replaced;
+        }
         waiting_[id] = std::string(body);
+        waiting_bytes_ += body.size();
+        budget();
     }
 
     // The lines that may still learn something from the renderer (the hook does nothing while there are none).
@@ -250,6 +261,7 @@ public:
     void clear() {
         lines_.clear();
         waiting_.clear();
+        waiting_bytes_ = 0;
         names_.clear();
         rich_bytes_ = 0;
         pending_ = 0;
@@ -332,7 +344,7 @@ private:
     }
     // The oldest lines lose their RichLine bodies while the log holds more than kRichBudget of them.
     void budget() {
-        for (size_t i = 0; i < lines_.size() && rich_bytes_ > kRichBudget; ++i) {
+        for (size_t i = 0; i < lines_.size() && rich_bytes() > kRichBudget; ++i) {
             Record& r = lines_[i];
             if (!(r.flags & kRich)) continue;
             rich_bytes_ -= r.rich.size();
@@ -382,7 +394,7 @@ private:
     std::unordered_map<uint32_t, std::string> waiting_;  // RichLine bodies of the current link without their line yet
     std::unordered_map<uint64_t, std::string> names_;    // account -> the speaker's name as the game's line has it
     uint32_t next_ = 1, generation_ = 0, link_ = 0;
-    size_t rich_bytes_ = 0, pending_ = 0;
+    size_t rich_bytes_ = 0, waiting_bytes_ = 0, pending_ = 0;
     bool have_self_ = false;
     uint64_t self_ = 0;
 };
