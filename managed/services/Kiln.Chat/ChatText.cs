@@ -172,6 +172,8 @@ public enum ClickKind
     Copy = 2,
     /// <summary>Opens an https address, after the client's own Open/Copy/Cancel question showing the address.</summary>
     OpenUrl = 3,
+    /// <summary>Runs a mod's code on the server (<see cref="ClickAction.Callback"/>). Since 0.2.0-dev.32.12.</summary>
+    Callback = 4,
 }
 
 /// <summary>A click action of rich chat text. The player's client asks for nothing by itself: the player clicks, and a
@@ -190,8 +192,27 @@ public sealed class ClickAction
         TtlSeconds = ttlSeconds;
     }
 
+    private ClickAction(Action<ChatClick> onClick, int uses, ushort ttlSeconds, ModContext? owner) : this(WireCallback, "", ttlSeconds)
+    {
+        OnClick = onClick;
+        Uses = uses;
+        Owner = owner;
+    }
+
     internal byte WireKind { get; }
     internal ushort TtlSeconds { get; }
+
+    /// <summary>A callback's code (null for every other kind, and for a callback read from the wire).</summary>
+    internal Action<ChatClick>? OnClick { get; }
+
+    /// <summary>A callback's clicks per reader (0 for every other kind).</summary>
+    internal int Uses { get; }
+
+    /// <summary>The mod that made the callback (null: Kiln, or code outside a mod).</summary>
+    internal ModContext? Owner { get; }
+
+    /// <summary>How long a callback stays clickable by default: 10 minutes.</summary>
+    internal static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(10);
 
     /// <summary>What the click does. A kind this Kiln has no name for yet reads as its number.</summary>
     public ClickKind Kind => (ClickKind)WireKind;
@@ -230,6 +251,36 @@ public sealed class ClickAction
         return new ClickAction(3, url);
     }
 
+    /// <summary>Clicking runs <paramref name="onClick"/> on the server, on the tick thread, in the calling mod's context, for
+    /// the player who clicked (<see cref="ChatClick"/>). Each reader of the line may click it <paramref name="uses"/> times
+    /// within <paramref name="ttl"/> (default 10 minutes); after that the button answers "This button has expired." A
+    /// line sent to several players gives each of them their own uses. The callback is dropped when the mod unloads. Only
+    /// readers whose Kiln client has clickable lines can click it; everyone else sees the text without it.
+    /// Since 0.2.0-dev.32.12.</summary>
+    /// <param name="onClick">What a click does. Exceptions go to the mod's log.</param>
+    /// <param name="uses">Clicks per reader, 1-1000.</param>
+    /// <param name="ttl">How long the line stays clickable, 1 second to 18 hours (65535 s); null: 10 minutes.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="onClick"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="uses"/> or <paramref name="ttl"/> is out of range.</exception>
+    /// <example><code>
+    /// var claim = ClickAction.Callback(click =&gt; Rewards.Claim(click.Player.Entity));
+    /// Chat.TellRich(player, ChatText.Of("[Claim your reward]").Color(TextColor.Gold).OnClick(claim));
+    /// </code></example>
+    public static ClickAction Callback(Action<ChatClick> onClick, int uses = 1, TimeSpan? ttl = null)
+    {
+        ArgumentNullException.ThrowIfNull(onClick);
+        if (uses is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(uses), uses, "1 to 1000 clicks per reader");
+        var span = ttl ?? DefaultTtl;
+        if (span < TimeSpan.FromSeconds(1) || span.TotalSeconds > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(ttl), span, "1 second to 65535 seconds (18 hours)");
+        var mod = ModCalls.Caller;
+        ModCalls.Watch(mod);
+        return new ClickAction(onClick, uses, (ushort)Math.Ceiling(span.TotalSeconds), mod);
+    }
+
+    /// <summary>A Kiln-only client action (wire kind 5): <c>"commands"</c> opens the Kiln menu on Commands.</summary>
+    internal static ClickAction Internal(string value) => new(WireInternal, Check(value, 256, nameof(value)));
+
     internal static string Check(string? text, int maxBytes, string name)
     {
         if (string.IsNullOrEmpty(text)) throw new ArgumentException("empty", name);
@@ -240,7 +291,7 @@ public sealed class ClickAction
     }
 
     /// <summary><c>run: /help</c> and so on.</summary>
-    public override string ToString() => $"{(WireKind <= 3 ? Kind.ToString().ToLowerInvariant() : WireKind.ToString(CultureInfo.InvariantCulture))}: {Value}";
+    public override string ToString() => $"{(WireKind <= WireCallback ? Kind.ToString().ToLowerInvariant() : WireKind.ToString(CultureInfo.InvariantCulture))}: {Value}";
 }
 
 /// <summary>Limits of one rich chat line (DESIGN 4.1 and the wire caps of kiln:chatlines v1).</summary>

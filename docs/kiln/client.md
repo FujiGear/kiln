@@ -122,6 +122,9 @@ default, read by kiln.ui at start (top level only), shown in the launcher's Sett
 bold or image lines then show as plain text, and the server is told so); on by default, `KILN_CHAT_RICH=0/1` wins where
 it is set; read by kiln.ui at start (top level only). A build without sigdb feature `chat.ui.rich`, a fault, or a game that
 ended while Kiln's lines were drawn (`kiln/state/chat-rich.trying`: off for one start) turns them off by itself.
+`"ui": {"chatLinks": false}` (0.2.0-dev.32.12, GitHub #44 phase 3): links in servers' chat lines off: they are not offered
+when a line is clicked. On by default, and each link still asks first (the Open/Copy/Cancel dialog with the full host,
+https only); read by Kiln.Ui when kiln.json changes, shown in the launcher's Settings ("Links in chat").
 `"ui": {"overlay": "off"}` (0.2.0-dev.29.18): Kiln's overlay drawing off, as `KILN_UI_OVERLAY=0` (which wins where it
 is set); `"auto"` by default; read by kiln.ui at start (top level only), shown in the launcher's Settings
 ([ui.md](ui.md#frame-generation-mods-and-drawing-off)).

@@ -87,6 +87,21 @@ game. Online and in worlds you host for others nothing changes: the game's chat 
 How it works: [docs/re/chat-input.md](../re/chat-input.md#offline-worlds); the server side:
 [services/chat.md](services/chat.md#offline-worlds).
 
+## Clicking lines from the server (0.2.0-dev.32.12)
+On a Kiln server (and in worlds you host or play offline), mods can make their chat lines clickable. Open the chat and
+point at such a line: a tooltip says what a click does ("Click to run /home", "Click to copy", "Click to open a link to
+example.com"). Click it to do that; a line with several actions opens a small menu (Escape closes it).
+- **Run** a command: the server runs it as if you had typed it, with your rights. It is not added to your history.
+- **Put in chat**: the text goes into the chat field, for you to edit and send.
+- **Copy**: the text goes to your clipboard.
+- **Links** always ask first, showing the site's full name, and only https links open. To turn links in chat off:
+  launcher **Settings**, Kiln's settings, **In the game**, "Links in chat", or `{ "ui": { "chatLinks": false } }` in
+  `kiln/kiln.json`.
+- Mods' own buttons (a "[Claim]" button) run the mod's code on the server. A button that was already used, or is old,
+  answers "This button has expired."
+
+Players on other clients (vanilla, other loaders) see the same lines as plain text, as before.
+
 ## For mod authors
 - There is no API: the history is the player's, and Kiln never reads or logs the text (kiln.log gets counts only).
 - It does not see your mod's chat messages or replies, only what the player sends from these two fields.

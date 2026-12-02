@@ -4582,6 +4582,7 @@
         "chatHistory": "Chat history",
         "chatCompletion": "Chat completion",
         "offlineChat": "Offline chat",
+        "chatLinks": "Links in chat",
         "outlines": "Mods' outlines"
       }
     },

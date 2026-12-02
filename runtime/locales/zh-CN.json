@@ -44,6 +44,23 @@
       "hint": "Ctrl+R：更早 · Ctrl+Shift+R：更新 · Enter/Tab：使用 · Esc：取消",
       "query": "搜索",
       "none": "没有匹配的聊天记录"
+    },
+    "click": {
+      "run": "点击运行 {0}",
+      "suggest": "点击将 {0} 填入聊天栏",
+      "copy": "点击复制",
+      "url": "点击打开指向 {0} 的链接",
+      "callback": "点击：{0}",
+      "commands": "点击打开命令列表",
+      "several": "点击查看 {0} 个选项",
+      "label": {
+        "run": "运行",
+        "suggest": "填入聊天",
+        "copy": "复制",
+        "url": "打开链接",
+        "callback": "使用",
+        "commands": "命令列表"
+      }
     }
   },
   "language": {
