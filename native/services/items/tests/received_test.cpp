@@ -298,6 +298,126 @@ int main() {
                         kiln_tx(77, 33));
         check(gear.rows.empty(), "MoveWithin: two swords swap between the backpack and the action bar, each its item entity: no row");
     }
+    // 25.-31. (items-replaces, 0.2.0-dev.32.12) a replacement kiln.items declared (KILN_ITEMS_REPLACE_LINKED): the row of
+    // the new item names the old one only when the op list itself shows the old item entity taken (a take, kind 1) out of
+    // the declared slot of the same player the new item arrived in
+    constexpr uint32_t SWORD2 = 0x43108314;  // the next tier of the sword
+    auto declared = [](uint32_t holder, uint32_t pide, uint64_t s, uint32_t item, uint32_t new_item, uint32_t stamp = 4242) {
+        Tx t = kiln_tx(66, 40);
+        t.replace.holder = holder;
+        t.replace.pide = pide;
+        t.replace.stamp = stamp;
+        t.replace.item = item;
+        t.replace.slot = s;
+        t.replace.new_item = new_item;
+        return t;
+    };
+    auto linked_to = [](const KilnItemsReceived& r, const Row& row, uint32_t pide, uint32_t stamp, uint32_t item, uint64_t s) {
+        return (r.flags & KILN_RECEIVED_REPLACES) && row.replaces.pide == pide && row.replaces.stamp == stamp &&
+               row.replaces.item == item && row.replaces.slot == s;
+    };
+    auto unlinked = [](const Run& r) {
+        bool none = true;
+        for (const auto& row : r.rows) none = none && !(row.r.flags & KILN_RECEIVED_REPLACES) && row.replaces.pide == 0;
+        return none;
+    };
+    // 25. the next tier in place of a looted sword: one row, the new sword, Created by the mod, with the link
+    {
+        auto r = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                     declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 950});
+        check(r.rows.size() == 1 && at(r, 0).item == SWORD2 && at(r, 0).pide == 950 && at(r, 0).kind == KILN_RECEIVED_CREATED &&
+                  at(r, 0).owner == 66 && (at(r, 0).flags & KILN_RECEIVED_GEAR) && (at(r, 0).flags & KILN_RECEIVED_BY_KILN),
+              "replace with another item: one row of the new piece, Created, the mod's");
+        check(r.rows.size() == 1 && linked_to(at(r, 0), r.rows[0], 9, 4242, SWORD, slot(P, 3)),
+              "replace with another item: the row names the old item entity, its stamp, item and slot (REPLACES)");
+    }
+    // 26. a levelled copy of the same item: the old piece is paired off with the declaration, so the new one is a row now
+    {
+        auto r = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD, 1)},
+                     declared(P, 9, slot(P, 3), SWORD, SWORD), 64, {0, 951});
+        check(r.rows.size() == 1 && at(r, 0).item == SWORD && at(r, 0).pide == 951 && at(r, 0).count == 1 &&
+                  r.rows.size() == 1 && linked_to(at(r, 0), r.rows[0], 9, 4242, SWORD, slot(P, 3)),
+              "replace with the same item (a levelled copy): a row of the new piece with the link");
+    }
+    // 27. a plain give, and Kiln's own REPLACE (no declaration): no link; REPLACE is still no row at all
+    {
+        auto give = run({put_new(P, slot(P, 2), SWORD2, 1)}, kiln_tx(66, 41), 64, {952});
+        check(give.rows.size() == 1 && unlinked(give), "a plain give: a row without a link");
+        auto own = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD, 1)}, kiln_tx(5, 1), 64, {0, 953});
+        check(own.rows.empty(), "Kiln's own REPLACE (no declaration): still no row");
+        auto two = run({take(P, slot(P, 0), WOOD, 4), put_new(P, slot(P, 2), PLANK, 1)}, game_tx(P, 0, true));
+        check(two.rows.size() == 1 && unlinked(two), "the game's crafting (a take and a created item): no link");
+    }
+    // 28. refused: the declared original was not removed by this transaction
+    {
+        auto r = run({put_new(P, slot(P, 3), SWORD2, 1)}, declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {954});
+        check(r.rows.size() == 1 && at(r, 0).item == SWORD2 && unlinked(r), "declared, but no take of the original: no link");
+    }
+    // 29. refused: the take is another player's (its slot's holder is not the player the new item arrived in)
+    {
+        auto r = run({take(P2, slot(P2, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                     declared(P, 9, slot(P2, 3), SWORD, SWORD2), 64, {0, 955});
+        check(r.rows.size() == 1 && at(r, 0).player == P && unlinked(r), "declared, the take is another player's: no link");
+        auto there = run({take(P2, slot(P2, 3), SWORD, 1, 9), put_new(P2, slot(P2, 3), SWORD2, 1)},
+                         declared(P, 9, slot(P2, 3), SWORD, SWORD2), 64, {0, 956});
+        check(there.rows.size() == 1 && at(there, 0).player == P2 && unlinked(there),
+              "declared for one player, taken from and given to another: no link");
+        auto chest = run({take(C, slot(C, 3), SWORD, 1, 9, false), put_new(C, slot(C, 3), SWORD2, 1, false)},
+                         declared(C, 9, slot(C, 3), SWORD, SWORD2), 64, {0, 957});
+        check(chest.rows.empty(), "a replacement inside a chest: no player, no row");
+    }
+    // 30. refused: the op list does not show exactly the declared removal
+    {
+        auto other_entity = run({take(P, slot(P, 3), SWORD, 1, 8), put_new(P, slot(P, 3), SWORD2, 1)},
+                                declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 958});
+        check(other_entity.rows.size() == 1 && unlinked(other_entity), "a take of another item entity: no link");
+        auto moved = run({take_moved(P, slot(P, 3), SWORD, 1, 9, true), put_moved(C, slot(C, 0), SWORD, 1, 9, false),
+                          put_new(P, slot(P, 3), SWORD2, 1)},
+                         declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 0, 959});
+        check(moved.rows.size() == 1 && at(moved, 0).item == SWORD2 && unlinked(moved),
+              "the original moved out (a take-for-move, not a removal): no link");
+        auto other_slot = run({take(P, slot(P, 4), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                              declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 960});
+        check(other_slot.rows.size() == 1 && unlinked(other_slot), "the take is from another slot than the declared one: no link");
+        auto other_item = run({take(P, slot(P, 3), IRON, 1, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                              declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 961});
+        check(other_item.rows.size() == 1 && unlinked(other_item), "the take is of another item than the declared one: no link");
+        auto twice = run({take(P, slot(P, 3), SWORD, 1, 9), take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                         declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 0, 962});
+        check(twice.rows.size() == 1 && unlinked(twice), "two takes that both match: not exact, no link");
+        auto two_items = run({take(P, slot(P, 3), SWORD, 2, 9), put_new(P, slot(P, 3), SWORD2, 1)},
+                             declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 963});
+        check(two_items.rows.size() == 1 && unlinked(two_items), "a take of more than the one item: no link");
+        auto elsewhere = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P2, slot(P2, 0), SWORD2, 1)},
+                             declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 964});
+        check(elsewhere.rows.size() == 1 && at(elsewhere, 0).player == P2 && unlinked(elsewhere),
+              "the new item arrived in another player than the one it was taken from: no link");
+        auto not_new = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), IRON, 1)},
+                           declared(P, 9, slot(P, 3), SWORD, SWORD2), 64, {0, 0});
+        check(not_new.rows.size() == 1 && at(not_new, 0).item == IRON && unlinked(not_new),
+              "an arrival of an item the declaration does not name: no link");
+    }
+    // 31. a plain new item in place of the gear, spread over two slots: one row of the whole count, with the link; rows
+    // with different links never merge
+    {
+        auto r = run({take(P, slot(P, 3), SWORD, 1, 9), put_new(P, slot(P, 3), WOOD, 250), put_new(P, slot(P, 5), WOOD, 50)},
+                     declared(P, 9, slot(P, 3), SWORD, WOOD), 64, {0, 0, 0});
+        check(r.rows.size() == 1 && at(r, 0).item == WOOD && at(r, 0).count == 300 && at(r, 0).slot == slot(P, 3) &&
+                  linked_to(at(r, 0), r.rows[0], 9, 4242, SWORD, slot(P, 3)),
+              "300 wood in place of the sword over two slots: one row of 300 with the link");
+        Row a{}, b{};
+        a.r.player = b.r.player = P;
+        a.r.item = b.r.item = WOOD;
+        a.r.count = 2;
+        b.r.count = 3;
+        a.r.kind = b.r.kind = KILN_RECEIVED_CREATED;
+        a.r.flags = b.r.flags = KILN_RECEIVED_REPLACES;
+        a.replaces = Link{9, 1, SWORD, slot(P, 3)};
+        b.replaces = Link{10, 2, SWORD, slot(P, 4)};
+        Row two[2] = {a, b};
+        check(finish(two, 2) == 2 && two[0].r.count == 2 && two[1].r.count == 3, "rows with different links do not merge");
+    }
+    check(sizeof(KilnItemsReceivedV2) == 96, "the v2 row is 96 bytes");
     std::printf("received logic: %d passed, %d failed\n", passes, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

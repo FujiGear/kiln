@@ -85,6 +85,20 @@ enum {
     KILN_ITEMS_DYE = 0x1000u,            /* give gear dyed with KilnItemsRequestEx.dye (needs the Ex request) */
     KILN_ITEMS_DURABILITY = 0x2000u,     /* give gear at KilnItemsRequestEx.durability (0..1 of its max; needs the Ex
                                             request), as the game's DurabilityPercentageInit sets it */
+    /* since 0.2.0-dev.32.12 (KILN_ITEMS_HAS_REPLACE_LINKED in KilnItemsStatus2.reserved; an older kiln.items refuses the
+       flag with KILN_ERR_INVALID_ARGUMENT) */
+    KILN_ITEMS_REPLACE_LINKED = 0x4000u, /* give `count` x `item` in place of one particular item, which the new item's
+                                            items-received row then names (kiln_items_received.h KilnItemsReceivedV2):
+                                            needs KilnItemsReplaceRequest (below). In one transaction the item entity
+                                            `pide` is taken out of `slot` (it must hold old_item, count 1, that entity,
+                                            and that entity's stamp must be old_stamp now), then the new item is created,
+                                            preferably in that slot (no merge), both or neither. `item` may differ from
+                                            old_item; gear: count 1. `slot` must be one of `entity`'s. SLOT_CHANGED: the
+                                            slot is not `entity`'s, holds something else, or the stamp is not that item
+                                            entity's (a forged, stale or destroyed one); REFUSED as KILN_ITEMS_REPLACE
+                                            (worn or held, a gem slot, no readable ItemState), and for gear with count
+                                            above 1. Not with RECIPE or REPLACE; ALL_OR_NOTHING and NO_MERGE always
+                                            hold. KILN_ERR_UNAVAILABLE while item instances (the stamps) are off */
 };
 
 typedef struct KilnItemsRequest {
@@ -109,6 +123,19 @@ typedef struct KilnItemsRequestEx {
     float durability;    /* KILN_ITEMS_DURABILITY: 0..1 of the item's max durability (0 = broken) */
     uint32_t reserved[2];/* 0 */
 } KilnItemsRequestEx;
+
+/* Since 0.2.0-dev.32.12: a give with KILN_ITEMS_REPLACE_LINKED passes this, ex.base.size = sizeof(KilnItemsReplaceRequest)
+ * (72). ex.base: `entity` the holder, `slot` and `pide` the item replaced, `item`, `count` and the gear options the new
+ * item; ex.dye / ex.durability with DYE / DURABILITY as any give (ex.reserved 0). Kiln checks old_item and old_stamp
+ * against the slot and its own stamp of `pide` when the request runs, and names the old item in the new item's
+ * items-received row only when the committed transaction itself took exactly that item entity out of that player's slot
+ * (docs/kiln/services/items.md "Replacing an item"). */
+typedef struct KilnItemsReplaceRequest {
+    KilnItemsRequestEx ex;
+    KilnItemId old_item;  /* the item `slot` holds now */
+    uint32_t old_stamp;   /* the stamp of `pide` (kiln.items' item instances: a read's, a result's or an event's), not 0 */
+    uint32_t reserved[2]; /* 0 */
+} KilnItemsReplaceRequest;
 
 /* KilnItemsResult.status */
 enum {
@@ -420,6 +447,8 @@ typedef struct KilnItemsCheckedMoveRequest {
 #define KILN_ITEMS_HAS_SORT_KEEP 0x02u
 /* Since 0.2.0-dev.32.11: KILN_ITEMS_MOVE_AS_PICKUP works on this build (feature items.move.pickup, with moves). */
 #define KILN_ITEMS_HAS_PICKUP_MOVE 0x04u
+/* Since 0.2.0-dev.32.12: give takes KILN_ITEMS_REPLACE_LINKED with a KilnItemsReplaceRequest (item instances are on). */
+#define KILN_ITEMS_HAS_REPLACE_LINKED 0x10u
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */
