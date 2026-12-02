@@ -375,6 +375,15 @@ public sealed record InventorySlot(
     /// value.</summary>
     [AnyThread]
     public ItemInstanceRef Ref { get; init; }
+
+    /// <summary>The item's move mark at this read (since 0.2.0-dev.32.12): kiln.items gives the item a new one whenever it
+    /// moves, by Kiln or by the game itself (a player's drag, a sort, another mod), even when it ends up back in this very
+    /// slot; while it stays put, every read gives the same one. <see cref="Items.TakeChecked"/> sends it, so an item moved
+    /// since this read is <see cref="ItemsStatus.SlotChanged"/>. 0 = unknown: an empty slot, a plain stack (no item entity),
+    /// <see cref="Items.MoveMarksAvailable"/> false (an older Kiln, the move history off). Only equality means anything;
+    /// compare marks of the same item. Filled by Kiln when it builds the value (<see cref="Items.Read"/>).</summary>
+    [AnyThread]
+    public ulong MoveMark { get; init; }
 }
 
 /// <summary>An entity's inventory: every slot of every linked 8-slot inventory, in link order.</summary>
