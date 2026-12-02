@@ -248,6 +248,15 @@ const uint8_t* stack_at(const Access& a, uint64_t slot) {
     return inv ? inv + 12 * KILN_SLOT_INDEX(slot) : nullptr;
 }
 
+// An item entity's ItemState flag bits (IsEquipped 1 << 3, HasWeaponGemSlot 1 << 8); false: no readable ItemState.
+bool item_state_bits(const Access& a, uint32_t pide, uint16_t* state) {
+    PtrSize ps{};
+    E.read_other(&ps, a.storage, a.acc[A_ITEMSTATE], pide);
+    if (!ps.ptr || ps.size < kItemStateSize) return false;
+    *state = rd<uint16_t>(static_cast<const uint8_t*>(ps.ptr), 0x0E);
+    return true;
+}
+
 // KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.11): the slot must hold exactly this one item
 // entity of `old_item` (REPLACE: the request's item); read before the transaction.
 // The re-creation destroys the old item entity, so worn or held gear (a player's equipment slots and the item in hand,
@@ -267,11 +276,9 @@ bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_
     player_guard(a, r.entity, &g);
     if (g.is_player && g.protects(r.slot))
         return fail(res, KILN_ITEMS_REFUSED, "item entity %u is worn or held by player %u: unequip it first", pide, r.entity), false;
-    PtrSize ps{};
-    E.read_other(&ps, a.storage, a.acc[A_ITEMSTATE], pide);
-    if (!ps.ptr || ps.size < kItemStateSize)
+    uint16_t state = 0;
+    if (!item_state_bits(a, pide, &state))
         return fail(res, KILN_ITEMS_REFUSED, "item entity %u has no ItemState to check", pide), false;
-    const uint16_t state = rd<uint16_t>(static_cast<const uint8_t*>(ps.ptr), 0x0E);
     if (state & (1u << 3))  // IsEquipped
         return fail(res, KILN_ITEMS_REFUSED, "item entity %u is worn or held (IsEquipped): unequip it first", pide), false;
     *gem_flag = (state & (1u << 8)) != 0;
@@ -296,6 +303,41 @@ bool socket_bytes(const Access& a, uint32_t pide, bool* present, uint64_t* size,
     }
 }
 
+// An item entity's gem slot now, through the program's verified WeaponGemSlot accessor (Access::socket): shared by a
+// declared replacement (gem-slot-replace) and a checked take (checked-take), each read in its own transaction right before
+// the take. `flagged`: its ItemState HasWeaponGemSlot (or ItemState unreadable). Without the accessor only "no gem slot"
+// can be known, and only when the caller accepts that (`strict` false and not flagged). UNREADABLE fills res (REFUSED);
+// GEM sets *gem to the gem's item id.
+enum class GemSlot { Unreadable, None, Empty, Gem };
+GemSlot gem_slot_now(const Access& a, uint32_t pide, bool flagged, bool strict, uint32_t* gem, KilnItemsResult* res) {
+    if (!a.socket) {  // no WeaponGemSlot accessor (kiln.items' own registration): only "no gem slot" can be known
+        if (flagged || strict)
+            return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot cannot be read here (kiln.items' program has no "
+                                                 "WeaponGemSlot accessor)", pide), GemSlot::Unreadable;
+        return GemSlot::None;
+    }
+    bool present = false;
+    uint64_t size = 0;
+    uint32_t w[3] = {};
+    if (!socket_bytes(a, pide, &present, &size, w))
+        return fail(res, KILN_ITEMS_REFUSED, "reading item entity %u's gem slot faulted", pide), GemSlot::Unreadable;
+    if (!present && flagged)
+        return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem slot by its ItemState but no WeaponGemSlot to read",
+                    pide), GemSlot::Unreadable;
+    if (!present) return GemSlot::None;
+    if (size < 12)
+        return fail(res, KILN_ITEMS_REFUSED, "item entity %u's WeaponGemSlot is %u bytes, not an item stack", pide,
+                    static_cast<uint32_t>(size)), GemSlot::Unreadable;
+    if (w[0] != 0) {
+        *gem = w[0];
+        return GemSlot::Gem;
+    }
+    if (w[1] != 0 || (w[2] != 0 && w[2] != 0xFFFFFFFFu))
+        return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot holds no gem item but count %u: unreadable",
+                    pide, w[1]), GemSlot::Unreadable;
+    return GemSlot::Empty;
+}
+
 // gem-slot-replace (KILN_ITEMS_REPLACE_LINKED): the old item's gem slot now, read in the transaction right before the take
 // (nothing between this read and the game's removeItems): it must be what the request saw (`seen`,
 // KILN_ITEMS_REPLACE_SOCKET_*). No gem slot or an empty one: replaced (an empty socket goes with its item entity; nothing
@@ -304,40 +346,45 @@ bool socket_bytes(const Access& a, uint32_t pide, bool* present, uint64_t* size,
 // `flagged`: the item's ItemState HasWeaponGemSlot, as replace_source_ok read it in this update.
 bool replace_socket_ok(const Access& a, const KilnItemsRequest& r, uint32_t seen, bool flagged, KilnItemsResult* res) {
     const uint32_t pide = r.pide;
-    bool socket = false, empty = false;
-    if (!a.socket) {  // no WeaponGemSlot accessor (kiln.items' own registration): only "no gem slot" can be known
-        if (flagged || seen != KILN_ITEMS_REPLACE_SOCKET_NONE)
-            return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot cannot be read here (kiln.items' program has no "
-                                                 "WeaponGemSlot accessor)", pide), false;
-    } else {
-        bool present = false;
-        uint64_t size = 0;
-        uint32_t w[3] = {};
-        if (!socket_bytes(a, pide, &present, &size, w))
-            return fail(res, KILN_ITEMS_REFUSED, "reading item entity %u's gem slot faulted", pide), false;
-        if (!present && flagged)
-            return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem slot by its ItemState but no WeaponGemSlot to read",
-                        pide), false;
-        if (present && size < 12)
-            return fail(res, KILN_ITEMS_REFUSED, "item entity %u's WeaponGemSlot is %u bytes, not an item stack", pide,
-                        static_cast<uint32_t>(size)), false;
-        socket = present;
-        if (present) {
-            if (w[0] != 0)
-                return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem (0x%08x) in its gem slot: replacing it would "
-                                                     "destroy the gem", pide, w[0]), false;
-            if (w[1] != 0 || (w[2] != 0 && w[2] != 0xFFFFFFFFu))
-                return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot holds no gem item but count %u: unreadable",
-                            pide, w[1]), false;
-            empty = true;
-        }
-    }
-    if (empty && seen != KILN_ITEMS_REPLACE_SOCKET_EMPTY)
+    uint32_t gem = 0;
+    const GemSlot now = gem_slot_now(a, pide, flagged, seen != KILN_ITEMS_REPLACE_SOCKET_NONE, &gem, res);
+    if (now == GemSlot::Unreadable) return false;
+    if (now == GemSlot::Gem)
+        return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem (0x%08x) in its gem slot: replacing it would "
+                                             "destroy the gem", pide, gem), false;
+    if (now == GemSlot::Empty && seen != KILN_ITEMS_REPLACE_SOCKET_EMPTY)
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u has an empty gem slot the request did not name: read it "
                                                   "again", pide), false;
-    if (!socket && seen != KILN_ITEMS_REPLACE_SOCKET_NONE)
+    if (now == GemSlot::None && seen != KILN_ITEMS_REPLACE_SOCKET_NONE)
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u has no gem slot now; the request saw an empty one", pide),
                false;
+    return true;
+}
+
+// checked-take (KILN_ITEMS_TAKE_CHECKED, 0.2.0-dev.32.11): the slot's item `id` / item entity `pide` as run_take's exact
+// check read them in this update (nothing of the game's runs between that read, tx_init and this), checked in the take's
+// transaction right before removeItems. A plain stack (no item entity) has no gem slot: taken as any exact-slot take (a
+// stamp needs an item entity: SLOT_CHANGED). Gear: its stamp, when the request names one, must still be that
+// (SLOT_CHANGED); its gem slot must hold no gem (GEM_SOCKETED); a gem slot Kiln cannot read, or no verified accessor at
+// all, is REFUSED: a checked take never takes gear blindly.
+bool take_check_ok(const Access& a, uint32_t id, uint32_t pide, uint32_t stamp, KilnItemsResult* res) {
+    if (!pide) {
+        if (stamp) return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds a plain stack of 0x%08x, not the item entity "
+                                                             "stamped", id), false;
+        return true;
+    }
+    if (stamp && stamp_for(pide, id) != stamp)
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u is not the one the request saw (its stamp is not %u now)",
+                    pide, stamp), false;
+    // HasWeaponGemSlot; an unreadable ItemState counts as flagged (fail closed: a WeaponGemSlot must then be read)
+    uint16_t state = 0;
+    const bool flagged = !item_state_bits(a, pide, &state) || (state & (1u << 8)) != 0;
+    uint32_t gem = 0;
+    const GemSlot now = gem_slot_now(a, pide, flagged, true, &gem, res);
+    if (now == GemSlot::Unreadable) return false;
+    if (now == GemSlot::Gem)
+        return fail(res, KILN_ITEMS_GEM_SOCKETED, "item entity %u has a gem (0x%08x) in its gem slot: taking it would "
+                                                  "destroy the gem; nothing taken", pide, gem), false;
     return true;
 }
 
@@ -562,10 +609,12 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
     res->status = KILN_ITEMS_DONE;
 }
 
-void run_take(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnItemsResult* res) {
+// `stamp`: KILN_ITEMS_TAKE_CHECKED's KilnItemsCheckedTakeRequest.stamp (0 = none)
+void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_t* tx, KilnItemsResult* res) {
     const auto* setup = static_cast<const uint8_t*>(other(a, A_SETUP, r.entity));
     if (!setup) return fail(res, KILN_ITEMS_NO_INVENTORY, "entity %u has no inventory (no InventorySetup)", r.entity);
     const bool exact = (r.flags & KILN_ITEMS_EXACT_SLOT) != 0;
+    uint32_t seen_id = 0, seen_pide = 0;  // checked-take: the exact slot's item and item entity as read here
     if (r.slot) {
         if (!slot_in_tree(a, setup, r.slot))
             return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot is not one of entity %u's inventory slots", r.entity);
@@ -579,12 +628,22 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnItems
                 return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item entity %u, not %u", pide, r.pide);
             const uint32_t have = pide ? 1 : cnt;
             if (have < r.count) return fail(res, KILN_ITEMS_NOT_ENOUGH, "the slot holds %u, not %u", have, r.count);
+            seen_id = id;
+            seen_pide = pide;
         }
     }
     alignas(16) uint8_t s[kSetupBlock];
     fill_setup(a, r, 0, s);
     E.tx_ctor(tx);
     E.tx_init(tx, s);
+    // checked-take: the slot's item entity (stamp, gem slot) in this transaction, the last read before the removal
+    if ((r.flags & KILN_ITEMS_TAKE_CHECKED) && !(exact && r.slot && take_check_ok(a, seen_id, seen_pide, stamp, res))) {
+        if (!exact || !r.slot) fail(res, KILN_ITEMS_REFUSED, "a checked take needs an exact slot");
+        E.rollback(tx);
+        E.free_arrays(tx);
+        res->change_count = 0;
+        return;
+    }
     Result12 out{};
     E.remove_items(&out, tx, r.entity, r.item, r.slot, r.count);
     const Ops ops = ops_of(tx);
@@ -1350,6 +1409,14 @@ uint64_t socket_accessor(const Access& a, uint64_t accessor) {
     return p && *reinterpret_cast<const uint16_t*>(accessor) == *p ? accessor : 0;
 }
 
+// KILN_ITEMS_TAKE_CHECKED's request (engine.h)
+bool checked_take_request_valid(const KilnItemsRequest* r) {
+    if (!r || !(r->flags & KILN_ITEMS_TAKE_CHECKED) || !(r->flags & KILN_ITEMS_EXACT_SLOT) || !r->slot) return false;
+    if (r->size < sizeof(KilnItemsCheckedTakeRequest)) return r->size == sizeof(KilnItemsRequest);
+    const auto* c = reinterpret_cast<const KilnItemsCheckedTakeRequest*>(r);
+    return !c->reserved && (!c->stamp || r->pide);
+}
+
 // KILN_ITEMS_REPLACE_LINKED's request (engine.h)
 bool replace_linked_request_valid(const KilnItemsRequest* r) {
     if (!r || !(r->flags & KILN_ITEMS_REPLACE_LINKED) || r->size < sizeof(KilnItemsReplaceRequest)) return false;
@@ -1376,7 +1443,7 @@ bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res,
         fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable"); return true;
     }
     __try {
-        if (job.take) run_take(a, job.r, tx, res);
+        if (job.take) run_take(a, job.r, job.old_stamp, tx, res);
         else if (job.r.flags & KILN_ITEMS_RECIPE) run_recipe(a, job.r, tx, res);
         else run_give(a, job, tx, res);
         return true;

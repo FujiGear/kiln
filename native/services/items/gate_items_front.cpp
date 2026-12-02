@@ -33,6 +33,7 @@ const char* status_name(int32_t s) {
         case KILN_ITEMS_REFUSED: return "refused";
         case KILN_ITEMS_UNAVAILABLE: return "unavailable";
         case KILN_ITEMS_DROPPED: return "dropped";
+        case KILN_ITEMS_GEM_SOCKETED: return "gemSocketed";  // a checked take (0.2.0-dev.32.11)
         default: return "?";
     }
 }
