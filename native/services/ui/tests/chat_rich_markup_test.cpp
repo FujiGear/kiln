@@ -204,7 +204,9 @@ int main() {
         e.styles.back().rgb = 0xFF5555;
         CHECK(markup(line({"r", 0, pal(12)}), e) == "<warning>r</warning>");  // not reachable yet
         e.extensions = true;
-        CHECK(markup(line({"r", 0, pal(12)}), e) == "<redText>r</redText>");
+        CHECK(markup(line({"r", 0, pal(12)}), e) == "<redText>r</style>");  // the parser's generic close
+        CHECK(e.styles.back().path == "namedStyles/redText/redText");
+        CHECK(nearest(e, 0xFF5555, false) != static_cast<int>(e.styles.size() - 1));
     }
 
     // ---- the shared vector ----

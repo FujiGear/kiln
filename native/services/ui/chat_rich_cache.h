@@ -43,6 +43,7 @@ struct Entry {
     // UI thread only, once the vocabulary is final (chat_rich.cpp): the markup, built once.
     bool built = false;
     bool ok = false;          // markup is usable
+    bool extensions = false;  // a cached extension tag needs live parser hooks
     std::string markup;
     uint64_t hash = 0;        // the game's GameText hash of markup
     bool line_colour = false; // the root's colour, for the text object
@@ -63,12 +64,17 @@ inline uint64_t text_hash(const char* p, size_t n) {
 // UI thread, the first time the game draws the line once the vocabulary is final: its markup and colour, built once
 // (never rebuilt: the game may still hold the markup of an earlier frame; Pins keep the entry alive).
 inline void prepare(Entry& e, const Vocabulary& v, const BuildOptions& o) {
-    if (e.built) return;
+    if (e.built) {
+        // Never replace borrowed markup. A faulted extension lookup makes just these cached lines fall back to plain.
+        if (e.extensions && !(v.extensions && o.extensions)) e.ok = false;
+        return;
+    }
     e.built = true;
     Built b;
     e.ok = build(e.line, v, o, &b);
     e.line_colour = !e.line.nodes.empty() && colour_rgb(e.line.nodes[0].colour, &e.rgb);  // a plain line keeps it too
     if (e.ok) {
+        e.extensions = b.extensions;
         e.markup = std::move(b.markup);
         e.hash = text_hash(e.markup.data(), e.markup.size());
     }

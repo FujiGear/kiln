@@ -33,6 +33,25 @@ internal static class ChatLinesClient
     /// Any thread.</summary>
     internal static bool Deliver(object? link, ReadOnlySpan<byte> richLineBody) => Sink?.Deliver(link, richLineBody) ?? false;
 
+    /// <summary>Where name colour tables go (phase 5): Kiln.Ui's bridge to kiln.ui.</summary>
+    internal interface INameSink
+    {
+        bool NameColors(ReadOnlySpan<byte> body);
+    }
+
+    private static INameSink? _names;
+
+    /// <summary>Set by Kiln.Ui at start (client only).</summary>
+    internal static INameSink? NameSink
+    {
+        get => Volatile.Read(ref _names);
+        set => Volatile.Write(ref _names, value);
+    }
+
+    /// <summary>A name colour table (kiln:chatlines message 5, the bytes after the message id as received, or the hosted
+    /// server's own): it replaces the last one. False: no renderer, name colours off, or a table it refused. Any thread.</summary>
+    internal static bool NameColors(ReadOnlySpan<byte> body) => NameSink?.NameColors(body) ?? false;
+
     /// <summary>What this client's chat can show now, for Caps (kiln:chatlines message 1); <paramref name="changes"/>
     /// moves whenever that changes (a fault, the crash guard), so the channel sends Caps again. None without a renderer.
     /// Any thread.</summary>

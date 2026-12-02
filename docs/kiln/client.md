@@ -118,6 +118,12 @@ default, read by kiln.ui at start (top level only), shown in the launcher's Sett
 `"ui": {"chatCompletion": false}`: Tab completion of Kiln commands in the game's chat off
 ([chat-history.md](chat-history.md#tab-completion)); on by default (0.2.0-dev.29.22), needs Kiln on the server, read by kiln.ui at start
 (top level only), shown in the launcher's Settings.
+`"ui": {"chatColors": false}` (0.2.0-dev.32.11, GitHub #44 phase 5): the extra chat colours (ten more of the game's own
+styles for servers' coloured lines) and players' name colours (a server's ranks or groups) off; on by default, with rich lines
+only, `KILN_CHAT_COLORS=0/1` wins where it is set; read by kiln.ui at start (top level only). A build without sigdb feature
+`chat.ui.colors` (extra colours) or `chat.ui.namecolor` (name colours), a fault, or a game that ended while they were
+drawn (`kiln/state/chat-colors.trying`: off for one start) turns that part off by itself
+([services/chat.md](services/chat.md#name-colours-and-the-extra-colours-since-020-dev3211)).
 `"ui": {"chatRich": false}` (GitHub #44 phase 2): Kiln's rich lines in the game's chat off (a server's coloured,
 bold or image lines then show as plain text, and the server is told so); on by default, `KILN_CHAT_RICH=0/1` wins where
 it is set; read by kiln.ui at start (top level only). A build without sigdb feature `chat.ui.rich`, a fault, or a game that

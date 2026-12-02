@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "GitHub #44 phase 5 on the client (dev.32 lane chat-colors; out/chat-design/DESIGN.md section 6). (1) Ten more named colours in the game's chat markup: the tag parser's alias search (chatui/MarkupTagLookup, chatui-rich.json) knows 16 aliases; kiln.ui answers its miss for a few more names with the style's own identifier (keen::UiCharacterStyle.identifier read through kiln.types from the keen::FbUiBundle resource, e.g. namedStyles.redText), the key under which the text system registered that style at UI start (UiStylesRegister: the bundle's flat style list, every entry registered by RegisterCharacterStyle as FNV-1a of its identifier), so an extension tag resolves through the game's own style lookup. MarkupTagMiss: the bare tag's alias search has missed (rax = the empty view just loaded, rbx 0, the tag's name view at rbp + markup.tag_name); a hook there sets rax/rbx to a path view and the parser goes on as for a found alias. MarkupCloseMiss: the closing tag's alias search has missed (the name at rbp + markup.close_name); MarkupCloseFound: that search's found branch (a close token for any known name). Kiln's own rich lines close an extension span with </style> (the parser's generic close). (2) Rank colours on players' names: LineRender formats a player's typed line (type 0) as <alias>name:</alias> text with the alias chatNameSelf or chatNameOther stored as a string view at rbp + lr.name_style (NameStyleOther / NameStyleSelf: the two alias strings it picks from; NameLineFormat: the format). NameStyleReturn, the return point of the call between that store and the format call, is where kiln.ui puts another alias of the build in that view for a speaker (line.account) the server gave a colour. Checked static on clients 26430625, 27054636, 27063612 (native/services/ui/tests/chat_colors_sigdb_test.py; out/chat-colors/static-proofs.txt).",
+  "symbols": {
+    "chatui/MarkupTagMiss": {
+      "comment": "The bare tag's alias search in the tag parser (scoped by its table, chatui/MarkupTags): the loop, its miss (lea rax, empty view) and the hook site right after it (mov [rbp+x], rbx; mov [rbp+y], rax; movups xmm1, [rbp+y]; jmp to the test of rbx).",
+      "find": [
+        {
+          "pattern": "33 DB 4C 8D 3D {chatui/MarkupTags:rel32} 8B FB 4D 8B F7 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 41 0F 10 0E 48 8D 55 ?? 0F 28 45 {chatui/markup.tag_name:d8} 48 8D 4D ?? 0F 29 4D ?? 66 0F 7F 45 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 48 FF C7 49 83 C6 20 48 83 FF 10 72 ?? 48 8D 05 ?? ?? ?? ?? 48 89 5D ?? 48 89 45 ?? 0F 10 4D ?? EB ?? 48 C1 E7 05",
+          "offset": 79
+        }
+      ]
+    },
+    "chatui/MarkupCloseMiss": {
+      "comment": "The closing tag's alias search (</name>): the loop over chatui/MarkupTags and the first instruction after it (cmp byte [rsi+err], al), reached only when no alias matched.",
+      "find": [
+        {
+          "pattern": "48 89 7C 24 ?? 33 DB 48 8D 3D {chatui/MarkupTags:rel32} 90 48 8B D7 48 8D 4D {chatui/markup.close_name:d8} E8 ?? ?? ?? ?? 84 C0 75 ?? 48 83 C3 20 48 83 C7 20 48 81 FB 00 02 00 00 72 ?? 38 86 ?? ?? ?? ?? 75 ??",
+          "offset": 48
+        }
+      ]
+    },
+    "chatui/MarkupCloseFound": {
+      "comment": "The closing tag search's found branch: a close token (kind 3), then '>' expected, true returned. kiln.ui checks at install that the loop's jne lands here.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/MarkupCloseMiss",
+            "size": 96
+          },
+          "pattern": "BA 3E 00 00 00 41 C7 07 03 00 00 00 48 8D 4E 10 E8 ?? ?? ?? ?? 48 8B 7C 24 ?? B0 01"
+        }
+      ]
+    },
+    "chatui/UiStylesRegister": {
+      "comment": "UI start: the keen::FbUiBundle resource's flat lists of character and paragraph styles (BlobArrays before its first reflected field; the character styles' count at bundle.styles_count, its s32 offset 4 bytes before) handed to the text system's RegisterStyles (through a thunk).",
+      "find": [
+        {
+          "pattern": "48 63 41 ?? 48 8D 51 ?? 44 8B 42 04 85 C0 75 05 48 8B C3 EB 03 48 03 C2 8B 51 {chatui/bundle.styles_count:d8} 48 89 44 24 ?? 48 63 01 4C 89 44 24 ?? 85 C0 75 05 48 8B C3 EB 03 48 03 C1 48 8B 8E ?? ?? ?? ?? 4C 8D 44 24 ?? 48 89 54 24 ?? 48 8D 54 24 ?? 48 89 44 24 ?? E8 {chatui/RegisterStylesThunk:rel32}"
+        }
+      ]
+    },
+    "@chatui/RegisterStylesThunk.tail": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/RegisterStylesThunk",
+            "size": 64
+          },
+          "pattern": "4C 8B C3 48 8B D7 48 8B C8 48 8B 5C 24 ?? 48 83 C4 20 5F E9 {chatui/RegisterStyles:rel32}"
+        }
+      ]
+    },
+    "@chatui/RegisterStyles.loop": {
+      "comment": "RegisterStyles: every character style of the list, style.size bytes apart, goes to RegisterCharacterStyle.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/RegisterStyles",
+            "size": 128
+          },
+          "pattern": "49 8B 17 48 8B CB 48 03 D6 E8 {chatui/RegisterCharacterStyle:rel32} 48 FF C5 48 83 C6 {chatui/style.size:d8} 49 3B 6F 08 72"
+        }
+      ]
+    },
+    "@chatui/RegisterCharacterStyle.key": {
+      "comment": "RegisterCharacterStyle keys a style by FNV-1a 32 of its identifier (the BlobString at the style's start: s32 offset, u32 length), the hash the tag's path is looked up by.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/RegisterCharacterStyle",
+            "size": 128
+          },
+          "pattern": "48 63 02 45 33 E4 44 8B 42 04 85 C0 75 05 41 8B D4 EB 03 48 03 D0 BB C5 9D 1C 81"
+        }
+      ]
+    },
+    "chatui/NameStyleReturn": {
+      "comment": "LineRender, a player's typed line (type 0): the speaker name's style alias (NameStyleSelf or NameStyleOther by the line's first byte) stored as a view at rbp + lr.name_style (pointer) / lr.name_style_len (length), the four format arguments, a call, then the format (NameLineFormat) into the line's text. The hook site is that call's return point.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 1024
+          },
+          "pattern": "0F B6 0B 48 8D 15 {chatui/NameStyleOther:rel32} 84 C9 C7 45 ?? 27 00 00 00 48 8D 05 {chatui/NameStyleSelf:rel32} C7 45 ?? 27 00 00 00 48 0F 44 C2 4C 89 7D ?? 48 89 45 {chatui/lr.name_style:d8} F6 D9 48 8D 0D ?? ?? ?? ?? C7 45 ?? 27 00 00 00 48 1B C0 48 89 4D ?? 48 83 C0 0D 48 89 4D ?? 48 89 45 {chatui/lr.name_style_len:d8} 49 8B CA 8B 44 24 ?? 89 45 ?? 48 8D 45 ?? 48 89 45 ?? 8B 44 24 ?? 89 45 ?? 48 8D 45 ?? 48 89 45 ?? 8B 44 24 ?? 89 45 ?? 48 8D 45 ?? 48 89 45 ?? 8B 44 24 ?? 89 45 ?? 48 8D 45 ?? 48 89 45 ?? C7 45 ?? 27 00 00 00 4C 89 7D ?? E8 ?? ?? ?? ?? 48 8D 4D ?? 48 C7 44 24 28 04 00 00 00 48 89 4C 24 20 4C 8D 4C 24 20 48 8D 4D ?? 48 8B D0 4C 8D 05 {chatui/NameLineFormat:rel32} E8",
+          "offset": 159
+        }
+      ]
+    }
+  },
+  "constants": {
+    "chatui/markup.tag_name": {
+      "min_votes": 1
+    },
+    "chatui/markup.close_name": {
+      "min_votes": 1
+    },
+    "chatui/bundle.styles_count": {
+      "min_votes": 1
+    },
+    "chatui/style.size": {
+      "min_votes": 1
+    },
+    "chatui/lr.name_style": {
+      "min_votes": 1
+    },
+    "chatui/lr.name_style_len": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "chat.ui.colors": {
+      "symbols": [
+        "chatui/MarkupTagLookup",
+        "chatui/MarkupTags",
+        "chatui/MarkupTagMiss",
+        "chatui/MarkupCloseMiss",
+        "chatui/MarkupCloseFound",
+        "chatui/UiStylesRegister",
+        "chatui/RegisterStylesThunk",
+        "@chatui/RegisterStylesThunk.tail",
+        "chatui/RegisterStyles",
+        "@chatui/RegisterStyles.loop",
+        "chatui/RegisterCharacterStyle",
+        "@chatui/RegisterCharacterStyle.key"
+      ],
+      "constants": [
+        "chatui/markup.tag_name",
+        "chatui/markup.close_name",
+        "chatui/bundle.styles_count",
+        "chatui/style.size"
+      ]
+    },
+    "chat.ui.namecolor": {
+      "symbols": [
+        "chatui/LineRender",
+        "@chatui/LineRender.fields",
+        "chatui/NameStyleReturn",
+        "chatui/NameStyleOther",
+        "chatui/NameStyleSelf",
+        "chatui/NameLineFormat"
+      ],
+      "constants": [
+        "chatui/line.account",
+        "chatui/lr.name_style",
+        "chatui/lr.name_style_len"
+      ]
+    }
+  }
+}

@@ -82,7 +82,11 @@ internal static class ChatLinesNetwork
                     .Register<ChatLinesClick>(ChatLinesClick.MessageId,
                         static (m, w) => ChatLinesClick.Encode(m, w),
                         static (ref NetReader r) => ChatLinesClick.Decode(ref r),
-                        static (m, ctx) => ChatClickServer.OnClick(ctx.Sender, ctx.Player, m), NetDirection.ToServer);
+                        static (m, ctx) => ChatClickServer.OnClick(ctx.Sender, ctx.Player, m), NetDirection.ToServer)
+                    .Register<ChatNameColors>(ChatNameColors.MessageId,
+                        static (m, w) => ChatNameColors.Encode(m, w),
+                        static (ref NetReader r) => ChatNameColors.Decode(ref r),
+                        static (m, _) => ChatLinesClient.NameColors(m.Body), NetDirection.ToClient);
                 ch.Ready += static peer =>
                 {
                     if (peer.IsServer) SendCaps(force: true);
@@ -118,6 +122,7 @@ internal static class ChatLinesNetwork
             if (_channel is null) Start();
             SendCaps(force: false);
             DrainLocalClicks();
+            ChatNameColorsServer.Tick(Environment.TickCount64);  // phase 5: name colour tables to the clients that draw them
         });
         Start();
     }
@@ -246,6 +251,20 @@ internal static class ChatLinesNetwork
             LocalSession(hosting, local, LocalWorld());
             object? key = hosting && player == local ? ChatClickTokens.Local : Network.PeerOf(player);
             if (key is not null) ChatClickTokens.Issue(key, id, actions);
+        }
+    }
+
+    /// <summary>Sends a name colour table (message 5) to <paramref name="peer"/>. False when it cannot.</summary>
+    internal static bool SendNameColors(NetPeer peer, byte[] body)
+    {
+        if (_channel is not { } ch) return false;
+        try
+        {
+            return ch.SendTo(peer, new ChatNameColors(body));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return false;
         }
     }
 
