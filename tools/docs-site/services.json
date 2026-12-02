@@ -897,7 +897,7 @@
         },
         {
           "name": "kiln.decisions",
-          "members": 8
+          "members": 9
         }
       ],
       "samples": [
@@ -1481,7 +1481,7 @@
       "capabilities": [
         {
           "name": "hooks.typed",
-          "members": 24
+          "members": 25
         },
         {
           "name": "sig/GetComponent",
