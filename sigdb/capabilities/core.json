@@ -1705,37 +1705,39 @@
       "inputs": {
         "capabilities": [
           "map.view",
-          "map.view.clip"
+          "map.view.clip",
+          "map.center",
+          "map.zoom"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:710"
+          "at": "native/core/src/services/ui_map.cpp:985"
         },
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:713"
+          "at": "native/core/src/services/ui_map.cpp:988"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:719"
+          "at": "native/core/src/services/ui_map.cpp:994"
         }
       ],
       "api": [
         "Kiln.Map"
       ],
       "evidence": [
-        "native/core/src/services/ui_map.cpp:89-177",
-        "native/core/src/services/ui_map.cpp:665-728",
-        "native/core/src/services/ui_map.cpp:734-843",
-        "native/core/src/services/ui_values_service.cpp:769"
+        "native/core/src/services/ui_map.cpp:103-196",
+        "native/core/src/services/ui_map.cpp:930-1057",
+        "native/core/src/services/ui_map.cpp:1059-1172",
+        "native/core/src/services/ui_values_service.cpp:824"
       ],
       "confidence": "checked",
-      "note": "the draw and frame detours call the next link with the same arguments and only copy rectangles/zoom/size through sigdb ui/* and map/* constants; the header says nothing is written and no game function is called"
+      "note": "the draw and frame detours call the next link with the same arguments and copy rectangles/zoom/size through sigdb ui/* and map/* constants; kiln.map checks its sites at the first use and puts every hook in on kiln.ui's post-frame UI tick (map_ensure, on_map_tick: the map-178 review); the control's writes are map.close's, map.tabs', map.open's, map.center's and map.zoom's rows"
     },
     "kiln.mod-values": {
       "kind": "service",
@@ -1942,12 +1944,12 @@
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:710"
+          "at": "native/core/src/services/ui_map.cpp:985"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:719"
+          "at": "native/core/src/services/ui_map.cpp:994"
         }
       ],
       "api": [
@@ -1956,11 +1958,11 @@
         "Map.Available"
       ],
       "evidence": [
-        "native/core/src/services/ui_map.cpp:18-19",
-        "native/core/src/services/ui_map.cpp:110-133",
-        "native/core/src/services/ui_map.cpp:664-676",
-        "native/core/src/services/ui_map.cpp:678-723",
-        "native/core/src/services/ui_values_service.cpp:720-722"
+        "native/core/src/services/ui_map.cpp:15-21",
+        "native/core/src/services/ui_map.cpp:124-152",
+        "native/core/src/services/ui_map.cpp:930-941",
+        "native/core/src/services/ui_map.cpp:944-1004",
+        "native/core/src/services/ui_values_service.cpp:674-679"
       ],
       "confidence": "checked",
       "note": "installed by kiln.map (ui.values). Raw links that call the next link with the same arguments and only copy values (the scope node rect, the view's zoom, size, cursor, the UI system's viewport) into Kiln's collector; nothing is written to the game. ui/UiNodeRect and map/view.pan are capture-only"
@@ -1984,15 +1986,16 @@
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:713"
+          "at": "native/core/src/services/ui_map.cpp:988"
         }
       ],
       "api": [
         "Map.View"
       ],
       "evidence": [
-        "native/core/src/services/ui_map.cpp:102",
-        "native/core/src/services/ui_map.cpp:706-715"
+        "native/core/src/services/ui_map.cpp:114",
+        "native/core/src/services/ui_map.cpp:971-973",
+        "native/core/src/services/ui_map.cpp:987-992"
       ],
       "confidence": "checked",
       "note": "a mid link right after MapCenteringFrame opens: reads the scope's node rect at rsp + map/centering.scope; registers untouched"
@@ -3989,18 +3992,18 @@
         {
           "symbol": "ui/HudMenuCloseTest",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:605"
+          "at": "native/core/src/services/ui_map.cpp:915"
         }
       ],
       "writes": [
         {
           "what": "the game's HUD menu's own close decision (bl) for one UI frame: the game then runs its own close (its state, sound, fade, toggleHudScreen to the return screen, its UI-state reset)",
-          "at": "native/core/src/services/ui_map.cpp:414",
+          "at": "native/core/src/services/ui_map.cpp:584",
           "via": [
             "ui/HudMenuCloseTest"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:414 1 (bl's low byte: the decision the game's own back press sets)"
+            "native/core/src/services/ui_map.cpp:584 1 (bl's low byte: the decision the game's own back press sets)"
           ]
         }
       ],
@@ -4010,9 +4013,9 @@
         "Map.CanControl"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-control.json:63",
-        "native/core/src/services/ui_map.cpp:388-417",
-        "native/core/tests/map_control_sigdb_test.py:1-30"
+        "sigdb/symbols/client.d/map-control.json:121",
+        "native/core/src/services/ui_map.cpp:558-587",
+        "native/core/tests/map_control_sigdb_test.py:1-38"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178). Qualified for clients 26430625, 27054636, 27063612 (sigdb::qualified); waits for the mouse buttons to be up; static analysis only."
@@ -4045,13 +4048,13 @@
         {
           "symbol": "ui/HudMenuTabRead",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:639"
+          "at": "native/core/src/services/ui_map.cpp:917"
         }
       ],
       "writes": [
         {
           "what": "GameUiData's menu tab (the tab-key write of the game) at the menu's tab read",
-          "at": "native/core/src/services/ui_map.cpp:362",
+          "at": "native/core/src/services/ui_map.cpp:405",
           "via": [
             "ui/HudMenuTabRead"
           ],
@@ -4070,9 +4073,9 @@
         "Map.State"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-control.json:90",
-        "native/core/src/services/ui_map.cpp:331-379",
-        "native/core/src/services/ui_map.cpp:610-643"
+        "sigdb/symbols/client.d/map-control.json:148",
+        "native/core/src/services/ui_map.cpp:374-422",
+        "native/core/src/services/ui_map.cpp:793-856"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612 with their measured tab numbers."
@@ -4100,20 +4103,20 @@
         {
           "symbol": "ui/ConfirmFrameInsert",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:651"
+          "at": "native/core/src/services/ui_map.cpp:919"
         }
       ],
       "writes": [
         {
           "what": "the game's toggleHudScreen(UiApp, Map or InGameMenu), a queued UI command, from GameUiFrame's insertion point",
-          "at": "native/core/src/services/ui_map.cpp:458",
+          "at": "native/core/src/services/ui_map.cpp:628",
           "via": [
             "ui/ConfirmFrameInsert",
             "ui/EntityScreenToggle",
             "ui/ConfirmUiApp"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:454 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
+            "native/core/src/services/ui_map.cpp:624 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
           ]
         }
       ],
@@ -4121,12 +4124,112 @@
         "Map.Open"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-control.json:161",
-        "native/core/src/services/ui_map.cpp:419-472",
-        "native/core/src/services/ui_values_service.cpp:725-729"
+        "sigdb/symbols/client.d/map-control.json:219",
+        "native/core/src/services/ui_map.cpp:589-642",
+        "native/core/src/services/ui_values_service.cpp:738-742"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Qualified for clients 26430625, 27054636, 27063612."
+    },
+    "map.center": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks",
+          "map.view"
+        ],
+        "constants": [
+          "map/view.size",
+          "map/view.focus_time"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the map's own focus MapViewFocus(view, point, false), called from kiln.map's MapCanvasDraw link after the game drew the map: the game folds its zoom pivot, sets its view's base and glide and stamps the glide's time; it then glides and keeps the view on the map itself",
+          "at": "native/core/src/services/ui_map.cpp:513",
+          "via": [
+            "ui/MapViewFocus",
+            "ui/MapCanvasDraw"
+          ],
+          "constants": [
+            "map/view.size"
+          ]
+        }
+      ],
+      "api": [
+        "Map.CenterOn",
+        "Map.CanControl"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-control.json:32",
+        "sigdb/symbols/client.d/map-control.json:248",
+        "native/core/src/services/ui_map.cpp:475-549",
+        "native/core/src/services/ui_map.cpp:857-870",
+        "native/core/src/services/ui_values_service.cpp:462-474",
+        "native/core/tests/map_control_sigdb_test.py:234-286"
+      ],
+      "confidence": "checked",
+      "note": "map-178-center. No hook of its own (kiln.map's MapCanvasDraw link, map.view's). Qualified for clients 26430625, 27054636, 27063612 with their measured map/view.focus_time and map/view.size; static analysis only. A fault in the focus turns it off for the session."
+    },
+    "map.zoom": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "constants": [
+          "map/view.zoom",
+          "map/view.step_count",
+          "map/view.steps",
+          "map/view.zoom_index",
+          "map/view.zoom_mode",
+          "map/view.zoom_from",
+          "map/view.zoom_time",
+          "map/view.focus_time"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the map's zoom buttons' own writes for a CENTER's zoom step: the step index behind the view's pointer, step mode 1, the zoom's animation from the zoom at the focus's time",
+          "at": "native/core/src/services/ui_map.cpp:461-471",
+          "via": [
+            "@ui/MapZoomStep.fields",
+            "ui/MapCanvasDraw"
+          ],
+          "constants": [
+            "map/view.zoom_index",
+            "map/view.zoom_mode",
+            "map/view.zoom_from",
+            "map/view.zoom_time"
+          ],
+          "literals": [
+            "native/core/src/services/ui_map.cpp:465 1 (the zoom buttons' step mode)"
+          ]
+        }
+      ],
+      "api": [
+        "Map.CenterOn",
+        "Map.State"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-control.json:52",
+        "sigdb/symbols/client.d/map-control.json:291",
+        "native/core/src/services/ui_map.cpp:436-471",
+        "native/core/src/services/ui_map.cpp:871-903",
+        "native/core/tests/map_control_sigdb_test.py:277-310"
+      ],
+      "confidence": "checked",
+      "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612 with their measured fields."
     }
   }
 }
