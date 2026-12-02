@@ -18,6 +18,7 @@ Kiln.ItemsReceivedEvent.ReplacesDisplayName.get -> string!
 Kiln.ItemsReceivedEvent.Slot.get -> Kiln.SlotId
 Kiln.ItemsReceivedEvent.Source.get -> Kiln.EntityId
 Kiln.ItemsReceivedEvent.Step.get -> ulong
+Kiln.ItemsStatus.GemSocketed = 11 -> Kiln.ItemsStatus
 Kiln.MoveOptions.AsPickup = 16 -> Kiln.MoveOptions
 Kiln.ReceivedKind
 Kiln.ReceivedKind.Created = 3 -> Kiln.ReceivedKind
@@ -25,9 +26,11 @@ Kiln.ReceivedKind.Inventory = 1 -> Kiln.ReceivedKind
 Kiln.ReceivedKind.Unknown = 0 -> Kiln.ReceivedKind
 Kiln.ReceivedKind.World = 2 -> Kiln.ReceivedKind
 override Kiln.ItemsReceivedEvent.ToString() -> string!
+static Kiln.Items.CheckedTakesAvailable.get -> bool
 static Kiln.Items.MoveWithin(Kiln.EntityId owner, Kiln.InventorySlot! expected, Kiln.InventorySlot! destination, int count, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MovesWithinAvailable.get -> bool
 static Kiln.Items.PickupMovesAvailable.get -> bool
 static Kiln.Items.ReceivedEventsAvailable.get -> bool
 static Kiln.Items.Replace(Kiln.EntityId owner, Kiln.ItemInstanceRef old, Kiln.ItemId item, int count = 1, Kiln.Gear? gear = null, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
 static Kiln.Items.ReplacesAvailable.get -> bool
+static Kiln.Items.TakeChecked(Kiln.EntityId target, Kiln.InventorySlot! slot, bool dryRun = false) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!

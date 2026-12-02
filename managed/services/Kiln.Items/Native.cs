@@ -17,6 +17,20 @@ internal static unsafe class ItemsNative
     public const uint GemSlotAny = 0x400, Replace = 0x800, Dye = 0x1000, DurabilityFlag = 0x2000;
     // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_REPLACE_LINKED (kiln_items.h)
     public const uint ReplaceLinked = 0x4000;  // 0.2.0-dev.32.11: a give in place of one item (ReplaceRequest; Items.Replace)
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_TAKE_CHECKED (kiln_items.h)
+    public const uint TakeChecked = 0x8000;  // 0.2.0-dev.32.11: a take that never destroys a socketed gem (Items.TakeChecked)
+    // kiln-game-value: not a game value: Kiln's own ABI status KILN_ITEMS_GEM_SOCKETED (kiln_items.h)
+    public const int GemSocketedStatus = 11;  // KilnItemsResult.status of a checked take refused for a gem (ItemsStatus.GemSocketed)
+
+    /// <summary>KilnItemsCheckedTakeRequest (0.2.0-dev.32.11, <see cref="TakeChecked"/>): the take, then the stamp its item
+    /// entity (Base.Pide) must still have (0 = no stamp check). 48 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CheckedTakeRequest
+    {
+        public Request Base;
+        public uint Stamp;
+        public uint R0;
+    }
 
     /// <summary>KilnItemsRequestEx (v7): the request, then the dye and durability of a give with Dye / DurabilityFlag.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -249,6 +263,8 @@ internal static unsafe class ItemsNative
     public const uint HasPickupMove = 0x04;   // KILN_ITEMS_HAS_PICKUP_MOVE in Status2.Reserved (0.2.0-dev.32.11)
     // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_REPLACE_LINKED (kiln_items.h)
     public const uint HasReplaceLinked = 0x10;  // KILN_ITEMS_HAS_REPLACE_LINKED in Status2.Reserved (0.2.0-dev.32.11)
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_CHECKED_TAKE (kiln_items.h)
+    public const uint HasCheckedTake = 0x20;  // KILN_ITEMS_HAS_CHECKED_TAKE in Status2.Reserved (0.2.0-dev.32.11)
     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3, TransferSort = 4;
     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
     public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3;
