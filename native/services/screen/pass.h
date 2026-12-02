@@ -75,6 +75,10 @@ public:
     void set_backdrop_budget(float ms);
     // The blur's exposure levelling (chain.h): tests and diagnostics.
     ExposureStatus backdrop_exposure() const;
+    // The levelling on (the default) or off: kiln/config/screen.json "backdropExposure".
+    void set_backdrop_exposure(bool on);
+    // The blur's temporal smoothing (chain.h): its time constant in seconds, kBackdropSmoothSeconds by default; 0 turns it off.
+    void set_backdrop_smoothing(float seconds);
 
 private:
     struct Impl;

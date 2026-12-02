@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 namespace kscreen {
 
@@ -38,6 +40,17 @@ float gain_for(float adapted_log2, const ExposureTuning& t) {
     return std::clamp(std::exp2(stops), t.min_gain, t.max_gain);
 }
 
+bool exposure_from_config(const std::string& text) {
+    static const std::string key = "\"backdropExposure\":";
+    const size_t at = text.find(key);
+    if (at == std::string::npos) return true;
+    const char* v = text.c_str() + at + key.size();
+    if (std::strncmp(v, "false", 5) == 0) return false;
+    char* end = nullptr;
+    const double n = std::strtod(v, &end);
+    return end == v || n != 0;
+}
+
 void Exposure::measured(double when, float log2_mean) {
     if (!std::isfinite(log2_mean) || !std::isfinite(when)) return;
     const float v = std::clamp(log2_mean, kExposureLog2Min, kExposureLog2Max);
@@ -50,6 +63,7 @@ void Exposure::measured(double when, float log2_mean) {
     if (!seeded_ || dt < 0 || dt > kExposureTuning.reseed_gap) {
         seeded_ = true;
         adapted_ = v;
+        ++seeds_;
     } else {
         const double k = 1.0 - std::exp(-dt / kExposureTuning.tau);
         adapted_ = static_cast<float>(adapted_ + (v - adapted_) * k);
@@ -83,6 +97,11 @@ float Exposure::adapted() const {
 float Exposure::last_measured() const {
     std::lock_guard<std::mutex> lk(mu_);
     return measured_;
+}
+
+uint32_t Exposure::seeds() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return seeds_;
 }
 
 uint32_t Exposure::measurements() const {

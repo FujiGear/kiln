@@ -12,6 +12,7 @@
 #pragma once
 #include <cstdint>
 #include <mutex>
+#include <string>
 
 namespace kscreen {
 
@@ -24,8 +25,9 @@ struct ExposureTuning {
     double reseed_gap; // seconds without a measurement (the backdrop was away): the next one seeds the level at once
 };
 
-// Tuning, not game data: picked so that a usual daytime scene stays near gain 1 (the approved look) and night and bright snow move
-// toward it by about a stop at most. docs/kiln/services/screen.md "The backdrop".
+// Tuning, not game data, and the only place these numbers live (docs/kiln/services/screen.md "The backdrop" says what they are; test_gpu.py
+// reads them from here): target 0.12, strength 0.75, gain 0.6..1.6, tau 0.9 s, re-seed after 1 s. Picked so that a usual daytime scene
+// stays near gain 1 (the approved look) and night and bright snow move toward it by about a stop at most.
 constexpr ExposureTuning kExposureTuning{0.12f, 0.75f, 0.6f, 1.6f, 0.9f, 1.0};
 // The measure step's grid (shaders/backdrop.hlsl Grid): 16x16 RGBA16F texels, r the mean log2 luminance of a block, g its texel count.
 constexpr uint32_t kExposureGrid = 16;
@@ -40,10 +42,13 @@ float half_to_float(uint16_t h);
 bool reduce_measure(const uint16_t* texels, uint32_t count, float* log2_mean);
 // The gain for an adapted log2 luminance (1 for NaN).
 float gain_for(float adapted_log2, const ExposureTuning& t = kExposureTuning);
+// kiln/config/screen.json "backdropExposure" in the file's text with its white space removed: false or 0 turns the levelling off; absent,
+// true, another number or anything else leaves it on (the switch has to be said to count).
+bool exposure_from_config(const std::string& compact_json);
 
 // The blur's exposure levelling, for tests and diagnostics (Chain::exposure).
 struct ExposureStatus {
-    bool on = false;            // built for this swapchain (the measure step and its read back)
+    bool on = false;            // built for this swapchain (the measure step and its read back) and switched on
     bool seeded = false;        // measured at least once (else the gain is 1)
     float gain = 1;             // what the next blurred frame is multiplied by
     float used = 1;             // what the last recorded blurred frame was multiplied by
@@ -66,6 +71,9 @@ public:
     float adapted() const;       // log2
     float last_measured() const; // log2
     uint32_t measurements() const;
+    // How many times the level was seeded (never goes back, also not at reset): the blur's smoothing writes its kept picture over when this
+    // changes, so the newly levelled picture shows at once rather than drifting in.
+    uint32_t seeds() const;
 
 private:
     mutable std::mutex mu_;
@@ -74,6 +82,7 @@ private:
     float adapted_ = 0;
     float measured_ = 0;
     uint32_t count_ = 0;
+    uint32_t seeds_ = 0;
 };
 
 }  // namespace kscreen

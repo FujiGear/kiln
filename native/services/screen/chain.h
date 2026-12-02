@@ -9,6 +9,12 @@
 // Exposure levelling of the blur (exposure.h): after the last halving the eighth is measured into a 16x16 grid, copied to a host buffer per
 // swapchain image and read when that image's fence has signalled (collect); the look's gain carries the adapted level. A failure to build
 // it leaves the blur unlevelled (gain 1).
+//
+// Smoothing (since 0.2.0-dev.32.11): a third image at 1/8 keeps last frames' result of "Gaussian down + the look": each frame's is blended
+// into it by 1 - exp(-dt / 0.6 s) (fixed-function blending with a blend constant, the shader's steps unchanged; backdrop.h's Settle), and
+// the way up reads it, so lightning or a flicker behind the menu drifts in slowly. Written over at a new showing, after new images (a
+// resize, a device that went away, a release while idle) and after a frame drawn without the blur. Only the backdrop's own images change:
+// the game's frame and the screen effects are as before.
 #pragma once
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
@@ -68,6 +74,9 @@ public:
     void stamp_end(VkCommandBuffer cb, uint32_t slot);
     void collect(uint32_t slot);
     ExposureStatus exposure() const;
+    // The exposure levelling on or off (kiln/config/screen.json "backdropExposure"), from any thread; it applies from the next frame. Off:
+    // no measure step, gain 1.
+    void set_exposure(bool on);
     // Median GPU time of the last frames with a backdrop (ms), 0 = none measured; how many were measured since forget_times.
     float gpu_ms() const;
     uint32_t measured() const;
@@ -75,6 +84,9 @@ public:
     // the least, whatever its clocks did.
     bool window(float* least) const;
     void forget_times();
+    // The smoothing's time constant in seconds (0: off, every frame its own blur), from any thread; it applies from the next frame.
+    void set_smoothing(float seconds);
+    float smoothing() const;
 
     // What only this swapchain needs (the levels, the sets, the timestamps): before the frame's copy goes. Keeps the device's objects.
     void destroy_swapchain();

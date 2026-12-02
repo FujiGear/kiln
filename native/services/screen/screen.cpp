@@ -278,20 +278,38 @@ std::string config_dir() {
     return std::string(b, n);
 }
 
-// {"enabled": false} and nothing else is read. A file that can't be read leaves it on: the switch has to be said to count.
-bool switched_off() {
+// kiln/config/screen.json with its white space removed; "" when there is none or it can't be read.
+std::string config_text() {
     const std::string dir = config_dir();
-    if (dir.empty()) return false;
+    if (dir.empty()) return {};
     try {
         const std::u8string u8(dir.begin(), dir.end());
         std::ifstream f(std::filesystem::path(u8) / "screen.json");
-        if (!f) return false;
+        if (!f) return {};
         std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return std::isspace(c) != 0; }), text.end());
-        return text.find("\"enabled\":false") != std::string::npos;
+        return text;
     } catch (const std::exception&) {
-        return false;
+        return {};
     }
+}
+
+// {"enabled": false} switches it off. A file that can't be read leaves it on: the switch has to be said to count.
+bool switched_off(const std::string& text) { return text.find("\"enabled\":false") != std::string::npos; }
+
+// {"backdropSmoothing": false} (or 0) turns the backdrop's temporal smoothing off; a number is its time constant in seconds (0.6 when absent).
+void apply_smoothing(const std::string& text) {
+    const float seconds = kscreen::smooth_seconds_from_config(text);
+    pass().set_backdrop_smoothing(seconds);
+    if (seconds <= 0) logf(KILN_LOG_INFO, "screen: the backdrop's smoothing is off by kiln/config/screen.json: each frame is blurred on its own");
+    else if (seconds != kscreen::kBackdropSmoothSeconds) logf(KILN_LOG_INFO, "screen: the backdrop's smoothing takes %.2f s (kiln/config/screen.json)", seconds);
+}
+
+// {"backdropExposure": false} (or 0) turns the blurred backdrop's exposure levelling off (exposure.h).
+void apply_exposure(const std::string& text) {
+    const bool on = kscreen::exposure_from_config(text);
+    pass().set_backdrop_exposure(on);
+    if (!on) logf(KILN_LOG_INFO, "screen: the backdrop's exposure levelling is off by kiln/config/screen.json: the blur shows unlevelled");
 }
 
 // the Gate (a core without it: kiln.screen works as before and records nothing)
@@ -337,10 +355,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{KILN_SCREEN_SERVICE, sizeof(KILN_SCREEN_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
     if (api->side() != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;  // no picture on a dedicated server
-    if (switched_off()) {
+    const std::string config = config_text();
+    if (switched_off(config)) {
         logf(KILN_LOG_INFO, "screen: off by kiln/config/screen.json: the swapchain stays as the game asks for it");
         return KILN_ERR_UNAVAILABLE;
     }
+    apply_smoothing(config);
+    apply_exposure(config);
     info->on_ready = &on_ready;
     return api->register_service(owner, KilnStr{KILN_SCREEN_SERVICE, sizeof(KILN_SCREEN_SERVICE) - 1}, &kTable);
 }

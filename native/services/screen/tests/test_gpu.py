@@ -387,6 +387,8 @@ lib.sg_surface_formats.argtypes = [ctypes.c_char_p, ctypes.c_int]
 lib.sg_status.argtypes = [ctypes.POINTER(ctypes.c_int)] * 3 + [ctypes.POINTER(ctypes.c_uint64)] * 2 + [ctypes.POINTER(ctypes.c_double), ctypes.c_char_p, ctypes.c_int]
 lib.sg_backdrop.argtypes = [ctypes.POINTER(Backdrop), ctypes.c_int]
 lib.sg_bench.argtypes = [ctypes.c_int]
+lib.sg_backdrop_smoothing.argtypes = [ctypes.c_float]
+lib.sg_backdrop_exposure_on.argtypes = [ctypes.c_int]
 if hasattr(lib, "sg_backdrop_exposure"):
     lib.sg_backdrop_exposure.argtypes = [ctypes.POINTER(ctypes.c_int)] * 2 + [ctypes.POINTER(ctypes.c_float)] * 4 + [ctypes.POINTER(ctypes.c_uint32)]
 lib.sg_backdrop_budget.argtypes = [ctypes.c_float]
@@ -832,6 +834,7 @@ lib.sg_clear()
 # ---- the blur's exposure levelling: measured on the GPU, adapting with time and not frames, clamped ----------------------------------------------------------
 tag("backdrop exposure")
 lib.sg_new_pass()
+lib.sg_backdrop_smoothing(0.0)  # each frame its own blur: the gain is checked frame by frame (with the smoothing: "backdrop exposure and smoothing")
 EW, EH = 64, 48
 s = Screen("B8G8R8A8_UNORM", EW, EH, count=3)
 b = backdrop(fade_in=0, fade_out=0)
@@ -916,10 +919,142 @@ for i in range(s.images):
 moved = exposure()["adapted"] - before_flash
 jump = m_snow - m_mid
 check(0 < moved < 0.15 * jump, f"a 0.1 s flash {jump:.2f} stops brighter moves the level {moved:.2f} stops (1 - exp(-0.1 / tau) of the way), not all the way")
+# switched off (kiln/config/screen.json "backdropExposure": false): the next frame is unlevelled and nothing is measured
+lib.sg_backdrop_exposure_on(0)
+n_before = exposure()["measurements"]
+for i in range(s.images + 2):
+    now += 1 / 60
+    got, _ = s.frame(dark, now)
+e = exposure()
+check(not e["on"] and e["used"] == 1.0, "switched off: the blur is drawn unlevelled")
+compare_backdrop(s, got, s.decode(blur_values(b, dark_lin, 1)), "switched off: the plain blur, as before")
+check(e["measurements"] - n_before <= s.images, f"switched off: no frame is measured any more (only those already in flight came back: {e['measurements'] - n_before})")
+lib.sg_backdrop_exposure_on(1)
+for i in range(s.images + 1):
+    now += 1 / 60
+    got, _ = s.frame(dark, now)
+e = exposure()
+check(e["on"] and e["used"] != 1.0, f"switched on again: levelled again ({e['used']:.3f})")
 # the dim is never levelled
 ask(backdrop(fade_in=0, fade_out=0, mode=DIM))
 got, drew = s.frame(dark, now + 0.01)
 compare(s, got, dim_linear(backdrop(mode=DIM), dark_lin), "the dim only is not levelled")
+let_go(1)
+lib.sg_backdrop_smoothing(0.6)
+lib.sg_clear()
+
+# ---- the levelling and the smoothing together: the gain in the look at BlurY, the smoothing blending the levelled eighth --------------------------------------
+tag("backdrop exposure and smoothing")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", EW, EH, count=3)
+mid, mid_lin = scene(0.8)
+dark, dark_lin = scene(0.15)
+b = backdrop(fade_in=0, fade_out=0)
+ask(b)
+got = s.until_drawn(mid, 10.0)
+check(exposure()["used"] == 1.0, "together: the first frame of a showing, unlevelled, is written over what was kept")
+compare_backdrop(s, got, s.decode(blur_values(b, mid_lin, 1)), "together: that frame's own blur")
+for i in range(1, s.images + 1):
+    got, _ = s.frame(mid, 10.0 + i / 60)
+g = exposure()["used"]
+check(exposure()["seeded"] and abs(g - gain_for(measure_ref(mid_lin, 1))) < 0.01, f"together: the measurement came back and seeded the level ({g:.3f})")
+compare_backdrop(s, got, s.decode(blur_values(b, mid_lin, 1, g)),
+                 "together: the seeding frame is written over the kept eighth, so the levelled picture shows at once (no drift from the unlevelled one)")
+dt = 1 / 60
+t1 = 10.0 + (s.images + 1) / 60
+got, _ = s.frame(dark, t1)
+check(abs(exposure()["used"] - g) < 1e-6, "together: the darker frame's own measurement is not back yet: the same gain")
+kept_v, new_v = blur_values(b, mid_lin, 1, g), blur_values(b, dark_lin, 1, g)
+compare_backdrop(s, got, s.decode(new_v + (kept_v - new_v) * np.exp(-dt / 0.6)),
+                 "together: a change in the scene blends into the levelled kept eighth by 1 - exp(-dt / 0.6 s)")
+let_go(1)
+lib.sg_clear()
+
+# ---- the backdrop's temporal smoothing: the kept eighth (chain.cpp), blended by 1 - exp(-dt / 0.6 s) a frame ---------------------------------------------
+tag("backdrop smoothing")
+SMOOTH = 0.6
+lib.sg_new_pass()
+lib.sg_backdrop_exposure_on(0)  # unlevelled: the references here are the plain blur (with the levelling: "backdrop exposure and smoothing")
+s = Screen("B8G8R8A8_UNORM", 64, 48)
+calm = test_image(64, 48, seed=21) * 0.5               # the scene behind the menu
+flash = np.clip(test_image(64, 48, seed=22) * 0.5 + 0.5, 0, 1)  # lightning: much brighter, other detail
+b = backdrop(fade_in=0, fade_out=0)
+
+
+def blurred(img, screen=s):
+    """The blur's values (encoded: the levels up from the eighth hold the swapchain's encoding) for that picture."""
+    held, _ = screen.unpack(screen.pack(img), screen.w, screen.h)
+    return blur_values(b, screen.decode(held), 1)
+
+
+f_calm, f_flash = blurred(calm), blurred(flash)
+
+
+def mixed(left):
+    """The flash after a time in which `left` of the calm picture is left in the kept eighth (the blend is linear in the encoded values)."""
+    return s.decode(f_flash + (f_calm - f_flash) * left)
+
+
+def open_on(img, now):
+    """The menu opens (again) over `img`: let go at once, ask, the first frame drawn."""
+    let_go(1)
+    ask(b)
+    got, drew = s.frame(img, now)
+    return got if drew else s.until_drawn(img, now)
+
+
+ask(b)
+got = s.until_drawn(calm, 10.0)
+compare_backdrop(s, got, s.decode(f_calm), "smoothing: the first frame of a showing is that frame's blur, nothing kept from before")
+dt = 1 / 60
+got, _ = s.frame(flash, 10.0 + dt)
+k = 1 - np.exp(-dt / SMOOTH)
+compare_backdrop(s, got, mixed(1 - k), f"smoothing: a one-frame flash in the scene comes in by 1 - exp(-dt / 0.6 s) = {k:.3f} at 60 fps, not at once")
+apart = float(np.max(np.abs(got - s.encode(s.decode(f_flash))) / s.step))
+check(apart > 20, f"smoothing: so that frame is far from the flash's own blur ({apart:.0f} steps)")
+# frame-rate independent: 0.3 s of the flash leaves exp(-0.3 / 0.6) of the calm picture at 20, 60 and 144 fps
+for fps in (20, 60, 144):
+    t0 = 20.0 + fps
+    got = open_on(calm, t0)
+    compare_backdrop(s, got, s.decode(f_calm), f"smoothing at {fps} fps: the menu opened again starts from that frame's blur (no ghost of the last showing)")
+    n = round(0.3 * fps)
+    for i in range(1, n + 1):
+        got, _ = s.frame(flash, t0 + i / fps)
+    compare_backdrop(s, got, mixed(np.exp(-n / fps / SMOOTH)), f"smoothing at {fps} fps: 0.3 s into the flash, exp(-0.3 / 0.6) of the calm picture is left")
+# a long gap (the frame rate fell to 1 fps): nearly all of the new frame
+got = open_on(calm, 300.0)
+got, _ = s.frame(flash, 302.0)
+compare_backdrop(s, got, mixed(np.exp(-2.0 / SMOOTH)), "smoothing: after a 2 s gap only exp(-2 / 0.6) of the old picture is left")
+# a frame drawn only dimmed (the mode changes) forgets the kept eighth: the blur after it is that frame's own
+ask(backdrop(fade_in=0, fade_out=0, mode=DIM))
+_, drew = s.frame(flash, 303.0)
+check(drew and lib.sg_drawn_mode() == DIM, "smoothing: a frame drawn dimmed only")
+ask(b)
+got, _ = s.frame(calm, 303.0 + dt)
+compare_backdrop(s, got, s.decode(f_calm), "smoothing: the blur after a dimmed frame starts again from its own frame")
+# the device goes away and comes back: the levels are made again and start from the frame
+got, _ = s.frame(flash, 303.1)
+lib.sg_device_gone()
+got = s.until_drawn(calm, 303.2)
+compare_backdrop(s, got, s.decode(f_calm), "smoothing: after the device went away the first blur is that frame's own")
+# another size: new levels, nothing kept
+got, _ = s.frame(flash, 303.3)
+s2 = Screen("B8G8R8A8_UNORM", 67, 45)
+calm2 = test_image(67, 45, seed=23) * 0.5
+got2 = s2.until_drawn(calm2, 303.4)
+compare_backdrop(s2, got2, s2.decode(blurred(calm2, s2)), "smoothing: at a new size the first blur is that frame's own")
+# switched off (kiln/config/screen.json "backdropSmoothing": false): every frame is its own blur, as before
+s = Screen("B8G8R8A8_UNORM", 64, 48)
+if hasattr(lib, "sg_backdrop_smoothing"):
+    lib.sg_backdrop_smoothing(0.0)
+got = open_on(calm, 400.0)
+got, _ = s.frame(flash, 400.0 + dt)
+compare_backdrop(s, got, s.decode(f_flash), "smoothing off: a flash shows in the next frame, as before")
+if hasattr(lib, "sg_backdrop_smoothing"):
+    lib.sg_backdrop_smoothing(SMOOTH)
+got, _ = s.frame(calm, 400.0 + 2 * dt)
+compare_backdrop(s, got, mixed(1 - np.exp(-dt / SMOOTH)), "smoothing on again: it blends from the last frame")
+check(not status()["off"] and not bd_status()["off"] and bd_status()["blur"], "smoothing: the pass and the blur are still on")
 let_go(1)
 lib.sg_clear()
 
@@ -1010,6 +1145,25 @@ st = bd_status()
 check(got is not None and lib.sg_drawn_mode() == DIM and not st["blur"] and not st["off"], f"no memory for the blur: the backdrop is dimmed only ({st['reason']})")
 compare(s, got, dim_linear(backdrop(), s.decode(held)), "and the dim is right")
 check("the blur cannot run" in log_text(), "with a log line")
+let_go(1)
+lib.sg_clear()
+
+tag("backdrop failure smoothing")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+calm, flash = test_image(32, 32, seed=31) * 0.5, np.clip(test_image(32, 32, seed=32) * 0.5 + 0.5, 0, 1)
+lib.sg_inject(b"vkCreateImage", OOM, 5)  # the frame's copy and the blur's four levels are made, the smoothing's kept eighth is not
+b = backdrop(fade_in=0)
+ask(b)
+got = s.until_drawn(calm, 1.0)
+lib.sg_inject(b"vkCreateImage", 0, 0)
+st = bd_status()
+check(got is not None and lib.sg_drawn_mode() == BLUR and st["blur"] and not st["off"] and st["reason"] == "",
+      f"no memory for the smoothing: the blur runs, its reason empty ({st['reason']!r})")
+check("the backdrop's smoothing cannot run" in log_text(), "with a log line")
+got, _ = s.frame(flash, 1.0 + 1 / 60)
+held, _ = s.unpack(s.pack(flash), 32, 32)
+compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "and each frame is blurred on its own, as before")
 let_go(1)
 lib.sg_clear()
 

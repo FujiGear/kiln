@@ -131,6 +131,30 @@ int main() {
         check(!e.seeded() && e.gain() == 1.0f, "reset: gain 1 until the next measurement");
     }
     {
+        // kiln/config/screen.json "backdropExposure" (the text with its white space removed, as screen.cpp reads it)
+        check(exposure_from_config("") && exposure_from_config("{\"enabled\":true}") && exposure_from_config("{\"backdropExposure\":true}"),
+              "absent or true: on");
+        check(!exposure_from_config("{\"backdropExposure\":false}") && !exposure_from_config("{\"backdropExposure\":0}") &&
+                  !exposure_from_config("{\"backdropExposure\":0.0,\"enabled\":true}"),
+              "false or 0: off");
+        check(exposure_from_config("{\"backdropExposure\":1}") && exposure_from_config("{\"backdropExposure\":\"x\"}") &&
+                  exposure_from_config("{\"backdropExposure\":null}"),
+              "another number, or anything else: on (the switch has to be said to count)");
+    }
+    {
+        // each seeding counts, so that the blur's smoothing writes the newly levelled picture over what it kept
+        Exposure e;
+        check(e.seeds() == 0, "no seeding yet");
+        e.measured(0.0, -4.0f);
+        e.measured(0.1, -3.0f);
+        check(e.seeds() == 1, "the first measurement seeds once; the next ones adapt");
+        e.measured(5.0, -2.0f);
+        check(e.seeds() == 2, "a re-seed after the gap counts again");
+        e.reset();
+        e.measured(6.0, -2.0f);
+        check(e.seeds() == 3, "and one after a reset");
+    }
+    {
         // the render thread measures while another reads the gain
         Exposure e;
         std::thread r([&] {

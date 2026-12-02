@@ -915,6 +915,9 @@ bool Pass::backdrop_stepped_aside() const { return d_->dim_slow.load(std::memory
 
 void Pass::set_backdrop_budget(float ms) { d_->budget_ms.store(ms, std::memory_order_relaxed); }
 ExposureStatus Pass::backdrop_exposure() const { return d_->chain.exposure(); }
+void Pass::set_backdrop_exposure(bool on) { d_->chain.set_exposure(on); }
+
+void Pass::set_backdrop_smoothing(float seconds) { d_->chain.set_smoothing(seconds); }
 
 void Pass::gone(void* device, void* swapchain) {
     Impl& d = *d_;
