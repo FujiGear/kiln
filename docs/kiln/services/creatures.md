@@ -104,6 +104,11 @@ CreatureAdminCommands.Register();
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
 layer (nobody reverts it).
 
+**Maximum health** is Kiln.Combat's (since 0.2.0-dev.32.11): `Combat.RaiseMaxHealth(creature.Entity, atLeast)` raises it
+through the game's own max-health modifier (vanilla players see it), never lowers a stronger creature, keeps the current
+health's share and follows the creature's level and the player count; `ReleaseMaxHealth` ends it. Session only. Details
+and a recipe for a guarding companion as strong as its owner: [combat.md "Maximum health"](combat.md#maximum-health-since-020-dev3211).
+
 ## Private template settings (`CreatureRef.Ai`)
 
 The engine reads template components (`Enemy01BehaviorState` 2,520 B, `EnemyArsenalReference`, `Aggro`,

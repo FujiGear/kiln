@@ -84,6 +84,57 @@ AttributeIds? ids = Attributes.Ids(GameAttribute.Stamina);              // the g
 - `Kiln.Abilities.Attributes` (health, mana, stamina, special ability by built-in ids, `Add` without a clamp of its own)
   still works; use `Kiln.Attributes` for the clamp, body heat and oxygen, and for non-player reads.
 
+### Maximum health (since 0.2.0-dev.32.11)
+
+`Combat.RaiseMaxHealth` raises a creature's maximum health on the server through the game's own max-health modifier: the
+`Health_Max_Adder` attribute that food, rings and armour add to (the game's max is `Health_Max_Base + Health_Max_Adder`).
+The game copies the new maximum into `NetworkHealth` itself, so every player's game, Kiln or vanilla, shows it.
+
+```csharp
+using Kiln;
+
+MaxHealthResult r = Combat.RaiseMaxHealth(wolf, 400);   // at least 400; never lowers a stronger creature
+// r.Max 400, r.Natural 92 (what the game makes of it), r.Bonus 308 (Kiln's share), r.Current (keeps its share)
+if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld
+MaxHealthResult now = Combat.GetMaxHealth(wolf);        // Max, Natural, Bonus, Target (highest), OwnTarget (yours)
+Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back to the next raise or its own maximum
+```
+
+- **At least, never lower.** Kiln's share is `max(0, atLeast - natural)`. A creature whose own maximum is already
+  `atLeast` or more is unchanged (`Bonus` 0); if its own maximum drops later below `atLeast`, Kiln raises it then.
+- **Per mod, highest wins.** A second call of the same mod replaces its value; several mods: the highest one counts.
+  Release (or your mod's unload) gives back only what no other raise needs.
+- **Current health keeps its share** of the maximum (the game's own rule for its modifiers): a full creature stays full
+  (92/92 -> 400/400), one at half stays at half. A release scales it down the same way.
+- **Kept every step.** When the creature's own maximum moves (its level, the number of players in the game, a buff on the
+  same attribute) Kiln's share follows, so the maximum stays `max(atLeast, natural)`. The game's enemy scaling, on a level
+  or player-count change, resets a creature's current health to its share of the *base* maximum; for a raised creature
+  Kiln puts it back at its share of the full maximum in the next step.
+- **This session only.** The game does not save health: a server restart, a world reload or the creature's despawn ends
+  the raise. Raise again when your mod finds the creature again (for example when it loads or a player comes near).
+  Another entity that later gets the same id is never raised (Kiln checks the entity's identity stamp each step).
+- **Not for players** (`MaxHealthRefusal.Player`): their health is saved and recomputed by the game's player programs.
+  `GetMaxHealth` reads a player's numbers.
+- Server only, tick thread (`InvalidOperationException` elsewhere). Capability `combat.max_health`: off on an older Kiln
+  runtime, or on a game build whose attribute data has no `Health_Max_Adder` that adds straight to the maximum (then
+  kiln.log says `max health: off: <why>` and the calls answer `Unavailable`). Up to 4096 raised entities at once.
+- Server: dedicated, and a game that hosts its world. No Kiln client needed; joined vanilla players see the new maximum
+  on the creature's health bar.
+
+**Recipe: a guarding companion as strong as its owner.**
+
+```csharp
+// when the companion starts guarding (and again after a restart, when your mod finds it)
+void Match(EntityId companion, EntityId owner)
+{
+    if (Combat.GetHealth(owner) is not { } h) return;
+    var r = Combat.RaiseMaxHealth(companion, h.Max);   // never lowers a companion that is stronger already
+    if (!r.Ok) Log.Warn($"companion {companion}: {r.Reason}");
+}
+// the owner's maximum changes (gear, food, level): call Match again; it replaces your earlier value
+// the companion stops guarding: Combat.ReleaseMaxHealth(companion);
+```
+
 ### Events (on Kiln's bus, `Events.On<T>` / `[Subscribe]`)
 
 All are posted on the tick thread in **Pre** (before the sim step) and only built while someone subscribes.
@@ -248,6 +299,21 @@ a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits 
 hold never raises a dead entity's health (`gate:dead`), and it holds again once the entity lives (a respawn). Only
 `invulnerable` prevents a death. Host tests: `native/services/combat/tests/test-creature-state.sh` (the binder under the real
 Gate core) and `test-gate-binder.sh` (kiln.combat's glue: kiln.world may load after kiln.combat).
+
+**Maximum health (since 0.2.0-dev.32.11; check `header.size >= offsetof(KilnCombatApi, max_health_get) + sizeof(void*)`):**
+`max_health_raise(owner, entity, at_least, KilnMaxHealth*)`, `max_health_release(owner, entity, out)`, `max_health_get(owner,
+entity, out)`; `KilnMaxHealth {size, refusal, current, max, natural, bonus, target, own_target}` (32 bytes),
+`KILN_MAX_HEALTH_REFUSAL_*` (none, no health, player, value, unavailable, full, no world), `KILN_MAX_HEALTH_TARGET_MAX`
+1,000,000,000. Tick thread; owner 0 is refused for raise and release; `release_owner` ends an owner's raises at the next Pre.
+The slots come from the attribute resource by name (`<Health>_Max_Base`, `<Health>_Max_Adder`), every id checked with the
+registry's attrFind, and the maximum's formula must be exactly base + adder (alone, or inside `ScaleToNewMax` of the
+current value); anything else turns only this off. The share is written with the game's attrAdd on the Adder id (the same
+untracked, game-owned write as `set_health`; no tracked World.Write), journaled to component watches as a Health write,
+not to the Gate. Boot log: `max health: on (Health_Max = Health_Max_Base 0x59185EF5 + Health_Max_Adder 0x8BC688F7, slots
+2 + 3; the current value keeps its share of the max (the game's ScaleToNewMax))`; at use `max health: first raise: entity
+N natural 119 + Kiln 281 -> max 400 (current 400)`; corrections `max health: entity N: the game re-based its health (base
+119 -> 176): current 176 -> 400 of 400`. Evidence: `docs/re/combat.md` "Maximum health". Host test:
+`native/services/combat/tests/max_health_test.sh` (with `KILN_ATTR_RESOURCE`, the real resource too).
 
 ## Diagnostics
 - `Combat.Status`: hits seen/held/released/canceled/modified, Kiln hits, deferred, god blocked/restored, deaths,

@@ -393,3 +393,25 @@ store is **not** a safe 14-byte hook site: no-hit branches enter the following i
 
 The player-attacker flag also reads the game's own entity-range operand (`combat/dmg.player_limit`, 1022 on these
 five exes; `@combat/DamageHit.player`): `(rootSource - 1) <= limit`. No 1023 ceiling is compiled into this reader.
+
+## Maximum health (kiln.combat, since 0.2.0-dev.32.11; server 27054986, exe `d6037fd6…`)
+
+Static reads of the copy in sfi/out/binaries and the 27054986 lab base's data (tools/kfc); the lane's notes:
+`/mnt/Dongus/kiln-wave/dev32/out/creature-maxhealth/RESEARCH.md`. **[data] [dis] [refl]**
+
+- **Slots.** `keen::ecs::Health` holds 8 s32 slots: Health `0x8EB84995`, Health_Min `0x80ABBEB8`, Health_Max_Base
+  `0x59185EF5` (2), Health_Max_Adder `0x8BC688F7` (3), Health_RechargeTimeout / _RechargeRampup / _Recharge, Health_Max
+  `0xDC8358BE` (7). Health_Max's formula is `[LoadRef 0, Load 1, Load 7, Load 2, Load 3, Add, ScaleToNewMax]` (AttributeOps
+  LoadRef 3, Add 6, ScaleToNewMax 13): max = base + adder, and the current value (by reference) keeps its share of
+  [min, max] when the max changes.
+- **The game's modifier.** Food, rings and armour carry the impact config Health_Max_Adder (`0x9d74c0c0`, items.md section
+  23); their programs add it to the Health_Max_Adder attribute with applyAttributeValue and take it back with
+  revertApplyAttributeValue. ApplyBuffById of a food buff on a creature applies no amount (the buff's own configs are 0:
+  the eaten item supplies them), so Kiln writes its own share into the same slot with attrAdd.
+- **enemy_scaling** (`0x131a20`): when `DynamicEnemyScaling.lastTargets` (+8) or `.lastLevel` (+0xC) changes, it writes
+  Health_Max_Base (`0x1324af`/`0x1325d2`) and recalculates (the Adder stays), then sets Health to
+  trunc(new base × old current / old max) (`0x132542`) or to the new base: a creature with an Adder lands at its share of
+  the base, not of the max. kiln.combat corrects that for the creatures it raised (the Pre after; the base changed and the
+  creature has DynamicEnemyScaling).
+- **Clients.** `network_health_attribute` (around `0x8d040`) copies Health and Health_Max into `NetworkHealth {u32 health,
+  u32 healthMax}` with markWritten when they change (`0x8d12a`, `0x8d164`).
