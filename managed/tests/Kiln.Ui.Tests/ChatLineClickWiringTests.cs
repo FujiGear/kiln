@@ -61,7 +61,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     {
         ChatLineOverlay.Actions = NoChatLineActions.Instance;
         ChatLineActions.ResetForTests();
-        ChatActionPopup.ChatOpen = static () => UiNative.ChatInput() is not null;
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
         UiNativeChatLines.Override = null;
         UiNative.DragOverride = null;
         NativeMemory.Free(_drag);
@@ -103,7 +103,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
             return UiNativeChatLines.Refused;
         var r = (UiNativeChatLineRects.Rects*)io->Data;
         r->Count = (uint)_lines.Length;
-        r->Surfaces = 1;  // the HUD chat, its field focused
+        r->Surfaces = _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
         r->Frame = 5;
         var dst = (UiNativeChatLineRects.LineRect*)r->Lines;
         for (var i = 0; i < _lines.Length; i++) dst[i] = _lines[i];
@@ -157,6 +157,24 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         Frame(100, 700, press: true);
         Assert.DoesNotContain("##kiln.chat.line", Selectables);
         Assert.Single(_clicks);
+    }
+
+    [Fact]
+    public void A_social_chat_popup_stays_open_without_typing_focus_and_closes_with_the_chat()
+    {
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        Assert.Null(UiNative.ChatInput());  // Social frees the mouse before its field has typing focus
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x"))
+            .Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [new UiNativeChatLineRects.LineRect { X = 40, Y = 800, Width = 500, Height = 24, Id = Several, Surface = 2 }];
+
+        Assert.True(ChatLineActions.Click(Several, 100, 810));
+        Assert.True(ChatActionPopup.Live());
+        Assert.NotNull(ChatActionPopup.Rows);
+
+        _lines = [];
+        Assert.False(ChatActionPopup.Live());
+        Assert.Null(ChatActionPopup.Rows);
     }
 
     [Fact]

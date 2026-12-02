@@ -38,7 +38,7 @@ public sealed class ChatLineActionsTests : IDisposable
     public void Dispose()
     {
         ChatLineActions.ResetForTests();
-        ChatActionPopup.ChatOpen = static () => UiNative.ChatInput() is not null;
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
         ChatLinksSetting.ResetForTests();
     }
 

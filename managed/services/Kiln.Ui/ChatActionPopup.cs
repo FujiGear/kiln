@@ -21,8 +21,15 @@ internal static class ChatActionPopup
     /// <summary>The rows' labels while open (tests).</summary>
     internal static IReadOnlyList<string>? Rows => Volatile.Read(ref _state)?.Actions.Select(a => a.Label).ToList();
 
-    /// <summary>The chat field has focus (tests replace it).</summary>
-    internal static Func<bool> ChatOpen = static () => UiNative.ChatInput() is not null;
+    /// <summary>A chat that frees the mouse is open (tests replace it).</summary>
+    internal static Func<bool> ChatOpen = NativeChatOpen;
+
+    private static readonly List<ChatLineRect> OpenLines = [];
+
+    // Social frees the mouse without typing focus. Use the same native surface checks as the line overlay, not the
+    // focused-field-only completion snapshot (which would dismiss a Social popup on its first drawn frame).
+    internal static bool NativeChatOpen() =>
+        UiNativeChatLineRects.Read(OpenLines, out var surfaces, out _) && surfaces != 0;
 
     internal static void Open(uint tag2, IReadOnlyList<ChatLineAction> actions, float x, float y) =>
         Volatile.Write(ref _state, new State(tag2, actions.ToArray(), x, y, ChatLineActions.Now()));
