@@ -41,7 +41,7 @@ static_assert(offsetof(KilnMaxHealth, size) == 0 && offsetof(KilnMaxHealth, refu
               offsetof(KilnMaxHealth, target) == 24 && offsetof(KilnMaxHealth, own_target) == 28 && sizeof(KilnMaxHealth) == 32);
 static_assert(KILN_MAX_HEALTH_REFUSAL_NONE == 0 && KILN_MAX_HEALTH_REFUSAL_NO_HEALTH == 1 && KILN_MAX_HEALTH_REFUSAL_PLAYER == 2 &&
               KILN_MAX_HEALTH_REFUSAL_VALUE == 3 && KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE == 4 && KILN_MAX_HEALTH_REFUSAL_FULL == 5 &&
-              KILN_MAX_HEALTH_REFUSAL_NO_WORLD == 6);
+              KILN_MAX_HEALTH_REFUSAL_NO_WORLD == 6 && KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY == 7);
 static_assert(KILN_MAX_HEALTH_TARGET_MAX == 1000000000 && kc::maxhp::kMaxTarget == KILN_MAX_HEALTH_TARGET_MAX);
 
 namespace {
@@ -124,6 +124,9 @@ void real(const std::vector<uint8_t>& bytes) {
 // ---------------------------------------------------------------- the book and the plan ------------------------------
 using kc::maxhp::Book;
 using kc::maxhp::Entry;
+using kc::maxhp::Identity;
+using kc::maxhp::IdentityNow;
+using kc::maxhp::Match;
 using kc::maxhp::Plan;
 using kc::maxhp::Reading;
 constexpr uint64_t A = 0xA, B = 0xB;                                 // two owners
@@ -131,9 +134,14 @@ constexpr uint64_t kSpawnStamp = 3ull << 60 | 14500000292ull;        // a SpawnT
 constexpr uint64_t kOtherSpawn = 3ull << 60 | 14600000000ull;
 constexpr uint64_t kTrackerStamp = 3ull << 60 | 1ull << 59 | 42;     // a tracker serial (bit 59 set)
 
-Reading rd(int32_t cur, int32_t base, int32_t adder, uint64_t stamp = kSpawnStamp, bool scaled = true) {
+Identity Id(uint64_t stamp, bool has_gen = false, uint32_t gen = 0) {
+    Identity i;
+    i.stamp = stamp, i.has_gen = has_gen, i.gen = gen;
+    return i;
+}
+Reading rd(int32_t cur, int32_t base, int32_t adder, Match m = Match::Same, bool scaled = true) {
     Reading r;
-    r.current = cur, r.base = base, r.adder = adder, r.max = base + adder, r.stamp = stamp, r.rescaled_by_game = scaled;
+    r.current = cur, r.base = base, r.adder = adder, r.max = base + adder, r.match = m, r.rescaled_by_game = scaled;
     return r;
 }
 // what the service does after a plan: the slot write (the game's formula: max = base + adder, the current value keeps its
@@ -153,10 +161,10 @@ Reading write(const Reading& r, const Plan& p) {
 
 void plan() {
     Book book;
-    bool full = false;
+    uint32_t why = 0;
     // raise a Vukah (119) to at least 400: Kiln adds 281, full health stays full
-    Entry* e = book.raise(10, A, 400, kSpawnStamp, &full);
-    CHECK(e && !full && e->target() == 400 && e->applied == 0, "a new raise");
+    Entry* e = book.raise(10, A, 400, Id(kSpawnStamp), &why);
+    CHECK(e && why == KILN_MAX_HEALTH_REFUSAL_NONE && e->target() == 400 && e->applied == 0, "a new raise");
     Reading r = rd(119, 119, 0);
     Plan p = kc::maxhp::plan(*e, r);
     CHECK(!p.gone && p.natural == 119 && p.bonus == 281 && p.adder_delta == 281 && !p.set_current, "119 -> 400: %d %d", p.bonus, p.adder_delta);
@@ -167,18 +175,18 @@ void plan() {
     p = kc::maxhp::plan(*e, r);
     CHECK(p.adder_delta == 0 && !p.set_current && p.bonus == 281, "steady");
     // a stronger creature (511 at level 12) is never lowered: bonus 0, no write
-    Entry* s = book.raise(11, A, 400, kOtherSpawn, &full);
-    Reading rs = rd(511, 511, 0, kOtherSpawn);
+    Entry* s = book.raise(11, A, 400, Id(kOtherSpawn), &why);
+    Reading rs = rd(511, 511, 0);
     p = kc::maxhp::plan(*s, rs);
     CHECK(p.bonus == 0 && p.adder_delta == 0 && p.natural == 511, "a stronger creature stays 511");
     book.commit(11, p, rs);
     CHECK(book.find(11) != nullptr, "the raise is held (its natural max may fall later)");
     // ... and when its natural max falls below the target (a player left: base 511 -> 345), Kiln raises it to 400
-    rs = rd(345, 345, 0, kOtherSpawn);
+    rs = rd(345, 345, 0);
     p = kc::maxhp::plan(*s, rs);
     CHECK(p.bonus == 55 && p.adder_delta == 55, "natural fell to 345: +55 (%d)", p.bonus);
     // a second owner: the highest "at least" wins; the first one's release keeps the second's
-    book.raise(10, B, 600, kSpawnStamp, &full);
+    book.raise(10, B, 600, Id(kSpawnStamp), &why);
     p = kc::maxhp::plan(*e, r);
     CHECK(e->target() == 600 && p.bonus == 481 && p.adder_delta == 200, "two owners: 600 wins (%d, %d)", p.bonus, p.adder_delta);
     r = write(r, p);
@@ -220,21 +228,27 @@ void plan() {
     // a re-base without Kiln's share (applied 0), or on a creature the game does not scale, or a dead one: left alone
     Entry plain;
     plain.targets[A] = 100;
-    plain.stamp = kSpawnStamp;
+    plain.id = Id(kSpawnStamp);
     plain.base_known = true, plain.last_base = 119;
     p = kc::maxhp::plan(plain, rd(176, 176, 0));
     CHECK(!p.set_current && p.bonus == 0, "no share: the game's own re-base stands");
     Entry unscaled = *e;
-    p = kc::maxhp::plan(unscaled, rd(100, 150, e->applied, kSpawnStamp, false));
+    p = kc::maxhp::plan(unscaled, rd(100, 150, e->applied, Match::Same, false));
     CHECK(!p.set_current, "no DynamicEnemyScaling: no correction");
     p = kc::maxhp::plan(*e, rd(0, 176, e->applied));
     CHECK(!p.set_current, "dead: never revived");
 
-    // identity: another entity under the id is gone (never written); the game re-made the same one's health: raise again
-    p = kc::maxhp::plan(*e, rd(119, 119, 0, kOtherSpawn));
-    CHECK(p.gone, "another spawn under the id");
-    p = kc::maxhp::plan(*e, rd(119, 119, 0, kSpawnStamp));
-    CHECK(!p.gone && p.natural == 119 && p.bonus == 281 && p.adder_delta == 281, "a re-made health (adder 0): raised again (%d)", p.adder_delta);
+    // identity (the rebuild case): another entity under the id, on positive evidence, is gone and never written; an
+    // identity that cannot be checked now writes nothing and keeps everything (Sol review P1-1/P1-2)
+    p = kc::maxhp::plan(*e, rd(119, 119, 0, Match::Other));
+    CHECK(p.gone && p.adder_delta == 0 && !p.set_current, "another entity under the id: forgotten, no write");
+    p = kc::maxhp::plan(*e, rd(119, 119, 0, Match::Unknown));
+    CHECK(p.wait && !p.gone && p.adder_delta == 0 && !p.set_current, "identity not checkable: no write");
+    // a slot that reads less than Kiln's share on the same entity is another (signed) modifier, never a rebuild: Kiln's
+    // contribution stays counted (natural = max - applied), so the max stays at the target
+    p = kc::maxhp::plan(*e, rd(119, 119, 0));
+    CHECK(!p.gone && p.natural == 119 - e->applied && p.bonus == 400 - p.natural && p.adder_delta == p.bonus - e->applied,
+          "Adder below Kiln's share: a signed modifier (natural %d, bonus %d)", p.natural, p.bonus);
 
     // release_owner ends every raise of an owner; the next plan gives the share back; an empty, zero entry is dropped
     CHECK(book.release_owner(A) == 2, "owner A held 2 raises");
@@ -247,24 +261,24 @@ void plan() {
     // bounds: a target near the top of the s32 range never overflows the slot
     Entry big;
     big.targets[A] = kc::maxhp::kMaxTarget;
-    big.stamp = kSpawnStamp;
+    big.id = Id(kSpawnStamp);
     p = kc::maxhp::plan(big, rd(100, 100, 2147483000 - 100));
     CHECK(p.bonus >= 0 && static_cast<int64_t>(2147483000 - 100) - big.applied + p.bonus <= INT32_MAX, "no overflow (%d)", p.bonus);
     // the book is bounded
     Book many;
-    bool f = false;
-    for (uint32_t i = 0; i < kc::maxhp::kMaxEntities; ++i) many.raise(2000 + i, A, 10, 0, &f);
-    CHECK(!f && many.size() == kc::maxhp::kMaxEntities, "4096 entities");
-    CHECK(many.raise(99999, A, 10, 0, &f) == nullptr && f, "the 4097th is refused (full)");
-    CHECK(many.raise(2000, B, 20, 0, &f) != nullptr && !f, "a known entity takes another owner when full");
+    uint32_t f = 0;
+    for (uint32_t i = 0; i < kc::maxhp::kMaxEntities; ++i) many.raise(2000 + i, A, 10, Id(0, true, i + 1), &f);
+    CHECK(f == KILN_MAX_HEALTH_REFUSAL_NONE && many.size() == kc::maxhp::kMaxEntities, "4096 entities");
+    CHECK(many.raise(99999, A, 10, Id(0, true, 1), &f) == nullptr && f == KILN_MAX_HEALTH_REFUSAL_FULL, "the 4097th is refused (full)");
+    CHECK(many.raise(2000, B, 20, Id(0, true, 1), &f) != nullptr && f == KILN_MAX_HEALTH_REFUSAL_NONE, "a known entity takes another owner when full");
     many.clear();
     CHECK(many.size() == 0, "clear");
 }
 
 void health_floor() {
     Book book;
-    bool full = false;
-    Entry* e = book.raise(5000, A, 400, kSpawnStamp, &full);
+    uint32_t why = 0;
+    Entry* e = book.raise(5000, A, 400, Id(kSpawnStamp), &why);
     Reading r = rd(119, 119, 0);
     Plan p = kc::maxhp::plan(*e, r);
     r = write(r, p);
@@ -278,14 +292,109 @@ void health_floor() {
     CHECK(write(r, p).current == 0, "release must not revive a dead creature");
 }
 
+// Sol review P1-1: a negative modifier on the Adder slot is the game's (or another mod's), never a rebuild: Kiln's own
+// contribution stays counted, and release removes exactly it (nothing stranded, nothing else removed).
+void signed_modifier() {
+    Book book;
+    uint32_t why = 0;
+    Entry* e = book.raise(6000, A, 400, Id(kSpawnStamp), &why);
+    Reading r = rd(119, 119, 0);
+    Plan p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    book.commit(6000, p, r);
+    CHECK(r.max == 400 && e->applied == 281, "raised 119 -> 400");
+    r.adder -= 10, r.max -= 10;  // a -10 modifier (a debuff on Health_Max_Adder)
+    p = kc::maxhp::plan(*e, r);
+    CHECK(p.natural == 109 && p.bonus == 291 && p.adder_delta == 10, "-10: natural 109, Kiln 291 (%d, %d, %d)", p.natural, p.bonus, p.adder_delta);
+    r = write(r, p);
+    book.commit(6000, p, r);
+    CHECK(r.max == 400 && e->applied == 291, "still 400 with the -10 (%d, Kiln %d)", r.max, e->applied);
+    // the reviewer's repro: release now -> 109 (natural 119 - 10), nothing of Kiln's stranded
+    Book b2 = book;
+    Entry* e2 = b2.find(6000);
+    Reading r2 = r;
+    b2.release(6000, A);
+    p = kc::maxhp::plan(*e2, r2);
+    r2 = write(r2, p);
+    CHECK(p.adder_delta == -291 && r2.max == 109 && r2.adder == -10, "release with the -10 on: max %d (109 expected), adder %d", r2.max, r2.adder);
+    // -10 then +10: the modifier ends, Kiln's share goes back to 281; release -> 119
+    r.adder += 10, r.max += 10;
+    p = kc::maxhp::plan(*e, r);
+    CHECK(p.natural == 119 && p.bonus == 281 && p.adder_delta == -10, "+10: back to Kiln 281 (%d, %d)", p.bonus, p.adder_delta);
+    r = write(r, p);
+    book.commit(6000, p, r);
+    book.release(6000, A);
+    p = kc::maxhp::plan(*e, r);
+    r = write(r, p);
+    CHECK(p.adder_delta == -281 && r.max == 119 && r.adder == 0, "release after -10/+10: max %d adder %d", r.max, r.adder);
+}
+
 void identity() {
-    using kc::maxhp::same_entity;
-    CHECK(same_entity(kSpawnStamp, kSpawnStamp) && !same_entity(kSpawnStamp, kOtherSpawn), "SpawnTime stamps");
-    CHECK(!same_entity(0, kSpawnStamp) && !same_entity(kSpawnStamp, 0), "a spawned entity is never a loaded one");
-    CHECK(same_entity(0, 0) && same_entity(0, kTrackerStamp) && same_entity(kTrackerStamp, 0), "a loaded entity kiln.spawn tracks later");
-    CHECK(!same_entity(kTrackerStamp, kTrackerStamp + 1), "two tracker records");
-    constexpr uint64_t kPlayer = 1ull << 60 | 1ull << 59 | 77;
-    CHECK(!same_entity(kPlayer, kPlayer + 1) && same_entity(kPlayer, kPlayer), "player stamps match exactly");
+    using kc::maxhp::match;
+    auto now = [](bool absent, bool gen_read, uint32_t gen, uint64_t stamp) {
+        IdentityNow n;
+        n.absent = absent, n.gen_read = gen_read, n.gen = gen, n.stamp = stamp;
+        return n;
+    };
+    // kiln.world's generation: the same id with another generation is another entity (a reused id); no answer: Unknown
+    const Identity g7 = Id(0, true, 7);
+    CHECK(match(g7, now(false, true, 7, 0)) == Match::Same, "same generation");
+    CHECK(match(g7, now(false, true, 8, 0)) == Match::Other, "a reused id: another generation");
+    CHECK(match(g7, now(true, false, 0, 0)) == Match::Other, "absent");
+    CHECK(match(g7, now(false, false, 0, kSpawnStamp)) == Match::Unknown, "kiln.world did not answer, no stamp raised: unknown");
+    // generation and stamp raised: kiln.world not answering now falls back to the stamp (exact), never to "same" by default
+    const Identity both = Id(kSpawnStamp, true, 7);
+    CHECK(match(both, now(false, false, 0, kSpawnStamp)) == Match::Same, "no generation now: the same SpawnTime");
+    CHECK(match(both, now(false, false, 0, kOtherSpawn)) == Match::Other, "no generation now: another SpawnTime");
+    CHECK(match(both, now(false, false, 0, 0)) == Match::Other, "no generation now, no stamp now");
+    CHECK(match(both, now(false, true, 8, kSpawnStamp)) == Match::Other, "the generation decides when read");
+    // kiln.spawn's stamp only (no generation on this build): a stamp names one spawn; none now is not that spawn
+    const Identity st = Id(kSpawnStamp);
+    CHECK(match(st, now(false, false, 0, kSpawnStamp)) == Match::Same, "same SpawnTime");
+    CHECK(match(st, now(false, false, 0, kOtherSpawn)) == Match::Other, "another SpawnTime");
+    CHECK(match(st, now(false, false, 0, 0)) == Match::Other, "no stamp now: not the spawn raised (fail closed)");
+    CHECK(match(Id(kTrackerStamp), now(false, false, 0, kTrackerStamp + 1)) == Match::Other, "two tracker records");
+    // the reviewer's reused-id case: an entity without an identity is never raised, so a later one under its id never is
+    Book b;
+    uint32_t why = 0;
+    CHECK(b.raise(7000, A, 400, Identity{}, &why) == nullptr && why == KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY && b.size() == 0,
+          "no generation and no stamp: refused NO_IDENTITY, nothing kept");
+    CHECK(match(Identity{}, now(false, false, 0, 0)) == Match::Other, "an unknown identity never matches");
+}
+
+// Sol review P1-3: the entry checks, in order; a call from inside a game program's step is WRONG_THREAD before anything.
+void enter_checks() {
+    using kc::maxhp::EnterState;
+    using kc::maxhp::enter;
+    EnterState ok;
+    ok.write = true, ok.owner = A, ok.entity = 5000;
+    CHECK(enter(ok).rc == KILN_OK, "a raise on the tick thread");
+    EnterState s = ok;
+    s.in_program = true;
+    CHECK(enter(s).rc == KILN_ERR_WRONG_THREAD && enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_NONE, "inside a program: WRONG_THREAD");
+    s.mh_on = false, s.entity = 0;  // even with everything else wrong, in_program answers first
+    CHECK(enter(s).rc == KILN_ERR_WRONG_THREAD, "in_program comes before availability and arguments");
+    s = ok, s.on_tick = false;
+    CHECK(enter(s).rc == KILN_ERR_WRONG_THREAD, "another thread");
+    s = ok, s.identity_source = false;
+    CHECK(enter(s).rc == KILN_ERR_UNAVAILABLE && enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE, "no identity source: Unavailable");
+    s = ok, s.mh_on = false;
+    CHECK(enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE, "no modifier slot: Unavailable");
+    s = ok, s.attr_state = 0;
+    CHECK(enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_NO_WORLD, "attributes not resolved yet: NoWorld");
+    s = ok, s.player = true;
+    CHECK(enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_PLAYER, "a player: refused for raise");
+    s.write = false;
+    CHECK(enter(s).rc == KILN_OK, "get reads a player");
+    s = ok, s.owner = 0;
+    CHECK(enter(s).refusal == KILN_MAX_HEALTH_REFUSAL_VALUE, "owner 0");
+    // the capability probe get(0, 0): INVALID_ARGUMENT while on, UNAVAILABLE while off
+    s = ok, s.write = false, s.owner = 0, s.entity = 0;
+    CHECK(enter(s).rc == KILN_ERR_INVALID_ARGUMENT, "probe: on");
+    s.mh_on = false;
+    CHECK(enter(s).rc == KILN_ERR_UNAVAILABLE, "probe: off");
+    s = ok, s.out_ok = false;
+    CHECK(enter(s).rc == KILN_ERR_INVALID_ARGUMENT, "a bad out");
 }
 }  // namespace
 
@@ -294,6 +403,8 @@ int main() {
     plan();
     identity();
     health_floor();
+    signed_modifier();
+    enter_checks();
     if (const char* path = std::getenv("KILN_ATTR_RESOURCE"); path && *path) {
         std::ifstream f(path, std::ios::binary);
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());

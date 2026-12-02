@@ -7,6 +7,7 @@ Kiln.MaxHealthRefusal.InvalidValue = 3 -> Kiln.MaxHealthRefusal
 Kiln.MaxHealthRefusal.Unavailable = 4 -> Kiln.MaxHealthRefusal
 Kiln.MaxHealthRefusal.TooMany = 5 -> Kiln.MaxHealthRefusal
 Kiln.MaxHealthRefusal.NoWorld = 6 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoIdentity = 7 -> Kiln.MaxHealthRefusal
 Kiln.MaxHealthResult
 Kiln.MaxHealthResult.<Clone>$() -> Kiln.MaxHealthResult!
 Kiln.MaxHealthResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.MaxHealthRefusal Refusal, out int Current, out int Max, out int Natural, out int Bonus, out int Target, out int OwnTarget) -> void

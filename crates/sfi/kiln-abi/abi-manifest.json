@@ -1795,7 +1795,7 @@
           "size": 32
         }
       },
-      "sha256": "63aa96bb33c9470529e9b5b650d41c3af4311084e5d9137ef0276fec454a6efd"
+      "sha256": "79b19ef138dd30660c2dd7348ee53ad30679e9bf72faf6d425dd8b10a26e3b9e"
     },
     "native/core/abi/services/kiln_combat_damage.h": {
       "function_macros": [],
@@ -12589,7 +12589,7 @@
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "d9aec3ebad991061a4e0b56768001874c66c46b32daeca6c798347c1789a2ce0",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "9ddf3c66e761bb6f3afc4311bf4ee8944d41332d39191bea505357c16281856b",
+    "src/services/kiln_combat.rs": "7fd151dda4666d8d7cd0b81f98993cca3204ffa6be25f620cc76210d16a1ff56",
     "src/services/kiln_combat_damage.rs": "2dde09c4e2270751f57bb3c50b3c5904f2c395d5043a86e90a5533ab01c90073",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",

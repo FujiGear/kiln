@@ -6,6 +6,12 @@
 // back when the raises end, put the current value back at its share after the game's enemy scaling re-based it, and forget
 // an entity that is no longer the one raised. Evidence: docs/re/combat.md "Maximum health". Host test:
 // tests/max_health_test.cpp. No Windows, no game.
+//
+// Accounting (Sol review, 12-02): Kiln's share (`applied`) is what Kiln itself added to the slot, and only Kiln's own
+// writes change it. A smaller Adder slot is never read as a rebuild: the game's and other mods' modifiers are signed, so
+// natural = max - applied whatever the slot holds, and a release removes exactly `applied`. A new entity under the id is the
+// only "rebuild" Kiln acts on, and only on positive evidence (match(): kiln.world's generation of the id, else kiln.spawn's
+// identity stamp); an entity with neither is never raised (fail closed), and a check that cannot be made writes nothing.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -15,36 +21,55 @@
 #include <unordered_map>
 #include <vector>
 
+#include "services/kiln_combat.h"  // KILN_MAX_HEALTH_REFUSAL_*, KILN_ERR_* (kiln_api.h)
+
 namespace kc::maxhp {
 
 inline constexpr int32_t kMaxTarget = 1000000000;  // the range of creatureState's health (KILN_MAX_HEALTH_TARGET_MAX)
 inline constexpr size_t kMaxEntities = 4096;       // raised entities at once
 
-// Kiln identity stamps (core/src/entity_stamp.h): bits 60-63 = place + 1 (1 players, 3 spawn), bit 59 of a spawn stamp = a
-// tracker serial, else the entity's SpawnTime; 0 = none. Is the entity under the id now (stamp `now`) the one raised?
-// A SpawnTime names one spawn; an entity loaded from the save has none (and every entity spawned later has one), and
-// kiln.spawn may find a loaded one's tracker record later, so none and a tracker serial are the same entity unless both
-// are serials that differ. Player stamps (sessions) match exactly.
-inline bool same_entity(uint64_t raised, uint64_t now) {
-    if (raised == now) return true;
-    constexpr uint64_t kTracker = 1ull << 59;
-    auto players = [](uint64_t s) { return (s >> 60) == 1; };
-    auto spawn_time = [&](uint64_t s) { return s != 0 && !players(s) && !(s & kTracker); };
-    if (players(raised) || players(now) || spawn_time(raised) || spawn_time(now)) return false;
-    return raised == 0 || now == 0;
+// Who an entity is, as Kiln can prove it: kiln.world's generation of the id (verified ECS reads, every entity, loaded from
+// the save or spawned), and kiln.spawn's identity stamp (core/src/entity_stamp.h: its SpawnTime, or its tracker record's
+// serial; 0 = none). An identity with neither is unknown: such an entity is never raised.
+struct Identity {
+    bool has_gen = false;
+    uint32_t gen = 0;
+    uint64_t stamp = 0;
+    bool known() const { return has_gen || stamp != 0; }
+};
+
+// What the service read about the id now.
+struct IdentityNow {
+    bool absent = false;    // no entity under the id (kiln.world's open: not found)
+    bool gen_read = false;  // kiln.world answered with a generation
+    uint32_t gen = 0;
+    uint64_t stamp = 0;     // kiln.spawn's stamp now (0: none, or kiln.spawn not here)
+};
+
+enum class Match { Same, Other, Unknown };
+
+// Is the entity under the id now the one raised? Other only on positive evidence (absent, another generation, another
+// stamp); Unknown when the check could not be made (kiln.world did not answer for an entity that has no stamp).
+inline Match match(const Identity& raised, const IdentityNow& now) {
+    if (now.absent) return Match::Other;
+    if (raised.has_gen && now.gen_read) return now.gen == raised.gen ? Match::Same : Match::Other;
+    // kiln.world did not answer this time: the spawn stamp decides when the raised entity had one, else nothing is proven
+    if (raised.has_gen && raised.stamp == 0) return Match::Unknown;
+    if (raised.stamp != 0) return now.stamp == raised.stamp ? Match::Same : Match::Other;  // a stamp names one spawn
+    return Match::Other;  // never raised without an identity; an entry without one is not this entity
 }
 
 // One raised entity's Health slots now.
 struct Reading {
     int32_t current = 0, max = 0, base = 0, adder = 0;
-    uint64_t stamp = 0;             // the identity stamp it carries now
+    Match match = Match::Same;      // the entity under the id against the one raised (the service's match())
     bool rescaled_by_game = false;  // it has DynamicEnemyScaling: the game's enemy_scaling re-bases its health
 };
 
 struct Entry {
     std::map<uint64_t, int32_t> targets;  // owner -> at least
-    int32_t applied = 0;                  // Kiln's share of the Adder slot now
-    uint64_t stamp = 0;                   // identity when first raised
+    int32_t applied = 0;                  // Kiln's own contribution to the Adder slot (only Kiln's writes change it)
+    Identity id;                          // who was raised
     int32_t last_base = 0;                // <Health>_Max_Base at the last pass
     bool base_known = false;
     int32_t target() const {
@@ -55,8 +80,8 @@ struct Entry {
 };
 
 struct Plan {
-    bool gone = false;          // another entity under the id: forget it, never write
-    bool remade = false;        // the same entity's Adder slot holds less than Kiln's share: the game re-made its health
+    bool gone = false;          // another entity under the id (positive evidence): forget it, never write
+    bool wait = false;          // the identity could not be checked now: write nothing, keep everything, try next Pre
     int32_t natural = 0;        // the max without Kiln's share
     int32_t bonus = 0;          // Kiln's share after the write
     int32_t adder_delta = 0;    // to add to the Adder slot (the game's attrAdd re-runs the max's formula)
@@ -66,9 +91,9 @@ struct Plan {
 
 inline Plan plan(const Entry& e, const Reading& r) {
     Plan p;
-    if (!same_entity(e.stamp, r.stamp)) return p.gone = true, p;
-    int32_t applied = e.applied;
-    if (r.adder < applied) applied = 0, p.remade = true;  // nothing of Kiln's is left to take back
+    if (r.match == Match::Other) return p.gone = true, p;
+    if (r.match == Match::Unknown) return p.wait = true, p;
+    const int32_t applied = e.applied;  // never inferred from the slot: other modifiers there are signed
     const int64_t natural = static_cast<int64_t>(r.max) - applied;
     const int64_t others = static_cast<int64_t>(r.adder) - applied;  // the game's own modifiers in the slot
     int64_t bonus = std::max<int64_t>(0, static_cast<int64_t>(e.target()) - natural);
@@ -93,15 +118,17 @@ inline Plan plan(const Entry& e, const Reading& r) {
 // The raises of every entity. Not thread-safe: the service guards it.
 class Book {
 public:
-    // Owner `owner` raises entity `e` to at least `target`. A new entity takes `stamp`; nullptr (and *full) when kMaxEntities
-    // other entities are raised already.
-    Entry* raise(uint32_t e, uint64_t owner, int32_t target, uint64_t stamp, bool* full) {
-        *full = false;
+    // Owner `owner` raises entity `e` (identity `id`, as read now) to at least `target`. nullptr with *refusal
+    // KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY for an entity Kiln cannot identify (nothing is kept), _FULL when kMaxEntities
+    // other entities are raised already. A known entity must be the same one (the service drops another one first).
+    Entry* raise(uint32_t e, uint64_t owner, int32_t target, const Identity& id, uint32_t* refusal) {
+        *refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
+        if (!id.known()) return *refusal = KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY, nullptr;
         auto it = m_.find(e);
         if (it == m_.end()) {
-            if (m_.size() >= kMaxEntities) return *full = true, nullptr;
+            if (m_.size() >= kMaxEntities) return *refusal = KILN_MAX_HEALTH_REFUSAL_FULL, nullptr;
             it = m_.emplace(e, Entry{}).first;
-            it->second.stamp = stamp;
+            it->second.id = id;
         }
         it->second.targets[owner] = target;
         return &it->second;
@@ -143,5 +170,40 @@ public:
 private:
     std::unordered_map<uint32_t, Entry> m_;
 };
+
+// The start of every max_health_* call, in order (host-tested): `out`, then a call from inside a game program's step
+// (kiln.world's in_program: WRONG_THREAD before any Health read or write), availability, arguments, thread.
+struct EnterState {
+    bool out_ok = true;            // out set, out->size big enough
+    bool in_program = false;       // kiln.world: the calling thread is inside a world program's update / wrap stage
+    int attr_state = 1;            // 0 not resolved yet, 1 ready, 2 failed
+    bool mh_on = true;             // the modifier slot resolved on this build
+    bool health_ok = true;         // the health functions resolved
+    bool world_ready = true;       // a server world with its attribute registry
+    bool identity_source = true;   // kiln.world's entity reads or kiln.spawn's entity_info are here
+    bool write = false;            // raise / release (get reads players and needs no owner)
+    uint64_t owner = 0;
+    uint32_t entity = 0;
+    bool player = false;           // ids 1..1023
+    bool on_tick = true;
+};
+struct EnterResult {
+    int32_t rc = KILN_OK;
+    uint32_t refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
+};
+inline EnterResult enter(const EnterState& s) {
+    auto no = [](int32_t rc, uint32_t why) { return EnterResult{rc, why}; };
+    if (!s.out_ok) return no(KILN_ERR_INVALID_ARGUMENT, KILN_MAX_HEALTH_REFUSAL_NONE);
+    if (s.in_program) return no(KILN_ERR_WRONG_THREAD, KILN_MAX_HEALTH_REFUSAL_NONE);
+    // availability before the arguments: Kiln.Combat's capability row asks get(0, 0) and reads UNAVAILABLE (off) or
+    // INVALID_ARGUMENT (on)
+    if (s.attr_state == 2 || (s.attr_state == 1 && !s.mh_on) || !s.health_ok || !s.identity_source)
+        return no(KILN_ERR_UNAVAILABLE, KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE);
+    if (!s.world_ready || s.attr_state != 1) return no(KILN_ERR_UNAVAILABLE, KILN_MAX_HEALTH_REFUSAL_NO_WORLD);
+    if ((s.write && !s.owner) || !s.entity) return no(KILN_ERR_INVALID_ARGUMENT, KILN_MAX_HEALTH_REFUSAL_VALUE);
+    if (s.write && s.player) return no(KILN_ERR_INVALID_ARGUMENT, KILN_MAX_HEALTH_REFUSAL_PLAYER);
+    if (!s.on_tick) return no(KILN_ERR_WRONG_THREAD, KILN_MAX_HEALTH_REFUSAL_NONE);
+    return {};
+}
 
 }  // namespace kc::maxhp

@@ -54,7 +54,7 @@ internal static unsafe class CombatCaps
                 "this Kiln runtime's kiln.combat has no max-health functions (update Kiln)");
         else if (v5 != null && probe == CombatNative.ErrUnavailable && m.Refusal == 4)
             ServiceCaps.Report(MaxHealth, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
-                "this game build has no max-health modifier Kiln understands (kiln.log: \"max health: off\")");
+                "this game build has no max-health modifier Kiln understands, or no way to identify creatures (kiln.log: \"max health\")");
         else
             ServiceCaps.Session(MaxHealth, v5 != null && probe == CombatNative.ErrInvalidArgument,
                 "the game's attribute resource is read once a server world runs", Service);

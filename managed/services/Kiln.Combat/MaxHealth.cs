@@ -25,6 +25,10 @@ public enum MaxHealthRefusal
     TooMany = 5,
     /// <summary>No server world runs yet.</summary>
     NoWorld = 6,
+    /// <summary>Kiln cannot tell this entity apart from a later one that gets its id (neither kiln.world's generation of
+    /// the id nor kiln.spawn's identity stamp could be read), so it never raises it: a raise must never land on another
+    /// creature. Since 0.2.0-dev.32.11.</summary>
+    NoIdentity = 7,
 }
 
 /// <summary>An entity's maximum health and Kiln's raise of it (<see cref="Combat.RaiseMaxHealth"/>,
@@ -55,6 +59,7 @@ public sealed record MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, 
         MaxHealthRefusal.Unavailable => "unavailable: this game build has no max-health modifier Kiln understands, or this Kiln runtime is older (update Kiln)",
         MaxHealthRefusal.TooMany => "4096 other entities are raised already",
         MaxHealthRefusal.NoWorld => "no server world runs yet",
+        MaxHealthRefusal.NoIdentity => "Kiln cannot identify this entity (no generation, no spawn stamp), so it is never raised",
         _ => $"refused ({Refusal})",
     };
 
@@ -84,7 +89,10 @@ public static unsafe partial class Combat
     /// base maximum Kiln puts it back at its share.</para>
     /// <para>For this session only: the game does not save health, so a server restart, a world reload or the creature's
     /// despawn ends it (raise again when your mod sees the creature again). Not for players
-    /// (<see cref="MaxHealthRefusal.Player"/>).</para></summary>
+    /// (<see cref="MaxHealthRefusal.Player"/>). Kiln's share is its own: the game's and other mods' modifiers of the same
+    /// attribute (also negative ones) add to it, and a release removes exactly Kiln's share. Kiln identifies the creature by
+    /// its id's generation (else its spawn stamp) each step: another creature that later gets the id is never touched, and
+    /// a creature Kiln cannot identify is refused (<see cref="MaxHealthRefusal.NoIdentity"/>).</para></summary>
     /// <param name="entity">A creature, NPC or animal with health.</param>
     /// <param name="atLeast">The maximum it should have at least, 1 to 1,000,000,000.</param>
     /// <returns>The values after the raise; <see cref="MaxHealthResult.Ok"/> false with the refusal otherwise.</returns>
@@ -152,6 +160,7 @@ public static unsafe partial class Combat
         4 => MaxHealthRefusal.Unavailable,
         5 => MaxHealthRefusal.TooMany,
         6 => MaxHealthRefusal.NoWorld,
+        7 => MaxHealthRefusal.NoIdentity,
         _ => rc switch
         {
             CombatNative.ErrNotFound => MaxHealthRefusal.NoHealth,

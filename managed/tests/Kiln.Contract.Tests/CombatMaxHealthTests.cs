@@ -123,6 +123,14 @@ public sealed unsafe class CombatMaxHealthTests : FakeTableTest
         Assert.Equal(MaxHealthRefusal.NoWorld, Combat.ReleaseMaxHealth(new EntityId(9)).Refusal);
         (_rc, _refusal) = (5, 5);
         Assert.Equal(MaxHealthRefusal.TooMany, Combat.RaiseMaxHealth(new EntityId(9), 400).Refusal);
+        (_rc, _refusal) = (1, 7);  // INVALID_ARGUMENT, NO_IDENTITY (Sol review: an entity Kiln cannot identify is never raised)
+        var ni = Combat.RaiseMaxHealth(new EntityId(9), 400);
+        Assert.Equal(MaxHealthRefusal.NoIdentity, ni.Refusal);
+        Assert.False(ni.Ok);
+        Assert.NotNull(ni.Reason);
+        (_rc, _refusal) = (4, 0);  // WRONG_THREAD (inside a world program's step): an exception, as every tick-thread member
+        Assert.Throws<InvalidOperationException>(() => Combat.RaiseMaxHealth(new EntityId(9), 400));
+        _rc = 0;
         // out of range: refused here, the native is not asked
         Calls.Clear();
         _rc = 0;

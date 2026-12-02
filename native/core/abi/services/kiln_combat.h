@@ -260,6 +260,9 @@ enum {
                                                 formula is not base + adder; logged at the first server world) */
     KILN_MAX_HEALTH_REFUSAL_FULL = 5,        /* BUFFER_TOO_SMALL: 4096 other entities are raised already */
     KILN_MAX_HEALTH_REFUSAL_NO_WORLD = 6,    /* UNAVAILABLE: no server world yet (or attributes not resolved yet) */
+    KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY = 7, /* INVALID_ARGUMENT: Kiln cannot tell this entity apart from a later one under
+                                                the same id (neither kiln.world's generation nor kiln.spawn's identity
+                                                stamp could be read): it is never raised (since the Sol review, 32.11) */
 };
 
 typedef struct KilnMaxHealth {
@@ -352,9 +355,13 @@ typedef struct KilnCombatApi {
     /* ---- since 0.2.0-dev.32.11 (appended; check header.size >= offsetof(KilnCombatApi, max_health_get) + sizeof(void*)) ----
      * A creature's maximum health (see KilnMaxHealth above). Server world, tick thread. `out` (size set) is filled on
      * KILN_OK and with the refusal otherwise (and the entity's values when it has Health). Results: INVALID_ARGUMENT (owner
-     * 0, entity 0, a player, at_least outside 1..KILN_MAX_HEALTH_TARGET_MAX, a bad `out`), NOT_FOUND (no Health),
-     * UNAVAILABLE (no world or no modifier slot on this build), BUFFER_TOO_SMALL (4096 entities raised), WRONG_THREAD,
-     * INTERNAL (the game's attribute add faulted).
+     * 0, entity 0, a player, at_least outside 1..KILN_MAX_HEALTH_TARGET_MAX, an entity without an identity, a bad `out`),
+     * NOT_FOUND (no Health), UNAVAILABLE (no world, no modifier slot on this build, or neither kiln.world's entity reads
+     * nor kiln.spawn), BUFFER_TOO_SMALL (4096 entities raised), WRONG_THREAD (not the tick thread, or inside a world
+     * program's step: kiln.world in_program), INTERNAL (the game's attribute add faulted).
+     * Kiln's share is its own contribution to the slot: other (signed) modifiers there never change it, and a release
+     * removes exactly it. Identity: kiln.world's generation of the id (else kiln.spawn's stamp); another entity under the
+     * id ends the raise without a write, and while the identity cannot be checked nothing is written.
      * raise: `owner`'s raise of `entity` is now "at least at_least" (replacing its earlier one); the maximum moves at once.
      * Kiln keeps it each step: when the natural maximum moves (level, player count, a buff) its share follows, and when the
      * game's enemy scaling re-bases the current value to its own base it is put back at its share of the maximum.

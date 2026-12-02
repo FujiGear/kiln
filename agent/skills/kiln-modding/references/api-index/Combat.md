@@ -364,7 +364,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 enum: Pending, Applied, Dropped
 
 ## MaxHealthRefusal `upcoming` — Why `Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
-enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld
+enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
 
 ## MaxHealthResult `upcoming` — An entity's maximum health and Kiln's raise of it (`Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`
