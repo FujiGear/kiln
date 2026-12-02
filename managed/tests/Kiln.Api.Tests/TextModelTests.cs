@@ -23,6 +23,19 @@ public sealed class TextModelTests : KilnTest
         Assert.Equal("", ChatText.Empty.Plain);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Children_cannot_be_changed_through_a_mutable_collection_view(bool parsed)
+    {
+        var text = parsed ? ChatText.Parse("a<b>b</b>") : ChatText.Of("a").Append("b");
+        var nodes = text.Nodes;
+        if (text.Children is IList<ChatText> children)
+            Assert.Throws<NotSupportedException>(() => children[0] = text);
+        Assert.Equal("ab", text.Plain);
+        Assert.Equal(nodes, text.Nodes);
+    }
+
     [Fact]
     public void Plain_is_the_pieces_in_order_with_keys_in_brackets_and_no_images()
     {

@@ -286,7 +286,7 @@ public sealed class ChatText
         Style = style;
         Click = click;
         Hover = hover;
-        Children = children;
+        Children = children.Count == 0 ? NoChildren : Array.AsReadOnly(children.ToArray());
         var depth = 0;
         Nodes = 1;
         TextBytes = TextLimits.Utf8Length(content);
