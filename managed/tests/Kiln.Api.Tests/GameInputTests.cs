@@ -26,6 +26,7 @@ public sealed unsafe class GameInputTests : IDisposable
         _backend.Tables["kiln.client"] = FakeBuildingTable.Create(80);
         _backend.Tables[GameInputNative.Service] = FakeGameInputTable.Create();
         _backend.Features.Add(GameInput.Capability);
+        FakeKilnClient.Forget();  // Kiln.Client reads this kiln.client, not one an earlier test left it
         _mod = HostAccess.CreateContext(new ModInfo("gi-test", "gi-test", "1.0.0", Path.GetTempPath()), 4343, Path.GetTempPath());
         FakeBuildingTable.InGame(player: 17, session: 3);
         ModContext.CurrentMod = _mod;
@@ -33,11 +34,23 @@ public sealed unsafe class GameInputTests : IDisposable
 
     public void Dispose()
     {
+        FakeKilnClient.Forget();  // and no later test reads it (it has no SubscribeTick: a Client.Tick called address 0)
         ModContext.CurrentMod = _outerMod;
         Backend.Current = _previous;
     }
 
     private static int Offset<T>(T* start, void* field) where T : unmanaged => (int)((byte*)field - (byte*)start);
+
+    [Fact]
+    public void Kiln_Client_keeps_no_table_of_this_class_after_it()
+    {
+        var mine = _backend.Tables["kiln.client"];
+        Assert.True(Client.IsClient);  // Kiln.Client reads this class's kiln.client (and keeps it)
+        Assert.Equal(mine, FakeKilnClient.Kept);
+        Dispose();
+        // that fake has no SubscribeTick: kept, a later test's Client.Tick (Network's channels hook it) called address 0
+        Assert.Equal(0, FakeKilnClient.Kept);
+    }
 
     [Fact]
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()

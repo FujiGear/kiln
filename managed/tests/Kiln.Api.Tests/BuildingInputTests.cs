@@ -22,6 +22,7 @@ public sealed unsafe class BuildingInputTests : IDisposable
         FakeBuildingTable.Reset();
         _backend.Tables["kiln.client"] = FakeBuildingTable.Create(80);
         _backend.Features.Add(BuildingInput.Capability);
+        FakeKilnClient.Forget();  // Kiln.Client reads this kiln.client, not one an earlier test left it
         _mod = HostAccess.CreateContext(new ModInfo("bi-test", "bi-test", "1.0.0", Path.GetTempPath()), 4242, Path.GetTempPath());
         FakeBuildingTable.InGame(player: 17, session: 3);
     }
@@ -31,6 +32,7 @@ public sealed unsafe class BuildingInputTests : IDisposable
 
     public void Dispose()
     {
+        FakeKilnClient.Forget();  // and no later test reads it (it has no SubscribeTick: a Client.Tick called address 0)
         ModContext.CurrentMod = _outerMod;
         Backend.Current = _previous;
     }
