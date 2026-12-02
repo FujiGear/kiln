@@ -277,9 +277,9 @@ the id-list count), but its points sum would read past its node array. So mods t
 `ClientSkills` (since 0.2.0-dev.31.13, mod API 0.2.22, `Kiln.Skills`; native `kiln.skills.client`,
 `native/core/abi/services/kiln_skills_client.h`) reads the local player's skill tree as the game client itself holds it:
 the tree's layout, the player's unlocked nodes and levels, and their skill points. It works on a joined client, where
-`Progression` and `GameTree`'s tree reads have no server world, and on a hosting player's own client. Read-only: unlocking
-stays the game's screen or your server half's `Progression.Unlock`. Thanks XHL (BD Manager), whose reference named the
-screen's data.
+`Progression` and `GameTree`'s tree reads have no server world, and on a hosting player's own client. The reads change
+nothing: to unlock, unlearn or reset from the client, see [the next section](#from-the-local-players-client-unlock-unlearn-reset).
+Thanks XHL (BD Manager), whose reference named the screen's data.
 
 | Member | What |
 |---|---|
@@ -319,6 +319,84 @@ Capability `skills.client_view` (sigdb, `client.d/skills-client-view.json`); off
 build, a fault), every member but `Available` throws `KilnUnavailableException` naming it. TestKit:
 `KilnHarness.ClientSkills` (`AddNode`, `Link`, `Unlock`, `Lock`, `Total`, `Loaded`). C: `kiln.skills.client` v1 (`state`,
 `nodes`, `links`; any thread). Evidence: [docs/re/progression.md section 8](../../re/progression.md#8-the-local-players-tree-on-a-game-client-since-020-dev3113).
+
+### From the local player's client: unlock, unlearn, reset
+`ClientSkills.Unlock(node)`, `ClientSkills.Unlearn(node)` and `ClientSkills.ResetAll()` (since 0.2.0-dev.32.9, mod API
+0.2.37, `Kiln.Skills`; native `kiln.client.skill_input` v1 in kiln-core, `native/core/abi/services/kiln_client_skill_input.h`)
+send one skill request for the local player **through the player's own input, exactly as the game's skill screens send
+it**, hosting or joined. The server, hosted or dedicated, handles it as the player's own click: it checks the node, its
+links and the skill points, and pays the Runes an unlearn or a reset costs from the bag, the base's chests (and Kiln's
+respec sources), or refuses. Kiln adds no rule: what to unlock is the mod's choice (a talent loadout manager, kiln#175).
+This is the path for a real player; `GameTree.GameRequest` refuses a player with a client (the game's queued input replaces
+a server-side write) and stays a clientless lab tool.
+
+| Member | What |
+|---|---|
+| `ClientSkills.CanRequest` | a game client whose build Kiln proved the path on (row `client.skill_input`); never throws |
+| `Unlock(node)`, `Unlearn(node)`, `ResetAll()` | queue one request: `ClientSkillRequestResult` `Ok`, `Reason`, `Refusal` (`Busy`, `Stale`, `ModUnloaded`, `Rejected`), `Request`; node 0 throws; the row off throws `KilnUnavailableException` |
+| `ClientSkillRequest` | `Id`, `Action`, `Node`, `State`, `IsFinal`, `Version` (what Kiln wrote), `Messages` (input messages that carried it), `ConfirmedByHost`, `Cancel()` (queued only) |
+| `RequestHoldMessages` 60, `RequestQueueMilliseconds` 10000 | the hold without a confirmation (about a second) and the queue's timeout |
+
+**One request at a time for the whole client** (every mod shares it): wait until `IsFinal`, then send the next one. A final
+state is never "unlocked": read the tree (`ClientSkills.Find`, `Unlocked`) afterwards; the client shows the server's tree a
+few steps late.
+
+| State | Meaning |
+|---|---|
+| `Queued` | waiting: the player's own last skill action may not have reached the server yet, or the game's input is not running (a loading screen); `TimedOut` after 10 s |
+| `Sent` | in the local player's input; every input message carries it |
+| `Consumed` | a host: the hosted world's server ran it (its consumed version is the request's): paid and done, or refused |
+| `Applied` | a joined client: the skill data the server sends back (`PlayerSkillsUi`) changed after the request went out |
+| `Delivered` | carried by 60 input messages without a confirmation: on a joined client the server does not send back whether it ran an action, so a refused request (no Runes, no points, an unlinked node) ends here |
+| `Superseded` | the player's own skill action replaced it before it was confirmed (or the player respawned); on a host it surely did not run, on a joined client it may have |
+| `TimedOut`, `Cancelled` | queued too long; cancelled while queued, its mod unloaded, its client world stopped |
+
+How it works (the evidence: [docs/re/abilities.md, "The client side of a skill request"](../../re/abilities.md#the-client-side-of-a-skill-request)):
+the game's skill screens post `UnlockSkillEvent` (skill 0: reset all) or `UnlearnSkillEvent` into the client world; after
+the step's input message, the client's input action writer writes the local player's event into
+`ClientPlayerInput.data.unlockSkillAction` {skillId, unlearnSkill, resetAllSkills, versionData}, stamped with the client
+world's step; every later message carries the record, and the server's `player_skilltree` runs the action once when its
+version differs from the one it consumed last (it stores the version even when it refuses). Kiln writes the same four
+fields at kiln.client's observation of the local input writer (the point building input and game input use), right before
+the step's message copies the record, with the version **the step before**: a number the game never stamps (its next stamp
+is this step's), so the player's own click in the same frame and Kiln's request never share a version (the server would
+drop the second). It writes only while the record's last action is settled: on a host once the hosted world consumed it, on
+a joined client once it stood 60 messages, or when it is Kiln's own settled request; then it never writes that request
+again, so nothing runs twice. The offsets come from the build's reflection (kiln.types), checked against sigdb's captures
+of the game's own stores (`client.d/client-skill-input.json`, feature `client.skill_input_sites`), and the stamp's getter
+must be the one the observation reads; a build where any of that does not hold leaves the row off with the reason, and
+nothing is written.
+
+```csharp
+// a saved loadout applied again: reset, then the saved nodes, one request at a time
+// (the server unlocks a node only next to one the player has: apply in passes until a pass changes nothing)
+async Task Apply(IReadOnlySet<uint> saved)
+{
+    if (!ClientSkills.CanRequest) { Log.Info(Capabilities.Why(ClientSkills.RequestCapability)); return; }
+    await Done(ClientSkills.ResetAll());
+    for (var pass = 0; pass < 12; pass++)
+    {
+        var have = ClientSkills.Unlocked.Select(n => n.Id).ToHashSet();
+        var missing = saved.Where(id => !have.Contains(id)).ToList();
+        foreach (var id in missing) await Done(ClientSkills.Unlock(id));
+        if (missing.Count == 0 || ClientSkills.Unlocked.Count == have.Count) break;
+    }
+}
+async Task Done(ClientSkillRequestResult r)
+{
+    if (r.Request is not { } q) { Log.Info(r.Reason!); return; }
+    while (!q.IsFinal) await Client.NextTick();
+    for (var i = 0; i < 10; i++) await Client.NextTick();  // the tree the server sends back
+}
+```
+
+The whole sample: `mods/samples/TalentLoadout` (Ctrl+Shift+7 saves the nodes you have, Ctrl+Shift+8 applies them).
+kiln.log names each request's states (`client.skill_input: request 4 sent: unlock node 0xc01ee111 in player 72's input,
+version 5321`, then `... consumed ...` on a host or `... applied ...` / `... delivered ...` on a joined client).
+Builds: game client 27054636 and 27063612 (the old client 26430625 has the same code, but kiln.client's input observation
+is off there in this release). **Not checked in a real game yet**: host tests of the rules against a stand-in client and
+server with the game's rules, and static checks of the three clients; tell us what you see. C: `kiln.client.skill_input`
+v1 (`submit`, `status`, `cancel`; any thread; the first submit hooks the input observation if nothing did yet).
 
 ## B. Kiln talent trees
 
@@ -432,7 +510,8 @@ Skills.Lock / Respec / Grant(tree, h, points) / Points(tree, h) / State(tree, h)
 - `strips`: login-guard records;
 - `resource(which)`: expanded / game / copy path, with the round-trip check;
 - the shadow table: `shadow_on`, `shadow_nodes`, `shadow_get`, `shadow_set`, `shadow_changes`, and the diagnostics
-  `spent`, `is_unlocked`, `game_request`. `game_request` sends a **clientless** player entity's unlock input through the game's handler. Unlock/unlearn/reset (ops 0-2) refuse **before writing** for a player with an attached client, including the host of a local world: the game's queued input can overwrite the request or replay an older action. `kiln.players` live records establish ownership at each call, not its last-step player snapshot; missing or unreadable records also refuse with a reason. This is not a supported native paid-respec path for a real player's loadout manager (kiln#175). The clientless diagnostic path stays available; its test-only operations (3 and up) are refused unless `<kiln>/data/skills/lab-ops` exists. Where it writes comes from the running build's reflection (kiln.types, `native/services/skills/game_request.h`), never a size compiled in: `PlayerInput` is 1472 bytes on server 26430253 / client 26430625 and 1480 on server 27054986 / client 27054636 / 27063612 (its `ClientCursorInput` grew after the action), `fromClient.unlockSkillAction` is at +0x180 on all of them, and sigdb's `skills/input.unlock` (where the game's own input handler reads `skillId`) must agree. A part the build does not describe (or a capture that disagrees) is off: the request answers false (`GameTree.GameRequest`) and kiln.log says why once (`GameTree.GameRequest op N is off on this build: ...`); kiln.skills' ready lines name the layout it found. Before 0.2.0-dev.32.9 a fixed 1472 refused every request on the 12-01 builds (kiln#175).
+  `spent`, `is_unlocked`, `game_request`. `game_request` sends a **clientless** player entity's unlock input through the game's handler. Unlock/unlearn/reset (ops 0-2) refuse **before writing** for a player with an attached client, including the host of a local world: the game's queued input can overwrite the request or replay an older action. `kiln.players` live records establish ownership at each call, not its last-step player snapshot; missing or unreadable records also refuse with a reason. This is not a supported native paid-respec path for a real player's loadout manager (kiln#175): that is
+[the local player's client](#from-the-local-players-client-unlock-unlearn-reset) (`ClientSkills.Unlock`, `kiln.client.skill_input`). The clientless diagnostic path stays available; its test-only operations (3 and up) are refused unless `<kiln>/data/skills/lab-ops` exists. Where it writes comes from the running build's reflection (kiln.types, `native/services/skills/game_request.h`), never a size compiled in: `PlayerInput` is 1472 bytes on server 26430253 / client 26430625 and 1480 on server 27054986 / client 27054636 / 27063612 (its `ClientCursorInput` grew after the action), `fromClient.unlockSkillAction` is at +0x180 on all of them, and sigdb's `skills/input.unlock` (where the game's own input handler reads `skillId`) must agree. A part the build does not describe (or a capture that disagrees) is off: the request answers false (`GameTree.GameRequest`) and kiln.log says why once (`GameTree.GameRequest op N is off on this build: ...`); kiln.skills' ready lines name the layout it found. Before 0.2.0-dev.32.9 a fixed 1472 refused every request on the 12-01 builds (kiln#175).
 
 - `kiln.skills.client` v1 (since 0.2.0-dev.31.13, its own table, `native/core/abi/services/kiln_skills_client.h`): `state`,
   `nodes`, `links`, the local player's tree as the client holds it, read-only, any thread ([On a joined client](#on-a-joined-client-the-local-players-tree)).

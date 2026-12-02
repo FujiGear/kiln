@@ -509,6 +509,52 @@ Ghidra 12.1.2 decompiles of the current exes; the game's reflection (`tools/kfc 
   when `kiln.players` live ownership records cannot be read. Clientless diagnostic entities keep the reflected path;
   the earlier round-trip labs prove only that clientless path, not a real player's paid respec. **[dis] [host test]**
 
+#### The client side of a skill request
+(skills-client-request, 12-01; client 26430625 `5d9ef2f1…`, 27054636 `9dc2f50d…`, 27063612 `20f1d447…`; static: capstone
+over read-only copies, the build records, `sigdb/types/client`; `out/skills-client-request/static/trace.txt` and
+`tools/sigport/tests/test_client_skill_input.py`.) Used by `kiln.client.skill_input` / `ClientSkills.Unlock`
+([services/skills.md](../kiln/services/skills.md#from-the-local-players-client-unlock-unlearn-reset)).
+
+| | 26430625 | 27054636 | 27063612 |
+|---|---|---|---|
+| UI command dispatcher: case 0x4e posts `UnlockSkillEvent`, 0x4f `UnlearnSkillEvent` (16 B: `timeStamp` from the client game, `playerEntityId` = the local player, `skillId` = the command's) | `0x85d4a6` / `0x85d4fe` (fragment `0x85c81a`) | `0x86391b` / `0x863973` (fragment `0x862c6a`) | `0x8638db` / `0x863933` (fragment `0x862c2a`) |
+| the event-type ids both read (globals) | `0x152b4f0` / `0x152b4f4` | `0x155c098` / `0x155c09c` | `0x155d098` / `0x155d09c` |
+| the input action writer (`esi` = input object `+0x65c`, the local entity; `r14` = its `ClientPlayerInput`) | `0x3af670` | `0x3b3f70` | `0x3b3f70` |
+| its unlock block's version store / unlearn block's | `0x3b12b6` / `0x3b1388` | `0x3b5bcb` / `0x3b5c9d` | `0x3b5bcb` / `0x3b5c9d` |
+| the stamp (`mov eax, [rcx + step]; ret`, = `client/WorldStepOf`) | `0x9bd990` (+0xe17e9c) | `0x9c40d0` (+0xe19a9c) | `0x9c4040` (+0xe19a9c) |
+| the client frame: writer / input message / action writer calls | `0x87a778` / `0x87a810` / `0x87a94d` | `0x880b81` / `0x880c1a` / `0x880d5b` | `0x880b41` / `0x880bda` / `0x880d1b` |
+| kiln.client's observation (`client/InputObserved`, in the writer) | `0x3af55f` | `0x3b3e5f` | `0x3b3e5f` |
+
+- **The path to mirror** **[dis]**: a skill screen's button sends UI command 0x4e (unlock; skill 0 = reset all, the Flame
+  Altar's reskill) or 0x4f (unlearn, the respec tree's); the dispatcher posts the event into the client world (the input
+  object's event writer, size 16). Two more posts of each event are the event types' own allocation thunks (no direct
+  caller). The **input action writer** runs after the step's input message and the client world's programs (step 5 of
+  the client frame, docs/re/client.md "The local input path"); for each queued event whose `playerEntityId` is the local
+  player's it writes `unlockSkillAction`: `version` = the client world's step counter first, then `skillId`, then for an
+  unlock `unlearnSkill = 0`, `resetAllSkills = (skillId == 0)`, for an unlearn one 16-bit store `unlearn 1, reset 0`.
+  The last event of a step wins (one action per step); nothing clears the action afterwards.
+- **What goes out** **[dis]**: the next step's input message copies the whole `ClientPlayerInputData` (960 B on the new
+  builds, 952 on 26430625) out of the record; so every later message carries the action with the same version until the
+  next one replaces it. The server (`players/InputApply`, above) takes one queued input per step, the newest older one
+  when it is behind (older ones are dropped), and the handler runs a version once. An action replaced in the record before
+  any message with it was applied never runs; one that stood longer runs exactly once.
+- **No per-action consumed version comes back** **[refl]**: `network_consumed_player_input` copies only
+  `ServerConsumedPlayerInput.inputConsumer` (digital consumption) into `NetworkConsumedPlayerInput`, which adds no field;
+  the per-action `consumed*` versions stay on the server. `player_skilltree` is host-only (flags `0x210`): a joined
+  client does not predict an unlock; the change reaches it as the replicated `PlayerSkillsUi` (masks, levels,
+  `changeCount` +132). A host reads the hosted world's `ServerConsumedPlayerInput` directly (ids are shared).
+- **Kiln's version** **[dis] [host test]**: the game stamps an action with the counter of the frame whose step 5 wrote it,
+  so the version the step before (the counter at the observation minus one) is never stamped again once the observation
+  saw the record unchanged since its previous visit (the action writer of that frame wrote nothing). It is above every
+  version the record held, so it never equals the server's consumed one either. Stamping the current counter instead would
+  collide with a click the player makes in the same frame (step 5 stamps that counter after Kiln's write): the server would
+  drop the second action as already consumed.
+- **On a hosting client** the message goes to the in-process server world through the same receive/apply path, so the
+  same rules hold and the hosted world's consumed version confirms exactly.
+- **Not seen yet:** no client ran this; the blocked-input case (the writer is skipped while `0x1037b60` says input is
+  blocked, so no observation happens: the request waits) and the event writer's timing relative to the frame were not
+  traced further.
+
 **Why not grow the components:**
 - PlayerSkillsUi and UnlockedSkillNodes are fixed-size reflected components, replicated (the network serializer
   works from the type's layout) and saved (UnlockedSkillNodes in the character file).
