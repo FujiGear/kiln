@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.36): part 1 of 3
+# Native ABI rows (mod API 0.2.37): part 1 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -79,10 +79,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_action_speed.h `KilnActionSpeedApi.status` @16 `0.2.28`
 - kiln_action_speed.h `KilnActionSpeedApi.item_kinds` @24 `0.2.28` — The classified items of this process (kiln.items' catalog; KILN_ERR_UNAVAILABLE until it is read, as on a...
 - kiln_action_speed.h `KilnActionSpeedApi.set_item_kinds` @32 `0.2.28` — A guest: the server's classified items (count \<= 8192).
-- kiln_action_speed.h `KilnActionSpeedApi.set_class_rates` @40 `upcoming` — weapon classes: appended since 0.2.0-dev.32.9 (version stays 1).
-- kiln_action_speed.h `KilnActionSpeedApi.weapon_classes` @48 `upcoming` — The game's weapon classes known here (read from the game's data, or a guest's from the server): *count =...
-- kiln_action_speed.h `KilnActionSpeedApi.set_weapon_classes` @56 `upcoming` — A guest: the server's classes (count \<= KILN_ACTION_CLASSES; ids 1..32, each once).
-- kiln_action_speed.h `KilnActionSpeedApi.combo_speed` @64 `upcoming` — the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1).
+- kiln_action_speed.h `KilnActionSpeedApi.set_class_rates` @40 `0.2.37` — weapon classes: appended since 0.2.0-dev.32.9 (version stays 1).
+- kiln_action_speed.h `KilnActionSpeedApi.weapon_classes` @48 `0.2.37` — The game's weapon classes known here (read from the game's data, or a guest's from the server): *count =...
+- kiln_action_speed.h `KilnActionSpeedApi.set_weapon_classes` @56 `0.2.37` — A guest: the server's classes (count \<= KILN_ACTION_CLASSES; ids 1..32, each once).
+- kiln_action_speed.h `KilnActionSpeedApi.combo_speed` @64 `0.2.37` — the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1).
 
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 296 bytes
@@ -256,9 +256,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes
-- kiln_client_skill_input.h `KilnClientSkillInputApi.submit` @8 `upcoming` — Queues one request for the live client session ('expected_session' 0, or KilnClientState.client_session)....
-- kiln_client_skill_input.h `KilnClientSkillInputApi.status` @16 `upcoming` — A copy of the request's state; any id but the caller's latest answers UNKNOWN.
-- kiln_client_skill_input.h `KilnClientSkillInputApi.cancel` @24 `upcoming` — *cancelled 1 for the caller's latest request while QUEUED; a SENT one cannot be called back (0).
+- kiln_client_skill_input.h `KilnClientSkillInputApi.submit` @8 `0.2.37` — Queues one request for the live client session ('expected_session' 0, or KilnClientState.client_session)....
+- kiln_client_skill_input.h `KilnClientSkillInputApi.status` @16 `0.2.37` — A copy of the request's state; any id but the caller's latest answers UNKNOWN.
+- kiln_client_skill_input.h `KilnClientSkillInputApi.cancel` @24 `0.2.37` — *cancelled 1 for the caller's latest request while QUEUED; a SENT one cannot be called back (0).
 
 ## services/kiln_combat.h — service `kiln.combat`
 ### KilnCombatApi — 160 bytes
@@ -284,9 +284,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_combat_damage.h — service `kiln.combat.damage`
 ### KilnCombatDamageApi — 32 bytes
-- kiln_combat_damage.h `KilnCombatDamageApi.set_dispatcher` @8 `upcoming` — tick.
-- kiln_combat_damage.h `KilnCombatDamageApi.status` @16 `upcoming` — any thread.
-- kiln_combat_damage.h `KilnCombatDamageApi.event_parts` @24 `upcoming` — tick.
+- kiln_combat_damage.h `KilnCombatDamageApi.set_dispatcher` @8 `0.2.37` — tick.
+- kiln_combat_damage.h `KilnCombatDamageApi.status` @16 `0.2.37` — any thread.
+- kiln_combat_damage.h `KilnCombatDamageApi.event_parts` @24 `0.2.37` — tick.
 
 ## services/kiln_combat_hostility.h — service `kiln.combat.hostility`
 ### KilnCombatHostilityApi — 72 bytes

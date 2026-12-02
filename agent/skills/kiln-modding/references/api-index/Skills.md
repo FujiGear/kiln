@@ -1,6 +1,6 @@
 # Skills (Kiln.Skills)
 
-## ClientSkillAction `upcoming` — What one client skill request asks the server for (kiln_client_skill_input.h's `KILN_SKILL_INPUT_*` ops).
+## ClientSkillAction `0.2.37` — What one client skill request asks the server for (kiln_client_skill_input.h's `KILN_SKILL_INPUT_*` ops).
 enum: Unlock, Unlearn, ResetAll
 
 ## ClientSkillLink `0.2.22` — One link of the client's skill tree (`ClientSkills.Links`).
@@ -43,10 +43,10 @@ enum: Unlock, Unlearn, ResetAll
 - `TreeNodes { get; init; } -> int` — Nodes in the client's tree.
 - `UnlockedNodes { get; init; } -> int` — Nodes with a level above 0.
 
-## ClientSkillRefusal `upcoming` — Why a client skill request was refused (`ClientSkillRequestResult.Refusal`).
+## ClientSkillRefusal `0.2.37` — Why a client skill request was refused (`ClientSkillRequestResult.Refusal`).
 enum: None, Busy, Stale, ModUnloaded, Rejected
 
-## ClientSkillRequest `upcoming` — One queued client skill request (`ClientSkills.Unlock`).
+## ClientSkillRequest `0.2.37` — One queued client skill request (`ClientSkills.Unlock`).
 - `Action { get; } -> ClientSkillAction` — What it asks for.
 - `Cancel() -> bool` — Cancels the request while it is still queued (the mod's latest).
 - `ConfirmedByHost { get; } -> bool` — True only when the hosted server confirmed this request's version and its state is `ClientSkillRequestState.Consumed`.
@@ -57,30 +57,30 @@ enum: None, Busy, Stale, ModUnloaded, Rejected
 - `State { get; } -> ClientSkillRequestState` — Where the request is now, read from kiln.client.skill_input.
 - `Version { get; } -> uint` — The input version Kiln wrote (0 before `ClientSkillRequestState.Sent`): what the server compares with the last one...
 
-## ClientSkillRequestResult `upcoming` — The answer of `ClientSkills.Unlock`, `ClientSkills.Unlearn` or `ClientSkills.ResetAll`.
+## ClientSkillRequestResult `0.2.37` — The answer of `ClientSkills.Unlock`, `ClientSkills.Unlearn` or `ClientSkills.ResetAll`.
 - `ClientSkillRequestResult(bool Ok, string? Reason, ClientSkillRefusal Refusal, ClientSkillRequest? Request)`
 - `Ok { get; init; } -> bool` — True when the request was queued.
 - `Reason { get; init; } -> string?` — Why not; null when queued.
 - `Refusal { get; init; } -> ClientSkillRefusal` — Why not, as a value; `ClientSkillRefusal.None` when queued.
 - `Request { get; init; } -> ClientSkillRequest?` — The queued request; null when refused.
 
-## ClientSkillRequestState `upcoming` — Where a client skill request is (`ClientSkillRequest.State`).
+## ClientSkillRequestState `0.2.37` — Where a client skill request is (`ClientSkillRequest.State`).
 enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut, Cancelled
 
 ## ClientSkills `0.2.22` — The local player's skill tree as the game client itself holds it, read-only: the tree's layout (every node, its position on the skill screen, its links), the player's...
 - `static Available { get; } -> bool` — The view works here now (a game client whose build qualifies the screen data, nothing faulted).
-- `static CanRequest { get; } -> bool` `upcoming` — True when `ClientSkills.Unlock`, `ClientSkills.Unlearn` and `ClientSkills.ResetAll` work here: a game client...
+- `static CanRequest { get; } -> bool` `0.2.37` — True when `ClientSkills.Unlock`, `ClientSkills.Unlearn` and `ClientSkills.ResetAll` work here: a game client...
 - `const Capability = "skills.client_view" -> string` — The capability row: the client's skill tree can be read here (sigdb feature, since 0.2.0-dev.31.13, mod API 0.2.22).
 - `static Find(uint id) -> ClientSkillNode?` — The node with this id in the client's tree, or null.
 - `static Links { get; } -> IReadOnlyList<ClientSkillLink>` — Every link of the client's tree (node ids; bidirectional links work both ways).
 - `static Nodes { get; } -> IReadOnlyList<ClientSkillNode>` — Every node of the client's tree by tree index, with the local player's level of it: the tree's layout and the...
 - `static Points { get; } -> ClientSkillPoints?` — The local player's skill points and counts; null before the first copy (no local player, the tree not loaded, or the...
-- `const RequestCapability = "client.skill_input" -> string` `upcoming` — The capability row of `ClientSkills.Unlock`, `ClientSkills.Unlearn` and `ClientSkills.ResetAll`: a game client whose...
-- `const RequestHoldMessages = 60 -> int` `upcoming` — Base observation grace (a host waits ten times this before ending unconfirmed).
-- `const RequestQueueMilliseconds = 10000 -> int` `upcoming` — A request still queued after this many milliseconds ends `ClientSkillRequestState.TimedOut`.
-- `static ResetAll() -> ClientSkillRequestResult` `upcoming` — Asks the server to reset the local player's whole tree, as the Flame Altar's reskill does: Runes for the points...
-- `static Unlearn(uint node) -> ClientSkillRequestResult` `upcoming` — Asks the server to unlearn `node` for the local player, as the respec tree does: the server pays the node's Runes...
-- `static Unlock(uint node) -> ClientSkillRequestResult` `upcoming` — Asks the server to unlock `node` for the local player, exactly as the game's skill screen does: through the player's...
+- `const RequestCapability = "client.skill_input" -> string` `0.2.37` — The capability row of `ClientSkills.Unlock`, `ClientSkills.Unlearn` and `ClientSkills.ResetAll`: a game client whose...
+- `const RequestHoldMessages = 60 -> int` `0.2.37` — Base observation grace (a host waits ten times this before ending unconfirmed).
+- `const RequestQueueMilliseconds = 10000 -> int` `0.2.37` — A request still queued after this many milliseconds ends `ClientSkillRequestState.TimedOut`.
+- `static ResetAll() -> ClientSkillRequestResult` `0.2.37` — Asks the server to reset the local player's whole tree, as the Flame Altar's reskill does: Runes for the points...
+- `static Unlearn(uint node) -> ClientSkillRequestResult` `0.2.37` — Asks the server to unlearn `node` for the local player, as the respec tree does: the server pays the node's Runes...
+- `static Unlock(uint node) -> ClientSkillRequestResult` `0.2.37` — Asks the server to unlock `node` for the local player, exactly as the game's skill screen does: through the player's...
 - `static Unlocked { get; } -> IReadOnlyList<ClientSkillNode>` — The nodes the local player has (level above 0), by tree index.
 
 ## GameNodeDefinition — A node for the game's own skill tree (drawn by the game's skill-tree screen, unlocked with the game's skill points, effects run by the game).

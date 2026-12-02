@@ -5,24 +5,24 @@
 - `static Changed -> Action<ActionSpeedChanged>?` — An effective value changed (any side).
 - `static Clear(EntityId player) -> void` — Removes all of this mod's values for one player.
 - `static Clear(EntityId player, ActionKind kind) -> void` — Removes this mod's value for one player and kind (its default applies again).
-- `static ClearCategory(EntityId player, WeaponCategory category) -> void` `upcoming` — Removes this mod's value for one player and weapon class (its default of that class applies again).
-- `static ClearCategoryDefault(WeaponCategory category) -> void` `upcoming` — Removes this mod's default for one weapon class.
+- `static ClearCategory(EntityId player, WeaponCategory category) -> void` `0.2.37` — Removes this mod's value for one player and weapon class (its default of that class applies again).
+- `static ClearCategoryDefault(WeaponCategory category) -> void` `0.2.37` — Removes this mod's default for one weapon class.
 - `static ClearDefault(ActionKind kind) -> void` — Removes this mod's default for `kind`.
-- `static GameComboSpeedOf(EntityId player, ItemId weapon) -> GameComboSpeed?` `upcoming` — How much the player's unlocked skill nodes speed up `weapon`'s light-attack combo in the game's own data (Heavy...
-- `static GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) -> GameComboSpeed?` `upcoming` — The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the weapon's combo.
+- `static GameComboSpeedOf(EntityId player, ItemId weapon) -> GameComboSpeed?` `0.2.37` — How much the player's unlocked skill nodes speed up `weapon`'s light-attack combo in the game's own data (Heavy...
+- `static GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) -> GameComboSpeed?` `0.2.37` — The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the weapon's combo.
 - `static Get(EntityId player, ActionKind kind) -> double` — The effective multiplier: every mod's value multiplied, clamped to [`ActionSpeed.Min`, `ActionSpeed.Max`].
-- `static GetCategory(EntityId player, WeaponCategory category) -> double` `upcoming` — The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped.
-- `static GetEffective(EntityId player, ActionKind kind, WeaponCategory category) -> double` `upcoming` — The multiplier an action of `kind` with an item of `category` runs at: the kind's effective multiplier times the...
+- `static GetCategory(EntityId player, WeaponCategory category) -> double` `0.2.37` — The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped.
+- `static GetEffective(EntityId player, ActionKind kind, WeaponCategory category) -> double` `0.2.37` — The multiplier an action of `kind` with an item of `category` runs at: the kind's effective multiplier times the...
 - `const Max = 10 -> double` — The largest effective multiplier.
 - `const MeleeSamplingAbove = 2 -> double` — Kiln samples melee contacts between frames while a player's effective melee multiplier is above this.
 - `const Min = 0.5 -> double` — The smallest effective multiplier.
 - `static Set(EntityId player, ActionKind kind, double multiplier) -> void` — Sets this mod's multiplier for one player; it overrides this mod's default for that player.
-- `static SetCategory(EntityId player, WeaponCategory category, double multiplier) -> void` `upcoming` — Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class for...
-- `static SetCategoryDefault(WeaponCategory category, double multiplier) -> void` `upcoming` — Sets this mod's multiplier for one weapon class for every player, now and later joins.
+- `static SetCategory(EntityId player, WeaponCategory category, double multiplier) -> void` `0.2.37` — Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class for...
+- `static SetCategoryDefault(WeaponCategory category, double multiplier) -> void` `0.2.37` — Sets this mod's multiplier for one weapon class for every player, now and later joins.
 - `static SetDefault(ActionKind kind, double multiplier) -> void` — Sets this mod's multiplier for `kind` for every player, now and later joins.
 - `static Status { get; } -> ActionSpeedStatus` — Which parts work here, with the reason for any that don't.
-- `static WeaponCategories { get; } -> IReadOnlyList<WeaponCategory>` `upcoming` — The game's weapon classes known here, in the game's order: read from the game's data with the item catalog (a server...
-- `static WeaponCategoryOf(ItemId item) -> WeaponCategory?` `upcoming` — The weapon class of an item (its weapon category in the game's data), or null when it has none or the classes are...
+- `static WeaponCategories { get; } -> IReadOnlyList<WeaponCategory>` `0.2.37` — The game's weapon classes known here, in the game's order: read from the game's data with the item catalog (a server...
+- `static WeaponCategoryOf(ItemId item) -> WeaponCategory?` `0.2.37` — The weapon class of an item (its weapon category in the game's data), or null when it has none or the classes are...
 
 ## ActionSpeedChanged `0.2.28` — An effective action speed changed (`ActionSpeed.Changed`).
 - `ActionSpeedChanged()`
@@ -39,7 +39,7 @@
 - `Prediction { get; init; } -> bool` — A joined client applies the rates to its own actor's prediction and presentation.
 - `Reason { get; init; } -> string?` — Why a part is off, or null.
 - `Sequence { get; init; } -> bool` — The action sequence clock is scaled (hit events, combos, recovery).
-- `WeaponCategories { get; init; } -> bool` `upcoming` — The game's weapon classes are known here, so class layers apply (`ActionSpeed.WeaponCategories`; since 0.2.0-dev.32.9).
+- `WeaponCategories { get; init; } -> bool` `0.2.37` — The game's weapon classes are known here, so class layers apply (`ActionSpeed.WeaponCategories`; since 0.2.0-dev.32.9).
 
 ## AttributeIds — The game's attribute ids of one pair, read from its attribute resource when the first world starts.
 - `AttributeIds()`
@@ -86,7 +86,7 @@
 - `static IsInvulnerable(EntityId entity) -> bool` — Kiln god mode is on for the entity (`Combat.SetInvulnerable`, any mod).
 - `static IsSheltered(EntityId entity) -> bool` `0.2.34` — The player is sheltered now (`Combat.Shelter`, any mod).
 - `static Kill(EntityId target, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Kills `target` with a hit of exactly its current health (a killing blow; kill credit for `attacker`).
-- `static OnDamageCalculated(DamageCalculationHandler handler, int priority = 0) -> IDisposable` `upcoming` — Runs `handler` once for every hit that lands, with the parts the game's damage computation built it from...
+- `static OnDamageCalculated(DamageCalculationHandler handler, int priority = 0) -> IDisposable` `0.2.37` — Runs `handler` once for every hit that lands, with the parts the game's damage computation built it from...
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
 - `static Shelter(EntityId player) -> IDisposable` `0.2.34` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
@@ -140,12 +140,12 @@ enum: Game, Kiln, Other
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 
-## DamageAmounts `upcoming` — Read-only whole health points per damage type, after mitigation and handler edits.
+## DamageAmounts `0.2.37` — Read-only whole health points per damage type, after mitigation and handler edits.
 - `this[DamageType type] { get; } -> int` — Points of one type; 0 for a value outside the enum.
 - `Total { get; } -> int` — The sum of all types and `DamageAmounts.Unattributed`; exactly the current amount, or 0 when canceled.
 - `Unattributed { get; } -> int` — Points without known type proportions (Kiln true damage, an older runtime, or a zero engine vector changed to a...
 
-## DamageCalculation `upcoming` — One hit at the end of the game's damage computation (`Combat.OnDamageCalculated`): every part the game built it from, and the two things a handler may change...
+## DamageCalculation `0.2.37` — One hit at the end of the game's damage computation (`Combat.OnDamageCalculated`): every part the game built it from, and the two things a handler may change...
 - `Amount { get; set; } -> int` — The health points the hit changes, positive: damage, or health restored for a healing hit.
 - `AttackCategoryMask { get; } -> uint` — The game's attack category mask after its own adjustments: bit n is the game's AttackCategory n (Melee 0, Ranged 1...
 - `Attacker { get; } -> EntityId` — The hit's root attacker: the player behind a swing, a projectile or a spell's zone; the creature for a creature's...
@@ -183,7 +183,7 @@ enum: Game, Kiln, Other
 - `TargetImmune { get; } -> bool` — The game makes the target immune to this hit: it takes 0 whatever `DamageCalculation.Amount` says.
 - `WeaponScale { get; } -> float` — The attacker's attribute the hit's weapon category names; 1 without.
 
-## DamageCalculationHandler `upcoming` — A handler of `Combat.OnDamageCalculated`: reads the parts of one hit and may change its `DamageCalculation.Amount` and `DamageCalculation.Crit`.
+## DamageCalculationHandler `0.2.37` — A handler of `Combat.OnDamageCalculated`: reads the parts of one hit and may change its `DamageCalculation.Amount` and `DamageCalculation.Crit`.
 - `Invoke(ref DamageCalculation hit) -> void`
 
 ## DamageOptions — Options for `Combat.Damage`.
@@ -197,15 +197,15 @@ enum: Game, Kiln, Other
 - `Silent { get; init; } -> bool` — No HitEvent: health changes, but no reaction, no damage number for clients, no kill credit for this hit (a player...
 - `Source { get; init; } -> EntityId` — The direct source entity (weapon, projectile); default: the attacker.
 
-## DamageType `upcoming` — The game's damage types, in the order of its DamageSetup (and of `DamageVector`).
+## DamageType `0.2.37` — The game's damage types, in the order of its DamageSetup (and of `DamageVector`).
 enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Stone, Metal, Explosion
 
-## DamageTypes `upcoming` — The `DamageType` values and their names.
+## DamageTypes `0.2.37` — The `DamageType` values and their names.
 - `static All { get; } -> IReadOnlyList<DamageType>` — Every damage type, in the game's order.
 - `const Count = 13 -> int` — How many damage types the game has (13).
 - `static DisplayNameOf(DamageType type) -> string` — The type's readable name ("Cut", "Fire", "Lightning"); never null: a value outside the enum reads "Damage type n".
 
-## DamageVector `upcoming` — One value per `DamageType`: one stage of a hit's computation in `DamageCalculation`.
+## DamageVector `0.2.37` — One value per `DamageType`: one stage of a hit's computation in `DamageCalculation`.
 - `DamageVector()` — A vector from 13 values in the game's type order (missing values are 0, extra ones are ignored).
 - `DamageVector(ReadOnlySpan<float> values)` — A vector from 13 values in the game's type order (missing values are 0, extra ones are ignored).
 - `Blunt { get; } -> float` — The value of `DamageType.Blunt`.
@@ -290,7 +290,7 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Cause { get; } -> HealCause` — What heals the entity: a healing hit, `Combat.Heal`, natural regeneration or an effect that adds health directly.
 
 ## EntityHurtEvent — An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent + LivingDamageEvent in one).
-- `DamageByType { get; } -> DamageAmounts` `upcoming` — Read-only whole damage points per type, using the engine's post-armour proportions and largest-remainder rounding...
+- `DamageByType { get; } -> DamageAmounts` `0.2.37` — Read-only whole damage points per type, using the engine's post-armour proportions and largest-remainder rounding...
 - `Lethal { get; } -> bool` — The original amount would kill the target (cancel or lower it to keep the target alive).
 
 ## EntityKnockbackEvent — A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent).
@@ -315,7 +315,7 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 ## GameAttribute — The attribute pairs `Attributes` handles: a current value with a minimum and a maximum that the game computes (level, gear, buffs).
 enum: Health, Stamina, Mana, BodyHeat, Oxygen
 
-## GameComboSpeed `upcoming` — How much skill nodes speed up a weapon's light-attack combo in the game's own data (`ActionSpeed.GameComboSpeedOf`, `ActionSpeed.GameComboSpeedWith`).
+## GameComboSpeed `0.2.37` — How much skill nodes speed up a weapon's light-attack combo in the game's own data (`ActionSpeed.GameComboSpeedOf`, `ActionSpeed.GameComboSpeedWith`).
 - `Combo { get; } -> TimeSpan` — The same with the nodes.
 - `DefaultCombo { get; } -> TimeSpan` — The default combo's hand-over times added up (the game's sequence time).
 - `DefaultLinks { get; } -> int` — The combo's swings without any node.
@@ -409,7 +409,7 @@ enum: Pending, Applied, Dropped
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
 - `Step { get; } -> ulong` — The sim step the respawn was reported for.
 
-## WeaponCategory `upcoming` — One of the game's weapon classes, which the game calls weapon categories: one-handed swords, greatswords, daggers, bows and the others the game's data has...
+## WeaponCategory `0.2.37` — One of the game's weapon classes, which the game calls weapon categories: one-handed swords, greatswords, daggers, bows and the others the game's data has...
 - `WeaponCategory()` — A class by the game's name of it (`"GreatSword"`).
 - `WeaponCategory(string name)` — A class by the game's name of it (`"GreatSword"`).
 - `DisplayName { get; } -> string` — A readable name for players and logs (`"Great Sword"` for `"GreatSword"`), never null.
