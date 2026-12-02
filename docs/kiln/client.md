@@ -212,6 +212,22 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
 - `Client.State` is `Menu`, `DedicatedServer`, `Hosting` or `Remote`.
 - `IsClient`, `IsHosting`, `IsRemote` and `InGame` are shortcuts. `LocalPlayer` and `HasLocalPlayer` give the local
   player.
+- **Is this the host?** `Game.IsHost` and `Game.IsHostPlayer(player)` (Kiln.Api, since 0.2.0-dev.32.11) answer from the
+  same state without Kiln.Client, on any thread, from client or server code. Use them instead of a peer-id bit test
+  (the one inside `Network.Kick` is not a contract).
+
+  | Where the code runs | `Game.IsHost` | `Game.IsHostPlayer(p)` |
+  |---|---|---|
+  | single player, or the host of a co-op game | true | true for the host's own character (once it is known: spawned, and `Client.HasLocalPlayer`), false for joined players |
+  | a dedicated server | false (no player hosts it) | false for everyone |
+  | a client that joined another machine's world | false | false |
+  | the main menu, loading | false | false |
+
+  ```csharp
+  // a server-side message handler: only the host (or a server admin) may change the world's respec policy
+  var host = Game.IsHostPlayer(ctx.Player) || Players.Find(ctx.Player) is { IsAdmin: true };
+  if (!host) return;
+  ```
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also

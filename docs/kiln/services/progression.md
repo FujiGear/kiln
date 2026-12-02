@@ -59,6 +59,7 @@ async Task Reward(Player p)
 | `Respec()` | any | every node back, free (the game's own reset), and the shadow table: kiln.log `(respec)` per node |
 | `Progression.Tree`, `FindNode(id)`, `ParseNode("0x…")` | any (after the world's first step) | `SkillNode`: `Id`, `Type`, `Cost`, `MaxLevel`, `ClassAlignment` (0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `ActiveSkillItem`, links, UI position. Since 0.2.0-dev.32 `Cost` is the skills registry's value where a mod changed it (`skills.cost` of `game:skill_<id>`: registry edits, data packs), and the tree is read again when the registry's values change (before: kept from the first read for the whole process) |
 | `Progression.UnlockedNodes(EntityId)` | tick thread | `UnlockedSkillNode`: `Id`, `Level`, `MaxLevel`, `Cost` (now), native and shadow nodes |
+| `Progression.CheckBuild(EntityId, build)` | tick thread | since 0.2.0-dev.32.11: can the player's tree be raised to a build (`SkillBuildNode(Id, Level)` list) with `Unlock` without force, and in which order. Read-only. `SkillBuildCheck`: `Ok`, `Problem`, `Node`, `Level`, `CurrentLevel`, `MaxLevel`, `PointsNeeded`, `PointsHave`, `Order`, `Reason`. See [Restoring a build](#restoring-a-build-checkbuild) |
 | `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent` | posted on the tick thread | seen in the snapshots (every 8 steps) and after Kiln's changes (`Request` = its id, 0 = the game). Not cancelable. Several level-ups between two snapshots are one event |
 | `Progression.Diagnostics` | tick thread | `ExperienceForLevel(level)` (the game's table and cap), `Simulate(steps)` (the game's skill functions on a scratch tree), `ProbeAttributes(...)` (attribute lookup + formulas on a scratch component) |
 
@@ -67,6 +68,45 @@ in the next server-world step and the task completes two steps later (~80 ms) wi
 reasons (player left, cap, unknown or unlinked node, nothing left to give) come back as `Ok = false`, never as an
 exception. Arguments out of range throw `ArgumentException`; an unavailable part completes with `Status
 "unavailable"`.
+
+### Restoring a build (`CheckBuild`)
+Since 0.2.0-dev.32.11. For respec and loadout mods: a supported, cheap, read-only check instead of
+`GameTree.Simulate` (KILNX001, lab only).
+
+```csharp
+// tick thread, server side: restore a saved build (node id + level pairs)
+var check = Progression.CheckBuild(player, saved.Select(n => new SkillBuildNode(n.Id, n.Level)).ToList());
+if (check.Problem == SkillBuildProblem.NeedsReset) return Say("Reset your skills at a Flame Altar first.");
+if (!check.Ok) return Say(check.Reason);    // "Shield Wall (0x...) is not linked to ...", "the build needs 40 skill points; ..."
+foreach (var node in check.Order)
+{
+    var r = await Progression.Unlock(player, node);   // completes on the tick thread two steps later
+    if (!r.Ok) return Say($"stopped: {r.Reason}");    // the player changed the tree meanwhile: check again
+}
+```
+
+- **Answer:** OK with `Order` (one `Unlock` per entry, a node with levels once per level, each passing without force when
+  the ones before it ran), or the first problem found, in this order: `NotAPlayer`, `Unavailable` (the game has not set
+  the tree up yet, a read failed), `UnknownNode`, `DuplicateNode`, `BadLevel` (a plain node needs 1, a node with levels
+  1..`MaxLevel`), `NeedsReset` (the player has `Node` at `CurrentLevel` and the build has it lower, `Level` 0 = not at
+  all: unlocks only add), `ShadowNode`, `NotConnected` or `ListFull` (while planning), `NotEnoughPoints` (`PointsNeeded`
+  of `PointsHave`).
+  Root nodes may be listed; they need nothing.
+- **The game's own link rule:** kiln.progression copies the player's node list and runs the game's link check
+  (`SkillReachable`) and node setter on the copy, one level of every reachable node per pass, then the game's
+  whole-tree connectivity check (`SkillTreeConnected`) on the result. Nothing re-implements the links. The player's own
+  list is never written (host test: `progression_refresh_runtime_test` compares it byte for byte).
+- **Points:** exactly `Unlock`'s check: what the player has spent now (`SkillPointsSpent`: Kiln shadow nodes and
+  skill-cost discounts counted as paid) plus the game's price of each step must not pass the player's total. Kiln's own
+  `Unlock` pays the game's price even under a `PlayerRules.SkillCost` factor, and so does the plan. It doesn't skip the
+  cost check for the world's free-skills flag either (the game's own unlock does; the flag is off in every shipped build).
+- **Bounds:** tick thread, one copy of the list, one rebuild and one link check per pending node per pass (passes = the
+  tree's depth from what the player has). The host test plans a 240-node, 20-deep tree in 21 passes; a pathological
+  255-node chain takes 255 passes and about 32,000 link checks.
+- **Not planned:** Kiln shadow nodes (a mod's nodes past the game's 256) the build raises (`ShadowNode`); a shadow node
+  the player already has at the build's level is fine.
+- An older kiln-players.dll without the member: `KilnUnavailableException` naming `kiln.progression`. Native:
+  `KilnProgressionApi.plan` (appended; check `header.size`), `KilnSkillPlanResult`, `KILN_PLAN_*`.
 
 ## C
 ```c

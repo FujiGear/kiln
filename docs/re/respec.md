@@ -21,6 +21,11 @@ docs/re/progression.md section 3, docs/re/abilities.md "Expanding the skill tree
 
 The action's reset passes `!free-skills` (S `0x9398f0`, `xor al,1; movzx edx,al`), so it is paid unless the world's
 free-skills setting is on. The respec payer has exactly these two callers on each exe (the unlearn and Reset) **[sig]**.
+The free-skills function itself (sigdb `respec/FreeSkills`, captured from that call since 0.2.0-dev.32.11; Kiln.Blocks
+`SkillRespec.Price` calls it) is `xor al,al; ret` on every build read so far: server 26430253 `0x9398f0`, server 27054986
+`0x94abf0`, client 26430625 `0xe927b0`, clients 27054636 `0xeb2190` and 27063612 `0xeb2c70` (call sites S `0xd4935` /
+`0xd6645`, C `0x2e8995` / `0x2ebac5`) **[dis]**, `native/services/items/tests/respec_price_sigdb_test.py`: the flag is off
+and the reset is always paid on shipped builds.
 
 ## 2. The payer: `respec/Payer`, S `0xb9230`, C `0x2cdce0` **[dis] [sig]**
 `bool Payer(iterator* it, u16 cost)`, byte-identical on both builds except the rel32s:
