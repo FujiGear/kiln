@@ -22,6 +22,9 @@ namespace Kiln;
 public sealed record GameComboSpeed(double Factor, int Links, int DefaultLinks, TimeSpan DefaultCombo, TimeSpan Combo,
                                     IReadOnlyList<uint> SkillNodes)
 {
+    /// <summary>A readable label for this result, never null.</summary>
+    public string DisplayName => "Game combo speed";
+
     /// <summary>The names players see for <see cref="SkillNodes"/>, in the same order (never null).</summary>
     public IReadOnlyList<string> SkillNames => SkillNodes.Select(n => DisplayNames.SkillNode(n).Name).ToArray();
 }

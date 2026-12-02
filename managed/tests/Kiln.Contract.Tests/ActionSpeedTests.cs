@@ -802,6 +802,15 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     }
 
     [Fact]
+    public void A_combo_result_has_a_non_null_display_name()
+    {
+        var result = ActionSpeed.GameComboSpeedWith(new ItemId(0x52), []);
+        var property = typeof(GameComboSpeed).GetProperty("DisplayName");
+        Assert.NotNull(property);
+        Assert.False(string.IsNullOrWhiteSpace(property!.GetValue(result) as string));
+    }
+
+    [Fact]
     public void A_host_drops_the_server_s_class_copies()
     {
         _hosting = true;

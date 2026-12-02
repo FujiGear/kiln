@@ -32,6 +32,7 @@ Kiln.GameComboSpeed.DefaultCombo.get -> System.TimeSpan
 Kiln.GameComboSpeed.DefaultCombo.init -> void
 Kiln.GameComboSpeed.DefaultLinks.get -> int
 Kiln.GameComboSpeed.DefaultLinks.init -> void
+Kiln.GameComboSpeed.DisplayName.get -> string!
 Kiln.GameComboSpeed.Equals(Kiln.GameComboSpeed? other) -> bool
 Kiln.GameComboSpeed.Factor.get -> double
 Kiln.GameComboSpeed.Factor.init -> void
