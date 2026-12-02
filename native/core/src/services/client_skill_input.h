@@ -126,6 +126,9 @@ void session_ended(uint32_t session);
 // A revoked owner: its queued request is cancelled; a sent one runs to its end.
 void owner_gone(KilnOwner owner);
 
+// The newest request, whoever its owner (the service's kiln.log lines, on the client's Pre): its id (0: none yet) and state.
+uint32_t peek(KilnSkillInputStatus* out);
+
 struct Stats {
     uint64_t skipped;   // visits skipped because a caller held the slot
     uint64_t faults;    // guarded copies that faulted (the request ended cancelled)

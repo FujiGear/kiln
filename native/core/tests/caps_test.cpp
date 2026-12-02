@@ -21,6 +21,7 @@ inline unsigned long GetCurrentProcessId() { return 4242; }
 #include "../src/services/client_building_input.cpp"  // the building input row asks it whether its producer is bound
 #include "../src/services/client_crosshair.cpp"  // the crosshair row asks it whether its producer is ready or bound
 #include "../src/services/client_game_input.cpp"  // the game input row asks it whether its hooks are ready or in
+#include "../src/services/client_skill_input.cpp"  // the skill input row asks it whether its path is proven, ready or in
 
 #include <cstdarg>
 #include <cctype>
@@ -169,6 +170,7 @@ KILN_SERVICE(fakehooks, "kiln.hooks", 2, &kFakeTable, &init_yes);
 KILN_SERVICE(fakeclient, "kiln.client", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakecrosshair, "kiln.client.crosshair", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakegameinput, "kiln.client.game_input", 1, &kFakeTable, &init_yes);
+KILN_SERVICE(fakeskillinput, "kiln.client.skill_input", 1, &kFakeTable, &init_yes);
 
 namespace {
 namespace caps = kiln::caps;
@@ -828,6 +830,51 @@ void core_rows(const std::filesystem::path& dir) {
         caps::core_rows(true, true, "");
         CHECK(is("client.game_input", U, KILN_CAP_REASON_WRONG_SIDE), "game input: a dedicated server says wrong side");
         gi::reset_for_tests();
+        kiln::test_image.side = side;
+        reset();
+    }
+    // kiln.client.skill_input: the client only, its service running, this build's path proven (ready, hooked at the first
+    // request) or in; a failed first install is faulted; the producer's reason is the row's text while unproven
+    {
+        namespace si = kiln::skill_input;
+        const uint32_t side = kiln::test_image.side;
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        si::reset_for_tests();
+        caps::core_rows(true, true, "");
+        const char* why = nullptr;
+        si::usable(&why, nullptr);
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.skill_input").text == why &&
+                  get("client.skill_input").source == "core",
+              "skill input: no proven path on this build: unavailable, symbol-missing, with the producer's reason (%s)",
+              get("client.skill_input").text.c_str());
+        si::set_installer(+[](si::Layout* l, const char**) { *l = si::Layout{1544, 0x178, 0x17c, 0x17d, 0x180}; return si::Install::Bound; });
+        CHECK(is("client.skill_input", A, 0) && get("client.skill_input").text.find("hooked at the first request") != std::string::npos,
+              "skill input: a proven path reads available, hooked at the first request, without a rebuild (%s)",
+              get("client.skill_input").text.c_str());
+        KilnSkillInputRequest q{sizeof q, KILN_SKILL_INPUT_UNLOCK, 5, 0};
+        uint32_t id = 0;
+        CHECK(si::submit({true, true, true, 3, nullptr}, 7, 0, &q, &id) == KILN_OK && id, "skill input: the first submit installs and queues");
+        CHECK(is("client.skill_input", A, 0) && get("client.skill_input").text.find("is hooked") != std::string::npos,
+              "skill input: installed after the rows were built: the row follows (%s)", get("client.skill_input").text.c_str());
+        si::reset_for_tests();
+        si::set_installer(+[](si::Layout*, const char** w) { *w = "the test install failed"; return si::Install::Failed; });
+        caps::core_rows(true, true, "");
+        CHECK(si::submit({true, true, true, 3, nullptr}, 7, 0, &q, &id) == KILN_ERR_UNAVAILABLE, "skill input: a failed first install refuses the submit");
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_FAULTED) && get("client.skill_input").text == "the test install failed",
+              "skill input: a failed first install: unavailable, faulted, with its reason (%s)", get("client.skill_input").text.c_str());
+        si::reset_for_tests();
+        si::set_installer(+[](si::Layout*, const char**) { return si::Install::Bound; });
+        kiln_service_fakeskillinput.available = false;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_SERVICE_MISSING), "skill input: kiln.client.skill_input missing refuses");
+        kiln_service_fakeskillinput.available = true;
+        caps::core_rows(false, false, "test idle");
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_POLICY) && get("client.skill_input").text == "not started in safe idle: test idle",
+              "skill input: safe idle says policy");
+        kiln::test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_WRONG_SIDE), "skill input: a dedicated server says wrong side");
+        si::reset_for_tests();
         kiln::test_image.side = side;
         reset();
         caps::core_rows(true, true, "");

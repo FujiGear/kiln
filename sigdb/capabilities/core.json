@@ -447,6 +447,123 @@
       "confidence": "checked",
       "note": "installed by kiln.client.game_input; the 13 PlayerInputType bits are read by name from kiln.types and digitalInput is bounded by the reflected ClientPlayerInput size at the first use (since a4bfe820, client 27054636); also needs kiln.items (held item kind). Reads the bow's NetworkRangedWeapon through GetComponent with client/nrw.* (a read: state, type, charge, start, item); the held item's kind comes from kiln.items (a name containing \"Bow\"), the gates from kiln.ui's screen. client/WorldTimeOf and client/input.entity, client/input.slot are capture-only"
     },
+    "client.skill_input": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.client.skill_input",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "client.input_observation",
+          "client.skill_input_sites",
+          "client.local_player",
+          "kiln.types",
+          "tick"
+        ],
+        "symbols": [
+          "GetComponent"
+        ],
+        "literals": []
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp:219"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local player's ClientPlayerInput.data.unlockSkillAction (skillId, unlearnSkill, resetAllSkills, then a version the game never stamps: the step before), one request at a time, only while the record's action is settled",
+          "via": [
+            "client/InputObserved",
+            "client/InputWriter"
+          ],
+          "constants": [
+            "client/cpi.unlock_skill",
+            "client/cpi.unlock_unlearn",
+            "client/cpi.unlock_reset",
+            "client/cpi.unlock_version",
+            "client/input.step"
+          ],
+          "at": "native/core/src/services/client_skill_input.cpp:163",
+          "layouts": [
+            "keen::ecs::ClientPlayerInput@size",
+            "keen::ecs::ClientPlayerInputData.unlockSkillAction",
+            "keen::ecs::UnlockSkillAction@size"
+          ]
+        }
+      ],
+      "api": [
+        "Kiln.ClientSkills.Unlock",
+        "Kiln.ClientSkills.Unlearn",
+        "Kiln.ClientSkills.ResetAll"
+      ],
+      "evidence": [
+        "native/core/src/services/caps.cpp:598-620",
+        "native/core/src/services/client_skill_input_service.cpp:191-240",
+        "native/core/src/services/client_skill_input.cpp:253-318",
+        "native/core/src/services/client_skill_input.cpp:454-470"
+      ],
+      "confidence": "checked",
+      "note": "the offsets are sigdb's captures of the game's own stores (client.skill_input_sites), checked against kiln.types' ClientPlayerInput.data.unlockSkillAction at the first request; also reads (read only, GetComponent) the hosted world's ServerConsumedPlayerInput.consumedUnlockSkillAction on the server thread and the client world's PlayerSkillsUi, both by their kiln.types hash and layout"
+    },
+    "client.skill_input_sites": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "client.input_observation"
+        ],
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp:219"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a mod's skill request into the local player's ClientPlayerInput.data.unlockSkillAction (see client.skill_input)",
+          "via": [
+            "client/InputObserved"
+          ],
+          "constants": [
+            "client/cpi.unlock_skill",
+            "client/cpi.unlock_unlearn",
+            "client/cpi.unlock_reset",
+            "client/cpi.unlock_version"
+          ],
+          "at": "native/core/src/services/client_skill_input.cpp:163",
+          "layouts": [
+            "keen::ecs::ClientPlayerInput@size"
+          ]
+        }
+      ],
+      "api": [
+        "ClientSkills.Unlock",
+        "ClientSkills.Unlearn",
+        "ClientSkills.ResetAll",
+        "ClientSkills.CanRequest"
+      ],
+      "evidence": [
+        "native/core/src/services/client_skill_input_service.cpp:191-240",
+        "native/core/src/services/client_skill_input.cpp:253-318"
+      ],
+      "confidence": "checked",
+      "note": "the input action writer's two skill blocks (UnlockSkillEvent: unlearn 0, reset = skill is 0; UnlearnSkillEvent: one 16-bit store unlearn 1, reset 0), each stamped by client/SkillActionStamp, which must be client/WorldStepOf (capture-only, compared at the first request); client 26430625 / 27054636 / 27063612"
+    },
     "client.input_observation": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1130,6 +1247,46 @@
       ],
       "evidence": [
         "native/core/src/services/client_game_input_service.cpp:372-395"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.client.skill_input": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.client.skill_input",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "client.skill_input"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp:219"
+        }
+      ],
+      "writes": [
+        {
+          "what": "ClientPlayerInput.data.unlockSkillAction (see client.skill_input)",
+          "via": [
+            "client/InputObserved"
+          ],
+          "constants": [
+            "client/cpi.unlock_version"
+          ],
+          "at": "native/core/src/services/client_skill_input.cpp:163"
+        }
+      ],
+      "api": [
+        "Kiln.ClientSkills"
+      ],
+      "evidence": [
+        "native/core/src/services/client_skill_input_service.cpp:253-265"
       ],
       "confidence": "checked"
     },

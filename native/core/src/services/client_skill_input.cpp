@@ -381,6 +381,23 @@ KilnResult status(const Env& env, KilnOwner owner, uint32_t request_id, KilnSkil
     return KILN_OK;
 }
 
+uint32_t peek(KilnSkillInputStatus* out) {
+    const uint64_t now = now_ms();
+    std::lock_guard lock(g_mu);
+    expire(g_req, now);
+    *out = KilnSkillInputStatus{};
+    out->size = sizeof *out;
+    out->state = g_req.state;
+    out->op = g_req.op;
+    out->node = g_req.node;
+    out->player = g_req.player;
+    out->version = g_req.version;
+    out->flags = g_req.flags;
+    out->steps = g_req.steps;
+    out->age_ms = g_req.id && now > g_req.queued_at ? now - g_req.queued_at : 0;
+    return g_req.id;
+}
+
 KilnResult cancel(const Env& env, KilnOwner owner, uint32_t request_id, uint32_t* cancelled) {
     if (!cancelled) return KILN_ERR_INVALID_ARGUMENT;
     *cancelled = 0;
