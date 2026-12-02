@@ -1159,7 +1159,7 @@ tag("backdrop failure smoothing")
 lib.sg_new_pass()
 s = Screen("B8G8R8A8_UNORM", 32, 32)
 calm, flash = test_image(32, 32, seed=31) * 0.5, np.clip(test_image(32, 32, seed=32) * 0.5 + 0.5, 0, 1)
-lib.sg_inject(b"vkCreateImage", OOM, 5)  # the frame's copy and the blur's four levels are made, the smoothing's kept eighth is not
+lib.sg_inject(b"vkCreateImage", OOM, 6)  # the frame's copy, four blur levels and exposure grid are made, the smoothing's kept eighth is not
 b = backdrop(fade_in=0)
 ask(b)
 got = s.until_drawn(calm, 1.0)
@@ -1168,6 +1168,7 @@ st = bd_status()
 check(got is not None and lib.sg_drawn_mode() == BLUR and st["blur"] and not st["off"] and st["reason"] == "",
       f"no memory for the smoothing: the blur runs, its reason empty ({st['reason']!r})")
 check("the backdrop's smoothing cannot run" in log_text(), "with a log line")
+check(exposure()["on"], "a failure of only the kept eighth leaves exposure levelling available")
 got, _ = s.frame(flash, 1.0 + 1 / 60)
 held, _ = s.unpack(s.pack(flash), 32, 32)
 compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "and each frame is blurred on its own, as before")
