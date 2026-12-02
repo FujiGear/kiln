@@ -32,6 +32,15 @@ internal static class ChatLinesNetwork
     /// <summary>A hosted world's own player: (the game hosts its world, that player's entity). Tests replace it.</summary>
     internal static Func<(bool Hosting, EntityId Local)> LocalState = ReadLocalState;
 
+    /// <summary>The hosted world's epoch (entity ids may repeat in another world). Tests replace it.</summary>
+    internal static Func<uint> LocalWorld = ReadLocalWorld;
+
+    private static uint ReadLocalWorld()
+    {
+        try { return Client.ClientWorldSession; }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or KilnUnavailableException) { return 0; }
+    }
+
     /// <summary>What this process's own client draws (the hosted player's features). Tests replace it.</summary>
     internal static Func<ChatClientFeatures> LocalFeatures = static () => ChatLinesClient.Features(out _);
 
@@ -181,8 +190,20 @@ internal static class ChatLinesNetwork
 
     // ---- Click (#44 phase 3) ----
 
-    private static readonly ConcurrentQueue<ChatLinesClick> LocalClicks = new();
+    private static readonly ConcurrentQueue<(ChatLinesClick Click, uint World)> LocalClicks = new();
+    private static (bool Hosting, EntityId Player, uint World)? _localSession;
     internal const int MaxLocalClicks = 16;
+
+    // The hosted player has no NetPeerLeftEvent. Retire its grants on leave, player change or world change (entity ids
+    // can repeat), even on a tick with no clicks. Issue and drain keep this ordered with grants under Gate.
+    private static void LocalSession(bool hosting, EntityId player, uint world)
+    {
+        var session = (hosting, player, world);
+        if (_localSession == session) return;
+        _localSession = session;
+        ChatClickServer.Forget(ChatClickTokens.Local);
+        while (LocalClicks.TryDequeue(out _)) { }
+    }
 
     /// <summary>Client: the player clicked a run or callback action of line <paramref name="id"/>, which came over
     /// <paramref name="link"/> (the server <see cref="NetPeer"/>, or <see cref="ChatLinesClient.Hosted"/> for a world this
@@ -194,7 +215,7 @@ internal static class ChatLinesNetwork
         if (ReferenceEquals(link, ChatLinesClient.Hosted))
         {
             if (LocalClicks.Count >= MaxLocalClicks) return false;
-            LocalClicks.Enqueue(click);
+            LocalClicks.Enqueue((click, LocalWorld()));
             return true;
         }
         if (link is not NetPeer peer || !ReferenceEquals(Network.Server, peer) || _channel is not { } ch) return false;
@@ -205,10 +226,13 @@ internal static class ChatLinesNetwork
     /// <summary>Server tick: the hosted player's own clicks, through the same handler as a remote one's.</summary>
     internal static void DrainLocalClicks()
     {
-        if (LocalClicks.IsEmpty) return;
         var (hosting, local) = LocalState();
-        while (LocalClicks.TryDequeue(out var click))
-            if (hosting && !local.IsNone) ChatClickServer.OnClick(ChatClickTokens.Local, local, click);
+        var world = LocalWorld();
+        lock (Gate) LocalSession(hosting, local, world);
+        // No transport lock around a mod's callback.
+        while (LocalClicks.TryDequeue(out var pending))
+            if (hosting && !local.IsNone && pending.World == world)
+                ChatClickServer.OnClick(ChatClickTokens.Local, local, pending.Click);
     }
 
     /// <summary>A rich line went to <paramref name="player"/>: remember its run and callback actions for that reader's
@@ -217,8 +241,12 @@ internal static class ChatLinesNetwork
     {
         if (actions.Count == 0) return;
         var (hosting, local) = LocalState();
-        object? key = hosting && player == local ? ChatClickTokens.Local : Network.PeerOf(player);
-        if (key is not null) ChatClickTokens.Issue(key, id, actions);
+        lock (Gate)
+        {
+            LocalSession(hosting, local, LocalWorld());
+            object? key = hosting && player == local ? ChatClickTokens.Local : Network.PeerOf(player);
+            if (key is not null) ChatClickTokens.Issue(key, id, actions);
+        }
     }
 
     /// <summary>The next rich line id: <c>0x80000000 | n</c>, never 0, unique per line and so per recipient.</summary>
@@ -239,11 +267,14 @@ internal static class ChatLinesNetwork
             _channel?.Dispose();
             _channel = null;
             _started = false;
+            _localSession = null;
+            ChatClickServer.Forget(ChatClickTokens.Local);
         }
         while (LocalClicks.TryDequeue(out _)) { }
         _lastChanges = uint.MaxValue;
         _lastFeatures = ChatClientFeatures.None;
         LocalState = ReadLocalState;
+        LocalWorld = ReadLocalWorld;
         LocalFeatures = static () => ChatLinesClient.Features(out _);
         LocalDeliver = static body => ChatLinesClient.Deliver(ChatLinesClient.Hosted, body);
     }

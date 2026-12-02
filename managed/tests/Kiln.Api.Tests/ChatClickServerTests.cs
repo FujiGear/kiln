@@ -241,6 +241,43 @@ public sealed class ChatClickServerTests : KilnTest
     // ---- hosted: the local player's click through the same handler ----
 
     [Fact]
+    public void Leaving_a_hosted_world_drops_its_tokens_even_without_a_waiting_click()
+    {
+        ChatLinesNetwork.LocalState = () => (true, A);
+        ChatLinesNetwork.Issued(A, 0x80000031, [ClickAction.Run("/old-world")]);
+        Assert.Equal(1, ChatClickTokens.CountForTests(ChatClickTokens.Local));
+
+        ChatLinesNetwork.LocalState = () => (false, EntityId.None);
+        ChatLinesNetwork.DrainLocalClicks();
+        Assert.Equal(0, ChatClickTokens.CountForTests(ChatClickTokens.Local));
+
+        ChatLinesNetwork.LocalState = () => (true, B);
+        Assert.True(ChatLinesNetwork.SendClick(ChatLinesClient.Hosted, 0x80000031, 0));
+        ChatLinesNetwork.DrainLocalClicks();
+        Assert.Empty(_actions.Ran);
+    }
+
+    [Fact]
+    public void A_new_hosted_world_with_the_same_player_id_drops_old_tokens_and_queued_clicks()
+    {
+        uint world = 1;
+        ChatLinesNetwork.LocalWorld = () => world;
+        ChatLinesNetwork.LocalState = () => (true, A);
+        ChatLinesNetwork.Issued(A, 0x80000032, [ClickAction.Run("/old-world")]);
+        Assert.True(ChatLinesNetwork.SendClick(ChatLinesClient.Hosted, 0x80000032, 0));
+
+        world = 2;  // no intervening menu tick, and the new world reuses A's numeric entity id
+        ChatLinesNetwork.DrainLocalClicks();
+        Assert.Empty(_actions.Ran);
+        Assert.Equal(0, ChatClickTokens.CountForTests(ChatClickTokens.Local));
+
+        ChatLinesNetwork.Issued(A, 0x80000033, [ClickAction.Run("/new-world")]);
+        Assert.True(ChatLinesNetwork.SendClick(ChatLinesClient.Hosted, 0x80000033, 0));
+        ChatLinesNetwork.DrainLocalClicks();
+        Assert.Equal(new[] { (A, "/new-world") }, _actions.Ran);
+    }
+
+    [Fact]
     public void A_hosted_players_click_waits_for_the_service_tick_and_runs_under_the_local_key()
     {
         ChatLinesNetwork.LocalState = () => (true, A);
