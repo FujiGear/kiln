@@ -29,15 +29,21 @@ internal static unsafe class ItemsNative
     }
 
     /// <summary>KilnItemsReplaceRequest (0.2.0-dev.32.12, <see cref="ReplaceLinked"/>): the give with its extension, then the
-    /// item replaced and the stamp of its item entity (Base.Slot and Base.Pide name where it is). 72 bytes.</summary>
+    /// item replaced, the stamp of its item entity (Base.Slot and Base.Pide name where it is) and the gem slot the caller saw
+    /// on it (<see cref="ReplaceSocketNone"/> / <see cref="ReplaceSocketEmpty"/>). 72 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ReplaceRequest
     {
         public RequestEx Ex;
         public uint OldItem;
         public uint OldStamp;
-        public uint R0, R1;
+        public uint OldSocket;
+        public uint R1;
     }
+
+    // KilnItemsReplaceRequest.old_socket (KILN_ITEMS_REPLACE_SOCKET_*): kiln.items replaces the old item only while its gem
+    // slot is still what the request saw (it reads it in the transaction, right before the take)
+    public const uint ReplaceSocketNone = 0, ReplaceSocketEmpty = 1;
 
     /// <summary>KilnItemsSocketRoll (v7).</summary>
     [StructLayout(LayoutKind.Sequential)]
