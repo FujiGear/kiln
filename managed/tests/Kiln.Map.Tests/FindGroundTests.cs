@@ -48,6 +48,9 @@ public sealed class FindGroundTests
             return Task.FromResult(LoadOk);
         }
 
+        public List<string> Lines { get; } = [];
+        public void Debug(string line) => Lines.Add(line);
+
         public Task NextTick()
         {
             Ticks++;
@@ -329,5 +332,101 @@ public sealed class FindGroundTests
     {
         var c = new Column { Override = (_, _) => throw new InvalidOperationException("not a tick") };
         Assert.Null(Request(c).FindGround());
+    }
+
+    // kiln#177: every null from FindGroundAsync leaves exactly one debug line with its reason; a found surface leaves none.
+    private static string Line(Column c) => Assert.Single(c.Lines);
+
+    [Fact]
+    public async Task A_found_surface_logs_nothing()
+    {
+        var c = new Column();
+        c.Solids.Add((-200, 1400));
+        Assert.NotNull(await Request(c).FindGroundAsync());
+        Assert.Empty(c.Lines);
+    }
+
+    [Fact]
+    public async Task A_clear_column_logs_no_crossing()
+    {
+        var c = new Column();
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.Equal("FindGroundAsync null: reason=no-crossing first=- last=- load=not-run retries=0 elapsed=0ms budget=4000ms", Line(c));
+    }
+
+    [Fact]
+    public async Task An_invalid_range_logs_invalid_range()
+    {
+        var c = new Column();
+        Assert.Null(await Request(c).FindGroundAsync(double.NaN, TimeSpan.FromMilliseconds(4000)));
+        Assert.StartsWith("FindGroundAsync null: reason=invalid-range ", Line(c));
+    }
+
+    [Fact]
+    public async Task A_failed_load_logs_load_failed()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), LoadOk = false, LoadMilliseconds = 7 };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.Equal("FindGroundAsync null: reason=load-failed first=NotLoaded last=NotLoaded load=failed retries=1 elapsed=7ms budget=4000ms", Line(c));
+    }
+
+    [Fact]
+    public async Task The_retry_cap_logs_retry_cap_with_its_count()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded") };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.Equal("FindGroundAsync null: reason=retry-cap first=NotLoaded last=NotLoaded load=ok retries=50 elapsed=490ms budget=4000ms", Line(c));
+    }
+
+    [Fact]
+    public async Task A_persistent_out_of_grid_refusal_logs_refused_with_first_and_last_reasons()
+    {
+        var c = new Column();
+        c.Override = (_, _) => Refused(c.Loads.Count == 0 ? "NotLoaded" : "OutOfGrid");
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.StartsWith("FindGroundAsync null: reason=refused first=NotLoaded last=OutOfGrid load=ok retries=50 ", Line(c));
+    }
+
+    [Fact]
+    public async Task The_callers_deadline_logs_deadline()
+    {
+        var c = new Column();
+        c.Override = (_, _) => c.NowMs < 30 ? Refused("NotLoaded") : null;
+        c.Solids.Add((-200, 800));
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(25)));
+        Assert.Equal("FindGroundAsync null: reason=deadline first=NotLoaded last=NotLoaded load=ok retries=4 elapsed=30ms budget=25ms", Line(c));
+    }
+
+    [Fact]
+    public async Task An_expired_budget_logs_deadline()
+    {
+        var c = new Column();
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.Zero));
+        Assert.Equal("FindGroundAsync null: reason=deadline first=- last=- load=not-run retries=0 elapsed=0ms budget=0ms", Line(c));
+    }
+
+    [Fact]
+    public async Task No_mod_context_logs_no_mod_context()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), CanWait = false };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.StartsWith("FindGroundAsync null: reason=no-mod-context first=NotLoaded last=NotLoaded load=not-run retries=0 ", Line(c));
+    }
+
+    [Fact]
+    public async Task A_query_exception_logs_its_type_only()
+    {
+        var c = new Column { Override = (_, _) => throw new InvalidOperationException("not a tick at 7684, 1531") };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.StartsWith("FindGroundAsync null: reason=exception:InvalidOperationException ", Line(c));
+        Assert.DoesNotContain("7684", Line(c));
+    }
+
+    [Fact]
+    public async Task A_load_exception_logs_its_type()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), OnLoad = () => throw new ArgumentException("bad box") };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
+        Assert.StartsWith("FindGroundAsync null: reason=exception:ArgumentException first=NotLoaded last=NotLoaded load=threw ", Line(c));
     }
 }
