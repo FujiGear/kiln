@@ -27,6 +27,7 @@ int g_checks = 0;
 
 // Fake game memory: play objects (their online byte at kOnline) and the HUD's {data, length} slices.
 constexpr uintptr_t kOnline = 0x467732;  // not a game value here: a test vector (sigdb chatui/play.online on 27063612)
+constexpr uintptr_t kHudScreen = 0x1CD8;  // test vector: the measured clients' current screen byte
 std::map<uintptr_t, uint8_t> g_bytes;
 std::map<uintptr_t, std::string> g_slices;
 bool read_byte(uintptr_t at, uint8_t* out) {
@@ -48,6 +49,8 @@ Sites sites() {
     s.open_resume = 0x2000;
     s.send_return = 0x3000;
     s.online = kOnline;
+    s.hud_screen = kHudScreen;
+    s.screen_steps = {1, 28, 2, 12};  // test vectors: the HUD's four screens (1, 29, 31, 43)
     return s;
 }
 
@@ -82,6 +85,7 @@ void gate_offline_draws_online_does_not() {
     Offline o;
     const Sites s = sites();
     const uintptr_t play = 0x7000000;
+    g_bytes[play + kHudScreen] = 1;
     g_bytes[play + kOnline] = 0;  // offline
     // off until installed (enabled) and Kiln.Chat ready: the game's own test runs (rip untouched)
     KilnRegisters r = regs(0xAAAA);
@@ -117,6 +121,7 @@ void gate_offline_draws_online_does_not() {
     CHECK(r.rip == 0xCCCC && !o.takes_send());
 
     // the player's switch off (enable false): never
+    g_bytes[play + kHudScreen] = 1;
     g_bytes[play + kOnline] = 0;
     o.enable(false);
     r = regs(0xDDDD);
@@ -129,35 +134,99 @@ void open_follows_the_drawn_chat() {
     Offline o;
     const Sites s = sites();
     const uintptr_t play = 0x7100000;
+    g_bytes[play + kHudScreen] = 1;
     g_bytes[play + kOnline] = 0;
     o.enable(true);
     o.ready(true);
     KilnRegisters r = regs(0x5555);
-    on_open(o, s, r, 50);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 50);
     CHECK(r.rip == 0x5555);  // Kiln never drew the chat: Enter stays the game's
     KilnRegisters g = regs(0);
     g.rax = play;
     on_gate(o, s, kHooks, g, 1000);
     r = regs(0x5555);
-    on_open(o, s, r, 1000 + kOpenWindowMs);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 1000 + kOpenWindowMs);
     CHECK(r.rip == s.open_resume);  // Enter opens the chat Kiln draws
     r = regs(0x5555);
-    on_open(o, s, r, 1000 + kOpenWindowMs + 1);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 1000 + kOpenWindowMs + 1);
     CHECK(r.rip == 0x5555);  // stale: the chat was not drawn lately (hidden, another screen, online now)
     r = regs(0x5555);
-    on_open(o, s, r, 999);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 999);
     CHECK(r.rip == 0x5555);  // a clock that went back is not "recent"
     o.ready(false);
     r = regs(0x5555);
-    on_open(o, s, r, 1001);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 1001);
     CHECK(r.rip == 0x5555);  // Kiln.Chat cannot take lines: the chat does not open
     // online: the gate never draws, so Enter is only ever the game's (it opens its own chat)
     o.ready(true);
     g_bytes[play + kOnline] = 1;
     on_gate(o, s, kHooks, g, 2000);
     r = regs(0x5555);
-    on_open(o, s, r, 2000);
+    r.r15 = play;
+    on_open(o, s, kHooks, r, 2000);
     CHECK(r.rip == 0x5555);
+}
+
+void open_never_displaces_another_screen() {
+    Offline o;
+    const Sites s = sites();
+    const uintptr_t play = 0x7500000;
+    g_bytes[play + kOnline] = 0;
+    g_bytes[play + kHudScreen] = 1;  // InGame
+    o.enable(true);
+    o.ready(true);
+    KilnRegisters g = regs(0);
+    g.rax = play;
+    on_gate(o, s, kHooks, g, 1000);
+
+    // The HUD drew chat, then a different screen opened before the next HUD frame. The 500 ms cache is not permission
+    // to replace that screen. The input program has the current play pointer in r15.
+    g_bytes[play + kHudScreen] = 2;  // a screen on which the game's HUD does not draw chat
+    KilnRegisters r = regs(0x5555);
+    r.r15 = play;
+    const KilnRegisters before = r;
+    on_open(o, s, kHooks, r, 1001);
+    CHECK(std::memcmp(&r, &before, sizeof r) == 0);
+
+    // Even another HUD frame on that screen must not claim chat was drawn.
+    g.rip = 0xAAAA;
+    on_gate(o, s, kHooks, g, 1002);
+    CHECK(g.rip == 0xAAAA && !o.takes_send());
+    on_open(o, s, kHooks, r, 1003);
+    CHECK(std::memcmp(&r, &before, sizeof r) == 0);
+
+    // Mirror all four screens accepted by the game's own dispatcher. A failed current-screen read refuses safely.
+    for (const uint8_t screen : {1, 29, 31, 43}) {
+        g_bytes[play + kHudScreen] = screen;
+        g.rip = 0xAAAA;
+        on_gate(o, s, kHooks, g, 1010);
+        CHECK(g.rip == s.gate_resume);
+        r = before;
+        on_open(o, s, kHooks, r, 1011);
+        CHECK(r.rip == s.open_resume);
+    }
+    g_bytes.erase(play + kHudScreen);
+    r = before;
+    on_open(o, s, kHooks, r, 1012);
+    CHECK(std::memcmp(&r, &before, sizeof r) == 0);
+
+    // A session switch between draw and Enter must also leave every register alone (hosted and joined).
+    g_bytes[play + kHudScreen] = 1;
+    for (const uint8_t online : {1, 42}) {
+        g_bytes[play + kOnline] = online;
+        r = before;
+        on_open(o, s, kHooks, r, 1013);
+        CHECK(std::memcmp(&r, &before, sizeof r) == 0);
+    }
+    g_bytes.erase(play + kOnline);
+    r = before;
+    on_open(o, s, kHooks, r, 1014);
+    CHECK(std::memcmp(&r, &before, sizeof r) == 0);
 }
 
 void send_is_taken_only_in_kilns_chat() {
@@ -176,6 +245,7 @@ void send_is_taken_only_in_kilns_chat() {
     CHECK(!on_send(o, s, kHooks, r).has_value());
     CHECK(r.rip == 0x6000 && r.rax == 0x55 && o.pending() == 0);  // online: the game's QueueChatMessage runs
 
+    g_bytes[play + kHudScreen] = 1;
     g_bytes[play + kOnline] = 0;  // offline
     on_gate(o, s, kHooks, g, 20);
     r = regs(0x6000);
@@ -234,6 +304,7 @@ void managed_ops() {
 
     // the session flag rides along (revision): the game said offline a moment ago
     const uintptr_t play = 0x7400000;
+    g_bytes[play + kHudScreen] = 1;
     g_bytes[play + kOnline] = 0;
     KilnRegisters g = regs(0);
     g.rax = play;
@@ -293,6 +364,7 @@ int main() {
     valid_lines();
     gate_offline_draws_online_does_not();
     open_follows_the_drawn_chat();
+    open_never_displaces_another_screen();
     send_is_taken_only_in_kilns_chat();
     queue_is_bounded_and_ordered();
     managed_ops();

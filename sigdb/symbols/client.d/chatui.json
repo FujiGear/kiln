@@ -166,7 +166,7 @@
     "chatui/HudChatGate": {
       "find": [
         {
-          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 ?? ?? ?? ?? 83 E9 01 74 ?? 83 E9 1C 74 ?? 83 E9 02 74 ?? 83 F9 0C 75 ?? E8 {chatui/HudChatWindow:rel32}",
+          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 {chatui/play.hud_screen:d32} 83 E9 {chatui/hud.first:d8} 74 ?? 83 E9 {chatui/hud.step1:d8} 74 ?? 83 E9 {chatui/hud.step2:d8} 74 ?? 83 F9 {chatui/hud.step3:d8} 75 ?? E8 {chatui/HudChatWindow:rel32}",
           "offset": 14
         }
       ]
@@ -174,7 +174,7 @@
     "chatui/HudChatGateOpen": {
       "find": [
         {
-          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 ?? ?? ?? ?? 83 E9 01 74 ?? 83 E9 1C 74 ?? 83 E9 02 74 ?? 83 F9 0C 75 ?? E8 {chatui/HudChatWindow:rel32}",
+          "pattern": "48 85 C0 75 05 48 8B C3 EB 04 48 8B 40 38 38 98 {chatui/play.online:d32} 74 ?? 0F B6 88 {chatui/play.hud_screen:d32} 83 E9 {chatui/hud.first:d8} 74 ?? 83 E9 {chatui/hud.step1:d8} 74 ?? 83 E9 {chatui/hud.step2:d8} 74 ?? 83 F9 {chatui/hud.step3:d8} 75 ?? E8 {chatui/HudChatWindow:rel32}",
           "offset": 22
         }
       ]
@@ -244,6 +244,21 @@
     },
     "chatui/play.online": {
       "min_votes": 2
+    },
+    "chatui/play.hud_screen": {
+      "min_votes": 1
+    },
+    "chatui/hud.first": {
+      "min_votes": 1
+    },
+    "chatui/hud.step1": {
+      "min_votes": 1
+    },
+    "chatui/hud.step2": {
+      "min_votes": 1
+    },
+    "chatui/hud.step3": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -289,7 +304,12 @@
         "chatui/HudSendReturn"
       ],
       "constants": [
-        "chatui/play.online"
+        "chatui/play.online",
+        "chatui/play.hud_screen",
+        "chatui/hud.first",
+        "chatui/hud.step1",
+        "chatui/hud.step2",
+        "chatui/hud.step3"
       ],
       "qualification": {
         "side": "client",
@@ -299,21 +319,36 @@
             "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
             "steam_build": 26430625,
             "constants": {
-              "chatui/play.online": 4604258
+              "chatui/play.online": 4604258,
+              "chatui/play.hud_screen": 7384,
+              "chatui/hud.first": 1,
+              "chatui/hud.step1": 28,
+              "chatui/hud.step2": 2,
+              "chatui/hud.step3": 12
             }
           },
           {
             "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
             "steam_build": 27054636,
             "constants": {
-              "chatui/play.online": 4618034
+              "chatui/play.online": 4618034,
+              "chatui/play.hud_screen": 7384,
+              "chatui/hud.first": 1,
+              "chatui/hud.step1": 28,
+              "chatui/hud.step2": 2,
+              "chatui/hud.step3": 12
             }
           },
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
             "constants": {
-              "chatui/play.online": 4618034
+              "chatui/play.online": 4618034,
+              "chatui/play.hud_screen": 7384,
+              "chatui/hud.first": 1,
+              "chatui/hud.step1": 28,
+              "chatui/hud.step2": 2,
+              "chatui/hud.step3": 12
             }
           }
         ]

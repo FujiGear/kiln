@@ -83,6 +83,10 @@ for path in paths:
     # cmp byte [rax+disp32], bl ; je rel8 ; movzx ecx, byte [rax+disp32]
     assert img[gate:gate + 2] == b'\x38\x98' and struct.unpack_from('<I', img, gate + 2)[0] == online, hex(gate)
     assert img[gate + 6] == 0x74 and gate_open == gate + 8 and img[gate_open:gate_open + 3] == b'\x0f\xb6\x88'
+    assert struct.unpack_from('<I', img, gate_open + 3)[0] == consts['chatui/play.hud_screen']['value']
+    # The open guard mirrors the dispatcher's four accepted screens, measured from the subtract/compare chain.
+    for offset, name in ((9, 'first'), (14, 'step1'), (19, 'step2'), (24, 'step3')):
+        assert img[gate_open + offset] == consts[f'chatui/hud.{name}']['value'], name
     skip = gate + 8 + struct.unpack_from('<b', img, gate + 7)[0]
     # the je skips the call of HudChatWindow: the call is between the screen test and the je's target
     call = img.find(b'\xe8', gate_open, skip)

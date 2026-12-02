@@ -147,9 +147,13 @@ What Kiln does (three kiln.hooks mid hooks, all on the game's main thread, none 
   on at `chatui/HudChatGateOpen` (the screen test after the `je`): the game draws its chat for its usual screens
   (InGame, TextChat, two more), with its own log, fade and input field. The player's "hide text chat" option is tested
   before and still hides it.
-- `chatui/ChatOpenGate` (the open action's `cmp`, reached only when the action was pressed): when Kiln drew the chat in
-  the last 500 ms, execution goes on at `chatui/ChatOpenGateOpen` (`mov dl, 0x2b`): Enter opens it. The pattern starts
-  at the Social screen's `play.online` test just before, the second capture of `chatui/play.online`.
+- `chatui/ChatOpenGate` (the open action's `cmp`, reached only when the action was pressed, r15 = current play): when
+  Kiln drew the chat in the last 500 ms, execution goes on at `chatui/ChatOpenGateOpen` (`mov dl, 0x2b`), but only after
+  re-reading the current play's online byte and HUD screen. The screen must still be one the game's HUD draws chat on;
+  opening a menu or switching online between draw and Enter cannot reuse that 500 ms permission. The draw hook also
+  records "drew it" only on those screens. `chatui/play.hud_screen` and `chatui/hud.{first,step1,step2,step3}` capture
+  the dispatcher's screen-byte offset and subtract/compare chain (the four cumulative sums), with no screen numbers
+  compiled in. The open pattern starts at the Social screen's `play.online` test just before, its second capture.
 - `chatui/HudSendCall` (HudChatWindow's `call QueueChatMessage`, rdx = `{char* data, u64 length}` of the line, then
   `test al, al` at `chatui/HudSendReturn`): in the chat Kiln drew, the call is skipped; the line goes to Kiln's queue and
   al = 1 (the HUD clears the field with its send sound) or 0 when Kiln refused it. The HUD closes the chat either way.

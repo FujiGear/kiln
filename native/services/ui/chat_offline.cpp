@@ -70,7 +70,7 @@ const chat_offline::Hooks kHooks{&seh_read_byte, &read_line};
 // The handlers run inside the game's frames (UI thread; the client input program on the main thread): no logging with
 // text, no allocation beyond the line, no lock but the queue's.
 void on_gate(KilnRegisters& r) { chat_offline::on_gate(g_offline, g_sites, kHooks, r, tick_ms()); }
-void on_open(KilnRegisters& r) { chat_offline::on_open(g_offline, g_sites, r, tick_ms()); }
+void on_open(KilnRegisters& r) { chat_offline::on_open(g_offline, g_sites, kHooks, r, tick_ms()); }
 void on_send(KilnRegisters& r) {
     const auto pushed = chat_offline::on_send(g_offline, g_sites, kHooks, r);
     if (!pushed) return;
@@ -115,17 +115,31 @@ bool chat_offline_install() {
                                         : "feature chat.ui.offline did not resolve on this game build");
         return false;
     }
-    int64_t online = 0;
+    int64_t online = 0, hud_screen = 0;
     uintptr_t gate = 0, open = 0, send = 0;
     if (!symbol("chatui/HudChatGate", &gate) || !symbol("chatui/HudChatGateOpen", &g_sites.gate_resume) ||
         !symbol("chatui/ChatOpenGate", &open) || !symbol("chatui/ChatOpenGateOpen", &g_sites.open_resume) ||
         !symbol("chatui/HudSendCall", &send) || !symbol("chatui/HudSendReturn", &g_sites.send_return) ||
         g_api->constant(KilnStr{"chatui/play.online", sizeof("chatui/play.online") - 1}, &online) != KILN_OK ||
-        online <= 0 || g_sites.gate_resume <= gate || g_sites.open_resume <= open || g_sites.send_return <= send) {
+        g_api->constant(KilnStr{"chatui/play.hud_screen", sizeof("chatui/play.hud_screen") - 1}, &hud_screen) != KILN_OK ||
+        online <= 0 || hud_screen <= 0 || g_sites.gate_resume <= gate || g_sites.open_resume <= open || g_sites.send_return <= send) {
         logf(KILN_LOG_WARN, "ui: offline chat unavailable: chat.ui.offline's sites did not resolve; the game's own stays");
         return false;
     }
     g_sites.online = static_cast<uintptr_t>(online);
+    g_sites.hud_screen = static_cast<uintptr_t>(hud_screen);
+    const char* screen_names[] = {"chatui/hud.first", "chatui/hud.step1", "chatui/hud.step2", "chatui/hud.step3"};
+    int64_t screen = 0;
+    for (size_t i = 0; i < g_sites.screen_steps.size(); ++i) {
+        int64_t step = 0;
+        const char* name = screen_names[i];
+        if (g_api->constant(KilnStr{name, std::strlen(name)}, &step) != KILN_OK || step <= 0 || step > 255 ||
+            (screen += step) > 255) {
+            logf(KILN_LOG_WARN, "ui: offline chat unavailable: the HUD chat's screen test did not resolve; the game's own stays");
+            return false;
+        }
+        g_sites.screen_steps[i] = static_cast<uint8_t>(step);
+    }
     const bool ok = g_gate_hook.install(g_api, g_owner, gate, &on_gate, "chatui/HudChatGate") &&
                     g_open_hook.install(g_api, g_owner, open, &on_open, "chatui/ChatOpenGate") &&
                     g_send_hook.install(g_api, g_owner, send, &on_send, "chatui/HudSendCall");

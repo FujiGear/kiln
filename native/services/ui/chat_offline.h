@@ -9,6 +9,7 @@
 // a window is taken by Kiln instead (the game's QueueChatMessage call is skipped), and Kiln.Ui hands the line to
 // Kiln.Chat on the world's tick (commands as typed by the local player, other text shown to that player only).
 #pragma once
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -86,9 +87,9 @@ public:
     // The HUD dispatcher's play.online test, every HUD frame that does not hide the chat. read: the byte could be read;
     // online: its value (0 = an offline session). True: Kiln draws the chat (go on at the screen test). An online
     // session, a byte that could not be read, Kiln off or not ready: false, and the game's own test runs.
-    bool gate(bool read, uint8_t online, int64_t now_ms) {
+    bool gate(bool read, uint8_t online, bool chat_screen, int64_t now_ms) {
         if (read) (online ? online_ms_ : offline_ms_).store(now_ms, std::memory_order_release);
-        const bool draw = read && online == 0 && enabled() && is_ready();
+        const bool draw = read && online == 0 && chat_screen && enabled() && is_ready();
         drawn_.store(draw, std::memory_order_release);
         if (draw) drawn_ms_.store(now_ms, std::memory_order_release);
         return draw;
@@ -163,6 +164,10 @@ struct Sites {
     uintptr_t open_resume = 0;  // chatui/ChatOpenGateOpen: the input program's request for HUD screen TextChat
     uintptr_t send_return = 0;  // chatui/HudSendReturn: the HUD's `test al, al` after QueueChatMessage
     uintptr_t online = 0;       // chatui/play.online: play + this, the game's "online session" byte
+    uintptr_t hud_screen = 0;   // chatui/play.hud_screen: the current screen, not a cached UI snapshot
+    // The HUD dispatcher's screen test subtracts first, step1 and step2, then compares with step3. Capture those
+    // immediates, not compiled-in screen numbers; the four accepted screens are their cumulative sums.
+    std::array<uint8_t, 4> screen_steps{};
 };
 
 // Reads of game memory: SEH-guarded in chat_offline.cpp, a fake in the test. read_line reads the {char* data, u64
@@ -172,18 +177,34 @@ struct Hooks {
     bool (*read_line)(uintptr_t slice, std::string* out);
 };
 
+inline bool chat_screen(const Sites& s, const Hooks& h, uintptr_t play) {
+    uint8_t screen = 0;
+    if (!h.read_byte(play + s.hud_screen, &screen)) return false;
+    unsigned allowed = 0;
+    for (const auto step : s.screen_steps) {
+        allowed += step;
+        if (screen == allowed) return true;
+    }
+    return false;
+}
+
 // chatui/HudChatGate, at the dispatcher's `cmp byte [rax+play.online], bl` (rax = play). Offline and Kiln ready: go on
-// at the screen test (the game then draws the chat for its usual screens); otherwise the game's own test runs.
+// at the screen test, but record "drew it" only if that test will actually draw chat. A different screen must not renew
+// the 500 ms open window merely because the dispatcher reached this earlier online test.
 inline void on_gate(Offline& o, const Sites& s, const Hooks& h, KilnRegisters& r, int64_t now_ms) {
     uint8_t online = 1;
     const bool read = r.rax >= 0x10000 && h.read_byte(r.rax + s.online, &online);  // kiln-game-value: not a game value: the lowest valid user address
-    if (o.gate(read, online, now_ms)) r.rip = s.gate_resume;
+    const bool visible = read && online == 0 && chat_screen(s, h, r.rax);
+    if (o.gate(read, online, visible, now_ms)) r.rip = s.gate_resume;
 }
 
 // chatui/ChatOpenGate, at the input program's `cmp byte [rbp+..], 0` of isTextChatEnabled, reached only when the open
-// action (Enter) was pressed: open the chat Kiln draws offline (go on at the screen request).
-inline void on_open(const Offline& o, const Sites& s, KilnRegisters& r, int64_t now_ms) {
-    if (o.open(now_ms)) r.rip = s.open_resume;
+// action (Enter) was pressed (r15 = current play). The last draw alone is not permission: a screen or session may have
+// changed before the next HUD frame. Recheck both bytes now; otherwise leave all registers and the game's test alone.
+inline void on_open(const Offline& o, const Sites& s, const Hooks& h, KilnRegisters& r, int64_t now_ms) {
+    uint8_t online = 1;
+    if (o.open(now_ms) && r.r15 >= 0x10000 && h.read_byte(r.r15 + s.online, &online) && online == 0 &&  // kiln-game-value: not a game value: the lowest valid user address
+        chat_screen(s, h, r.r15)) r.rip = s.open_resume;
 }
 
 // chatui/HudSendCall, at HudChatWindow's `call QueueChatMessage` (rdx = &{data, length} of the line). In the chat Kiln
