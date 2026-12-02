@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1577,
-    "constants": 1506,
-    "features": 359
+    "symbols": 1579,
+    "constants": 1510,
+    "features": 360
   },
   "features": {
     "abilities.attributes": true,
@@ -51,6 +51,7 @@
     "client.game_input_sites": true,
     "client.input_observation": true,
     "client.local_player": true,
+    "client.skill_input_sites": true,
     "combat.action_speed": true,
     "combat.action_speed.client": true,
     "combat.actor_states": true,
@@ -491,6 +492,7 @@
     "client/InputObserved": "0x3b3e5f",
     "client/InputSample": "0x3b6730",
     "client/InputWriter": "0x3b3c40",
+    "client/SkillActionStamp": "0x9c4040",
     "client/WorldStepOf": "0x9c4040",
     "client/WorldTimeOf": "0x9c4050",
     "combat/ActorStateTest": "0x220960",
@@ -1576,6 +1578,10 @@
     "client/cpi.cursor_flags": "0x368",
     "client/cpi.digital": "0x3b0",
     "client/cpi.stock": "0xa0",
+    "client/cpi.unlock_reset": "0x17d",
+    "client/cpi.unlock_skill": "0x178",
+    "client/cpi.unlock_unlearn": "0x17c",
+    "client/cpi.unlock_version": "0x180",
     "client/crosshair.distance": "0x58",
     "client/crosshair.hit": "0xb00",
     "client/input.entity": "0x65c",
@@ -3603,6 +3609,24 @@
       "features": {
         "client.cursor_verdict": "static",
         "client.input_observation": "static"
+      }
+    },
+    "client-skill-input": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/SkillActionWrite": "static",
+        "client/SkillActionStamp": "static"
+      },
+      "constants": {
+        "client/cpi.unlock_reset": "static",
+        "client/cpi.unlock_skill": "static",
+        "client/cpi.unlock_unlearn": "static",
+        "client/cpi.unlock_version": "static"
+      },
+      "features": {
+        "client.skill_input_sites": "static"
       }
     },
     "combat": {
