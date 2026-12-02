@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+// Reader-local labels use the Keys page's display text; the RichLine delivery body is not rewritten.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln.FakeUi;
+using Xunit;
+
+namespace Kiln.ChatKeyLabelsTests;
+
+[Collection(UiSerial.Name)]
+public sealed unsafe class ChatKeyLabelsTests : IDisposable
+{
+    private const BindingFlags Static = BindingFlags.NonPublic | BindingFlags.Static;
+    private readonly IKilnBackend _backend = Backend.Current;
+    private readonly string _root = KilnPaths.Root;
+    private readonly string? _config = (string?)typeof(KilnPaths).GetField("_config", Static)!.GetValue(null);
+    private readonly string _temporary = Path.Combine(Path.GetTempPath(), "kiln-chat-keys-" + Guid.NewGuid().ToString("N"));
+    private readonly Func<uint, uint, uint>? _layout = KeyLayout.Map;
+    private readonly object? _saved = typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null);
+    private readonly object? _loaded = typeof(KeyBindings).GetField("_loaded", Static)!.GetValue(null);
+    private readonly object? _loadedPath = typeof(KeyBindings).GetField("_loadedPath", Static)?.GetValue(null);
+    private readonly Dictionary<KeyBinding, KeyChord> _keys = KeyBindings.All.ToDictionary(b => b, b => b.Key);
+    private readonly List<KeyBinding> _bindings = [];
+    private static readonly List<byte[]> Bodies = [];
+
+    public ChatKeyLabelsTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        UiNativeChatLines.Override = &Slot;
+        Directory.CreateDirectory(_temporary);
+        KilnPaths.Root = _temporary;
+        KilnPaths.Config = _temporary;
+        typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, false);
+        typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
+        KeyLayout.Map = null;
+        Bodies.Clear();
+        ChatKeyLabels.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        foreach (var binding in _bindings) binding.Dispose();
+        foreach (var (binding, key) in _keys) binding.Key = key;
+        typeof(KeyBindings).GetField("_loaded", Static)!.SetValue(null, _loaded);
+        typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, _saved);
+        typeof(KeyBindings).GetField("_loadedPath", Static)?.SetValue(null, _loadedPath);
+        KilnPaths.Root = _root;
+        KilnPaths.Config = _config!;
+        KeyLayout.Map = _layout;
+        ChatKeyLabels.ResetForTests();
+        UiNativeChatLines.Override = null;
+        Backend.Current = _backend;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        Directory.Delete(_temporary, true);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Slot(UiNativeChatLines.ChatLines* io)
+    {
+        if (io->Operation != 4 || io->Size != 40) return UiNativeChatLines.Refused;
+        Bodies.Add(new ReadOnlySpan<byte>(io->Data, (int)io->DataLen).ToArray());
+        return UiNative.Ok;
+    }
+
+    private KeyBinding Binding(string key)
+    {
+        var b = KeyBindings.Register("test.chat.keys." + Guid.NewGuid().ToString("N"), key, null);
+        _bindings.Add(b);
+        return b;
+    }
+
+    private static Dictionary<string, string> Last()
+    {
+        var r = new NetReader(Bodies[^1]);
+        var count = r.UInt16();
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < count; i++) map.Add(r.String(64), r.String(32));
+        Assert.Equal(0, r.Remaining);
+        return map;
+    }
+
+    [Fact]
+    public void The_internal_table_uses_the_same_bounded_vector_as_native_without_growing_the_slot()
+    {
+        Assert.Equal(0, UiNativeChatLines.KeyLabels([("kiln.commands", "Ctrl+K")]));
+        Assert.Equal("01000D6B696C6E2E636F6D6D616E6473064374726C2B4B", Convert.ToHexString(Assert.Single(Bodies)));
+        Assert.Equal(40, sizeof(UiNativeChatLines.ChatLines));
+        Assert.Equal(1112, sizeof(UiNativeChatLines.TableChatLines));
+    }
+
+    [Fact]
+    public void Oversized_or_non_text_labels_are_refused_before_the_slot_is_called()
+    {
+        Assert.Equal(UiNativeChatLines.Refused, UiNativeChatLines.KeyLabels([(new string('i', 65), "F1")]));
+        Assert.Equal(UiNativeChatLines.Refused, UiNativeChatLines.KeyLabels([("id", new string('x', 33))]));
+        Assert.Equal(UiNativeChatLines.Refused, UiNativeChatLines.KeyLabels([("id", "bad\nlabel")]));
+        Assert.Equal(UiNativeChatLines.Refused, UiNativeChatLines.KeyLabels([("id", "\ud800")]));
+        Assert.Equal(UiNativeChatLines.Refused, UiNativeChatLines.KeyLabels(Enumerable.Range(0, 257).Select(i => ($"id{i}", "F1")).ToArray()));
+        Assert.Empty(Bodies);
+        Assert.Equal(UiNative.Ok, UiNativeChatLines.KeyLabels([("id", new string('é', 16))]));
+        Assert.Equal(new string('é', 16), Last()["id"]);
+    }
+
+    [Fact]
+    public void Service_ticks_push_initial_labels_and_only_replace_them_when_the_display_text_changes()
+    {
+        var b = Binding("F5");
+        ChatKeyLabels.Tick();
+        Assert.Equal("F5", Last()[b.Id]);
+        var count = Bodies.Count;
+        ChatKeyLabels.Tick();
+        Assert.Equal(count, Bodies.Count);
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+LeftBracket"));
+        KeyLayout.Map = static (code, type) => type == KeyLayout.VscToVkEx && code == 0x1a ? 0xbau :
+            type == KeyLayout.VkToChar && code == 0xba ? 'Ü' : 0u;
+        ChatKeyLabels.Tick();
+        Assert.Equal("Ctrl+Ü", Last()[b.Id]);
+        Assert.Equal(count + 1, Bodies.Count);
+        KeyLayout.Map = null;  // a layout change without a rebind also replaces the displayed label
+        ChatKeyLabels.Tick();
+        Assert.Equal("Ctrl+LeftBracket", Last()[b.Id]);
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:LB+A"));
+        ChatKeyLabels.Tick();
+        Assert.Equal(KeysModel.PadWords(b.Key), Last()[b.Id]);
+        Assert.Equal("LB + A", Last()[b.Id]);
+        Assert.True(KeyBindings.Rebind(b.Id, "None"));
+        ChatKeyLabels.Tick();
+        Assert.Equal(KilnText.T("keyspage.unbound"), Last()[b.Id]);
+        b.Dispose();
+        ChatKeyLabels.Tick();
+        Assert.DoesNotContain(b.Id, Last().Keys);
+    }
+
+    [Fact]
+    public void A_profile_switch_reloads_the_keys_and_updates_the_next_label_table()
+    {
+        var b = Binding("F2");
+        ChatKeyLabels.Tick();
+        Assert.Equal("F2", Last()[b.Id]);
+        var profile = Path.Combine(_temporary, "next-profile");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(Path.Combine(profile, "keybinds.json"), "{\"bindings\":{\"" + b.Id + "\":\"F9\"}}");
+        KilnPaths.Config = profile;
+        ChatKeyLabels.Tick();
+        Assert.Equal("F9", Last()[b.Id]);
+        Assert.Equal("F9", b.Key.ToString());
+    }
+}

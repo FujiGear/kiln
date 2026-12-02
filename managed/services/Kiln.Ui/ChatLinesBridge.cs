@@ -5,6 +5,7 @@
 // which server link a line belongs to (a new connection, a disconnect or another world forgets the old lines: ids are
 // per server and per recipient) and the renderer's flags for Caps. No chat text is kept or logged on this side.
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -27,6 +28,7 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
     internal static void Start()
     {
         ChatLinesClient.Sink = Instance;
+        ChatKeyLabels.Start();  // reader-local labels, on the service tick; RichLine bodies remain untouched
         if (!Network.Available) return;
         Network.ServerReady += static _ => Instance.Forget();
         Network.Disconnected += static _ => Instance.Forget();
@@ -108,7 +110,9 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
 /// <summary>kiln.ui's chat_lines slot (kiln_ui.h KilnUiChatLines, after claim_back at 1104; the table is 1112 bytes).</summary>
 internal static unsafe class UiNativeChatLines
 {
-    internal const uint OpPut = 1, OpReset = 2, OpFeatures = 3;
+    internal const uint OpPut = 1, OpReset = 2, OpFeatures = 3, OpKeyLabels = 4;
+    internal const int MaxKeyLabels = 256, MaxKeyIdBytes = 64, MaxKeyLabelBytes = 32;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     internal const int Refused = 1;  // KILN_ERR_INVALID_ARGUMENT
     internal const int Unavailable = 3;  // KILN_ERR_UNAVAILABLE
 
@@ -163,6 +167,44 @@ internal static unsafe class UiNativeChatLines
         if (f == null) return false;
         var io = new ChatLines { Size = (uint)sizeof(ChatLines), Operation = OpReset, Link = link };
         return f(&io) == UiNative.Ok;
+    }
+
+    internal static bool ValidKeyText(string? text, int cap)
+    {
+        if (string.IsNullOrEmpty(text) || text.Any(char.IsControl)) return false;
+        try { return StrictUtf8.GetByteCount(text) <= cap; }
+        catch (EncoderFallbackException) { return false; }
+    }
+
+    // Same vector as chat_rich_keylabels.h: u16 count, then byte-counted UTF-8 id/label pairs. No ABI struct grows.
+    internal static byte[]? KeyLabelsBody(IReadOnlyList<(string Id, string Label)> labels)
+    {
+        if (labels.Count > MaxKeyLabels) return null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var w = new NetWriter();
+        w.UInt16((ushort)labels.Count);
+        foreach (var (id, label) in labels)
+        {
+            if (!ValidKeyText(id, MaxKeyIdBytes) || !ValidKeyText(label, MaxKeyLabelBytes) || !seen.Add(id)) return null;
+            var i = StrictUtf8.GetBytes(id);
+            var l = StrictUtf8.GetBytes(label);
+            w.Byte((byte)i.Length).Raw(i).Byte((byte)l.Length).Raw(l);
+        }
+        return w.ToArray();
+    }
+
+    internal static int KeyLabels(IReadOnlyList<(string Id, string Label)> labels) =>
+        KeyLabelsBody(labels) is { } body ? PutKeyLabels(body) : Refused;
+
+    internal static int PutKeyLabels(byte[] body)
+    {
+        var f = Slot;
+        if (f == null) return Unavailable;
+        fixed (byte* p = body)
+        {
+            var io = new ChatLines { Size = (uint)sizeof(ChatLines), Operation = OpKeyLabels, DataLen = (uint)body.Length, Data = p };
+            return f(&io);
+        }
     }
 
     /// <summary>The renderer's KILN_UI_CHAT_FEATURE_* flags (0 without kiln.ui's slot) and its change count.</summary>

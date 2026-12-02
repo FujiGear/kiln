@@ -69,13 +69,18 @@ Chat.Styles.Prefix(ChatText.Parse("<aqua>[MyMod]</aqua> "));  // in front of eve
 ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | Click | Log, from the player's client
 ```
 - **The model.** `ChatText` is immutable (not `Text`: every mod's `Mod` class has a `Text(key)` method for its own texts): `ChatText.Of`, `ChatText.Item(ItemId)` (the item's DisplayName), `ChatText.Player(PlayerRef)`
-  (the player's name, else "Player"), `ChatText.Key(bindingId)` (the reader's own key label; plain `[id]`),
+  (the player's name, else "Player"), `ChatText.Key(bindingId)` (the reader's own key label; plain `[Commands]` for `kiln.commands`),
   `ChatText.Image(name)` (`info_circle`, `warning_triangle`, `external_link`, `edit`, ...; a client that does not know the
   name leaves it out), then `Append`, `Color(TextColor)`, `Bold`, `Italic`, `Underline`, `Strikethrough`,
   `OnClick(ClickAction)`, `OnHover(ChatText)`; `Plain`, `Kind`, `Content`, `Children`, `Style` (`ChatTextStyle`), `Click`,
   `Hover`; `ToMarkup()` writes markup `Parse` reads back. Children take their parent's style, click and hover. One
   `ChatText` is one line: line breaks become spaces. `TextColor`: `Inherit`, 16 named colours (`Black` ... `White`, the
   `&0`-`&f` order; the reader's client draws the nearest colour it has) or `TextColor.FromRgb(r, g, b)`.
+- **Key labels.** Kiln.Ui feeds a bounded reader-local table on the service tick, using the Keys page's keyboard-layout
+  labels, controller chord words and translated Unbound text. Rebinds, profile/layout/language changes and binding unloads
+  replace that table; the RichLine body stays unchanged. The native builder escapes the current label when it first
+  builds a line. An unknown or oversized binding uses its last dotted segment in title case (`mod.open_menu` → `Open Menu`),
+  never the raw dotted id. Plain readers use the same readable fallback in brackets. Already-built markup stays immutable.
 - **Markup** (`ChatText.Parse`, `ChatText.TryParse` with the error and its position): `<red>`, `<#ff8800>`, `<color:gold>`,
   `<b>`, `<i>`, `<u>`, `<s>`, `<reset>`, `<click:run|suggest|copy|url:'value'>`, `<hover:'text'>`, `<item:ID>`,
   `<key:binding>`, `<img:name>`; close with `</red>`, `</color>`, `</b>`, `</click>`, ... (or not: the end closes
