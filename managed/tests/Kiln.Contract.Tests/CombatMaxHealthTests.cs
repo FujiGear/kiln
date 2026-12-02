@@ -127,6 +127,9 @@ public sealed unsafe class CombatMaxHealthTests : FakeTableTest
         Calls.Clear();
         _rc = 0;
         Assert.Equal(MaxHealthRefusal.InvalidValue, Combat.RaiseMaxHealth(new EntityId(9), 1_000_000_001).Refusal);
+        // 0 and negatives are refused too, never a release (the lab's first session caught a 0 taken as one)
+        Assert.Equal(MaxHealthRefusal.InvalidValue, Combat.RaiseMaxHealth(new EntityId(9), 0).Refusal);
+        Assert.Equal(MaxHealthRefusal.InvalidValue, Combat.RaiseMaxHealth(new EntityId(9), -5).Refusal);
         Assert.Empty(Calls);
     }
 

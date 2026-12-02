@@ -91,7 +91,7 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) => MaxHealthCall(entity, atLeast, "Combat.RaiseMaxHealth");
+    public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) => MaxHealthCall(entity, MaxHealthOp.Raise, atLeast, "Combat.RaiseMaxHealth");
 
     /// <summary>Ends the calling mod's <see cref="RaiseMaxHealth"/> of <paramref name="entity"/>: its maximum falls back
     /// to another mod's raise or to its own value at once, the current health keeping its share. Ok also when the mod
@@ -99,7 +99,7 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult ReleaseMaxHealth(EntityId entity) => MaxHealthCall(entity, 0, "Combat.ReleaseMaxHealth");
+    public static MaxHealthResult ReleaseMaxHealth(EntityId entity) => MaxHealthCall(entity, MaxHealthOp.Release, 0, "Combat.ReleaseMaxHealth");
 
     /// <summary>The entity's maximum health with Kiln's raise of it (<see cref="MaxHealthResult.Natural"/>,
     /// <see cref="MaxHealthResult.Bonus"/>, the targets). Works on any entity with health (players too: their numbers,
@@ -107,28 +107,33 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult GetMaxHealth(EntityId entity) => MaxHealthCall(entity, -1, "Combat.GetMaxHealth");
+    public static MaxHealthResult GetMaxHealth(EntityId entity) => MaxHealthCall(entity, MaxHealthOp.Get, 0, "Combat.GetMaxHealth");
 
-    // atLeast > 0 raise, 0 release, -1 get
-    private static MaxHealthResult MaxHealthCall(EntityId entity, int atLeast, string api)
+    private enum MaxHealthOp { Raise, Release, Get }
+
+    private static MaxHealthResult MaxHealthCall(EntityId entity, MaxHealthOp op, int atLeast, string api)
     {
         Used();
         Services.RequireTickThread(api);
         CombatNative.Require(api);  // kiln.combat missing: KilnUnavailableException, as every Combat member
         var t = CombatNative.V5;
         if (t == null) return new MaxHealthResult(entity, MaxHealthRefusal.Unavailable, 0, 0, 0, 0, 0, 0);  // an older runtime
-        if (atLeast > 0 && atLeast > MaxHealthTargetMax)
+        // 1..1,000,000,000: anything else is refused here, the native is not asked (0 is never a release)
+        if (op == MaxHealthOp.Raise && atLeast is < 1 or > MaxHealthTargetMax)
             return new MaxHealthResult(entity, MaxHealthRefusal.InvalidValue, 0, 0, 0, 0, 0, 0);
         var owner = Services.CallerOwner;
-        if (owner == 0 && atLeast >= 0) owner = KilnOwnOwner;  // Kiln's own calls (no mod): one shared owner of Kiln's
+        if (owner == 0 && op != MaxHealthOp.Get) owner = KilnOwnOwner;  // Kiln's own calls (no mod): one shared owner of Kiln's
         CombatNative.MaxHealth m = default;
         m.Size = (uint)sizeof(CombatNative.MaxHealth);
-        var rc = atLeast > 0 ? t->MaxHealthRaise(owner, entity.Value, atLeast, &m)
-            : atLeast == 0 ? t->MaxHealthRelease(owner, entity.Value, &m)
-            : t->MaxHealthGet(Services.CallerOwner, entity.Value, &m);
+        var rc = op switch
+        {
+            MaxHealthOp.Raise => t->MaxHealthRaise(owner, entity.Value, atLeast, &m),
+            MaxHealthOp.Release => t->MaxHealthRelease(owner, entity.Value, &m),
+            _ => t->MaxHealthGet(Services.CallerOwner, entity.Value, &m),
+        };
         if (rc == CombatNative.ErrWrongThread) throw new InvalidOperationException($"{api}: not on the tick thread");
         var refusal = rc == CombatNative.Ok ? MaxHealthRefusal.None : RefusalOf(m.Refusal, rc);
-        if (rc == CombatNative.Ok && atLeast > 0) WatchMaxHealth(ModContext.CurrentMod);
+        if (rc == CombatNative.Ok && op == MaxHealthOp.Raise) WatchMaxHealth(ModContext.CurrentMod);
         return new MaxHealthResult(entity, refusal, m.Current, m.Max, m.Natural, m.Bonus, m.Target, m.OwnTarget);
     }
 
