@@ -6,6 +6,8 @@
 // profile keeps the set from before each bulk switch, so "Restore the mod set from before …" works after another bulk
 // switch and after a restart. Browser mock (src/api/mock.ts): "Ember run" loaded, 12 mods on, 15 off.
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 async function desktop(page: Page, route = "/") {
   await page.goto(`/#${route}`);
@@ -55,6 +57,32 @@ test("All on and All off are in the More menu only, and the bar's actions stay o
   // from the menu, Catalog still goes to the Catalog
   await (await item(page, "Catalog")).click();
   await expect(page).toHaveURL(/#\/catalog/);
+});
+
+test("at the window's smallest width, Check for updates stays on the bar, with Notes and Last adds beside it", async ({ page }) => {
+  // HadToRegister 12-02: the window stops shrinking before Check for updates would go into the More menu
+  const conf = JSON.parse(readFileSync(join(import.meta.dirname, "..", "src-tauri", "tauri.conf.json"), "utf8"));
+  const { minWidth, minHeight } = conf.app.windows[0] as { minWidth: number; minHeight: number };
+  // the two buttons that come and go on the bar, both there: Last adds (kept across starts) and Notes, with two digits
+  await page.addInitScript(() => localStorage.setItem("kiln.recentAdds", JSON.stringify([
+    { when: "2026-12-02T12:00:00Z", heading: "Added Night Sky", summary: { taken: ["Night Sky"], left: [], notes: [] } }])));
+  for (const height of [minHeight, 800, 1200]) {
+    await page.setViewportSize({ width: minWidth, height });
+    await desktop(page);
+    await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+    await page.evaluate(async () => {
+      const games = await (await import("/src/api/commands.ts")).gameList();
+      const { useFolderNotes } = await import("/src/shell/notices.ts");
+      const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
+      useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
+    });
+    const acts = page.locator(".k-hero .k-mods-acts");
+    await expect(acts.getByRole("button", { name: "Notes (12)" })).toBeVisible();
+    await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
+    // the bar fits itself in the render that showed Notes: what is on it now stays
+    await expect(acts.getByRole("button", { name: "Check for updates" }), `${minWidth}x${height}`).toBeVisible();
+    await expect(acts.getByRole("link", { name: "Load order" })).toBeVisible();
+  }
 });
 
 test("All off's Undo shows at once under the bar (no toast), waits for the switch's own save, and puts every mod back", async ({ page }) => {

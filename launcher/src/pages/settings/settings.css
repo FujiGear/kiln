@@ -119,7 +119,8 @@ label.k-st-name { cursor: pointer; }
   .k-st-sec-name { font-size: 18.5px; }
   .k-st-main { padding: 20px 26px 32px 30px; }
 }
-/* the 1024×640 minimum: the list keeps its sections and drops their live lines */
+/* short windows (under 700 high, down to the 640 minimum) and narrow ones (under 1100 wide: below the 1130 minimum, where
+   a window manager allows it): the list keeps its sections and drops their live lines */
 @media (max-width: 1100px), (max-height: 700px) {
   .k-st-sec-line { display: none; }
   .k-st-sec > a { padding-top: 5px; padding-bottom: 6px; }
