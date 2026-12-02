@@ -635,6 +635,7 @@ bool game_install() {
     }
     add_builtin_entries();
     chat_input_probe_install();  // opt-in read-only probe or KILN_CHAT_HISTORY preview; default no hook
+    chat_offline_install();      // the game's own chat in an offline world (chat.ui.offline; on unless switched off)
     const bool footer = footer_install();  // Kiln's line in the main menu's footer (menu_footer.cpp): its own log line
     // the Gate (localRender's gameUi, gate_kind.cpp): Kiln's own lines in the game's menus, once each, under kiln.ui
     if (L.main_menu || L.system_menu || L.crafting) gate_game_ui("kiln.ui game menus (Kiln's entries in the main, pause and crafting menus)");

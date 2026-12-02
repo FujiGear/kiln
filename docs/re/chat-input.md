@@ -120,3 +120,54 @@ Both call sites are reached from the HUD chat and the Social tab; the caller's s
 (widget bytes = the command, no control bytes); `EditSetText` followed by `TextInputProcess` shows the new text and
 the caller's string reads it back; Up/Down recall and the draft come back in both fields; Enter, Escape, Alt+Tab and
 gameplay arrows are unaffected; commands survive a restart.
+
+## Offline worlds
+Static reads of clients 26430625, 27054636 and 27063612 (capstone over the exe files; lane chat-offline, full notes in
+its ROOT-CAUSE.md). Definitions: feature `chat.ui.offline` in `sigdb/symbols/client.d/chatui.json`; code:
+`native/services/ui/chat_offline.cpp`; player page: [docs/kiln/chat-history.md](../kiln/chat-history.md#offline-worlds).
+
+In a session of area **Offline** (the session's area enum: 0 Invalid, 1 Offline, 2 Unsupported_Lan, 3 Online; table
+`0x2026ad0` on 27063612) the client runs its own server in the process and turns its text chat off in four places:
+
+| Gate | 27063612 | Reads | Offline |
+|---|---|---|---|
+| the HUD dispatcher's call of HudChatWindow | `0xbf7bfa` `cmp byte [rax+0x467732], bl; je` (rax = play) | `play.online` = GameClient+0x467922, written each client update (`0x88396d`) as `session area != Offline` | the chat window is never drawn |
+| the open action (`textChatOpenInput`, Enter) | `0x24b331` `cmp byte [rbp+0xb7], 0; je`, then `mov dl, 0x2b` (HUD screen TextChat) | `CommunicationSetup.isTextChatEnabled` of the GameClient (+0x46a8b2), an argument of the input program | Enter does nothing |
+| the GameClient's UI-command processor | `0x8644a8` | the same byte | a typed line (type 0) is dropped, type 4 goes |
+| the line rebuild (and the HUD's per-line filter `0xda7870`, play+0x467735, the ServerInfoMessage copy of the same byte) | `0x884ede` | the same byte | only notices (type 4, 5) are listed |
+
+`play` is the GameClient's UI part (GameClient + 0x1f0). The same `play.online` byte gates the Social screen's open
+action and other online-only HUD parts, so Kiln never writes it. isTextChatEnabled comes from the server's
+ServerInfoMessage; the in-process server's CommunicationSetup starts zeroed and only a server command sets it, and the
+hosting options have one per online mode only (`HostingSettings.{inviteOnly,friends,public}Mode.communicationSetup`
+[refl]); offline it stays off.
+
+What Kiln does (three kiln.hooks mid hooks, all on the game's main thread, none writing game memory):
+- `chatui/HudChatGate` (the dispatcher's `cmp`): when the game's byte is 0 and Kiln.Chat can take lines, execution goes
+  on at `chatui/HudChatGateOpen` (the screen test after the `je`): the game draws its chat for its usual screens
+  (InGame, TextChat, two more), with its own log, fade and input field. The player's "hide text chat" option is tested
+  before and still hides it.
+- `chatui/ChatOpenGate` (the open action's `cmp`, reached only when the action was pressed, r15 = current play): when
+  Kiln drew the chat in the last 500 ms, execution goes on at `chatui/ChatOpenGateOpen` (`mov dl, 0x2b`), but only after
+  re-reading the current play's online byte and HUD screen. The screen must still be one the game's HUD draws chat on;
+  opening a menu or switching online between draw and Enter cannot reuse that 500 ms permission. The draw hook also
+  records "drew it" only on those screens. `chatui/play.hud_screen` and `chatui/hud.{first,step1,step2,step3}` capture
+  the dispatcher's screen-byte offset and subtract/compare chain (the four cumulative sums), with no screen numbers
+  compiled in. The open pattern starts at the Social screen's `play.online` test just before, its second capture.
+- `chatui/HudSendCall` (HudChatWindow's `call QueueChatMessage`, rdx = `{char* data, u64 length}` of the line, then
+  `test al, al` at `chatui/HudSendReturn`): in the chat Kiln drew, the call is skipped; the line goes to Kiln's queue and
+  al = 1 (the HUD clears the field with its send sound) or 0 when Kiln refused it. The HUD closes the chat either way.
+
+| Name | 26430625 | 27054636 | 27063612 |
+|---|---|---|---|
+| `chatui/HudChatGate` / `HudChatGateOpen` | 0xbed44a / 0xbed452 | 0xbf7c5a / 0xbf7c62 | 0xbf7bfa / 0xbf7c02 |
+| `chatui/ChatOpenGate` / `ChatOpenGateOpen` | 0x249001 / 0x24900a | 0x24b331 / 0x24b33a | 0x24b331 / 0x24b33a |
+| `chatui/HudSendCall` / `HudSendReturn` | 0xcdd6c8 / 0xcdd6cd | 0xcf5ff8 / 0xcf5ffd | 0xcf5e88 / 0xcf5e8d |
+| `chatui/play.online` | 0x464162 | 0x467732 | 0x467732 |
+
+The feature has a measured-build qualification (these three exes): Kiln moves the game's code past two of its tests, so
+a signature match alone never turns it on. After a game update: sigport moves the patterns; check with
+`KILN_CHAT_OFFLINE_EXES=<exe> python3 native/services/ui/tests/chat_offline_sigdb_test.py` that every site is still the
+instruction it names, then add the build to the qualification. Not proven without a game: that the in-process server's
+chat send step reaches the local client offline as it does for a hosting player (the client's line list is fed only
+through it); CLIENT-TEST.md of the lane checks it first.

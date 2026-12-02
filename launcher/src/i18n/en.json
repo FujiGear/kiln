@@ -4581,6 +4581,7 @@
         "scale": "UI size",
         "chatHistory": "Chat history",
         "chatCompletion": "Chat completion",
+        "offlineChat": "Offline chat",
         "outlines": "Mods' outlines"
       }
     },

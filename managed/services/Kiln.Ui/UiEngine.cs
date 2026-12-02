@@ -117,6 +117,7 @@ internal static unsafe class UiEngine
         CommandIndexNetwork.Start();
         ChatCompletionNetwork.Start(); // optional kiln:chat completion protocol
         UiNative.ChatSearchEnable(); // Phase 1c: only a matching managed UI activates Ctrl+R capture
+        OfflineChatBridge.Start();   // the game's own chat in an offline world: its lines to Kiln.Chat (lane chat-offline)
         KeyBindings.Load();
         var bindingOwner = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
