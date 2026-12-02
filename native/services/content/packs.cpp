@@ -1031,12 +1031,13 @@ void stage_pack(ParsedPack& p, const registry::Schema* live_schema, std::vector<
         std::vector<std::string> kept;
         const bool had_registry = p.doc.contains("registry");
         if (auto s = gate_section(p.file, &p.doc, *live_schema, &kept, added)) {
-            for (const std::string& k : kept) p.report.warnings.push_back(k);
             if (!s->batches.empty() && !s->batches.front().edits.empty())
                 LOGI("data packs of %s: %s: %zu rule value(s) are the mod's registry edits (built for the Gate)%s", p.file.mod.c_str(),
                      p.file.rel.c_str(), s->batches.front().edits.size(), kept.empty() ? "" : (", " + std::to_string(kept.size()) + " stay data pack rules").c_str());
             sections->push_back(std::move(*s));
         }
+        // A file with only kept rules has no registry section, but still has explanations to report.
+        for (const std::string& k : kept) p.report.warnings.push_back(k);
         if (!had_registry) return;
         // the legacy checks of its registry section below read the section itself (it stays in p.doc for them)
     }
@@ -1245,6 +1246,7 @@ PacksReport apply_all_packs(const std::vector<PackFile>& files) {
                 for (const KeptFile& kf : again) {
                     ParsedPack p = parse_pack(kf.file, kf.text, true);
                     stage_pack(p, live_schema.get(), &again_sections, &again_added);
+                    r.warnings.insert(r.warnings.end(), p.report.warnings.begin(), p.report.warnings.end());
                     if (!apply_one(p, ++fi, &r)) {  // an ordinary problem in r (a field error) is no reason to drop them
                         again_ok = false;
                         break;

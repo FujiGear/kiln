@@ -936,8 +936,10 @@ void gate_packs() {
 void gate_own_adds() {
     setup();
     write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "name": "gatemod", "version": "2.0.0", "gate": 1})");
-    pack("gatemod", "a.json", R"({"format": 1, "items": {"add": [{"name": "gatemod.Thing", "v": "1"}]}})");
+    // The definitions sort after their rules: both readers must collect all files before lowering any of them.
+    pack("gatemod", "z.json", R"({"format": 1, "items": {"add": [{"name": "gatemod.Thing", "v": "1"}]}})");
     pack("gatemod", "b.json", R"({"format": 1, "items": {"gatemod.thing": {"maxStackSize": 9}, "Stone": {"maxStackSize": 25}}})");
+    pack("gatemod", "c.json", R"({"format": 1, "items": {"Gatemod.Thing": {"maxStackSize": 8}}})");
     pack_mods(R"(["gatemod"])");
     world_load();
     const RegistrySection* gs = nullptr;
@@ -955,6 +957,32 @@ void gate_own_adds() {
         if (x.mod == "gatemod" && x.source == "content/b.json") ss = &x;
     check(ss && gs && ss->hash == gs->hash && ss->batches.size() == 1 && ss->batches[0].edits.size() == 1,
           "own adds: the stage reads the same section at the start (the mod's adds from all its files: same hash)");
+    auto report_keeps = [](const std::string& file, const std::string& text) {
+        const auto j = nlohmann::json::parse(g_report);
+        for (const auto& p : j["packs"])
+            if (p["file"] == file)
+                for (const auto& w : p["warnings"])
+                    if (w.get<std::string>().find(text) != std::string::npos) return p["errors"].empty();
+        return false;
+    };
+    check(report_keeps("gatemod/content/c.json", "items Gatemod.Thing: stays a data pack rule") &&
+              logged("pack gatemod/content/c.json: items Gatemod.Thing: stays a data pack rule"),
+          "own adds: a file with only kept rules lists them in the report and kiln.log, not as errors");
+    const uint64_t old_hash = gs ? gs->hash : 0;
+    pack("gatemod", "b.json", R"({"format": 1, "items": {"add": [{"throw": 1}]}})");
+    reloaded("gatemod", "was reloaded");
+    fake::lines.clear();
+    step();
+    bool same = false;
+    for (const RegistrySection& x : g_staged)
+        if (x.mod == "gatemod" && x.source == "content/b.json")
+            same = x.hash == old_hash && x.batches.size() == 1 && x.batches[0].edits.size() == 1 && x.batches[0].edits[0].select.id == "Stone";
+    check(logged("the packs it had before apply again, whole") && same,
+          "own adds: set-apart restoration collects all previous files' adds before lowering (same section hash)");
+    check(report_keeps("gatemod (set apart)", "items gatemod.thing: stays a data pack rule") &&
+              report_keeps("gatemod (set apart)", "items Gatemod.Thing: stays a data pack rule") &&
+              logged("pack gatemod (set apart): items Gatemod.Thing: stays a data pack rule"),
+          "own adds: restored packs list their kept rules in the report and kiln.log, not as errors");
     world_reset(true, "is stopping");
     reg(KILN_CONTENT_ITEMS) = Registry{};
     fs::remove_all(g_root);
