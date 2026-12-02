@@ -861,15 +861,16 @@ internal static class CharacterSidecar
     /// <summary>Writes the newest contents of <paramref name="path"/> if they are not written yet (a later save's job finds
     /// them written by an earlier one, which took the newest). On a failure they stay to be written by the next write of
     /// the file.</summary>
-    private static void Flush(string path)
+    private static DiskTime Flush(string path)
     {
+        var disk = new DiskTime();
         lock (Writing)
         {
             byte[]? bytes;
             Latest? known;
             lock (Known)
             {
-                if (!Known.TryGetValue(path, out known) || known.Pending is null) return;
+                if (!Known.TryGetValue(path, out known) || known.Pending is null) return disk;
                 bytes = known.Pending;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -878,14 +879,13 @@ internal static class CharacterSidecar
             {
                 // If preservation fails, abort the replacement: the only copy of the damaged bytes must not disappear.
                 var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
-                var none = new DiskTime();
-                WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref none, WorldStore.Durability.Through);
+                WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
             }
-            var disk = new DiskTime();
             WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
             lock (Known)
                 if (ReferenceEquals(known.Pending, bytes))
                     known.Pending = null;  // else a newer merge came meanwhile: its own job writes it
         }
+        return disk;
     }
 }

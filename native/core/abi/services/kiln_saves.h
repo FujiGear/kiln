@@ -174,8 +174,10 @@ typedef struct KilnSavesApi {
      * saved with the world in the scope gate/<registry>, for Kiln.Saves; native/core/src/services/gate_save_abi.h) and
      * "kiln.internal.gate.net" (the channel kiln:gate, for Kiln.Network; gate_net_abi.h). No ABI promise behind the
      * pointer: Kiln-internal, checked with its layout_size. The managed host's KilnApi resolves no kiln.internal.* name;
-     * kiln.saves, a Kiln service of the same build, can, and hands these two over (no other name). NULL: another name, no
-     * such table in this core, or its version is below min_version. Any thread. Plugins: not for you. */
+     * kiln.saves, a Kiln service of the same build, can, and hands these two over; and, since saves-io (the patch after
+     * 0.2.0-dev.32.11), its own "kiln.internal.saves.io" (Kiln.Saves' writer reports its disk time for the server's
+     * tick-stats; native/services/saves/saves_io_internal.h). No other name. NULL: another name, no such table in this
+     * core, or its version is below min_version. Any thread. Plugins: not for you. */
     const void*(KILN_CALL* gate_table)(KilnStr name, uint32_t min_version);
 } KilnSavesApi;
 

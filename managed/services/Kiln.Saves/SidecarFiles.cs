@@ -97,6 +97,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 MarkFailed(job.Root, job.Gen, true);
                 SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: writing mod data generation {job.Gen} failed {attempt} times: {e.Message} (the world " +
                                                  "write goes ahead without it; its confirmation writes it again; a crash before then loads an older generation)");
+                SavesIoNative.Report(SavesIoNative.Staging, disk, queued, Since(t0), job.Inline, failed: true);
                 return;
             }
         }
@@ -105,6 +106,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         job.QueuedMs = queued;
         job.WorkMs = Since(t0);
         job.DiskText = disk.Text(job.WorkMs);
+        SavesIoNative.Report(SavesIoNative.Staging, disk, queued, job.WorkMs, job.Inline, failed: false);  // tick-stats "saves"
         job.Head = $"Kiln.Saves: staged mod data generation {job.Gen} ({Saves.Text(job.Reason)}{(job.Late ? ", late: after the world write" : "")}" +
                    $"{(job.Snapshot ? ", snapshot staging" : "")}): {job.Manifest!["bundles"]!.AsObject().Count} bundles, {fresh} new blobs ({bytes} bytes)" +
                    $"{(job.Replaced > 0 ? $", replacing {(job.Replaced == 1 ? "the earlier staging" : $"{job.Replaced} earlier stagings")} of this save before it was written (one write per save)" : "")}" +
@@ -257,6 +259,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         {
             _confirmed = null;
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (it stays staged; loading still finds it)");
+            SavesIoNative.Report(SavesIoNative.Confirmation, disk, queued, Since(t0), job.Inline, failed: true);
             return;
         }
         var work = Since(t0);
@@ -271,6 +274,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             pm = Since(p);
             pruning = $"; pruning {pm:F1} ms{(stopped ? " (stopped for a staging; it runs again at the next confirmation)" : "")}: {pd.Text(pm)}";
         }
+        SavesIoNative.Report(SavesIoNative.Confirmation, disk, queued, work + pm, job.Inline, failed: false);  // tick-stats "saves"
         var (tick, total) = job.TickPart(queued, work + pm);
         SavesRuntime.Log(WorldStore.TimingLevel(total), $"Kiln.Saves: confirmed mod data generation {job.Rev} ({Saves.Text(job.Reason)})" +
                                                          $"{(retried ? ", its staging written only now" : "")}" +

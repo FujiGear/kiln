@@ -24,7 +24,20 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         public delegate* unmanaged[Cdecl]<int, byte*, nuint, nuint*, int> Path;
         public delegate* unmanaged[Cdecl]<uint, int> SetPumpInterval;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> StageProgress;  // appended (0.2.0-dev.29.3)
+        public delegate* unmanaged[Cdecl]<NativeStr, uint, void*> GateTable;  // appended (0.2.0-dev.32)
     }
+
+    /// <summary>kiln.internal.saves.io v1 (saves_io_internal.h), which kiln.saves hands over by name (saves-io).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoApi
+    {
+        public uint Size, Version, LayoutSize, Reserved;
+        public delegate* unmanaged[Cdecl]<SavesIoNative.Sample*, int> Report;
+    }
+
+    /// <summary>What the writer reported through kiln.internal.saves.io (with <c>io: true</c>).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<SavesIoNative.Sample> IoSamples = new();
+    private IoApi* _io;
 
     private static readonly FieldInfo TableField = typeof(SavesNative).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly FieldInfo LookedField = typeof(SavesNative).GetField("_looked", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -45,7 +58,9 @@ internal sealed unsafe class FakeSavesTable : IDisposable
 
     /// <param name="barrier">The build has the stage barrier (the world write hook is on): KILN_SAVES_CAN_STAGE_BARRIER.</param>
     /// <param name="appended">The table has the stage_progress entry (a kiln.saves of 0.2.0-dev.29.3 or later).</param>
-    public FakeSavesTable(bool barrier = true, bool appended = true)
+    /// <param name="io">The table has gate_table and hands over kiln.internal.saves.io (saves-io), whose reports go to
+    /// <see cref="IoSamples"/>.</param>
+    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false)
     {
         _oldTable = TableField.GetValue(null);
         _oldLooked = LookedField.GetValue(null);
@@ -56,7 +71,17 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         _features = SavesNative.CanRequest | SavesNative.CanWrite | SavesNative.CanLoad | SavesNative.CanSnapshotStage |
                     (barrier ? StageBarrierFeature : 0u);
         _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
-        _table->Size = appended ? (uint)sizeof(Table) : (uint)(sizeof(Table) - sizeof(nint));
+        _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io ? 0 : appended ? 1 : 2));
+        IoSamples.Clear();
+        if (io)
+        {
+            _io = (IoApi*)NativeMemory.AllocZeroed((nuint)sizeof(IoApi));
+            _io->Size = _io->LayoutSize = (uint)sizeof(IoApi);
+            _io->Version = SavesIoNative.Version;
+            _io->Report = &Report;
+            _ioTable = _io;
+            _table->GateTable = &GateTableOf;
+        }
         _table->Version = 1;
         _table->GetStatus = &GetStatus;
         _table->Request = &Request;
@@ -75,6 +100,25 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         TableField.SetValue(null, _oldTable);
         LookedField.SetValue(null, _oldLooked);
         NativeMemory.Free(_table);
+        if (_io != null)
+        {
+            _ioTable = null;
+            NativeMemory.Free(_io);
+        }
+    }
+
+    private static IoApi* _ioTable;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* GateTableOf(NativeStr name, uint minVersion) =>
+        System.Text.Encoding.UTF8.GetString(name.Ptr, (int)name.Len) == SavesIoNative.Name && minVersion <= SavesIoNative.Version ? _ioTable : null;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Report(SavesIoNative.Sample* s)
+    {
+        if (s->Size < (uint)sizeof(SavesIoNative.Sample)) return SavesNative.InvalidArgument;
+        IoSamples.Enqueue(*s);
+        return SavesNative.Ok;
     }
 
     /// <summary>What kiln.saves does on the Save2Thread before the game writes the world file: wait until the writer has every

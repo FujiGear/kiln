@@ -16,6 +16,7 @@
 #include "stage_barrier.h"
 #include "restore_policy.h"
 #include "new_world.h"
+#include "io_stats.h"
 #include <intrin.h>
 #include <shlobj.h>
 
@@ -42,6 +43,7 @@
 // the names of the core's two Kiln-internal Gate tables (only the names are used here)
 #include "../../core/src/services/gate_net_abi.h"
 #include "../../core/src/services/gate_save_abi.h"
+#include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats (Kiln-internal, the core's own): the "saves" section
 
 // The managed mirror (managed/services/Kiln.Saves/Native.cs) relies on these sizes.
 static_assert(sizeof(KilnSaveEvent) == 88 && sizeof(KilnSavesStatus) == 128);
@@ -286,6 +288,9 @@ ksaves::StageBarrier g_stage;
 // What kiln.log says about world writes that go ahead of a slow writer (stage_barrier.h WaitNotes, since 0.2.0-dev.31.5): a
 // delay, not an error; the first of a world session in full, later ones summed up at most every 5 minutes.
 ksaves::WaitNotes g_notes;
+// The "saves" section of tick-stats.jsonl (io_stats.h, saves-io): the writer's jobs (kiln.internal.saves.io), the world
+// writes' waits and the pump's time on the tick thread, per minute.
+ksaves::IoStats g_io;
 using ksaves::kShutdownWait;
 using ksaves::kWorldWriteWait;
 constexpr std::string_view kShutdownLine = "Trigger gameflow shutdown";  // the game, ~100 ms before its shutdown save
@@ -401,7 +406,9 @@ void call_pump(uint32_t kind) {  // tick thread
     }
     g_in_pump = true;
     DWORD code = 0;
+    const double t0 = mono_ms();
     const bool ok = invoke_pump(fn, kind, g_pump_user.load(), &code);
+    g_io.pump(mono_ms() - t0);
     g_in_pump = false;
     if (!ok) {
         g_pump.store(nullptr);
@@ -545,6 +552,7 @@ void __fastcall hk_write(uintptr_t save2, uintptr_t user) {
         n_auto = reason == KILN_SAVE_REASON_AUTOSAVE ? g_autosaves_logged : 0;
     }
     const auto now = SteadyClock::now();
+    g_io.world_write(staged.needed && !staged.off, staged.ms, staged.needed && (staged.off || !staged.caught));
     if (staged.needed) {
         const auto t = static_cast<unsigned long long>(staged.target), r = static_cast<unsigned long long>(staged.reached);
         // A world write ahead of the writer: the first of a world session in full, later ones counted (WaitNotes); one cut
@@ -983,11 +991,31 @@ KilnResult KILN_CALL t_stage_progress(uint64_t issued, uint64_t done) {  // the 
     return KILN_OK;
 }
 
+// kiln.internal.saves.io (saves_io_internal.h): Kiln.Saves' writer reports each job for the "saves" section.
+KilnResult KILN_CALL t_io_report(const KilnSavesIoSample* sample) {
+    return sample && g_io.job(*sample) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+}
+const KilnSavesIoInternalApi kIoTable = {{sizeof(KilnSavesIoInternalApi), KILN_SAVES_IO_INTERNAL_VERSION},
+                                         sizeof(KilnSavesIoInternalApi), 0, &t_io_report};
+
+size_t KILN_CALL saves_tick_section(char* out, size_t cap, void*) {  // once a minute, on the server world's thread
+    try {
+        const std::string s = g_io.section();
+        if (s.empty() || s.size() > cap) return 0;
+        std::memcpy(out, s.data(), s.size());
+        return s.size();
+    } catch (...) {
+        return 0;
+    }
+}
+
 // The Gate's two Kiln-internal tables for Kiln's managed services (0.2.0-dev.32): resolved through this service's KilnApi
-// (Kiln's own services may resolve kiln.internal.* names; the managed host may not) and handed over by name, these two only.
+// (Kiln's own services may resolve kiln.internal.* names; the managed host may not) and handed over by name, these two
+// only; and this service's own kiln.internal.saves.io (saves-io), for Kiln.Saves' writer.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
     const std::string_view n = name.ptr ? std::string_view(name.ptr, name.len) : std::string_view();
+    if (n == KILN_SAVES_IO_INTERNAL_SERVICE) return min_version <= KILN_SAVES_IO_INTERNAL_VERSION ? &kIoTable : nullptr;
     std::atomic<const void*>* slot = n == KILN_GATE_RECORDS_SERVICE ? &records : n == KILN_GATE_NET_SERVICE ? &net : nullptr;
     if (!slot) return nullptr;
     const void* t = slot->load(std::memory_order_acquire);
@@ -1091,6 +1119,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->subscribe_log(owner, &on_game_log, nullptr, &h) != KILN_OK)
         logf(KILN_LOG_WARN, "saves: the game's log is not readable: the shutdown is seen only by its save request's reason and the world's stop");
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    // The "saves" section of the server world's tick-stats.jsonl (saves-io), as kiln.net's "net" one: off without the
+    // core's kiln.internal.tickstats (an older core), which changes nothing else.
+    bool section = false;
+    const auto* ts = static_cast<const KilnTickStatsInternalApi*>(api->service(
+        KilnStr{KILN_TICKSTATS_INTERNAL_SERVICE, sizeof(KILN_TICKSTATS_INTERNAL_SERVICE) - 1}, KILN_TICKSTATS_INTERNAL_VERSION));
+    if (ts && ts->header.version == KILN_TICKSTATS_INTERNAL_VERSION &&
+        ts->header.size >= offsetof(KilnTickStatsInternalApi, add_section) + sizeof ts->add_section && ts->add_section) {
+        KilnHandle sh = 0;
+        section = ts->add_section(owner, "saves", &saves_tick_section, nullptr, &sh) == KILN_OK;
+    }
     g_can_snapshot_stage.store(g_can_request && g_can_write && g_wait_jobs &&
         api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h) == KILN_OK);
     if (g_client) {
@@ -1102,12 +1140,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     logf(KILN_LOG_INFO,
          "saves: hooks request %s (rva 0x%llx), write %s (rva 0x%llx), load %s (rva 0x%llx), reasons %s, autosave every "
-         "%.1f s; save dir %s; world %s rev %u (from %s)",
+         "%.1f s; save dir %s; world %s rev %u (from %s); tick-stats \"saves\" section %s",
          g_can_request ? "on" : "off", static_cast<unsigned long long>(req ? req - g_base : 0),
          g_can_write ? "on" : "off", static_cast<unsigned long long>(write ? write - g_base : 0),
          g_can_load ? "on" : "off", static_cast<unsigned long long>(load ? load - g_base : 0),
          g_can_reason ? "on" : "off", static_cast<double>(g_autosave_ns) / 1e9, u8s(g_save_dir).c_str(),
          g_st.has_guid ? guid_text(g_st.world_guid).c_str() : "(no world file yet)", g_st.revision,
-         g_world_file.empty() ? "-" : u8s(g_world_file.filename()).c_str());
+         g_world_file.empty() ? "-" : u8s(g_world_file.filename()).c_str(), section ? "on" : "off (no kiln.internal.tickstats)");
     return api->register_service(owner, KilnStr{KILN_SAVES_SERVICE, sizeof(KILN_SAVES_SERVICE) - 1}, &kTable);
 }

@@ -15,7 +15,10 @@ namespace Kiln;
 /// changed. <c>manifests/&lt;revision&gt;.pending.json</c>: the generation staged for the world save with that
 /// revision (written when the game accepts the save, before its snapshot). <c>manifests/&lt;revision&gt;-&lt;world
 /// file time&gt;.json</c>: the same generation, confirmed after the world file was written. Every file is written to a
-/// temp name, forced to disk and renamed, so a crash leaves the old or the new file, never a torn one. One exception
+/// temp name, made durable and renamed, so a crash leaves the old or the new file, never a torn one: since saves-io (the
+/// patch after 0.2.0-dev.32.11) the pending manifest is forced to disk after its blobs (one FlushFileBuffers per save),
+/// and blobs and confirmations are written through (<see cref="Durability"/>): a blob the disk lost makes its manifest
+/// unusable, never wrong (every load checks its sha256), and the load takes an older generation. One exception
 /// (since 0.2.0-dev.29, issue #39): a generation whose bundles are those of the previous one, confirmed by this process
 /// and on disk, with no new blob, renames its pending manifest and its confirmation into place without forcing them to
 /// disk. A game crash or kill -9 cannot tell the difference (the system still writes the files); a power loss or a system

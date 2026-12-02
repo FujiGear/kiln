@@ -372,4 +372,42 @@ public sealed class SaveIoTests : IDisposable
         public void Restore(EntityId player, System.Text.Json.Nodes.JsonObject storages, bool paired, string source, long revision) { }
         public void Park(EntityId player, System.Text.Json.Nodes.JsonObject parked) { }
     }
+
+    private static unsafe string WorstOf(SavesIoNative.Sample s) => new((sbyte*)s.Worst);
+
+    [Fact]
+    public void EveryJobOfTheWriterReportsHowItReachedTheDiskForTickStats()
+    {
+        // tick-stats.jsonl's "saves" section (kiln.saves io_stats.h) counts what the writer reports through kiln.saves'
+        // kiln.internal.saves.io: a slow disk shows there, per minute, without reading kiln.log
+        using var native = new FakeSavesTable(io: true);
+        FiveBundles(1);
+        Save(1, 100);
+        Written();
+        FakeSavesTable.IoSamples.Clear();
+        var tick = Environment.CurrentManagedThreadId;
+        WorldStore.IoHook = op =>
+        {
+            if (op == "rename" && Environment.CurrentManagedThreadId != tick) Thread.Sleep(300);  // a slow disk's renames
+        };
+        Set(0, 21);
+        Save(2, 200);
+        Written();
+        WorldStore.IoHook = _hook;
+        var samples = FakeSavesTable.IoSamples.ToArray();
+        var staging = samples.Where(s => s.Kind == SavesIoNative.Staging).ToArray();
+        var confirmation = samples.Where(s => s.Kind == SavesIoNative.Confirmation).ToArray();
+        Is(1, staging.Length, "stagings reported (one write per save)");
+        Is(1, confirmation.Length, "confirmations reported");
+        Is(2u, staging[0].Files, "the staging's files (its new blob and its pending manifest)");
+        Is(1u, staging[0].Forced, "the staging's forced files");
+        Is(1u, staging[0].Through, "the staging's files written through");
+        Is(0u, staging[0].Flags, "the staging's flags (written off the tick thread, not failed)");
+        Assert.True(staging[0].WorstMs >= 250 && staging[0].WorkMs >= staging[0].WorstMs,
+                    $"error the staging's slowest operation {staging[0].WorstMs:F0} ms of {staging[0].WorkMs:F0} ms");
+        Assert.True(WorstOf(staging[0]).StartsWith("renaming ", StringComparison.Ordinal), "error worst: " + WorstOf(staging[0]));
+        Is(1u, confirmation[0].Files, "the confirmation's files");
+        Is(0u, confirmation[0].Forced, "the confirmation's forced files");
+        Is(1u, confirmation[0].Through, "the confirmation's files written through");
+    }
 }

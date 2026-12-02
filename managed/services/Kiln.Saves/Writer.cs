@@ -37,7 +37,13 @@ namespace Kiln;
 /// <remarks>
 /// <para><b>Order.</b> Stagings go first, in the order they were made; confirmations (and their pruning) after them, in
 /// order. A generation's pending manifest is therefore written before its confirmation, and a confirmation's delete of
-/// the pending manifest comes after the confirmation is in place, as before.</para>
+/// the pending manifest comes after the confirmation is in place, as before. A hosted player's character sidecar
+/// (<see cref="FileJob"/>, saves-io) goes in the same queue as the confirmations; it never holds the world write and never
+/// cuts a held staging's hold short.</para>
+/// <para><b>One write per save (saves-io).</b> A staging that a later staging of its save is known to follow
+/// (<see cref="StageJob.Hold"/>: Store learns which a save has) waits in the queue for it at most <see cref="HoldLimit"/>
+/// and is replaced by it, so a save's files are written once; the world write waits for the last one, as before. Anything
+/// that waits for the writer (a drain, a reader, a stop, a synchronous job) ends the hold at once.</para>
 /// <para><b>The world write.</b> The tick thread used to write generation R's pending manifest before the game's snapshot,
 /// so the world file of revision R never reached the disk before it. Now the pump reports each staging it hands over
 /// (a growing number, <c>stage_progress(issued, 0)</c>) and the writer the newest it has on disk
@@ -194,7 +200,7 @@ internal sealed unsafe class SaveWriter
     internal sealed class FileJob : Job
     {
         public required string What;
-        public required Action Work;
+        public required Func<DiskTime> Work;  // what it spent on the disk
     }
 
     /// <summary>The tick thread hands a file of its own over (<see cref="FileJob"/>): written by the runner, or, where none
@@ -803,16 +809,19 @@ internal sealed unsafe class SaveWriter
     {
         var queued = Stopwatch.GetElapsedTime(job.Queued).TotalMilliseconds;
         var t = Stopwatch.GetTimestamp();
+        DiskTime disk;
         try
         {
-            job.Work();
+            disk = job.Work();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: writing {job.What} failed: {e.Message}; its newest contents are written with its next write");
+            SavesIoNative.Report(SavesIoNative.Sidecar, default, queued, Stopwatch.GetElapsedTime(t).TotalMilliseconds, job.Inline, failed: true);
             return;
         }
         var ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        if (disk.Files > 0) SavesIoNative.Report(SavesIoNative.Sidecar, disk, queued, ms, job.Inline, failed: false);  // tick-stats "saves"
         if (ms > WorldStore.SlowMs)
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: {job.What} written in {ms:F1} ms, {queued:F1} ms after it was queued " +
                                             $"({(job.Inline ? "on the calling thread" : "off the tick thread")})");
