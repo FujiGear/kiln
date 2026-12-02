@@ -2827,8 +2827,9 @@ export interface KilnEvents {
   /** A kiln://crucible/... link arrived: `count` wait in crucible_links (src/crucible/). */
   "kiln://crucible-link": { count: number };
   /** (0.2.0-dev.32.9) The tray's menu or a notification's click (src-tauri/src/tray.rs): the window came forward;
-   *  `open` the page about `target` (none: as it was), `play` Play, `check` Check for updates. */
-  "kiln://tray": { kind: "open" | "play" | "check"; target?: NotifyTarget };
+   *  `open` the page about `target` (none: as it was), `play` Play, `check` Check for updates. `hidden` / `shown`: the
+   *  window went into the tray or came back (shell/pageHidden.ts: WebView2 is not told it is hidden). */
+  "kiln://tray": { kind: "open" | "play" | "check" | "hidden" | "shown"; target?: NotifyTarget };
 }
 export type KilnEventName = keyof KilnEvents;
 

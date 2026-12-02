@@ -81,7 +81,8 @@ const PEER_MODE = typeof location !== "undefined" ? new URLSearchParams(location
 const peer = {
   holds: PEER_MODE !== null,
   gone: false,
-  holder: PEER_MODE === "tray" ? { pid: 4242, version: "0.2.0-dev.32.9", answers: true, canEnd: true, tray: true }
+  // the mock's own version (app_info): a launcher of this version in the tray comes forward by itself
+  holder: PEER_MODE === "tray" ? { pid: 4242, version: "0.2.0-dev", answers: true, canEnd: true, tray: true }
     : PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
     : { pid: 4242, version: null, answers: false, canEnd: PEER_MODE !== "windows" },
 };

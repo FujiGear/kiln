@@ -39,6 +39,12 @@ const QUIT: &str = "kiln-tray-quit";
 /// How long a look at the StatusNotifier host is reused (Linux).
 #[cfg(target_os = "linux")]
 const HOST_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
+/// (review) Linux, while the window is hidden in the tray: how often the tray is looked at, and how many looks in a row
+/// without it bring the window back ([`watch_host`]).
+#[cfg(target_os = "linux")]
+const HOST_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(target_os = "linux")]
+const HOST_GONE_CHECKS: u32 = 2;
 
 /// Why this system has no tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -122,7 +128,8 @@ impl Default for TrayTexts {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayEvent {
-    /// "open" (a page, `target`), "play" (Play, as its button), "check" (Check for updates).
+    /// "open" (a page, `target`), "play" (Play, as its button), "check" (Check for updates); "hidden" / "shown" (the
+    /// window went into the tray or came back: launcher/src/shell/pageHidden.ts).
     pub kind: &'static str,
     /// For "open": what the notification was about (crate::notify::Target); none: the page as it was.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -403,10 +410,53 @@ pub fn close_requested(window: &tauri::Window) -> bool {
     if window.hide().is_err() {
         return false;
     }
-    if !HIDDEN.swap(true, Ordering::SeqCst) {
+    if set_hidden(window.app_handle(), true) {
         log("the window was closed: the launcher keeps running in the tray");
     }
-    crate::peers::mark_tray(true);
+    #[cfg(target_os = "linux")]
+    watch_host(window.app_handle());
+    true
+}
+
+/// (review) Linux: a window hidden in the tray whose tray went away afterwards (the bar ended, GNOME's AppIndicator
+/// extension was switched off) comes back by itself after [`HOST_GONE_CHECKS`] looks [`HOST_WATCH_EVERY`] apart (a tray
+/// that restarts takes a moment): with no icon to return through, only another start would bring it back.
+#[cfg(target_os = "linux")]
+fn watch_host(app: &AppHandle) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let app = app.clone();
+        let _ = std::thread::Builder::new().name("kiln-tray-host".into()).spawn(move || {
+            let mut gone = 0;
+            loop {
+                std::thread::sleep(HOST_WATCH_EVERY);
+                if !HIDDEN.load(Ordering::SeqCst) {
+                    gone = 0;
+                    continue;
+                }
+                gone = if support().is_ok() { 0 } else { gone + 1 };
+                if gone >= HOST_GONE_CHECKS {
+                    gone = 0;
+                    log("the tray went away while the window was hidden in it: the window comes back");
+                    show_window(&app);
+                }
+            }
+        });
+    });
+}
+
+/// (review) The window went into the tray (`on`) or came back: the flag, the peers mark (another start brings a hidden
+/// window forward by itself) and the page (`kiln://tray` "hidden" / "shown": its update countdown waits while hidden,
+/// and WebView2 is not told the window is hidden), together under one lock, so the mark always says the last change
+/// (a close and a show on two threads left a mark on a shown window). True when it changed.
+fn set_hidden(app: &AppHandle, on: bool) -> bool {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if HIDDEN.swap(on, Ordering::SeqCst) == on {
+        return false;
+    }
+    crate::peers::mark_tray(on);
+    let _ = app.emit(EVENT, TrayEvent { kind: if on { "hidden" } else { "shown" }, target: None });
     true
 }
 
@@ -422,9 +472,7 @@ pub fn show_window(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-    if HIDDEN.swap(false, Ordering::SeqCst) {
-        crate::peers::mark_tray(false);
-    }
+    set_hidden(app, false);
 }
 
 /// Open Kiln Launcher (and a notification's click: the page about `target`).

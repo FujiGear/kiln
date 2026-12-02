@@ -17,7 +17,7 @@ use kiln_manage::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 /// `{count}` kiln:// links wait (`crucible_links`).
 pub const LINK_EVENT: &str = "kiln://crucible-link";
@@ -451,11 +451,8 @@ fn keep(got: Vec<String>) -> usize {
 fn to_window(app: &AppHandle, got: Vec<String>) {
     let count = keep(got);
     let _ = app.emit(LINK_EVENT, serde_json::json!({ "count": count }));
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    // also out of the tray (0.2.0-dev.32.9: the tray's state and the page's countdown follow)
+    crate::tray::show_window(app);
 }
 
 /// Starts (once, when the gate opens): the link this process was started with goes to the window, the instance lock,

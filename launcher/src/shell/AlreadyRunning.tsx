@@ -24,10 +24,12 @@ export type PeerStep = "ask" | "closing" | "ending" | "confirmEnd" | "cannotEnd"
 
 /** (0.2.0-dev.32.9) The other launcher runs in the tray with its window hidden ("Keep running in the tray when closed"):
  *  starting Kiln again is the player asking for that window, so Show it goes by itself, once, while nothing else is
- *  asked of it. If it does not come forward, the screen stays as it is. */
-export function showsByItself(holders: api.LauncherHolder[] | undefined, step: PeerStep, tried: boolean): boolean {
+ *  asked of it. If it does not come forward, the screen stays as it is.
+ *  (review) Only the same version (`own`: this launcher's): a start of another version (a newer download, an update's
+ *  restart) is the player wanting that one, so the screen asks as before (Show it focused, Close it and continue). */
+export function showsByItself(holders: api.LauncherHolder[] | undefined, step: PeerStep, tried: boolean, own: string | null | undefined): boolean {
   const target = holders?.[0];
-  return !tried && step === "ask" && !!target?.answers && !!target.tray;
+  return !tried && step === "ask" && !!target?.answers && !!target.tray && !!own && target.version === own;
 }
 
 /** The launcher the buttons act on (the first that holds the folder) and what may be offered for it. */
@@ -216,9 +218,15 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     back: () => setStep("ask"),
     retry: () => void goOn(),
   };
-  // a launcher in the tray comes forward by itself (showsByItself), once
+  // a launcher of this version in the tray comes forward by itself (showsByItself), once
+  const [own, setOwn] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.appInfo().then((i) => { if (live) setOwn(i.version); }, () => {});
+    return () => { live = false; };
+  }, []);
   const shown = useRef(false);
-  const auto = showsByItself(holders, step, shown.current);
+  const auto = showsByItself(holders, step, shown.current, own);
   useEffect(() => {
     if (!auto) return;
     shown.current = true;

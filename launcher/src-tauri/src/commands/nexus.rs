@@ -29,7 +29,7 @@ use kiln_manage::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 /// Emitted when an Enshrouded nxm link arrived: `{count}` links wait (`nexus_links`).
 pub const NXM_EVENT: &str = "kiln://nxm";
@@ -670,11 +670,8 @@ fn accept(urls: Vec<String>, forward: &dyn Fn(&str)) -> usize {
 fn to_window(app: &AppHandle) {
     let count = LINKS.lock().unwrap().len();
     let _ = app.emit(NXM_EVENT, serde_json::json!({"count": count}));
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    // also out of the tray (0.2.0-dev.32.9: the tray's state and the page's countdown follow)
+    crate::tray::show_window(app);
 }
 
 #[cfg(test)]

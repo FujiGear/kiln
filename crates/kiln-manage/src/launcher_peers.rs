@@ -282,7 +282,8 @@ pub fn announce(dir: &Path, pid: u32, version: &str) -> Result<Announced> {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    for ext in ["request", "answer"] {
+    // what one that had this pid left (a crash): its requests, and its tray mark (a new launcher's window is shown)
+    for ext in ["request", "answer", "tray"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
     let presence = Presence { format: FORMAT, pid, version: version.into(), started: crate::util::now_rfc3339() };
@@ -658,6 +659,12 @@ garbage
         mark_tray(&dir, 321, true).unwrap();
         drop(a);
         assert!(!dir.join("321.tray").exists(), "the mark goes with the presence");
+        // (review) a launcher that ended without its clean-up (a crash) left its mark: a new one with that pid is not in
+        // the tray
+        std::fs::write(dir.join("321.tray"), "tray").unwrap();
+        let b = announce(&dir, 321, "0.2.0-dev.32.9").unwrap();
+        assert!(!in_tray(&dir, 321), "a crashed launcher's mark is not the new one's");
+        drop(b);
         // a link is no mark
         #[cfg(unix)]
         {

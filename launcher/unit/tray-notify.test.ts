@@ -144,12 +144,20 @@ describe("the tray's Play and another start", () => {
     expect(trayCanPlay({ canPlay: false, installed: true })).toBe(false);
   });
   test("a launcher in the tray comes forward by itself, once, only while nothing else is asked of it", () => {
+    const own = "0.2.0-dev.32.9";
+    const tray = [{ pid: 1, version: own, answers: true, canEnd: true, tray: true }];
+    expect(showsByItself(tray, "ask", false, own)).toBe(true);
+    expect(showsByItself(tray, "ask", true, own)).toBe(false);
+    expect(showsByItself(tray, "notShown", false, own)).toBe(false);
+    expect(showsByItself([{ ...tray[0], tray: false }], "ask", false, own)).toBe(false);
+    expect(showsByItself([{ ...tray[0], answers: false }], "ask", false, own)).toBe(false);
+    expect(showsByItself(undefined, "ask", false, own)).toBe(false);
+  });
+  test("(review) only a launcher of this version: another version's start asks (Close it and continue stays offered)", () => {
     const tray = [{ pid: 1, version: "0.2.0-dev.32.9", answers: true, canEnd: true, tray: true }];
-    expect(showsByItself(tray, "ask", false)).toBe(true);
-    expect(showsByItself(tray, "ask", true)).toBe(false);
-    expect(showsByItself(tray, "notShown", false)).toBe(false);
-    expect(showsByItself([{ ...tray[0], tray: false }], "ask", false)).toBe(false);
-    expect(showsByItself([{ ...tray[0], answers: false }], "ask", false)).toBe(false);
-    expect(showsByItself(undefined, "ask", false)).toBe(false);
+    expect(showsByItself(tray, "ask", false, "0.2.0-dev.33.0")).toBe(false);
+    // this launcher's version not known yet
+    expect(showsByItself(tray, "ask", false, null)).toBe(false);
+    expect(showsByItself([{ ...tray[0], version: null }], "ask", false, "0.2.0-dev.32.9")).toBe(false);
   });
 });
