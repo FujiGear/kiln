@@ -316,15 +316,14 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 enum: Health, Stamina, Mana, BodyHeat, Oxygen
 
 ## GameComboSpeed `upcoming` — How much skill nodes speed up a weapon's light-attack combo in the game's own data (`ActionSpeed.GameComboSpeedOf`, `ActionSpeed.GameComboSpeedWith`).
-- `GameComboSpeed(double Factor, int Links, int DefaultLinks, TimeSpan DefaultCombo, TimeSpan Combo, IReadOnlyList<uint> SkillNodes)`
-- `Combo { get; init; } -> TimeSpan` — The same with the nodes.
-- `DefaultCombo { get; init; } -> TimeSpan` — The default combo's hand-over times added up (the game's sequence time).
-- `DefaultLinks { get; init; } -> int` — The combo's swings without any node.
+- `Combo { get; } -> TimeSpan` — The same with the nodes.
+- `DefaultCombo { get; } -> TimeSpan` — The default combo's hand-over times added up (the game's sequence time).
+- `DefaultLinks { get; } -> int` — The combo's swings without any node.
 - `DisplayName { get; } -> string` — A readable label for this result, never null.
-- `Factor { get; init; } -> double` — The default time per attack over the time per attack with the nodes: 1 when none of them shortens the combo.
-- `Links { get; init; } -> int` — The combo's swings with the nodes (until a swing repeats).
+- `Factor { get; } -> double` — The default time per attack over the time per attack with the nodes: 1 when none of them shortens the combo.
+- `Links { get; } -> int` — The combo's swings with the nodes (until a swing repeats).
 - `SkillNames { get; } -> IReadOnlyList<string>` — The names players see for `GameComboSpeed.SkillNodes`, in the same order (never null).
-- `SkillNodes { get; init; } -> IReadOnlyList<uint>` — The nodes whose earlier hand-over the combo took, each once (skill node ids).
+- `SkillNodes { get; } -> IReadOnlyList<uint>` — The nodes whose earlier hand-over the combo took, each once (skill node ids).
 
 ## HealCause — What healed an entity (`EntityHealEvent.Cause`).
 enum: Hit, Kiln, Regeneration, Attribute
