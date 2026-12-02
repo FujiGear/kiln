@@ -199,7 +199,8 @@ The client side of `Click` and `Log` in Caps (lane chat-click-native; code `nati
 - **Switches** (kiln.json `"ui"`, read at start; the environment wins): `"chatClicks": false` or `KILN_CHAT_CLICKS=0`
   (clickable lines off), `"chatLog": false` or `KILN_CHAT_LOG=0` (no chat log), `"chatLogLines": N` (200-10000 lines,
   default 2000). Sigdb features `chat.ui.click`, `chat.ui.log` and `chat.ui.lognames` (the names and drawn notices; without
-  it the log keeps its lines and players' lines show a stand-in name).
+  it the log keeps its lines and players' lines show a stand-in name). The launcher's Settings show the first two as
+  "Clickable chat lines" and "Chat log" (Kiln's settings, In the game; restart the game after a change).
 
 ## Hooks and other mods on the same function
 `kiln.chat` hooks the game's `ChatLogAdd` and the server frame's receive loop as links of the [kiln.hooks v2](hooks.md)

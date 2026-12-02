@@ -122,6 +122,22 @@ test("kiln.json ui.chatLinks: the links-in-chat switch after offline chat, on by
   expect(managed).toContain('TryGetProperty("chatLinks"');
 });
 
+test("kiln.json ui.chatClicks and ui.chatLog: Kiln-in-the-game switches after links in chat, on by default, from the next start", () => {
+  // #44 phase 3 (merge-chat-click): kiln.ui reads both at the game's start (native/services/ui/chat_click.cpp, chat_log.cpp)
+  for (const [path, label] of [["ui.chatClicks", "Clickable chat lines"], ["ui.chatLog", "Chat log"]]) {
+    const e = schema.entries.find((x) => x.path === path);
+    expect(e).toBeDefined();
+    expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, true]);
+    expect(kilnGroupOf(path)).toBe("kiln");
+    expect(kilnLabels()[path]).toBe(label);
+  }
+  const i = KILN_GAME_PATHS.indexOf("ui.chatLinks");
+  expect(KILN_GAME_PATHS.slice(i, i + 3)).toEqual(["ui.chatLinks", "ui.chatClicks", "ui.chatLog"]);
+  const ui = join(import.meta.dirname, "..", "..", "native", "services", "ui");
+  expect(readFileSync(join(ui, "chat_click.cpp"), "utf8")).toContain('chat_kiln_json_option("chatClicks", true)');
+  expect(readFileSync(join(ui, "chat_log.cpp"), "utf8")).toContain('chat_kiln_json_option("chatLog", true)');
+});
+
 test("every row a section draws has its words in the index", () => {
   const sections = join(SRC, "pages", "settings", "sections");
   const rows = new Set<string>();

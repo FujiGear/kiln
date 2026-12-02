@@ -4584,6 +4584,8 @@
         "chatCompletion": "Chat completion",
         "offlineChat": "Offline chat",
         "chatLinks": "Links in chat",
+        "chatClicks": "Clickable chat lines",
+        "chatLog": "Chat log",
         "outlines": "Mods' outlines"
       }
     },
