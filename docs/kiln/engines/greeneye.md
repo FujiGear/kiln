@@ -156,7 +156,9 @@ addresses, bytes or blocks it needs during `OnLoad`, and catch every exception i
 - `OriginalCode.Read(address, count)`: the bytes a hook replaced.
 - `BytePattern.Parse`, `PeCode`: the parts underneath, with bounded x64 PE32+ parsing, relocation checks and a
   512 MiB code snapshot cap. `OriginalCode` checks the file headers against the mapped executable before returning
-  live addresses; this detects different build metadata and does not authenticate the file contents.
+  live addresses; this detects different build metadata and does not authenticate the file contents. The optional
+  header's ImageBase may differ (the file's preferred base or the loaded base), because Windows writes the actual base
+  there when ASLR relocates the image; every other header byte must match (since 0.2.0-dev.32.11).
 - `TryFindUnique` returns false with a reason for unavailable images and malformed patterns.
 - `Keep.Block(key, size)` / `Keep.Span<T>`: native memory that survives a mod's reload. Allocation and publication
   are serialized; the first requested logical size owns the key, including zero. Span sizes use checked arithmetic.

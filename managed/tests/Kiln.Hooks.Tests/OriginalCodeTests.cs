@@ -221,6 +221,36 @@ public class OriginalCodeTests
         Assert.Throws<FormatException>(() => PeCode.Parse(file, 0x140000000, ReadOnlySpan<byte>.Empty));
     }
 
+    // Windows writes the actual load address into the mapped optional header's ImageBase when ASLR moves the image;
+    // that one field may differ from the file, every other header byte must still match.
+    [Fact]
+    public void RelocatedImageHeadersMatchExceptTheLoaderWrittenImageBase()
+    {
+        const ulong moved = 0x7FF600000000;
+        var file = MakePe(Text());
+        var mapped = file[..0x200];
+        BinaryPrimitives.WriteUInt64LittleEndian(mapped.AsSpan(0x58 + 24), moved);
+        var code = PeCode.Parse(file, moved, mapped);
+        var buf = new byte[8];
+        Assert.True(code.TryRead(0x1020, buf));
+        Assert.Equal(moved + 0x1000, BinaryPrimitives.ReadUInt64LittleEndian(buf));
+
+        // A different build is still refused at a relocated base (any other header byte differs).
+        var otherBuild = (byte[])mapped.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(otherBuild.AsSpan(0x48), 12345); // COFF timestamp
+        Assert.Throws<FormatException>(() => PeCode.Parse(file, moved, otherBuild));
+        var otherCode = (byte[])mapped.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(otherCode.AsSpan(0x58 + 4), 0x1234); // SizeOfCode
+        Assert.Throws<FormatException>(() => PeCode.Parse(file, moved, otherCode));
+        // ImageBase itself must be the file's preferred base or the address the image is actually loaded at.
+        var elsewhere = (byte[])mapped.Clone();
+        BinaryPrimitives.WriteUInt64LittleEndian(elsewhere.AsSpan(0x58 + 24), 0x7FF700000000);
+        Assert.Throws<FormatException>(() => PeCode.Parse(file, moved, elsewhere));
+        // Not relocated: the loader leaves ImageBase alone, and a mapped header naming another base is refused.
+        Assert.Equal(0x1000u, PeCode.Parse(file, 0x140000000, file.AsSpan(0, 0x200)).TextRva);
+        Assert.Throws<FormatException>(() => PeCode.Parse(file, 0x140000000, mapped));
+    }
+
     [Fact]
     public void RespectsDeclaredDirectoriesAndMapsZeroVirtualSize()
     {
