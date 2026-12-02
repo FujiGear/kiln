@@ -23,7 +23,7 @@ struct BackdropFrame {
     uint32_t mode = KILN_SCREEN_BACKDROP_NONE;  // what was asked for: BLUR or DIM (the pass may draw BLUR as DIM)
     float weight = 0;                          // fade level x strength, 0..1
     GpuLook look{};
-    double now = 0;    // the frame's time (compose's), for the blur's temporal smoothing
+    double now = 0;    // the frame's time (compose's), for the blur's temporal smoothing and its exposure levelling's frame times
     uint64_t run = 0;  // which showing this is: a new one each time it fades in from nothing (the menu opens), 0 before the first
 };
 

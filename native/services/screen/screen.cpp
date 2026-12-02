@@ -305,6 +305,13 @@ void apply_smoothing(const std::string& text) {
     else if (seconds != kscreen::kBackdropSmoothSeconds) logf(KILN_LOG_INFO, "screen: the backdrop's smoothing takes %.2f s (kiln/config/screen.json)", seconds);
 }
 
+// {"backdropExposure": false} (or 0) turns the blurred backdrop's exposure levelling off (exposure.h).
+void apply_exposure(const std::string& text) {
+    const bool on = kscreen::exposure_from_config(text);
+    pass().set_backdrop_exposure(on);
+    if (!on) logf(KILN_LOG_INFO, "screen: the backdrop's exposure levelling is off by kiln/config/screen.json: the blur shows unlevelled");
+}
+
 // the Gate (a core without it: kiln.screen works as before and records nothing)
 void attach_gate() {
     cg::Kind& k = gate_kind();
@@ -354,6 +361,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         return KILN_ERR_UNAVAILABLE;
     }
     apply_smoothing(config);
+    apply_exposure(config);
     info->on_ready = &on_ready;
     return api->register_service(owner, KilnStr{KILN_SCREEN_SERVICE, sizeof(KILN_SCREEN_SERVICE) - 1}, &kTable);
 }

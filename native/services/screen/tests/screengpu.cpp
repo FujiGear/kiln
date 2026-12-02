@@ -621,6 +621,8 @@ void sg_backdrop_budget(float ms) { g_pass->set_backdrop_budget(ms); }
 int sg_backdrop_aside(void) { return g_pass->backdrop_stepped_aside() ? 1 : 0; }
 // The blur's smoothing (kiln/config/screen.json "backdropSmoothing"): its time constant in seconds, 0 off.
 void sg_backdrop_smoothing(float seconds) { g_pass->set_backdrop_smoothing(seconds); }
+// The blur's exposure levelling on or off (kiln/config/screen.json "backdropExposure").
+void sg_backdrop_exposure_on(int on) { g_pass->set_backdrop_exposure(on != 0); }
 // on: the swapchain's format reads as one the device cannot blend into (vkGetPhysicalDeviceFormatProperties), for the next build.
 void sg_no_blend(int on) { g_no_blend = on != 0; }
 // off, blur, the median GPU time of the frames with a backdrop (ms, the pass's own timestamps), frames; reason into `reason`.
@@ -773,6 +775,19 @@ void sg_inject(const char* function, int result, int after) {
     i.result = static_cast<VkResult>(result);
     i.after = after;
     i.on = result != 0;
+}
+
+// The blur's exposure levelling: on, seeded, the gain the next blurred frame gets and the one the last used, the adapted and last measured
+// log2 luminance, how many measurements.
+void sg_backdrop_exposure(int* on, int* seeded, float* gain, float* used, float* adapted, float* measured, uint32_t* measurements) {
+    const kscreen::ExposureStatus e = g_pass->backdrop_exposure();
+    *on = e.on;
+    *seeded = e.seeded;
+    *gain = e.gain;
+    *used = e.used;
+    *adapted = e.adapted;
+    *measured = e.measured;
+    *measurements = e.measurements;
 }
 
 // A new pass: what a fresh process would have. Everything of the old one goes first.

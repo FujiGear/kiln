@@ -91,6 +91,24 @@ its developer tools do. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-beh
   edges (`#10141e`, 0.53 at the corners); back up to full size through two bilinear steps. The halvings, the Gaussian and the look run in
   linear light; the two steps up read the eighth already encoded (a filtered read of a picture that smooth differs from one in linear
   light by less than a step of the format).
+- **Levelled** (the blur only, since 0.2.0-dev.32.11): the world behind the menu keeps a steadier brightness whatever the scene does, like
+  a camera's auto exposure. Each blurred frame the eighth the blur runs on (linear light, soft-clipped) is measured on the GPU: its log2
+  luminance averaged over a 16x16 grid of blocks, copied back to the CPU and read once that frame's fence has signalled (a few frames
+  later, no wait). Its geometric mean moves an adapted level by `1 - exp(-dt / 0.9 s)` of the way each frame (`dt` from the frames'
+  clock, so 30 and 144 fps adapt alike); the look's gain is multiplied by `(0.12 / level) ^ 0.75`, clamped to **0.6..1.6**: a usual
+  daytime scene stays near 1 (the look above), a dark scene is lifted at most 1.6x so night does not turn grey, a bright one (snow, sky)
+  comes down at most to 0.6x so it does not wash out. A lightning flash of a tenth of a second moves the level about a tenth of the way.
+  The first frame of a backdrop is drawn unlevelled until its first measurement is back, which seeds the level at once (no slow climb);
+  after the backdrop was away for over 1 s the next measurement seeds again, within that it carries on. The dim (`DimOnly`, `DIM`) is
+  not levelled. If its grid or host buffer cannot be made, the blur shows unlevelled (`screen: the backdrop's exposure levelling cannot
+  run (<why>): the blur shows unlevelled`). `kiln/config/screen.json` `{"backdropExposure": false}` (or `0`) turns it off (no measure
+  step, the blur as before); absent or anything else leaves it on.
+  The tuning is not game data and lives in one place, `native/services/screen/exposure.h` `kExposureTuning`: target log-average
+  luminance **0.12** (linear, soft-clipped, SDR white 1.0), strength **0.75**, gain **0.6..1.6**, time constant **0.9 s**, re-seed after
+  **1 s** away.
+  With the smoothing below: the measurement reads this frame's eighth before any smoothing, the gain is applied in the look at the
+  Gaussian's second step, and the smoothing then blends the levelled result. A frame that seeds the level writes the smoothing's kept
+  eighth over, so the levelled picture shows at once instead of drifting in from the unlevelled first frames.
 - **Dimmed only** (`DimOnly`): no kiln.screen pass at all: Kiln's menu and screens darken the world with their own plain layer, as before
   0.2.0-dev.32.2; the world stays sharp. kiln.screen's own dim (`KILN_SCREEN_BACKDROP_DIM`, for native plugins) is the frame's copy and a
   full-size step, as costly as the blur on a weak GPU (the table below), so the setting meant to save the GPU does not use it.
@@ -132,9 +150,9 @@ its developer tools do. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-beh
 - With frame generation (OptiScaler, Streamline) Kiln's overlay does not draw, so there is neither menu nor backdrop (as before).
 
 **Cost.** Nothing asked: nothing, as with no effect playing. Asked: one copy of the frame (as for an effect) and either the blur's steps (a
-full-size read at half size, five small steps at a half, a quarter and an eighth, one full-size write of a filtered read) or one
-full-size step for the dim. The blur's levels are RGBA16F, 24 MB at 3840x2160 with the smoothing's kept eighth (1 MB of it; 57 MB with
-the copy), freed 3 s after the last backdrop
+full-size read at half size, five small steps at a half, a quarter and an eighth, one full-size write of a filtered read, and the
+exposure's 16x16 measure and its 2 KB copy to the host) or one full-size step for the dim. The blur's levels are RGBA16F, 24 MB at
+3840x2160 with the smoothing's kept eighth (1 MB of it; 57 MB with the copy), freed 3 s after the last backdrop
 or effect; its pipelines are built once, on a thread of their own, the first time a backdrop is asked for (frames pass through meanwhile).
 GPU time per frame (`tests/test_gpu.py --bench`: frames back to back, the pass's own timestamps, median; the copy included):
 
@@ -183,12 +201,12 @@ those semaphores and signalling its own, or returns false having touched nothing
 
 ## Tests
 ```sh
-native/services/screen/tests/run.sh                        # the effect list: ranges, fades, order, limits, threads (ASan, UBSan, TSan)
+native/services/screen/tests/run.sh                        # the effect list, the backdrop's asks and its exposure levelling (ASan, UBSan, TSan)
 native/services/screen/tests/build.sh
 python3 native/services/screen/tests/test_gpu.py --device NVIDIA --validate
 python3 native/services/screen/tests/test_gpu.py --device RADV --validate
 ```
-`test_gpu.py` runs the same `pass.cpp`, `core.cpp`, `chain.cpp` and `backdrop.cpp` as the DLL, headless, under the Khronos validation layer with
+`test_gpu.py` runs the same `pass.cpp`, `core.cpp`, `chain.cpp`, `backdrop.cpp` and `exposure.cpp` as the DLL, headless, under the Khronos validation layer with
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a
 real swapchain on `VK_EXT_headless_surface` where the driver offers one (with a resize), failures made by a wrapped `vkGetDeviceProcAddr` (each turns it off
 and every later frame is the game's, byte for byte), and the cost. The backdrop: blurred and dimmed against the Python reference of every step on the five
@@ -196,7 +214,11 @@ formats (also at an odd size), the smoothing (a one-frame flash blended in by `1
 the same share of the old picture, a 2 s gap, a new showing, a dimmed frame, the device going away and a new size each starting from their own frame,
 switched off and on again), an HDR highlight on HDR10 and scRGB, the strength and the fades blended in the swapchain's own values, an effect under it, the build waiting
 and the frames after it the game's byte for byte, its levels freed and built again, the low-end rule (a tiny budget: blurred, stepped aside, a new
-swapchain measured again, also after an idle release), no memory for the blur (dimmed only), a format that cannot blend (no fade), a backdrop that cannot be built (off, the effects go on). `--bench` times effect, blur and
+swapchain measured again, also after an idle release), no memory for the blur (dimmed only), a format that cannot blend (no fade), a backdrop that cannot be built (off, the effects go on). The
+exposure levelling: the GPU's measurement against the Python reference on the five formats, the gain of every frame against a model of the
+adaptation with its read back, the clamps for night and bright snow, the same level after a second at 30 and at 144 fps, a re-seed after
+the menu was away, a flash moving it only a little, switched off and on, the dim not levelled; with the smoothing, the seeding frame
+written over the kept eighth and a change blended into the levelled one. `--bench` times effect, blur and
 dim back to back. `mods/tests/screen-test` on a dedicated server checks the blocks and the relay; with
 `fixtures/screen_client.py` connected, `/screentest relay` checks every byte the relay sends.
 

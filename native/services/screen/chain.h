@@ -6,6 +6,9 @@
 // Blur: the copy -> 1/2 (decoded, soft-clipped) -> 1/4 -> 1/8 -> Gaussian across -> Gaussian down + the look + the swapchain's encoding
 // -> 1/4 -> 1/2 -> the swapchain image (blended by the fade's weight while it fades). Levels are RGBA16F; two images at 1/8, one at 1/4
 // and one at 1/2, each reused on the way up. Dim: one full-size step from the copy. shaders/backdrop.hlsl has the steps.
+// Exposure levelling of the blur (exposure.h): after the last halving the eighth is measured into a 16x16 grid, copied to a host buffer per
+// swapchain image and read when that image's fence has signalled (collect); the look's gain carries the adapted level. A failure to build
+// it leaves the blur unlevelled (gain 1).
 //
 // Smoothing (since 0.2.0-dev.32.11): a third image at 1/8 keeps last frames' result of "Gaussian down + the look": each frame's is blended
 // into it by 1 - exp(-dt / 0.6 s) (fixed-function blending with a blend constant, the shader's steps unchanged; backdrop.h's Settle), and
@@ -25,6 +28,7 @@
 #include <vector>
 
 #include "backdrop.h"
+#include "exposure.h"
 
 namespace kscreen {
 
@@ -64,10 +68,15 @@ public:
     // copy in SHADER_READ_ONLY_OPTIMAL holding the same; it leaves the image in PRESENT_SRC_KHR. target: the pass's framebuffer of that image
     // (its render pass's). mode: BLUR or DIM, as it is to be drawn.
     void record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint32_t mode, const BackdropFrame& f);
-    // Timestamps around a frame's whole command buffer, one pair per swapchain image. collect: after that image's last frame is done.
+    // Timestamps around a frame's whole command buffer, one pair per swapchain image. collect: after that image's last frame is done (its
+    // times, and its exposure measurement).
     void stamp_begin(VkCommandBuffer cb, uint32_t slot);
     void stamp_end(VkCommandBuffer cb, uint32_t slot);
     void collect(uint32_t slot);
+    ExposureStatus exposure() const;
+    // The exposure levelling on or off (kiln/config/screen.json "backdropExposure"), from any thread; it applies from the next frame. Off:
+    // no measure step, gain 1.
+    void set_exposure(bool on);
     // Median GPU time of the last frames with a backdrop (ms), 0 = none measured; how many were measured since forget_times.
     float gpu_ms() const;
     uint32_t measured() const;
