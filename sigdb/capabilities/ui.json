@@ -64,18 +64,18 @@
         {
           "symbol": "chatui/MarkupTagMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:236"
+          "at": "native/services/ui/chat_colors.cpp:234"
         },
         {
           "symbol": "chatui/MarkupCloseMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:234"
+          "at": "native/services/ui/chat_colors.cpp:232"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:176",
-        "native/services/ui/chat_colors.cpp:193",
-        "native/services/ui/chat_colors.cpp:316",
+        "native/services/ui/chat_colors.cpp:174",
+        "native/services/ui/chat_colors.cpp:191",
+        "native/services/ui/chat_colors.cpp:314",
         "native/services/ui/chat_rich.cpp:284"
       ],
       "confidence": "guess",
@@ -130,7 +130,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/chat_rich.cpp:395"
+        "native/services/ui/chat_rich.cpp:401"
       ],
       "confidence": "guess",
       "note": "the game's legacy image names a rich chat line may show (<img name>), read from the markup's image table"
@@ -190,7 +190,7 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:463"
+          "at": "native/services/ui/chat_rich.cpp:469"
         }
       ],
       "writes": [
@@ -206,12 +206,12 @@
             "ui/footer.text_flags",
             "ui/footer.text_bits"
           ],
-          "at": "native/services/ui/chat_rich.cpp:360"
+          "at": "native/services/ui/chat_rich.cpp:366"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:463",
-        "native/services/ui/chat_rich.cpp:360"
+        "native/services/ui/chat_rich.cpp:469",
+        "native/services/ui/chat_rich.cpp:366"
       ],
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
@@ -306,7 +306,7 @@
         {
           "symbol": "chatui/NameStyleReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:252"
+          "at": "native/services/ui/chat_colors.cpp:250"
         }
       ],
       "writes": [
@@ -318,13 +318,13 @@
           "constants": [
             "chatui/lr.name_style"
           ],
-          "at": "native/services/ui/chat_colors.cpp:214"
+          "at": "native/services/ui/chat_colors.cpp:212"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:252",
-        "native/services/ui/chat_colors.cpp:214",
-        "native/services/ui/chat_rich.cpp:569"
+        "native/services/ui/chat_colors.cpp:250",
+        "native/services/ui/chat_colors.cpp:212",
+        "native/services/ui/chat_rich.cpp:570"
       ],
       "confidence": "guess",
       "note": "players' names in the colours the server gives them (GitHub #44 phase 5): the nearest of the game's named styles"
@@ -352,7 +352,7 @@
         {
           "symbol": "chatui/LineTextEscapeReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:456"
+          "at": "native/services/ui/chat_rich.cpp:462"
         }
       ],
       "writes": [
@@ -365,14 +365,14 @@
             "chatui/lr.text_result",
             "chatui/lr.text_result_text"
           ],
-          "at": "native/services/ui/chat_rich.cpp:346"
+          "at": "native/services/ui/chat_rich.cpp:352"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:456",
-        "native/services/ui/chat_rich.cpp:346",
-        "native/services/ui/chat_rich.cpp:390",
-        "native/services/ui/chat_rich.cpp:543"
+        "native/services/ui/chat_rich.cpp:462",
+        "native/services/ui/chat_rich.cpp:352",
+        "native/services/ui/chat_rich.cpp:396",
+        "native/services/ui/chat_rich.cpp:538"
       ],
       "confidence": "guess",
       "note": "Kiln's rich lines in the game's chat (GitHub #44 phase 2): the game's own markup tags, read from its alias table"

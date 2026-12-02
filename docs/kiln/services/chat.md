@@ -238,7 +238,9 @@ TextColor c = Chat.Styles.NameColorOf(PlayerRef.Of(player));     // Inherit when
   player's name in their typed lines (`Name: text`), for every reader whose client draws name colours
   (`ChatClientFeatures.NameColor`). The name text and the line stay the game's own: nothing changes in the game's chat
   system, for other loaders or for vanilla clients. A colour stays for the person (Steam id, else character) while the
-  server runs and the calling mod is loaded; when several mods colour one player, the latest call wins; any thread. The
+  server runs and the calling mod is loaded; when several mods colour one player, the latest call wins; any thread.
+  Without either persistent id, the fallback is the session entity (including its spawn serial). An account that is
+  missing or ambiguous is left uncoloured. Unloading a mod removes its colours; late calls from that mod are ignored. The
   client draws the **nearest colour the game's chat has** (its named styles: about 25 colours with the extra ones below,
   not any RGB) and keeps the game's name colour when none is close (purple, for one). `chat.json` `"rich": false` turns
   them off. The server sends each Kiln client that draws them the table of the players connected now (account hash ->
@@ -256,20 +258,25 @@ TextColor c = Chat.Styles.NameColorOf(PlayerRef.Of(player));     // Inherit when
   `</style>`, the parser's generic close. A second hook (`chatui/MarkupCloseMiss`) lets `</redText>` close too (the
   game's name format closes with the alias). Before any of it, kiln.ui checks on the running build that the parser's own
   aliases resolve the same way (each builtin's identifier is its alias path and is in the bundle's registered style list)
-  and that each extra style is in that list. A third hook (`chatui/NameStyleReturn`, in the chat line renderer, a player's
-  typed line only) puts the nearest style's alias where the game puts `chatNameSelf` / `chatNameOther`, for a speaker the
+  and that each extra style has exactly one entry in that list and a font when its font is active. A third hook
+  (`chatui/NameStyleReturn`, in the chat line renderer, a player's typed line only) puts the nearest style's alias where
+  the game puts `chatNameSelf` / `chatNameOther`, for a speaker the
   server listed. Off: `kiln.json` `"ui": {"chatColors": false}` or `KILN_CHAT_COLORS=0` (both parts), rich lines off, a
   build without `chat.ui.colors` (extra colours) or `chat.ui.namecolor` (name colours), a fault or a frame not as the
   build says (that part, for the process), or a game that ended while they were drawn (`kiln/state/chat-colors.trying`,
-  for one start). The Caps flag `NameColor` follows the name part, so a server sends tables only to clients that draw them.
+  for one start). After an extra-colour parser fault, new rich lines use builtin aliases; cached lines that need an
+  extension tag use their plain fallback without invalidating markup the game may still hold. Other rich lines stay rich.
+  The crash guard's marker is written before any substitution can pass, even on another parser thread. The Caps flag
+  `NameColor` follows the name part, so a server sends tables only to clients that draw them.
 - **kiln:chatlines message 5 NameColors** (S->C): u16 count (at most 256), then count x {u64 account hash, u32 colour
   (`TextColor.Value`: exact or named, never inherit)}; accounts non-zero and unique; the whole table each time (an empty
   one clears it); up to 3 zero padding bytes, nothing else after. kiln.ui refuses a table that breaks a rule (the old one
   stays). An older Kiln never asks for it (no Caps flag 16) and never gets it.
 - Tests: `Kiln.Api.Tests` `ChatNameColorsTests` (the message and its shared byte vector, the API, the table, who gets
   which table), `Kiln.Ui.Tests` `ChatNameColorsBridgeTests`; `native/services/ui/tests/chat_colors_test.cpp` (the table,
-  the extra styles' checks on a fake bundle, the three hooks on a fake frame), `chat_colors_sigdb_test.py` (the names on
-  clients 26430625, 27054636, 27063612).
+  the extra styles' checks on a fake bundle, the three hooks on a fake frame), `chat_colors_guard_test.py` (production
+  guard functions with fake disk I/O), `chat_rich_cache_test.cpp` (cached extension markup after a fault),
+  `chat_colors_sigdb_test.py` (the names on clients 26430625, 27054636, 27063612).
 
 ## Commands
 ```csharp
