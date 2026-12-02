@@ -158,19 +158,127 @@ inline bool resolve_indices(ProgramLayout& p, uintptr_t world, std::string& why)
     return true;
 }
 
-// Kiln's own programs: laid out by name at registration; the engine lays them out by type index. Both must agree.
+// The groups the engine sorts by type index (layout()): within one, two names on one engine index would be one bit of
+// its access set, so one slot, where kiln.world's layout gives them two.
+struct SortedGroup {
+    int ids[2];  // -1: none
+};
+inline constexpr SortedGroup kSortedGroups[] = {{{L_TPL, L_TPL_OPT}}, {{L_READ, L_READ_OPT}}, {{L_WRITE, L_WRITE_OPT}},
+                                                {{L_OTPL, -1}}, {{L_OREAD, -1}}, {{L_OWRITE, -1}}, {{L_OWRITE_UNSER, -1}},
+                                                {{L_EIN, -1}}};
+
+// The groups whose engine order (type index) differs from name order, each as "<list>: name #index, ..." in name order
+// (resolved indices, slots as laid out by name). For the raw-layout guard's refusal.
+inline std::string order_conflicts(const ProgramLayout& p, const std::vector<std::vector<int32_t>>& by_name,
+                                   const std::vector<std::vector<int32_t>>& by_index) {
+    std::string out;
+    for (const auto& group : kSortedGroups) {
+        bool differs = false;
+        for (int id : group.ids)
+            if (id >= 0) differs = differs || by_name[id] != by_index[id];
+        if (!differs) continue;
+        struct Item {
+            int32_t slot;
+            int list;
+            size_t i;
+        };
+        std::vector<Item> items;
+        for (int id : group.ids)
+            for (size_t i = 0; id >= 0 && i < p.lists[id].names.size(); ++i) items.push_back({by_name[id][i], id, i});
+        std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.slot < b.slot; });
+        if (!out.empty()) out += "; ";
+        out += kListName[group.ids[0]];
+        out += ":";
+        for (size_t k = 0; k < items.size(); ++k) {
+            const Item& it = items[k];
+            out += (k ? ", " : " ") + p.lists[it.list].names[it.i] + " #" + std::to_string(p.lists[it.list].index[it.i]);
+            if (by_name[it.list][it.i] != by_index[it.list][it.i]) out += "*";
+        }
+    }
+    return out;
+}
+
+// Kiln's own programs: laid out by name at registration; the engine lays them out by type index. Both must agree: a raw
+// consumer may already hold a slot number program_slot gave before the world (the raw-layout guard).
 inline bool validate(ProgramLayout& p, uintptr_t world, std::string& why) {
     if (!resolve_indices(p, world, why)) return false;
     // The engine orders TPL/READ/WRITE/OTHER slots by type index; we laid them out by name. They must agree.
     const auto provisional = slots_of(p);
     layout(p, [&](int list, size_t i) { return static_cast<uint32_t>(p.lists[list].index[i]); });
     if (slots_of(p) != provisional) {
-        why = "the engine's type order differs from name order for these components";
+        const auto engine = slots_of(p);
+        why = "the engine's type order differs from name order for these components (name order, engine type index; * moves "
+              "in the engine's order): " + order_conflicts(p, provisional, engine);
         layout(p, [&](int list, size_t i) { return qualified(p.lists[list].names[i]); });
         return false;
     }
     return true;
 }
+
+// ---- a Kiln-owned program laid out by each world's type indices (since 0.2.0-dev.32.11, lane world-writes-slots) ----
+// The tracked writer (writes.cpp) never hands a slot out before the world: it looks its slots up at its first update in
+// that world. So it is not held to name order (validate). Each server world's registration lays it out by THAT world's
+// type indices (the engine's own order, layout()) and keeps every name's slot for that world (WorldSlots); the first
+// update checks each accessor the engine put in the iterator against it (writer_slots.h). A name the world lacks, or two
+// names of one sorted group on one engine index, is refused before the engine sees the descriptor.
+struct SlotEntry {
+    int list = 0;         // ListId / ExtraListId
+    std::string name;     // as listed
+    uint32_t key = 0;     // the hash the world's map is keyed by (component names: FNV-1a of "keen::ecs::" + name)
+    uint16_t index = 0;   // the engine type index at registration (a singleton missing then: 0, found = false)
+    bool found = false;
+    int32_t slot = -1;    // the iterator qword
+};
+struct WorldSlots {
+    uintptr_t world = 0;  // the server world this layout is for (0: none)
+    uint32_t iter_qwords = 0;
+    std::vector<SlotEntry> entries;
+};
+
+inline bool engine_slots(ProgramLayout& p, uintptr_t world, WorldSlots& out, std::string& why) {
+    out = WorldSlots{};
+    if (!resolve_indices(p, world, why)) return false;
+    for (const auto& group : kSortedGroups) {
+        std::vector<std::pair<uint16_t, std::string>> seen;
+        for (int id : group.ids)
+            for (size_t i = 0; id >= 0 && i < p.lists[id].names.size(); ++i) seen.emplace_back(p.lists[id].index[i], p.lists[id].names[i]);
+        std::sort(seen.begin(), seen.end());
+        for (size_t k = 1; k < seen.size(); ++k)
+            if (seen[k].first == seen[k - 1].first) {
+                why = std::string(kListName[group.ids[0]]) + ": '" + seen[k - 1].second + "' and '" + seen[k].second +
+                      "' are one engine type index (#" + std::to_string(seen[k].first) +
+                      "): the engine would give them one slot (ambiguous)";
+                return false;
+            }
+    }
+    layout(p, [&](int list, size_t i) { return static_cast<uint32_t>(p.lists[list].index[i]); });
+    const uintptr_t registry = registry_of(world);
+    for (int id = 0; id < L_LISTS; ++id) {
+        const List& l = p.lists[id];
+        const MapKind mk = kListMap[id];
+        for (size_t i = 0; i < l.names.size(); ++i) {
+            SlotEntry e;
+            e.list = id;
+            e.name = l.names[i];
+            e.key = mk == M_SINGLETON ? fnv1a(e.name) : fnv1a(e.name, fnv1a("keen::ecs::"));
+            e.index = l.index[i];
+            const uintptr_t map = mk == M_SINGLETON ? map_base(registry, mk) : 0;
+            e.found = mk != M_SINGLETON || (map && map_find_u16(map, e.key, nullptr));
+            e.slot = l.slot[i];
+            out.entries.push_back(std::move(e));
+        }
+    }
+    out.world = world;
+    out.iter_qwords = p.iter_size / 8;
+    return true;
+}
+
+// programs.cpp: a server-only program of kiln.world's own laid out by each world's type indices (engine_slots), not held
+// to name order. Before the first server world registers. False for a handle that is not such a program.
+bool program_set_engine_slots(KilnHandle program);
+// The slots of `program`'s registration into `world` (engine_slots); false when it is not registered there (another
+// world registered since, or none did): a world change invalidates them. Any thread.
+bool program_world_slots(KilnHandle program, uintptr_t world, WorldSlots* out);
 
 // The group counts the engine computed for a job's iterator (docs/re/world.md "job"); a layout must match them.
 struct JobCounts {

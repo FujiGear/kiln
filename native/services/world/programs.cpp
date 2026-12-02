@@ -81,6 +81,10 @@ struct Program : ProgramLayout {  // name, lists, singleton masks, group counts:
     void* user = nullptr;
     bool internal = false;
     ProgramPrunedFn pruned = nullptr;  // set: unknown other-write names are dropped, not fatal (the write program)
+    // Set (the write program, 0.2.0-dev.32.11): laid out by each server world's type indices at its registration, not
+    // held to name order (layout.h, engine_slots); world_slots is that registration's layout, g_mutex.
+    bool engine_slots = false;
+    WorldSlots world_slots;
     std::string reserved_mod, reserved_key, reservation; // immutable, captured before engine normalization/pruning
     EngineDesc desc{};
     int slot = -1;  // trampoline index
@@ -488,14 +492,25 @@ void register_into(uintptr_t world) {
         if (!(p->worlds & kWorldBitServer)) continue;  // a client or prediction program only (chapter 14)
         if (p->pruned) prune_unknown(*p, world);
         std::string why;
-        // A program in the client world's table too: validated on a copy, because on a host its client slices may read
-        // its layout while this world sets up (validate() lays it out again by type index for the comparison).
-        ProgramLayout copy;
-        if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-        if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why)) {
-            p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
-            continue;
+        p->world_slots = WorldSlots{};
+        WorldSlots slots;
+        if (p->engine_slots) {
+            // Kiln's own write program: laid out by this world's type indices, no provisional slot to agree with
+            if (!engine_slots(*p, world, slots, why)) {
+                p->state.store(KILN_PROGRAM_REFUSED);
+                KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                continue;
+            }
+        } else {
+            // A program in the client world's table too: validated on a copy, because on a host its client slices may read
+            // its layout while this world sets up (validate() lays it out again by type index for the comparison).
+            ProgramLayout copy;
+            if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
+            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why)) {
+                p->state.store(KILN_PROGRAM_REFUSED);
+                KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                continue;
+            }
         }
         const uint16_t before = *count_at;
         if (before >= L.programs_max) {
@@ -525,6 +540,25 @@ void register_into(uintptr_t world) {
         KW_I("program %s registered as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, iterator %u bytes, flags 0x%x)",
              p->name.c_str(), p->engine_id.load(), p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, p->iter_size,
              p->flags);
+        if (p->engine_slots) {
+            // its OTHER slots in this world, in slot order: "name #engine index @slot" (kiln.log for a layout question)
+            std::vector<const SlotEntry*> other;
+            for (const SlotEntry& e : slots.entries)
+                if (e.list == L_OREAD || e.list == L_OWRITE) other.push_back(&e);
+            std::sort(other.begin(), other.end(), [](const SlotEntry* a, const SlotEntry* b) { return a->slot < b->slot; });
+            std::string text;
+            for (const SlotEntry* at : other) {
+                const SlotEntry& e = *at;
+                if (text.size() > 1500) {
+                    text += ", ...";
+                    break;
+                }
+                text += (text.empty() ? "" : ", ") + std::string(kListName[e.list]) + " " + e.name + " #" +
+                        std::to_string(e.index) + " @" + std::to_string(e.slot);
+            }
+            KW_I("program %s: laid out by this world's type indices: %s", p->name.c_str(), text.empty() ? "no other-entity slots" : text.c_str());
+            p->world_slots = std::move(slots);
+        }
     }
     KW_I("world 0x%llx: %u Kiln programs; the program table holds %u of %lld",
          static_cast<unsigned long long>(world), static_cast<unsigned>(g_programs.size()), *count_at,
@@ -793,6 +827,12 @@ void on_world(uintptr_t world) {
         }
         KW_I("RegisterAllPrograms for a world of kind %u: not the server world; no Kiln programs there", kind);
         return;
+    }
+    {
+        // a new server world: no registration's slots of the last one stand (program_world_slots), also when this one
+        // registers nothing
+        std::lock_guard lock(g_mutex);
+        for (Program* p : g_programs) p->world_slots = WorldSlots{};
     }
     if (const char* why = table_closed(world, true)) {
         KW_E("server world 0x%llx: %s; no Kiln programs registered", static_cast<unsigned long long>(world), why);
@@ -1132,6 +1172,23 @@ KilnResult program_info(KilnHandle h, KilnWorldProgramInfo* out) {
 
 void program_set_prune(KilnHandle h, ProgramPrunedFn removed) {
     if (Program* p = by_handle(h)) p->pruned = removed;
+}
+
+bool program_set_engine_slots(KilnHandle h) {
+    Program* p = by_handle(h);
+    if (!p || p->worlds != kWorldBitServer || g_registered_once.load()) return false;
+    std::lock_guard lock(g_mutex);
+    p->engine_slots = true;
+    return true;
+}
+
+bool program_world_slots(KilnHandle h, uintptr_t world, WorldSlots* out) {
+    Program* p = by_handle(h);
+    if (!p || !out || !world) return false;
+    std::lock_guard lock(g_mutex);
+    if (!p->engine_slots || p->world_slots.world != world || p->state.load() != KILN_PROGRAM_ACTIVE) return false;
+    *out = p->world_slots;
+    return true;
 }
 
 uint32_t programs_registered() {

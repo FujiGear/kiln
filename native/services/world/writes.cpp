@@ -14,6 +14,7 @@
 #include "transform_layout.h"
 #include "world_internal.h"
 #include "write_queue.h"
+#include "writer_slots.h"
 
 namespace kw {
 namespace {
@@ -190,51 +191,49 @@ void tell_pair_component(const WriteJob& job, const WriteType& type, const std::
     tell_changes(job, type, store);
 }
 
-// Once per world: every accessor must be the type the component map says, as kiln.items checks its own.
+// Once per world, before any write: the program's registration into this world laid it out by the world's type indices
+// (program_world_slots; since 0.2.0-dev.32.11 it is not held to name order, which the engine's type order need not be);
+// every accessor the engine put in the iterator must be the type that layout and the component map say (as kiln.items
+// checks its own), and every listed type must have exactly one slot (writer_slots.h). Anything else turns the writes off
+// with a reason naming the group, the component, its engine index and the slot.
 bool verify(ProgramCtx* ctx, const uint64_t* iter) {
     const uintptr_t storage = *reinterpret_cast<const uintptr_t*>(ctx->job);
     const uintptr_t world = storage - static_cast<uintptr_t>(L.world_storage);
     const uintptr_t registry = registry_of(world);
-    std::map<uint32_t, int32_t> slots;
-    for (const auto& type : g_types.snapshot()) {
-        if (type.state != KILN_WORLD_WRITES_READY) continue;
-        const int32_t slot = program_slot(g_program, KILN_SLOT_OTHER_WRITE, kstr(type.name));
-        uint16_t index = 0, held = 0;
-        if (slot < 1 || !iter[slot] || !map_find_u16(registry + L.reg_components, type.hash, &index) ||
-            !seh_copy(&held, reinterpret_cast<const void*>(iter[slot]), 2) || held != index) {
-            KW_E("tracked writes: the accessor of %s is not what the world's component map says (slot %d, type %u, held %u); "
-                 "they are off until the server restarts", type.name.c_str(), slot, index, held);
-            g_broken.store(true);
-            g_types.set_program(false, true);
-            return false;
-        }
-        slots[type.hash] = slot;
+    std::vector<SlotWant> writes;
+    for (const auto& type : g_types.snapshot())
+        if (type.state == KILN_WORLD_WRITES_READY) writes.push_back({type.name, type.hash});
+    const SlotWant spawn{kSpawnTime, spawn_time_hash()};
+    WorldSlots map;
+    WriterSlots got;
+    std::string why;
+    const auto held = [](uint64_t accessor, uint16_t* index) { return seh_copy(index, reinterpret_cast<const void*>(accessor), 2); };
+    const auto now = [registry](uint32_t hash, uint16_t* index) { return map_find_u16(registry + L.reg_components, hash, index); };
+    if (!program_world_slots(g_program, world, &map))
+        why = "no layout of this world's registration (the program was laid out for another world)";
+    else
+        check_writer_slots(map, writes, g_generations.load() ? &spawn : nullptr, g_attr_changed ? kAttributeRegistry : "", iter,
+                           128, held, now, got, why);
+    if (!why.empty()) {
+        KW_E("tracked writes: the program's layout in world 0x%llx is not the engine's: %s; they are off until the server restarts",
+             static_cast<unsigned long long>(world), why.c_str());
+        g_broken.store(true);
+        g_types.set_program(false, true);
+        return false;
     }
-    const int32_t registry_slot = g_attr_changed ? program_slot(g_program, KILN_SLOT_SINGLETON, kstr(kAttributeRegistry)) : -1;
-    int32_t spawn_slot = -1;
-    if (g_generations.load()) {
-        spawn_slot = program_slot(g_program, KILN_SLOT_OTHER_READ, kstr(kSpawnTime));
-        uint16_t index = 0, held = 0;
-        if (spawn_slot < 1 || !iter[spawn_slot] || !map_find_u16(registry + L.reg_components, spawn_time_hash(), &index) ||
-            !seh_copy(&held, reinterpret_cast<const void*>(iter[spawn_slot]), 2) || held != index) {
-            KW_E("tracked writes: the SpawnTime accessor is not what the world's component map says (slot %d, type %u, held %u); "
-                 "they are off until the server restarts", spawn_slot, index, held);
-            g_broken.store(true);
-            g_types.set_program(false, true);
-            return false;
-        }
-    }
+    const size_t verified = got.slots.size();
     {
         std::lock_guard lock(g_slots_mutex);
-        g_slots = std::move(slots);
-        g_registry_slot = registry_slot;
-        g_spawn_slot = spawn_slot;
+        g_slots = std::move(got.slots);
+        g_registry_slot = got.registry_slot;
+        g_spawn_slot = got.spawn_slot;
     }
     g_seen_world.store(world);
     g_verified.store(true);
-    KW_I("tracked writes: program %s runs in world 0x%llx, %u accessor(s) verified against the component map, attribute "
-         "formulas %s, generations (SpawnTime) %s", kProgramName, static_cast<unsigned long long>(world),
-         static_cast<unsigned>(g_slots.size()), registry_slot >= 0 && iter[registry_slot] ? "on" : "off", spawn_slot >= 0 ? "on" : "off");
+    KW_I("tracked writes: program %s runs in world 0x%llx, %u accessor(s) verified against the world's type indices and "
+         "component map, attribute formulas %s, generations (SpawnTime) %s", kProgramName, static_cast<unsigned long long>(world),
+         static_cast<unsigned>(verified), got.registry_slot >= 0 && iter[got.registry_slot] ? "on" : "off",
+         got.spawn_slot >= 0 ? "on" : "off");
     return true;
 }
 
@@ -623,6 +622,8 @@ void writes_before_world(uintptr_t world) {
             return;
         }
         program_set_prune(g_program, [](std::string_view name) { g_types.set_unknown(name); });
+        // its slots come from each world's type indices, never from name order (verify checks them in that world)
+        program_set_engine_slots(g_program);
     }
     rescan(world);
 }
