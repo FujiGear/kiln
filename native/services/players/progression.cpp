@@ -33,6 +33,8 @@
 #include "../skills/kiln_skills.h"
 #include "progression.h"
 #include "progression_caches.h"
+#include "knowledge_points.h"
+#include "kiln_hook.hpp"
 #include "progression_internal.h"
 #include "gate_players.h"  // the Gate's playerState binder (lane G8)
 #include "services/kiln_caps.h"
@@ -351,6 +353,46 @@ const uint8_t* know_block(void* knowledge, KilnEntity entity) {
     return reinterpret_cast<const uint8_t*>(block);
 }
 
+// Same ABI and inputs as players/KnowledgePoints, but the accumulator is 32 bits. No cache or allocation: every
+// call reads the table the world's knowledge system captured (including Kiln's served resource copy).
+struct KnowledgePointsResult { uint8_t error, padding[3]; uint32_t reserved, value; };
+RawHook g_knowledge_hook;
+int64_t g_reward_amount = -1, g_reward_stride = -1;
+void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const uint32_t* entity) {
+    __try {
+        const auto* blocks = *reinterpret_cast<const uint8_t* const*>(sys + L.know_blocks);
+        const uint32_t slot = sys[L.know_single] ? 0 : *entity - 1;
+        const uint8_t* block = blocks + size_t{slot} * L.know_stride;
+        out->reserved = out->value = 0;
+        out->error = 1;
+        if (!block[L.know_valid]) return out;
+        const auto* data = *reinterpret_cast<const uint8_t* const*>(sys + L.know_data);
+        const auto* res = *reinterpret_cast<const uint8_t* const*>(data + L.know_res);
+        uint32_t sum = 0;
+        if (res) {
+            const auto* header = res + L.know_points;
+            const int32_t rel = *reinterpret_cast<const int32_t*>(header);
+            const uint32_t count = *reinterpret_cast<const uint32_t*>(header + sizeof(int32_t));
+            const auto* rewards = rel ? header + rel : nullptr;
+            for (uint32_t i = 0; i < count; ++i) {
+                const auto* reward = rewards + size_t{i} * g_reward_stride;
+                const auto* id = reinterpret_cast<const uint32_t*>(reward);
+                const uint64_t index = F.know_index(block, id);
+                const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);
+                if (index >= cap) continue;
+                const auto* values = *reinterpret_cast<const uint64_t* const*>(block + L.know_values);
+                if (static_cast<uint32_t>(values[index])) sum += reward[g_reward_amount];
+            }
+        }
+        out->value = sum;
+        out->error = 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out->reserved = out->value = 0;
+        out->error = 1;
+    }
+    return out;
+}
+
 // Reads the static tree and the skill-point knowledge of the world; checks them against the game's own lookups.
 void setup_world() {
     const uintptr_t world = g_api->server_world();
@@ -616,13 +658,13 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
             uint32_t givable = 0;
             bool fault = false;
             for (const KnowEntry& k : g_know) {
-                if (k.amount != 1) continue;
+                if (!k.amount) continue;
                 const int o = g_know_owned(block, k.id);
                 if (o < 0) {
                     fault = true;
                     break;
                 }
-                givable += o == 0;
+                if (o == 0) givable += k.amount;
             }
             if (!fault) {
                 p.points_givable = givable;
@@ -996,21 +1038,26 @@ void apply_points(Pending& q, const Ctx& x, void* queue, KilnEntity e) {
         set_res_reason(r, "this player's knowledge is not loaded");
         return;
     }
-    uint32_t pushed = 0;
+    std::vector<uint8_t> amounts;
+    std::vector<const KnowEntry*> candidates;
     for (const KnowEntry& k : g_know) {
-        if (pushed >= q.req.value) break;
-        if (k.amount != 1) continue;
-        const int o = g_know_owned(block, k.id);
-        if (o != 0) continue;
-        if (!g_know_push(queue, k.id, e)) break;  // the queue is full (0x800 entries)
-        ++pushed;
+        if (!k.amount || g_know_owned(block, k.id) != 0) continue;
+        candidates.push_back(&k);
+        amounts.push_back(k.amount);
+    }
+    const auto plan = knowledge_grant(amounts, q.req.value);
+    uint32_t pushed = 0;
+    for (size_t i : plan.entries) {
+        const KnowEntry& k = *candidates[i];
+        if (!g_know_push(queue, k.id, e)) break;
+        pushed += k.amount;
     }
     r.applied = pushed;
     if (pushed == 0) {
         r.status = KILN_ERR_UNAVAILABLE;
-        set_res_reason(r, "no skill-point knowledge left to give (raise the level for more points)");
+        set_res_reason(r, "no unowned skill-point reward fits the requested amount (raise the level for more points)");
     } else if (pushed < q.req.value) {
-        set_res_reason(r, "only %u of %u: no more skill-point knowledge left", pushed, q.req.value);
+        set_res_reason(r, "only %u of %u: remaining rewards do not fit or the knowledge queue is full", pushed, q.req.value);
     }
 }
 
@@ -1862,6 +1909,16 @@ void progression_balance_changed() {
 }
 
 void ready() {
+    if (g_api->feature(kstr("players.knowledge_points_wide")) && F.know_index && L.know_stride > 0 &&
+        constant("players/know.reward_amount", &g_reward_amount) &&
+        constant("players/know.reward_stride", &g_reward_stride) && g_reward_amount >= 0 &&
+        g_reward_stride > g_reward_amount) {
+        uintptr_t target = 0;
+        g_api->symbol(kstr("players/KnowledgePoints"), &target);
+        if (target) g_knowledge_hook.install(g_api, g_owner, target, reinterpret_cast<void*>(&hk_knowledge_points), "players/KnowledgePoints");
+    }
+    if (g_knowledge_hook) PI("knowledge skill points: 32-bit sum enabled");
+    else PW("knowledge skill points: 32-bit sum unavailable (players.knowledge_points_wide)");
     if (!available()) return;
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
@@ -1881,6 +1938,12 @@ void pre(uint64_t step) {
     g_step.store(step);
     if (!g_api->server_world()) return;
     setup_world();
+    // Other loaders may patch the resident balancing table without Kiln's content notification. Keep the readout's
+    // per-level input in step with the getter SkillPointsTotal uses, rather than retaining the world's initial value.
+    if (g_w.balancing && F.per_level) {
+        auto balance = g_balance.values();
+        if (g_u32_of(F.per_level, g_w.balancing, &balance.per_level)) g_balance.refresh(balance);
+    }
     if (!g_world_logged && g_w.looked) {
         g_world_logged = true;
         if (g_program_ok)

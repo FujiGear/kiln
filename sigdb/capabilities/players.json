@@ -715,6 +715,42 @@
         "native/services/players/progression.cpp:248"
       ],
       "confidence": "checked"
+    },
+    "players.knowledge_points_wide": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 3,
+      "game": true,
+      "inputs": {
+        "symbols": [
+          "players/KnowledgeIndex"
+        ],
+        "constants": [
+          "players/know.reward_amount",
+          "players/know.reward_stride",
+          "players/know.block_stride"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "players/KnowledgePoints",
+          "mode": "steer",
+          "at": "native/services/players/progression.cpp:363"
+        }
+      ],
+      "api": [
+        "Progression.SkillPoints"
+      ],
+      "evidence": [
+        "native/services/players/progression.cpp:356-398",
+        "sigdb/symbols/server.d/progression.json:119"
+      ],
+      "confidence": "checked",
+      "note": "Same live knowledge flags and effective resource table as the game, summed in 32 bits. Individual resource amounts remain bytes. Entry detour does not execute the game's wrapping 8-bit body or interfere with UTL's in-body patches."
     }
   }
 }

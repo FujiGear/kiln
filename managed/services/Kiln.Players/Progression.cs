@@ -173,7 +173,7 @@ public sealed record ProgressionResult(
 /// <param name="World">The server world's singletons were found.</param>
 /// <param name="TreeNodes">How many nodes the skill tree has.</param>
 /// <param name="KnowledgeEntries">How many skill-point knowledge entries the game has (+1 and +3).</param>
-/// <param name="KnowledgePlusOne">Of those, how many give +1 (what <see cref="Progression.GiveSkillPoints"/> uses).</param>
+/// <param name="KnowledgePlusOne">Of those, how many give +1 (a diagnostic count; <see cref="Progression.GiveSkillPoints"/> also uses larger rewards).</param>
 /// <param name="LevelCap">The game's player level cap.</param>
 /// <param name="SkillPointsPerLevel">The skill points each level gives.</param>
 /// <param name="Pending">Requests not applied yet.</param>
@@ -539,8 +539,9 @@ public static unsafe class Progression
     public static Task<ProgressionResult> SetExperience(EntityId entity, uint experience) =>
         Submit(ProgressionOp.SetExperience, entity, experience, 0, 0, 0);
 
-    /// <summary>Gives unspent skill points as the game's +1 skill-point knowledge, at most
-    /// <see cref="ProgressionSnapshot.GivableSkillPoints"/>. The task completes on the tick thread two steps later.</summary>
+    /// <summary>Gives unspent skill points by unlocking whole, unowned knowledge rewards, at most
+    /// <see cref="ProgressionSnapshot.GivableSkillPoints"/>. If the requested amount cannot be represented exactly, applies
+    /// the largest fitting amount and reports the actual points applied. The task completes on the tick thread two steps later.</summary>
     /// <param name="entity">The player's entity.</param>
     /// <param name="points">How many points to give.</param>
     [RequiresCapability(PlayersCaps.Progression)]

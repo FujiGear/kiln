@@ -114,6 +114,17 @@
           "pattern": "48 8B 52 {players/know.system:d8} 48 8B D9 E8 {players/KnowledgePoints:rel32}"
         }
       ]
+    },
+    "@players/KnowledgePoints.rewards": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/KnowledgePoints",
+            "size": 272
+          },
+          "pattern": "40 02 6B {players/know.reward_amount:d8} 48 83 C3 {players/know.reward_stride:d8}"
+        }
+      ]
     }
   },
   "constants": {
@@ -175,6 +186,12 @@
       "value": 144
     },
     "players/know.system": {
+      "min_votes": 1
+    },
+    "players/know.reward_amount": {
+      "min_votes": 1
+    },
+    "players/know.reward_stride": {
       "min_votes": 1
     }
   },
@@ -242,6 +259,25 @@
         "players/know.block_capacity",
         "players/know.block_values",
         "players/know.block_stride"
+      ]
+    },
+    "players.knowledge_points_wide": {
+      "symbols": [
+        "players/KnowledgePoints",
+        "players/KnowledgeIndex"
+      ],
+      "constants": [
+        "players/know.single",
+        "players/know.blocks",
+        "players/know.block_valid",
+        "players/know.data",
+        "players/know.data_resource",
+        "players/know.skill_points",
+        "players/know.block_capacity",
+        "players/know.block_values",
+        "players/know.block_stride",
+        "players/know.reward_amount",
+        "players/know.reward_stride"
       ]
     }
   }

@@ -204,8 +204,80 @@ void refused_and_pending_stages_use_the_program() {
         CHECK(level_block.maximum == 60 && marks == 1);
     }
 }
+void external_per_level_change_refreshes_readout() {
+    reset_runtime();
+    g_balance.initialize({60, 2});
+    g_w.world = api.server_world(); g_w.looked = true; g_w.balancing = &bal_token;
+    F.per_level = +[](void*) { return 7u; };
+    W = nullptr; g_wrap = 0; g_wrap_given_up = true;
+    pre(1);
+    CHECK(g_balance.values().per_level == 7);
+    CHECK(g_balance.values().points_from_level(3) == 14);
+    g_w = {};
+}
+void wide_sum_reads_effective_resource() {
+    reset_runtime();
+    uint8_t sys[64]{}, data[32]{}, resource[128]{}, block[64]{};
+    uint64_t values[78]; std::fill(std::begin(values), std::end(values), 1);
+    struct Reward { uint32_t id; uint8_t amount, padding[3]; };
+    std::vector<Reward> rewards(78);
+    for (size_t i = 0; i < rewards.size(); ++i) rewards[i] = {static_cast<uint32_t>(i), 10, {}};
+    // Fake pointers use the same relative-list representation as the game; keep list and header in one allocation.
+    std::vector<uint8_t> bytes(16 + rewards.size() * sizeof(Reward));
+    const int32_t rel = 16; const uint32_t count = 78;
+    std::memcpy(bytes.data(), &rel, 4); std::memcpy(bytes.data() + 4, &count, 4);
+    std::memcpy(bytes.data() + rel, rewards.data(), rewards.size() * sizeof(Reward));
+    (void)resource;
+    auto putptr = [](uint8_t* at, const void* p) { std::memcpy(at, &p, sizeof p); };
+    L.know_single = 0; L.know_blocks = 8; L.know_data = 16; L.know_res = 0; L.know_points = 0;
+    L.know_stride = sizeof block; L.know_valid = 0; L.know_cap = 8; L.know_values = 16;
+    g_reward_amount = 4; g_reward_stride = sizeof(Reward);
+    sys[0] = 1; block[0] = 1;
+    putptr(sys + 8, block); putptr(sys + 16, data); putptr(data, bytes.data()); putptr(block + 16, values);
+    const uint64_t cap = 78; std::memcpy(block + 8, &cap, sizeof cap);
+    F.know_index = +[](const void*, const uint32_t* id) { return uint64_t{*id}; };
+    uint32_t entity = 1; KnowledgePointsResult out{};
+    CHECK(hk_knowledge_points(&out, sys, &entity) == &out && out.error == 0 && out.value == 780);
+    std::fill(values + 27, values + 78, 0);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(out.error == 0 && out.value == 270);
+    bytes[16 + 4] = 5;  // a replacement/effective table value is read afresh, not g_know's setup cache
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(out.error == 0 && out.value == 265);
+    block[0] = 0; hk_knowledge_points(&out, sys, &entity);
+    CHECK(out.error == 1 && out.value == 0 && out.reserved == 0);
+}
+void changed_rewards_grant_points_not_flags() {
+    reset_runtime();
+    uint8_t knowledge[32]{}, system[32]{}, block[32]{};
+    const uintptr_t sys = reinterpret_cast<uintptr_t>(system), blocks = reinterpret_cast<uintptr_t>(block);
+    L.know_system = 0; L.know_single = 0; L.know_blocks = 8; L.know_valid = 0; L.know_stride = 32;
+    L.know_cap = 8; L.know_values = 16;
+    system[0] = 1; block[0] = 1;
+    std::memcpy(knowledge, &sys, sizeof sys);
+    std::memcpy(system + 8, &blocks, sizeof blocks);
+    g_know_ok = true;
+    F.know_index = +[](const void*, const uint32_t*) { return uint64_t{0}; };  // cap 0: every flag unowned
+    F.know_ctx = +[](uint32_t) { return 0u; };
+    static uint32_t granted;
+    granted = 0;
+    F.know_push = +[](void*, const void* op) { uint32_t id; std::memcpy(&id, op, 4); granted += id == 3 ? 5 : 2; return true; };
+    g_know = {{1, 2}, {2, 2}, {3, 5}};
+    Pending q{}; q.req.value = 5;
+    Ctx x{}; x.know = knowledge;
+    CHECK(read(1, Comps{}, x, 0).points_givable == 9);
+    apply_points(q, x, nullptr, 1);
+    CHECK(q.res.applied == 5 && granted == 5);
+    q = {}; q.req.value = 3; granted = 0;
+    apply_points(q, x, nullptr, 1);
+    CHECK(q.res.applied == 2 && granted == 2);
+    g_know.clear();
+}
 }  // namespace
 int runtime_tests() {
+    external_per_level_change_refreshes_readout();
+    wide_sum_reads_effective_resource();
+    changed_rewards_grant_points_not_flags();
     late_batch_logs_fallback();
     fault_after_an_earlier_slice_keeps_the_revision(KILN_WRAP_FAULT);
     fault_after_an_earlier_slice_keeps_the_revision(KILN_WRAP_BUDGET);
