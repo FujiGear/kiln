@@ -114,6 +114,13 @@ pub fn remove_with(
             return Err(Error::new(ErrorCode::GameRunning, "Close Enshrouded first: the game may be reading the mod's settings."));
         }
     }
+    // Activation may replace a retained copy or change its receipt. Hold its lock before checking ownership, and
+    // through the backup and reset, so neither proof nor backed-up values can become stale while waiting for it.
+    // Stable lock order also lets two removals involving several known installations finish without deadlocking.
+    let mut lock_games: Vec<_> = games.iter().filter(|_| matches!(kind, ModKind::ShroudForge | ModKind::Eml)).collect();
+    lock_games.sort_by_key(|g| crate::steam::canon(&g.path));
+    let _locks = lock_games.into_iter().map(|g| crate::engine_mods::kept_sf_values_lock(&g.path))
+        .collect::<Result<Vec<_>>>()?;
     let mut report = SettingsRemoval::default();
     let items = plan(dirs, &games, kind, id, keys, &mut report.notes)?;
     if items.is_empty() {

@@ -1824,6 +1824,12 @@ pub(crate) struct KeptSfValues {
     pub placed: String,
 }
 
+/// Holds activation out of a settings removal, from discovery and ownership checks through the backup and reset.
+/// Lock even before a receipt exists: activation may still be writing its first one.
+pub(crate) fn kept_sf_values_lock(game: &Path) -> Result<std::fs::File> {
+    engine_lock(game, &game.join("kiln/state"))
+}
+
 /// The copies of `kind`/`id` (a ShroudForge mod, or an EML mod ShroudForge reads) that Kiln keeps switched off in
 /// `game` as the holders of the player's ShroudForge values: a ShroudForge copy the profile no longer lists, or an EML
 /// copy [`keep_sf_values`] kept. Each is Kiln's by its receipt and marker ([`owned`]), in its engine's folder, with its
@@ -1848,15 +1854,20 @@ pub(crate) fn kept_sf_values(dirs: &DataDirs, game: &Path, kind: ModKind, id: &s
         if check_placement_path(game, r, &route).is_err() && !other_route_folder(game, r, &route) { continue; }
         if refuse_symlink_path(game, &dst.join(EXT)).is_err() || !std::fs::symlink_metadata(dst.join(EXT)).is_ok_and(|m| m.is_file()) { continue; }
         let stays = |why: &str| format!("{}: its ShroudForge settings (extended.mod.json) stay: {why}", dst.display());
+        let Ok(now) = std::fs::read_to_string(dst.join(EXT)) else { continue };
         let placed = match placed_extension(dirs, dst, r) {
             Ok(Some(placed)) => placed,
-            Ok(None) => continue,
+            Ok(None) => {
+                if sf_settings_in(&now, true).is_some_and(|s| !s.is_empty()) {
+                    notes.push(stays("Kiln has no record of the values it placed there"));
+                }
+                continue;
+            },
             Err(()) => {
                 notes.push(stays("Kiln has no record of the values it placed there"));
                 continue;
             }
         };
-        let Ok(now) = std::fs::read_to_string(dst.join(EXT)) else { continue };
         if sf_settings_in(&now, true) == sf_settings_in(&placed, true) { continue; }
         match owned(game, &receipts, dst, kind, id) {
             Ok(Some(_)) => {}
@@ -1875,10 +1886,10 @@ pub(crate) fn kept_sf_values(dirs: &DataDirs, game: &Path, kind: ModKind, id: &s
 }
 
 /// Puts the ShroudForge settings Kiln placed (`placed`, [`KeptSfValues::placed`]) back into its copy `copy` in `game`,
-/// under the activation lock, leaving the switch as it is ([`crate::shroudforge::put_back_settings`]). Refused when the
-/// switch was turned on since [`kept_sf_values`] looked. Ok(false): they were those already.
+/// leaving the switch as it is ([`crate::shroudforge::put_back_settings`]). The caller holds [`kept_sf_values_lock`]
+/// from before [`kept_sf_values`] through the backup and this write. Refused when the switch was turned on since that
+/// check (by another writer that does not use Kiln's lock). Ok(false): they were those already.
 pub(crate) fn put_back_sf_values(game: &Path, copy: &Path, placed: &str) -> Result<bool> {
-    let _lock = engine_lock(game, &game.join("kiln/state"))?;
     refuse_symlink_path(game, &copy.join("extended.mod.json"))?;
     if crate::shroudforge::read_mod(copy)?.enabled {
         return Err(Error::new(ErrorCode::Conflict, "ShroudForge's switch is on there now, so the game may use them"));

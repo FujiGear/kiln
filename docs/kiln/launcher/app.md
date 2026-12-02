@@ -115,7 +115,8 @@ text is about Kiln's own kind it says "Kiln mods".
   `kiln/state/placed-settings/<kind>/<id>/` and the settings files in `kiln/kept-mod-files/<kind>/<id>/`, and (0.2.0-dev.32.11)
   the values in Kiln's switched-off copy of a ShroudForge mod, or of an EML mod ShroudForge reads, kept as their holder:
   that copy's `extended.mod.json` `settings` go back to the ones Kiln placed (the copy and its switch stay; a copy whose
-  switch is on keeps them, with a note); in every
+  switch is on keeps them, with a note). The ownership check, backup and reset hold the activation lock together;
+  unknown placed values or unverified ownership leave the copy's settings alone with a note. In every
   config folder (each profile's `<data>/profiles/<pid>/config/`, a copied profile's `<game>/kiln/profiles/<pid>/config/`,
   the game's `kiln/config/`) Kiln's config files of the mod (`<id>.json`, `<id>-server.json`, `<id>-client.json` and
   every file a `.schema/` snapshot names as the mod's, with those snapshots; Kiln, native, plugin and Shroudtopia mods,
