@@ -6,8 +6,10 @@ world.
 
 Two things to know before anything else:
 
-- The rays are **voxel rays**. They see terrain and building voxels. They do not see props, chests, doors, creatures,
-  players or any collider: a clear voxel ray is not a clear path.
+- The rays are **voxel rays**. They see terrain and building voxels. They do not see props, chests, creatures,
+  players or any collider: a clear voxel ray is not a clear path. Line of sight sees the game's **doors** too, by their
+  state, when the caller asks for it (`VoxelSightOptions.SeeDoors`, since 0.2.0-dev.32.12; see [Doors](#doors)); the
+  other rays never do.
 - The overlaps look at **entity origins**: one point per entity, its position. A large thing whose origin is outside
   the shape is not found, however much of it reaches in.
 
@@ -17,7 +19,8 @@ Two things to know before anything else:
 |---|---|---|
 | `Queries.RaycastVoxels(from, to, realm = 0)` | `queries.voxel_ray` | the first voxel surface on the segment, or that the segment is clear |
 | `Queries.GroundBelow(from, maxDown = 100, realm = 0)` | `queries.ground` | the first voxel surface below a point (a roof counts), at most `maxDown` metres down |
-| `Queries.VoxelLineOfSight(from, to, options = null)` | `queries.line_of_sight` | whether voxels stand between two entities (each position plus an offset, 1.5 m up by default) |
+| `Queries.VoxelLineOfSight(from, to, options = null)` | `queries.line_of_sight` (with `SeeDoors` also `queries.doors`) | whether voxels stand between two entities (each position plus an offset, 1.5 m up by default); with `options.SeeDoors`, also closed doors ([Doors](#doors)) |
+| `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
 
@@ -59,12 +62,75 @@ Reasons of a refusal:
 | `WorldNotReady` | no server world, or its first step has not been published yet |
 | `ReentrantQuery`, `InvalidHit` | a ray asked from inside a ray; an answer of the game that cannot be read |
 
-`VoxelLineOfSight` adds `EntityGone` (one of the two entities has no position). Its `Visible` is `false` for every
-refusal: read `Ok` first. "Not known" is not "hidden".
+`VoxelLineOfSight` adds `EntityGone` (one of the two entities has no position), and with `SeeDoors`
+`DoorStateUnknown` and `DoorShapeUnknown` ([Doors](#doors)). Its `Visible` is `false` for every refusal: read `Ok`
+first. "Not known" is not "hidden".
 
 A ray whose numbers are no ray throws `ArgumentException`: a coordinate that is not finite, no length, longer than
 256 m, also when two different points are the same point as the floats the game works with
 (`(1000, 0, 0)` to `(1000.000001, 0, 0)`), or a realm the world does not have.
+
+## Doors
+
+Since 0.2.0-dev.32.12. `Doors.State(door)` reads whether one of the game's doors is open, and
+`VoxelLineOfSight(a, b, new VoxelSightOptions { SeeDoors = true })` counts doors on the line by their state: a closed
+(or closing) door hides, an open (or opening) one does not. Server world, tick thread, read only.
+
+```csharp
+var sight = Queries.VoxelLineOfSight(player, chest, new VoxelSightOptions { SeeDoors = true });
+if (!sight.Ok) return;                       // not known: a refusal, or a door Kiln cannot judge (sight.Door names it)
+if (!sight.Visible && sight.Door is { } d) { /* hidden behind a closed door: d.Door, d.DisplayName */ }
+```
+
+**What is a door.** An entity with one of the game's door parts: `DirectionalInteraction` (doors and gates that swing
+either way, the player's and the dungeons', also those a logic graph opens), `BlockWater` with `isDoor` set (what the
+game's water treats as a door: doors, hatches, trapdoors), or `PathGridInteraction` of the game's type `Door` (what
+creatures path through as a door; the same part on creatures is `MovingObject` and is no door). Its state is the
+game's server toggle state (`ServerToggleState.state`): on is open. All of it is found by name in the build's type
+table (`kiln.types`); no offset or enum number is written into Kiln.
+
+**`Doors.State`** returns a `DoorStateResult`: `State` (`Open`, `Closed`, `Unknown`), `IsOpen`, `Ok` (the state was
+read), `Reason` when unknown, and `DisplayName` (never empty: the door template's name, else a name made from its id)
+with `DisplayNameSource`.
+
+| `Reason` | Meaning |
+|---|---|
+| `EntityGone` | no such entity now |
+| `NotADoor` | the entity has none of the door parts |
+| `NoToggleState` | a door without the game's toggle state: Kiln cannot tell whether it is open |
+| `StateUnreadable` | its toggle state is there but holds no value Kiln can read as open or closed |
+
+**On a line of sight** (`SeeDoors`), for the segment between the two points (the entities' positions plus the offsets):
+
+| What is on the line | Answer |
+|---|---|
+| a closed door whose shape the line crosses | `Ok`, not `Visible`, `Door` = the nearest such door, `Obstruction` null. No voxel ray is cast, so no ray budget is used |
+| an open door | nothing: it does not hide |
+| no door | the voxel ray's answer, as without `SeeDoors` |
+| a door Kiln cannot judge, and the voxels are clear | not `Ok`: `DoorStateUnknown` (its state is unknown) or `DoorShapeUnknown` (closed, but Kiln cannot read its shape); `Door` names it. Never `Visible` |
+| a door Kiln cannot judge, and voxels in the way | `Ok`, not `Visible`, `Obstruction` the voxel |
+
+The two entities themselves never hide each other (a door looked at does not hide itself). Doors are matched by
+position only: `Realm` is not checked for them.
+
+**A door's shape** is the box the game blocks water with (`BlockWater.customColliderOffset` and `customColliderSize`,
+in voxel cells, turned with the door; kiln.build's grid gives the cell size). A door without that box, or while
+kiln.build has no grid, has no shape Kiln can read: it counts only when the line passes within 3 m of its position, and
+then only as `DoorShapeUnknown` (closed) or `DoorStateUnknown`. An open door never counts, whatever its shape.
+
+**Cost.** Kiln keeps a list of the world's doors by where they stand (a 16 m grid), made when a mod first asks and
+again at most every 16 server steps; a door's state and transform are read at every question. A door placed or moved
+since the last list can be missed for up to 16 steps. Measured in the test kit on the Windows runner: 2,000 doors over
+a square kilometre, 30 m lines: about 1.2 microseconds a check (the voxel ray not included) and 5 ms to make the list.
+A 100 ms scan over hundreds of targets is a fraction of a millisecond of door checks.
+
+**Default off.** `SeeDoors` is `false` by default, so callers written before 0.2.0-dev.32.12 (a brain's sight,
+`NpcOcclusionMode.Voxels`, and mods) keep the voxels-only answer: turning it on changes their answers (a closed door
+hides with no `Obstruction`, and the new refusals). Set it in new code that means "can this be seen".
+
+**In unit tests** the kit has no kiln.build, so no door has a shape there: a closed door near the line answers
+`DoorShapeUnknown`, an open one is ignored, and `Doors.State` works as in the game. `kiln.types` needs Kiln.Game beside
+the tests (a project reference).
 
 ## The budget
 
@@ -161,6 +227,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.voxel_ray` | the game's voxel ray resolved on this build (a sigdb feature). Turned off for the process if the ray ever faults or the game's data does not look as this build's should |
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
+| `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 
 All four rows above are on for servers and worlds you host since 0.2.0-dev.29.
 Guided check `01-queries.voxel-ray-hosted` has not confirmed them in a real game; no preview setting is needed
