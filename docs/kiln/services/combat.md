@@ -394,7 +394,10 @@ WeaponCategory? held = ActionSpeed.WeaponCategoryOf(item);         // an item's 
   reason in `Status.Reason`. `WeaponCategory.IsKnown` and `Id` answer once they are known.
 - **Multiplayer:** `kiln:speed` message 3 sends the server's categories and each classified item's category with the
   item list, message 4 the category layers with every rates message. A client of an older Kiln ignores both (kiln.net
-  drops unknown message ids) and predicts with the kinds alone; the server stays in charge.
+  drops unknown message ids) and predicts with the kinds alone; the server stays in charge. Only categories the server's
+  game actually has go on the wire; values for unknown names stay local until that name is known. The layers are sent again
+  when the item catalog becomes readable. Disconnecting clears the server's categories, item mapping and layers before
+  another join (including a server running an older Kiln that sends no category messages).
 - **Native:** `KilnActionItemKind.weapon_class` (the first reserved byte; 0 = none) carries an item's category id (1 +
   the game's `WeaponCategoryType` value); `set_class_rates` takes rows `{entity (0 = every player), weapon_class, rate}`.
 - **kiln.log:** `weapon classes: 16 from the game's data (OneHandAxe, ..., GreatSword); N of the classified items have

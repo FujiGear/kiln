@@ -367,7 +367,11 @@ internal static unsafe class ActionSpeedState
     internal static void SetRemoteClasses(View view) => SetRemoteParts(view, kinds: false, classes: true);
 
     /// <summary>A client left its server: the server's view goes, kinds and classes.</summary>
-    internal static void ClearRemote() => SetRemoteParts(View.Empty, kinds: true, classes: true);
+    internal static void ClearRemote()
+    {
+        ActionSpeedRelay.ForgetRemote();
+        SetRemoteParts(View.Empty, kinds: true, classes: true);
+    }
 
     private static void SetRemoteParts(View view, bool kinds, bool classes)
     {
@@ -427,7 +431,6 @@ internal static unsafe class ActionSpeedState
         if (!SpeedNative.HasClasses(t) || t->SetClassRates == null) return;
         var known = ActionSpeedClasses.All;
         lock (Gate) _pushedClasses = known.Count;
-        if (known.Count == 0 && !v.HasClasses) return;
         byte IdOf(string name)
         {
             foreach (var c in known)

@@ -74,13 +74,7 @@ internal static unsafe class ActionSpeedRelay
                     .Register<ClassRatesMsg>(MsgClassRates, static (m, w) => EncodeClassRates(w, m),
                         static (ref NetReader r) => DecodeClassRates(ref r), static (m, ctx) => OnClassRates(m), NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
-                Network.Disconnected += static _ =>
-                {
-                    _lastRates = null;
-                    _lastItems = [];
-                    _lastItemClasses = new Dictionary<uint, byte>();
-                    ActionSpeedState.ClearRemote();
-                };
+                Network.Disconnected += static _ => ActionSpeedState.ClearRemote();
                 _tick ??= ServiceTick.Add("kiln action speed relay", static (in TickInfo t) => Sweep(t.Step));
             }
             catch (Exception e)
@@ -178,11 +172,17 @@ internal static unsafe class ActionSpeedRelay
         return new ClassesMsg(classes, items);
     }
 
-    internal static ClassRatesMsg ToClassMsg(ActionSpeedState.View v) =>
-        new(v.ClassDefaults.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (float)kv.Value)).ToArray(),
-            v.ClassPlayers.OrderBy(kv => kv.Key).Take(MaxPlayers)
-                .Select(kv => (kv.Key, kv.Value.OrderBy(c => c.Key, StringComparer.OrdinalIgnoreCase).Select(c => (c.Key, (float)c.Value)).ToArray()))
-                .ToArray());
+    internal static ClassRatesMsg ToClassMsg(ActionSpeedState.View v)
+    {
+        // Mods may keep any number of names before the game is known, including names this game does not have. Only
+        // actual categories belong on the wire: otherwise legal writes can exceed the decoder's count/name limits.
+        var known = ActionSpeedClasses.All.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        (string Name, float Rate)[] Rates(IReadOnlyDictionary<string, double> rates) =>
+            rates.Where(kv => known.Contains(kv.Key)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => (kv.Key, (float)kv.Value)).ToArray();
+        return new(Rates(v.ClassDefaults), v.ClassPlayers.OrderBy(kv => kv.Key).Take(MaxPlayers)
+            .Select(kv => (kv.Key, Rates(kv.Value))).ToArray());
+    }
 
     internal static ActionSpeedState.View FromClassMsg(ClassRatesMsg m)
     {
@@ -337,6 +337,8 @@ internal static unsafe class ActionSpeedRelay
             _itemsSent = true;
             ch.SendToAll(new ItemsMsg(items));
             if (ClassesMessage() is { } classes) ch.SendToAll(classes);
+            // Categories may have become readable after the first rates message. Send the kept layers now too.
+            ch.SendToAll(ToClassMsg(ActionSpeedState.Compute()));
         }
         IReadOnlyList<NetPeer> peers;
         try
@@ -404,7 +406,6 @@ internal static unsafe class ActionSpeedRelay
                 Item = i.Item, Kind = i.Kind,
                 WeaponClass = withClasses && classes.TryGetValue(i.Item, out var c) && c <= SpeedNative.MaxClasses ? c : (byte)0,
             }).ToArray();
-        if (buf.Length == 0) return SpeedNative.Ok;
         fixed (SpeedNative.ItemKind* p = buf) return t->SetItemKinds(p, (uint)buf.Length);
     }
 
@@ -429,6 +430,16 @@ internal static unsafe class ActionSpeedRelay
         Interlocked.Increment(ref _received);
         if (IsOwnCopy()) return;
         ActionSpeedState.SetRemoteClasses(FromClassMsg(m));
+    }
+
+    /// <summary>A disconnect: no catalog or item-class mapping from this server may survive the next join.</summary>
+    internal static void ForgetRemote()
+    {
+        _lastRates = null;
+        _lastItems = [];
+        _lastItemClasses = new Dictionary<uint, byte>();
+        ActionSpeedClasses.SetRemote([], new Dictionary<uint, byte>());
+        PushItems();
     }
 
     /// <summary>Tests: the client's handling of a received message.</summary>

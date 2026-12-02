@@ -765,6 +765,43 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     }
 
     [Fact]
+    public void Disconnect_forgets_the_server_s_categories_before_joining_an_older_server()
+    {
+        _joined = true;
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ClassesMsg([(11, 0x1573ffb0u, "GreatSword")], [(0x52u, (byte)11)]));
+        Assert.True(Great.IsKnown);
+        ActionSpeedState.ClearRemote();
+        // An older server sends Items and Rates only; its categories must not be the previous server's.
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ItemsMsg([(0x52u, (byte)0)]));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [1f, 1f, 1f], []));
+        Assert.Empty(ActionSpeed.WeaponCategories);
+        Assert.Null(ActionSpeed.WeaponCategoryOf(new ItemId(0x52)));
+        Assert.False(Great.IsKnown);
+        Assert.Equal(0u, Great.Id);
+        Assert.Equal((byte)0, SetItems[^1].Class);
+    }
+
+    [Fact]
+    public void Unknown_category_names_cannot_make_the_server_s_class_message_unreadable()
+    {
+        ActionSpeed.SetCategoryDefault(Great, 1.1);
+        for (var i = 0; i <= SpeedNative.MaxClasses; i++)
+        {
+            var unknown = new WeaponCategory("FutureCategory" + i + new string('x', 70));
+            ActionSpeed.SetCategoryDefault(unknown, 2.0);
+            ActionSpeed.SetCategory(P1, unknown, 2.0);
+        }
+        var m = ActionSpeedRelay.ToClassMsg(ActionSpeedState.Compute());
+        var w = new NetWriter();
+        ActionSpeedRelay.EncodeClassRates(w, m);
+        var r = new NetReader(w.WrittenSpan);
+        var back = ActionSpeedRelay.FromClassMsg(ActionSpeedRelay.DecodeClassRates(ref r));
+        Assert.Equal(1.1, back.ClassRate(1, "GreatSword"), 6);
+        Assert.Single(back.ClassDefaults);
+        Assert.All(back.ClassPlayers.Values, own => Assert.Empty(own));
+    }
+
+    [Fact]
     public void A_host_drops_the_server_s_class_copies()
     {
         _hosting = true;
