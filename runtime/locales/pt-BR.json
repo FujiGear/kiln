@@ -38,7 +38,8 @@
   "chat": {
     "completion": {
       "title": "Sugestões de comandos",
-      "hint": "Tab: completar · Esc: fechar"
+      "hint": "Tab: completar · Esc: fechar",
+      "hint_pad": "{next}: completar · {back}: fechar"
     },
     "search": {
       "title": "Busca no histórico do chat",

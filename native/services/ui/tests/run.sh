@@ -123,6 +123,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here
 # the same under ThreadSanitizer: the window thread's key router against the render thread's completion state
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/chat_keys_test.cpp" -o "$out/chat_keys_tsan_test"
 "$out/chat_keys_tsan_test"
+# Issue 44 phase 5 (lane chat-pad): a controller's buttons in the chat field and the pad keyboard's sigdb names
+KILN_OUT=$KILN_OUT bash "$here/chat_pad_test.sh"
 # Issue 44 Phase 1b: bounded, UTF-8-valid editor snapshots and revision-safe replacement.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_completion_text_test.cpp" -o "$out/chat_completion_text_test"
 "$out/chat_completion_text_test"

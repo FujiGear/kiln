@@ -87,6 +87,34 @@ game. Online and in worlds you host for others nothing changes: the game's chat 
 How it works: [docs/re/chat-input.md](../re/chat-input.md#offline-worlds); the server side:
 [services/chat.md](services/chat.md#offline-worlds).
 
+## With a controller or on a Steam Deck
+Since 0.2.0-dev.32.11 (#44 phase 5). While the game's chat field has typing focus (the HUD chat or the Social tab), a
+few controller buttons do what their keys do. Each is taken from the game only when it does something; every other
+button stays the game's.
+
+| Button (Xbox / PlayStation) | Does | Only when |
+|---|---|---|
+| D-pad Up / Down | the line before / after ([Using it](#using-it)); with the match list open, the match before / after | history is on, or the list is open |
+| RB / R1 | puts a match in, then the next one, as Tab | matches are showing ([Tab completion](#tab-completion)) |
+| LB / L1 | the match before, as Shift+Tab | matches are showing |
+| B / Circle | closes the match list, as Esc | the list is open (otherwise B is the game's: it closes the chat) |
+| Y / Triangle | opens the game's own controller keyboard for the line, with the line already in it: on a Steam Deck and in Big Picture, Steam's full-screen keyboard. Confirm sends the line, cancel closes the chat | the game build is one Kiln has the keyboard's definitions for |
+
+- With a shoulder button or trigger held, the buttons stay the game's (and your key bindings').
+- The match list's hint shows the controller's buttons when you used the controller last.
+- The game itself opens Steam's keyboard in the Social tab's chat, but not in the HUD chat: there **Y** is how to get
+  it. Steam's own keyboard (Steam + X on a Deck) works as before, and types like a keyboard, so Tab, the arrows and
+  Ctrl+R work through it too.
+- Ctrl+R search needs a keyboard (its search words are typed).
+- **Commands** in the Kiln menu work with the controller; after **Use**, open the chat: the command is in the field,
+  Y adds the rest in Steam's keyboard.
+- Opening the chat is the game's own chat key or action (Enter on a keyboard). If your controller has no button for it,
+  give one in Steam Input (for example a Deck back button as Enter), or use the Social tab.
+- Offline worlds: the same.
+- To switch the buttons off: `{ "ui": { "chatPad": false } }` in `kiln/kiln.json`, restart the game
+  (`KILN_CHAT_PAD=1` / `=0` wins, for testers). kiln.log says at start: `ui: controller buttons in the chat on (...)`.
+  On a game build without the keyboard's definitions Y stays the game's and the line says so; the other buttons work.
+
 ## For mod authors
 - There is no API: the history is the player's, and Kiln never reads or logs the text (kiln.log gets counts only).
 - It does not see your mod's chat messages or replies, only what the player sends from these two fields.
@@ -94,6 +122,10 @@ How it works: [docs/re/chat-input.md](../re/chat-input.md#offline-worlds); the s
   mod that draws its own text field, or another loader that hooks the same function, is not touched.
 - `subscribe_key` handlers do not get Up/Down presses (no modifiers) while the chat field has typing focus. Releases
   always reach everyone.
+- Controller presses (`subscribe_key_ex` with `KILN_UI_KEYS_PAD`, `KeyInput.Listen` with `KeyListenFlags.Pad`, "Pad:"
+  bindings): D-pad Up/Down, RB, LB, B and Y alone (no shoulder or trigger held) do not reach you while the chat field
+  has typing focus and the chat uses them ([With a controller](#with-a-controller-or-on-a-steam-deck)); owners of the
+  controller (`kiln.ui.input`) still come first. Releases always reach everyone.
 - While Ctrl+R search is open it owns the keyboard: `subscribe_key` handlers and Kiln's key bindings (the menu key
   too) get no presses apart from Alt shortcuts. Releases still reach everyone.
 
@@ -107,6 +139,7 @@ Environment variables, for testers; they win over the setting:
 | `KILN_CHAT_HISTORY_DIAG=1` | watches keys and sent lines without taking any key or keeping anything |
 | `KILN_CHAT_INPUT_PROBE=1` | only logs that the HUD and Social chat calls were seen |
 | `KILN_CHAT_OFFLINE=1` / `=0` | the chat in offline worlds on / off, whatever kiln.json says ([Offline worlds](#offline-worlds)) |
+| `KILN_CHAT_PAD=1` / `=0` | the controller buttons in the chat on / off, whatever kiln.json says ([With a controller](#with-a-controller-or-on-a-steam-deck)) |
 
 ## Tab completion
 Tab in the same two chat fields completes Kiln commands: `/he` and Tab gives `/help`. First built by bisdat (GitHub

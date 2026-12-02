@@ -684,6 +684,15 @@ internal static unsafe class UiNative
         return slot(&result) == Ok && result.Focused != 0 ? result : null;
     }
 
+    // Private op 5: native owns ui.chatPad/KILN_CHAT_PAD. Never advertise pad buttons when disabled or unsupported.
+    internal static bool ChatPadEnabled()
+    {
+        var slot = ChatCompletionSlot;
+        if (slot == null) return false;
+        var result = new ChatCompletion { Size = (uint)sizeof(ChatCompletion), Operation = 5 };
+        return slot(&result) == Ok && result.Suggestions != 0;
+    }
+
     // One stable native call site: kiln.ui's hover capture is per caller.
     // Always clear it when suggestions disappear or focus changes.
     internal static void ChatHover(bool hovering)

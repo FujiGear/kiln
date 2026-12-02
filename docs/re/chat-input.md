@@ -121,6 +121,38 @@ Both call sites are reached from the HUD chat and the Social tab; the caller's s
 the caller's string reads it back; Up/Down recall and the draft come back in both fields; Enter, Escape, Alt+Tab and
 gameplay arrows are unaffected; commands survive a restart.
 
+## The virtual keyboard (a controller in the chat; lane chat-pad, #44 phase 5)
+Static reads of clients 26430625 (`5d9ef2f1`), 27054636 (`9dc2f50d`) and 27063612 (`20f1d447`); addresses are
+27063612's. [hyp] marks what was not proven.
+- **TextInputFocus** (`chatui/TextInputFocus`, 0xda5340; 27054636 0xda5450; 26430625 0xd8bee0, the same bytes apart
+  from the state hash) `(widget, u8 focus, const GameText* label)`: `state = TextInputState(widget, hash, 1)`; when the
+  field was not editing and `focus` is set it also sets `state+0x198b`; `state+0x1988 = focus`; with `focus`: the UI
+  app's frame time into `widget+0x120`, the caller's string synced from the editor (0xd40240, the call TextInputEdit
+  makes every frame), and, unless `state+0x1989` (a keyboard request is open), the request: 0xa55430 on the UI app with
+  `{the caller's string}`, `label` (the keyboard's description), `widget+0x158` (the capacity) and `widget+0x11b`; on
+  success the request's 16-byte handle goes to `state+0` and `state+0x1989 = 1`.
+- **The request** (0xa55430 -> 0xfdab90) is queued on the user's platform provider; the Steam provider (0xfdac50) logs
+  `[input] Calling ShowGamepadTextInput!` and calls `ISteamUtils011` slot 0x98 (`ShowGamepadTextInput`: normal or
+  password from the request, single or multi line, the description, the char max, the existing text); on failure it
+  logs `[input] Could not open virtual keyboard.`. That is Steam's full-screen gamepad keyboard: Big Picture and the
+  Steam Deck; a plain desktop refuses it.
+- **TextInputEdit** reads the keyboard's events while `state+0x1989` is set; an edit ending through them writes the
+  result's event (1 Enter, 2 Escape) and sets the result's byte +4; Enter or Escape always close the request (0xfd3b70,
+  `[input] closeVirtualKeyboard for user %k`) and clear `+0x1989`. Which event kinds are a confirm is [hyp] (the
+  reflection's VirtualKeyboardOpened/Text/Confirmed/Closed/CaretMoved/TextSelected).
+- **Callers**: three on every build. The **Social tab's chat** after a sent line (0xcd9c9c, right after
+  `SocialInputReturn`): `focus = 1` unless the result's byte +4 is set (the edit did not end in the keyboard), with an
+  empty label (an empty text, FNV-1a basis hash). The other two are not chat. **The HUD chat never calls it** and
+  never writes `+0x1988` (HudChatWindow 0xcf4ae0): the game asks for no keyboard in the HUD chat.
+- **Kiln** (`chat_input_probe.cpp` `pad_keyboard`, feature `chat.ui.padkeyboard`): on the controller's Y in the
+  focused HUD or Social field, inside the scoped TextInputProcess hook and before the game's call,
+  `TextInputFocus(widget, 1, label)` with the widget the game is processing and the label it passed ("Send to chat").
+  No offset or hash is Kiln's: the function does the state work itself. Checked by
+  `native/services/ui/tests/chat_pad_sigdb_test.py` (the pattern's TextInputState rel32, three callers, one in Social,
+  none in the HUD chat).
+- **Controller buttons** reach the chat through kiln.ui's XInput hook (`input.cpp` `pad_key`, `chat_keys.h`
+  `Router::pad`): only while Kiln does not have the input, only presses, hidden from the game until their release.
+
 ## Offline worlds
 Static reads of clients 26430625, 27054636 and 27063612 (capstone over the exe files; lane chat-offline, full notes in
 its ROOT-CAUSE.md). Definitions: feature `chat.ui.offline` in `sigdb/symbols/client.d/chatui.json`; code:

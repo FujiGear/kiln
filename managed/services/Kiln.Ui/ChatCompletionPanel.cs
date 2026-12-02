@@ -264,8 +264,9 @@ internal static unsafe class ChatCompletionPanel
                 // Use the same game font through Kiln's v3 font-size API.
                 // Keep the hint fully legible and candidates comparable to
                 // the original native chat edit, instead of tiny defaults.
+                // The controller's buttons when it was used last (lane chat-pad: RB completes, B closes).
                 using (ui.FontSize(20))
-                    ui.Text(KilnText.T("chat.completion.hint"));
+                    ui.Text(ChatPadHints.Completion(UiWidgets.Input));
 
                 // Show at most ten rows, with enough height for the larger
                 // game font; additional candidates remain scrollable.
