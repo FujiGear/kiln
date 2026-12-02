@@ -1916,6 +1916,7 @@
       "shownOff": "Spegni mostrate ({count})",
       "allOff": "Spegni tutte ({count})",
       "moreActions": "Altre azioni dell’elenco",
+      "moreLinks": "Altro: {links}",
       "setSelOn": "Accendi ({count})",
       "setSelOff": "Spegni ({count})",
       "setRestore": "Ripristina",

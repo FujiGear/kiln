@@ -1886,6 +1886,7 @@
       "shownOff": "停用筛选项（{count}）",
       "allOff": "全部停用（{count}）",
       "moreActions": "列表的更多操作",
+      "moreLinks": "更多：{links}",
       "setSelOn": "启用（{count}）",
       "setSelOff": "停用（{count}）",
       "setRestore": "恢复",

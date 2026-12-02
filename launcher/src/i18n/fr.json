@@ -1916,6 +1916,7 @@
       "shownOff": "Affichés désactivés ({count})",
       "allOff": "Tout désactiver ({count})",
       "moreActions": "Autres actions de la liste",
+      "moreLinks": "Plus : {links}",
       "setSelOn": "Activer ({count})",
       "setSelOff": "Désactiver ({count})",
       "setRestore": "Restaurer",

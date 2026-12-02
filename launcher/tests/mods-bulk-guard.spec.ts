@@ -4,7 +4,9 @@
 // menu, Add mods never), the Undo shows at once right under the bar and only there (HadToRegister 12-01: no toast, its
 // button beside Undo is "OK"), it waits for the switch's own save, another profile loaded ends it, and the
 // profile keeps the set from before each bulk switch, so "Restore the mod set from before …" works after another bulk
-// switch and after a restart. Browser mock (src/api/mock.ts): "Ember run" loaded, 12 mods on, 15 off.
+// switch and after a restart. HadToRegister 12-02: at the window's smallest width Check for updates stays on the bar, and
+// the More button names the bar links in its menu, with a dot, and pulses when one newly goes in.
+// Browser mock (src/api/mock.ts): "Ember run" loaded, 12 mods on, 15 off.
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,8 +27,10 @@ const profile = (page: Page) => api<Prof>(page, "profileGet", "ember-run");
 const onSet = (mods: Mods) => Object.entries(mods).flatMap(([k, l]) => l.filter((m) => m.enabled).map((m) => `${k}/${m.id}`)).sort();
 const say = (page: Page) => page.locator(".k-hero .k-hero-say");
 const bar = (page: Page) => page.locator(".k-hero .k-mods-bar");
+/** The More button's name: plain, or naming the bar links in its menu ("More: Catalog", HadToRegister 12-02). */
+const MORE = /^More( list actions$|: )/;
 async function more(page: Page) {
-  await bar(page).getByRole("button", { name: "More list actions" }).click();
+  await bar(page).getByRole("button", { name: MORE }).click();
   const menu = page.getByRole("menu");
   await menu.waitFor();
   return menu;
@@ -43,7 +47,7 @@ test("All on and All off are in the More menu only, and the bar's actions stay o
     const tops = await page.locator(".k-hero .k-mods-acts > *").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
     expect(Math.max(...tops) - Math.min(...tops), `width ${width}: ${tops}`).toBeLessThanOrEqual(3);
     const names = await page.locator(".k-hero .k-mods-acts").evaluate((el) => [...el.children].map((c) => c.textContent || c.querySelector("[aria-label]")?.getAttribute("aria-label")));
-    expect(names.slice(-2), `width ${width}`).toEqual(["Add mods", "More list actions"]);
+    expect(names.slice(-2), `width ${width}`).toEqual(["Add mods", width === 1360 ? "More list actions" : "More: Catalog"]);
     const menu = await more(page);
     await expect(menu.getByRole("menuitem", { name: "All on (11)" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "All off (11)" })).toBeEnabled();
@@ -52,6 +56,8 @@ test("All on and All off are in the More menu only, and the bar's actions stay o
     await expect(menu.getByRole("menuitem", { name: "Catalog", exact: true })).toHaveCount(inline ? 0 : 1);
     if (width === 1360) expect(inline).toBe(1);
     else expect(inline).toBe(0);
+    // the More button's dot: only with a bar link in its menu
+    await expect(bar(page).locator(".k-more-dot")).toHaveCount(inline ? 0 : 1);
     await page.keyboard.press("Escape");
   }
   // from the menu, Catalog still goes to the Catalog
@@ -83,6 +89,50 @@ test("at the window's smallest width, Check for updates stays on the bar, with N
     await expect(acts.getByRole("button", { name: "Check for updates" }), `${minWidth}x${height}`).toBeVisible();
     await expect(acts.getByRole("link", { name: "Load order" })).toBeVisible();
   }
+});
+
+test("the More button names the links in its menu, shows a dot, and pulses only when a link newly goes in", async ({ page }) => {
+  // HadToRegister 12-02: a cue on the More button while bar links are in its menu
+  const button = bar(page).getByRole("button", { name: MORE });
+  const dot = bar(page).locator(".k-more-dot"), pulse = bar(page).locator(".k-more-pulse");
+  // Play opened narrow from another page (its list paints before its mods, then Check for updates pushes Catalog in):
+  // the dot, no pulse
+  await page.setViewportSize({ width: 1024, height: 860 });
+  await desktop(page, "/settings");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play", exact: true }).click();
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  await expect(dot).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(pulse).toHaveCount(0);
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await expect(button).toHaveAttribute("aria-label", "More list actions");
+  await expect(button).toHaveAttribute("title", "More list actions");
+  await expect(dot).toHaveCount(0);
+  // narrower: Catalog goes into the menu; the button says so, pulses, then keeps its dot
+  await page.setViewportSize({ width: 1024, height: 860 });
+  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(button).toHaveAttribute("title", "More: Catalog");
+  await expect(dot).toHaveCount(1);
+  await expect(pulse).toHaveCount(1);
+  await expect(pulse).toHaveCount(0, { timeout: 5_000 });
+  await expect(dot).toHaveCount(1);
+  // a resize that leaves the same links in the menu: no pulse
+  await page.setViewportSize({ width: 1040, height: 860 });
+  await page.waitForTimeout(300);
+  await expect(pulse).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  // wider again: nothing in the menu, nothing extra, no pulse
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await expect(button).toHaveAttribute("aria-label", "More list actions");
+  await expect(dot).toHaveCount(0);
+  await expect(pulse).toHaveCount(0);
+  // under reduced motion: the dot and the name, no pulse
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1024, height: 860 });
+  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(dot).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(pulse).toHaveCount(0);
 });
 
 test("All off's Undo shows at once under the bar (no toast), waits for the switch's own save, and puts every mod back", async ({ page }) => {

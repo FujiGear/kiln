@@ -1885,6 +1885,7 @@
       "shownOff": "表示中をオフ ({count})",
       "allOff": "すべてオフ ({count})",
       "moreActions": "リストのその他の操作",
+      "moreLinks": "その他: {links}",
       "setSelOn": "オンにする ({count})",
       "setSelOff": "オフにする ({count})",
       "setRestore": "復元",

@@ -224,6 +224,16 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods-acts { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
 .k-mods-acts > * { flex: none; }
 .k-mods-measure { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; display: flex; gap: 14px; white-space: nowrap; }
+/* the More button with bar links in its menu (pages/mods/barMore.tsx): an ember dot, and twice an ember ring when a link
+   newly goes in; both over the button, so the bar's fit measures the same width */
+.k-mods-more { position: relative; }
+.k-more-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--k-ember-400); pointer-events: none; }
+.k-more-pulse { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; animation: k-more-pulse .75s ease-out 2; }
+@keyframes k-more-pulse {
+  0% { opacity: .95; box-shadow: 0 0 0 0 var(--k-ember-500), inset 0 0 0 1.5px var(--k-ember-400); }
+  100% { opacity: 0; box-shadow: 0 0 0 8px var(--k-ember-500), inset 0 0 0 1.5px var(--k-ember-400); }
+}
+@media (prefers-reduced-motion: reduce) { .k-more-pulse { display: none; } }
 /* a bulk switch's Undo, at once, right under the bar it was made from */
 .k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
   background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }
