@@ -1,6 +1,8 @@
-# kiln.ui window size constraints
+# kiln.ui: native additions by release
 
 See [the overlay and managed UI guide](../ui.md) for the other window calls.
+
+## Window size constraints
 
 `KilnUiApi.set_next_window_size_constraints(min_w, min_h, max_w, max_h)` is appended
 at the end of the native table, after `subscribe_key_ex`; the service version stays 7.
@@ -443,7 +445,7 @@ mod on Proton and native Windows. **Real-client hook coverage remains unverified
 
 Managed API, cache/fallback contract and sample: [the UI guide](../ui.md#captured-item-detail-since-020-dev305).
 
-## Negotiated slot subscriptions (dev.30.5 review correction)
+## Negotiated slot subscriptions (dev.30.5)
 
 The released `KilnUiVisibleSlot` and `kiln.ui.values.subscribe_slots` callback stay frozen at
 112 bytes per row. `KilnUiVisibleSlotV2` is 120 bytes, adding level and rarity at 112/116.

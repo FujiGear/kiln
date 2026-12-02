@@ -108,7 +108,7 @@ completion: [services/chat.md](services/chat.md#tab-completion-in-the-games-chat
 
 ## Command browser
 
-By bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44), since 0.2.0-dev.32.4 (beta).
+By bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44), since 0.2.0-dev.32.4.
 In a world, open the Kiln menu and choose **Commands**, after Server ([the Kiln menu](kiln-menu.md#commands-in-a-world)).
 Search at the top of the list, or pick a mod in the selector beside it, and select a command to see its aliases, usage
 and arguments on the right. Search accepts command names, aliases, descriptions and mod names; Ctrl+F (or Y on a

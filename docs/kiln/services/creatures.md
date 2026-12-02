@@ -493,7 +493,7 @@ drops it on one creature; when `/creature` goes away, all of it is reverted.
 
 ## Catalog
 
-- 705 shipped templates (since 0.2.0-dev.32.7: the game data of Enshrouded Patch #2, client 27063612, the same rows as
+- 705 shipped templates (since 0.2.0-dev.32.8: the game data of Enshrouded Patch #2, client 27063612, the same rows as
   client 27054636 and server 27054986; 689 before): 552 enemy-AI (350 melee, 110 ranger, 92 mage), 84 wildlife, 11
   animals, 58 villagers; 58 bosses, 79 that can guard players. Patch #2's 16: the four new Scavengers (the two Heavies are
   mini-bosses, each with a boss-bar variant) and their night-patrol variants, a desert turret, a Fogger drone, and the
@@ -632,8 +632,7 @@ Kiln.Creatures follows [the API contract](../modding/contract.md). Server side o
   the build cannot define names `creatures.arsenals`, an attack override it cannot install `creatures.attacks`.
   **Not changed:** a per-creature call the native side answers "unavailable" keeps throwing a plain
   `NotSupportedException` ("the entity lacks that component, or this build/world does not support it"): that is as
-  often a refusal about one creature as a missing capability, so it names none. A result shape for the
-  `CreatureRef` setters is not in this release.
+  often a refusal about one creature as a missing capability, so it names none. The `CreatureRef` setters do not return a structured result.
 - **Events.** `CreatureChangedEvent` (new) is posted for every change a mod makes on a creature: a `CreatureRef`
   value (`Level`, `Faction`, `Scale`, `Home`, resistances, loot, features), `AiEnabled`, `Phase`, the held target, an
   AI override (`Ai.<Component>.<path>`), `Reset` and `Ai.Reset` (these two only when something was dropped or the AI

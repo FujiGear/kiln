@@ -55,7 +55,7 @@ storage by forging a drag/drop or another explicit storage-entity inventory acti
 player, requested item, and access policy on every client-originated command.
 
 `Items.Read(player)` does not include storage. `Items.FindInventories()` and `InventoryKinds.All` omit it; explicitly
-include `InventoryKinds.PlayerStorage` to discover storage holders. Storage does not pay crafting costs in this release.
+include `InventoryKinds.PlayerStorage` to discover storage holders. Storage does not pay crafting costs.
 
 ## Filters
 
