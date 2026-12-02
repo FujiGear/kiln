@@ -4919,7 +4919,7 @@
           "size": 40
         }
       },
-      "sha256": "89ff3894b7004b019798d29cb12f5c5e52e4ed91c1b53296f8c6c65bb0d46a20"
+      "sha256": "8103cf0c6114548f65a3c1b9da522cf274f732617f04c0df59ffce63d87fdc16"
     },
     "native/core/abi/services/kiln_items_inventory_kinds.h": {
       "function_macros": [],
@@ -12568,7 +12568,7 @@
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
-    "src/services/kiln_items.rs": "8ddb027a028e2c22884666978ddf898eecd3ef3a3e37eccf94f2e481fc634f6e",
+    "src/services/kiln_items.rs": "5bb6835ef4e2ff953c4cf446ef7d4faf9072e693ccf2235d01bf03dcc347814b",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
     "src/services/kiln_items_received.rs": "7b9b56331924db9139e1fd47471f6f326a8d88f7cc78aff87f1e27515305c51b",

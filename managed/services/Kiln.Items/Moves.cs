@@ -363,7 +363,7 @@ public static unsafe partial class Items
         var from = new EntityId(r.From);
         var to = new EntityId(r.To);
         if (r.From == 0 || r.To == 0) return MoveInvalid(kind, from, to, "no entity");
-        if (r.From == r.To) return MoveInvalid(kind, from, to, "from and to are the same entity");
+        if (r.From == r.To && (r.Flags & MoveWithinFlag) == 0) return MoveInvalid(kind, from, to, "from and to are the same entity");
         // 0.2.0-dev.32.11: an older kiln.items refuses the flag; say why instead of sending it
         if ((r.Flags & ItemsNative.MoveAsPickup) != 0 && !PickupMovesAvailable)
             return Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, kind, from, to, PickupMovesMissing(api)));

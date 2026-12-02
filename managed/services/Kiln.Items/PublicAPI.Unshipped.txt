@@ -23,5 +23,7 @@ Kiln.ReceivedKind.Inventory = 1 -> Kiln.ReceivedKind
 Kiln.ReceivedKind.Unknown = 0 -> Kiln.ReceivedKind
 Kiln.ReceivedKind.World = 2 -> Kiln.ReceivedKind
 override Kiln.ItemsReceivedEvent.ToString() -> string!
+static Kiln.Items.MoveWithin(Kiln.EntityId owner, Kiln.InventorySlot! expected, Kiln.InventorySlot! destination, int count, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+static Kiln.Items.MovesWithinAvailable.get -> bool
 static Kiln.Items.PickupMovesAvailable.get -> bool
 static Kiln.Items.ReceivedEventsAvailable.get -> bool

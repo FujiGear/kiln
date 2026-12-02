@@ -10,6 +10,7 @@
 #include "equip_logic.h"
 #include "storage_guard.h"
 #include "xfer_logic.h"
+#include "slotmove_logic.h"
 
 #include <windows.h>
 
@@ -1536,9 +1537,140 @@ bool access_from_tx(void* tx, Access* a) {
     return access_from_tx(tx, a, &why);
 }
 
+// ---- moves within one owner (KILN_ITEMS_MOVE_WITHIN, since 0.2.0-dev.32.11; docs/re/items.md section 26) ----
+// slotmove_logic.h decides (the cells, move / merge / swap, the after-check, the ledger); this reads the owner's pages,
+// calls the game's slot transfer, the call a player's drag inside an inventory makes, and commits or rolls back. The
+// ledger and #109 checks of run_move_impl compare two owners' pages and cannot tell a good move inside one owner from a
+// lost item, so a move within one owner never goes through them.
+namespace {
+void within_fail(KilnItemsMoveResult* res, int32_t status, const char* why) {
+    res->status = status;
+    std::snprintf(res->message, sizeof res->message, "%s", why);
+}
+
+// One stack's item as slotmove_logic.h needs it: the registry's max stack, gear as move_stack_impl reads it (an item
+// entity, or the item's flag), and the category dest_rules_for read.
+within::ItemFacts within_facts(const Stack& st, const uint8_t* info, const DestRules& rules) {
+    within::ItemFacts f;
+    f.max_stack = rd<uint16_t>(info, E.item_max_stack);
+    f.gear = pide_of(st) != 0 || (rd<uint32_t>(info, E.item_flags) & 2u) != 0;
+    f.category = rules.item_category;
+    return f;
+}
+
+void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
+    const KilnItemsMoveRequest& r = job.r;
+    const KilnEntity owner = r.from;
+    res->requested = r.count;
+    if (!storage_mutable(owner)) return within_fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
+    if (!E.slot_transfer) return within_fail(res, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available on this build");
+    std::vector<PageSet> v(2);  // the owner's pages before and after the transfer
+    bool init = false;
+    if (!read_pages_impl(a, owner, &v[0], &init) || !init)
+        return move_fail(res, KILN_ITEMS_NO_INVENTORY, "entity %u has no initialized inventory", owner);
+    const Stack* s = within::cell(v[0].p, v[0].n, r.slot);
+    const Stack* d = within::cell(v[0].p, v[0].n, r.to_slot);
+    if (!s || !d) return move_fail(res, KILN_ITEMS_SLOT_CHANGED, "a slot is not one of entity %u's (read again)", owner);
+    if ((job.source.pide || job.destination.pide) && !instances_on())
+        return within_fail(res, KILN_ITEMS_UNAVAILABLE, "gear is checked by its stamp, and item instances are unavailable");
+    // the witnesses, in this transaction's step: nothing changes between this check and the transfer
+    if (!matches_witness(s, job.source) || !matches_witness(d, job.destination))
+        return within_fail(res, KILN_ITEMS_SLOT_CHANGED, "the selected source or destination stack changed (read again)");
+    const auto* si = static_cast<const uint8_t*>(E.item_find(s->item, a.items));
+    const auto* di = is_empty(*d) ? nullptr : static_cast<const uint8_t*>(E.item_find(d->item, a.items));
+    if (!si || (!is_empty(*d) && !di))
+        return move_fail(res, KILN_ITEMS_REFUSED, "item 0x%08x is not in the item registry", si ? d->item : s->item);
+    const bool bar = (r.flags & KILN_ITEMS_MOVE_ACTIONBAR) != 0;
+    DestRules rs, rd;
+    dest_rules_for(a, owner, v[0], bar, si, &rs);
+    if (di) dest_rules_for(a, owner, v[0], bar, di, &rd);
+    PlayerGuard g;
+    player_guard_impl(a, owner, &g);
+    // every cell a SlotSelection names: its equipment entries (an NPC's too) and, for a player, the item in hand
+    uint64_t selected[kSelectionEquipment + 24];
+    uint32_t selected_n = 0;
+    for (const uint64_t c : rs.equipment)
+        if (c) selected[selected_n++] = c;
+    for (uint32_t i = 0; i < g.protect_n; ++i) selected[selected_n++] = g.protect[i];
+    within::Owner o;
+    o.pages = v[0].p;
+    o.cats = v[0].cat;
+    o.n = v[0].n;
+    o.person = rs.person;
+    o.actionbar = bar;
+    o.bars[0] = g.actionbar[0];
+    o.bars[1] = g.actionbar[1];
+    o.selected = selected;
+    o.selected_n = selected_n;
+    const within::ItemFacts sf = within_facts(*s, si, rs);
+    const within::ItemFacts df = di ? within_facts(*d, di, rd) : within::ItemFacts{};
+    const within::Plan p = within::plan(o, r.slot, r.to_slot, r.count, sf, df);
+    if (p.status != KILN_ITEMS_DONE) return within_fail(res, p.status, p.why);
+    // a player storage: each landing passes its filter and slot limits
+    if (!storage_accepts(owner, p.src.item, sf.gear, r.to_slot) ||
+        (p.kind == within::Kind::Swap && !storage_accepts(owner, p.dst.item, df.gear, r.slot)))
+        return within_fail(res, KILN_ITEMS_FILTERED, "the move fails the player storage filter or slot limit");
+    const bool dry = (r.flags & KILN_ITEMS_MOVE_DRY_RUN) != 0;
+    alignas(16) uint8_t setup[kSetupBlock];
+    fill_setup_for(a, 0, 0, setup);
+    E.tx_ctor(tx);
+    E.tx_init(tx, setup);
+    uint32_t error = 0;
+    for (uint32_t i = 0; i < p.calls; ++i) {
+        alignas(8) Result12 out[3] = {};
+        E.slot_transfer(&out[0], tx, r.to_slot, r.slot, p.mode);
+        if (out[0].error != 0) {
+            error = out[0].error;
+            break;
+        }
+        if (out[0].value == 0) break;  // the destination is full (a merge one item at a time)
+    }
+    // the writes are in place before the commit: the owner's pages must hold the planned result and nothing else changed
+    read_pages_impl(a, owner, &v[1], nullptr);
+    const within::Outcome outcome = within::verify(p, v[0].p, v[0].n, v[1].p, v[1].n, r.count);
+    res->game_error = error;
+    if (error) {
+        res->status = KILN_ITEMS_REFUSED;
+        std::snprintf(res->message, sizeof res->message, "the game refused the move (error 0x%02x); rolled back", error);
+    } else if (!outcome.ok) {
+        res->status = KILN_ITEMS_REFUSED;
+        std::snprintf(res->message, sizeof res->message, "rolled back: the game's transfer did not end as planned (%s)", outcome.why);
+    } else if (outcome.moved == 0) {
+        within_fail(res, KILN_ITEMS_NO_ROOM, "nothing moved: the destination took none");
+    } else {
+        res->status = outcome.moved < r.count ? KILN_ITEMS_PARTIAL : KILN_ITEMS_DONE;
+        if (res->status == KILN_ITEMS_PARTIAL)
+            std::snprintf(res->message, sizeof res->message, "only %u of %u fit; the rest stays in the source slot", outcome.moved, r.count);
+        res->done = outcome.moved;
+        Change ch[2];
+        const uint32_t n = within::changes(p, outcome.moved, ch);
+        for (uint32_t i = 0; i < n && res->change_count < KILN_ITEMS_MAX_MOVE_CHANGES; ++i) {
+            KilnItemsMoveChange& c = res->changes[res->change_count++];
+            c.from_slot = ch[i].from_slot;
+            c.to_slot = ch[i].to_slot;
+            c.item = ch[i].item;
+            c.amount = ch[i].amount;
+            c.pide = ch[i].pide;
+            c.reserved = stamp_for(c.pide, c.item);  // v4: the item entity moves whole, stamp and all
+        }
+        res->stacks = n;
+    }
+    const bool ok = res->status == KILN_ITEMS_DONE || res->status == KILN_ITEMS_PARTIAL;
+    if (ok && !dry) E.commit(tx);
+    else E.rollback(tx);
+    E.free_arrays(tx);
+    if (!ok) {
+        res->done = 0;
+        res->change_count = 0;
+        res->stacks = 0;
+    }
+}
+}  // namespace
+
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code) {
     __try {
-        run_move_impl(a, job, tx, res);
+        if (job.r.flags & KILN_ITEMS_MOVE_WITHIN) run_move_within_impl(a, job, tx, res);
+        else run_move_impl(a, job, tx, res);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
         xfer_mod_end();

@@ -486,6 +486,7 @@ internal static partial class KilnApis
         "M:Kiln.Items.Move(Kiln.EntityId,Kiln.SlotId,Kiln.EntityId,System.Int32,Kiln.MoveOptions,System.Nullable{Kiln.SlotId})", // Items.Move(EntityId, SlotId, EntityId, int, MoveOptions, SlotId?): via Items.SubmitMove(ItemsNative.MoveRequest, string, bool)
         "M:Kiln.Items.MoveAll(Kiln.EntityId,Kiln.EntityId,Kiln.MoveOptions)", // Items.MoveAll(EntityId, EntityId, MoveOptions): via Items.SubmitMove(ItemsNative.MoveRequest, string, bool)
         "M:Kiln.Items.MoveChecked(Kiln.EntityId,Kiln.InventorySlot,Kiln.EntityId,System.Int32,Kiln.InventorySlot)", // Items.MoveChecked(EntityId, InventorySlot, EntityId, int, InventorySlot?): Services.RequireTickThread
+        "M:Kiln.Items.MoveWithin(Kiln.EntityId,Kiln.InventorySlot,Kiln.InventorySlot,System.Int32,Kiln.MoveOptions)", // Items.MoveWithin(EntityId, InventorySlot, InventorySlot, int, MoveOptions): Services.RequireTickThread
         "M:Kiln.Items.PlanSet(Kiln.EntityId,Kiln.EquipmentSet)", // Items.PlanSet(EntityId, EquipmentSet): Services.RequireTickThread
         "M:Kiln.Items.PlayerStorages.Of(Kiln.EntityId)", // Items.PlayerStorages.Of(EntityId): via PlayerStorageRuntime.Of(EntityId)
         "M:Kiln.Items.PlayerStorages.ReturnOrphans(Kiln.EntityId,System.String,Kiln.OrphanTarget)", // Items.PlayerStorages.ReturnOrphans(EntityId, string, OrphanTarget): via PlayerStorageRuntime.ReturnOrphans(EntityId, string, OrphanTarget)
@@ -1041,6 +1042,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.GearWriteAvailable=items.gear.write", // Can("items.gear.write")
         "P:Kiln.Items.GiveEquipAvailable=items.give_equip", // Can("items.give_equip")
         "P:Kiln.Items.MovesAvailable=items.move", // Can("items.move")
+        "P:Kiln.Items.MovesWithinAvailable=items.move", // Can("items.move")
         "P:Kiln.Items.PickupMovesAvailable=items.move.pickup", // Can("items.move.pickup")
         "P:Kiln.Items.PowerAvailable=items.gear.power,kiln.items", // Can("items.gear.power"); V8Scales != null: Services.Get("kiln.items")
         "P:Kiln.Items.ReceivedEventsAvailable=items.received", // Can("items.received")

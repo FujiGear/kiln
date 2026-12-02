@@ -276,6 +276,28 @@ int main() {
         check(!r.truncated && r.rows.size() == 1 && at(r, 0).count == 70 && at(r, 0).slot == slot(P, 0),
               "70 stacks of wood from one chest in one transaction: one row of 70, not truncated");
     }
+    // 24. (merge-slot-move) what Items.MoveWithin (KILN_ITEMS_MOVE_WITHIN) commits in a player: the game's slot transfer
+    // between two slots of the one owner, Kiln's tag on the transaction, never the pickup bit (AS_PICKUP is refused for it).
+    // Every take and put has the same holder, so nothing is received
+    {
+        std::vector<Op> one_by_one;  // part of a stack into an empty slot: one item per call of the slot transfer
+        for (int k = 0; k < 3; ++k) {
+            one_by_one.push_back(take_moved(P, slot(P, 1), WOOD, 1, 0, true));
+            one_by_one.push_back(put_moved(P, slot(P, 0), WOOD, 1));
+        }
+        check(run(one_by_one, kiln_tx(77, 30)).rows.empty(), "MoveWithin: 3 of 10 wood to an empty slot, one at a time: no row");
+        auto swap = run({take_moved(P, slot(P, 0), WOOD, 10, 0, true), take_moved(P, slot(P, 3), IRON, 5, 0, true),
+                         put_moved(P, slot(P, 3), WOOD, 10), put_moved(P, slot(P, 0), IRON, 5)},
+                        kiln_tx(77, 31));
+        check(swap.rows.empty(), "MoveWithin: a whole stack onto another item swaps the two: no row");
+        auto merge = run({take_moved(P, slot(P, 0), WOOD, 5, 0, true), put_moved(P, slot(P, 2), WOOD, 5)}, kiln_tx(77, 32));
+        check(merge.rows.empty(), "MoveWithin: a merge onto a stack of the same item: no row");
+        constexpr uint32_t BAR = 101;  // the action bar (MoveOptions.ActionBar): another page of the same player
+        auto gear = run({take_moved(P, slot(P, 4), SWORD, 1, 3077, true), take_moved(P, slot(BAR, 0), SWORD, 1, 3078, true),
+                         put_moved(P, slot(BAR, 0), SWORD, 1, 3077), put_moved(P, slot(P, 4), SWORD, 1, 3078)},
+                        kiln_tx(77, 33));
+        check(gear.rows.empty(), "MoveWithin: two swords swap between the backpack and the action bar, each its item entity: no row");
+    }
     std::printf("received logic: %d passed, %d failed\n", passes, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
