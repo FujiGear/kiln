@@ -2,6 +2,43 @@
   "format": 1,
   "area": "ui",
   "capabilities": {
+    "chat.ui.click": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.click"
+        ],
+        "constants": [
+          "chatui/lr.entry",
+          "chatui/lr.textobj_node",
+          "chatui/line.tag1",
+          "chatui/line.tag2",
+          "ui/sys.frame_arg",
+          "ui/sys.viewport",
+          "ui/sys.px_per_unit"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextReturn",
+          "mode": "observe",
+          "at": "native/services/ui/chat_click.cpp:242"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_click.cpp:242",
+        "native/services/ui/chat_click.cpp:165",
+        "native/services/ui/chat_click.cpp:67",
+        "native/services/ui/chat_click.cpp:278"
+      ],
+      "confidence": "guess",
+      "note": "clickable Kiln lines in the game's chat (GitHub #44 phase 3): the mid hook records each drawn line's text node, Kiln id and chat (LineRender's return address); after the UI frame the nodes' rectangles (ui/UiNodeRect) are checked and handed to the overlay. Nothing of the game is written. Open: that the node rectangles at the end of the UI frame match the lines on screen (CLIENT-TEST)"
+    },
     "chat.ui.colors": {
       "kind": "sigdb-feature",
       "sides": [
@@ -27,18 +64,18 @@
         {
           "symbol": "chatui/MarkupTagMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:235"
+          "at": "native/services/ui/chat_colors.cpp:236"
         },
         {
           "symbol": "chatui/MarkupCloseMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:233"
+          "at": "native/services/ui/chat_colors.cpp:234"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:175",
-        "native/services/ui/chat_colors.cpp:192",
-        "native/services/ui/chat_colors.cpp:315",
+        "native/services/ui/chat_colors.cpp:176",
+        "native/services/ui/chat_colors.cpp:193",
+        "native/services/ui/chat_colors.cpp:316",
         "native/services/ui/chat_rich.cpp:284"
       ],
       "confidence": "guess",
@@ -179,6 +216,72 @@
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
     },
+    "chat.ui.log": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.log"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chat/ChatLogAdd",
+          "mode": "observe",
+          "at": "native/services/ui/chat_log.cpp:127"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_log.cpp:127",
+        "native/services/ui/chat_log.cpp:85",
+        "native/services/ui/chat_log.cpp:78"
+      ],
+      "confidence": "guess",
+      "note": "the chat log's store (GitHub #44 phase 4): a raw link on ChatLogAdd, after every other link, that calls the original first and keeps a copy of a line the client's server-line handler (chatui/ClientReceiveAddLine) added; memory only. Open: that hosted and offline worlds' lines come through that handler (CLIENT-TEST)"
+    },
+    "chat.ui.lognames": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.lognames"
+        ],
+        "capabilities": [
+          "chat.ui.log"
+        ],
+        "constants": [
+          "chatui/line.name",
+          "chatui/line.text",
+          "chatui/line.type",
+          "chatui/line.account",
+          "chatui/line.own",
+          "chatui/line.tag1",
+          "chatui/line.tag2",
+          "chatui/lr.text_arg"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextReturn",
+          "mode": "observe",
+          "at": "native/services/ui/chat_click.cpp:242"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_click.cpp:137",
+        "native/services/ui/chat_click.cpp:242"
+      ],
+      "confidence": "guess",
+      "note": "the chat log's speakers' names, own lines and drawn notices, read from each line the game draws while the log has lines waiting for them. Open: that the UI's line text equals ChatLogAdd's (a drawn notice is matched by it)"
+    },
     "chat.ui.namecolor": {
       "kind": "sigdb-feature",
       "sides": [
@@ -203,7 +306,7 @@
         {
           "symbol": "chatui/NameStyleReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:251"
+          "at": "native/services/ui/chat_colors.cpp:252"
         }
       ],
       "writes": [
@@ -215,13 +318,13 @@
           "constants": [
             "chatui/lr.name_style"
           ],
-          "at": "native/services/ui/chat_colors.cpp:213"
+          "at": "native/services/ui/chat_colors.cpp:214"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:251",
-        "native/services/ui/chat_colors.cpp:213",
-        "native/services/ui/chat_rich.cpp:560"
+        "native/services/ui/chat_colors.cpp:252",
+        "native/services/ui/chat_colors.cpp:214",
+        "native/services/ui/chat_rich.cpp:569"
       ],
       "confidence": "guess",
       "note": "players' names in the colours the server gives them (GitHub #44 phase 5): the nearest of the game's named styles"

@@ -84,7 +84,7 @@ source, the popup, the knowledge. Slots, rules, ledger and statuses are the plai
 nothing. To see every item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
 ([services/items.md](../services/items.md#items-received-since-020-dev3211)).
 
-### Replacing an item so other mods can follow it (since 0.2.0-dev.32.12)
+### Replacing an item so other mods can follow it (since 0.2.0-dev.32.11)
 A mod that swaps an item for another (a leveller's copy at the player's level, the next tier, a re-rolled piece) used to take
 the old one and give the new one: two transactions, and to every other mod the new piece is just something `Created` that
 nothing ties to what it replaced. A mod that tracks items (Auto Loot's salvage rules apply to looted gear only) then loses it,
@@ -110,13 +110,15 @@ Events.On<ItemsReceivedEvent>(e =>
 - `Items.Replace(owner, old, item, count, gear, options)`: `old` is the exact item (a ref with its stamp), `item` the new one
   (the same item or another; gear comes one piece for one). It runs in one transaction: the old item is taken out of its slot
   and the new one created there (else in an empty slot), or nothing happens (`SlotChanged` when the item moved, went, or the
-  ref is stale; `Refused` when it is worn, held or has a gem slot).
+  ref is stale, or its gem slot appeared or went since the call; `Refused` when it is worn or held, or a gem sits in its gem
+  slot). An empty gem slot is fine: Kiln checks it is still empty right before the take, and the new item gets a gem slot
+  only by the game's own roll or `Gear.GemSlot`.
 - `e.Replaces` is set only for an `Items.Replace`, and only when that transaction itself took exactly that item out of the
   same player's inventories, after Kiln checked the ref against the item in the slot and its stamp. It is never set for a
   take then a give, Kiln's re-creation of gear (gem sockets), or a `GiveEquip` over worn gear; a mod can trust it as far as
   it trusts its own refs. Match it against refs you kept (`Ref` of earlier events, slots, results), never against item ids.
 - Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
-  [services/items.md](../services/items.md#replacing-an-item-since-020-dev3212).
+  [services/items.md](../services/items.md#replacing-an-item-since-020-dev3211).
 
 ### Checked moves
 

@@ -50,6 +50,7 @@ std::atomic<bool> g_menu_open{false}, g_text_input{false}, g_want_mouse{false}, 
 std::atomic<bool> g_overlay_failed{false};  // ui.cpp: the overlay turned off during the session (never here)
 std::atomic<bool> g_menu_fell_back{false};  // overlay_guard.cpp: Kiln's menu fell back to the game's own rows (never here)
 std::atomic<uint32_t> g_chat_completion_demand{0};  // chat_input_probe.cpp: chat Tab completion's overlay demand (never here)
+std::atomic<uint32_t> g_chat_click_demand{0};       // chat_click.cpp: clickable chat lines' overlay demand (never here)
 std::atomic<HWND> g_hwnd{nullptr};  // input_poll_window's (drawing off); never called here
 std::vector<std::string> g_log;
 void logf(int, const char* fmt, ...) {

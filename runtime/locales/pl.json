@@ -40,13 +40,31 @@
   "chat": {
     "completion": {
       "title": "Podpowiedzi poleceń",
-      "hint": "Tab: uzupełnij · Esc: zamknij"
+      "hint": "Tab: uzupełnij · Esc: zamknij",
+      "hint_pad": "{next}: uzupełnij · {back}: zamknij"
     },
     "search": {
       "title": "Wyszukiwanie w historii czatu",
       "hint": "Ctrl+R: starsze · Ctrl+Shift+R: nowsze · Enter/Tab: użyj · Esc: anuluj",
       "query": "Szukaj",
       "none": "Brak pasujących wpisów w historii"
+    },
+    "click": {
+      "run": "Kliknij, aby wykonać {0}",
+      "suggest": "Kliknij, aby wstawić {0} do czatu",
+      "copy": "Kliknij, aby skopiować",
+      "url": "Kliknij, aby otworzyć link do {0}",
+      "callback": "Kliknij: {0}",
+      "commands": "Kliknij, aby otworzyć listę poleceń",
+      "several": "Kliknij, aby zobaczyć opcje ({0})",
+      "label": {
+        "run": "Wykonaj",
+        "suggest": "Wstaw do czatu",
+        "copy": "Kopiuj",
+        "url": "Otwórz link",
+        "callback": "Użyj",
+        "commands": "Lista poleceń"
+      }
     }
   },
   "language": {

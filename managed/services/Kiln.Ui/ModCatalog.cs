@@ -1758,14 +1758,17 @@ internal static class ModCatalog
     /// <summary>sf-remove-ghost: <paramref name="folder"/> in ShroudForge's mods folder is Kiln's copy of a ShroudForge mod
     /// that activation keeps there switched off (kiln-manage <c>engine_mods::place_with</c>: a copy the profile no longer
     /// lists, after Remove in the launcher or a profile without it, stays as the holder of its setting values, which come
-    /// back when the mod is added again). Its marker says shroudforge and matches a launcher receipt for that folder
+    /// back when the mod is added again). sf-settings-eml: the same for Kiln's copy of an EML mod that ShroudForge reads,
+    /// kept switched off there for the ShroudForge values the player set (kiln-manage <c>engine_mods::keep_sf_values</c>).
+    /// Its marker says shroudforge or eml and matches a launcher receipt for that folder
     /// (a marker alone is no proof), and its ShroudForge switch is off (<paramref name="on"/>). The caller has made sure
     /// the profile does not list it and this start does not still report it running/applied or warn about it. Such a copy is
     /// no row of the Mods page: the mod is gone for the player, and a switch on it would be undone by the next activation.</summary>
     internal static bool KilnsSwitchedOffCopy(string folder, bool on, IReadOnlyList<PlacedCopy> receipts)
     {
         if (on || receipts.Count == 0 || PlacedMarker(folder) is not { } mk || mk.Kind is not { } kind || mk.Id is not { } id ||
-            mk.Version is not { } version || mk.Hash is not { } hash || !kind.Equals("shroudforge", StringComparison.OrdinalIgnoreCase))
+            mk.Version is not { } version || mk.Hash is not { } hash ||
+            !(kind.Equals("shroudforge", StringComparison.OrdinalIgnoreCase) || kind.Equals("eml", StringComparison.OrdinalIgnoreCase)))
             return false;
         return receipts.Any(r => r.Kind == kind && r.Id == id && r.Version == version && r.Hash == hash && SamePlacedPath(r.Path, folder));
     }

@@ -121,6 +121,38 @@ Both call sites are reached from the HUD chat and the Social tab; the caller's s
 the caller's string reads it back; Up/Down recall and the draft come back in both fields; Enter, Escape, Alt+Tab and
 gameplay arrows are unaffected; commands survive a restart.
 
+## The virtual keyboard (a controller in the chat; lane chat-pad, #44 phase 5)
+Static reads of clients 26430625 (`5d9ef2f1`), 27054636 (`9dc2f50d`) and 27063612 (`20f1d447`); addresses are
+27063612's. [hyp] marks what was not proven.
+- **TextInputFocus** (`chatui/TextInputFocus`, 0xda5340; 27054636 0xda5450; 26430625 0xd8bee0, the same bytes apart
+  from the state hash) `(widget, u8 focus, const GameText* label)`: `state = TextInputState(widget, hash, 1)`; when the
+  field was not editing and `focus` is set it also sets `state+0x198b`; `state+0x1988 = focus`; with `focus`: the UI
+  app's frame time into `widget+0x120`, the caller's string synced from the editor (0xd40240, the call TextInputEdit
+  makes every frame), and, unless `state+0x1989` (a keyboard request is open), the request: 0xa55430 on the UI app with
+  `{the caller's string}`, `label` (the keyboard's description), `widget+0x158` (the capacity) and `widget+0x11b`; on
+  success the request's 16-byte handle goes to `state+0` and `state+0x1989 = 1`.
+- **The request** (0xa55430 -> 0xfdab90) is queued on the user's platform provider; the Steam provider (0xfdac50) logs
+  `[input] Calling ShowGamepadTextInput!` and calls `ISteamUtils011` slot 0x98 (`ShowGamepadTextInput`: normal or
+  password from the request, single or multi line, the description, the char max, the existing text); on failure it
+  logs `[input] Could not open virtual keyboard.`. That is Steam's full-screen gamepad keyboard: Big Picture and the
+  Steam Deck; a plain desktop refuses it.
+- **TextInputEdit** reads the keyboard's events while `state+0x1989` is set; an edit ending through them writes the
+  result's event (1 Enter, 2 Escape) and sets the result's byte +4; Enter or Escape always close the request (0xfd3b70,
+  `[input] closeVirtualKeyboard for user %k`) and clear `+0x1989`. Which event kinds are a confirm is [hyp] (the
+  reflection's VirtualKeyboardOpened/Text/Confirmed/Closed/CaretMoved/TextSelected).
+- **Callers**: three on every build. The **Social tab's chat** after a sent line (0xcd9c9c, right after
+  `SocialInputReturn`): `focus = 1` unless the result's byte +4 is set (the edit did not end in the keyboard), with an
+  empty label (an empty text, FNV-1a basis hash). The other two are not chat. **The HUD chat never calls it** and
+  never writes `+0x1988` (HudChatWindow 0xcf4ae0): the game asks for no keyboard in the HUD chat.
+- **Kiln** (`chat_input_probe.cpp` `pad_keyboard`, feature `chat.ui.padkeyboard`): on the controller's Y in the
+  focused HUD or Social field, inside the scoped TextInputProcess hook and before the game's call,
+  `TextInputFocus(widget, 1, label)` with the widget the game is processing and the label it passed ("Send to chat").
+  No offset or hash is Kiln's: the function does the state work itself. Checked by
+  `native/services/ui/tests/chat_pad_sigdb_test.py` (the pattern's TextInputState rel32, three callers, one in Social,
+  none in the HUD chat).
+- **Controller buttons** reach the chat through kiln.ui's XInput hook (`input.cpp` `pad_key`, `chat_keys.h`
+  `Router::pad`): only while Kiln does not have the input, only presses, hidden from the game until their release.
+
 ## Offline worlds
 Static reads of clients 26430625, 27054636 and 27063612 (capstone over the exe files; lane chat-offline, full notes in
 its ROOT-CAUSE.md). Definitions: feature `chat.ui.offline` in `sigdb/symbols/client.d/chatui.json`; code:
@@ -205,3 +237,33 @@ pointer (`mov rbx, rcx` at entry, `mov rax, rbx` before `ret`). For a line of ty
   exe at start and emits nothing else.
 - Not seen in a real game yet: that the markup draws (bold, the alias colours, images), that the object colour shows and
   fades with the line, and whether the object colour also recolours alias spans inside the line.
+
+## Clickable lines and the chat log (GitHub #44 phases 3 and 4, kiln.ui chat_click.cpp, chat_log.cpp)
+Static, clients 26430625, 27054636 and 27063612 (exe read as a file; out/chat-click-native/static-proofs.txt in the dev.32
+wave; sigdb `client.d/chatui-rich.json` features `chat.ui.click`, `chat.ui.log`, `chat.ui.lognames`).
+- **Which chat drew a line.** LineRender starts `mov rax, rsp; mov [rax + 8], rbx; push` x5; `lea rbp, [rax + lr.entry]`
+  (`lr.entry` = `-0x378`, `@chatui/LineRender.entry`, s32): its return address is at `rbp - lr.entry` all through the
+  function. LineRender has exactly two callers, the HUD chat's loop (`chatui/HudLineReturn`) and the Social tab's
+  (`chatui/SocialLineReturn`); no jump reaches it.
+- **At `chatui/LineTextReturn`** (the main NativeTextLine call's return, already phase 2's site 2) `rbx` is still the line:
+  LineRender writes `rbx` only in its prologue save and `mov rbx, rdx` (the line, its second argument). The text object's
+  node is at `rbp + lr.textobj_node` (`0x1c8`, the object + 8); its laid-out rectangle is `ui/UiNodeRect(node)` (UI
+  units, the previous layout), turned into pixels with the UI system's viewport and pixels per unit like the chat
+  field's. The GameText LineRender handed NativeTextLine (`lea rdx, [rsp + lr.text_arg]; movaps [rsp + lr.text_arg],
+  xmm6`, `lr.text_arg` = `0x60`, `@chatui/LineRender.textarg`) is still there: the text the game drew, its markup
+  included (`<chatNameSelf>Name:</chatNameSelf> text` for a player's line, the loca text for a line with tag1).
+- **The line's fields** (LineRender's own reads): `+0` own-line byte (`movzx ecx, byte [rbx]` picks `chatNameSelf` /
+  `chatNameOther`; sigdb proves the instruction, `chatui/line.own` is fixed 0), `+0x10` the speaker's name and `+0x148` the
+  text, each `{char* data, u64 length}` (the platform filter `0xa50170` reads `[r9]` and `[r9 + 8]`), `+0x160` tag1,
+  `+0x164` tag2, `+0x178` account, `+0x180` type (byte).
+- **The HUD loop culls.** Before each LineRender call, HudChatWindow reads the line container's previous rectangle through
+  `UiNodeRect` and tests it against the log's visible area; a line outside it gets only its stored height, no LineRender
+  call. So the lines Kiln records in a scrolled HUD log are the ones on screen (the Social tab's loop not read yet).
+- **The client's lines.** `chatui/ClientReceiveAddLine` returns from the client message handler's
+  `ChatLogAdd(&result, GameClient + 0xf8 system, type, &text, tag1, tag2, handle, account, &time)` (time present); the
+  result's first byte is 0 when the line was taken. kiln.ui's link on ChatLogAdd keeps a line only for that caller (or
+  Kiln's own local lines), after the game took it, and runs after every other link (priority -100).
+- Not seen in a real game yet: that the node rectangles at the end of the UI frame match the lines on screen (HUD and
+  Social, scrolled, a wrapped line, a new line's first frame); that the in-process server's lines (hosted, offline) come
+  through ClientReceiveAddLine; that the UI's line text equals ChatLogAdd's (a drawn notice is matched to its line by it;
+  names go by account).

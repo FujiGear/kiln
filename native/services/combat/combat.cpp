@@ -37,6 +37,8 @@
 
 #include "attr_table.h"
 #include "combat_internal.h"
+#include "../../core/src/entity_stamp.h"
+#include "max_health_core.h"
 #include "gate_binder.h"
 #include "damage_core.h"
 #include "hold_filter.h"
@@ -935,6 +937,9 @@ uintptr_t g_bound_world = 0;
 // damage requests of the old world never reach the next one's ImpactSystem; deaths, kills, corpses, god-mode holds and
 // falls are forgotten. Runs on the server world's thread (its destroy, or the next world's first Pre), so no conclusion
 // or program of that world runs meanwhile.
+void max_health_world_reset();  // max health section below
+void max_health_pre();
+
 void reset_world(const char* why) {
     size_t held = 0, requests = 0, gods = 0, tracked = 0;
     {
@@ -982,6 +987,7 @@ void reset_world(const char* why) {
     g_world.store(0, std::memory_order_release);
     g_bound_world = 0;
     kc::gatebind::world_reset();
+    max_health_world_reset();
     LOGI("server world closed (%s): %zu held hit(s) and %zu damage request(s) dropped, %zu god-mode hold(s) and %zu "
          "tracked entit(ies) forgotten; waiting for the next server world", why, held, requests, gods, tracked);
 }
@@ -1238,6 +1244,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     if (!registry()) return;
     resolve_attributes_if_due(tick->step);
     god_floors();
+    max_health_pre();  // raised creatures follow their natural max (since 0.2.0-dev.32.11)
     kc::gatebind::pre(tick->step);  // the Gate's damage / kill actions and the old API's hits answered
     villager_guard_pre();
     kc::shelter::pre(w);  // sheltered players: the aggro scan, holds of players gone
@@ -1742,14 +1749,19 @@ bool reflect_layout(attr::Layout* L, uint32_t* container_type, std::string* why)
     const KilnType* ops = T->type_by_name(ks("keen::AttributeOps"));
     KilnTypeInfo oi;
     if (!info(ops, &oi) || oi.kind != KILN_TYPE_ENUM) return *why = "keen::AttributeOps is not in the type table", false;
-    int found = 0;
+    int found = 0, max_ops = 0;
     for (uint32_t k = 0; k < oi.field_count; ++k) {
         KilnStr n{};
         int64_t v = 0;
         if (T->type_enum(ops, k, &n, &v) != KILN_OK) continue;
         if (ss(n) == "Load") L->op_load = static_cast<uint32_t>(v), ++found;
         if (ss(n) == "Clamp") L->op_clamp = static_cast<uint32_t>(v), ++found;
+        // the maximum's modifier (max health, since 0.2.0-dev.32.11): its formula's ops; missing ones turn only that off
+        if (ss(n) == "LoadRef") L->op_loadref = static_cast<uint32_t>(v), ++max_ops;
+        if (ss(n) == "Add") L->op_add = static_cast<uint32_t>(v), ++max_ops;
+        if (ss(n) == "ScaleToNewMax") L->op_scale = static_cast<uint32_t>(v), ++max_ops;
     }
+    L->max_ops_known = max_ops == 3;
     if (found != 2) return *why = "keen::AttributeOps has no Load / Clamp", false;
     return true;
 }
@@ -1779,6 +1791,8 @@ bool check_component(AttrPair* ap, std::string* why) {
     ap->comp_size = i.type_size;
     return true;
 }
+
+void resolve_max_health(const std::vector<AttrPair>& pairs, const attr::Layout& L);  // max health section below
 
 bool resolve_attributes(std::string* why) {
     if (!g_types_api || !g_assets_api) return *why = "kiln.types or kiln.assets is not available", false;
@@ -1831,6 +1845,7 @@ bool resolve_attributes(std::string* why) {
             LOGW("attributes: the resolved Health ids differ from the constants Kiln was built with (0x%08X / 0x%08X)", kAttrHealth,
                  kAttrHealthMax);
     }
+    resolve_max_health(pairs, L);
     g_attr_pairs = std::move(pairs);
     return true;
 }
@@ -1978,6 +1993,318 @@ KilnResult t_attribute_set(KilnEntity e, uint32_t id, int32_t value, KilnAttribu
 }
 KilnResult t_attribute_add(KilnEntity e, uint32_t id, int32_t delta, KilnAttributeValue* out) {
     return attr_change(e, id, delta, true, out);
+}
+
+// ============================================================================ max health (since 0.2.0-dev.32.11) ===
+// Combat.RaiseMaxHealth: Kiln's share of a creature's Health_Max_Adder, the slot the game's own max-health modifiers add
+// to (food, rings, armour); the game's formula makes the max Health_Max_Base + Health_Max_Adder and keeps the current
+// value's share, and its network_health_attribute copies the max into NetworkHealth for every client. The slots come from
+// the attribute resource by name (<Health>_Max_Base, <Health>_Max_Adder) next to the pair's own, the max formula must be
+// exactly base + adder. The per-entity book, the identity match, the plan of each Pre and the entry checks:
+// max_health_core.h (host-tested). Kiln's share is its own contribution and only its own writes change it; an entity is
+// identified by kiln.world's generation of its id (else kiln.spawn's stamp) and never raised without one. Tick thread,
+// never inside a world program's step (kiln.world in_program), except release_owner (the book's mutex).
+// docs/re/combat.md "Maximum health".
+
+struct MaxHealthSlots {
+    int cur = -1, max = -1, base = -1, adder = -1;
+    uint32_t adder_id = 0;
+    bool keeps_share = false;
+};
+MaxHealthSlots g_mh;                    // written once with the attribute pairs (tick thread), read after g_mh_on
+std::atomic<bool> g_mh_on{false};
+std::mutex g_mh_mu;                     // g_mh_book (taken before g_mu, never inside it)
+kc::maxhp::Book g_mh_book;
+std::atomic<size_t> g_mh_count{0};      // entities in the book (Pre skips the pass at 0)
+kiln::entitystamp::Source g_mh_stamps;  // kiln.spawn's identity stamp of an entity (SpawnTime / tracker serial)
+std::atomic<const KilnWorldApi*> g_mh_world{nullptr};  // kiln.world v4: in_program, entity_open (looked up until found)
+uint64_t c_mh_writes = 0, c_mh_rebased = 0, c_mh_gone = 0, c_mh_waits = 0;  // under g_mh_mu
+bool g_mh_first_said = false, g_mh_wait_said = false;
+uint32_t g_mh_open_said = 0;  // tick thread: kiln.world's entity_open answers logged (3 at most)
+constexpr uint32_t kEnemyScalingHash = fnv1a("keen::ecs::DynamicEnemyScaling");  // the game's enemy_scaling re-bases it
+
+const KilnWorldApi* mh_world() {
+    const KilnWorldApi* w = g_mh_world.load(std::memory_order_acquire);
+    if (!w && g_api) {
+        w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 4));
+        if (w && w->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(void*)) g_mh_world.store(w, std::memory_order_release);
+        else w = nullptr;
+    }
+    return w;
+}
+// kiln.world: the calling thread is inside a world program's update or wrap stage (mid-step: no Health read or write)
+bool mh_in_program() {
+    const KilnWorldApi* w = mh_world();
+    return w && w->in_program && w->in_program() != 0;
+}
+bool mh_world_reads() {
+    const KilnWorldApi* w = mh_world();
+    return w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open;
+}
+bool mh_spawn_stamps() {
+    return g_spawn_api && g_spawn_api->header.size >= offsetof(KilnSpawnApi, entity_info) + sizeof(void*) && g_spawn_api->entity_info;
+}
+
+void resolve_max_health(const std::vector<AttrPair>& pairs, const attr::Layout& L) {
+    g_mh_on.store(false, std::memory_order_release);
+    for (const AttrPair& ap : pairs) {
+        if (ap.p.kind != KILN_ATTR_HEALTH) continue;
+        attr::MaxBonus mb;
+        std::string why;
+        if (!attr::resolve_max_bonus(ap.p, L, &mb, &why)) {
+            LOGW("max health: off: %s", why.c_str());
+            return;
+        }
+        g_mh.cur = ap.p.cur_slot, g_mh.max = ap.p.max_slot, g_mh.base = mb.base_slot, g_mh.adder = mb.adder_slot;
+        g_mh.adder_id = mb.adder_id;
+        g_mh.keeps_share = mb.keeps_share;
+        g_mh_on.store(true, std::memory_order_release);
+        LOGI("max health: on (%s_Max = %s_Max_Base 0x%08X + %s_Max_Adder 0x%08X, slots %d + %d; the current value %s); identity: %s%s",
+             ap.p.root.c_str(), ap.p.root.c_str(), mb.base_id, ap.p.root.c_str(), mb.adder_id, mb.base_slot, mb.adder_slot,
+             mb.keeps_share ? "keeps its share of the max (the game's ScaleToNewMax)" : "stays as it is",
+             mh_world_reads() ? "kiln.world's generation" : "", mh_world_reads() ? (mh_spawn_stamps() ? ", kiln.spawn's stamp" : "")
+                                                                               : (mh_spawn_stamps() ? "kiln.spawn's stamp" : "NONE (raises refused)"));
+        return;
+    }
+    LOGW("max health: off: no Health pair");
+}
+
+const AttrPair* mh_pair() {
+    for (const AttrPair& ap : g_attr_pairs)
+        if (ap.p.kind == KILN_ATTR_HEALTH) return &ap;
+    return nullptr;
+}
+
+// What Kiln can prove about the entity under the id now (tick thread): kiln.world's generation and kiln.spawn's stamp.
+kc::maxhp::IdentityNow mh_identity_now(uint32_t e) {
+    kc::maxhp::IdentityNow n;
+    if (mh_world_reads()) {
+        const KilnResult rc = kc::maxhp::open_identity(g_owner, e, &n, mh_world()->entity_open);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND && g_mh_open_said < 3 && ++g_mh_open_said)
+            LOGI("max health: kiln.world entity_open(%u) answered %d (no generation this time; the spawn stamp decides)", e, rc);
+    }
+    uint64_t stamp = 0;
+    if (g_mh_stamps.now(e, kiln::entitystamp::kSpawn, &stamp)) n.stamp = stamp;
+    return n;
+}
+kc::maxhp::Identity mh_identity_of(const kc::maxhp::IdentityNow& n) {
+    kc::maxhp::Identity id;
+    id.has_gen = n.gen_read, id.gen = n.gen, id.stamp = n.stamp;
+    return id;
+}
+
+// The entity's Health slots now (tick thread). false: no such entity or no Health.
+bool mh_read(uint32_t e, kc::maxhp::Reading* r, uint8_t** comp) {
+    const AttrPair* hp = mh_pair();
+    AttrLoaded l;
+    if (!hp || !attr_load(e, *hp, &l)) return false;
+    if (!attr_slot(l, g_mh.cur, &r->current) || !attr_slot(l, g_mh.max, &r->max) || !attr_slot(l, g_mh.base, &r->base) ||
+        !attr_slot(l, g_mh.adder, &r->adder))
+        return false;
+    r->rescaled_by_game = component(world(), kEnemyScalingHash, e) != nullptr;
+    *comp = l.comp;
+    return true;
+}
+
+// Carries out a plan (tick thread, g_mh_mu held, the identity matched): Kiln's share through the game's attrAdd on the
+// Adder slot (the max's formula re-runs), then the current value when the plan puts it back at its share. Commits.
+KilnResult mh_carry(uint32_t e, const kc::maxhp::Plan& p, uint8_t* comp) {
+    if (p.adder_delta != 0) {
+        const NotedWrite note(KILN_WATCH_HEALTH, e, kHealthHash);
+        if (!attr_add_id(registry(), comp, p.adder_delta, g_mh.adder_id)) return KILN_ERR_INTERNAL;
+        note.done();
+        ++c_mh_writes;
+    }
+    if (p.set_current) {
+        int32_t applied = 0;
+        if (t_set_health(e, p.current, &applied) == KILN_OK) ++c_mh_rebased;
+    }
+    kc::maxhp::Reading after;
+    uint8_t* c2 = nullptr;
+    if (!mh_read(e, &after, &c2)) return KILN_ERR_NOT_FOUND;
+    if (!g_mh_first_said && p.adder_delta != 0) {
+        g_mh_first_said = true;
+        LOGI("max health: first raise: entity %u natural %d + Kiln %d -> max %d (current %d)", e, p.natural, p.bonus, after.max, after.current);
+    }
+    if (after.max != p.natural + p.bonus)
+        LOGW("max health: entity %u: the max is %d after the write, %d expected (natural %d + Kiln %d)", e, after.max,
+             p.natural + p.bonus, p.natural, p.bonus);
+    g_mh_book.commit(e, p, after);
+    return KILN_OK;
+}
+
+// The plan's reading of a raised entity: its slots and its identity against the one raised.
+bool mh_reading(uint32_t e, const kc::maxhp::Entry& en, kc::maxhp::Reading* r, uint8_t** comp) {
+    if (!mh_read(e, r, comp)) return false;
+    r->match = kc::maxhp::match(en.id, mh_identity_now(e));
+    return true;
+}
+
+// Each Pre: every raised entity follows its plan; entities gone (no Health, another entity under the id) are forgotten
+// without a write; one whose identity cannot be checked now waits (nothing written).
+void max_health_pre() {
+    if (!g_mh_on.load(std::memory_order_acquire) || g_mh_count.load(std::memory_order_relaxed) == 0) return;
+    if (g_attr_state.load(std::memory_order_acquire) != 1 || mh_in_program()) return;
+    std::lock_guard lock(g_mh_mu);
+    for (uint32_t e : g_mh_book.entities()) {
+        kc::maxhp::Entry* en = g_mh_book.find(e);
+        if (!en) continue;
+        kc::maxhp::Reading r;
+        uint8_t* comp = nullptr;
+        if (!mh_reading(e, *en, &r, &comp)) {
+            g_mh_book.erase(e);
+            ++c_mh_gone;
+            continue;
+        }
+        const kc::maxhp::Plan p = kc::maxhp::plan(*en, r);
+        if (p.gone) {
+            LOGI("max health: entity %u is another entity now: its raise ended (nothing written)", e);
+            g_mh_book.erase(e);
+            ++c_mh_gone;
+            continue;
+        }
+        if (p.wait) {
+            if (!g_mh_wait_said) LOGI("max health: entity %u: its identity could not be checked this step; nothing written (said once)", e);
+            g_mh_wait_said = true;
+            ++c_mh_waits;
+            continue;
+        }
+        if (p.set_current) LOGI("max health: entity %u: the game re-based its health (base %d -> %d): current %d -> %d of %d", e,
+                                en->last_base, r.base, r.current, p.current, p.natural + p.bonus);
+        if (mh_carry(e, p, comp) != KILN_OK) g_mh_book.erase(e);
+    }
+    g_mh_count.store(g_mh_book.size(), std::memory_order_relaxed);
+}
+
+// The common start of the three functions (kc::maxhp::enter: in_program first, then availability, arguments, thread).
+KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool write) {
+    kc::maxhp::EnterState s;
+    s.out_ok = out && out->size >= sizeof(KilnMaxHealth);
+    if (s.out_ok) {
+        const uint32_t size = out->size;
+        *out = KilnMaxHealth{};
+        out->size = size;
+    }
+    s.in_program = mh_in_program();
+    s.attr_state = g_attr_state.load(std::memory_order_acquire);
+    s.mh_on = g_mh_on.load(std::memory_order_acquire);
+    s.health_ok = g_health_ok;
+    s.world_ready = world() && registry();
+    s.identity_source = mh_world_reads() || mh_spawn_stamps();
+    s.write = write;
+    s.owner = owner;
+    s.entity = e;
+    s.player = is_player_id(e);
+    s.on_tick = on_tick();
+    const kc::maxhp::EnterResult r = kc::maxhp::enter(s);
+    if (s.out_ok) out->refusal = r.refusal;
+    return r.rc;
+}
+
+void mh_fill(KilnMaxHealth* out, KilnOwner owner, const kc::maxhp::Reading& r, const kc::maxhp::Entry* en) {
+    out->current = r.current;
+    out->max = r.max;
+    out->bonus = en ? std::max(en->applied, 0) : 0;
+    out->natural = r.max - out->bonus;
+    out->target = en ? en->target() : 0;
+    if (en && owner)
+        if (auto it = en->targets.find(owner); it != en->targets.end()) out->own_target = it->second;
+}
+
+KilnResult t_max_health_raise(KilnOwner owner, KilnEntity e, int32_t at_least, KilnMaxHealth* out) {
+    if (KilnResult rc = mh_enter(owner, e, out, true); rc != KILN_OK) return rc;
+    if (at_least < 1 || at_least > KILN_MAX_HEALTH_TARGET_MAX) return out->refusal = KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mh_mu);
+    kc::maxhp::Reading r;
+    uint8_t* comp = nullptr;
+    if (!mh_read(e, &r, &comp)) return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+    const kc::maxhp::IdentityNow now = mh_identity_now(e);
+    if (now.absent) return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+    if (kc::maxhp::Entry* old = g_mh_book.find(e)) {
+        const kc::maxhp::Match m = kc::maxhp::match(old->id, now);
+        if (m == kc::maxhp::Match::Other) {  // another entity under the id: the old raise ends without a write
+            g_mh_book.erase(e);
+            ++c_mh_gone;
+        } else if (m == kc::maxhp::Match::Unknown) {  // cannot tell: no write, no change
+            mh_fill(out, owner, r, old);
+            return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY, KILN_ERR_INVALID_ARGUMENT;
+        }
+    }
+    uint32_t refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
+    kc::maxhp::Entry* en = g_mh_book.raise(e, owner, at_least, mh_identity_of(now), &refusal);
+    if (!en) {
+        mh_fill(out, owner, r, nullptr);
+        out->refusal = refusal;
+        return refusal == KILN_MAX_HEALTH_REFUSAL_FULL ? KILN_ERR_BUFFER_TOO_SMALL : KILN_ERR_INVALID_ARGUMENT;
+    }
+    g_mh_count.store(g_mh_book.size(), std::memory_order_relaxed);
+    r.match = kc::maxhp::Match::Same;  // just identified
+    const kc::maxhp::Plan p = kc::maxhp::plan(*en, r);
+    if (KilnResult rc = mh_carry(e, p, comp); rc != KILN_OK) {
+        g_mh_book.release(e, owner);  // nothing of this raise is kept when its write failed
+        if (rc == KILN_ERR_NOT_FOUND) out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH;
+        return rc;
+    }
+    kc::maxhp::Reading after;
+    if (!mh_read(e, &after, &comp)) return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+    mh_fill(out, owner, after, g_mh_book.find(e));
+    return KILN_OK;
+}
+
+KilnResult t_max_health_release(KilnOwner owner, KilnEntity e, KilnMaxHealth* out) {
+    if (KilnResult rc = mh_enter(owner, e, out, true); rc != KILN_OK) return rc;
+    std::lock_guard lock(g_mh_mu);
+    kc::maxhp::Reading r;
+    uint8_t* comp = nullptr;
+    kc::maxhp::Entry* en = g_mh_book.find(e);
+    if (!mh_read(e, &r, &comp)) {
+        if (en) g_mh_book.erase(e), ++c_mh_gone;  // gone: nothing to give back
+        g_mh_count.store(g_mh_book.size(), std::memory_order_relaxed);
+        return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+    }
+    if (en) {
+        r.match = kc::maxhp::match(en->id, mh_identity_now(e));
+        if (r.match == kc::maxhp::Match::Other) {  // another entity: its slot is not Kiln's to touch
+            g_mh_book.erase(e);
+            ++c_mh_gone;
+            en = nullptr;
+        } else if (g_mh_book.release(e, owner) && r.match == kc::maxhp::Match::Same) {
+            const kc::maxhp::Plan p = kc::maxhp::plan(*en, r);
+            if (KilnResult rc = mh_carry(e, p, comp); rc != KILN_OK) return rc;
+            if (!mh_read(e, &r, &comp)) return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+        }  // Unknown: the owner's raise is gone from the book; a later Pre gives the share back once the identity checks
+    }
+    g_mh_count.store(g_mh_book.size(), std::memory_order_relaxed);
+    mh_fill(out, owner, r, g_mh_book.find(e));
+    return KILN_OK;
+}
+
+KilnResult t_max_health_get(KilnOwner owner, KilnEntity e, KilnMaxHealth* out) {
+    if (KilnResult rc = mh_enter(owner, e, out, false); rc != KILN_OK) return rc;
+    std::lock_guard lock(g_mh_mu);
+    kc::maxhp::Reading r;
+    uint8_t* comp = nullptr;
+    if (!mh_read(e, &r, &comp)) return out->refusal = KILN_MAX_HEALTH_REFUSAL_NO_HEALTH, KILN_ERR_NOT_FOUND;
+    const kc::maxhp::Entry* en = g_mh_book.find(e);
+    if (en && kc::maxhp::match(en->id, mh_identity_now(e)) == kc::maxhp::Match::Other) en = nullptr;  // not this entity's
+    mh_fill(out, owner, r, en);
+    return KILN_OK;
+}
+
+// release_owner's part (any thread): the owner's raises end; the next Pre gives back what no other raise needs.
+size_t max_health_release_owner(KilnOwner owner) {
+    std::lock_guard lock(g_mh_mu);
+    return g_mh_book.release_owner(owner);
+}
+
+void max_health_world_reset() {
+    std::lock_guard lock(g_mh_mu);
+    if (g_mh_book.size())
+        LOGI("max health: %zu raised entit(ies) forgotten with the world (%llu write(s), %llu re-base(s) corrected, %llu gone, %llu wait(s))",
+             g_mh_book.size(), static_cast<unsigned long long>(c_mh_writes), static_cast<unsigned long long>(c_mh_rebased),
+             static_cast<unsigned long long>(c_mh_gone), static_cast<unsigned long long>(c_mh_waits));
+    g_mh_book.clear();
+    g_mh_count.store(0, std::memory_order_relaxed);
 }
 
 // ============================================================================ table ==============================
@@ -2183,6 +2510,7 @@ bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
 KilnResult t_release_owner(KilnOwner owner) {
     kc::gatebind::owner_released(owner);
+    max_health_release_owner(owner);  // its max-health raises end (the next Pre gives the share back); before g_mu
     std::lock_guard lock(g_mu);
     for (auto it = g_god.begin(); it != g_god.end();) {
         it->second.erase(owner);
@@ -2447,6 +2775,7 @@ const KilnCombatApi kTable = {
     &t_attribute_ids, &t_attribute_get, &t_attribute_set, &t_attribute_add,
     &t_hold_filter,  // since 0.2.0-dev.27
     &t_set_health_by, &t_heal_by, &t_attribute_set_by, &t_attribute_add_by,  // since 0.2.0-dev.32 round 3 (the Gate)
+    &t_max_health_raise, &t_max_health_release, &t_max_health_get,          // since 0.2.0-dev.32.11
 };
 
 // ============================================================================ boot ===============================
@@ -2634,6 +2963,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (wrc != KILN_OK) LOGI("no world events (rc %d): per-world state resets when a new server world starts", wrc);
     kc::speed::boot(api, owner);  // kiln.combat.speed (action speed): its own table, links only once a rate is set
     kc::gatebind::boot(api, owner, combat_side());  // the Gate's creatureState kind (no Gate on this core: nothing)
+    g_mh_stamps.init(api);  // max health: kiln.spawn's identity stamps (looked up when first asked)
     kc::hostility::boot(api, owner);  // kiln.combat.hostility (player against player): attaches only once a pair is hostile
     // the villager guard: on with the hit hook and the health functions; kiln.content makes no villager combat body without it
     g_vg_on.store(g_hits_ok && g_health_ok);

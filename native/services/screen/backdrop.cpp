@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 #include "core.h"
 
@@ -58,6 +60,34 @@ float soft_clip_scale(float m) {
     if (!(m > kSoftClipThreshold)) return 1.0f;
     const float over = m - kSoftClipThreshold;
     return (kSoftClipThreshold + kSoftClipShoulder * over / (kSoftClipShoulder + over)) / m;
+}
+
+float sanitize_smooth_seconds(float seconds) {
+    if (std::isnan(seconds)) return kBackdropSmoothSeconds;
+    return std::clamp(seconds, 0.0f, 5.0f);
+}
+
+float smooth_seconds_from_config(const std::string& text) {
+    static const std::string key = "\"backdropSmoothing\":";
+    const size_t at = text.find(key);
+    if (at == std::string::npos) return kBackdropSmoothSeconds;
+    const char* v = text.c_str() + at + key.size();
+    if (std::strncmp(v, "false", 5) == 0) return 0;
+    if (std::strncmp(v, "true", 4) == 0) return kBackdropSmoothSeconds;
+    char* end = nullptr;
+    const float s = std::strtof(v, &end);
+    if (end == v) return kBackdropSmoothSeconds;
+    return sanitize_smooth_seconds(s);
+}
+
+float Settle::next(double now, uint64_t run, float seconds) {
+    const bool over = !kept_ || run != run_ || now < last_ || !(seconds > 0);
+    kept_ = true;
+    run_ = run;
+    const double dt = now - last_;
+    last_ = now;
+    if (over) return 1.0f;
+    return static_cast<float>(1.0 - std::exp(-dt / seconds));
 }
 
 bool Backdrop::ask(KilnOwner owner, const KilnScreenBackdrop& raw) {
@@ -131,6 +161,7 @@ bool Backdrop::compose(double now, bool can_draw, BackdropFrame& f) {
         started_ = true;
         last_ = now;
         level_ = 0;
+        ++run_;  // a new showing: the blur's smoothing starts from its first frame
     }
     const double dt = std::max(0.0, now - last_);
     last_ = now;
@@ -149,6 +180,8 @@ bool Backdrop::compose(double now, bool can_draw, BackdropFrame& f) {
     f.mode = current_.mode;
     f.weight = shown_;
     f.look = to_gpu(current_);
+    f.now = now;
+    f.run = run_;
     return f.weight > 0;
 }
 

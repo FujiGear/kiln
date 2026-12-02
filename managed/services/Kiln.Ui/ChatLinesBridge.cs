@@ -45,6 +45,8 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
             // Keep the put ordered with Forget and world changes. Otherwise an in-flight old-generation put can
             // arrive after Reset and make the native cache adopt the retired generation again (hosted delivery).
             rc = UiNativeChatLines.Put(generation, richLineBody, out reason);
+            // its click actions for the chat overlay (#44 phase 3, ChatLineActions), on the same link generation
+            if (rc == UiNative.Ok) ChatLineActions.Remember(link, generation, richLineBody);
         }
         if (rc == UiNativeChatLines.Refused && Interlocked.Increment(ref _refused) <= 4)
             Backend.Current.Log(0, LogLevel.Warn, $"chat: a rich line was refused by kiln.ui (reason {reason}); it shows as plain text");
@@ -92,6 +94,7 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
         _generation = unchecked(_generation + 1);
         if (_generation == 0) _generation = 1;
         UiNativeChatLines.Reset(_generation);
+        ChatLineActions.Retire(_generation);  // the old link's clickable lines go with it (#44 phase 3)
         return _generation;
     }
 

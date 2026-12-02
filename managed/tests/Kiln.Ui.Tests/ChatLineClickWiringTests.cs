@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+// GitHub #44 phase 3, merge-chat-click: the two lanes wired together. A line rectangle kiln.ui published (chat_lines op 5,
+// lane chat-click-native's overlay) over a RichLine whose actions lane chat-click-server's ChatLineActions kept: the
+// overlay shows ChatLineActions' hint as the tooltip, a click on the line reaches ChatLineActions.Click (one action: a Click
+// to the line's server; several: the action popup at the pointer), and while the pointer is over that popup the overlay
+// leaves the mouse to it. Fakes for kiln.ui's table, its pointer and the network; no game.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln.FakeUi;
+using Xunit;
+
+namespace Kiln.ChatLineClickWiringTests;
+
+[Collection(UiSerial.Name)]
+public sealed unsafe class ChatLineClickWiringTests : IDisposable
+{
+    private const uint One = 0x80000011u, Several = 0x80000012u;
+    private static readonly object Link = new();
+
+    private static UiNativeChatLineRects.LineRect[] _lines = [];
+    private static UiNative.TableDrag* _drag;
+    private static float _px, _py;
+    private static bool _press;
+    private static readonly List<string> Selectables = [];
+
+    private readonly IKilnBackend _previous;
+    private readonly List<(object? Link, uint Id, byte Index)> _clicks = [];
+
+    public ChatLineClickWiringTests()
+    {
+        _previous = Backend.Current;
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ref var t = ref FakeUiTable.Table->Base.Base.Base;
+        t.Begin = &Begin;
+        t.IsItemHovered = &Hovered;
+        FakeUiTable.Table->Base.SelectableEx = &SelectableEx;
+        _drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
+        _drag->PointerFn = &Pointer;
+        UiNative.DragOverride = _drag;
+        UiNativeChatLines.Override = &Slot;
+        _lines = [];
+        _press = false;
+        Selectables.Clear();
+
+        ChatLineActions.ResetForTests();
+        ChatLineActions.Now = () => 90_000;
+        ChatLineActions.SendClick = (link, id, index) =>
+        {
+            _clicks.Add((link, id, index));
+            return true;
+        };
+        ChatLineActions.CopyText = _ => true;
+        ChatLineActions.LinksOn = () => true;
+        ChatActionPopup.ChatOpen = () => true;
+        ChatLineOverlay.Actions = ChatLineActionsOverlay.Instance;  // what UiEngine's start sets
+    }
+
+    public void Dispose()
+    {
+        ChatLineOverlay.Actions = NoChatLineActions.Instance;
+        ChatLineActions.ResetForTests();
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        UiNativeChatLines.Override = null;
+        UiNative.DragOverride = null;
+        NativeMemory.Free(_drag);
+        _drag = null;
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte Begin(NativeStr title, byte* open, uint flags) => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte Hovered() => 1;  // the pointer is over the widget drawn last (the overlay's row)
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
+    {
+        var l = label.ToString();
+        Selectables.Add(l);
+        if (!_press || l != "##kiln.chat.line") return 0;
+        _press = false;
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte Pointer(UiNative.Pointer* p)
+    {
+        if (p->Size < (uint)sizeof(UiNative.Pointer)) return 0;
+        var size = p->Size;
+        *p = new UiNative.Pointer { Size = size, Flags = UiNative.PointerValid, X = _px, Y = _py };
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Slot(UiNativeChatLines.ChatLines* io)
+    {
+        if (io->Operation != UiNativeChatLineRects.OpRects || io->DataLen < (uint)sizeof(UiNativeChatLineRects.Rects))
+            return UiNativeChatLines.Refused;
+        var r = (UiNativeChatLineRects.Rects*)io->Data;
+        r->Count = (uint)_lines.Length;
+        r->Surfaces = _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
+        r->Frame = 5;
+        var dst = (UiNativeChatLineRects.LineRect*)r->Lines;
+        for (var i = 0; i < _lines.Length; i++) dst[i] = _lines[i];
+        return UiNative.Ok;
+    }
+
+    private static void Deliver(uint id, ChatText text) =>
+        ChatLineActions.Remember(Link, 1, ChatLinesCodec.Write(new ChatRichLine(id, ChatLineCategory.Mod, "m", text)));
+
+    private static UiNativeChatLineRects.LineRect Line(float y, uint id) =>
+        new() { X = 40, Y = y, Width = 500, Height = 24, Id = id, Surface = 1 };
+
+    private static void Frame(float x, float y, bool press = false)
+    {
+        _px = x;
+        _py = y;
+        _press = press;
+        Selectables.Clear();
+        lock (FakeUiTable.Texts) FakeUiTable.Texts.Clear();
+        var ui = new UiDraw();
+        ChatActionPopup.Draw(ui);  // UiEngine's order: the popup, then the overlay
+        ChatLineOverlay.Draw(ui);
+    }
+
+    [Fact]
+    public void UiEngines_start_wires_the_overlay_to_ChatLineActions()
+    {
+        var engine = File.ReadAllText(Path.Combine(RepoRoot(), "managed", "services", "Kiln.Ui", "UiEngine.cs"));
+        Assert.Contains("ChatLineOverlay.Actions = ChatLineActionsOverlay.Instance;", engine);
+        var popup = engine.IndexOf("ChatActionPopup.Draw(ui);", StringComparison.Ordinal);
+        var overlay = engine.IndexOf("ChatLineOverlay.Draw(ui);", StringComparison.Ordinal);
+        Assert.True(popup > 0 && overlay > popup, "the popup is drawn before the overlay");
+    }
+
+    [Fact]
+    public void A_published_line_with_one_action_shows_its_hint_and_a_click_runs_it()
+    {
+        Deliver(One, ChatText.Of("[Teleport]").OnClick(ClickAction.Run("/tp home")));
+        _lines = [Line(800, One)];
+
+        Frame(100, 810);
+        Assert.Contains("##kiln.chat.line", Selectables);
+        lock (FakeUiTable.Texts) Assert.Contains("Click to run /tp home", FakeUiTable.Texts);  // the tooltip
+        Assert.Empty(_clicks);
+
+        Frame(100, 810, press: true);
+        Assert.Equal(new[] { (Link, One, (byte)0) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
+        Assert.Null(ChatActionPopup.Rows);  // one action: no popup
+
+        // off the line: nothing drawn, nothing taken
+        Frame(100, 700, press: true);
+        Assert.DoesNotContain("##kiln.chat.line", Selectables);
+        Assert.Single(_clicks);
+    }
+
+    [Fact]
+    public void A_social_chat_popup_stays_open_without_typing_focus_and_closes_with_the_chat()
+    {
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        Assert.Null(UiNative.ChatInput());  // Social frees the mouse before its field has typing focus
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x"))
+            .Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [new UiNativeChatLineRects.LineRect { X = 40, Y = 800, Width = 500, Height = 24, Id = Several, Surface = 2 }];
+
+        Assert.True(ChatLineActions.Click(Several, 100, 810));
+        Assert.True(ChatActionPopup.Live());
+        Assert.NotNull(ChatActionPopup.Rows);
+
+        _lines = [];
+        Assert.False(ChatActionPopup.Live());
+        Assert.Null(ChatActionPopup.Rows);
+    }
+
+    [Fact]
+    public void A_line_with_several_actions_opens_the_popup_and_the_overlay_leaves_the_popup_the_mouse()
+    {
+        Deliver(Several, ChatText.Of("Copy coordinates").OnClick(ClickAction.Copy("12 40 -3"))
+            .Append(" ").Append(ChatText.Of("Teleport").OnClick(ClickAction.Run("/tp 12 40 -3"))));
+        Deliver(One, ChatText.Of("[Home]").OnClick(ClickAction.Run("/tp home")));
+        _lines = [Line(776, One), Line(800, Several)];
+
+        Frame(100, 810);
+        lock (FakeUiTable.Texts) Assert.Contains(ChatLineActions.Hint(Several)!, FakeUiTable.Texts);  // "Click for 2 choices"
+
+        Frame(100, 810, press: true);
+        Assert.Equal(new[] { "Copy coordinates", "Teleport" }, ChatActionPopup.Rows);
+        Assert.Empty(_clicks);  // nothing ran yet: the player picks a row
+
+        // the popup drawn over the line above: the pointer there is the popup's, not that line's
+        ChatActionPopup.DrawnAt(60, 700, 280, 100);
+        Assert.True(ChatActionPopup.Covers(100, 780));
+        _px = 100;
+        _py = 780;
+        _press = true;
+        Selectables.Clear();
+        ChatLineOverlay.Draw(new UiDraw());
+        Assert.DoesNotContain("##kiln.chat.line", Selectables);
+        Assert.Empty(_clicks);
+
+        // a row of the popup runs its own action
+        Assert.True(ChatActionPopup.Pick(1));
+        Assert.Equal(new[] { (Link, Several, (byte)1) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
+        Assert.Null(ChatActionPopup.Rows);
+        Assert.False(ChatActionPopup.Covers(100, 780));  // closed: the line above is clickable again
+    }
+
+    private static string RepoRoot([CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
+    }
+}

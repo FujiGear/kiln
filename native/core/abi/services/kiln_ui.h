@@ -981,18 +981,31 @@ typedef struct KilnUiPointer {
  *    holds u16 count (0..256), then (u8 id byte count, UTF-8 id, u8 label byte count, UTF-8 label) per entry; id 1..64 B,
  *    label 1..32 B, strict UTF-8 without controls, unique ids, no trailing bytes. At most 25090 bytes. Invalid input is
  *    refused atomically (KILN_ERR_INVALID_ARGUMENT); the old map stays. Kiln.Ui feeds it on service ticks.
- * Any thread. No game pointer and no chat text crosses it outward; nothing is logged of a line. */
+ *  5 rects (issue 44 phase 3, clickable lines): data points to the caller's KilnUiChatLineRects (data_len = its size),
+ *    which kiln.ui fills: the Kiln lines (tag2 ids) of the last UI frame that a click may land on now, in the overlay's
+ *    pixels, only for a chat that frees the mouse (the HUD chat while its field has typing focus, the Social tab's chat),
+ *    and only while that chat's line rectangles pass kiln.ui's checks. KILN_ERR_UNAVAILABLE: clickable lines are off.
+ *  6 log read (issue 44 phase 4, the chat log): data points to the caller's buffer (data_len its size, at least 32 KiB
+ *    holds the largest record); link = the first sequence number wanted (older than the oldest kept: from the oldest).
+ *    kiln.ui writes a KilnUiChatLogPage, then `count` records (KilnUiChatLogRecord, each followed by its bytes and padded
+ *    to a multiple of 8), as many whole records as fit, oldest first. KILN_ERR_UNAVAILABLE: the chat log is off.
+ *  7 log clear: the chat log forgets every line (sequence numbers go on; the page's generation moves).
+ * Any thread. No game pointer crosses it outward; nothing of a line is logged or written to a file (the chat log lives in
+ * the game's memory only and ends with it). */
 enum {
     KILN_UI_CHAT_LINES_PUT = 1u,
     KILN_UI_CHAT_LINES_RESET = 2u,
     KILN_UI_CHAT_LINES_FEATURES = 3u,
     KILN_UI_CHAT_LINES_KEYLABELS = 4u,
+    KILN_UI_CHAT_LINES_RECTS = 5u,
+    KILN_UI_CHAT_LINES_LOG_READ = 6u,
+    KILN_UI_CHAT_LINES_LOG_CLEAR = 7u,
 };
 enum {
     KILN_UI_CHAT_FEATURE_RICH = 1u << 0,       /* Kiln lines drawn with the game's markup (bold, italic, style colours, images) */
     KILN_UI_CHAT_FEATURE_LINECOLOR = 1u << 1,  /* a line's own colour, exact */
-    KILN_UI_CHAT_FEATURE_CLICK = 1u << 2,      /* clickable lines (phase 3; not yet) */
-    KILN_UI_CHAT_FEATURE_LOG = 1u << 3,        /* the scrollback panel (phase 4; not yet) */
+    KILN_UI_CHAT_FEATURE_CLICK = 1u << 2,      /* clickable lines: hover and click a Kiln line in the game's chat */
+    KILN_UI_CHAT_FEATURE_LOG = 1u << 3,        /* the chat log (scrollback) keeps this client's lines */
 };
 typedef struct KilnUiChatLines {
     uint32_t size, operation;
@@ -1004,6 +1017,61 @@ typedef struct KilnUiChatLines {
     uint32_t reason;         /* put (out): 0, or the decoder's refusal (native/services/ui/chat_rich_wire.h Error) */
     uint32_t reserved;
 } KilnUiChatLines;           /* 40 bytes */
+
+/* chat_lines op 5 (KILN_UI_CHAT_LINES_RECTS): the clickable Kiln lines of the last UI frame. */
+enum { KILN_UI_CHAT_RECTS_MAX = 32 };
+enum {
+    KILN_UI_CHAT_SURFACE_HUD = 1u,     /* KilnUiChatLineRect.surface; KilnUiChatLineRects.surfaces bit (1 << (surface - 1)) */
+    KILN_UI_CHAT_SURFACE_SOCIAL = 2u,
+};
+typedef struct KilnUiChatLineRect {
+    float x, y, width, height;  /* the line's text as the game laid it out, in the overlay's pixels */
+    uint32_t id;                /* the line's tag2: its Kiln line id (bit 31 set), the RichLine's id */
+    uint32_t surface;           /* KILN_UI_CHAT_SURFACE_*: the chat that drew it */
+} KilnUiChatLineRect;           /* 24 bytes */
+typedef struct KilnUiChatLineRects {
+    uint32_t size;              /* sizeof(KilnUiChatLineRects): the caller sets it */
+    uint32_t count;             /* (out) lines[0 .. count) */
+    uint32_t surfaces;          /* (out) the chats whose lines take the mouse now: bit (1 << (KILN_UI_CHAT_SURFACE_* - 1)) */
+    uint32_t reserved;
+    uint64_t frame;             /* (out) the game UI frame the lines were laid out in */
+    KilnUiChatLineRect lines[KILN_UI_CHAT_RECTS_MAX];
+} KilnUiChatLineRects;          /* 792 bytes */
+
+/* chat_lines op 6 (KILN_UI_CHAT_LINES_LOG_READ): a page of the chat log. */
+enum {
+    KILN_UI_CHAT_LOG_LINE = 0u,        /* KilnUiChatLogRecord.kind: a line of the game's chat */
+    KILN_UI_CHAT_LOG_SEPARATOR = 1u,   /* the server or world changed here (no bytes) */
+};
+enum {
+    KILN_UI_CHAT_LOG_OWN = 1u << 0,    /* KilnUiChatLogRecord.flags: the player's own line */
+    KILN_UI_CHAT_LOG_NAMED = 1u << 1,  /* name holds the speaker's name (players' lines, types 0-3) */
+    KILN_UI_CHAT_LOG_DRAWN = 1u << 2,  /* drawn holds the text the game drew (a line whose text is a loca tag) */
+    KILN_UI_CHAT_LOG_LOCAL = 1u << 3,  /* Kiln added the line on this client itself */
+    KILN_UI_CHAT_LOG_RICH = 1u << 4,   /* rich holds the line's RichLine body (kiln:chatlines message 2, after its id) */
+};
+typedef struct KilnUiChatLogPage {
+    uint32_t size;              /* (out) sizeof(KilnUiChatLogPage): where the first record starts */
+    uint32_t count;             /* (out) records after the page */
+    uint32_t first;             /* (out) the oldest kept line's sequence number */
+    uint32_t next;              /* (out) the sequence number the next line gets */
+    uint32_t generation;        /* (out) moves when the log is cleared */
+    uint32_t capacity;          /* (out) lines the log keeps (200-10000) */
+    uint32_t bytes;             /* (out) bytes of records after the page */
+    uint32_t reserved;
+} KilnUiChatLogPage;            /* 32 bytes */
+typedef struct KilnUiChatLogRecord {
+    uint32_t seq;               /* sequence number (only grows within the game's process) */
+    uint8_t kind;               /* KILN_UI_CHAT_LOG_LINE / SEPARATOR */
+    uint8_t type;               /* the game's line type: 0 text, 1 emote, 2 death, 3 ping, 4 notice, 5 voice-over */
+    uint8_t flags;              /* KILN_UI_CHAT_LOG_* */
+    uint8_t reserved;
+    uint32_t tag1, tag2;        /* the line's tags (tag1: a loca text; tag2: a Kiln line's id when tag1 is 0) */
+    uint64_t time_ms;           /* Unix time in milliseconds when the line arrived */
+    uint16_t text_len, name_len, drawn_len, rich_len;  /* the bytes that follow, in this order: the line's text, the
+                                                          speaker's name, the drawn text (UTF-8 as the game had them), the
+                                                          RichLine body */
+} KilnUiChatLogRecord;          /* 32 bytes, then the bytes; the next record at the next multiple of 8 */
 
 typedef struct KilnUiApi {
     KilnServiceHeader header; /* { sizeof(KilnUiApi), KILN_UI_VERSION } */

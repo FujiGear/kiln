@@ -26,6 +26,8 @@ history_feature = doc['features']['chat.ui.input']
 completion_feature = doc['features']['chat.ui.completion']
 gated = set(history_feature['symbols']) | set(history_feature['constants'])
 gated |= set(completion_feature['symbols']) | set(completion_feature['constants'])
+pad_feature = doc['features']['chat.ui.padkeyboard']  # the controller's Y (lane chat-pad; chat_pad_sigdb_test.py)
+gated |= set(pad_feature['symbols']) | set(pad_feature['constants'])
 assert 'chatui/widget.node' not in history_feature['constants']
 assert 'chatui/edit.cursor' not in history_feature['constants']
 code = (root / 'native/services/ui/chat_input_probe.cpp').read_text()

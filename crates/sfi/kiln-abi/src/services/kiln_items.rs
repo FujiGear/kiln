@@ -70,9 +70,11 @@ pub const KILN_ITEMS_GEAR_UNAVAILABLE: i32 = 6;
 pub const KILN_ITEMS_GEAR_UNLOCKED: i32 = 2;
 pub const KILN_ITEMS_GEM_SLOT: i32 = 512;
 pub const KILN_ITEMS_GEM_SLOT_ANY: i32 = 1024;
+pub const KILN_ITEMS_GEM_SOCKETED: i32 = 11;
 pub const KILN_ITEMS_GIVE_EQUIP_DRY_RUN: u32 = 2;
 pub const KILN_ITEMS_GIVE_EQUIP_TAKE: u32 = 4;
 pub const KILN_ITEMS_HAS_CHECKED_MOVE: u32 = 1;
+pub const KILN_ITEMS_HAS_CHECKED_TAKE: u32 = 32;
 pub const KILN_ITEMS_HAS_MOVE_WITHIN: u32 = 8;
 pub const KILN_ITEMS_HAS_PICKUP_MOVE: u32 = 4;
 pub const KILN_ITEMS_HAS_REPLACE_LINKED: u32 = 16;
@@ -131,6 +133,8 @@ pub const KILN_ITEMS_RENAME_TOO_LONG: i32 = 3;
 pub const KILN_ITEMS_RENAME_UNAVAILABLE: i32 = 7;
 pub const KILN_ITEMS_REPLACE: i32 = 2048;
 pub const KILN_ITEMS_REPLACE_LINKED: i32 = 16384;
+pub const KILN_ITEMS_REPLACE_SOCKET_EMPTY: u32 = 1;
+pub const KILN_ITEMS_REPLACE_SOCKET_NONE: u32 = 0;
 pub const KILN_ITEMS_ROLL_CRAFT: i32 = 1;
 pub const KILN_ITEMS_ROLL_GIVE: i32 = 4;
 pub const KILN_ITEMS_ROLL_LOOT: i32 = 2;
@@ -144,6 +148,7 @@ pub const KILN_ITEMS_SLOT_BROKEN: i32 = 2;
 pub const KILN_ITEMS_SLOT_CHANGED: i32 = 6;
 pub const KILN_ITEMS_SLOT_EQUIPPED: i32 = 1;
 pub const KILN_ITEMS_SLOT_GEAR: i32 = 4;
+pub const KILN_ITEMS_TAKE_CHECKED: i32 = 32768;
 pub const KILN_ITEMS_UNAVAILABLE: i32 = 8;
 pub const KILN_ITEMS_UNKNOWN_ITEM: i32 = 5;
 pub const KILN_ITEMS_UNLOCK: i32 = 256;
@@ -241,7 +246,16 @@ pub struct KilnItemsReplaceRequest {
     pub ex: KilnItemsRequestEx,
     pub old_item: KilnItemId,
     pub old_stamp: u32,
-    pub reserved: [u32; 2],
+    pub old_socket: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsCheckedTakeRequest {
+    pub base: KilnItemsRequest,
+    pub stamp: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

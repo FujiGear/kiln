@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The blittable mirror of kiln.items.received v1 (native/core/abi/services/kiln_items_received.h, served by kiln-items.dll;
 // 0.2.0-dev.32.11): x64 32 bytes, the header at 0, listen at 8, end at 16, status at 24; rows of 72 bytes, the status 216.
-// v2 (0.2.0-dev.32.12): listen_v2 at 32 (table 40 bytes) with 96-byte rows: the v1 row, then the item it replaced.
+// v2 (0.2.0-dev.32.11): listen_v2 at 32 (table 40 bytes) with 96-byte rows: the v1 row, then the item it replaced.
 using System.Runtime.InteropServices;
 
 namespace Kiln;

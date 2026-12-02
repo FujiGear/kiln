@@ -59,6 +59,12 @@
 - `static NameColorOf(PlayerRef player) -> TextColor` — The colour `player`'s name is drawn in (`Styles.NameColor`, by any mod); `TextColor.Inherit` when none.
 - `static Prefix(ChatText? prefix) -> void` — Puts `prefix` in front of every rich line the calling mod sends (`Chat.TellRich`, `Chat.BroadcastRich`...
 
+## ChatClick `upcoming` — A player clicked a `ClickAction.Callback`: handed to the callback on the tick thread, in the context of the mod that made it.
+- `Player { get; } -> ChatPlayer` — The player who clicked, as the chat sees them (entity, name, connection, rights).
+- `PlayerName { get; } -> string` — The player's name as the chat shows it (never null; "Player" when the game gave none).
+- `PlayerRef { get; } -> PlayerRef` — The player as a `PlayerRef` (`PlayerRef.None` while still loading).
+- `UsesLeft { get; } -> int` — How many more times this player may click this button (0: this was the last).
+
 ## ChatClientFeatures `upcoming` — What a client's chat can do, as it tells the server (`kiln:chatlines` Caps).
 enum: None, Rich, LineColor, Click, Log, NameColor
 
@@ -162,6 +168,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Options { get; } -> string[]` — The values the parameter may take.
 
 ## ClickAction `upcoming` — A click action of rich chat text.
+- `static Callback(Action<ChatClick> onClick, int uses = 1, TimeSpan? ttl = null) -> ClickAction` — Clicking runs `onClick` on the server, on the tick thread, in the calling mod's context, for the player who clicked...
 - `static Copy(string text) -> ClickAction` — Clicking copies `text` to the player's clipboard (at most 4096 UTF-8 bytes).
 - `Kind { get; } -> ClickKind` — What the click does.
 - `static OpenUrl(string url) -> ClickAction` — Clicking opens `url`: an absolute `https` address of at most 2048 bytes.
@@ -170,7 +177,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Value { get; } -> string` — The line, text or address.
 
 ## ClickKind `upcoming` — What clicking a piece of rich text does (`ChatText.OnClick`).
-enum: Run, Suggest, Copy, OpenUrl
+enum: Run, Suggest, Copy, OpenUrl, Callback
 
 ## CommandAttribute — Declares a method as a command (or a subcommand: `[Command("zone create")]`).
 - `CommandAttribute(string path)`

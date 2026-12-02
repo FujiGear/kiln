@@ -68,5 +68,16 @@ int main() {
     chat(R"({"ui": {"chatCompletion": "off", "chatHistory": 1}})", false, true);  // not booleans: the defaults
     chat(R"({"chatCompletion": false})", false, true);  // top level: not the ui section
     chat(R"({"ui": {"chatCompletion": false})", false, true);  // broken file: the defaults
+    // "ui": {"chatLogLines": N} (chat_log.cpp): an integer, else the default (the store clamps it to 200-10000)
+    assert(chat_setting_number(R"({"ui": {"chatLogLines": 5000}})", "chatLogLines", 2000) == 5000);
+    assert(chat_setting_number(R"({"ui": {"chatLogLines": 50}})", "chatLogLines", 2000) == 50);
+    assert(chat_setting_number(R"({"ui": {"chatLogLines": "5000"}})", "chatLogLines", 2000) == 2000);
+    assert(chat_setting_number(R"({"ui": {"chatLogLines": 2.5}})", "chatLogLines", 2000) == 2000);
+    assert(chat_setting_number(R"({"chatLogLines": 5000})", "chatLogLines", 2000) == 2000);
+    assert(chat_setting_number("", "chatLogLines", 2000) == 2000);
+    assert(chat_setting_number(R"({"ui": {"chatLogLines": 5000})", "chatLogLines", 2000) == 2000);
+    // "ui": {"chatClicks": false} / {"chatLog": false} (chat_click.cpp, chat_log.cpp): on by default
+    assert(chat_setting(R"({"ui": {"chatClicks": false}})", "chatClicks", true) == false);
+    assert(chat_setting(R"({"ui": {}})", "chatLog", true) == true);
     std::printf("overlay_mode: %u combinations passed, %u kiln.json settings, %u chat settings\n", count, settings, chats);
 }

@@ -89,8 +89,9 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
   parses what a player typed.
 - **Clicks** (`ClickAction`): `Run("/cmd ...")` (a command line, at most 256 bytes; the server checks the player's
   permissions as for a typed line), `Suggest(text)` (into the chat field), `Copy(text)` (clipboard), `OpenUrl("https://...")`
-  (the client's Open/Copy/Cancel question with the address, https only; players can turn links off). Clicks need a client
-  with clickable lines (phase 3).
+  (the client's Open/Copy/Cancel question with the address, https only; players can turn links off),
+  `Callback(click => ..., uses: 1, ttl: null)` (your code on the server, since 0.2.0-dev.32.11; see "Clickable lines").
+  Clicks need a client with clickable lines (`ChatClientFeatures.Click`).
 - **Limits per line:** depth 8, 256 pieces, 4096 UTF-8 bytes of text (1024 per piece), 16 click actions, hover text 512
   bytes. A builder that passes one throws `ArgumentException`; the plain line is cut to 1024 bytes like any line.
 - **Who gets what.** For each recipient: if its client's latest Caps (below) says `Rich`, the server's `"rich"` is on, the
@@ -105,6 +106,44 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
 - What other loaders see is unchanged: the line in the game's chat system is the plain text (EMF and ShroudForge hooks on
   `ChatLogAdd` see that); tag2 is the only addition. `Chat.Diagnostics.LastLine().Tag2` reads it back when this build's
   sigdb has `chat/node.tag2`.
+
+## Clickable lines (since 0.2.0-dev.32.11)
+GitHub issue 44 phase 3, the server's half. A rich line's click actions work for a reader whose Kiln client has clickable
+lines (its Caps says `Click`): the player opens the chat, points at the line (the hover text and what a click does show
+in a tooltip) and clicks it; a line with several actions opens a small menu of them. Nothing runs without that click.
+```csharp
+var claim = ClickAction.Callback(click =>
+{
+    Rewards.Claim(click.Player.Entity);       // tick thread, in this mod's context
+    Chat.TellRich(click.Player.Entity, ChatText.Of("Claimed!").Color(TextColor.Green));
+}, uses: 1, ttl: TimeSpan.FromMinutes(5));
+Chat.TellRich(player, ChatText.Of("Your reward is ready: ")
+    .Append(ChatText.Of("[Claim]").Color(TextColor.Gold).OnClick(claim).OnHover(ChatText.Of("Claim the reward"))));
+```
+- **What a click does.** `Run` and `Callback` go to the server as a `Click` (line id + action index); the server runs only
+  what it sent to that player's connection itself. A run line is queued **as typed by that player** (the same path as a
+  typed line: `Chat.Received`, `ChatMessageEvent`, Kiln's commands with the player's permissions, kiln-emf's commands and
+  the game see a typed line). Loaders that hook the game client's own send (a client-side `QueueChatMessage` hook) do not
+  see clicked lines: the line never passes through the client's chat field, and history never records it. `Suggest`,
+  `Copy`, `OpenUrl` run on the player's client alone: suggest puts the text in the focused chat field (256 bytes at most
+  there), copy uses the clipboard, a link always asks first (Client.OpenUrl's dialog: Open/Copy/Cancel, the full ASCII host,
+  https only) and is hidden when the player turned links off (`"ui": {"chatLinks": false}`,
+  [client.md](../client.md)).
+- **Callbacks** (`ClickAction.Callback(Action<ChatClick> onClick, int uses = 1, TimeSpan? ttl = null)`): run on the tick
+  thread in the context of the mod that made the action, for the player who clicked (`ChatClick.Player`, `PlayerName`,
+  `PlayerRef`, `UsesLeft`). Each reader of a line has their own `uses` (1-1000; a broadcast gives every player their own),
+  within `ttl` (1 s to 18 h, default 10 minutes). After that, and after the mod unloads, a click answers "This button has
+  expired." An exception goes to the mod's log. The client never learns what a callback does: on the wire it is kind 4 with
+  an empty value.
+- **Server rules.** Per connection: the run and callback actions of its newest 512 rich lines (a run line stays clickable
+  for 10 minutes, as long as the client keeps the line), 4 Clicks a second (more are dropped), all forgotten when the
+  connection leaves. A Click on a line that connection was not sent, on another reader's line, past the line's action list
+  or on a client-only action is dropped (one log line per connection, no text logged). A hosted world's own player clicks
+  through the same handler, in-process.
+- **`/help` in pages.** A player whose client draws and clicks rich lines (`Rich | Click`) gets `/help` as pages: a header,
+  8 commands (click one to put it in the chat field), and `[< prev] [next >]` (they run `/help N`) and `[browse]` (opens the
+  Kiln menu on Commands). `/help N` shows page N for them. Everyone else (vanilla clients, other loaders, a Kiln without
+  clickable lines, the console) gets `/help` exactly as before, and `/help 2` stays an unknown command for them.
 
 ### kiln:chatlines (version 1)
 An optional channel (`required: false`, `maxMessageBytes: 32 * 1024`), opened with `kiln:chat` (the server console's start,
@@ -121,7 +160,10 @@ Component: u8 kind (0 text, 1 item, 2 entity, 3 player, 4 key, 5 img), str text 
            u8 action index (0xFF none), varint child count, children
 Action:    u8 kind (0 run, 1 suggest, 2 copy, 3 url, 4 callback, 5 internal), str value (256 / 1024 / 4096 / 2048 / 256 / 256 B),
            u16 ttl seconds (0 unless callback)
+3 Click    C->S  u32 id (bit 31), u8 action index (< 16)    (since 0.2.0-dev.32.11; only for run and callback actions)
 ```
+A callback's value is empty; internal action 5 has one value, `commands` (open the Kiln menu on Commands). A client ignores
+an action it does not know.
 Per line: 16 KiB, depth 8, 256 components, 4 KiB of component text, 16 actions. A decoder refuses the whole message on any
 cap, malformed UTF-8, a control character, an unknown kind or flag, a bad colour, an action or hover index past its list,
 or trailing bytes other than up to 3 zero bytes (kiln.net pads a game-transport frame to 4 bytes, and a one-frame message
@@ -131,8 +173,34 @@ channel becomes ready and whenever its features change. The client side hands a 
 (`ChatLinesClient`, the client renderer of phase 2). The server encoder always writes the hover as a string.
 Tests: `Kiln.Api.Tests` `TextModelTests`, `TextParseTests`, `ChatLinesProtocolTests` (round trips, every cap, the shared byte
 vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byte, settings, prefixes, the hosted player),
-`ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
+`ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine), `ChatClickServerTests` (tokens, uses, ttl,
+rates, refusals, callbacks once, the hosted click, `/help` pages and the unchanged `/help`); `Kiln.Ui.Tests`
+`ChatLineActionsTests` (the client's actions, the links switch, the popup); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
 without rich chat gets the string line).
+
+### Clickable lines and the chat log on the client (phases 3 and 4, kiln.ui)
+The client side of `Click` and `Log` in Caps (lane chat-click-native; code `native/services/ui/chat_click.*`,
+`chat_log.*`, `managed/services/Kiln.Ui/ChatLineOverlay.cs`, `ChatLogNative.cs`; game side: `docs/re/chat-input.md`
+"Clickable lines and the chat log").
+- **Clickable lines.** After each UI frame kiln.ui knows where the game laid out each Kiln line (tag2 = its id) in the HUD
+  chat and the Social tab's chat. It checks those rectangles first (on the screen, stacked in line order, above the chat
+  field and inside its span, a believable text height): a chat whose rectangles break a rule has no clickable lines for the
+  rest of the game (one `kiln.log` line, Caps without `Click` when both chats are off). While the HUD chat's field has
+  typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that has actions highlights it in
+  the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
+  (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
+  yet (its first frame) or is more than 6 text lines tall is not clickable. Needs the chat field's rectangle: Tab
+  completion on (the default) or chat history on.
+- **The chat log** keeps the last lines of the game's chat (every line a server sends this client, and Kiln's own local
+  lines) in the game's memory only: nothing is written to a file or `kiln.log`, and it ends with the game. A separator
+  marks a change of server or world; a player's line keeps its speaker's name and whether it was the player's own, a join
+  or leave notice the text the game drew, a Kiln line its rich pieces. EMF's protocol lines (which kiln-emf takes out)
+  never get there. The scrollback panel reads it (PageUp in the chat, slice S4.2).
+- **Switches** (kiln.json `"ui"`, read at start; the environment wins): `"chatClicks": false` or `KILN_CHAT_CLICKS=0`
+  (clickable lines off), `"chatLog": false` or `KILN_CHAT_LOG=0` (no chat log), `"chatLogLines": N` (200-10000 lines,
+  default 2000). Sigdb features `chat.ui.click`, `chat.ui.log` and `chat.ui.lognames` (the names and drawn notices; without
+  it the log keeps its lines and players' lines show a stand-in name). The launcher's Settings show the first two as
+  "Clickable chat lines" and "Chat log" (Kiln's settings, In the game; restart the game after a change).
 
 ## Hooks and other mods on the same function
 `kiln.chat` hooks the game's `ChatLogAdd` and the server frame's receive loop as links of the [kiln.hooks v2](hooks.md)

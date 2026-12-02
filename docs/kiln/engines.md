@@ -364,7 +364,11 @@ engines' mods") and 5.8.
   `ModCatalog.KilnsSwitchedOffCopy`: its marker and receipt agree at the full folder path, not just matching folder
   names). A copy whose switch is on, whose runtime or startup data is still reported present this start, or whose
   kiln-backend record still selects it or warns about it stays visible. Windows verbatim and Unix/Wine Z: spellings
-  match; other drive mappings are not guessed from folder names, so an unproven copy stays visible. Ownership requires both the marker and the launcher's
+  match; other drive mappings are not guessed from folder names, so an unproven copy stays visible. The same holds for
+  Kiln's copy of an EML mod that ShroudForge reads, kept there switched off for the ShroudForge values the player set
+  (`engine_mods::keep_sf_values`; marker `eml`, 0.2.0-dev.32.11). "Remove its settings too" puts the `settings` of such a
+  switched-off copy (ShroudForge's or EML's) back to the ones Kiln placed, after a copy into the backups folder
+  (`mod_settings`, `engine_mods::kept_sf_values`); the copy and its switch stay. Ownership requires both the marker and the launcher's
   receipt in `kiln/state/library-placements.json`, with the recorded file inventory still matching (ShroudForge's
   enabled switch and setting values may change, and so may the default `targets` ShroudForge's own in-game menu adds
   to a file without one). A marker alone never grants deletion or replacement rights;

@@ -10,7 +10,7 @@ import { choiceOf } from "../../components/upscalerStatus";
 import { keyWords, moreBeyond, textOr, type SearchItem, type SectionId, type SettingsCtx } from "./model";
 
 /** kiln.json entries of Game & Kiln > Kiln in the game (the rest but language, graphics and ShroudForge: Advanced). */
-export const KILN_GAME_PATHS = ["ui.look", "ui.theme", "ui.background", "ui.scale", "ui.chatHistory", "ui.chatCompletion", "ui.offlineChat", "ui.outlines"];
+export const KILN_GAME_PATHS = ["ui.look", "ui.theme", "ui.background", "ui.scale", "ui.chatHistory", "ui.chatCompletion", "ui.offlineChat", "ui.chatLinks", "ui.chatClicks", "ui.chatLog", "ui.outlines"];
 
 /** Names for kiln.json rows whose keys do not read as words; a key a newer core adds is named from its key. */
 export function kilnLabels(): Record<string, string> {
@@ -22,6 +22,9 @@ export function kilnLabels(): Record<string, string> {
     "ui.chatHistory": t("settings.kilnGame.labels.chatHistory"),
     "ui.chatCompletion": t("settings.kilnGame.labels.chatCompletion"),
     "ui.offlineChat": t("settings.kilnGame.labels.offlineChat"),
+    "ui.chatLinks": t("settings.kilnGame.labels.chatLinks"),
+    "ui.chatClicks": t("settings.kilnGame.labels.chatClicks"),
+    "ui.chatLog": t("settings.kilnGame.labels.chatLog"),
     "ui.outlines": t("settings.kilnGame.labels.outlines"),
     "ui.opacity": t("settings.kilnFile.labels.opacity"),
     "ui.overlay": t("settings.kilnFile.labels.overlay"),

@@ -26,10 +26,23 @@ pub const KILN_UI_CHAT_FEATURE_NAMECOLOR: i32 = 16;
 pub const KILN_UI_CHAT_FEATURE_RICH: i32 = 1;
 pub const KILN_UI_CHAT_LINES_FEATURES: i32 = 3;
 pub const KILN_UI_CHAT_LINES_KEYLABELS: i32 = 4;
+pub const KILN_UI_CHAT_LINES_LOG_CLEAR: i32 = 7;
+pub const KILN_UI_CHAT_LINES_LOG_READ: i32 = 6;
 pub const KILN_UI_CHAT_LINES_NAMES: i32 = 8;
 pub const KILN_UI_CHAT_LINES_PUT: i32 = 1;
+pub const KILN_UI_CHAT_LINES_RECTS: i32 = 5;
 pub const KILN_UI_CHAT_LINES_RESET: i32 = 2;
+pub const KILN_UI_CHAT_LOG_DRAWN: i32 = 4;
+pub const KILN_UI_CHAT_LOG_LINE: i32 = 0;
+pub const KILN_UI_CHAT_LOG_LOCAL: i32 = 8;
+pub const KILN_UI_CHAT_LOG_NAMED: i32 = 2;
+pub const KILN_UI_CHAT_LOG_OWN: i32 = 1;
+pub const KILN_UI_CHAT_LOG_RICH: i32 = 16;
+pub const KILN_UI_CHAT_LOG_SEPARATOR: i32 = 1;
+pub const KILN_UI_CHAT_RECTS_MAX: i32 = 32;
 pub const KILN_UI_CHAT_SEARCH_ROWS: i32 = 10;
+pub const KILN_UI_CHAT_SURFACE_HUD: i32 = 1;
+pub const KILN_UI_CHAT_SURFACE_SOCIAL: i32 = 2;
 pub const KILN_UI_CHILD_ALWAYS_PADDING: i32 = 2;
 pub const KILN_UI_CHILD_AUTO_RESIZE_Y: i32 = 32;
 pub const KILN_UI_CHILD_BORDERS: i32 = 1;
@@ -745,6 +758,58 @@ pub struct KilnUiChatLines {
     pub data: *const u8,
     pub reason: u32,
     pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiChatLineRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub id: u32,
+    pub surface: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiChatLineRects {
+    pub size: u32,
+    pub count: u32,
+    pub surfaces: u32,
+    pub reserved: u32,
+    pub frame: u64,
+    pub lines: [KilnUiChatLineRect; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiChatLogPage {
+    pub size: u32,
+    pub count: u32,
+    pub first: u32,
+    pub next: u32,
+    pub generation: u32,
+    pub capacity: u32,
+    pub bytes: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiChatLogRecord {
+    pub seq: u32,
+    pub kind: u8,
+    pub r#type: u8,
+    pub flags: u8,
+    pub reserved: u8,
+    pub tag1: u32,
+    pub tag2: u32,
+    pub time_ms: u64,
+    pub text_len: u16,
+    pub name_len: u16,
+    pub drawn_len: u16,
+    pub rich_len: u16,
 }
 
 #[repr(C)]

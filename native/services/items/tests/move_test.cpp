@@ -71,8 +71,11 @@ void check(bool ok, const char* text) {
 }
 
 // ---------------------------------------------------------------------------------------------- the fake world ----
-enum { T_FUEL = 1, T_INV, T_EMPTY, T_SETUP, T_ITEMSTATE, T_OWNER, T_SEL };
-uint16_t g_type[8];
+enum { T_FUEL = 1, T_INV, T_EMPTY, T_SETUP, T_ITEMSTATE, T_OWNER, T_SEL, T_GEM };  // T_GEM: WeaponGemSlot (gem-slot-replace)
+uint16_t g_type[9];
+bool g_has_gem_type = true;
+bool g_fault_gem_once = false, g_unreadable_gem_once = false;
+std::string g_trace;  // gem-slot-replace: the order of a replacement's game calls (i tx init, s gem slot read, r remove)
 uint8_t g_registry_bytes[64];
 uint8_t g_storage_bytes[64];
 uint8_t g_item_bytes[8][0x700];
@@ -136,6 +139,19 @@ void reset_world() {
 // ---------------------------------------------------------------------------------------------- fake game code ----
 PtrSize* __fastcall fake_read_other(PtrSize* out, void*, uint64_t accessor, uint32_t entity) {
     const uint16_t type = *reinterpret_cast<const uint16_t*>(accessor);
+    if (type == T_GEM) {
+        g_trace += 's';
+        if (g_fault_gem_once) {
+            g_fault_gem_once = false;
+            RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+        }
+        if (g_unreadable_gem_once) {
+            g_unreadable_gem_once = false;
+            out->ptr = reinterpret_cast<void*>(1);
+            out->size = 12;
+            return out;
+        }
+    }
     if (type == T_INV && entity == g_fault_inventory_once) {
         g_fault_inventory_once = 0;
         RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
@@ -150,6 +166,7 @@ void* __fastcall fake_job_storage(void*) { return g_storage_bytes; }
 uint16_t* __fastcall fake_component_map_find(void*, const uint32_t* hash) {
     for (int i = 0; i < A_COUNT; ++i)
         if (kAccHashes[i] == *hash) return &g_type[i + 1];
+    if (g_has_gem_type && *hash == kHashWeaponGemSlot) return &g_type[T_GEM];
     return nullptr;
 }
 void* __fastcall fake_item_find(uint32_t id, void*) {
@@ -245,7 +262,7 @@ struct FakeTx {
 };
 
 void setup_engine() {
-    for (int i = 0; i < 8; ++i) g_type[i] = static_cast<uint16_t>(i);  // a component's type index = its enum value
+    for (int i = 0; i < 9; ++i) g_type[i] = static_cast<uint16_t>(i);  // a component's type index = its enum value
     // A_FUEL..A_SLOTSEL are in kAccNames order: Fuel, Inventory, InventoryEmptyState, InventorySetup, ItemState,
     // OwnerRelationship, SlotSelection = types 1..7 by construction of fake_component_map_find
     std::memset(g_storage_bytes, 0, sizeof g_storage_bytes);
@@ -1127,6 +1144,7 @@ uint32_t links_of(uint32_t owner, uint32_t* out) {
 }
 Result12* __fastcall fake_remove(Result12* out, void*, uint32_t owner, uint32_t item, uint64_t slot, uint32_t count) {
     *out = {};
+    g_trace += 'r';
     uint32_t links[16];
     const uint32_t n = links_of(owner, links);
     auto take_from = [&](uint32_t inv, uint32_t k) {
@@ -1286,7 +1304,7 @@ void replace_test() {
     check(r.status == KILN_ITEMS_DONE && pide_at(A, 5) != 65 && bar.status == KILN_ITEMS_DONE && pide_at(PBAR, 4) != 66,
           "replace guard: ordinary gear in a chest or on a player's action bar (not in hand) is still re-created");
 
-    // items-replaces (0.2.0-dev.32.12): KILN_ITEMS_REPLACE_LINKED, a replacement a mod declares (Items.Replace). The old
+    // items-replaces (0.2.0-dev.32.11): KILN_ITEMS_REPLACE_LINKED, a replacement a mod declares (Items.Replace). The old
     // item is named by its slot, item entity, item and Kiln's own stamp; the new item may be another item. Checked before
     // the transaction, one transaction, both or neither, as REPLACE.
     constexpr uint32_t SWORD2 = 12;  // the next tier: gear too (this mode's process only)
@@ -1380,6 +1398,144 @@ void replace_test() {
     r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, WOOD, 3, 0);  // this fake addItems puts one item per slot
     check(r.status == KILN_ITEMS_DONE && r.done == 3 && item_at(A, 4) == WOOD && stamps().gone(3102),
           "replace linked: a plain item in place of gear (3 wood, the first in its slot)");
+    // gem-slot-replace: gear with a gem slot. kiln.items reads the old item's WeaponGemSlot through its program's own
+    // accessor at execution, in the transaction, right before the take: empty and named by the request -> replaced (the
+    // socket goes with the old item entity, the new item has one only by the game's roll); a gem in it, or unreadable ->
+    // Refused; a gem slot the request did not name, or none where it named one (it changed since the caller looked) ->
+    // SlotChanged. Nothing changes unless it is replaced.
+    {
+        const uint64_t gem_acc = reinterpret_cast<uint64_t>(&g_type[T_GEM]);
+        check(socket_accessor(a, gem_acc) == gem_acc && socket_accessor(a, reinterpret_cast<uint64_t>(&g_type[T_INV])) == 0 &&
+                  socket_accessor(a, 0) == 0,
+              "gem slot replace: the program's WeaponGemSlot accessor is kept only when its type index is WeaponGemSlot's");
+        a.socket = gem_acc;
+        E.tx_init = +[](void*, const void*) { g_trace += 'i'; };
+        auto socket = [](uint32_t pide, uint32_t gem, uint32_t count, uint32_t gem_pide) {
+            auto& c = comp(T_GEM, pide, 12);
+            std::memcpy(c.data(), &gem, 4);
+            std::memcpy(c.data() + 4, &count, 4);
+            std::memcpy(c.data() + 8, &gem_pide, 4);
+        };
+        auto socketed = [&](uint32_t k, uint32_t pide) {
+            put(A, k, SWORD, 1, pide);
+            item_state(pide, (1u << 4) | (1u << 8));  // HasLevel, HasWeaponGemSlot
+            return stamp_for(pide, SWORD);
+        };
+        auto with_socket = [&](uint32_t entity, uint64_t slot, uint32_t pide, uint32_t stamp, uint32_t seen) {
+            g_ops.clear();
+            g_trace.clear();
+            new (&tx) FakeTx();
+            g_oplist = reinterpret_cast<OpList*>(reinterpret_cast<uint8_t*>(&tx) + 0x100);
+            *g_oplist = {};
+            Job job;
+            job.r.size = sizeof(KilnItemsRequest);
+            job.r.flags = KILN_ITEMS_REPLACE_LINKED;
+            job.r.entity = entity;
+            job.r.item = SWORD2;
+            job.r.count = 1;
+            job.r.slot = slot;
+            job.r.pide = pide;
+            job.old_item = SWORD;
+            job.old_stamp = stamp;
+            job.old_socket = seen;
+            KilnItemsResult res{};
+            unsigned long code = 0;
+            check(run_job(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code), "gem slot replace: the job runs without a fault");
+            check(!replaced_tag_open(), "gem slot replace: no replacement tag is left open on the thread");
+            return res;
+        };
+        constexpr uint32_t EMPTY = KILN_ITEMS_REPLACE_SOCKET_EMPTY, NONE = KILN_ITEMS_REPLACE_SOCKET_NONE;
+        // empty, as the request saw it: replaced
+        uint32_t st = socketed(6, 3200);
+        socket(3200, 0, 0, 0);
+        r = with_socket(A, KILN_SLOT_ID(A, 6), 3200, st, EMPTY);
+        check(r.status == KILN_ITEMS_DONE && item_at(A, 6) == SWORD2 && pide_at(A, 6) != 3200 && stamps().gone(3200) &&
+                  g_ops.size() == 2 * kOpStride && g_ops[0x26] == 1,
+              "gem slot replace: gear with an EMPTY gem slot the request named is replaced (a take, a put)");
+        check(g_trace == "isr", "gem slot replace: the gem slot is read inside the transaction, right before the take");
+        st = socketed(7, 3201);
+        socket(3201, 0, 0, 0xFFFFFFFFu);  // an empty ItemStack whose item entity word is the game's "none"
+        r = with_socket(A, KILN_SLOT_ID(A, 7), 3201, st, EMPTY);
+        check(r.status == KILN_ITEMS_DONE && item_at(A, 7) == SWORD2, "gem slot replace: an empty slot with the 'no entity' word is empty");
+        // occupied: refused, nothing changes
+        reset_world();
+        st = socketed(1, 3202);
+        socket(3202, 0x77, 1, 3299);
+        r = with_socket(A, KILN_SLOT_ID(A, 1), 3202, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && item_at(A, 1) == SWORD && pide_at(A, 1) == 3202 && !stamps().gone(3202) &&
+                  g_ops.empty(),
+              "gem slot replace: a gem in the gem slot is refused (it would be destroyed), nothing changes");
+        r = with_socket(A, KILN_SLOT_ID(A, 1), 3202, st, NONE);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 1) == 3202 && g_ops.empty(),
+              "gem slot replace: a gem in the gem slot is refused whatever the request saw");
+        // unreadable: refused, nothing changes
+        st = socketed(2, 3203);  // HasWeaponGemSlot, but no WeaponGemSlot to read
+        r = with_socket(A, KILN_SLOT_ID(A, 2), 3203, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 2) == 3203 && !stamps().gone(3203) && g_ops.empty(),
+              "gem slot replace: a gem slot by ItemState without a WeaponGemSlot to read is refused (unreadable)");
+        comp(T_GEM, 3203, 8);  // too short for an ItemStack
+        r = with_socket(A, KILN_SLOT_ID(A, 2), 3203, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 2) == 3203 && g_ops.empty(),
+              "gem slot replace: a WeaponGemSlot too short to be one is refused (unreadable)");
+        st = socketed(3, 3204);
+        socket(3204, 0, 5, 0);  // no gem item, a count: not a state the game makes
+        r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 3) == 3204 && g_ops.empty(),
+              "gem slot replace: a gem slot holding no item but a count is refused (unreadable)");
+        socket(3204, 0, 0, 0);
+        g_has_gem_type = false;  // this world's component map has no WeaponGemSlot
+        a.socket = socket_accessor(a, reinterpret_cast<uint64_t>(&g_type[T_GEM]));
+        check(a.socket == 0, "gem slot replace: a world without WeaponGemSlot has no verified gem accessor");
+        r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 3) == 3204 && g_ops.empty(),
+              "gem slot replace: without the program's WeaponGemSlot accessor a gem slot is refused (unreadable)");
+        r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, NONE);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 3) == 3204 && g_ops.empty(),
+              "gem slot replace: without the accessor, HasWeaponGemSlot alone is refused");
+        check(std::strstr(r.message, "cannot be read") && g_trace == "i" && !stamps().gone(3204),
+              "gem slot replace: missing type refuses as unreadable after tx start, without taking the old item");
+        put(A, 5, SWORD, 1, 3210);
+        item_state(3210, 1u << 4);
+        r = with_socket(A, KILN_SLOT_ID(A, 5), 3210, stamp_for(3210, SWORD), NONE);
+        check(r.status == KILN_ITEMS_DONE && item_at(A, 5) == SWORD2 && stamps().gone(3210) && g_trace == "ir",
+              "gem slot replace: without WeaponGemSlot, replacement of gear without a gem slot is unchanged");
+        g_has_gem_type = true;
+        a.socket = reinterpret_cast<uint64_t>(&g_type[T_GEM]);
+        // Faults in both the engine read and copying its component are local refusals; the following job still works.
+        for (bool* fault : {&g_fault_gem_once, &g_unreadable_gem_once}) {
+            *fault = true;
+            r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, EMPTY);
+            check(r.status == KILN_ITEMS_REFUSED && std::strstr(r.message, "faulted") && pide_at(A, 3) == 3204 &&
+                      !stamps().gone(3204) && g_ops.empty() && g_trace == "is",
+                  "gem slot replace: a fault is guarded and refuses without a take, commit, or broken program");
+        }
+        // changed between request and execution: SlotChanged, nothing changes
+        r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, NONE);
+        check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 3) == 3204 && !stamps().gone(3204) && g_ops.empty(),
+              "gem slot replace: an empty gem slot the request did not name (it saw none) is SlotChanged");
+        put(A, 4, SWORD, 1, 3205);
+        item_state(3205, 1u << 4);  // no gem slot now
+        r = with_socket(A, KILN_SLOT_ID(A, 4), 3205, stamp_for(3205, SWORD), EMPTY);
+        check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 4) == 3205 && g_ops.empty(),
+              "gem slot replace: no gem slot where the request saw an empty one is SlotChanged");
+        socket(3204, 0x77, 1, 3298);  // a gem went in after the caller saw it empty
+        r = with_socket(A, KILN_SLOT_ID(A, 3), 3204, st, EMPTY);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 3) == 3204 && g_ops.empty(),
+              "gem slot replace: a gem put in after the request saw the slot empty is refused");
+        // no gem slot, none seen: as before
+        r = with_socket(A, KILN_SLOT_ID(A, 4), 3205, stamp_for(3205, SWORD), NONE);
+        check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == SWORD2 && stamps().gone(3205),
+              "gem slot replace: gear without a gem slot (none seen) is replaced as before");
+        // Kiln's own re-creation (KILN_ITEMS_REPLACE, Gems.AddSocket) still refuses any gem slot, empty or not
+        const uint32_t st6 = socketed(6, 3206);
+        socket(3206, 0, 0, 0);
+        (void)st6;
+        g_ops.clear();
+        r = run(SWORD, KILN_SLOT_ID(A, 6), 3206, 0);
+        check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 6) == 3206, "gem slot replace: KILN_ITEMS_REPLACE still refuses an empty gem slot");
+        E.tx_init = &fake_tx_init;
+        a.socket = 0;
+    }
     // submit's check of the request (items.cpp refuses anything else with KILN_ERR_INVALID_ARGUMENT before it is queued)
     {
         KilnItemsReplaceRequest q{};
@@ -1404,7 +1560,11 @@ void replace_test() {
         refused([](KilnItemsReplaceRequest& b) { b.old_item = 0; }, "replace linked request: no old item is refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.slot = 0; }, "replace linked request: no slot is refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.pide = 0; }, "replace linked request: no item entity is refused");
-        refused([](KilnItemsReplaceRequest& b) { b.reserved[1] = 1; }, "replace linked request: a reserved word is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.reserved = 1; }, "replace linked request: a reserved word is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.old_socket = 2; }, "replace linked request: an unknown old_socket is refused");
+        KilnItemsReplaceRequest seen = q;
+        seen.old_socket = KILN_ITEMS_REPLACE_SOCKET_EMPTY;
+        check(replace_linked_request_valid(&seen.ex.base), "replace linked request: one that saw an empty gem slot is valid");
         refused([](KilnItemsReplaceRequest& b) { b.ex.reserved[0] = 1; }, "replace linked request: an Ex reserved word is refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE; }, "replace linked request: with REPLACE: refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_RECIPE; }, "replace linked request: with RECIPE: refused");
@@ -1415,6 +1575,192 @@ void replace_test() {
     r = linked(A, KILN_SLOT_ID(A, 6), 3104, SWORD, 7, SWORD2, 1, 0);
     check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 6) == 3104 && g_ops.empty(),
           "replace linked: item instances off (no stamps to check): Unavailable, nothing changes");
+}
+
+// checked-take (0.2.0-dev.32.11): KILN_ITEMS_TAKE_CHECKED, a take that never destroys a socketed gem (Items.TakeChecked).
+// A plain take checks slot, item and item entity when it runs, not the gem slot: a gem socketed between the request and
+// the step it runs in was destroyed with its carrier. The checked take reads the slot's item entity again in the take's own
+// transaction, right before removeItems, through the same WeaponGemSlot accessor as gem-slot-replace (Access::socket).
+void checked_take_test() {
+    E.tx_ctor = &fake_tx_ctor;
+    E.tx_init = +[](void*, const void*) { g_trace += 'i'; };
+    E.commit = &fake_tx_noop;
+    E.rollback = &fake_tx_rollback;
+    E.free_arrays = &fake_tx_noop;
+    E.remove_items = &fake_remove;
+    E.add_items = &fake_add;
+    E.tx_ops = 0x100;
+    E.instances_ok = true;
+    stamps().reset();
+    reset_world();
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "checked take: transaction accessors check out");
+    a.socket = socket_accessor(a, reinterpret_cast<uint64_t>(&g_type[T_GEM]));
+    check(a.socket != 0, "checked take: the program's WeaponGemSlot accessor is verified");
+    auto item_state = [](uint32_t pide, uint16_t bits) {
+        auto& is = comp(T_ITEMSTATE, pide, kItemStateSize);
+        std::memcpy(is.data() + 0x0E, &bits, 2);
+    };
+    auto socket = [](uint32_t pide, uint32_t gem, uint32_t count, uint32_t gem_pide) {
+        auto& c = comp(T_GEM, pide, 12);
+        std::memcpy(c.data(), &gem, 4);
+        std::memcpy(c.data() + 4, &count, 4);
+        std::memcpy(c.data() + 8, &gem_pide, 4);
+    };
+    auto gear = [&](uint32_t k, uint32_t pide, bool gem_slot) {
+        put(A, k, SWORD, 1, pide);
+        item_state(pide, static_cast<uint16_t>((1u << 4) | (gem_slot ? 1u << 8 : 0u)));  // HasLevel (+ HasWeaponGemSlot)
+        return stamp_for(pide, SWORD);
+    };
+    auto take = [&](uint32_t k, uint32_t item, uint32_t count, uint32_t pide, uint32_t flags, uint32_t stamp = 0) {
+        g_ops.clear();
+        g_trace.clear();
+        new (&tx) FakeTx();
+        g_oplist = reinterpret_cast<OpList*>(reinterpret_cast<uint8_t*>(&tx) + 0x100);
+        *g_oplist = {};
+        Job job;
+        job.take = true;
+        job.r.size = sizeof(KilnItemsRequest);
+        job.r.flags = flags;
+        job.r.entity = A;
+        job.r.item = item;
+        job.r.count = count;
+        job.r.slot = KILN_SLOT_ID(A, k);
+        job.r.pide = pide;
+        job.old_stamp = stamp;
+        KilnItemsResult res{};
+        unsigned long code = 0;
+        check(run_job(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code), "checked take: the job runs without a fault");
+        return res;
+    };
+    constexpr uint32_t CHECKED = KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_CHECKED;
+
+    // the bug: the request saw an empty gem slot, a gem went in before the step it ran in
+    uint32_t st = gear(1, 5100, true);
+    socket(5100, 0x77, 1, 5199);
+    auto r = take(1, SWORD, 1, 5100, CHECKED, st);
+    check(r.status == KILN_ITEMS_GEM_SOCKETED && item_at(A, 1) == SWORD && pide_at(A, 1) == 5100 && !stamps().gone(5100) &&
+              g_ops.empty() && r.change_count == 0 && r.done == 0,
+          "checked take: a gem socketed after the request is GemSocketed, nothing removed (the gem lives)");
+    check(g_trace == "is" && std::strstr(r.message, "gem"), "checked take: the gem slot is read inside the take's transaction, "
+                                                            "and the removal never runs");
+    r = take(1, SWORD, 1, 5100, CHECKED);  // no stamp named: the gem slot alone
+    check(r.status == KILN_ITEMS_GEM_SOCKETED && pide_at(A, 1) == 5100, "checked take: without a stamp the gem is still checked");
+    // an empty gem slot (the game's empty stack, or its "no entity" word): taken
+    st = gear(2, 5101, true);
+    socket(5101, 0, 0, 0);
+    r = take(2, SWORD, 1, 5101, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && r.done == 1 && item_at(A, 2) == 0 && stamps().gone(5101) && r.change_count == 1 &&
+              r.changes[0].pide == 5101 && g_trace == "isr",
+          "checked take: gear with an EMPTY gem slot is taken; the slot is read right before the removal");
+    st = gear(3, 5102, true);
+    socket(5102, 0, 0, 0xFFFFFFFFu);
+    r = take(3, SWORD, 1, 5102, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 3) == 0, "checked take: an empty slot with the 'no entity' word is empty");
+    // no gem slot at all: taken
+    st = gear(4, 5103, false);
+    r = take(4, SWORD, 1, 5103, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == 0 && stamps().gone(5103), "checked take: gear without a gem slot is taken");
+    // the stamp: the item entity must still be the one the read saw
+    st = gear(5, 5104, false);
+    r = take(5, SWORD, 1, 5104, CHECKED, st + 1);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104 && !stamps().gone(5104) && g_ops.empty(),
+          "checked take: a stamp that is not the item entity's now is SlotChanged, nothing removed");
+    // Item instances may switch off after submission but before this queued take runs.
+    E.instances_ok = false;
+    r = take(5, SWORD, 1, 5104, CHECKED, st);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 5) == 5104 && g_ops.empty() && g_trace.empty(),
+          "checked take: instances switched off after submission is Unavailable, not SlotChanged; nothing removed");
+    E.instances_ok = true;
+    // a plain stack has no gem slot: taken as any exact-slot take; it has no stamp either
+    put(A, 0, WOOD, 9);
+    r = take(0, WOOD, 4, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 5, "checked take: a plain stack is taken as any exact-slot take");
+    r = take(0, WOOD, 1, 0, CHECKED, 33);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && count_at(A, 0) == 5 && g_ops.empty(),
+          "checked take: a stamp on a plain stack (no item entity) is SlotChanged");
+    // The game's other no-item-entity representation is a plain stack too, not gear.
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 2, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 3 && g_trace == "ir",
+          "checked take: a plain stack with the no-entity sentinel supports a multi-item take");
+    r = take(0, WOOD, 1, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2 && g_trace == "ir",
+          "checked take: the no-entity sentinel never reads a gear gem slot");
+    put(A, 0, WOOD, 5);
+    // the exact-slot checks are unchanged
+    r = take(5, SWORD, 1, 5999, CHECKED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104, "checked take: another item entity in the slot is SlotChanged");
+    // a dry run says it would take and changes nothing
+    st = gear(6, 5105, true);
+    socket(5105, 0, 0, 0);
+    r = take(6, SWORD, 1, 5105, CHECKED | KILN_ITEMS_DRY_RUN, st);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A, 6) == 5105 && !stamps().gone(5105), "checked take: a dry run changes nothing");
+    // unreadable: refused, nothing removed
+    st = gear(7, 5106, true);  // HasWeaponGemSlot, no WeaponGemSlot to read
+    r = take(7, SWORD, 1, 5106, CHECKED, st);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 7) == 5106 && g_ops.empty(),
+          "checked take: a gem slot by ItemState without a WeaponGemSlot to read is Refused (unreadable)");
+    comp(T_ITEMSTATE, 5106, 0).clear();  // no ItemState either: fail closed, a WeaponGemSlot must be read
+    r = take(7, SWORD, 1, 5106, CHECKED, st);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 7) == 5106 && g_ops.empty(),
+          "checked take: an item entity with no readable ItemState and no WeaponGemSlot is Refused");
+    item_state(5106, 1u << 8);
+    socket(5106, 0, 0, 0);
+    for (bool* fault : {&g_fault_gem_once, &g_unreadable_gem_once}) {
+        *fault = true;
+        r = take(7, SWORD, 1, 5106, CHECKED, st);
+        check(r.status == KILN_ITEMS_REFUSED && std::strstr(r.message, "faulted") && pide_at(A, 7) == 5106 && g_ops.empty() &&
+                  g_trace == "is",
+              "checked take: a fault reading the gem slot is guarded and refuses without a removal");
+    }
+    // without a verified gem accessor gear is never taken blindly; plain stacks are
+    a.socket = 0;
+    r = take(6, SWORD, 1, 5105, CHECKED, st = stamp_for(5105, SWORD));
+    check(r.status == KILN_ITEMS_REFUSED && std::strstr(r.message, "cannot be read") && pide_at(A, 6) == 5105 && g_ops.empty(),
+          "checked take: without the WeaponGemSlot accessor gear is Refused (unreadable), even an empty gem slot");
+    put(A, 4, SWORD, 1, 5107);
+    item_state(5107, 1u << 4);  // no gem slot by ItemState: still not known without the accessor
+    r = take(4, SWORD, 1, 5107, CHECKED);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 4) == 5107, "checked take: without the accessor gear without a gem flag is Refused too");
+    r = take(0, WOOD, 1, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 4, "checked take: without the accessor a plain stack is taken");
+    // the default take is unchanged: no gem slot read, the gem goes with its carrier (what TAKE_CHECKED exists for)
+    a.socket = reinterpret_cast<uint64_t>(&g_type[T_GEM]);
+    r = take(1, SWORD, 1, 5100, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 1) == 0 && stamps().gone(5100) && g_trace == "ir",
+          "plain take: unchanged (no gem slot read; the socketed sword is taken)");
+    // submit's check of the request
+    {
+        KilnItemsCheckedTakeRequest q{};
+        q.base.size = sizeof(KilnItemsRequest);
+        q.base.flags = CHECKED;
+        q.base.entity = A;
+        q.base.item = SWORD;
+        q.base.count = 1;
+        q.base.slot = KILN_SLOT_ID(A, 4);
+        q.base.pide = 5107;
+        check(checked_take_request_valid(&q.base), "checked take request: a plain request (no stamp) is valid");
+        q.base.size = sizeof q;
+        q.stamp = 9;
+        check(checked_take_request_valid(&q.base), "checked take request: a whole request with a stamp is valid");
+        auto refused = [&](auto change, const char* text) {
+            KilnItemsCheckedTakeRequest b = q;
+            change(b);
+            check(!checked_take_request_valid(&b.base), text);
+        };
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.flags = KILN_ITEMS_TAKE_CHECKED; }, "checked take request: without EXACT_SLOT: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.slot = 0; }, "checked take request: no slot: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.pide = 0; }, "checked take request: a stamp without an item entity: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.reserved = 1; }, "checked take request: a reserved word: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.size = sizeof(KilnItemsRequest) + 4; }, "checked take request: a torn size: refused");
+        KilnItemsCheckedTakeRequest plain = q;
+        plain.stamp = 0;
+        plain.base.pide = 0;
+        check(checked_take_request_valid(&plain.base), "checked take request: no stamp and no item entity (a plain stack) is valid");
+    }
+    E.tx_init = &fake_tx_init;
 }
 
 // ---------------------------------------------------------------------------------------------- issue #109 ----
@@ -3313,7 +3659,7 @@ void received_test() {
         received_world();
     }
 
-    // 7d. (items-replaces, 0.2.0-dev.32.12) a replacement a mod declared (KILN_ITEMS_REPLACE_LINKED) through the hooked
+    // 7d. (items-replaces, 0.2.0-dev.32.11) a replacement a mod declared (KILN_ITEMS_REPLACE_LINKED) through the hooked
     // commit: the v2 row of the new item names the old one with the stamp Kiln checked; the v1 row has only the flag
     {
         received_world();
@@ -3564,6 +3910,11 @@ int main(int argc, char** argv) {
     }
     if (mode == "replace") {
         replace_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "checked-take") {
+        checked_take_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }

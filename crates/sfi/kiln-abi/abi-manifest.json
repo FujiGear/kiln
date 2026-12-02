@@ -1649,6 +1649,9 @@
             "hit_status": 40,
             "hold_filter": 120,
             "invulnerable": 56,
+            "max_health_get": 176,
+            "max_health_raise": 160,
+            "max_health_release": 168,
             "release_owner": 64,
             "set_health": 16,
             "set_health_by": 128,
@@ -1656,7 +1659,7 @@
             "set_listener": 72,
             "status": 80
           },
-          "size": 160
+          "size": 184
         },
         "KilnCombatEvent": {
           "align": 8,
@@ -1777,9 +1780,23 @@
             "steps": 20
           },
           "size": 24
+        },
+        "KilnMaxHealth": {
+          "align": 4,
+          "fields": {
+            "bonus": 20,
+            "current": 8,
+            "max": 12,
+            "natural": 16,
+            "own_target": 28,
+            "refusal": 4,
+            "size": 0,
+            "target": 24
+          },
+          "size": 32
         }
       },
-      "sha256": "c7875ac57b98977f2e6dbc40c1465fa38fab19e2d749accd2cb77f64ee190af6"
+      "sha256": "79b19ef138dd30660c2dd7348ee53ad30679e9bf72faf6d425dd8b10a26e3b9e"
     },
     "native/core/abi/services/kiln_combat_damage.h": {
       "function_macros": [],
@@ -4181,6 +4198,15 @@
           },
           "size": 72
         },
+        "KilnItemsCheckedTakeRequest": {
+          "align": 8,
+          "fields": {
+            "base": 0,
+            "reserved": 44,
+            "stamp": 40
+          },
+          "size": 48
+        },
         "KilnItemsEquipRequest": {
           "align": 8,
           "fields": {
@@ -4552,8 +4578,9 @@
           "fields": {
             "ex": 0,
             "old_item": 56,
+            "old_socket": 64,
             "old_stamp": 60,
-            "reserved": 64
+            "reserved": 68
           },
           "size": 72
         },
@@ -4930,7 +4957,7 @@
           "size": 40
         }
       },
-      "sha256": "9eb037e73a2ab0bd7702ae8a24dee4441caf18b04df674d679ee5fd020d7f049"
+      "sha256": "39b9389292c591a314497ef77440034cae76fd487a6e8b4ad5b2b60a347bfb84"
     },
     "native/core/abi/services/kiln_items_inventory_kinds.h": {
       "function_macros": [],
@@ -5115,7 +5142,7 @@
           "size": 96
         }
       },
-      "sha256": "ce764f9048b3aff3a039a5966eeac0bd7192678b06f5e3246a518ee3fcff960a"
+      "sha256": "4d72b45738d4bc28cdc8614dfa4d09d059aa7d43ee2aac772f1399e51613aa90"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
@@ -9713,6 +9740,30 @@
           },
           "size": 576
         },
+        "KilnUiChatLineRect": {
+          "align": 4,
+          "fields": {
+            "height": 12,
+            "id": 16,
+            "surface": 20,
+            "width": 8,
+            "x": 0,
+            "y": 4
+          },
+          "size": 24
+        },
+        "KilnUiChatLineRects": {
+          "align": 8,
+          "fields": {
+            "count": 4,
+            "frame": 16,
+            "lines": 24,
+            "reserved": 12,
+            "size": 0,
+            "surfaces": 8
+          },
+          "size": 792
+        },
         "KilnUiChatLines": {
           "align": 8,
           "fields": {
@@ -9727,6 +9778,38 @@
             "size": 0
           },
           "size": 40
+        },
+        "KilnUiChatLogPage": {
+          "align": 4,
+          "fields": {
+            "bytes": 24,
+            "capacity": 20,
+            "count": 4,
+            "first": 8,
+            "generation": 16,
+            "next": 12,
+            "reserved": 28,
+            "size": 0
+          },
+          "size": 32
+        },
+        "KilnUiChatLogRecord": {
+          "align": 8,
+          "fields": {
+            "drawn_len": 28,
+            "flags": 6,
+            "kind": 4,
+            "name_len": 26,
+            "reserved": 7,
+            "rich_len": 30,
+            "seq": 0,
+            "tag1": 8,
+            "tag2": 12,
+            "text_len": 24,
+            "time_ms": 16,
+            "type": 5
+          },
+          "size": 32
         },
         "KilnUiChatSearch": {
           "align": 4,
@@ -10160,7 +10243,7 @@
           "size": 24
         }
       },
-      "sha256": "794dfecc5af688175dd0159c751072aa468ecfd184dea128cb5994cf0c27edb5"
+      "sha256": "54b87e7917a2007a7cc92dcc57df64da5b78d3a126287eace5b63ead3a2b11fc"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -12595,7 +12678,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "65677be1c5c911762fc315847f8900e451361eff7b76402e51d24a0c8b7a5eb1",
+    "src/layout.rs": "3e9de48b46c38a453f05df4b6fd19961acec820ed81986314e800884d9db6c0f",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12612,7 +12695,7 @@
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "d9aec3ebad991061a4e0b56768001874c66c46b32daeca6c798347c1789a2ce0",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "df54769d3ba36f6b81dc9fafee1410097c30895faaa2a6933b4721b704d28117",
+    "src/services/kiln_combat.rs": "7fd151dda4666d8d7cd0b81f98993cca3204ffa6be25f620cc76210d16a1ff56",
     "src/services/kiln_combat_damage.rs": "2dde09c4e2270751f57bb3c50b3c5904f2c395d5043a86e90a5533ab01c90073",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
@@ -12635,7 +12718,7 @@
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
-    "src/services/kiln_items.rs": "aae45baffdd126cba5102ef086389bd03a5728309625c7ef82a8c576cbb0242a",
+    "src/services/kiln_items.rs": "f3ce974e33dfc657011db52a9956d05b2c400d50cf8174c5cde82cf4573f8b64",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
     "src/services/kiln_items_received.rs": "179764102bf389102bef608b87a87289fa70f58f73490ef899abecd002d8bbd8",
@@ -12687,7 +12770,7 @@
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "6f49009e18918b2bca5473e0a127f6e90cd550b3ba60476ac9bb64b9327a04cd",
+    "src/services/kiln_ui.rs": "b5e26e4d74d4934f08ff4094d19dcb5ac6cf1e96da5e0d8b967ba50d150e1704",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",

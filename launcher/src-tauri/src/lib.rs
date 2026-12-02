@@ -414,12 +414,12 @@ pub fn run() {
             commands::crucible::crucible_trust,
             commands::crucible::crucible_trust_set,
             commands::crucible::crucible_links,
+            commands::crucible::crucible_resume,
+            commands::crucible::crucible_clipboard,
             commands::datapack::datapack_links,
             commands::datapack::datapack_preview,
             commands::datapack::datapack_target,
             commands::datapack::datapack_add,
-            commands::crucible::crucible_resume,
-            commands::crucible::crucible_clipboard,
             commands::studio::studio_list,
             commands::studio::studio_create,
             commands::studio::studio_get,
@@ -624,7 +624,9 @@ fn dev_eval(app: tauri::AppHandle, dir: std::path::PathBuf) {
 mod tests {
     #[test]
     fn embedded_updater_config_matches_the_feature() {
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        // test = true: no second copy of the macOS Info.plist section (run()'s context already embeds it; two copies
+        // of the `_EMBED_INFO_PLIST` symbol in this test binary do not link on macOS). The config is the same.
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
         assert_eq!(context.config().plugins.0.contains_key("updater"), cfg!(feature = "self-update"));
         #[cfg(feature = "self-update")]
         assert!(context.config().plugins.0["updater"].get("pubkey").is_some());

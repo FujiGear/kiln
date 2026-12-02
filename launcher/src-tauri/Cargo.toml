@@ -39,6 +39,8 @@ sfi = ["kiln-manage/sfi-scan"]
 semver = "1"
 tauri-build = { version = "2.7", features = [] }
 serde_json = "1"
+# build.rs embed_app_manifest: the Windows application manifest in the test binaries too (the version tauri-build uses)
+embed-resource = "3"
 
 [dependencies]
 kiln-manage = { path = "../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links"] }

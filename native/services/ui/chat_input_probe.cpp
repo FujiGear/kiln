@@ -41,10 +41,13 @@ namespace {
 kiln::RawHook g_input;
 uintptr_t g_hud_ret = 0, g_social_ret = 0;
 uintptr_t g_state_fn = 0, g_set_text_fn = 0;
+uintptr_t g_focus_fn = 0;  // chatui/TextInputFocus (feature chat.ui.padkeyboard): the pad's Y asks for the game's keyboard
 std::atomic<bool> g_hud_seen{false}, g_social_seen{false};
 std::atomic<bool> g_history_on{false};
 std::atomic<bool> g_completion_on{false};
 std::atomic<bool> g_search_on{false}; // search geometry may fail independently of history
+std::atomic<bool> g_pad_on{false};          // a controller's buttons in the chat field (lane chat-pad, kiln.json ui.chatPad)
+std::atomic<bool> g_pad_keyboard_on{false}; // ... and Y opens the game's own virtual keyboard (chat.ui.padkeyboard)
 // Read only on the game's UI thread. Never let the overlay render thread
 // dereference a game widget or its native editor.
 uintptr_t g_rect_fn = 0;
@@ -212,6 +215,21 @@ bool game_set_text(void* edit, const char* data, size_t length) {
     EditResult r{};
     std::memcpy(&r, result, sizeof r);
     return r.error == 0;
+}
+// TextInputFocus(widget, 1, label): the game's own "focus this text field", which asks the platform for its virtual
+// keyboard (Steam: the full-screen gamepad keyboard) with the field's text, as the Social tab's chat does after a sent
+// line (docs/re/chat-input.md "The virtual keyboard"). Called only from the scoped input hook, for the focused widget
+// the game is processing in this very call, with the label the game passed to it; the game's function itself skips a
+// request that is already open, and its TextInputEdit closes the keyboard on Enter or Escape.
+using FocusFn = void (__fastcall*)(void*, uint8_t, const void*);
+bool game_focus(void* widget, const void* label) {
+    if (!g_focus_fn || !widget || !label) return false;
+    __try {
+        reinterpret_cast<FocusFn>(g_focus_fn)(widget, 1, label);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 bool editing(void* state) {
     uint8_t yes = 0;
@@ -699,6 +717,24 @@ void history_after(void* widget, void* result, bool hud) {
     // WndProc's explicit text-edit signal, not a transient UI buffer snapshot.
 }
 
+// The pad's Y (chat_keys.h Router::pad) in the focused HUD or Social field: the game's own keyboard request for it.
+// UI thread, before the game's TextInputProcess of this frame, so that call already sees the request.
+void pad_keyboard(void* widget, const void* label, bool hud) {
+    // The field with typing focus takes the request (the HUD and the Social field may both be processed in a frame).
+    if (!g_keys.keyboard_pending() || !editing(game_state(widget)) || !g_keys.take_keyboard()) return;
+    if (!game_focus(widget, label)) {
+        g_pad_keyboard_on.store(false, std::memory_order_release);
+        g_keys.pad_keyboard(false);
+        logf(KILN_LOG_WARN, "ui: chat: asking the game for its keyboard failed; the controller's Y in the chat is off for "
+             "this game process (the other controller buttons still work)");
+        return;
+    }
+    static std::atomic<unsigned> said{0};
+    if (said.fetch_add(1, std::memory_order_relaxed) < 4)
+        logf(KILN_LOG_INFO, "ui: chat: controller Y asked the game for its keyboard in the %s chat (Steam shows it in Big "
+             "Picture and on a Steam Deck; elsewhere the game logs that it could not open it)", hud ? "HUD" : "Social");
+}
+
 // TextInputProcess returns &result in rax (MSVC hidden result pointer); every text field of the game passes through
 // here, so the hook hands that back even though none of today's 14 callers reads it.
 void* __fastcall hk_input(void* widget, void* result, const GameText* label, uint32_t mode) {
@@ -706,6 +742,7 @@ void* __fastcall hk_input(void* widget, void* result, const GameText* label, uin
     const bool hud = caller == g_hud_ret;
     const bool social = caller == g_social_ret;
     const bool scoped = hud || social;
+    if (scoped && g_pad_keyboard_on.load(std::memory_order_relaxed)) pad_keyboard(widget, label, hud);
     if (scoped && g_completion_on.load(std::memory_order_relaxed)) completion_before(widget, hud);
     if (g_history_on.load(std::memory_order_relaxed) && scoped)
         history_before(widget, hud);
@@ -840,6 +877,14 @@ void on_blur() {
     }
 }
 
+// A controller's press or release (input.cpp's XInput hook, the game's pad polling threads; lane chat-pad): the chat
+// field's few buttons (chat_keys.h Router::pad). An IME composing owns the input, as for the keys.
+bool on_pad(uint32_t vk, uint32_t mods, bool down) {
+    if (!g_pad_on.load(std::memory_order_acquire) || g_ime_composing.load(std::memory_order_acquire)) return false;
+    if (!g_history_on.load(std::memory_order_acquire) && !g_completion_on.load(std::memory_order_acquire)) return false;
+    return g_keys.pad(vk, mods, down);
+}
+
 const ChatInputSink kSink{&on_key, &on_text, &on_ime, &on_blur};
 } // namespace
 
@@ -971,6 +1016,9 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
     case 4: // reset UI candidates; never turn history off
         g_keys.completion(true, false, false);
         return KILN_OK;
+    case 5: // private hint capability: the native pad switch, not just the last input device
+        io->suggestions = g_pad_on.load(std::memory_order_acquire) ? 1u : 0u;
+        return KILN_OK;
     default:
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -1035,10 +1083,61 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
 // The player's chat switches for chat_offline.cpp (ui.h): the same environment and kiln.json readers as above.
 int chat_env_switch(const char* name) { return env_switch(name); }
 bool chat_kiln_json_option(const char* key, bool fallback) { return kiln_json_chat_option(key, fallback); }
+long long chat_kiln_json_number(const char* key, long long fallback) {
+    char buffer[4096]{};
+    size_t length = 0;
+    if (g_api->path(KILN_PATH_KILN, buffer, sizeof buffer, &length) != KILN_OK || !length || length >= sizeof buffer)
+        return fallback;
+    try {
+        const std::u8string utf8(reinterpret_cast<const char8_t*>(buffer), length);
+        std::ifstream in(std::filesystem::path(utf8) / "kiln.json", std::ios::binary);
+        if (!in) return fallback;
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return chat_setting_number(text, key, fallback);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+// Clickable chat lines (chat_click.cpp): the field with typing focus after this frame's chat_input_frame_end, in pixels.
+bool chat_field_focus(uint32_t* field, float px[4]) {
+    std::lock_guard lock(g_completion_mu);
+    const auto& s = g_completion_snapshot;
+    if (!s.focused || !s.has_rect || !g_rect_metrics) return false;
+    *field = s.field;
+    for (int i = 0; i < 4; ++i) px[i] = s.pixels[i];
+    return true;
+}
+bool chat_field_geometry() {
+    return g_rect_metrics && (g_completion_on.load(std::memory_order_acquire) || g_search_on.load(std::memory_order_acquire));
+}
 
 // on_unload (ui.cpp): the last list is written and the writer thread joined, while the process still runs.
 void chat_input_exit() {
     if (chat_store::Saver* saver = g_saver.load(std::memory_order_acquire)) saver->stop();
+}
+
+// A controller in the chat field (lane chat-pad, #44 phase 5): on unless kiln.json "ui": {"chatPad": false}
+// (KILN_CHAT_PAD=0/1 wins), and only with history or completion on (its buttons are theirs). Y's keyboard request needs
+// the sigdb feature chat.ui.padkeyboard of this build; without it the other buttons still work.
+static void install_pad(bool history, bool completion) {
+    const int forced = env_switch("KILN_CHAT_PAD");
+    const char* why = forced >= 0 ? "KILN_CHAT_PAD" : "kiln.json ui.chatPad";
+    if (!(forced == 1 || (forced < 0 && kiln_json_chat_option("chatPad", true)))) {
+        logf(KILN_LOG_INFO, "ui: controller buttons in the chat off (%s)", why);
+        return;
+    }
+    if (!history && !completion) return;  // nothing for the buttons to do
+    const bool keyboard = g_api->feature(KilnStr{"chat.ui.padkeyboard", sizeof("chat.ui.padkeyboard") - 1}) &&
+                          symbol("chatui/TextInputFocus", &g_focus_fn) && g_state_fn;
+    g_keys.pad_keyboard(keyboard);
+    g_pad_keyboard_on.store(keyboard, std::memory_order_release);
+    g_pad_on.store(true, std::memory_order_release);
+    input_set_chat_pad(&on_pad);
+    logf(KILN_LOG_INFO, "ui: controller buttons in the chat on (%s): %s%sY %s", why,
+         history ? "D-pad Up/Down history, " : "", completion ? "RB/LB complete, B closes the list, " : "",
+         keyboard ? "opens the game's keyboard (Steam's gamepad keyboard)"
+                  : "is the game's (this build lacks feature chat.ui.padkeyboard)");
 }
 
 // Chat history is off unless the player switches it on (kiln.json ui.chatHistory); Tab completion is on unless the
@@ -1109,6 +1208,7 @@ bool chat_input_probe_install() {
         return false;
     }
     if (history || completion || diag) input_set_chat_sink(&kSink);
+    install_pad(history, completion);
     g_keys.history(history);
     g_keys.search_enabled(false); // activated by managed search panel op 3
     g_search_on.store(search, std::memory_order_release);
