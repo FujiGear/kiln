@@ -188,6 +188,10 @@ public sealed unsafe class ReceivedTests : IDisposable
         Assert.Null(e.Mod);  // the game did it (no BY_KILN)
         Assert.Equal(SlotId.Of(new EntityId(3), 4), e.Slot);
         Assert.Equal(77ul, e.Step);
+        // the name: this test's made-up table has no catalog functions, so ask without a kiln.items table (Kiln's shipped
+        // names, else one made from the id): never null or empty
+        _fields[0].SetValue(null, null);
+        _fields[1].SetValue(null, null);
         Assert.False(string.IsNullOrEmpty(e.DisplayName));
         Assert.Contains("received 1 x", e.ToString());
     }
