@@ -185,7 +185,7 @@ pub fn clean(s: &str, max: usize) -> String {
 /// Linux: a notification's line for the notification service's markup (`body-markup`: GNOME, KDE, dunst, mako): a name
 /// with `<a href>` or `<img>` stays text.
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
-fn markup_text(s: &str) -> String {
+pub(crate) fn markup_text(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
