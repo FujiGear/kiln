@@ -1712,17 +1712,17 @@
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:704"
+          "at": "native/core/src/services/ui_map.cpp:710"
         },
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:707"
+          "at": "native/core/src/services/ui_map.cpp:713"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:713"
+          "at": "native/core/src/services/ui_map.cpp:719"
         }
       ],
       "api": [
@@ -1730,8 +1730,8 @@
       ],
       "evidence": [
         "native/core/src/services/ui_map.cpp:89-177",
-        "native/core/src/services/ui_map.cpp:659-722",
-        "native/core/src/services/ui_map.cpp:728-835",
+        "native/core/src/services/ui_map.cpp:665-728",
+        "native/core/src/services/ui_map.cpp:734-843",
         "native/core/src/services/ui_values_service.cpp:769"
       ],
       "confidence": "checked",
@@ -1942,12 +1942,12 @@
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:704"
+          "at": "native/core/src/services/ui_map.cpp:710"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:713"
+          "at": "native/core/src/services/ui_map.cpp:719"
         }
       ],
       "api": [
@@ -1958,8 +1958,8 @@
       "evidence": [
         "native/core/src/services/ui_map.cpp:18-19",
         "native/core/src/services/ui_map.cpp:110-133",
-        "native/core/src/services/ui_map.cpp:658-670",
-        "native/core/src/services/ui_map.cpp:672-717",
+        "native/core/src/services/ui_map.cpp:664-676",
+        "native/core/src/services/ui_map.cpp:678-723",
         "native/core/src/services/ui_values_service.cpp:720-722"
       ],
       "confidence": "checked",
@@ -1984,7 +1984,7 @@
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:707"
+          "at": "native/core/src/services/ui_map.cpp:713"
         }
       ],
       "api": [
@@ -1992,7 +1992,7 @@
       ],
       "evidence": [
         "native/core/src/services/ui_map.cpp:102",
-        "native/core/src/services/ui_map.cpp:700-709"
+        "native/core/src/services/ui_map.cpp:706-715"
       ],
       "confidence": "checked",
       "note": "a mid link right after MapCenteringFrame opens: reads the scope's node rect at rsp + map/centering.scope; registers untouched"
@@ -3989,18 +3989,18 @@
         {
           "symbol": "ui/HudMenuCloseTest",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:599"
+          "at": "native/core/src/services/ui_map.cpp:605"
         }
       ],
       "writes": [
         {
           "what": "the game's HUD menu's own close decision (bl) for one UI frame: the game then runs its own close (its state, sound, fade, toggleHudScreen to the return screen, its UI-state reset)",
-          "at": "native/core/src/services/ui_map.cpp:409",
+          "at": "native/core/src/services/ui_map.cpp:414",
           "via": [
             "ui/HudMenuCloseTest"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:409 1 (bl's low byte: the decision the game's own back press sets)"
+            "native/core/src/services/ui_map.cpp:414 1 (bl's low byte: the decision the game's own back press sets)"
           ]
         }
       ],
@@ -4011,7 +4011,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:63",
-        "native/core/src/services/ui_map.cpp:383-412",
+        "native/core/src/services/ui_map.cpp:388-417",
         "native/core/tests/map_control_sigdb_test.py:1-30"
       ],
       "confidence": "checked",
@@ -4045,13 +4045,13 @@
         {
           "symbol": "ui/HudMenuTabRead",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:633"
+          "at": "native/core/src/services/ui_map.cpp:639"
         }
       ],
       "writes": [
         {
           "what": "GameUiData's menu tab (the tab-key write of the game) at the menu's tab read",
-          "at": "native/core/src/services/ui_map.cpp:357",
+          "at": "native/core/src/services/ui_map.cpp:362",
           "via": [
             "ui/HudMenuTabRead"
           ],
@@ -4071,8 +4071,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:90",
-        "native/core/src/services/ui_map.cpp:326-374",
-        "native/core/src/services/ui_map.cpp:604-637"
+        "native/core/src/services/ui_map.cpp:331-379",
+        "native/core/src/services/ui_map.cpp:610-643"
       ],
       "confidence": "checked",
       "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612 with their measured tab numbers."
@@ -4100,20 +4100,20 @@
         {
           "symbol": "ui/ConfirmFrameInsert",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map.cpp:645"
+          "at": "native/core/src/services/ui_map.cpp:651"
         }
       ],
       "writes": [
         {
           "what": "the game's toggleHudScreen(UiApp, Map or InGameMenu), a queued UI command, from GameUiFrame's insertion point",
-          "at": "native/core/src/services/ui_map.cpp:453",
+          "at": "native/core/src/services/ui_map.cpp:458",
           "via": [
             "ui/ConfirmFrameInsert",
             "ui/EntityScreenToggle",
             "ui/ConfirmUiApp"
           ],
           "literals": [
-            "native/core/src/services/ui_map.cpp:449 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
+            "native/core/src/services/ui_map.cpp:454 HudScreenType Map / InGameMenu (kiln.types by name, huds_known)"
           ]
         }
       ],
@@ -4122,7 +4122,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:161",
-        "native/core/src/services/ui_map.cpp:414-467",
+        "native/core/src/services/ui_map.cpp:419-472",
         "native/core/src/services/ui_values_service.cpp:725-729"
       ],
       "confidence": "checked",
