@@ -101,7 +101,9 @@ std::map<uintptr_t,Binding> bindings;
 std::unordered_set<uint32_t> catalog[2];
 uint32_t catalog_session{};
 uint64_t revision{};
-std::deque<std::pair<KilnOwner,KilnUiAmmoPick>> pending;
+// The public pick carries its session; the queue must also remember the world/player it was accepted for.
+struct PendingPick {KilnOwner owner;KilnUiAmmoPick value;uint32_t generation,player;};
+std::deque<PendingPick> pending;
 int (*backpack_probe)(uint32_t,uint32_t){}; // private fixture seam; production uses stable ECS snapshots
 int backpack(uint32_t actor,uint32_t item);
 void backpack(uint32_t actor,const uint32_t* items,uint32_t n,int8_t* held);
@@ -553,7 +555,7 @@ void KILN_CALL pick(SelectorGroup* groups,void* input,uint8_t category,uint32_t 
     std::lock_guard lock(mutex);
     if(publications[category]!=p||!available()||!select_identity(group_at(groups,category),item))return;
     if(pending.size()==KUA_CAPACITY)pending.pop_front();
-    pending.emplace_back(p->owner,KilnUiAmmoPick{sizeof(KilnUiAmmoPick),p->kind,item,picked.count,picked.row,before.client_session,before.client_steps});
+    pending.push_back({p->owner,{sizeof(KilnUiAmmoPick),p->kind,item,picked.count,picked.row,before.client_session,before.client_steps},before.generation,before.local_player});
     note.e.route=AmmoPickRoute::Mod;
     // Kiln holds this pick's cursor over the game's selection sync until the mod's swap reaches the game (holds above). A
     // repeat of the held item keeps its start, so the game's own automatic picks of it cannot hold it longer.
@@ -649,7 +651,7 @@ KilnResult KILN_CALL publish(KilnOwner owner,const KilnUiAmmoPublish* value) {
         std::lock_guard lock(mutex);
         if(!live_owner(owner))return KILN_ERR_REVOKED;
         if(publications[i]&&publications[i]->owner!=owner)return KUA_ERR_BUSY;
-        if(value->mode==KUA_MODE_GAME){publications[i].reset();keeps[i]={};drop_hold(i);pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& e){return e.first==owner&&e.second.kind==value->kind;}),pending.end());return KILN_OK;}
+        if(value->mode==KUA_MODE_GAME){publications[i].reset();keeps[i]={};drop_hold(i);pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& e){return e.owner==owner&&e.value.kind==value->kind;}),pending.end());return KILN_OK;}
         KilnClientState s{};const auto& context=observations[i];
         if(!context.value.game_serial)return KILN_ERR_NOT_FOUND;
         if(!state(s)||!same(s,context)||value->session!=s.client_session||value->serial!=context.value.game_serial)return KILN_ERR_INVALID_ARGUMENT;
@@ -657,7 +659,7 @@ KilnResult KILN_CALL publish(KilnOwner owner,const KilnUiAmmoPublish* value) {
         std::unordered_set<uint32_t> seen;
         for(uint32_t r=0;r<p->count;++r)if(p->rows[r].flags||!catalog[i].contains(p->rows[r].item)||!seen.insert(p->rows[r].item).second)return KILN_ERR_INVALID_ARGUMENT;
         // Pick keys belong to the old publication. A replacement cannot retarget a queued wish to a new provider.
-        pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& e){return e.first==owner&&e.second.kind==value->kind;}),pending.end());
+        pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& e){return e.owner==owner&&e.value.kind==value->kind;}),pending.end());
         p->generation=context.generation;p->local_player=context.value.local_player;p->held=context.value.held_item;
         publications[i]=std::move(p);keeps[i]={};return KILN_OK;
     }catch(...){return KILN_ERR_UNAVAILABLE;}
@@ -682,9 +684,9 @@ KilnResult KILN_CALL take_picks(KilnOwner owner,KilnUiAmmoPick* out,uint32_t cap
     if(!client->on_client_thread())return KILN_ERR_WRONG_THREAD;
     std::lock_guard lock(mutex);KilnClientState s{};const bool live=state(s);
     for(auto i=pending.begin();i!=pending.end();) {
-        if(!live||i->second.session!=s.client_session){i=pending.erase(i);continue;}
-        if(i->first!=owner||*written==capacity){++i;continue;}
-        out[(*written)++]=i->second;i=pending.erase(i);
+        if(!live||i->value.session!=s.client_session||i->generation!=s.generation||i->player!=s.local_player){i=pending.erase(i);continue;}
+        if(i->owner!=owner||*written==capacity){++i;continue;}
+        out[(*written)++]=i->value;i=pending.erase(i);
     }
     return KILN_OK;
 }
@@ -692,7 +694,7 @@ void retire(KilnOwner owner) {
     std::lock_guard lock(mutex);
     for(unsigned i=0;i<2;++i)if(publications[i]&&publications[i]->owner==owner){publications[i].reset();keeps[i]={};}
     for(unsigned i=0;i<2;++i)if(holds[i].item&&holds[i].owner==owner)drop_hold(i);
-    pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& p){return p.first==owner;}),pending.end());
+    pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& p){return p.owner==owner;}),pending.end());
 }
 // Discovery and the original register/layout contracts live together in sigdb, not duplicated game bytes here.
 // RawHook still uses the managed hook chain; the two selector mids use install_checked.

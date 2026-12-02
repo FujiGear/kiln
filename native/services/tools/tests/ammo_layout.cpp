@@ -14,9 +14,10 @@ static KilnResult KILN_CALL measured_constant(KilnStr name,int64_t* out) {
     const auto i=measured.find(std::string(name.ptr,name.len));
     if(i==measured.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
 }
+static uint32_t layout_generation=7,layout_player=123;
 static KilnResult KILN_CALL layout_state(KilnClientState* out) {
     *out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->session=KILN_SESSION_HOST;
-    out->client_session=9;out->generation=7;out->local_player=123;return KILN_OK;
+    out->client_session=9;out->generation=layout_generation;out->local_player=layout_player;return KILN_OK;
 }
 static bool KILN_CALL layout_thread() {return true;}
 static int absent(uint32_t,uint32_t) {return 0;}
@@ -72,6 +73,11 @@ int main() {
     CHECK(ammo::take_picks(7,&picked,1,&written)==KILN_OK&&written==1&&picked.item==556&&picked.count==307);
     ammo::pick(groups,nullptr,1,555,2);CHECK(ammo::selection(group)==555);
     CHECK(ammo::take_picks(7,&picked,1,&written)==KILN_OK&&written==1&&picked.item==555);
+    // Expanded-layout picks carry the same world/player identity as the old client's picks.
+    ammo::pick(groups,nullptr,1,556,3);++layout_generation;
+    CHECK(ammo::take_picks(7,&picked,1,&written)==KILN_OK&&written==0);--layout_generation;
+    ammo::pick(groups,nullptr,1,555,4);++layout_player;
+    CHECK(ammo::take_picks(7,&picked,1,&written)==KILN_OK&&written==0);--layout_player;
     provided[1].count=306;CHECK(ammo::publish(7,&pub)==KILN_OK);
     {ammo::Frame frame(groups,access_ptr,0);ammo::after(frame,groups,access_ptr);}
     CHECK(group->count==2&&group->data[1].count==306);

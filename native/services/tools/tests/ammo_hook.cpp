@@ -127,6 +127,11 @@ int main() {
     ammo::pick(groups,nullptr,0,555,299);CHECK(ammo::publish(7,&pub)==KILN_OK);
     CHECK(ammo::take_picks(7,picks,64,&written)==KILN_OK&&written==0); // Old row keys cannot retarget new publications.
     selector(groups,const_cast<void*>(static_cast<const void*>(access)),0);
+    // The client session can survive a world-generation or local-player change before the queue is drained.
+    ammo::pick(groups,nullptr,0,555,300);++ammo_client_state.generation;
+    CHECK(ammo::take_picks(7,picks,64,&written)==KILN_OK&&written==0);--ammo_client_state.generation;
+    ammo::pick(groups,nullptr,0,555,300);++ammo_client_state.local_player;
+    CHECK(ammo::take_picks(7,picks,64,&written)==KILN_OK&&written==0);--ammo_client_state.local_player;
     ammo::pick(groups,nullptr,0,555,300);++ammo_client_state.client_session;
     CHECK(ammo::take_picks(7,picks,64,&written)==KILN_OK&&written==0);--ammo_client_state.client_session;
 #ifdef _WIN32
