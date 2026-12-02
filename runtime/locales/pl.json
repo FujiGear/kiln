@@ -715,6 +715,9 @@
       "many": "Kiln: {count} modów się nie uruchomiło.",
       "other": "Kiln: {count} moda się nie uruchomiło."
     },
+    "names_more": {
+      "other": "{names} i jeszcze {count}"
+    },
     "where": "Zobacz Mody w menu Kiln lub stronę Graj w launcherze."
   },
   "refusal": {

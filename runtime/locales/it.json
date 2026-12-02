@@ -699,6 +699,9 @@
       "one": "Kiln: {count} mod non si è avviata.",
       "other": "Kiln: {count} mod non si sono avviate."
     },
+    "names_more": {
+      "other": "{names} e altre {count}"
+    },
     "where": "Vedi Mod nel menu di Kiln o la pagina Gioca del launcher."
   },
   "refusal": {

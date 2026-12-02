@@ -691,6 +691,9 @@
     "title": {
       "other": "Kiln: {count} 個のモッドが起動しませんでした。"
     },
+    "names_more": {
+      "other": "{names}、ほか {count} 個"
+    },
     "where": "Kiln メニューの「モッド」か、ランチャーの「プレイ」ページを確認してください。"
   },
   "refusal": {

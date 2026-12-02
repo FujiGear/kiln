@@ -715,6 +715,9 @@
       "many": "Kiln: {count} модов не запустились.",
       "other": "Kiln: {count} мода не запустились."
     },
+    "names_more": {
+      "other": "{names} и ещё {count}"
+    },
     "where": "Смотрите «Моды» в меню Kiln или страницу «Игра» в лаунчере."
   },
   "refusal": {

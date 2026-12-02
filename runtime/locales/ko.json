@@ -691,6 +691,9 @@
     "title": {
       "other": "Kiln: 모드 {count}개가 시작되지 않았습니다."
     },
+    "names_more": {
+      "other": "{names} 외 {count}개"
+    },
     "where": "Kiln 메뉴의 모드 또는 런처의 플레이 페이지를 확인하세요."
   },
   "refusal": {

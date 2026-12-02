@@ -691,6 +691,9 @@
     "title": {
       "other": "Kiln：{count} 个模组未能启动。"
     },
+    "names_more": {
+      "other": "{names}，另有 {count} 个"
+    },
     "where": "请查看 Kiln 菜单中的「模组」，或启动器的「开始游戏」页面。"
   },
   "refusal": {
