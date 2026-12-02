@@ -2,7 +2,7 @@
   "id": "weapon-speeds",
   "name": "Weapon speeds sample",
   "version": "0.1.0",
-  "apiVersion": "0.2",
+  "apiVersion": "0.2.37",
   "kiln": ">=0.2.0-dev.32.9",
   "license": "MIT",
   "entryAssembly": "WeaponSpeeds.dll",
