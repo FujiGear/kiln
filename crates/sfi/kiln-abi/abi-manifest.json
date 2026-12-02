@@ -1359,11 +1359,12 @@
             "say_by": 88,
             "send": 24,
             "send_by": 80,
+            "send_tagged_by": 104,
             "status": 56,
             "subscribe": 8,
             "unsubscribe": 16
           },
-          "size": 104
+          "size": 112
         },
         "KilnChatLineInfo": {
           "align": 8,
@@ -1371,8 +1372,8 @@
             "account": 16,
             "connection": 8,
             "reader_mask": 12,
-            "reserved": 28,
             "size": 0,
+            "tag2": 28,
             "text_len": 24,
             "type": 4
           },
@@ -1420,7 +1421,7 @@
           "size": 48
         }
       },
-      "sha256": "55a6d1799a3087b24fd58116c9052d6de067e0ab9b18eb8465a96e5ba71f0f72"
+      "sha256": "9ba80d648460d103ee3fc85a1a8057e0cea5e5627cc561a1bba63b221d8307cc"
     },
     "native/core/abi/services/kiln_client.h": {
       "function_macros": [],
@@ -12424,7 +12425,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "dfa1591f43245ef39e14662f2bf28e3785e033c5f8cd4557006856cc246b2fd9",
+    "src/layout.rs": "7735b9c30708aeadf4931fc3980f8ab8fd5eb951ebe9c62580934705260c8efa",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12436,7 +12437,7 @@
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "bca47af090c16626fd671ffeb33c09528e1ace89543f4069770c0b4f8e4c1d96",
-    "src/services/kiln_chat.rs": "c8afcf716da76e5349dafdf42e07f5d0bb6b357b958702dafe56c5e15b6d3eda",
+    "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "d9aec3ebad991061a4e0b56768001874c66c46b32daeca6c798347c1789a2ce0",

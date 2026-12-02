@@ -5,6 +5,9 @@ Kiln.ChatClientFeatures.LineColor = 2 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.Log = 8 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.None = 0 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.Rich = 1 -> Kiln.ChatClientFeatures
+Kiln.ChatLine.Tag2.get -> uint
+Kiln.ChatLine.Tag2.init -> void
+Kiln.Chat.Styles
 Kiln.ClickAction
 Kiln.ClickAction.Kind.get -> Kiln.ClickKind
 Kiln.ClickAction.Value.get -> string!
@@ -13,6 +16,8 @@ Kiln.ClickKind.Copy = 2 -> Kiln.ClickKind
 Kiln.ClickKind.OpenUrl = 3 -> Kiln.ClickKind
 Kiln.ClickKind.Run = 0 -> Kiln.ClickKind
 Kiln.ClickKind.Suggest = 1 -> Kiln.ClickKind
+Kiln.CommandContext.FailRich(Kiln.Text! message) -> void
+Kiln.CommandContext.ReplyRich(Kiln.Text! text) -> void
 Kiln.Text
 Kiln.Text.Append(Kiln.Text! text) -> Kiln.Text!
 Kiln.Text.Append(string! text) -> Kiln.Text!
@@ -67,6 +72,11 @@ override Kiln.TextColor.ToString() -> string!
 override Kiln.ChatTextStyle.GetHashCode() -> int
 ~override Kiln.ChatTextStyle.ToString() -> string
 override Kiln.Text.ToString() -> string!
+static Kiln.Chat.BroadcastRich(Kiln.Text! text) -> int
+static Kiln.Chat.ClientFeatures(Kiln.EntityId player) -> Kiln.ChatClientFeatures
+static Kiln.Chat.Styles.Prefix(Kiln.Text? prefix) -> void
+static Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef player, Kiln.Text! text) -> bool
+static Kiln.Chat.TellRich(Kiln.EntityId player, Kiln.Text! text) -> bool
 static Kiln.ClickAction.Copy(string! text) -> Kiln.ClickAction!
 static Kiln.ClickAction.OpenUrl(string! url) -> Kiln.ClickAction!
 static Kiln.ClickAction.Run(string! line) -> Kiln.ClickAction!

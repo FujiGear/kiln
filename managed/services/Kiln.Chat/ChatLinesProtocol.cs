@@ -82,6 +82,7 @@ internal static class ChatLinesCodec
 {
     internal const string ChannelName = "kiln:chatlines";
     internal const int MaxMessageBytes = 16 * 1024, ChannelMaxBytes = 32 * 1024;
+    // kiln-game-value: not a game value: Kiln's own wire format (kiln:chatlines v1, WIRE-DECISIONS.md)
     private const byte NoAction = 0xFF, HoverIsIndex = 0x10;
     private static readonly UTF8Encoding Strict = new(false, true);
 

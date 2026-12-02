@@ -56,6 +56,7 @@ internal static class ConsoleControl
         ServiceTick.Add("kiln console", OnTick);
         CommandIndexNetwork.StartServer();
         ChatCompletionNetwork.StartServer(); // optional completion channel, player-scoped tick checks
+        ChatLinesNetwork.StartTick();         // optional kiln:chatlines (rich lines, issue 44 phase 2): Caps in, RichLine out
         AdminCommands.Register();  // /kick, /ban, /unban, /bans (dev.27)
     }
 

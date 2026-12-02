@@ -155,6 +155,11 @@ public sealed partial class ChatTestMod : Mod
         }, CommandPermission.Admin, "[time] [game]", "shows or sets the time of day");
         Commands.Register("kt-say", c => c.Reply($"you said: {c.ArgText}"), CommandPermission.Everyone, "<text>", "replies to you only");
         Commands.Register("kt-all", c => Chat.Broadcast($"{c.Source.Name} says: {c.ArgText}"), CommandPermission.Everyone, "<text>", "server line to everyone");
+        // issue 44 phase 2 (lab chat-rich-server): a rich reply; a Kiln client that draws rich lines gets the pieces on
+        // kiln:chatlines and the line with tag2 = their id, anyone else the plain line
+        Commands.Register("kt-rich", c => c.ReplyRich(Text.Parse(
+                "<gold><b>[Rich]</b></gold> <red>red</red> <click:run:'/kt-say clicked'><hover:'Runs /kt-say'>click me</hover></click> <img:info_circle>")),
+            CommandPermission.Everyone, "", "a rich reply (issue 44 phase 2)");
         Commands.Register("kt-keep", c => { c.KeepLine = true; c.Reply("kept"); });
     }
 

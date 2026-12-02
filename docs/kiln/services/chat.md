@@ -53,6 +53,82 @@ entity slot now; `(PlayerRef)chatPlayer` gives the person behind a `ChatPlayer`.
 `IKilnResult` (`Reason` is its `Error`). `Chat.Received` is not a second event source: its handlers run first in the
 dispatch that then posts `ChatMessageEvent`, which starts canceled when one of them canceled the line.
 
+## Rich text (since 0.2.0-dev.32.11)
+GitHub issue 44 phase 2. A server line can be a `Text`: styled pieces with colours, bold/italic, the game's small images,
+and click and hover actions. A player whose Kiln client draws rich lines sees them; **everyone else gets the plain line,
+byte for byte the line a string send of `Text.Plain` makes** (vanilla clients, other loaders, a Kiln without rich chat or
+with it off, an older `kiln-chat.dll`). The members have names of their own (`TellRich`, `BroadcastRich`,
+`TellRichIfOnline`, `ReplyRich`, `FailRich`): a method group released in dev.26 gains no overload (the contract), so
+`Chat.Tell` and the others stay single-shaped.
+```csharp
+var line = Text.Parse("<gold><b>[Loot]</b></gold> You found <click:run:'/loot claim'><hover:'Claim it'>a chest</hover></click>!");
+Chat.TellRich(player, line);               // tick thread; false: not connected (TellRichIfOnline for a PlayerRef)
+Chat.BroadcastRich(Text.Legacy("&6Gold &lbold&r plain"));
+ctx.ReplyRich(Text.Of("done").Color(TextColor.Green));  // in a command; ctx.FailRich(Text) ends it with a rich error
+Chat.Styles.Prefix(Text.Parse("<aqua>[MyMod]</aqua> "));  // in front of every rich line this mod sends
+ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | Click | Log, from the player's client
+```
+- **The model.** `Text` is immutable: `Text.Of`, `Text.Item(ItemId)` (the item's DisplayName), `Text.Player(PlayerRef)`
+  (the player's name, else "Player"), `Text.Key(bindingId)` (the reader's own key label; plain `[id]`),
+  `Text.Image(name)` (`info_circle`, `warning_triangle`, `external_link`, `edit`, ...; a client that does not know the
+  name leaves it out), then `Append`, `Color(TextColor)`, `Bold`, `Italic`, `Underline`, `Strikethrough`,
+  `OnClick(ClickAction)`, `OnHover(Text)`; `Plain`, `Kind`, `Content`, `Children`, `Style` (`ChatTextStyle`), `Click`,
+  `Hover`; `ToMarkup()` writes markup `Parse` reads back. Children take their parent's style, click and hover. One
+  `Text` is one line: line breaks become spaces. `TextColor`: `Inherit`, 16 named colours (`Black` ... `White`, the
+  `&0`-`&f` order; the reader's client draws the nearest colour it has) or `TextColor.FromRgb(r, g, b)`.
+- **Markup** (`Text.Parse`, `Text.TryParse` with the error and its position): `<red>`, `<#ff8800>`, `<color:gold>`,
+  `<b>`, `<i>`, `<u>`, `<s>`, `<reset>`, `<click:run|suggest|copy|url:'value'>`, `<hover:'text'>`, `<item:ID>`,
+  `<key:binding>`, `<img:name>`; close with `</red>`, `</color>`, `</b>`, `</click>`, ... (or not: the end closes
+  them); `\<` is a literal `<`, `\\` a backslash, and a `<` not followed by a tag name is text. An unknown tag is an
+  error. `Text.Legacy`: `&0`-`&f` (which also end bold and the rest), `&l`, `&o`, `&n`, `&m`, `&r`, `&&`. Kiln never
+  parses what a player typed.
+- **Clicks** (`ClickAction`): `Run("/cmd ...")` (a command line, at most 256 bytes; the server checks the player's
+  permissions as for a typed line), `Suggest(text)` (into the chat field), `Copy(text)` (clipboard), `OpenUrl("https://...")`
+  (the client's Open/Copy/Cancel question with the address, https only; players can turn links off). Clicks need a client
+  with clickable lines (phase 3).
+- **Limits per line:** depth 8, 256 pieces, 4096 UTF-8 bytes of text (1024 per piece), 16 click actions, hover text 512
+  bytes. A builder that passes one throws `ArgumentException`; the plain line is cut to 1024 bytes like any line.
+- **Who gets what.** For each recipient: if its client's latest Caps (below) says `Rich`, the server's `"rich"` is on, the
+  line style is the notice and `kiln.chat` has `send_tagged_by`, Kiln sends the line's pieces (`RichLine`) on
+  `kiln:chatlines`, then adds the line itself: the same notice as ever, its plain text, with **tag2 = the line's id**
+  (`0x80000000 | n`; tag1 stays 0, so the game's renderer ignores it). Anyone else: the plain line, tag2 0. A line whose
+  pieces don't fit the wire (16 KiB) or can't be sent goes plain. The plain text ends with each run click's command in
+  brackets (" (/loot claim)") unless `"plainClickHints": false`. `ServerPrefix` and the mod's prefix are in front of both.
+  `ServerLines = Spoken` lines are always plain. A rich broadcast goes player by player (a player still loading gets no
+  copy); while no connected player draws rich lines it is the plain `Broadcast(string)` call. A hosted world's own player
+  gets the pieces in-process, with nothing on the wire. Offline (single player) has no server chat (see "In a game client").
+- What other loaders see is unchanged: the line in the game's chat system is the plain text (EMF and ShroudForge hooks on
+  `ChatLogAdd` see that); tag2 is the only addition. `Chat.Diagnostics.LastLine().Tag2` reads it back when this build's
+  sigdb has `chat/node.tag2`.
+
+### kiln:chatlines (version 1)
+An optional channel (`required: false`, `maxMessageBytes: 32 * 1024`), opened with `kiln:chat` (the server console's start,
+the client's UI start). `kiln:chat` v1 (Tab completion) stays exactly as shipped. Little-endian Kiln codec; strings are a
+varint byte count + UTF-8, valid and with no control characters. Code: `managed/services/Kiln.Chat/ChatLinesProtocol.cs`,
+`ChatLinesNetwork.cs`; encoding points: `out/chat-design/WIRE-DECISIONS.md` of the dev.32 wave.
+```text
+1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log)
+2 RichLine S->C  u32 id, u8 category (0 system, 1 mod, 2 command reply, 3 player, 4 whisper), str owner mod (64 B),
+                 Component root, u8 action count (16), Action[count]
+Component: u8 kind (0 text, 1 item, 2 entity, 3 player, 4 key, 5 img), str text (1024 B), u8 flags (1 bold, 2 italic,
+           4 underline, 8 strike, 0x10 hover is an index), u32 colour (0 inherit, 0x01RRGGBB, 0x02000000 | 0..15),
+           hover: u16 pre-order component index when flag 0x10, else str (512 B, plain, empty = none),
+           u8 action index (0xFF none), varint child count, children
+Action:    u8 kind (0 run, 1 suggest, 2 copy, 3 url, 4 callback, 5 internal), str value (256 / 1024 / 4096 / 2048 / 256 / 256 B),
+           u16 ttl seconds (0 unless callback)
+```
+Per line: 16 KiB, depth 8, 256 components, 4 KiB of component text, 16 actions. A decoder refuses the whole message on any
+cap, malformed UTF-8, a control character, an unknown kind or flag, a bad colour, an action or hover index past its list,
+or trailing bytes other than up to 3 zero bytes (kiln.net pads a game-transport frame to 4 bytes, and a one-frame message
+keeps the padding). Caps of a later version are read for their flags. The server keeps each connection's latest Caps
+(the connection's player, never anything in the message) and forgets them when it goes; a client sends Caps when the
+channel becomes ready and whenever its features change. The client side hands a RichLine's body to its renderer
+(`ChatLinesClient`, the client renderer of phase 2). The server encoder always writes the hover as a string.
+Tests: `Kiln.Api.Tests` `TextModelTests`, `TextParseTests`, `ChatLinesProtocolTests` (round trips, every cap, the shared byte
+vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byte, settings, prefixes, the hosted player),
+`ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
+without rich chat gets the string line).
+
 ## Hooks and other mods on the same function
 `kiln.chat` hooks the game's `ChatLogAdd` and the server frame's receive loop as links of the [kiln.hooks v2](hooks.md)
 chain. A player's line is the call that comes **from the receive loop**: the hook tells it by `caller()`, the return
@@ -149,6 +225,10 @@ are ignored; read when first needed and again whenever the file changes, so an e
 |---|---|---|---|
 | `unknownCommands` | `"passThrough"`, `"reply"` | `"passThrough"` | What a chat line naming no Kiln command does. `passThrough`: it reaches the game and other mods untouched, no reply. `reply`: Kiln eats it and tells the player "Unknown command" (the behaviour before 0.2.0-dev.29.17); other loaders' slash commands then never reach them. |
 
+| `rich` | `true`, `false` | `true` | `false`: every line goes plain to everyone (no `kiln:chatlines` RichLine). Since 0.2.0-dev.32.11. |
+| `plainClickHints` | `true`, `false` | `true` | A rich line's plain text ends with each run click's command in brackets, " (/home)". Since 0.2.0-dev.32.11. |
+| `prefixes` | `{ "<mod id>": "<markup>" }` | none | The prefix of a mod's rich lines (`Text.Parse` markup; `"kiln"` for Kiln's own), over the mod's own `Chat.Styles.Prefix`. String sends are not changed. Since 0.2.0-dev.32.11. |
+
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.
 
@@ -161,7 +241,10 @@ c->send(0 /* everyone */, KilnStr{"[Server] hi", 11}, &delivered);   // tick thr
 c->say(speaker, text, 0);
 c->players(buf, 64, &count);
 ```
-`inject(connection, text)` and `last_line(...)` exist for tests (a line queued as if typed, the newest inbox line).
+`inject(connection, text)` and `last_line(...)` exist for tests (a line queued as if typed, the newest inbox line;
+`KilnChatLineInfo.tag2`, since 0.2.0-dev.32.11, was `reserved`). `send_tagged_by(owner, to, text, tag2, delivered)`
+(since 0.2.0-dev.32.11, after `inject_by`; check `header.size`) is Kiln.Chat's own: the notice with a rich line's id as
+tag2.
 
 ## Client checklist
 Lab: `tools/lab/lab.sh start chat` (port 25720, text chat on), join with the Admin password from its

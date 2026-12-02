@@ -60,7 +60,7 @@ pub struct KilnChatLineInfo {
     pub reader_mask: u32,
     pub account: u64,
     pub text_len: u32,
-    pub reserved: u32,
+    pub tag2: u32,
 }
 
 #[repr(C)]
@@ -79,4 +79,5 @@ pub struct KilnChatApi {
     pub send_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, *mut u32) -> KilnResult>,
     pub say_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, KilnEntity) -> KilnResult>,
     pub inject_by: Option<unsafe extern "C" fn(KilnOwner, u32, KilnStr) -> KilnResult>,
+    pub send_tagged_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, u32, *mut u32) -> KilnResult>,
 }
