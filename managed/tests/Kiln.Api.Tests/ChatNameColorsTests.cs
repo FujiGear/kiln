@@ -134,6 +134,24 @@ public sealed class ChatNameColorsTests : KilnTest
         Assert.Empty(ChatNameColorsServer.Table(players.Reverse()));
     }
 
+    [Fact]
+    public void A_more_complete_player_ref_queries_the_colour_the_client_table_uses()
+    {
+        Chat.Styles.NameColor(Bo, TextColor.Green);  // character known before the Steam id
+        var known = Bo with { SteamId = 76561190000000002 };
+        Assert.Equal([(0xB2ul, TextColor.Green.Value)], ChatNameColorsServer.Table([(0xB2ul, known, known.Entity.Id)]));
+        Assert.Equal(TextColor.Green, Chat.Styles.NameColorOf(known));
+    }
+
+    [Fact]
+    public void A_more_complete_player_ref_can_remove_its_mods_earlier_colour()
+    {
+        Chat.Styles.NameColor(Bo, TextColor.Green);
+        var known = Bo with { SteamId = 76561190000000002 };
+        Chat.Styles.NameColor(known, TextColor.Inherit);
+        Assert.Empty(ChatNameColorsServer.Table([(0xB2ul, known, known.Entity.Id)]));
+    }
+
     private sealed class Client(string name, ulong account, PlayerRef who, bool draws)
     {
         public readonly List<byte[]> Got = [];

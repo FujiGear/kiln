@@ -133,7 +133,7 @@ internal static class ChatNameColorsServer
                 _retiring = true;
                 ModCalls.OnRetire(static m => Retire(m.Info.Id));
             }
-            Entries.RemoveAll(e => e.Person == person && string.Equals(e.Mod, mod, StringComparison.OrdinalIgnoreCase));
+            Entries.RemoveAll(e => e.Person.Is(player, player.Entity.Id) && string.Equals(e.Mod, mod, StringComparison.OrdinalIgnoreCase));
             if (!color.IsInherit) Entries.Add(new Entry(mod, person, color, ++_seq));
             Version++;
         }
@@ -141,12 +141,11 @@ internal static class ChatNameColorsServer
 
     internal static TextColor Of(PlayerRef player)
     {
-        var person = Person.Of(player);
         lock (Gate)
         {
             Entry? best = null;
             foreach (var e in Entries)
-                if (e.Person == person && (best is null || e.Seq > best.Seq)) best = e;
+                if (e.Person.Is(player, player.Entity.Id) && (best is null || e.Seq > best.Seq)) best = e;
             return best?.Color ?? TextColor.Inherit;
         }
     }
