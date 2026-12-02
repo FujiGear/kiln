@@ -22,6 +22,7 @@ public sealed class FindGroundTests
         public int Ticks { get; private set; }
         public int MaxRaysPerTick = int.MaxValue;
         public int LoadMilliseconds;
+        public int RayMilliseconds;
         private int _thisTick;
 
         public VoxelRayResult GroundBelow(WorldPosition from, double down)
@@ -29,6 +30,7 @@ public sealed class FindGroundTests
             if (!double.IsFinite(from.Y) || !(down > 0 && down <= Queries.MaxRayLength)) throw new ArgumentException("not a ray");
             Rays.Add((from, down));
             if (_thisTick++ >= MaxRaysPerTick) return Refused("BudgetExceeded");
+            NowMs += RayMilliseconds;
             if (Override?.Invoke(from, down) is { } answer) return answer;
             if (Solids.Any(s => from.Y >= s.Bottom && from.Y < s.Top)) return Hit(from, 0);
             foreach (var solid in Solids.OrderByDescending(s => s.Top))
@@ -275,6 +277,40 @@ public sealed class FindGroundTests
         c.Solids.Add((-200, 800));
         Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(25)));
         Assert.Single(c.Rays);
+    }
+
+    [Fact]
+    public async Task An_expired_budget_does_not_query_even_a_loaded_surface()
+    {
+        var c = new Column();
+        c.Solids.Add((-200, 1400));
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.Zero));
+        Assert.Empty(c.Rays);
+        Assert.Empty(c.Loads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_deadline_is_checked_between_rays_in_initial_and_resumed_scans(bool resume)
+    {
+        var c = new Column { RayMilliseconds = 10 };
+        if (resume) c.Override = (_, _) => c.Ticks == 0 ? Refused("BudgetExceeded") : null;
+        c.Solids.Add((-200, 100));
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(45)));
+        Assert.Equal(5 - (resume ? 1 : 0), c.Rays.Count);
+        Assert.Equal(resume ? 1 : 0, c.Ticks);
+        Assert.Empty(c.Loads);
+    }
+
+    [Fact]
+    public async Task A_ray_that_finishes_after_the_deadline_cannot_return_ground()
+    {
+        var c = new Column { RayMilliseconds = 30 };
+        c.Solids.Add((-200, 1400));
+        Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(25)));
+        Assert.Single(c.Rays);
+        Assert.Empty(c.Loads);
     }
 
     [Fact]

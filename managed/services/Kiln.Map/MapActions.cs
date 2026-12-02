@@ -91,17 +91,19 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// <summary><see cref="FindGround"/>, with a bounded load/retry when the column is unresolved. Clear columns return
     /// null without loading. Budget-exhausted searches resume on later mod steps; missing data asks <c>Build.Load</c>
     /// once, then retries the rays' cell cache. Null after at most 50 retries or <paramref name="timeout"/> (default
-    /// <see cref="TimeLeft"/>), or when no crossing exists. Tick thread, from a mod's handler.</summary>
+    /// <see cref="TimeLeft"/>, including the initial scan), or when no crossing exists. No ray starts after the deadline;
+    /// a native ray already in flight cannot be cancelled, but a late result is discarded. Tick thread, from a mod's handler.</summary>
     public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
     {
         var world = GroundWorld ?? new MapGroundWorld();
-        var search = new MapGroundSearch(Position, fromHeight, world);
-        search.Scan();
-        if (search.Finished) return search.Ground;
-        if (!world.CanWait) return null;
         var budget = timeout ?? TimeLeft;
         if (budget <= TimeSpan.Zero) return null;
         var until = world.NowMs + (long)budget.TotalMilliseconds;
+        var search = new MapGroundSearch(Position, fromHeight, world);
+        search.Scan(until);
+        if (world.NowMs >= until) return null;
+        if (search.Finished) return search.Ground;
+        if (!world.CanWait) return null;
         var loaded = false;
         try
         {
@@ -117,7 +119,8 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
                 }
                 else await world.NextTick();
                 if (world.NowMs >= until) return null;
-                search.Scan();
+                search.Scan(until);
+                if (world.NowMs >= until) return null;
                 if (search.Finished) return search.Ground;
             }
         }

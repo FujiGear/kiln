@@ -32,7 +32,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
         Reason = null;
     }
 
-    internal void Scan()
+    internal void Scan(long? deadlineMs = null)
     {
         if (Finished) return;
         Reason = null;
@@ -45,6 +45,11 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
         {
             while (_top > MinHeight)
             {
+                if (deadlineMs.HasValue && world.NowMs >= deadlineMs.Value)
+                {
+                    Reason = "TimedOut";
+                    return;
+                }
                 var bottom = Math.Max(MinHeight, _top - Queries.MaxRayLength);
                 var ray = world.GroundBelow(new WorldPosition(position.X, _top, position.Z), _top - bottom);
                 if (!ray.Ok)

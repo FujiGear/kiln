@@ -165,7 +165,9 @@ once for the bounded column, recheck from the top after loading, and wait for th
 refusals resume at the unqueried segment/cell on the next step rather than restarting an already clear prefix forever;
 loading that later becomes necessary still rechecks the prefix. There are at most 50 retries, bounded also by `timeout`
 (default `TimeLeft`). No mod context, a failed load, persistent unresolved data or an expired budget returns `null`.
-There is no extra ray scan after the deadline. Like every world query, the result is not an atomic snapshot across steps.
+The budget includes the initial scan, with the deadline checked between rays as well as waits. No ray starts after the
+deadline; an in-flight native ray cannot be cancelled, but a result that arrives after the deadline is discarded. Like
+every world query, the result is not an atomic snapshot across steps.
 
 These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
 zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
