@@ -31,6 +31,19 @@ static uintptr_t KILN_CALL world(uint32_t side) { return side == KILN_WORLD_SERV
 static bool KILN_CALL on_tick() { return tick; }
 static uint32_t KILN_CALL caps() { return component_cap ? KILN_SPAWN_CAP_COMPONENTS : 0; }
 static KilnResult KILN_CALL template_get(const KilnGuid*, KilnTemplateInfo* out) { out->kind = kind; return KILN_OK; }
+static unsigned item_calls = 0;
+static uint32_t item_id = 0, item_count = 0, item_flags = 0;
+static int32_t item_level = -1;
+static KilnVec3 item_at{};
+static KilnResult KILN_CALL spawn_item(uint32_t item, uint32_t count, KilnVec3 p, int32_t level, uint32_t flags, KilnStr t,
+                                       KilnStr o, KilnEntity* out) {
+    ++item_calls;
+    item_id = item, item_count = count, item_at = p, item_level = level, item_flags = flags;
+    tag.assign(t.ptr, t.len);
+    origin.assign(o.ptr, o.len);
+    *out = result == KILN_OK ? 6000 : 0;
+    return result;
+}
 static KilnResult KILN_CALL spawn(const KilnSpawnRequest* req, KilnEntity* out) {
     ++calls;
     captured = *req;
@@ -52,6 +65,7 @@ int main() {
     service.spawn = &spawn;
     service.template_get = &template_get;
     service.capabilities = &caps;
+    service.spawn_item = &spawn_item;
     S.spawn = &service;
     auto* w = reinterpret_cast<EmfWorld*>(world(KILN_WORLD_SERVER));
     ContextScope scope(&mod, w, true);
@@ -126,6 +140,15 @@ int main() {
         result = rc;
         CHECK(t.spawn_facing(w, guid, 1, 2, 3, 90, nullptr, 0) == 0 && last_function == "spawn_facing");
     }
+    // give_item's loose pickup (spawn_pickup_for): spawn_item, NO_TRACK, tag "emf", origin "emf:<package>" (kiln.spawn records
+    // that origin, so Kiln's items-received rows name the package as the pickup's maker; 0.2.0-dev.32.12)
+    result = KILN_OK;
+    CHECK(spawn_pickup_for(&mod, 722268629, 5, KilnVec3{1.5, 2.5, 3.5}) == 6000 && item_calls == 1);
+    CHECK(item_id == 722268629 && item_count == 5 && item_level == 0 && item_flags == KILN_SPAWN_NO_TRACK);
+    CHECK(item_at.x == 1.5 && item_at.y == 2.5 && item_at.z == 3.5 && tag == "emf" && origin == "emf:spawn-test");
+    result = KILN_ERR_UNAVAILABLE;
+    CHECK(spawn_pickup_for(&mod, 722268629, 5, KilnVec3{}) == 0 && item_calls == 2);
+    result = KILN_OK;
     std::printf("spawn_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

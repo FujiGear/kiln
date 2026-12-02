@@ -364,6 +364,10 @@ bool level_attribute_get(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, in
 bool level_attribute_add(Mod* m, EmfWorld* w, uint32_t entity, uint32_t attr, int32_t delta);
 // spawn as EMF's spawn does (api_spawn.cpp), for spawn_offer
 uint32_t spawn_for(Mod* m, EmfWorld* w, const uint8_t guid[16], double x, double y, double z, const char* fn);
+// give_item's loose pickup through kiln.spawn's spawn_item (api_spawn.cpp; NO_TRACK, tag "emf", origin "emf:<package>": the
+// origin kiln.spawn records, so a pickup of it is MOD "emf:<package>" in Kiln's items-received rows). The entity, 0 when
+// kiln.spawn refused it. The caller checked the world, item and count.
+uint32_t spawn_pickup_for(Mod* m, uint32_t item, uint32_t count, KilnVec3 p);
 // a listener of kiln-emf itself for an engine event (no mod), before events_on_ready
 bool events_add_internal(const char* name, uint32_t expected_size, EmfWorldEventCallback cb, void* user);
 // the same, with a gate: while wanted() is false (and no other registration of that event wants it) the relay leaves
