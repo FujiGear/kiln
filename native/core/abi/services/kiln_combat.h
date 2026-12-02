@@ -238,6 +238,41 @@ typedef struct KilnAttributeValue {
     uint8_t reserved;
 } KilnAttributeValue;
 
+/* ---- since 0.2.0-dev.32.11: raising a creature's maximum health (max_health_raise / _release / _get) ----
+ * Kiln adds a share to the creature's Health_Max_Adder attribute: the slot the game's own max-health modifiers (food,
+ * rings, armour) add to, which its formula adds to Health_Max_Base (docs/re/combat.md "Maximum health"). The game copies
+ * the new maximum into the replicated NetworkHealth itself, so every client sees it. A raise is "at least `at_least`" per
+ * owner; the highest one wins, and Kiln's share is max(0, highest - natural) (natural = the maximum without it), so a
+ * creature whose own maximum is higher is never lowered. The current value keeps its share of the maximum (the game's own
+ * rescale: a full creature stays full). Session only: Health is not saved, and the raise ends with the entity, a world
+ * close or a restart. */
+#define KILN_MAX_HEALTH_TARGET_MAX 1000000000
+
+/* KilnMaxHealth.refusal: why a call did nothing (the KilnResult says the same in general terms) */
+enum {
+    KILN_MAX_HEALTH_REFUSAL_NONE = 0,
+    KILN_MAX_HEALTH_REFUSAL_NO_HEALTH = 1,   /* NOT_FOUND: no such entity, or it has no Health */
+    KILN_MAX_HEALTH_REFUSAL_PLAYER = 2,      /* INVALID_ARGUMENT: a player (ids 1..1023): their Health is saved and
+                                                recomputed by the game's player programs; not supported */
+    KILN_MAX_HEALTH_REFUSAL_VALUE = 3,       /* INVALID_ARGUMENT: at_least outside 1..KILN_MAX_HEALTH_TARGET_MAX, entity 0
+                                                or owner 0 */
+    KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE = 4, /* UNAVAILABLE: the game's Health_Max_Adder was not found on this build (or its
+                                                formula is not base + adder; logged at the first server world) */
+    KILN_MAX_HEALTH_REFUSAL_FULL = 5,        /* BUFFER_TOO_SMALL: 4096 other entities are raised already */
+    KILN_MAX_HEALTH_REFUSAL_NO_WORLD = 6,    /* UNAVAILABLE: no server world yet (or attributes not resolved yet) */
+};
+
+typedef struct KilnMaxHealth {
+    uint32_t size;        /* set to sizeof(KilnMaxHealth) before calling */
+    uint32_t refusal;     /* KILN_MAX_HEALTH_REFUSAL_* (NONE on KILN_OK) */
+    int32_t current;      /* health now (after the call's write) */
+    int32_t max;          /* the maximum now */
+    int32_t natural;      /* the maximum without Kiln's share */
+    int32_t bonus;        /* Kiln's share now: max - natural, >= 0 */
+    int32_t target;       /* the highest "at least" any owner holds on the entity, 0 = none */
+    int32_t own_target;   /* the calling owner's, 0 = none */
+} KilnMaxHealth;
+
 typedef struct KilnCombatApi {
     KilnServiceHeader header; /* { sizeof(KilnCombatApi), KILN_COMBAT_VERSION } */
 
@@ -313,9 +348,34 @@ typedef struct KilnCombatApi {
                                             KilnAttributeValue* out);
     KilnResult(KILN_CALL* attribute_add_by)(KilnOwner owner, KilnEntity entity, uint32_t attribute_id, int32_t delta,
                                             KilnAttributeValue* out);
+
+    /* ---- since 0.2.0-dev.32.11 (appended; check header.size >= offsetof(KilnCombatApi, max_health_get) + sizeof(void*)) ----
+     * A creature's maximum health (see KilnMaxHealth above). Server world, tick thread. `out` (size set) is filled on
+     * KILN_OK and with the refusal otherwise (and the entity's values when it has Health). Results: INVALID_ARGUMENT (owner
+     * 0, entity 0, a player, at_least outside 1..KILN_MAX_HEALTH_TARGET_MAX, a bad `out`), NOT_FOUND (no Health),
+     * UNAVAILABLE (no world or no modifier slot on this build), BUFFER_TOO_SMALL (4096 entities raised), WRONG_THREAD,
+     * INTERNAL (the game's attribute add faulted).
+     * raise: `owner`'s raise of `entity` is now "at least at_least" (replacing its earlier one); the maximum moves at once.
+     * Kiln keeps it each step: when the natural maximum moves (level, player count, a buff) its share follows, and when the
+     * game's enemy scaling re-bases the current value to its own base it is put back at its share of the maximum.
+     * release: `owner`'s raise ends; the maximum falls back to the next raise or to its natural value at once. OK also
+     * when the owner had none (own_target 0). release_owner (above) ends all of an owner's raises at the next Pre.
+     * get: the values; owner may be 0 (own_target 0). */
+    KilnResult(KILN_CALL* max_health_raise)(KilnOwner owner, KilnEntity entity, int32_t at_least, KilnMaxHealth* out);
+    KilnResult(KILN_CALL* max_health_release)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);
+    KilnResult(KILN_CALL* max_health_get)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);
 } KilnCombatApi;
 
 #ifdef __cplusplus
 }
+#include <cstddef>
+static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) == 4 && offsetof(KilnMaxHealth, current) == 8 &&
+                  offsetof(KilnMaxHealth, max) == 12 && offsetof(KilnMaxHealth, natural) == 16 && offsetof(KilnMaxHealth, bonus) == 20 &&
+                  offsetof(KilnMaxHealth, target) == 24 && offsetof(KilnMaxHealth, own_target) == 28,
+              "KilnMaxHealth layout (managed mirror: Kiln.Combat/Native.cs MaxHealth)");
+static_assert(offsetof(KilnCombatApi, attribute_add_by) == 152 && offsetof(KilnCombatApi, max_health_raise) == 160 &&
+                  offsetof(KilnCombatApi, max_health_release) == 168 && offsetof(KilnCombatApi, max_health_get) == 176 &&
+                  sizeof(KilnCombatApi) == 184,
+              "kiln.combat's table only grows at its end");
 #endif
 #endif

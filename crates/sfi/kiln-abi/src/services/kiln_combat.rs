@@ -32,6 +32,14 @@ pub const KILN_HIT_APPLIED: i32 = 2;
 pub const KILN_HIT_DROPPED: i32 = 3;
 pub const KILN_HIT_HELD: i32 = 1;
 pub const KILN_HIT_QUEUED: i32 = 0;
+pub const KILN_MAX_HEALTH_REFUSAL_FULL: i32 = 5;
+pub const KILN_MAX_HEALTH_REFUSAL_NONE: i32 = 0;
+pub const KILN_MAX_HEALTH_REFUSAL_NO_HEALTH: i32 = 1;
+pub const KILN_MAX_HEALTH_REFUSAL_NO_WORLD: i32 = 6;
+pub const KILN_MAX_HEALTH_REFUSAL_PLAYER: i32 = 2;
+pub const KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE: i32 = 4;
+pub const KILN_MAX_HEALTH_REFUSAL_VALUE: i32 = 3;
+pub const KILN_MAX_HEALTH_TARGET_MAX: i32 = 1000000000;
 pub const KILN_ORIGIN_GAME: i32 = 0;
 pub const KILN_ORIGIN_KILN: i32 = 1;
 pub const KILN_ORIGIN_OTHER: i32 = 2;
@@ -184,6 +192,19 @@ pub struct KilnAttributeValue {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMaxHealth {
+    pub size: u32,
+    pub refusal: u32,
+    pub current: i32,
+    pub max: i32,
+    pub natural: i32,
+    pub bonus: i32,
+    pub target: i32,
+    pub own_target: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCombatApi {
     pub header: KilnServiceHeader,
     pub health: Option<unsafe extern "C" fn(KilnEntity, *mut KilnHealth) -> KilnResult>,
@@ -205,4 +226,7 @@ pub struct KilnCombatApi {
     pub heal_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, *mut i32) -> KilnResult>,
     pub attribute_set_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
     pub attribute_add_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
+    pub max_health_raise: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, *mut KilnMaxHealth) -> KilnResult>,
+    pub max_health_release: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMaxHealth) -> KilnResult>,
+    pub max_health_get: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMaxHealth) -> KilnResult>,
 }

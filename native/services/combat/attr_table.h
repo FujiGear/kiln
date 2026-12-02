@@ -30,6 +30,9 @@ struct Layout {
     uint32_t st_size = 16, st_calc = 8;                // AttributeStructure, .calculation
     uint32_t cmd_size = 4;                             // AttributeCommand
     uint32_t op_load = 2, op_clamp = 12;               // keen::AttributeOps Load, Clamp
+    // since 0.2.0-dev.32.11 (max health): LoadRef, Add, ScaleToNewMax; max_ops_known false = kiln.types did not name them
+    uint32_t op_loadref = 3, op_add = 6, op_scale = 13;
+    bool max_ops_known = true;
 };
 
 struct Attr {
@@ -40,6 +43,7 @@ struct Attr {
 struct Group {
     std::vector<Attr> attrs;               // slot order
     std::vector<uint32_t> first_formula;   // structure[0].calculation: the current value's formula
+    std::vector<std::vector<uint32_t>> formulas;  // structure[i].calculation of every slot (since 0.2.0-dev.32.11)
     uint32_t root() const { return attrs.empty() ? 0 : attrs[0].id; }
     const std::string& root_name() const { return attrs[0].name; }
     int slot_of(std::string_view name) const {
@@ -104,17 +108,23 @@ inline bool parse_container(const uint8_t* d, size_t n, const Layout& L, std::ve
             a.name.assign(reinterpret_cast<const char*>(d + at), len);
             grp.attrs.push_back(std::move(a));
         }
-        if (st_count >= 1) {
+        // every slot's formula (structure[i] describes slot i); [0] is the current value's
+        for (uint32_t k = 0; k < st_count && k < id_count; ++k) {
             size_t calc = 0;
             uint32_t calc_count = 0;
-            if (!blob(d, n, structure + L.st_calc, L.cmd_size, &calc, &calc_count))
-                return *why = "a formula is outside the resource", false;
+            if (!blob(d, n, structure + static_cast<size_t>(k) * L.st_size + L.st_calc, L.cmd_size, &calc, &calc_count)) {
+                if (k == 0) return *why = "a formula is outside the resource", false;
+                break;  // a later slot's formula: only the maximum's modifier needs it (it then stays off)
+            }
+            std::vector<uint32_t> f;
             for (uint32_t i = 0; i < calc_count; ++i) {
                 uint32_t cmd = 0;
                 rd(d, n, calc + static_cast<size_t>(i) * L.cmd_size, &cmd);
-                grp.first_formula.push_back(cmd);
+                f.push_back(cmd);
             }
+            grp.formulas.push_back(std::move(f));
         }
+        if (!grp.formulas.empty()) grp.first_formula = grp.formulas[0];
         out->push_back(std::move(grp));
     }
     return true;
@@ -137,6 +147,7 @@ struct Pair {
     int cur_slot = 0, min_slot = -1, max_slot = -1;
     bool game_clamp = false;            // the current value's formula is Clamp(current, min, max)
     std::vector<Attr> attrs;            // every attribute of the component, in slot order (slot = index)
+    std::vector<uint32_t> max_formula;  // the maximum's own formula (structure[max_slot]), since 0.2.0-dev.32.11
 };
 
 // The pair of `spec` in the parsed groups: the group whose first attribute is `root`, with its `<root>_Min` and
@@ -156,6 +167,7 @@ inline bool resolve_pair(const std::vector<Group>& groups, const KindSpec& spec,
         if (mx < 0) return *why = std::string(spec.root) + ": no maximum attribute", false;
         p.max_slot = mx, p.max_id = g.attrs[mx].id;
         if (mn >= 0) p.min_slot = mn, p.min_id = g.attrs[mn].id;
+        if (static_cast<size_t>(mx) < g.formulas.size()) p.max_formula = g.formulas[mx];
         const auto& f = g.first_formula;
         auto cmd = [&](uint32_t op, int slot) { return (op << 16) | static_cast<uint32_t>(slot & 0xFFFF); };
         p.game_clamp = f.size() == 4 && f[0] == cmd(L.op_load, 0) && mn >= 0 && f[1] == cmd(L.op_load, mn) &&
@@ -164,6 +176,53 @@ inline bool resolve_pair(const std::vector<Group>& groups, const KindSpec& spec,
         return true;
     }
     return *why = std::string(spec.root) + ": no such attribute group", false;
+}
+
+// ---- the maximum's modifier (since 0.2.0-dev.32.11, Combat.RaiseMaxHealth) ----
+// The game raises a maximum with an attribute of its own: food, rings and armour add to `<root>_Max_Adder` (their
+// applyAttributeValue / revertApplyAttributeValue pair), and the maximum's formula adds it to `<root>_Max_Base`. Health on
+// server 27054986: Health_Max = [LoadRef 0, Load 1, Load 7, Load 2, Load 3, Add, ScaleToNewMax], i.e. base + adder, with the
+// current value moved to keep its share of the range when the maximum changes (docs/re/combat.md "Maximum health").
+struct MaxBonus {
+    int base_slot = -1, adder_slot = -1;
+    uint32_t base_id = 0, adder_id = 0;
+    bool keeps_share = false;  // the formula ends in ScaleToNewMax of the current value: a full creature stays full
+};
+
+// The slots of `p`'s maximum when its formula is exactly base + adder: [Load base, Load adder, Add] (either order), alone or
+// inside [LoadRef current, Load min, Load max, <that>, ScaleToNewMax]. Anything else (a multiplied or clamped adder, another
+// slot, unknown ops) is refused with `why`: a Kiln share of the adder would not be one point of maximum per point.
+inline bool resolve_max_bonus(const Pair& p, const Layout& L, MaxBonus* out, std::string* why) {
+    if (!L.max_ops_known) return *why = "keen::AttributeOps has no LoadRef / Add / ScaleToNewMax", false;
+    auto slot_of = [&](const std::string& name) {
+        for (size_t i = 0; i < p.attrs.size(); ++i)
+            if (p.attrs[i].name == name) return static_cast<int>(i);
+        return -1;
+    };
+    const int base = slot_of(p.root + "_Max_Base"), adder = slot_of(p.root + "_Max_Adder");
+    if (base < 0 || adder < 0) return *why = p.root + ": no " + p.root + (base < 0 ? "_Max_Base" : "_Max_Adder") + " attribute", false;
+    if (p.max_slot < 0 || base == p.max_slot || adder == p.max_slot || base == adder) return *why = p.root + ": the maximum's slots overlap", false;
+    auto cmd = [](uint32_t op, int arg) { return op << 16 | (static_cast<uint32_t>(arg) & 0xFFFF); };
+    const std::vector<uint32_t>& f = p.max_formula;
+    auto sum_at = [&](size_t i) {
+        if (f.size() < i + 3 || (f[i + 2] >> 16) != L.op_add) return false;
+        return (f[i] == cmd(L.op_load, base) && f[i + 1] == cmd(L.op_load, adder)) ||
+               (f[i] == cmd(L.op_load, adder) && f[i + 1] == cmd(L.op_load, base));
+    };
+    bool share = false;
+    if (f.size() == 3 && sum_at(0)) {
+        share = false;
+    } else if (f.size() == 7 && p.min_slot >= 0 && f[0] == cmd(L.op_loadref, p.cur_slot) && f[1] == cmd(L.op_load, p.min_slot) &&
+               f[2] == cmd(L.op_load, p.max_slot) && sum_at(3) && (f[6] >> 16) == L.op_scale) {
+        share = true;
+    } else {
+        return *why = p.root + "_Max's formula is not " + p.root + "_Max_Base + " + p.root + "_Max_Adder (" + std::to_string(f.size()) +
+                      " commands)", false;
+    }
+    out->base_slot = base, out->adder_slot = adder;
+    out->base_id = p.attrs[base].id, out->adder_id = p.attrs[adder].id;
+    out->keeps_share = share;
+    return true;
 }
 
 }  // namespace kc::attr

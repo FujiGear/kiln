@@ -51,7 +51,9 @@ static_assert(offsetof(KilnCombatApi, hold_filter) == 120);  // since 0.2.0-dev.
 // since 0.2.0-dev.32 (the Gate's creatureState, G7): the old writes with their caller's owner, appended
 static_assert(offsetof(KilnCombatApi, set_health_by) == 128 && offsetof(KilnCombatApi, heal_by) == 136);
 static_assert(offsetof(KilnCombatApi, attribute_set_by) == 144 && offsetof(KilnCombatApi, attribute_add_by) == 152);
-static_assert(sizeof(KilnCombatApi) == 160);
+// since 0.2.0-dev.32.11 (max health): raise, release, get, appended (tests/max_health_test.cpp)
+static_assert(offsetof(KilnCombatApi, max_health_raise) == 160 && offsetof(KilnCombatApi, max_health_get) == 176);
+static_assert(sizeof(KilnCombatApi) == 184);
 // the v1 structs did not move
 static_assert(sizeof(KilnHealth) == 16);
 static_assert(sizeof(KilnDamageRequest) == 32);
