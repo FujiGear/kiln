@@ -1499,7 +1499,8 @@ void build_on_update(void* fxc) {
         const void* p = nullptr;
         size_t n = 0;
         if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p) {
-            KV_W("vfx: vfx/vfx.gpc is not loaded: the binding list was not checked");
+            g_off.store(true);
+            KV_W("vfx: vfx/vfx.gpc is not loaded: the binding list was not checked; mod particles are off this session; game VFX still work");
             return;
         }
         uint32_t built_for = 0;
@@ -1516,7 +1517,8 @@ void build_on_update(void* fxc) {
         KV_E("vfx: this game build changed the particle bindings (%s): mod particles are off until Kiln is updated; game VFX still work",
              c.why.c_str());
     } catch (const std::exception& e) {
-        KV_E("vfx: the late check failed (%s)", e.what());
+        g_off.store(true);
+        KV_E("vfx: the late check failed (%s): mod particles are off this session; game VFX still work", e.what());
     }
 }
 

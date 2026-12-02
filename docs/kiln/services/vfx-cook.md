@@ -117,6 +117,8 @@ The game enumerates VFX resources once, so everything is served in `on_ready`, b
    checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
    f4783aed, 84 bindings`. A list Kiln does not know, or one where the modules' bindings sit elsewhere, makes the guard treat Kiln's VFX as unknown:
    `vfx: this game build changed the particle bindings (<why>): mod particles are off until Kiln is updated; game VFX still work`.
+   If the resource is unavailable or the check throws, mod particles are also off for that session, with the reason in kiln.log; the one-shot
+   check never admits an unchecked layout.
 6. **Own data.** Once the game's VFX table lists them, each Kiln VFX's GUID is looked up there and its resource read back against the bytes Kiln served:
    `vfx: N Kiln VFX resolve to their own data in the game's VFX table`. One that resolves to other data would play another effect under its name, so the
    guard refuses it and the log names it. If none match, the check is taken not to hold on that build and nothing is refused.
