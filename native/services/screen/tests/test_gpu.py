@@ -252,27 +252,15 @@ def blur_values(b, linear, t, exposure=1.0):
 # ---- the blur's exposure levelling (exposure.h), written again: the tuning is read from exposure.h, the rest is the description's -------------
 _tuning = re.search(r"kExposureTuning\{([^}]*)\}", (HERE.parent / "exposure.h").read_text()).group(1)
 EXP_TARGET, EXP_STRENGTH, EXP_MIN, EXP_MAX, EXP_TAU, EXP_GAP = (float(v.strip().rstrip("f")) for v in _tuning.split(","))
-EXP_GRID = 16
 EXP_FLOOR = 1 / 4096
 
 
 def measure_ref(linear, t):
-    """The frame's log2 geometric-mean luminance as the measure step and reduce_measure give it: the eighth (decoded, soft-clipped, three
-    halvings), a 16x16 grid of blocks [p * n / 16, (p + 1) * n / 16) (at least one texel), the blocks' means weighted by their counts."""
+    """The frame's mean log2 luminance: every texel of the decoded, soft-clipped eighth has equal weight. The GPU partitions it into
+    a 16x16 grid and reduces by block counts; this reference averages directly so it also catches a biased partition."""
     l3 = halve(halve(halve(soft_clip(t_decode(t, linear)))))
     lum = np.log2(np.maximum(l3 @ np.array([0.2126, 0.7152, 0.0722]), EXP_FLOOR))
-    h, w = lum.shape
-    total = count = 0.0
-    for gy in range(EXP_GRID):
-        y0 = gy * h // EXP_GRID
-        y1 = max((gy + 1) * h // EXP_GRID, y0 + 1)
-        for gx in range(EXP_GRID):
-            x0 = gx * w // EXP_GRID
-            x1 = max((gx + 1) * w // EXP_GRID, x0 + 1)
-            block = lum[y0:y1, x0:x1]
-            total += block.sum()
-            count += block.size
-    return total / count
+    return float(np.mean(lum))
 
 
 def gain_for(adapted):
@@ -941,6 +929,25 @@ got, drew = s.frame(dark, now + 0.01)
 compare(s, got, dim_linear(backdrop(mode=DIM), dark_lin), "the dim only is not levelled")
 let_go(1)
 lib.sg_backdrop_smoothing(0.6)
+lib.sg_clear()
+
+# ---- a small eighth: the grid must count every source texel once, even when some grid blocks have no texels --------------------------------------------------
+tag("backdrop exposure small grid")
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 24, 24)
+small = np.full((24, 24, 3), 0.4)
+small[:8, :8] = 0.1  # one dark texel out of the nine at an eighth: not a larger share because the grid is 16x16
+held, _ = s.unpack(s.pack(small), 24, 24)
+eighth = halve(halve(halve(soft_clip(s.decode(held)))))
+mean = float(np.mean(np.log2(np.maximum(eighth @ np.array([0.2126, 0.7152, 0.0722]), EXP_FLOOR))))
+ask(backdrop(fade_in=0, fade_out=0))
+s.until_drawn(small, 10.0)
+for i in range(s.images):
+    s.frame(small, 10.0 + (i + 1) / 60)
+e = exposure()
+check(e["seeded"] and abs(e["measured"] - mean) < 0.01,
+      f"a 3x3 eighth: each texel has the same weight (log2 {e['measured']:.4f}, mean {mean:.4f})")
+let_go(1)
 lib.sg_clear()
 
 # ---- the levelling and the smoothing together: the gain in the look at BlurY, the smoothing blending the levelled eighth --------------------------------------

@@ -156,15 +156,17 @@ float4 ps_main(float4 position : SV_Position) : SV_Target0
     }
     if (pc.stage == 6)
     {
-        // block p of the grid over the source: [p * n / Grid, (p + 1) * n / Grid), at least one texel (a source under 16 repeats some)
+        // block p of the grid over the source: [p * n / Grid, (p + 1) * n / Grid). A source under 16 leaves some blocks empty:
+        // repeating texels there would give them unequal weights when a dimension does not divide Grid.
         int2 n = int2(pc.source);
         int2 lo = p * n / Grid;
-        int2 hi = max((p + 1) * n / Grid, lo + 1);
+        int2 hi = (p + 1) * n / Grid;
+        float count = float((hi.x - lo.x) * (hi.y - lo.y));
+        if (count == 0.0) return float4(0.0, 0.0, 0.0, 1.0);
         float sum = 0.0;
         for (int y = lo.y; y < hi.y; ++y)
             for (int x = lo.x; x < hi.x; ++x)
                 sum += log2(max(dot(fetch(int2(x, y)).rgb, Luma), LumFloor));
-        float count = float((hi.x - lo.x) * (hi.y - lo.y));
         return float4(sum / count, count, 0.0, 1.0);
     }
     // 5: dim only
