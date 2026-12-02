@@ -988,6 +988,27 @@ void gate_own_adds() {
     fs::remove_all(g_root);
 }
 
+// An invalid file must not supply own names to one reader but not the other (1.0 equals JSON 1, but is not an integer format).
+void gate_invalid_own_adds() {
+    setup();
+    write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "version": "2.0.0", "gate": 1})");
+    pack("gatemod", "a.json", R"({"format": 1.0, "items": {"add": [{"name": "gatemod.Thing"}]}})");
+    pack("gatemod", "b.json", R"({"format": 1, "items": {"gatemod.thing": {"maxStackSize": 9}, "Stone": {"maxStackSize": 25}}})");
+    pack_mods(R"(["gatemod"])");
+    std::string sig;
+    const auto at_start = registry_sections(discover_packs(&sig), registry_schema());
+    world_load();
+    bool same = false;
+    for (const RegistrySection& s : at_start)
+        for (const RegistrySection& w : g_staged)
+            if (s.source == "content/b.json" && w.source == s.source)
+                same = s.hash == w.hash && s.batches.size() == 1 && s.batches[0].edits.size() == 2;
+    check(same, "own adds: an invalid-format file supplies no adds at either reader (same section hash)");
+    world_reset(true, "is stopping");
+    reg(KILN_CONTENT_ITEMS) = Registry{};
+    fs::remove_all(g_root);
+}
+
 // Codex R4-08: folder discovery reads kiln.mod.json as Kiln.Host and kiln-manage do (comments, trailing commas, whitespace trimmed as
 // string.Trim and str::trim trim it). A data-only pack whose kilnBuild has a trailing comma, or no-break spaces around its api, is
 // found by its own id (not its folder's name), with its version and side, and is generation 1: here (packs.cpp discover_packs) and
@@ -1133,6 +1154,7 @@ int main() {
     modified_follows_registry_layers();
     gate_packs();
     gate_own_adds();
+    gate_invalid_own_adds();
     gate_discovery_spellings();
     run();
     if (failures) std::printf("packreload-test: %d check(s) FAILED\n", failures);

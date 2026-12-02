@@ -1316,18 +1316,17 @@ std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& file
         texts.emplace_back(false, read_file(upath(f.path), &ok));
         texts.back().first = ok;
         if (ok && packs_generation(f.mod) == 1)
-            if (const json doc = json::parse(texts.back().second, nullptr, false, true);
-                !doc.is_discarded() && doc.is_object() && (!doc.contains("format") || doc["format"] == 1))
-                gate_added(f.mod, doc, &added);
+            if (const ParsedPack p = parse_pack(f, texts.back().second, true); p.valid)
+                gate_added(f.mod, p.doc, &added);
     }
     for (size_t i = 0; i < files.size(); ++i) {
         const PackFile& f = files[i];
         if (!texts[i].first) continue;
         const std::string& text = texts[i].second;
         if (packs_generation(f.mod) == 1) {  // the Gate: its data pack sections are its registry edits too
-            json doc = json::parse(text, nullptr, false, true);
-            if (doc.is_discarded() || !doc.is_object() || (doc.contains("format") && doc["format"] != 1)) continue;  // the packs' reader says why
-            if (auto s = gate_section(f, &doc, schema, nullptr, &added)) out.push_back(std::move(*s));
+            ParsedPack p = parse_pack(f, text, true);
+            if (!p.valid) continue;  // the packs' reader says why; the same validity check before collecting adds or lowering
+            if (auto s = gate_section(f, &p.doc, schema, nullptr, &added)) out.push_back(std::move(*s));
             continue;
         }
         const registry::json doc = registry::json::parse(text, nullptr, false, true);
