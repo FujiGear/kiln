@@ -156,6 +156,7 @@ struct ChainRow {
     // evaluates the row (the live one, the boot one, a report) takes it from here, so all of them compute the same number.
     Value game_base;
     Value after;  // the field's value after this row
+    uint64_t reward_order = 0;  // one startup reward edit, shared by all its targets; 0 for other/older writers
 };
 
 struct FieldOutcome {

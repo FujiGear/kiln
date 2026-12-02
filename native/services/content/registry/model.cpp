@@ -1137,21 +1137,27 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
                         d_->reward_names_error = "the game's named knowledge actions did not read"; break;
                     }
                     for (const auto& action : actions) {
-                        if (!action.is_object() || action.value("type", "") != "Knowledge" || !action.contains("name") ||
-                            !action["name"].is_string() || !action.contains("query") || !action["query"].is_object() ||
-                            !action["query"].contains("knowledgeOrQueryId")) continue;
-                        const json* id = &action["query"]["knowledgeOrQueryId"];
-                        while (id->is_object()) {
-                            if (id->contains("value")) id = &(*id)["value"];
-                            else if (id->contains("id")) id = &(*id)["id"];
-                            else break;
+                        const auto type = action.find("type");
+                        if (type == action.end() || !type->is_string()) {
+                            d_->reward_names_error = "a knowledge query action has no readable type";
+                            break;
                         }
-                        if (id->is_number_unsigned() || id->is_number_integer())
-                            knowledge_rewards::add_name(d_->reward_names, id->get<uint32_t>(), action["name"].get<std::string>());
+                        if (*type != "Knowledge") continue;
+                        const auto name = action.find("name"), query = action.find("query");
+                        double id = 0;
+                        if (name == action.end() || !name->is_string() || query == action.end() || !query->contains("knowledgeOrQueryId") ||
+                            !id_of((*query)["knowledgeOrQueryId"], &id) || id < 0 || id > UINT32_MAX) {
+                            d_->reward_names_error = "a named knowledge action has no readable name or flag id";
+                            break;
+                        }
+                        knowledge_rewards::add_name(d_->reward_names, static_cast<uint32_t>(id), name->get<std::string>());
                     }
+                    if (!d_->reward_names_error.empty()) break;
                 }
                 if (!d_->reward_names_error.empty()) break;
             }
+            if (d_->reward_names_error.empty() && d_->reward_names.empty())
+                d_->reward_names_error = "the knowledge queries hold no readable flag names";
         }
         if (!d_->reward_names_error.empty()) return done(std::nullopt, d_->reward_names_error);
         return done(Value::text(knowledge_rewards::kind(d_->reward_names, (*es)[i].num)), "");
@@ -1162,8 +1168,11 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         if (!rewards) return done(std::nullopt, error);
         for (size_t n = 0; n < rewards->size(); ++n) {
             const auto kind = value("knowledge", n, "kind", &error);
-            if (kind && kind->kind == Value::Text && kind->t == row->second.config)
-                return done(value("knowledge", n, "skillPoints", &error), error);
+            if (!kind) return done(std::nullopt, error);
+            if (kind->kind == Value::Text && kind->t == row->second.config) {
+                const auto amount = value("knowledge", n, "skillPoints", &error);
+                return done(amount, error);
+            }
         }
         return done(std::nullopt, "no " + row->second.config + " rewards could be classified from the game data");
     }

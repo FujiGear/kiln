@@ -47,7 +47,7 @@ public enum ProgressionOp
     AddExperience = 2,
     /// <summary>Set the experience into the current level (the game levels up when it reaches what the level needs).</summary>
     SetExperience = 3,
-    /// <summary>Give unspent skill points, as the game's +1 skill-point knowledge.</summary>
+    /// <summary>Give unspent skill points by unlocking whole, unowned knowledge rewards.</summary>
     GiveSkillPoints = 4,
     /// <summary>Unlock a skill node, or one more level of a node with levels.</summary>
     Unlock = 5,
@@ -172,7 +172,7 @@ public sealed record ProgressionResult(
 /// <param name="Program">Kiln's progression program runs.</param>
 /// <param name="World">The server world's singletons were found.</param>
 /// <param name="TreeNodes">How many nodes the skill tree has.</param>
-/// <param name="KnowledgeEntries">How many skill-point knowledge entries the game has (+1 and +3).</param>
+/// <param name="KnowledgeEntries">How many skill-point knowledge reward entries the game has.</param>
 /// <param name="KnowledgePlusOne">Of those, how many give +1 (a diagnostic count; <see cref="Progression.GiveSkillPoints"/> also uses larger rewards).</param>
 /// <param name="LevelCap">The game's player level cap.</param>
 /// <param name="SkillPointsPerLevel">The skill points each level gives.</param>
@@ -223,8 +223,8 @@ public sealed class PlayerProgression
         Progression.AddExperience(Entity, amount, source);
     /// <summary>Sets the experience into the current level. Reaching what the level needs makes the game level the player up.</summary>
     public Task<ProgressionResult> SetExperience(uint experience) => Progression.SetExperience(Entity, experience);
-    /// <summary>Gives unspent skill points as the game's +1 skill-point knowledge (at most
-    /// <see cref="ProgressionSnapshot.GivableSkillPoints"/>; for more, raise the level).</summary>
+    /// <summary>Gives unspent skill points by unlocking whole, unowned knowledge rewards.
+    /// Applies the largest fitting amount up to the points requested and reports the actual points applied.</summary>
     public Task<ProgressionResult> GiveSkillPoints(int points) => Progression.GiveSkillPoints(Entity, points);
     /// <summary>Unlocks a node (one more level for a node with levels). Without <paramref name="force"/> it must be linked
     /// to an unlocked node and affordable, as in the game's own skill tree.</summary>

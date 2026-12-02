@@ -970,8 +970,13 @@ int main() {
         check(put(manifest, graph, "MOD-GRAPH", f) == KILN_ERR_UNAVAILABLE, "boot: put (" + flag_name(f) + ") refused with KILN_ERR_UNAVAILABLE");
     check(items() == 0, "boot: nothing added");
     check(logged(mark, kGraphKeyText, "reserved for kiln.playeranim"), "boot: the log line names the key");
+    unsigned readiness = 0;
+    auto notify = +[](void* user) { ++*static_cast<unsigned*>(user); };
+    check(op_when_resources_ready(notify, &readiness) == KILN_OK && readiness == 0, "registering before publication queues the callback");
     g_S = 1;
     on_resource_system_ready(1);
+    check(readiness == 1, "normal resource publication runs the queued callback exactly once");
+    check(op_when_resources_ready(notify, &readiness) == KILN_OK && readiness == 2, "registering after publication immediately replays ready");
     mark = g_log.size();
     for (uint32_t f : {0u, (uint32_t)KILN_ASSET_PUT_OVERRIDE, (uint32_t)KILN_ASSET_PUT_NEW})
         check(put(mod, graph, "MOD-GRAPH", f) == KILN_ERR_UNAVAILABLE, "up: put (" + flag_name(f) + ") refused with KILN_ERR_UNAVAILABLE");

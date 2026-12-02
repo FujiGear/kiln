@@ -24,6 +24,7 @@ namespace kc {
 bool guid_parse(const std::string& s, uint8_t out[16]);
 std::string guid_text(const uint8_t g[16]);
 namespace rbtest {
+void knowledge_type();
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void byte_blob_type(uintptr_t unreadable);
 void byte_table_type();  // keen::ByteTable {altarsPerFlameLevel u8[21] +0, playerLevelCap u32 +24}, 28 bytes
@@ -600,10 +601,71 @@ void hooks_registry_samples() {
     check(none.is_null() && why.find("not found on this game build") != std::string::npos, "a build without the hook: no sample (unproven), with why: " + why);
 }
 
+void virtual_reward_samples() {
+    kc::rbtest::balance_type();
+    kc::rbtest::knowledge_type();
+    auto rm = regmap();
+    auto& balance = rm.registries.at("balance");
+    auto& family = balance.rows["skillPoints.shroudRoot"];
+    family.field = "skillPoints.shroudRoot"; family.conv = "knowledgeRewards"; family.config = "shroudRoot";
+    family.paths = {"skillPoints[0].amount"}; family.backend = map::Backend::Boot;
+    std::vector<std::string> errors;
+    const std::string ty = "keen::GameKnowledgeResource", query = "keen::GameKnowledgeQueryResourceDb";
+    map::load_common(json::parse(R"({"regmap":1,"registry":"knowledge",
+        "entries":{"kind":"array","resourceType":"keen::GameKnowledgeResource","array":"skillPoints","id":"knowledgeId.id.value","unnamed":"knowledge_%08x"},
+        "rows":{"skillPoints":{"paths":["amount"],"conv":"int","read":"worldLoad","backend":"boot"},
+                "kind":{"paths":["knowledgeId.id.value"],"conv":"knowledgeKind","read":"worldLoad","backend":"none"}}})"),
+        &rm.registries["knowledge"], &errors);
+    check(errors.empty(), "virtual proof mapping loads");
+    const auto schema = generated_schema();
+    TreeView view;
+    view.add("keen::BalancingTable", kBalance, {{"playerLevelCap", 10}, {"skillPointsPerLevel", 3}});
+    view.add(ty, g(901), {{"skillPoints", json::array({
+        {{"knowledgeId", {{"id", {{"value", 41}}}}}, {"amount", 1}},
+        {{"knowledgeId", {{"id", {{"value", 42}}}}}, {"amount", 7}},
+        {{"knowledgeId", {{"id", {{"value", 61}}}}}, {"amount", 3}}})}});
+    view.add(query, g(902), {{"queries", json::array({{{"actions", json::array({
+         {{"type", "Knowledge"}, {"name", "plant_1"}, {"query", {{"knowledgeOrQueryId", {{"value", 41}}}}}},
+         {{"type", "Knowledge"}, {"name", "plant_2"}, {"query", {{"knowledgeOrQueryId", {{"value", 42}}}}}},
+         {{"type", "Knowledge"}, {"name", "well_1"}, {"query", {{"knowledgeOrQueryId", {{"value", 61}}}}}}})}}})}});
+    std::vector<uint8_t> bytes(32, 0);
+    int32_t relative = 8; uint32_t count = 3, id[] = {41, 42, 61};
+    std::memcpy(bytes.data(), &relative, 4); std::memcpy(bytes.data()+4, &count, 4);
+    for (size_t i = 0; i < 3; ++i) std::memcpy(bytes.data()+8+8*i, id+i, 4);
+    bytes[12] = 1; bytes[20] = 7; bytes[28] = 3;
+    proof::Env e;
+    e.schema = &schema; e.exe_sha256 = kExe; e.side = "server";
+    e.exists = [](const auto&) { return true; };
+    e.regmap = [&](auto* mapping, auto*) { *mapping = rm; return true; };
+    e.source = [&](std::string*) { return model::tree_source(view, [&](const std::string& type, auto* keys, auto*) {
+        for (const auto& guid : view.types[type]) keys->push_back(key_of(guid, type));
+        return true;
+    }); };
+    e.bytes = [&](const KilnAssetKey& key, auto* out, auto*) {
+        if (key.type == key_of(g(901), ty).type) { *out = bytes; return true; }
+        if (key.type == key_of(kBalance, "keen::BalancingTable").type) { *out = balance_bytes(10, 3); return true; }
+        return false;
+    };
+    json doc;
+    e.write_data = [&](const std::string& path, const std::string& text) {
+        if (path.ends_with("-boot.json")) doc = json::parse(text);
+        return true;
+    };
+    proof::run(e);
+    const auto& samples = doc.at("samples");
+    auto kind = std::find_if(samples.begin(), samples.end(), [](const auto& row) { return row.at("field") == "knowledge.kind"; });
+    auto root = std::find_if(samples.begin(), samples.end(), [](const auto& row) { return row.at("field") == "balance.skillPoints.shroudRoot"; });
+    check(kind != samples.end() && kind->at("read") == "shroudRoot", "knowledge.kind proof reads virtual classification");
+    check(root != samples.end() && !root->contains("error") && root->at("reverted") == true &&
+              root->at("virtualCoverage").at("rewardMembers") == 2 && root->at("virtualCoverage").at("untouchedMembers") == 1,
+          "balance family proves a scratch write to both roots and leaves the well unchanged");
+}
+
 int main() {
     int failed = 0;
     const std::pair<const char*, void (*)()> groups[] = {{"nothing_without_the_request", nothing_without_the_request},
                                                        {"digest_contract", digest_contract},
+                                                       {"virtual_reward_samples", virtual_reward_samples},
                                                        {"probes", probes},
                                                        {"boot_sample_on_bytes", boot_sample_on_bytes},
                                                        {"byte_array_lists", byte_array_lists},

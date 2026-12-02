@@ -289,7 +289,7 @@ pub fn constants(suites: &[&Suite]) -> BTreeMap<String, f64> {
 
 pub(crate) fn raw_kind(conv: &str) -> Raw {
     match conv {
-        "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent" => Raw::Compared,
+        "int" | "knowledgeRewards" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent" => Raw::Compared,
         "formula" => Raw::Formula,
         "toolWear" => Raw::Kiln,
         _ => Raw::SchemaOnly,
@@ -351,7 +351,7 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
         (c, _) => c,
     };
     let agree = match conv {
-        "int" => num(first).is_some() && num(first) == num(kiln),
+        "int" | "knowledgeRewards" => num(first).is_some() && num(first) == num(kiln),
         // G11b: kiln.toolwear status's cost in effect; -1 is the game's own one-point debit (the Kiln value 1)
         "toolWear" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).is_some_and(|v| Some(v) == num(kiln)),
         "float" | "impactConfig" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),

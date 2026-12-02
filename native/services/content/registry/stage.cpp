@@ -2632,6 +2632,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             if (c.front && !carried(c)) c.front = false;
     for (OldWrite& w : old)
         if (w.front && (front_kept.count(w.who) || !front_fields.count(w.who))) w.front = false;
+    std::vector<FieldRef> refused_families;
+    std::vector<Refusal> family_refusals;
     for (const auto& [ref, fo] : r.fields) {
         if (!boot_refs.count(ref)) continue;
         const auto reg = d.rm.registries.find(ref.registry);
@@ -2649,22 +2651,59 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (row->second.conv == "knowledgeRewards") {
             const auto knowledge = d.rm.registries.find("knowledge");
             const auto entries = base.registries.find("knowledge");
-            if (knowledge == d.rm.registries.end() || entries == base.registries.end()) continue;
-            const auto amount = knowledge->second.rows.find("skillPoints");
-            if (amount == knowledge->second.rows.end()) continue;
-            for (const auto& reward : entries->second) {
-                const auto kind = reward.fields.find("kind"), original = reward.fields.find("skillPoints");
-                if (kind == reward.fields.end() || kind->second.kind != Value::Text || kind->second.t != row->second.config || original == reward.fields.end()) continue;
-                const FieldRef target{"knowledge", reward.id, "skillPoints"};
-                const auto* location = place_of(target);
-                if (!location || element_of(target) < 0) continue;
-                const auto& [key, type] = *location;
-                auto resource = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &key, sizeof key) == 0; });
-                if (resource == boot.end()) { boot.push_back({key, type, {}, {}}); resource = boot.end() - 1; resource->side = d.env.side; }
-                auto family_rows = rows;
-                for (auto& writer : family_rows) writer.game_base = original->second;
-                resource->fields.push_back({ref, &knowledge->second, &amount->second, *f, std::move(family_rows), element_of(target), true, target});
+            std::vector<BootField> family_fields;
+            std::vector<uint32_t> roster;
+            const std::pair<KilnAssetKey, std::string>* table = nullptr;
+            std::string why;
+            if (knowledge == d.rm.registries.end() || entries == base.registries.end() || !knowledge->second.rows.count("skillPoints")) {
+                why = "the knowledge reward table is not mapped here";
+            } else if (std::string reason; d.rm.mapping("knowledge", "skillPoints", &reason) != map::Mapping::Mapped ||
+                       d.rm.mapping("knowledge", "kind", &reason) != map::Mapping::Mapped) {
+                constexpr std::string_view suffix = "; this edit was not applied";
+                if (reason.ends_with(suffix)) reason.resize(reason.size() - suffix.size());
+                why = "the knowledge reward table is not proven here: " + reason;
+            } else {
+                const auto& amount = knowledge->second.rows.at("skillPoints");
+                for (const auto& reward : entries->second) {
+                    if (!reward.removed_in.empty()) continue;
+                    const FieldRef target{"knowledge", reward.id, "skillPoints"};
+                    const auto kind = reward.fields.find("kind");
+                    const auto* location = place_of(target);
+                    const auto id = d.nums.find(target.registry + "|" + target.id);
+                    const int32_t element = element_of(target);
+                    if (kind == reward.fields.end() || kind->second.kind != Value::Text || !location || id == d.nums.end() ||
+                        element < 0 || static_cast<size_t>(element) != roster.size() || (table && table != location &&
+                        std::memcmp(&table->first, &location->first, sizeof(KilnAssetKey)) != 0)) {
+                        why = "cannot establish the reward family at " + target.id;
+                        break;
+                    }
+                    table = location;
+                    roster.push_back(id->second);
+                    if (kind->second.t != row->second.config) continue;
+                    const auto original = reward.fields.find("skillPoints");
+                    if (original == reward.fields.end()) {
+                        why = "cannot read the original point amount of " + target.id;
+                        break;
+                    }
+                    auto family_rows = rows;
+                    for (auto& writer : family_rows) writer.game_base = original->second;
+                    family_fields.push_back({ref, &knowledge->second, &amount, *f, std::move(family_rows), element, true, target, id->second});
+                }
             }
+            if (why.empty() && family_fields.empty()) why = "no " + row->second.config + " rewards could be classified from the game data";
+            if (!why.empty()) {
+                refused_families.push_back(ref);
+                for (const ChainRow& c : rows)
+                    if (c.kind == WriterKind::Registry)
+                        family_refusals.push_back({c.mod, c.source, c.stage, c.n, ref.text() + ": " + why + "; this edit was not applied", "",
+                                                  ref.registry, ref.id, ref.field});
+                continue;
+            }
+            const auto& [key, type] = *table;
+            auto resource = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &key, sizeof key) == 0; });
+            if (resource == boot.end()) { boot.push_back({key, type, {}, {}}); resource = boot.end() - 1; resource->side = d.env.side; }
+            resource->reward_roster = std::move(roster);
+            resource->fields.insert(resource->fields.end(), std::make_move_iterator(family_fields.begin()), std::make_move_iterator(family_fields.end()));
             continue;
         }
         const auto& [ekey, etype] = *place_of(ref);
@@ -2674,7 +2713,10 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             it = boot.end() - 1;
             it->side = d.env.side;
         }
-        it->fields.push_back({ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)});
+        BootField entry{ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)};
+        if (ref.registry == "knowledge" && ref.field == "skillPoints")
+            if (const auto id = d.nums.find(ref.registry + "|" + ref.id); id != d.nums.end()) entry.reward_id = id->second;
+        it->fields.push_back(std::move(entry));
         for (const std::string& who : carries)
             if (std::find(it->front.begin(), it->front.end(), who) == it->front.end()) it->front.push_back(who);
     }
@@ -2768,6 +2810,9 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     d.recorded.clear();
     d.inputs = std::move(inputs);
     d.order = std::move(order);
+    for (const auto& ref : refused_families) r.fields.erase(ref);
+    r.refused.insert(r.refused.end(), family_refusals.begin(), family_refusals.end());
+    d.outside.insert(d.outside.end(), family_refusals.begin(), family_refusals.end());
     d.result = std::move(r);
     d.boot = boot;
     d.fronts = std::move(verdicts);
@@ -2856,6 +2901,15 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
                 std::lock_guard lock(d.mu);
                 // a live handoff copies the runner's maps outside its lock: install only once it is done
                 if (!d.installing_live) {
+                    // Deferred composition sees the pre-patch table. Keep the actual restart decisions and values
+                    // for rewards, not a second attempt at a field whose write may have been refused at boot.
+                    auto reward = [](const FieldRef& ref) {
+                        return (ref.registry == "knowledge" && ref.field == "skillPoints") ||
+                               (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell"));
+                    };
+                    std::erase_if(data.result.fields, [&](const auto& row) { return reward(row.first); });
+                    for (const auto& [ref, fo] : d.boot_fields)
+                        if (reward(ref)) data.result.fields[ref] = fo;
                     d.base = std::move(data.base); d.old = std::move(data.old);
                     d.live_result = std::move(data.result); d.result = d.live_result;
                     d.ids = std::move(data.ids); d.nums = std::move(data.nums); d.decoded = std::move(data.decoded);
@@ -2952,12 +3006,41 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             return d.personal_docs.count(who) != 0 || d.personal_edits.count({mod, source}) != 0;
         };
         auto personal_row = [&](const ChainRow& c) { return personal(c.mod, c.who, c.source); };
+        std::map<FieldRef, std::set<FieldRef>> reward_families;
         d.reward_values.clear();
         for (const BootOutcome& o : outcomes) {
-            if (o.ok && o.field.registry == "knowledge" && o.field.field == "skillPoints") d.reward_values[o.field] = o.written;
+            if (o.ok && o.field.registry == "knowledge" && o.field.field == "skillPoints") {
+                d.reward_values[o.field] = o.written;
+                if (!o.family.registry.empty()) reward_families[o.family].insert(o.field);
+            }
             auto fo = d.result.fields.find(o.field);
             if (fo == d.result.fields.end()) continue;
+            if (o.rejected_writer) {
+                const auto& failed = *o.rejected_writer;
+                auto& chain = fo->second.chain;
+                const auto it = std::find_if(chain.begin(), chain.end(), [&](const ChainRow& c) {
+                    return c.kind == failed.kind && (failed.reward_order ? c.reward_order == failed.reward_order :
+                           c.mod == failed.mod && c.source == failed.source && c.stage == failed.stage &&
+                           c.n == failed.n && c.generation == failed.generation);
+                });
+                if (it == chain.end()) continue;
+                const Refusal x{it->mod, it->source, it->stage, it->n, o.field.text() + ": " + o.why + "; this edit was not applied", "",
+                                o.field.registry, o.field.id, o.field.field};
+                d.result.refused.push_back(x);
+                d.outside.push_back(x);
+                chain.erase(it);
+                if (!has_registry_row(fo->second)) d.result.fields.erase(fo);
+                continue;
+            }
             if (o.ok) {
+                if (!o.writer_values.empty()) {
+                    size_t step = 0;
+                    for (auto& c : fo->second.chain)
+                        if (c.kind == WriterKind::Registry && step < o.writer_values.size()) {
+                            c.after = o.writer_values[step++];
+                            fo->second.winner = c.who;
+                        }
+                }
                 if (!(fo->second.result == o.written))
                     d.log(1, "registry: " + o.field.text() + ": composed " + fo->second.result.text_of() + ", the resource holds " + o.written.text_of() +
                                  " after the old documents and the registry's rows (the report shows the resource's value)");
@@ -3033,6 +3116,26 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
         }
+        // A family and an entry edit share storage even though their registry fields differ. Do not publish a
+        // fingerprint for a mix of local and shared edits to the same reward: the other side cannot replay the local band.
+        for (const auto& [family, targets] : reward_families) {
+            const auto control = d.boot_fields.find(family);
+            if (control == d.boot_fields.end()) continue;
+            auto shared = [&](const ChainRow& c) { return !personal_row(c) && side_both_edit(c); };
+            auto local = [&](const ChainRow& c) { return personal_row(c) || own_bound(c) || one_side(c.mod); };
+            const auto& family_chain = control->second.chain;
+            const bool shared_family = std::any_of(family_chain.begin(), family_chain.end(), shared);
+            const bool local_family = std::any_of(family_chain.begin(), family_chain.end(), local);
+            for (const FieldRef& target : targets) {
+                if (!not_compared.empty()) break;
+                const auto entry = d.boot_fields.find(target);
+                const bool mixed = entry != d.boot_fields.end() &&
+                    ((shared_family && std::any_of(entry->second.chain.begin(), entry->second.chain.end(), local)) ||
+                     (local_family && std::any_of(entry->second.chain.begin(), entry->second.chain.end(), shared)));
+                if (mixed || (local_family && shared_family))
+                    not_compared = family.text() + " has local and shared edits to the same knowledge reward";
+            }
+        }
         for (const auto& [ref, fo] : d.boot_fields) {
             auto joined_row = [&](const ChainRow& c) { return joins(ref.registry, row_field(ref, c), personal_row(c)); };
             auto shared_edit = [&](const ChainRow& c) { return joined_row(c) && side_both_edit(c); };
@@ -3098,7 +3201,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), join_value(ref, after[i])});
             }
             if (edited) {
-                const json value = join_value(ref, joined);
+                json value = join_value(ref, joined);
+                if (const auto family = reward_families.find(ref); family != reward_families.end()) {
+                    value = json::array();
+                    for (const FieldRef& target : family->second) value.push_back({target.id, d.reward_values.at(target).to_json()});
+                }
                 values.push_back({ref.registry, ref.id, ref.field, value});
                 json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();

@@ -181,11 +181,15 @@ void balance_type() {
 // arrays of more than 16 elements, which the gamedata dumps show as "(21 bytes)"
 void knowledge_type() {
     using namespace kc::gd;
-    static TType u32, u8, reward, list, root;
+    static TType u32, u8, id, knowledge_id, reward, list, root;
     u32.name = u32.brief = "uint32"; u32.kind = K_U32; u32.size = 4;
     u8.name = u8.brief = "uint8"; u8.kind = K_U8; u8.size = 1;
+    id.name = id.brief = "TestKnowledgeFlagValue"; id.kind = K_STRUCT; id.size = 4;
+    id.fields = {{"value", reinterpret_cast<uintptr_t>(&u32), 0}};
+    knowledge_id.name = knowledge_id.brief = "TestKnowledgeFlagId"; knowledge_id.kind = K_STRUCT; knowledge_id.size = 4;
+    knowledge_id.fields = {{"id", reinterpret_cast<uintptr_t>(&id), 0}};
     reward.name = reward.brief = "TestKnowledgeReward"; reward.kind = K_STRUCT; reward.size = 8;
-    reward.fields = {{"knowledgeId", reinterpret_cast<uintptr_t>(&u32), 0}, {"amount", reinterpret_cast<uintptr_t>(&u8), 4}};
+    reward.fields = {{"knowledgeId", reinterpret_cast<uintptr_t>(&knowledge_id), 0}, {"amount", reinterpret_cast<uintptr_t>(&u8), 4}};
     list.name = list.brief = "TestKnowledgeRewards"; list.kind = K_BLOBARRAY; list.size = 8;
     list.inner_rec = reinterpret_cast<uintptr_t>(&reward);
     root.name = "keen::GameKnowledgeResource"; root.brief = "GameKnowledgeResource"; root.kind = K_STRUCT; root.size = 8;

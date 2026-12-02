@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -730,6 +731,28 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
     return out;
 }
 
+std::string reward_copy_refusal(const std::string& type, const void* before, size_t len, const std::vector<uint8_t>& copy, bool wide) {
+    if (wide || type != "keen::GameKnowledgeResource") return {};
+    constexpr auto max = std::numeric_limits<uint8_t>::max();
+    constexpr const char* rewards = "skillPoints";
+    json after;
+    std::string why;
+    if (!model::bytes_member(copy.data(), copy.size(), type, rewards, &after, &why) || !after.is_array())
+        return "32-bit knowledge-point hook is not installed and the candidate reward table cannot be checked";
+    size_t sum = 0;
+    for (const auto& row : after) {
+        const auto amount = row.find("amount");
+        if (amount == row.end() || !amount->is_number_integer() || amount->get<uint64_t>() > max)
+            return "32-bit knowledge-point hook is not installed and a candidate reward amount cannot be checked";
+        sum += amount->get<uint8_t>();
+    }
+    if (sum <= max) return {};
+    json original;
+    if (model::bytes_member(before, len, type, rewards, &original, &why) && original == after) return {};
+    return "32-bit knowledge-point hook is not installed; the candidate knowledge rewards total " + std::to_string(sum) +
+           " and would overflow the game's " + std::to_string(max) + "-point sum. The original resource is still served";
+}
+
 // The registry's boot writes on one copy, after the old documents: each field's registry rows evaluated over the value the
 // copy holds now, written where it differs. *outcomes: what each field became (or why it was not written).
 size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
@@ -739,29 +762,120 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         // all-or-nothing: relative operations on unequal starting rewards must not leave a half-written family.
         size_t written = 0;
         std::set<FieldRef> done;
+        bool same_roster = true;
+        if (!rb.reward_roster.empty()) {
+            const auto family = std::find_if(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.family; });
+            const auto& entries = family->reg->entries;
+            json ids;
+            std::string why;
+            same_roster = model::bytes_member(copy->data(), copy->size(), type_name, entries.array + "[*]." + entries.id, &ids, &why);
+            if (same_roster && !ids.is_array()) ids = json::array({ids});
+            same_roster = same_roster && ids == rb.reward_roster;
+        }
         for (const auto& field : rb.fields) {
             if (!field.family || !done.insert(field.field).second) continue;
+            if (!same_roster) {
+                outcomes->push_back({field.field, false, {}, "the served knowledge reward table no longer matches its planned flag ids"});
+                continue;
+            }
             stage::BootResource group = rb;
             group.fields.clear();
-            for (auto f : rb.fields) if (f.family && f.field == field.field) { f.family = false; group.fields.push_back(std::move(f)); }
-            auto candidate = *copy;
-            std::vector<stage::BootOutcome> out;
-            std::vector<std::string> group_notes;
-            const size_t n = write(key, type_name, &candidate, group, &out, &group_notes);
-            const auto failed = std::find_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; });
-            if (failed != out.end() || out.empty()) {
-                outcomes->push_back({field.field, false, {}, failed == out.end() ? "the reward family wrote no entries" : failed->why});
-            } else {
-                *copy = std::move(candidate); written += n;
-                auto control = out.front(); control.field = field.field;
-                outcomes->push_back(std::move(control));
-                for (auto& reward : out) if (!(reward.field == field.field)) outcomes->push_back(std::move(reward));
-                notes->insert(notes->end(), group_notes.begin(), group_notes.end());
+            std::vector<const stage::BootField*> members;
+            for (const auto& f : rb.fields) if (f.family && f.field == field.field) {
+                members.push_back(&f);
+                auto target = f;
+                target.family = false;
+                target.rows.clear();
+                group.fields.push_back(std::move(target));
+            }
+            std::vector<stage::BootOutcome> last;
+            std::vector<Value> steps;
+            bool changed = false;
+            for (size_t i = 0; i < field.rows.size(); ++i) {
+                for (size_t j = 0; j < members.size(); ++j) group.fields[j].rows = {members[j]->rows[i]};
+                auto candidate = *copy;
+                std::vector<stage::BootOutcome> out;
+                std::vector<std::string> scratch_notes;
+                const size_t n = write(key, type_name, &candidate, group, &out, &scratch_notes);
+                const auto failed = std::find_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; });
+                if (failed != out.end() || out.size() != group.fields.size()) {
+                    stage::BootOutcome refusal{field.field, false, {}, failed == out.end() ? "the reward family missed an entry" : failed->why};
+                    refusal.rejected_writer = field.rows[i];
+                    outcomes->push_back(std::move(refusal));
+                    continue;
+                }
+                *copy = std::move(candidate);
+                last = std::move(out);
+                steps.push_back(last.front().written);
+                changed = changed || n != 0;
+            }
+            if (last.empty()) continue;
+            auto control = last.front(); control.field = field.field;
+            control.writer_values = std::move(steps);
+            outcomes->push_back(std::move(control));
+            for (auto& reward : last) if (!(reward.field == field.field)) {
+                reward.family = field.field;
+                outcomes->push_back(std::move(reward));
+            }
+            if (changed) {
+                written += group.fields.size();
+                notes->push_back("registry: " + field.field.text() + " applied to " + std::to_string(group.fields.size()) + " knowledge rewards");
             }
         }
         stage::BootResource per_entry = rb;
         std::erase_if(per_entry.fields, [](const auto& f) { return f.family; });
         written += write(key, type_name, copy, per_entry, outcomes, notes);
+        return written;
+    }
+    // Validate each explicit edit against the family bytes plus earlier accepted edits. A selector that
+    // expands to several entries remains one edit: one invalid member must not change any of them.
+    if (std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) {
+            return f.field.registry == "knowledge" && f.field.field == "skillPoints" &&
+                   std::any_of(f.rows.begin(), f.rows.end(), [](const auto& r) { return r.reward_order != 0; });
+        })) {
+        struct Target { const stage::BootField* field; const ChainRow* row; };
+        std::map<uint64_t, std::vector<Target>> edits;
+        stage::BootResource lower = rb;
+        for (auto& f : lower.fields) std::erase_if(f.rows, [](const auto& r) { return r.reward_order != 0; });
+        std::erase_if(lower.fields, [](const auto& f) { return f.rows.empty(); });
+        for (const auto& f : rb.fields)
+            for (const auto& row : f.rows)
+                if (row.reward_order) edits[row.reward_order].push_back({&f, &row});
+        size_t written = write(key, type_name, copy, lower, outcomes, notes);
+        std::map<FieldRef, stage::BootOutcome> effective;
+        for (const auto& [_, targets] : edits) {
+            stage::BootResource group = rb;
+            group.fields.clear();
+            for (const auto& [field, writer] : targets) {
+                auto f = *field;
+                f.rows = {*writer};
+                f.rows.front().reward_order = 0;  // evaluate one row at each target, without re-entering this pass
+                group.fields.push_back(std::move(f));
+            }
+            std::vector<stage::BootOutcome> out;
+            std::vector<std::string> scratch_notes;
+            auto candidate = *copy;
+            const size_t n = write(key, type_name, &candidate, group, &out, &scratch_notes);
+            const auto failed = std::find_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; });
+            if (failed != out.end() || out.size() != targets.size()) {
+                for (const auto& [field, writer] : targets) {
+                    stage::BootOutcome refusal{field->field, false, {}, failed == out.end() ? "the edit missed a reward entry" : failed->why};
+                    refusal.rejected_writer = *writer;
+                    outcomes->push_back(std::move(refusal));
+                }
+                continue;
+            }
+            *copy = std::move(candidate);
+            written += n;
+            notes->insert(notes->end(), scratch_notes.begin(), scratch_notes.end());
+            for (auto& o : out) {
+                auto& final = effective[o.field];
+                o.writer_values = std::move(final.writer_values);
+                o.writer_values.push_back(o.written);
+                final = std::move(o);
+            }
+        }
+        for (auto& [_, o] : effective) outcomes->push_back(std::move(o));
         return written;
     }
     std::vector<const stage::BootField*> fields;
@@ -806,6 +920,14 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
         };
         std::string why;
+        if (f.reward_id) {
+            json id;
+            if (!get(f.reg->entries.id, &id, &why) || !id.is_number_integer() || id.get<uint64_t>() != *f.reward_id) {
+                o.why = "the served slot no longer holds the planned knowledge flag";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        }
         const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
         if (!below) {
             o.why = "the value in the resource cannot be read (" + why + ")";
@@ -813,7 +935,21 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             continue;
         }
         Value v;
-        if (!evaluate(f.rows, *below, f.spec, &v, &o.why)) {
+        bool evaluated = true;
+        if (f.reg->registry == "knowledge" && f.row->field == "skillPoints") {
+            v = *below;
+            for (const auto& r : f.rows) {
+                Value next;
+                if (!evaluate({r}, v, f.spec, &next, &o.why) || !next.numeric() ||
+                    (f.spec.min && next.as_double() < *f.spec.min) || (f.spec.max && next.as_double() > *f.spec.max)) {
+                    if (o.why.empty()) o.why = "the result " + next.text_of() + " is outside the reward amount range";
+                    evaluated = false;
+                    break;
+                }
+                v = std::move(next);
+            }
+        } else evaluated = evaluate(f.rows, *below, f.spec, &v, &o.why);
+        if (!evaluated) {
             outcomes->push_back(std::move(o));
             continue;
         }

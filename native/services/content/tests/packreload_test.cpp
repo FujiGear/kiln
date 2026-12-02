@@ -350,6 +350,7 @@ bool gd_is_section(const std::string& k) { return k == "templates" || k == "abil
 uint32_t gd_export(gdjson&, uint32_t) { return 0; }
 void gd_boot() {}
 void gd_boot_patches_bind() {}
+void gd_boot_patches_ready() {}
 void gd_world_ready(uintptr_t, uint32_t) {}
 void gd_world_reset() {}
 void gd_tick(uint64_t) {}

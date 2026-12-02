@@ -57,6 +57,7 @@ struct Hooks {
     // The front-end documents of this start (stage.h FrontEnd, BootResource::front) as the apply decided them, told just before
     // finish. An apply that does not call it leaves every front-end the resource patch's (stage.cpp finish).
     std::function<void(const std::vector<stage::FrontEnd>&)> fronts;
+    std::function<std::string(const std::string&, const void*, size_t, const std::vector<uint8_t>&, bool)> reward_copy_refusal;
 };
 
 inline std::atomic<const Hooks*>& slot() {
@@ -82,6 +83,7 @@ inline std::string edits_source(const std::string& key) { return "boot:" + key; 
 std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts);
 
 // The bridge's own functions (boot_bridge.cpp), host-tested on their own.
+std::string reward_copy_refusal(const std::string& type, const void* before, size_t len, const std::vector<uint8_t>& copy, bool wide);
 std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& m, const std::set<std::string>* fronts = nullptr);
 size_t write(const KilnAssetKey& key, const std::string& type, std::vector<uint8_t>* copy, const stage::BootResource& rb,
              std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes);

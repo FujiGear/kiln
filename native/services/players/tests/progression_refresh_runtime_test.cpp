@@ -207,17 +207,41 @@ void refused_and_pending_stages_use_the_program() {
 void widening_layout_does_not_need_grant_or_singleton_wrapper() {
     reset_runtime(); F = {}; L = {};
     api.feature = +[](KilnStr name) { return std::string_view(name.ptr, name.len) == "players.knowledge_points_wide"; };
-    api.constant = +[](KilnStr name, int64_t* out) -> KilnResult {
-        const std::string_view n(name.ptr, name.len);
-        if (n == "players/know.system") return KILN_ERR_UNAVAILABLE;
-        *out = n == "players/know.block_stride" ? 144 : 8;
-        return KILN_OK;
-    };
     api.symbol = +[](KilnStr, uintptr_t* out) -> KilnResult {
         static auto index = +[](const void*, const uint32_t*) { return uint64_t{0}; };
         *out = reinterpret_cast<uintptr_t>(index); return KILN_OK;
     };
+    static const void* internal = nullptr;
+    static KilnHooksApi hooks{};
+    static bool admit = false;
+    static void** volatile rejected_continuation = nullptr;  // process-lifetime failed link, as the hook ABI treats it
+    api.size = sizeof api;
+    hooks.header = {sizeof hooks, 2};
+    hooks.raw_detour = +[](KilnOwner, uintptr_t, const KilnHookOrder*, void*, void** original, KilnHandle* out) -> KilnResult {
+        if (!admit) { rejected_continuation = original; return KILN_ERR_UNAVAILABLE; }
+        *out = 1; return KILN_OK;
+    };
+    hooks.revoke = +[](KilnHandle) -> KilnResult { return KILN_OK; };
+    api.service = +[](KilnStr name, uint32_t) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_HOOKS_SERVICE ? &hooks : internal;
+    };
+    api.register_service = +[](KilnOwner, KilnStr name, const void* t) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) == KILN_PROGRESSION_INTERNAL_SERVICE) internal = t;
+        return KILN_OK;
+    };
+    api.constant = +[](KilnStr name, int64_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        if (n == "players/know.system") return KILN_ERR_UNAVAILABLE;
+        *out = n == "players/know.block_stride" ? 144 : n == "players/know.reward_amount" ? 4 : 8;
+        return KILN_OK;
+    };
     kiln::progression::main(&api, 0);
+    CHECK(rejected_continuation && internal && !knowledge_points_wide(&api));  // symbols resolved, installation rejected
+    admit = true;
+    kiln::progression::main(&api, 0);
+    CHECK(knowledge_points_wide(&api));  // visible after module main, before either ready callback
+    g_knowledge_hook = {};
+    admit = false;
     CHECK(F.know_index != nullptr && L.know_stride == 144 && L.know_data == 8);
     CHECK(!g_know_ok && !g_level_ok && !g_skills_ok);
 }
@@ -283,11 +307,27 @@ void changed_rewards_grant_points_not_flags() {
     Pending q{}; q.req.value = 5;
     Ctx x{}; x.know = knowledge;
     CHECK(read(1, Comps{}, x, 0).points_givable == 9);
-    apply_points(q, x, nullptr, 1);
+    std::set<uint32_t> reserved;
+    apply_points(q, x, nullptr, 1, reserved);
     CHECK(q.res.applied == 5 && granted == 5);
     q = {}; q.req.value = 3; granted = 0;
-    apply_points(q, x, nullptr, 1);
+    reserved.clear();
+    apply_points(q, x, nullptr, 1, reserved);
     CHECK(q.res.applied == 2 && granted == 2);
+
+    // The trigger queue accepts writes immediately but the game doesn't consume them between requests in this callback.
+    s_know = 16; s_queue = 17;
+    iterator[s_know] = reinterpret_cast<uintptr_t>(knowledge);
+    iterator[s_queue] = 1;
+    g_know = {{3, 5}};
+    granted = 0;
+    g_queue.clear(); g_applied.clear();
+    Pending request{}; request.req.op = KILN_PROG_OP_GIVE_POINTS; request.req.entity = 1; request.req.value = 5;
+    g_queue.push_back(request); g_queue.push_back(request);
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(g_applied.size() == 2 && g_applied[0].res.applied == 5 && g_applied[1].res.applied == 0 && granted == 5);
+    g_applied.clear();
+    s_know = s_queue = -1;
     g_know.clear();
 }
 }  // namespace

@@ -575,7 +575,7 @@ int saved_node_count(uint8_t* iter) {
         for (uint32_t i = 0; i < g_reset_layout.slots; ++i) {
             uint32_t id = 0;
             std::memcpy(&id, u + g_reset_layout.ids + size_t{i} * sizeof id, sizeof id);
-            if (id) ++count;
+            if (diagnostic::unlocked_slot(id, u[g_reset_layout.levels + i])) ++count;
         }
         return count;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
@@ -584,7 +584,7 @@ void hk_reset(uint8_t* iter, char paid) {
     const int before = paid ? -1 : saved_node_count(iter);
     reset_with_costs(iter, paid);
     if (diagnostic::reset_cleared(before, paid ? -1 : saved_node_count(iter)))
-        logf(KILN_LOG_WARN, "skills: observed a free reset: %d saved native node(s) cleared", before);
+        logf(KILN_LOG_WARN, "skills: observed a free reset: %d unlocked native node(s) cleared", before);
 }
 
 void reset_game(uint8_t* iter, char paid) {
@@ -600,7 +600,7 @@ void reset_game(uint8_t* iter, char paid) {
     for (int i = 0; i < 256 && !any; ++i) {
         uint32_t id;
         std::memcpy(&id, before + i * 4, 4);
-        any = id != 0 && (before[0x400 + i] >> 5) != 0;
+        any = diagnostic::unlocked_slot(id, before[0x400 + i]);
     }
     const bool changed = std::memcmp(before, after, sizeof before) != 0;
     if (!changed && any) return;  // a paid respec the game refused
