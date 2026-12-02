@@ -582,9 +582,9 @@ moves, and stays the same while it does not.
   not only into another holder: a move inside one chest and back is a round trip too. Not seen: a loader that writes the
   game's inventory memory directly, bypassing the game's transaction.
 - **`InventorySlot.MoveMark`** (`ulong`): the item's mark at this read (`Items.Read`). Gear only: 0 for an empty slot, a
-  plain stack, and whenever marks are not available. Only equality means anything: a later read of an item that has not
-  moved gives the same mark (so an unmoved slot read twice is still an equal record); a moved one, even back in the same
-  slot, gets another.
+  plain stack, and whenever marks are not available. Only equality means anything: reads outside a commit give the same
+  mark until the item moves or the history is invalidated (so an unmoved slot normally reads as an equal record); a moved
+  one, even back in the same slot, gets another. A read overlapping a commit gets an always-stale, nonzero mark; read again.
 - **`Items.TakeChecked`** sends the slot's mark when it has one: kiln.items checks, in the take's own transaction right
   before the removal (with the stamp, before the gem slot), that the item's mark is still the read's. Moved since:
   `SlotChanged`, nothing taken; read the slot again to take it. A slot without a mark is checked as in 0.2.0-dev.32.11. A
@@ -602,7 +602,10 @@ moves, and stays the same while it does not.
   checks slot, item entity, stamp and gem slot in its transaction), so there is no "slot as read" for it to keep.
 - C: `read_marked(entity, info, slots, marks, capacity, out_count)` (appended to `KilnItemsApi` at 400; the table is 408
   bytes) is `read` plus `marks[i]`, the move mark of slot i's item entity (0: empty, plain stack, history off). It is taken
-  as `min(mark, sequence before the read)`, so a move during the read can only make a mark stale. A take with
+  as `min(mark, sequence before the read)`, so a move during the read can only make a mark stale. A read overlapping an
+  original commit gets a nonzero, always-stale mark instead: recording the ops before the original commit is not proof
+  that its moves have finished. This also covers an unreadable op list and nested commits; read again after the commit.
+  Allocation failure while remembering moves invalidates all earlier marks rather than escaping into the game. A take with
   `KILN_ITEMS_TAKE_CHECKED | KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_UNMOVED` (0x10000) and a `KilnItemsUnmovedTakeRequest`
   (56 bytes: the `KilnItemsCheckedTakeRequest`, then `mark`, not 0, for `pide`, which is required) is `KILN_ITEMS_SLOT_CHANGED`
   when the item moved since, `KILN_ITEMS_UNAVAILABLE` when the history stopped after it was queued. At submit: the flag

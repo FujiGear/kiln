@@ -494,7 +494,7 @@ constexpr uint32_t kMaxHistoryIds = 4096;   // item entities one commit moves (m
 MoveHistory g_history;
 std::atomic<bool> g_hist{false};  // the hook records moves (history_start; false again when the history dies)
 std::atomic<uint64_t> g_hist_faults{0}, g_hist_lost{0};
-thread_local uint32_t* t_hist_ids = nullptr;  // per thread, made at its first recorded commit, kept for the process
+thread_local std::unique_ptr<uint32_t[]> t_hist_ids;  // lazy scratch, freed when its commit thread exits
 
 // The item entities `tx`'s moves take or put (op kinds items/op.take_moved and items/op.put_moved, item entity at
 // items/op.pide). False: the read faulted (*code). *whole false: an op list too long, records missing, or too many item
@@ -528,8 +528,8 @@ bool history_read(const void* tx, uint32_t* ids, uint32_t* n, bool* whole, unsig
     }
 }
 
-void history_lost(const char* why) {
-    g_history.forget();
+void history_lost(const char* why, bool forgotten = false) {
+    if (!forgotten) g_history.forget();
     const uint64_t n = g_hist_lost.fetch_add(1) + 1;
     if (n <= 8 || (n & 1023) == 0)
         items_log(KILN_LOG_WARN, "move history: every move mark so far is stale (%s; %llu time(s))", why,
@@ -551,14 +551,14 @@ void history_fault(unsigned long code) {
 
 // Before the original commit: what it moves gets a new mark.
 void history_note(void* tx) {
-    if (!t_hist_ids) t_hist_ids = new (std::nothrow) uint32_t[kMaxHistoryIds];
+    if (!t_hist_ids) t_hist_ids.reset(new (std::nothrow) uint32_t[kMaxHistoryIds]);
     if (!t_hist_ids) return history_lost("no memory to read a commit");
     uint32_t n = 0;
     bool whole = true;
     unsigned long code = 0;
-    if (!history_read(tx, t_hist_ids, &n, &whole, &code)) return history_fault(code);
+    if (!history_read(tx, t_hist_ids.get(), &n, &whole, &code)) return history_fault(code);
     if (!whole) return history_lost("a commit's op list could not be read whole");
-    g_history.moved(t_hist_ids, n);
+    if (!g_history.moved(t_hist_ids.get(), n)) history_lost("no memory to remember a commit", true);
 }
 
 bool history_available_impl() { return E.received_ok && E.commit && !g_hook_broken.load() && !g_history.dead(); }
@@ -580,8 +580,7 @@ bool history_start_impl() {
     return true;
 }
 
-void on_commit(void* tx, CommitFn original) {
-    if (g_hist.load(std::memory_order_acquire)) history_note(tx);  // take-unchanged: before the commit, nested ones too
+void commit_rows(void* tx, CommitFn original) {
     if (!g_on.load(std::memory_order_acquire)) return original(tx);
     if (t_depth) {  // a commit inside a commit (not seen in the game): not read
         g_nested.fetch_add(1, std::memory_order_relaxed);
@@ -592,6 +591,18 @@ void on_commit(void* tx, CommitFn original) {
     around(tx, original, s);
     if (s->nrows) queue(s);
     s->nrows = 0;
+}
+
+void on_commit(void* tx, CommitFn original) {
+    if (!g_hist.load(std::memory_order_acquire)) return commit_rows(tx, original);
+    g_history.commit_begin();
+    __try {
+        history_note(tx);  // before the original commit, nested ones too
+        commit_rows(tx, original);
+    } __finally {
+        // A fault in the original must not leave every later read marked stale forever.
+        g_history.commit_end();
+    }
 }
 
 void set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }

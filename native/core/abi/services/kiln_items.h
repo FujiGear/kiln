@@ -1770,6 +1770,8 @@ typedef struct KilnItemsApi {
      * item entity in marks[i] (see "move marks"; 0 for an empty slot, a plain stack, and while the move history cannot
      * run: KILN_ITEMS_HAS_MOVE_MARKS clear). The first call starts the history (it places the hook on the game's commit
      * if it is not in yet). A take with KILN_ITEMS_TAKE_UNMOVED and that mark refuses the item if it has moved since.
+     * A read overlapping an original commit receives an always-stale nonzero mark, never the unchecked 0 fallback:
+     * read again after the commit. History invalidation also changes the mark of otherwise unmoved items.
      * `marks` holds `capacity` entries (required when capacity is not 0); the same answers as read() otherwise. Tick
      * thread (Pre / Post). */
     KilnResult(KILN_CALL* read_marked)(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint64_t* marks,

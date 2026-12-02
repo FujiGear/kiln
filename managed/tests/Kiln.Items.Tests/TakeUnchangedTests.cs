@@ -177,14 +177,25 @@ public sealed unsafe class TakeUnchangedTests : IDisposable
         Assert.Equal(bag.Slots[1], Items.Read(new EntityId(Holder))!.Slots[1]);
     }
 
-    [Fact]
-    public void An_older_kiln_items_is_read_as_before_with_no_marks()
+    [Theory]
+    [InlineData(400u)]  // kiln.items before 0.2.0-dev.32.12
+    [InlineData(407u)]  // even one missing tail byte must prevent dereferencing read_marked
+    public void An_older_kiln_items_is_read_as_before_with_no_marks(uint size)
     {
-        Header.Size = (uint)sizeof(ItemsNative.TableWithGearScaleBy);  // kiln.items before 0.2.0-dev.32.12: no read_marked
+        Header.Size = size;
         var bag = Items.Read(new EntityId(Holder))!;
         Assert.Equal((0, 1), (_marked, _reads));
         Assert.All(bag.Slots, s => Assert.Equal(0UL, s.MoveMark));
         Assert.Equal(Pide, bag.Slots[1].ItemEntity.Value);
+    }
+
+    [Fact]
+    public void A_null_read_marked_tail_falls_back_to_the_older_read()
+    {
+        _t->ReadMarked = null;
+        var bag = Items.Read(new EntityId(Holder))!;
+        Assert.Equal((0, 1), (_marked, _reads));
+        Assert.All(bag.Slots, s => Assert.Equal(0UL, s.MoveMark));
     }
 
     [Fact]
@@ -255,5 +266,23 @@ public sealed unsafe class TakeUnchangedTests : IDisposable
         _ = Items.TakeSlot(new EntityId(Holder), GearSlot()).Result;
         Assert.Equal((uint)sizeof(ItemsNative.Request), _lastSize);
         Assert.Equal(ItemsNative.ExactSlot, _last.Checked.Base.Flags);
+    }
+}
+
+// No synthetic native table installed: this test must actually reach TestKit's service table.
+[Collection("items table")]
+public sealed class TakeUnchangedKitTests
+{
+    [Fact]
+    public void The_real_TestKit_fake_still_reads_gear_without_move_marks()
+    {
+        using var kit = new Kiln.TestKit.KilnHarness();
+        var sword = kit.Items.AddItem("Weapon_TestSword", 1, ItemCategory.Weapons, gear: true);
+        var chest = kit.Entities.Create(new WorldPosition(0, 0, 0));
+        kit.Items.AddContainer(chest).Put(sword, 1);
+        var bag = kit.Run(() => Items.Read(chest))!;
+        Assert.Contains(bag.Slots, s => s.Item == sword && !s.ItemEntity.IsNone);
+        Assert.All(bag.Slots, s => Assert.Equal(0UL, s.MoveMark));
+        Assert.False(kit.Run(() => Items.MoveMarksAvailable));
     }
 }

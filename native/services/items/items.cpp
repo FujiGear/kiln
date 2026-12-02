@@ -1305,6 +1305,10 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     // checked-take (0.2.0-dev.32.11): exact slot only; a KilnItemsCheckedTakeRequest may name the item entity's stamp
     const bool checked = take && (r->flags & KILN_ITEMS_TAKE_CHECKED) != 0;
     if (take && (r->flags & KILN_ITEMS_TAKE_UNMOVED) && !checked) return KILN_ERR_INVALID_ARGUMENT;
+    // A larger request must not silently downgrade to an unchecked take just because both checked flags were omitted.
+    if (take && !(r->flags & KILN_ITEMS_TAKE_UNMOVED) && r->size >= sizeof(KilnItemsUnmovedTakeRequest) &&
+        reinterpret_cast<const KilnItemsUnmovedTakeRequest*>(r)->mark != 0)
+        return KILN_ERR_INVALID_ARGUMENT;
     uint32_t take_stamp = 0;
     uint64_t take_mark = 0;  // take-unchanged (0.2.0-dev.32.12): the move mark the item entity must still have
     if (checked) {

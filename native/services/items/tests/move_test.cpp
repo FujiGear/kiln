@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,30 @@
 #include "../stamps.cpp"
 #include "../instances.cpp"
 #include "../received.cpp"
+
+// Count array allocations made by a short-lived history-only commit thread, including their destruction at thread exit.
+// An allocation header keeps the counter correct even though the thread-local test flag is already false by then.
+thread_local bool count_history_arrays = false;
+std::atomic<int> live_history_arrays{0};
+struct alignas(std::max_align_t) ArrayHeader { bool counted; };
+void* operator new[](size_t n) {
+    auto* h = static_cast<ArrayHeader*>(std::malloc(sizeof(ArrayHeader) + n));
+    if (!h) throw std::bad_alloc();
+    h->counted = count_history_arrays;
+    if (h->counted) ++live_history_arrays;
+    return h + 1;
+}
+void* operator new[](size_t n, const std::nothrow_t&) noexcept {
+    try { return ::operator new[](n); } catch (...) { return nullptr; }
+}
+void operator delete[](void* p) noexcept {
+    if (!p) return;
+    auto* h = static_cast<ArrayHeader*>(p) - 1;
+    if (h->counted) --live_history_arrays;
+    std::free(h);
+}
+void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
 void items_log(int level, const char* fmt, ...) {
@@ -3924,6 +3949,15 @@ void move_history_unit_test() {
     check(!h.on() && h.dead() && !h.start() && h.mark(1) == 0 && h.now() == 0, "history: killed: off for good, every mark 0");
 }
 
+bool original_commit_fault_test(void* tx) {
+    __try {
+        received_on_commit(tx, +[](void*) { RaiseException(0xe1230001, 0, 0, nullptr); });
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+    return false;
+}
+
 void take_unchanged_test() {
     move_history_unit_test();
     received_setup();
@@ -4084,6 +4118,63 @@ void take_unchanged_test() {
     }
     r = take(A, at(read(A), KILN_SLOT_ID(A, 4)), SWORD, UNMOVED);
     check(r.status == KILN_ITEMS_GEM_SOCKETED && pide_at(A, 4) == G, "unchanged: an unmoved item with a gem: still GemSocketed");
+
+    // The per-thread history scratch must be freed when a transient commit thread exits, not leaked for the process.
+    rx_tx_ctor(big);
+    bool scratch_allocated = false;
+    std::thread scratch_thread([&] {
+        count_history_arrays = true;
+        received_on_commit(big->b, +[](void*) {});
+        scratch_allocated = live_history_arrays.load() == 1;
+        count_history_arrays = false;
+    });
+    scratch_thread.join();
+    check(scratch_allocated && live_history_arrays.load() == 0, "unchanged: a terminated commit thread releases its history scratch");
+
+    // A read after the hook recorded the ops but BEFORE the original commit finishes must not get a usable mark.
+    // That commit can move the piece out and back, or forget an unreadable list, after this read. Run the reader on
+    // another thread while the original is held here, then take after it returns (no timing-dependent sleeps).
+    static Seen during{};
+    static KilnItemsSlot during_slot{};
+    during_slot = {};
+    during_slot.slot = KILN_SLOT_ID(A, 3);
+    during_slot.item = SWORD;
+    during_slot.count = 1;
+    during_slot.pide = Z;
+    during_slot.reserved = z2.stamp;
+    auto read_in_original = +[](void*) {
+        std::thread reader([] {
+            const uint64_t snapshot = history_read_begin();
+            uint64_t mark = 0;
+            history_read_marks(&during_slot, 1, snapshot, &mark);
+            during = {during_slot.slot, during_slot.pide, during_slot.reserved, mark};
+        });
+        reader.join();
+    };
+    rx_tx_ctor(big);
+    op_add(4, KILN_SLOT_ID(A, 3), SWORD, 1, Z);
+    op_add(5, KILN_SLOT_ID(A, 3), SWORD, 1, Z);
+    received_on_commit(big->b, read_in_original);
+    check(during.mark != 0, "unchanged: a read overlapping a commit keeps a nonzero mark (never the unchecked fallback)");
+    r = take(A, during, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED, "unchanged: a read inside the original commit is stale after it returns");
+    const Seen after_commit = at(read(A), KILN_SLOT_ID(A, 3));
+    r = take(A, after_commit, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE, "unchanged: a read after the original commit completes is usable");
+    rx_tx_ctor(big);
+    const uint8_t* absent_ops = nullptr;
+    const uint64_t absent_count = 1;
+    std::memcpy(big->b + 0xF0, &absent_ops, 8);
+    std::memcpy(big->b + 0xF8, &absent_count, 8);
+    received_on_commit(big->b, read_in_original);
+    r = take(A, during, SWORD, UNMOVED | KILN_ITEMS_DRY_RUN);
+    check(during.mark != 0 && r.status == KILN_ITEMS_SLOT_CHANGED,
+          "unchanged: a read inside a commit with an unreadable op list is stale, not a fresh floor");
+
+    rx_tx_ctor(big);
+    check(original_commit_fault_test(big->b), "unchanged: an SEH fault in the original commit is propagated");
+    check(move_history().now() != MoveHistory::kStaleMark,
+          "unchanged: an original-commit fault releases the in-flight read guard");
 
     // 4. fail closed: a commit whose op list cannot be read forgets every mark (a take naming an old one is refused)
     z2 = at(read(A), KILN_SLOT_ID(A, 3));

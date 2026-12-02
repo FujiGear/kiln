@@ -9,9 +9,11 @@
 // and the take's check run on the tick thread and in kiln.items' program. It fails closed: whatever it cannot be sure of
 // makes every mark handed out so far stale (a take naming one is refused), never fresh.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <new>
 #include <unordered_map>
 
 #include "kiln_api.h"
@@ -24,6 +26,13 @@ public:
     // Item entities remembered as moved since the last forget; one more makes it forget (never pruned by "is the item
     // still there": a false "gone" would give a moved item its old mark back, the unsafe direction).
     static constexpr size_t kMaxEntries = 65536;
+    // Reserved, never a current mark: a read overlapping an original commit must be refused, not silently unmarked.
+    static constexpr uint64_t kStaleMark = ~uint64_t{0};
+
+    // The hook brackets the WHOLE original commit (also on SEH unwind and when nested). Atomics avoid taking the table
+    // mutex twice more on every commit. Readers check both before their slot read and when collecting its marks.
+    void commit_begin() { commits_.fetch_add(1); }
+    void commit_end() { commits_.fetch_sub(1); }
 
     // Starts it (no-op while running): a new floor, the mark of every item entity that has not moved since. Returns
     // whether it runs.
@@ -32,9 +41,9 @@ public:
         if (dead_) return false;
         if (!on_) {
             on_ = true;
-            floor_ = ++seq_;
+            floor_ = advance_locked();
         }
-        return true;
+        return on_;
     }
     // Off until a restart (faults): every mark is 0 from now on; start() refuses.
     void kill() {
@@ -52,10 +61,10 @@ public:
         return dead_;
     }
 
-    // The newest mark handed out (0 while off): taken before a read reads its slots.
+    // Snapshot taken before a read reads its slots: newest sequence, kStaleMark while any commit is in flight, 0 off.
     uint64_t now() const {
         std::lock_guard lock(mu_);
-        return on_ ? seq_ : 0;
+        return on_ ? (commits_.load() ? kStaleMark : seq_) : 0;
     }
     // The move mark of item entity `e` now: the mark of the last commit that moved it since the floor, else the floor; 0
     // while off.
@@ -65,22 +74,32 @@ public:
     }
     // The mark a read hands out for `e`, given `snapshot` = now() before the read: a mark newer than the snapshot (the
     // item moved while the read ran) is handed out as the snapshot, which `e`'s mark can never be again (marks only
-    // grow), so a take naming it is refused: a move during the read can only make the mark stale, never fresh.
+    // grow), so a take naming it is refused. An overlapping original commit instead gives kStaleMark (never current):
+    // its moves were already noted but have not finished yet. Neither case may return 0 (the unchecked fallback).
     uint64_t mark_seen(uint32_t e, uint64_t snapshot) const {
         std::lock_guard lock(mu_);
         const uint64_t m = mark_locked(e);
         if (!m || !snapshot) return 0;
+        if (snapshot == kStaleMark || commits_.load()) return kStaleMark;
         return m > snapshot ? snapshot : m;
     }
 
-    // One committed transaction moved these item entities: one new mark for all of them.
-    void moved(const uint32_t* ids, uint32_t n) {
-        if (!n) return;
+    // One committed transaction moved these item entities: one new mark for all of them. False: allocation failed;
+    // everything was forgotten under the same lock, including any partially inserted batch. Never throw into the game.
+    bool moved(const uint32_t* ids, uint32_t n) {
+        if (!n) return true;
         std::lock_guard lock(mu_);
-        if (!on_) return;
-        const uint64_t m = ++seq_;
-        for (uint32_t i = 0; i < n; ++i) last_[ids[i]] = m;
+        if (!on_) return true;
+        const uint64_t m = advance_locked();
+        if (!m) return true;
+        try {
+            for (uint32_t i = 0; i < n; ++i) last_[ids[i]] = m;
+        } catch (const std::bad_alloc&) {
+            forget_locked();
+            return false;
+        }
         if (last_.size() > kMaxEntries) forget_locked();
+        return true;
     }
     // Every mark handed out so far is stale (a commit that could not be read whole, a world that closed or started, ids
     // that start again).
@@ -104,12 +123,23 @@ private:
         const auto it = last_.find(e);
         return it == last_.end() ? floor_ : it->second;
     }
+    uint64_t advance_locked() {
+        // Never wrap or issue the reserved stale-read value, even at sequence exhaustion.
+        if (seq_ == kStaleMark - 1) {
+            on_ = false;
+            dead_ = true;
+            last_.clear();
+            return 0;
+        }
+        return ++seq_;
+    }
     void forget_locked() {
         last_.clear();
-        floor_ = ++seq_;
+        floor_ = advance_locked();
         ++forgets_;
     }
 
+    std::atomic<uint64_t> commits_{0};
     mutable std::mutex mu_;
     std::unordered_map<uint32_t, uint64_t> last_;
     uint64_t seq_ = 0, floor_ = 0, forgets_ = 0;
