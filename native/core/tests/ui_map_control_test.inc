@@ -352,6 +352,8 @@ void close_waits_for_the_mouse() {
     frame(g);
     CHECK((g_ui.rbx_after & 0xff) == 0 && ended.empty() && state_now().pending == 1,
           "held: the decision is not set, the request waits");
+    for (uint32_t i = 0; i < 2 * KILN_MAP_FRAMES; ++i) frame(g);  // held for many frames, less than the wait's time
+    CHECK(ended.empty(), "a press held over %u frames (within the time): still waiting, not NOT_SEEN", 2 * KILN_MAP_FRAMES);
     held.clear();
     frame(g);
     CHECK((g_ui.rbx_after & 0xff) == 1 && ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE,

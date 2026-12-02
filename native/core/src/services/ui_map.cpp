@@ -69,6 +69,7 @@ struct MapCollect {
     // v2: the HUD menu in this frame
     bool menu = false;        // its tab read ran (the tabbed menu draws)
     int64_t tab = -1;         // the game's tab number it drew (after a Kiln switch)
+    bool decided = false;     // its close decision was reached
     bool game_close = false;  // its close decision was set by the game (Escape, the shown tab's key)
     bool kiln_close = false;  // Kiln set it (CLOSE)
 };
@@ -383,6 +384,7 @@ void KILN_CALL on_close_test(KilnRegisters* r, void*) {
     MapCollect* c = t_map;
     if (!c || !r) return;
     const bool game = (r->rbx & 0xff) != 0;
+    c->decided = true;
     if (game) c->game_close = true;
     std::lock_guard lk(ctl_mu());
     Req* q = first_locked(KILN_MAP_OP_CLOSE);
@@ -521,6 +523,8 @@ void control_after_frame(const MapCollect& c) {
                                "the map that showed is gone: nothing was closed");
                 else if (!t.open)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the map does not show: nothing was closed");
+                else if (c.decided)
+                    q.frames = 0;  // the decision came (it waits for the mouse there, bounded by its own time)
                 else if (q.frames > KILN_MAP_FRAMES)
                     end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN,
                                "the map's menu did not reach its close decision in %u UI frames", KILN_MAP_FRAMES);
