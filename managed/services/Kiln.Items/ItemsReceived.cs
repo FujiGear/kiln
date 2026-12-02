@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Items received (0.2.0-dev.32.11): every item that enters a player's inventories, whoever put it there, with where it
 // came from. kiln.items.received (native/core/abi/services/kiln_items_received.h) reads the game's inventory commit; this
-// file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes.
+// file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes. 0.2.0-dev.32.12: the item a
+// replacement (Items.Replace) took the place of, from the table's v2 rows.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -41,6 +42,9 @@ public enum ReceivedKind
 /// <c>items.received</c>; <see cref="Items.ReceivedEventsAvailable"/>).</para>
 /// <para>Kiln reads; nothing runs inside the game's transaction. A handler that gives or moves items queues them for the
 /// next step, and their own event comes in the Pre after that.</para>
+/// <para>An item a mod gave in place of another with <see cref="Items.Replace"/> names the item it replaced
+/// (<see cref="Replaces"/>, since 0.2.0-dev.32.12): Kiln sets it only when that same transaction took exactly that item out
+/// of the same player's inventories, so another mod can follow a looted piece to its levelled copy.</para>
 /// </remarks>
 /// <example><code>
 /// Events.On&lt;ItemsReceivedEvent&gt;(e =>
@@ -57,8 +61,10 @@ public sealed class ItemsReceivedEvent : KilnEvent
     static ItemsReceivedEvent() => ItemsReceived.Start();
 
     internal ItemsReceivedEvent(EntityId player, ItemId item, int count, SlotId slot, EntityId itemEntity, ItemInstanceRef itemRef,
-        int? level, ItemRarity? rarity, ReceivedKind kind, EntityId source, bool pickup, string? mod, ulong step)
+        int? level, ItemRarity? rarity, ReceivedKind kind, EntityId source, bool pickup, string? mod, ulong step,
+        ItemInstanceRef replaces = default)
     {
+        Replaces = replaces;
         Player = player;
         Item = item;
         Count = count;
@@ -130,10 +136,26 @@ public sealed class ItemsReceivedEvent : KilnEvent
     /// <summary>The item from the catalog (null when unknown).</summary>
     public ItemInfo? Info => Items.Get(Item);
 
+    /// <summary>The one particular item these took the place of (its entity, stamp and item), when a mod gave them with
+    /// <see cref="Items.Replace"/>; <see cref="ItemInstanceRef.None"/> otherwise. Since 0.2.0-dev.32.12. Kiln sets it only
+    /// from what the transaction itself did: it took exactly that item (not moved it: removed it) out of the slot the mod
+    /// named in this same player's inventories, after checking the mod's ref against the item there and its stamp. Never a
+    /// ref a mod made up, an item of another player, or an earlier take: a <c>Take</c> then a <c>Give</c> in two calls, Kiln's
+    /// own re-creation of gear (gem sockets) and <see cref="Items.GiveEquip"/>'s taken piece name nothing. The old item is
+    /// gone by now (<see cref="ItemInstanceRef.IsAlive"/> false); keep the ref to match it against refs you kept, e.g. the
+    /// items your mod saw looted. <see cref="Kind"/> is <see cref="ReceivedKind.Created"/> and <see cref="Mod"/> the mod
+    /// that replaced it.</summary>
+    public ItemInstanceRef Replaces { get; }
+
+    /// <summary>The name of the item <see cref="Replaces"/> names, as <see cref="ItemInfo.DisplayName"/> gives it; "Nothing"
+    /// when it names none. Never null or empty. Since 0.2.0-dev.32.12.</summary>
+    public string ReplacesDisplayName => Replaces.IsNone ? DisplayNames.NoItem : ItemNames.Of(Replaces.Item).Name;
+
     /// <summary>The player, the count, the item and where from, for logs.</summary>
     public override string ToString() =>
         $"{Player} received {Count} x {DisplayName} ({Item}){(ItemEntity.IsNone ? "" : $" item entity {ItemEntity}")} " +
-        $"{Kind}{(Source.IsNone ? "" : $" from {Source}")}{(Pickup ? ", pickup" : "")}{(Mod is { } m ? $", by {m}" : "")}";
+        $"{Kind}{(Source.IsNone ? "" : $" from {Source}")}{(Pickup ? ", pickup" : "")}{(Mod is { } m ? $", by {m}" : "")}" +
+        (Replaces.IsNone ? "" : $", replacing {ReplacesDisplayName} ({Replaces})");
 }
 
 public static partial class Items
@@ -165,7 +187,11 @@ internal static unsafe class ItemsReceived
         if (want)
         {
             ulong handle = 0;
-            var rc = t->Listen(0UL, &OnRows, null, &handle);
+            // v2 (0.2.0-dev.32.12): rows with the item a replacement took the place of; v1 on an older kiln-items.dll
+            var v2 = ReceivedNative.V2;
+            var rc = v2 != null
+                ? v2->ListenV2(0UL, (uint)sizeof(ReceivedNative.RowV2), &OnRowsV2, null, &handle)
+                : t->Listen(0UL, &OnRows, null, &handle);
             if (rc == ItemsNative.Ok) _listener = handle;
             else
             {
@@ -195,8 +221,35 @@ internal static unsafe class ItemsReceived
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRowsV2(ReceivedNative.RowV2* rows, uint count, void* user)
+    {
+        try
+        {
+            if (!Events.HasSubscribers<ItemsReceivedEvent>()) return;
+            var mods = new ModNames();
+            for (var i = 0u; i < count; i++) Events.Post(Of(rows[i], mods));
+        }
+        catch
+        {
+            // never let an exception cross into native code
+        }
+    }
+
+    /// <summary>The event for one v2 row: the v1 row's event, with the item it replaced when the row says so (the REPLACES
+    /// flag and an item entity with a stamp; anything less names none).</summary>
+    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV2 r, ModNames mods)
+    {
+        var replaces = (r.Row.Flags & ReceivedNative.FlagReplaces) != 0 && r.Replaces != 0
+            ? ItemRefs.Of(r.Replaces, r.ReplacesItem, r.ReplacesStamp)
+            : ItemInstanceRef.None;
+        return Of(r.Row, mods, replaces);
+    }
+
     /// <summary>The event for one native row; <paramref name="mods"/> names the owners of Kiln's requests.</summary>
-    internal static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods)
+    internal static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods) => Of(r, mods, ItemInstanceRef.None);
+
+    private static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods, ItemInstanceRef replaces)
     {
         var gear = (r.Flags & ReceivedNative.FlagGear) != 0 && r.Pide != 0;
         var level = gear && (r.Flags & ReceivedNative.FlagLevel) != 0;
@@ -205,7 +258,7 @@ internal static unsafe class ItemsReceived
         return new ItemsReceivedEvent(new EntityId(r.Player), new ItemId(r.Item), (int)r.Count, new SlotId(r.Slot),
             gear ? new EntityId(r.Pide) : default, gear ? ItemRefs.Of(r.Pide, r.Item, r.Stamp) : ItemInstanceRef.None,
             level ? r.Level : null, level && r.Rarity <= (byte)ItemRarity.Legendary ? (ItemRarity)r.Rarity : null, kind,
-            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step);
+            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step, replaces);
     }
 
     /// <summary>A mod's id by its native owner, looked up once per batch: the loaded mods whose live context has that owner;
