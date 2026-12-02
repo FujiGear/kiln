@@ -628,6 +628,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity player, void*)
         } else {
             NoteLease note;  // 07 S7: what a component watch is told (only while something is watched)
             if (note_wanted()) note.begin(a, &player, 1);
+            ReceivedTag request(batch[i].owner, batch[i].ticket);  // items received: GiveEquip's new stack is the requester's
             if (!run_equip(a, player, batch[i], g_tx, &res, &code)) {
                 if (!batch[i].give.size) abandon_tx(g_tx);
                 res.status = KILN_ITEMS_UNAVAILABLE;
