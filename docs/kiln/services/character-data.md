@@ -36,7 +36,7 @@ The world save holds **no** per-player progress (`docs/re/quests.md` section 4 s
 | Kiln talent trees | `CharacterData.Carried`, "talents:&lt;tree&gt;" | **yes** |
 | Your mod's data | your choice: `CharacterData` or `CharacterData.Carried` | your choice |
 | Your mod's data on one item in the character's inventory (`InstanceData`, `Persist.World`) | this world's record of the character (`character-instances/<key>/<mod>`) | **no**: the item's data stays with this world |
-| The same with `Persist.Carried` | (would be `CharacterData.Carried`) | not available in this release |
+| The same with `Persist.Carried` | (would be `CharacterData.Carried`) | always unavailable (`policy`) |
 | `WorldData`, `PlayerData`, `EntityData` | this world | no. `EntityData` on a player entity is `PlayerData`: per Steam id, not per character |
 
 So one character on two worlds has separate quests and the same talents, and two characters on one world have separate everything.

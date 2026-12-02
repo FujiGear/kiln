@@ -750,7 +750,7 @@ copies files: it never links or runs an engine's code.
   SEH guard). `init`: an export of `dlls[0]`, called once right after it loads as
   `int __cdecl init(const KilnNativeContext*)` (`native/core/abi/kiln_native.h`); `null` = a plain DLL mod, only
   loaded. Return 0 ok, 1 failed, 2 unsupported. `init` must be null for phase `dllmain`.
-- Phases: `dllmain` (proxy, chain.ini `[profile]`, no init), `early` (start of kiln_boot, also in safe idle), `boot`
+- Phases: `dllmain` (loaded by the proxy's entry gate after Kiln's build decision, chain.ini `[profile]`, no init), `early` (start of kiln_boot, after the build decision; runs when the build policy allows mods), `boot`
   (after Kiln's services and plugins), `world` (first world step, needs hooks; skipped in safe idle).
 - Ordering: the managed resolver's rules: `requires` = required dependency (any version), `after` = loadAfter,
   `before` = loadBefore, `incompatible`; ties by id; cycles fail their members.

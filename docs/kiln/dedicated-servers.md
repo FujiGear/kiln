@@ -149,7 +149,7 @@ Open `kiln/logs/kiln.log` after the server has started.
 | Line in kiln.log | Meaning |
 |---|---|
 | `build <sha256>: verified` and `boot complete; handing control to the game` | Kiln passed the build check and completed boot; check nearby warnings for services or mods that failed to load. The sha256 is a long hexadecimal hash |
-| `safe idle: build ... is not verified ... the game runs vanilla` | this Kiln doesn't know the build and the server's policy is `verified-only`: normal hooks and managed mods stay off (see [Game updates](#game-updates)) |
+| `safe idle: build ... is not verified ... the game runs vanilla` | this Kiln doesn't know the build and the server's policy is `verified-only`: Kiln stays idle: nothing of Kiln's mods or loaders runs (see [Game updates](#game-updates)) |
 | `build <sha256>: UNVERIFIED (dedicated server, policy ask)` | this Kiln doesn't know the build; under the default policy the server warns and runs with mods |
 | `safe idle: no symbol definitions` | the server's symbol definitions are missing or could not be resolved |
 | no kiln.log | `dinput8.dll` wasn't loaded: wrong folder, or Wine without the setting |
@@ -365,8 +365,9 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
 
 - **Kiln knows the build:** nothing to do.
 - **Kiln doesn't know it yet:** under the default policy (`ask`) the server warns in the console and `kiln.log` and
-  runs with mods (since 0.2.0-dev.32.6). With `"server": { "policy": "verified-only" }` in `kiln/kiln.json`, normal Kiln
-  hooks and managed mods stay off instead; early native extensions can still run. Either way a Kiln update with the
+  runs with mods (since 0.2.0-dev.32.6). With `"server": { "policy": "verified-only" }` in `kiln/kiln.json`, Kiln stays
+  idle on an unverified build: no hooks, no managed mods, no native mods and no chained loaders (EML, EMF). A world
+  loaded that way loses Kiln's content, so the start is backed up first (below). Either way a Kiln update with the
   new build's signatures usually follows. Then update Kiln (below).
 
 ### A start without Kiln's mods backs up the world first (0.2.0-dev.32.9)

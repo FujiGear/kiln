@@ -400,7 +400,11 @@ WeaponCategory? held = ActionSpeed.WeaponCategoryOf(item);         // an item's 
   when the item catalog becomes readable. Disconnecting clears the server's categories, item mapping and layers before
   another join (including a server running an older Kiln that sends no category messages).
 - **Native:** `KilnActionItemKind.weapon_class` (the first reserved byte; 0 = none) carries an item's category id (1 +
-  the game's `WeaponCategoryType` value); `set_class_rates` takes rows `{entity (0 = every player), weapon_class, rate}`.
+  the game's `WeaponCategoryType` value); `set_class_rates` takes at most `KILN_ACTION_CLASS_RATES_MAX` (2080) rows
+  `{entity (0 = every player), weapon_class, rate}`. `weapon_classes` reads the known classes; `set_weapon_classes`
+  replaces a guest's copy from the server: at most `KILN_ACTION_CLASSES` (32), ids 1..32.
+  `status.parts` bit `KILN_SPEED_CLASSES`
+  says whether this layer works. `KilnActionComboSpeed.skills` holds at most 8 node ids.
 - **kiln.log:** `weapon classes: 16 from the game's data (OneHandAxe, ..., GreatSword); N of the classified items have
   one`, or `weapon classes are off: <reason> (the action kinds work as before)`.
 
@@ -714,7 +718,7 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   `Prop_Castle_TargetDummy_TrainingDoll_01` (Environment) as the attacker Applied, with the Vukah set to HitOthers (it
   keeps its DynamicAggro) Dropped. A real trap or fog barrel going off next to a sheltered player was not seen.
   The buffs lab (`/sht buffs`, the same server, one lab bot; 18 PASS, 0 FAIL, run r5 of
-  /mnt/Dongus/kiln-wave/dev31/out/dev32-shelter-buffs/lab): a poison spider (`Enemy_Wildbeast_SpiderAnt_Poison_Ranger`
+  the dev.32 shelter-buffs lab): a poison spider (`Enemy_Wildbeast_SpiderAnt_Poison_Ranger`
   3 m away, held on the bot with `PreferTarget`) poisoned the bot with its own spit within 10 s, and its spit
   (`Projectile_Enemy_Wildbeast_SpiderAnt_Acid`) had the spider as its ImpactHierarchy root; unsheltered, the game's applyBuff
   from an impact rooted at the spider, the Scavenger Bully's melee poison explosion and the Scavenger mage's acid pool, both

@@ -381,7 +381,7 @@ unpatch, covered. The Gate classifies every raw write. Game data takes writes, a
 patches. Kiln's image and unmapped memory take nothing (`gate:raw_unsafe`). A write inside memory a mapped Kiln field covers
 is `gate:raw_covered:<field>`. **Generation 0 is never refused for class or coverage**: its writes work as today and are
 labelled in the report (risk R3). Generation 1 is refused. A raw write is journaled with its bytes before and after, and
-reverted with compare-before-write. A patch is restored by the back-end when its owner is revoked (today's kiln.hooks rule).
+reverted with compare-before-write. A patch is restored by the back-end when its owner is revoked (the kiln.hooks owner-cleanup rule).
 
 The back-end is `native/core/src/services/hooks_gate.cpp` (lane G5a; [hooks.md](hooks.md), "Memory through the Gate"). Its
 `resolve` takes `sym:<sigdb name>[+|-<offset>]:<bytes>` (Kiln's definitions, then the mod fragment the name's prefix

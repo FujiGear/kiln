@@ -633,7 +633,7 @@ Kiln.Creatures follows [the API contract](../modding/contract.md). Server side o
   **Not changed:** a per-creature call the native side answers "unavailable" keeps throwing a plain
   `NotSupportedException` ("the entity lacks that component, or this build/world does not support it"): that is as
   often a refusal about one creature as a missing capability, so it names none. A result shape for the
-  `CreatureRef` setters is not in this release.
+  `CreatureRef` setters is not available in 0.2.0-dev.32.9.
 - **Events.** `CreatureChangedEvent` (new) is posted for every change a mod makes on a creature: a `CreatureRef`
   value (`Level`, `Faction`, `Scale`, `Home`, resistances, loot, features), `AiEnabled`, `Phase`, the held target, an
   AI override (`Ai.<Component>.<path>`), `Reset` and `Ai.Reset` (these two only when something was dropped or the AI

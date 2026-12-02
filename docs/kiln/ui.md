@@ -401,7 +401,7 @@ see the game unchanged. Native: in-core `kiln.ui.values` (`native/core/abi/servi
 resolve. They are on in every game since 0.2.0-dev.29, subject to their dependencies, but none has been confirmed
 in a real game by the checks above ([services/caps.md](services/caps.md#the-client-gate-dev28)).
 
-These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They need a client build with a verified build record (sigdb/builds): every offset, size and stride of the game's UI memory they read is measured on that build (a capture in its code, or a value a pattern of the feature pins), and the record's holds keep off whatever Kiln has not re-checked there ([sigport.md](sigport.md#holds)). Client builds 26430625 and, since 0.2.0-dev.32.7, 27054636; after a game update they are off until Kiln has such a record for the new build. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
+These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They need a client build with a verified build record (sigdb/builds): every offset, size and stride of the game's UI memory they read is measured on that build (a capture in its code, or a value a pattern of the feature pins), and the record's holds keep off whatever Kiln has not re-checked there ([sigport.md](sigport.md#holds)). Client builds 26430625 and, since 0.2.0-dev.32.8, 27054636 and 27063612; after a game update they are off until Kiln has such a record for the new build. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
 
 **A provider** (`UiBarProvider`) gets the context, the item (`UiItemView`) and the value as the earlier providers left
 it, and answers `UiProviderDecision.Pass`, `.Replace(new UiBarEdit(...))` (only its non-null fields change) or
@@ -2432,8 +2432,8 @@ catch (KilnUnavailableException e)
   not. The first read schedules Kiln's two hooks for the next post-frame UI tick; it never patches on the caller's
   thread. Requests can queue while installation is pending; a refused install faults their tasks with the native
   reason. Native: kiln-core's `kiln.ui.confirm` v1
-  (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on the client build
-  the dialog was measured on (26430625) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
+  (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on a client build whose verified build record qualifies the
+  dialog (measured: sigdb `ui.confirm`, clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
   `NotSupportedException`) with kiln-core's reason.
 - **One at a time.** The game's dialog is one window, so one question shows at a time; the others wait in order, at
   most 64 waiting (every mod together; one more throws `InvalidOperationException`). A question waits while the game
@@ -2493,9 +2493,9 @@ catch (KilnUnavailableException e)
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
   `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
-  since 0.2.0-dev.32.6, 27054636; the builds and each one's values are the sigdb qualification, data checked by
-  `sigdb::qualified`) only. On 27054636 a chest, factory or altar whose lock needs an item stays closed (`Locked`): that
-  build has no client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
+  since 0.2.0-dev.32.6, 27054636 and, since 0.2.0-dev.32.8, 27063612; the builds and each one's values are the sigdb qualification, data checked by
+  `sigdb::qualified`) only. On 27054636 and 27063612 a chest, factory or altar whose lock needs an item stays closed (`Locked`): those
+  builds have no measured client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
@@ -2586,9 +2586,13 @@ catch (KilnUnavailableException e)
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
   `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
-  27054986 (since 0.2.0-dev.32.4) and client builds 26430625 and 27054636 (hosting; 27054636 since 0.2.0-dev.32.6)
-  only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 and 27063612 (hosting; 27054636 since 0.2.0-dev.32.6, 27063612 since
+  0.2.0-dev.32.8) only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
   `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
+- **Client-side capability rows:** `ui.entity_screens.view` qualifies the client's own interaction offer and permission
+  checks. `ui.entity_screens.view_item` qualifies its copy of whether a lock's required item was used. Only client
+  26430625 has the latter qualification: 27054636 and 27063612 lack that measured copy, so a chest, factory or altar
+  whose lock needs an item stays closed (`Locked`), even after the server's yes.
   Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
 
 Not verified in a real game yet (static analysis of clients 26430625 and 27054636 and servers 26430253 and 27054986,
@@ -2634,6 +2638,8 @@ Since 0.2.0-dev.32.2 (`KILNX033`): the widget set Kiln's menu is drawn with, for
 (`native/core/abi/services/kiln_ui_widgets.h`). Since 0.2.0-dev.32.9 the table also has `item_slot_look` (the item slot
 drawn only, for a page that handles its slots' drag and drop; managed: `UiKit.ItemSlot`) and `hint_bar_size` (the hint
 bar's size, to share a foot with a message; managed: `ui.MeasureHintBar`): check `header.size` before calling them.
+`KilnUiSlotLook` is 72 bytes: `look` is a mask of `KILN_UI_SLOT_HOVERED`, `_PRESSED`, `_FOCUSED`, `_SELECTED` and
+`_DISABLED`; `corner` draws a count or a short word on a dark plate in the bottom right.
 
 ## Working on Kiln's UI (contributors)
 

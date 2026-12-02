@@ -100,12 +100,12 @@ unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.
 says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
 saves. Only a start from Kiln's launcher backs up your saves first." `verified-only` on an unverified build is such a
 start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save (since
-0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). Top-level `"policy": "verified-only"` uses the new default, including files
-edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
+0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). A top-level `"policy": "verified-only"` now also means `ask` (kept for old
+files). Put the opt-out in the `client` or `server` section as above. The launcher saves the
 setting to the selected game's side. Verification and record holds still come from sigdb.
 
 `"preview"`: lifts the client gate ([services/caps.md](services/caps.md#the-client-gate-dev28)) for capabilities that
-are held until their game test (the list is empty in 0.2.0-dev.29): `true` for all of them, or a list of capability names. In a side section it
+are held until their game test (the core's list holds only `kiln-sfi.sf18`, a release-policy veto that `preview` does not lift): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
 `"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,

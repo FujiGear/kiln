@@ -44,8 +44,8 @@ PlayerAnimGraphState g = PlayerAnimStates.Graph;                  // Off, Waitin
 PlayerAnimStateInfo? s = PlayerAnimStates.Find("my-mod", "cinder-slash-1");   // status Live, Refused, Pending, Unavailable
 IReadOnlyList<PlayerAnimGameState> game = PlayerAnimStates.FindGameStates("Attack_Sword_Shield_01");
 ```
-Any thread. `Available` says whether the service is here. `PlayerAnimStates.Define` (definitions from code) is not built
-in this release: it returns `Refused` with a reason and keeps nothing; write the state in `assets/player-states.json`.
+Any thread. `Available` says whether the service is here. `PlayerAnimStates.Define` (definitions from code) is not available
+in 0.2.0-dev.32.9: it returns `Refused` with a reason and keeps nothing; write the state in `assets/player-states.json`.
 
 ## kiln.log
 ```

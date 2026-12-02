@@ -2,8 +2,7 @@
 
 The launcher's optional Discord features: the Community page (desktop) and the Community tab (Steam Deck), signing in
 with Discord through frostdev.io, "Send to Kiln support", the player's support posts and their replies, known
-problems, the tester programme, and Rich Presence. Design: `/mnt/Dongus/kiln-wave/dev29/out/discord-prototype/`
-(PLAN.md, WIREFRAMES.md, DECISIONS.md). The privacy page that binds all of it: <https://frostdev.io/kiln/privacy>.
+problems, the tester programme, and Rich Presence. The privacy page that binds all of it: <https://frostdev.io/kiln/privacy>.
 
 Code: `launcher/src/community/` (the UI), `launcher/src/api/commands.ts` (the commands, "community"),
 `launcher/src/api/mockCommunity.ts` (the browser mock), `launcher/src-tauri/src/commands/community.rs` and

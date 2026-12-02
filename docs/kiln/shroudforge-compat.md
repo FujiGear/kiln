@@ -608,8 +608,10 @@ are validated before preparation. The `kiln.eml` v2 reservation prevents two sta
 6. On a writer thread next to the loop, every 2 s: mirror SF's log and publish heartbeat/status. The adapter skips SF's bootstrap update check/pending-update install
    and Debug Console. SF's own exported preparation can still start its config controller.
 
-Startup preparation and SF's loop can run in Kiln safe idle too: the adapter uses SF's own exact-build profiles and
-needs no Kiln hook. A failed preparation is reported; the adapter does not attempt another writer after startup side effects.
+Startup preparation and SF's loop can run when the build policy allows mods, even if Kiln then goes idle for lack of
+symbol definitions: the adapter uses SF's own exact-build profiles and needs no Kiln hook. A declined unverified start
+(No, or policy `verified-only`) runs no Kiln mod or loader, ShroudForge's loader included. A failed preparation is
+reported; the adapter does not attempt another writer after startup side effects.
 
 ### 5.2 `crates/kiln-manage/src/shroudforge.rs`
 
@@ -795,7 +797,9 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
   builds before `9d586f1` have no exports; a dedicated server has no window.
 - **Begin, then attach.** The adapter starts SF's mods worker, and so `shroudforge_create`, from the `on_ready` of its
   early pass (`kiln_plugin_early`): the core runs it right after the early phase, before it loads any service DLL
-  (`native/core/src/early_plugins.cpp`, `boot.cpp`), and in safe idle nothing of Kiln's comes after it. kiln.ui is
+  (`native/core/src/early_plugins.cpp`, `boot.cpp`). If Kiln then goes idle for lack of symbol definitions, its service
+  DLLs and plugin step do not run, so kiln.ui never appears. A declined unverified start (No or policy `verified-only`)
+  never runs the early pass. kiln.ui is
   published by `kiln-ui.dll` only at Kiln's plugin step, whose `on_ready` (the adapter's second one) comes later on the
   same boot thread (a real start: early `on_ready` 14:37:19.570, `kiln.ui v5 published` 14:37:20.008). `begin` has to
   come before `shroudforge_create` (mods ask for input while they load), so it is decided at the early `on_ready`, and
@@ -808,8 +812,8 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
   - `shroudforge.exe` installed: no `begin`; the helper keeps the key state (`helper`). `begin` gives the helper up for
     the session (`end` does not bring it back), and kiln.ui may not come at the plugin step (a `kiln-ui.dll` that did not
     load or is older, policy `any` on a game build whose UI places do not resolve).
-  - kiln.hooks not served at the early `on_ready`: a safe idle start (an unverified build with policy `verified`), which
-    has no plugin step. No `begin`; `none` (or `helper`) at once.
+  - If kiln.hooks is unavailable at the early `on_ready`, there is no `begin`: `none` (or `helper`) at once. A declined
+    unverified start never reaches this callback.
   - kiln.ui already there when the worker starts (a start in which the early pass did not start it, the old test
     order): subscribe with forwarding shut, then `begin`, as one step.
 

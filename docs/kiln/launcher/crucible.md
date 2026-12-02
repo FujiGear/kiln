@@ -1,8 +1,7 @@
 # Crucible packs (Kiln side)
 
-Crucible is the modpack platform on frostdev.io (design: /mnt/Dongus/kiln-wave/dev29/out/modpack-share/DESIGN.md,
-decided 2026-11-20: packs only, full uploads with every mod file, attribution for public packs, warnings + comments +
-upvotes, no review gate, all in dev.30). This page is the Kiln side: the pack format (format 2 of
+Crucible is the modpack platform on frostdev.io: packs only, full uploads with every mod file, attribution for public
+packs, warnings, comments and upvotes, with no review gate (since 0.2.0-dev.30). This page is the Kiln side: the pack format (format 2 of
 `kiln-modpack.json`, a `.kilnpack` file), building one from a profile, installing it as an isolated **instance**,
 updating an instance with a three-way merge, the server part, `kilnctl pack`, and the shapes the launcher UI and the
 Crucible service build on. Code: `crates/kiln-manage/src/modpack/pack.rs` (format, build, read, install, update, undo,

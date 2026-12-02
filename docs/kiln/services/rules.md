@@ -442,7 +442,7 @@ the hooked function, turns that one hook off):
   storage-chest upgrade (`BuildCost` 0).
 - **Kept consumables**: three sequence-event removals each call `InventoryRemoveItems(…, actor, item, slot, 1)` and
   commit only on "nothing missing": the spawn path's `consume` (SpawnEntityEvent and SpawnImpact: bows, throwables,
-  health and mana potions, healing food), PayUsageCost's `consume` (staffs) and, since this release, ApplyBuffEvent's
+  health and mana potions, healing food), PayUsageCost's `consume` (staffs) and ApplyBuffEvent's
   `consume` in `actor_apply_buff` (food and drink buffs, bandages, lotions, flasks, scrolls; feature `rules.consume_buff`,
   status `KeptFoodAndPotions`). For those calls and an actor with KEEP_CONSUMABLES the one-item removal answers
   "nothing missing" without queueing a removal; the buff still applies (it runs after a successful removal). Other
@@ -461,7 +461,7 @@ the hooked function, turns that one hook off):
   level, comfort and progress requirements, the water, and room for the output. Nothing is taken (the menu rolls its dry
   run back); the server pays the real craft as above. `CraftButtons` is on when the client has `stations.craft_ui` and
   kiln-items.dll's dry-run bridge at the first world (a later stand-down of the dry run is in kiln.log, not in
-  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. Before this release a hook
+  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. An older hook
   on the menu's status cache raised its value to the amount asked: that cache holds statuses (1 ready, 2 to 5 refused),
   not counts, so a refused Craft stayed refused and a ready Craft x10 was switched off. Nothing of the menu is hooked
   any more.
@@ -541,7 +541,7 @@ placement, so it should not be given those rules (`/creative` refuses it). The g
 server until the player's game has the matching rules channel (version 4 since character flight): a boost only the server applied
 would be corrected on the player's screen every step. Glider steering waits for more: the player's game says which predicted hooks
 it has (kiln:rules message 2, `ClientHooks`, since dev.24), and only a game with the steering hook gets `GlideSteer`; any other
-game (an older Kiln, a game build without `rules.glide_steer`) keeps today's glide, `GlideBoost`'s plane path included, on the
+game (an older Kiln, a game build without `rules.glide_steer`) keeps the legacy glide behaviour, `GlideBoost`'s plane path included, on the
 server and in its prediction alike. kiln.log on the server says which, once per change: `kiln.rules: player <id>: glider steering
 on (their game steers too)` or `… held back until their game confirms its steering hook …`; for such a player
 `/creative` (its chat line and its reply) and the creative menu add `(glider steering held back: … game has no steering

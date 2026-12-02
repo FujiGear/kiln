@@ -463,7 +463,7 @@ limit for a held peer; it is never extended.
 in mode `KILN_NET_GATE_HOLD_ALL` (`kiln_net.h`, kiln.net since 0.2.0-dev.28): every Gameplay Ready is held, a proved
 one's too, and only Kiln.Network's release (or a kick, a lower mode, the 30 s limit) ends it. The controller looks at the
 held peers every step while a requirement lives and lets a peer in as soon as no hold is left on it: a compatible client
-waits at most one step for that. When the last requirement goes, the gate returns to today's mode and kiln.net lets the
+waits at most one step for that. When the last requirement goes, the gate returns to its default mode and kiln.net lets the
 proved peers it holds go by itself. A kiln.net without the mode (`KILN_NET_GATE_CAN_HOLD_ALL` missing) makes `HoldJoins`,
 `HoldPeer` and `OnJoin` throw `KilnUnavailableException("net.gate.hold_all")`; a build without the gate hook makes them
 throw for `net.gate`, and `SetMandatoryProtocol` answers `Ok=false`. Capability rows: `net.admission`, `net.gate.hold_all`.
@@ -638,7 +638,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   `Received invalid machine message on channel 'Debug'` in the server's game log. Nothing in Kiln counted it. Most of all
   it hit the frames a server sends right after a client's handshake (the client is loading the world then), and a few
   client-to-server frames per session. The fix is on the receiving side: a client on an older Kiln still loses
-  server-to-client frames that way, also on a server with this one.
+  server-to-client frames that way, also on a server with 0.2.0-dev.32 or later.
   kiln.net now reads its channel at the game's read too: `net: N Kiln frame(s) so far came while the game's client|server
   loop ran: Kiln read them there` in kiln.log (the first, then every 1000th). A build without the sites logs `no hold on
   channel 12` and behaves as before (docs/re/network.md "The game's loops read channel 12 too").

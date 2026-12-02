@@ -321,7 +321,7 @@ them from `kiln/chain.ini` and `dinput8-chain.ini` and lives next to them. Three
 game functions as Kiln or a hosted engine.
 
 **Load it late.** Put the DLL's path in `kiln/chain.ini` `[late]` (or switch it in the launcher). Kiln's proxy leaves it
-alone; kiln-core loads it after the services, plugins, native boot mods and the managed host, in safe idle too. Kiln then
+alone; kiln-core loads it after the services, plugins, native boot mods and the managed host. A start that runs without mods (No, or policy `verified-only`) loads none of them. Kiln then
 hooks first and the DLL hooks over it, which Kiln handles. A DLL that fails to load, or whose `DllMain` faults, is a
 warning in kiln.log (`late: <path> failed to load (error 1114: its DllMain failed)`) and an entry in
 `state/native.json` `chain.late`; the game goes on. Some DLLs cannot be moved (EMF's own loader, a DLL EMF's loader already
