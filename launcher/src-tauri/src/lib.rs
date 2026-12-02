@@ -469,6 +469,8 @@ pub fn run() {
                 webproc::leaving();
                 peers::leaving();
                 watch::leaving();
+                // the notifications still waiting for a click: their PowerShell / notify-send end with the launcher
+                notify::leaving();
                 commands::admin::close_web_panel_tunnels();
                 leave_for_sure();
                 deck::gamepad::stop();
