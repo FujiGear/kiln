@@ -400,6 +400,9 @@ void top_up(model::Model& m, const model::Need& need, BaseModel* base) {
         }
     }
     for (auto& [reg, covers] : more.raw_cover) base->raw_cover[reg].insert(covers.begin(), covers.end());
+    // stage-raw-uaf: a base from the base cache has no raw resolver; the model's (it shares what every read of it resolved, this
+    // one's raw members too) resolves the raw edits this read names (a Gate document's), as on a start that decoded its base
+    if (!base->raw) base->raw = std::move(more.raw);
 }
 
 // One document's batch in its mod's input: after the mod's earlier documents (*placed counts them per mod), before its data files

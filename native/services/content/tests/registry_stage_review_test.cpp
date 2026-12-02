@@ -579,6 +579,53 @@ void eager_base_raw_outlives_the_model(const std::string& dir) {
     check(!base.raw("items", "game:plank", "rarity", &why) && why == "not read in this start", "a member the start did not read: " + why);
     check(!base.raw("nosuch", "game:plank", "rarity", &why) && why == "no game data was read for nosuch", "a registry not read: " + why);
 }
+// stage-raw-uaf (coordinator 12-02): a boot document of a mod built for the Gate that sets a member no Kiln field names is its
+// mod's raw edit (boot_bridge.cpp gate_edits), taken in after the stage's base read (take_document_edits -> top_up). A start
+// whose base came from the base cache had no raw resolver on it (top_up's read gave one to its own part only), so the edit was
+// refused there ("this Kiln resolves no raw paths here") while the start that decoded the base applied it: both compose it alike.
+void gate_document_raw_edit_over_the_base_cache(const std::string& dir) {
+    const std::string order = R"([{"mod":"late","version":"1.0.0","registry":true},{"mod":"gatemod","version":"1.0.0"}])";
+    boothook::OldDoc doc;
+    doc.mod = "gatemod", doc.key = "tuning", doc.res = key_of(kBalance, "keen::BalancingTable"), doc.type = "keen::BalancingTable";
+    doc.sets = {{"kilnTestOnly.unmapped", {{"add", 4}}}};
+    doc.generation = 1;
+    struct Run {
+        Result result;
+        bool hit = false;
+    };
+    auto start = [&](Files& files) {
+        TreeView view = world();
+        view.values[kBalance]["kilnTestOnly"] = {{"unmapped", 7}};  // a member no regmap row names
+        auto env = env_of(&view, &files, dir, &items_only);
+        env.prepare_live = true;
+        Run out;
+        stage::Runner runner(std::move(env));
+        check(runner.set_order(order) == KILN_OK, "the order");
+        runner.set_live([&](const stage::LiveHandoff& h) { out.result = *h.result; });
+        runner.run([doc](model::Model& m) { return boothook::old_writes({doc}, m); });
+        runner.finish({});
+        for (const std::string& line : files.log) out.hit = out.hit || line.find("the cache holds") != std::string::npos;
+        return out;
+    };
+    Files first;
+    const Run decoded = start(first);
+    Files second;
+    second.data = first.data;
+    const Run cached = start(second);
+    check(!decoded.hit && cached.hit, "the first start decodes the base, the second reads the base cache");
+    const FieldRef ref{"balance", "game:balance", raw_field("kilntestonly.unmapped")};
+    auto applied = [&](const Run& r, const std::string& what) {
+        std::string refusals;
+        for (const Refusal& x : r.result.refused) refusals += x.reason + "; ";
+        const auto it = r.result.fields.find(ref);
+        check(it != r.result.fields.end() && it->second.result == Value::integer(11) && r.result.refused.empty(),
+              what + ": the Gate document's raw edit applies (7 + 4): " + refusals);
+        return it->second;
+    };
+    const FieldOutcome a = applied(decoded, "a decoded base"), b = applied(cached, "the base cache");
+    check(a.raw == b.raw && a.chain.size() == b.chain.size() && b.chain.back().mod == "gatemod" && b.chain.back().source == a.chain.back().source,
+          "both starts compose it alike");
+}
 // review4 NS1: when Kiln.Host names a mod whose code uses the registry API, the stage decodes the stable base at
 // resources-ready (before kiln.content writes packs into resident resource pages), even with no stage edits.
 void registry_users_decode_at_the_stage(const std::string& dir) {
@@ -1423,6 +1470,7 @@ int main(int argc, char** argv) {
         {"Q1r report_writer_flush", [&] { report_writer_flush(); }},
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
         {"stage-raw-uaf eager_base_raw_outlives_the_model", [&] { eager_base_raw_outlives_the_model(dir); }},
+        {"stage-raw-uaf gate_document_raw_edit_over_the_base_cache", [&] { gate_document_raw_edit_over_the_base_cache(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
         {"review-j1d view_readers_warm_the_view_catalog", [&] { view_readers_warm_the_view_catalog(dir); }},
