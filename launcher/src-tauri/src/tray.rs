@@ -25,7 +25,6 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// `kiln://tray`: a tray item or a notification asks the page for something ([`TrayEvent`]).
@@ -38,7 +37,8 @@ const PLAY: &str = "kiln-tray-play";
 const CHECK: &str = "kiln-tray-check";
 const QUIT: &str = "kiln-tray-quit";
 /// How long a look at the StatusNotifier host is reused (Linux).
-const HOST_FRESH: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
+const HOST_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Why this system has no tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -224,6 +224,7 @@ fn library() -> bool {
 /// with the AppIndicator extension, a bar with a tray (waybar, …). Without one the icon would be nowhere to be seen.
 #[cfg(target_os = "linux")]
 fn host() -> bool {
+    use std::time::Instant;
     static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
     if let Some((at, up)) = *LAST.lock().unwrap_or_else(|e| e.into_inner())
         && at.elapsed() < HOST_FRESH
