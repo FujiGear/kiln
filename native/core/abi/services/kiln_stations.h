@@ -467,6 +467,24 @@ typedef struct KilnCraftSourceRequest {
  * KILN_STATIONS_MAX_LOCK_ASKS. */
 #define KILN_STATIONS_MAX_LOCK_STOCK 256u
 #define KILN_STATIONS_MAX_LOCK_ASKS 16u
+/* respec_sources (respec-apis, since 0.2.0-dev.32.11): where the game's skill reset takes its respec item from. */
+enum { KILN_RESPEC_SOURCE_BAG = 1u, KILN_RESPEC_SOURCE_BASE_CHEST = 2u, KILN_RESPEC_SOURCE_LINK = 3u };
+typedef struct KilnRespecSource {
+    uint32_t kind;     /* KILN_RESPEC_SOURCE_* */
+    KilnEntity entity; /* the player (BAG), the chest or the linked container */
+    uint64_t holds;    /* how many of the respec item it holds now */
+} KilnRespecSource;
+typedef struct KilnRespecPayInfo {
+    uint32_t size;          /* set before calling: sizeof(KilnRespecPayInfo) */
+    KilnItemId item;        /* the payer's respec item (respec/item: the game's Runes) */
+    uint8_t free_known;     /* 1: free_skills was read with the game's own function (sigdb respec/FreeSkills) */
+    uint8_t free_skills;    /* 1: the world's free-skills flag is on: the game's reset is free */
+    uint8_t base_access;    /* 1: the player has CanAccessInventories: the base's Magic chests pay (0: the payer skips them) */
+    uint8_t links;          /* 1: the respec pays from respec links on this server (crafting.respec_sources ready) */
+    int32_t base;           /* the index of the base the player stands in, -1 none */
+    uint32_t reserved[4];
+} KilnRespecPayInfo;
+
 /* A Kiln client's respec snapshot (GitHub #150): rows the server sends for its respec item, at most this many. */
 #define KILN_STATIONS_MAX_RESPEC_STOCK 16u
 
@@ -637,6 +655,20 @@ typedef struct KilnStationsApi {
      * take from the server's lists. A hosting player's own world follows the server world in process: never call it there.
      * Any thread. KILN_ERR_INVALID_ARGUMENT: a count over KILN_STATIONS_MAX_BASE_STOCK, a null list with a count. */
     KilnResult(KILN_CALL* set_base_stock_lists)(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n);
+    /* ---- the skill reset's price data, since 0.2.0-dev.32.11 (respec-apis; header.size tells whether it is here) ---- */
+    /* Tick thread of the server world (a dedicated server, a hosting player's game). Read-only. What the game's skill reset
+     * charges and where its payer takes it from, for a mod that charges for a respec itself: info (the payer's own respec
+     * item, the game's free-skills flag read with its own function, whether the base's Magic chests and the respec links
+     * pay here) and the sources holding the item, in the payer's order (KilnRespecSource): the player's bag, the Magic chests
+     * of the base the player stands in (only with the player's CanAccessInventories right, as BaseStockForPlayer), then the
+     * player's respec links (KILN_CRAFT_SOURCE_RESPEC) as the payment adapter takes them: BeforeStationOutputs then
+     * AfterStationOutputs links, registration order, every container once, the filter allowing the item, the access check,
+     * never the player or a base chest again. The points spent (the count) are kiln.progression's. *out_count = the
+     * sources; KILN_ERR_BUFFER_TOO_SMALL when capacity is short (nothing written). KILN_ERR_UNAVAILABLE when the respec item
+     * (sigdb respec/item) did not resolve or no server world reads here; KILN_ERR_INVALID_ARGUMENT for a null info or
+     * out_count, info->size < sizeof(KilnRespecPayInfo), a player id outside the players' range. */
+    KilnResult(KILN_CALL* respec_sources)(KilnEntity player, KilnRespecPayInfo* info, KilnRespecSource* out, uint32_t capacity,
+                                          uint32_t* out_count);
 } KilnStationsApi;
 
 #define KILN_STATIONS_MAX_BASE_STOCK 1024u /* templates per list of base_stock_lists / set_base_stock_lists */
@@ -675,5 +707,7 @@ typedef struct KilnStationCollect {
 
 #ifdef __cplusplus
 }
+static_assert(sizeof(KilnRespecSource) == 16, "KilnRespecSource layout");
+static_assert(sizeof(KilnRespecPayInfo) == 32, "KilnRespecPayInfo layout");
 #endif
 #endif

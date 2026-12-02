@@ -320,6 +320,35 @@ internal static unsafe class CraftingCore
         if (!HasRespec) return StationsNative.Unavailable;
         fixed (StationsNative.Stack* p = rows) return Table->SetRespecStock(on ? 1u : 0u, p, (uint)rows.Length);
     }
+    // respec-apis (0.2.0-dev.32.11): the skill reset's price data, after set_base_stock_lists. Read through the bare header:
+    // it needs no crafting-source prefix of its own.
+    internal static bool HasRespecSourcesMembers(uint size) => size >= (uint)StationsNative.TableRespecSources;
+    /// <summary>Test seam: answers RespecSources instead of kiln.stations.</summary>
+    internal static Func<EntityId, (int Rc, StationsNative.RespecPayInfo Info, StationsNative.RespecSource[] Rows)>? RespecSourcesHook;
+    /// <summary>kiln.stations' respec_sources: null when this kiln-items.dll has no such member.</summary>
+    internal static (int Rc, StationsNative.RespecPayInfo Info, StationsNative.RespecSource[] Rows)? RespecSources(EntityId player)
+    {
+        if (RespecSourcesHook is { } hook) return hook(player);
+        var h = Services.Get<ServiceHeader>(StationsNative.Name, 1);
+        if (h == null || !HasRespecSourcesMembers(h->Size)) return null;
+        var t = (StationsNative.Table*)h;
+        if (t->RespecSources == null) return null;
+        var info = new StationsNative.RespecPayInfo { Size = (uint)sizeof(StationsNative.RespecPayInfo) };
+        var rows = new StationsNative.RespecSource[64];
+        while (true)
+        {
+            uint n = 0;
+            int rc;
+            fixed (StationsNative.RespecSource* p = rows) rc = t->RespecSources(player.Value, &info, p, (uint)rows.Length, &n);
+            if (rc == StationsNative.BufferTooSmall && n > rows.Length && n <= 65536)
+            {
+                rows = new StationsNative.RespecSource[n];
+                info = new StationsNative.RespecPayInfo { Size = (uint)sizeof(StationsNative.RespecPayInfo) };
+                continue;
+            }
+            return (rc, info, rc == StationsNative.Ok ? rows.AsSpan(0, (int)Math.Min(n, (uint)rows.Length)).ToArray() : []);
+        }
+    }
     // 0.2.0-dev.32.3 (cstock-live step 3): the crafting stock overlay's lists, after set_respec_stock
     internal static bool HasBaseStockMembers(uint size) => size >= (uint)StationsNative.TableBaseStock;
     internal static bool HasBaseStock => Table is var t && t != null && HasBaseStockMembers(t->Header.Size) && t->BaseStockLists != null &&
