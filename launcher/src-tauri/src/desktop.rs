@@ -609,6 +609,7 @@ mod tests {
         (root, p)
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn the_entry_starts_the_appimage_with_kilns_icon_and_window_class() {
         let e = entry(Path::new("/home/player/Apps/Kiln Launcher_0.2.0_amd64.AppImage")).unwrap();
@@ -636,6 +637,7 @@ mod tests {
         assert_eq!(DESKTOP_ID, format!("{APP_ID}.desktop"));
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn writes_the_entry_and_every_icon_then_nothing_until_the_appimage_moves() {
         let (root, p) = places("install");
@@ -671,6 +673,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn someone_elses_entry_stays_unless_the_player_asks() {
         let (root, p) = places("foreign");
@@ -694,6 +697,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn removal_takes_kilns_files_only() {
         let (root, p) = places("remove");
@@ -720,6 +724,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn never_a_system_folder() {
         for (home, d) in [("/home/p", "/usr/share"), ("/home/p", "/usr/local/share"), ("/home/p", "/etc"), ("/home/p", "/"),
@@ -744,6 +749,7 @@ mod tests {
         p.data_home.join("applications")
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn desktopintegration_set_means_no_entry_of_kilns_and_kilns_old_one_goes() {
         let (root, p) = places("integrator-env");
@@ -852,6 +858,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn someone_elses_kiln_launcher_desktop_is_never_removed_for_an_integrator() {
         let (root, p) = places("integrator-foreign");
@@ -880,6 +887,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn the_applications_folders_follow_xdg_data_dirs() {
         let home = Path::new("/home/p/.local/share");

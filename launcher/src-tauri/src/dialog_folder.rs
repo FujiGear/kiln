@@ -144,6 +144,7 @@ mod tests {
         move |p: &Path| set.contains(p)
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn the_last_used_folder_is_kept_while_it_exists() {
         let is_dir = dirs(&["/home/p/Mods", "/home/p/Downloads", "/home/p"]);
@@ -151,6 +152,7 @@ mod tests {
         assert_eq!(got, Some(PathBuf::from("/home/p/Mods")));
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn a_missing_last_used_folder_falls_back_to_downloads_then_home() {
         let is_dir = dirs(&["/home/p/Downloads", "/home/p"]);
@@ -166,6 +168,7 @@ mod tests {
         assert_eq!(choose(None, None, &places(), dirs(&[]), dirs(&[])), None);
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn an_appimage_mount_is_never_chosen() {
         // the AppImage's working directory, its $APPDIR and any other mount: all exist, none is offered
@@ -188,6 +191,7 @@ mod tests {
         assert!(!in_appimage(Path::new("/tmp/mount_notes"), None));
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn a_relative_path_is_never_chosen() {
         // a relative path is the working directory's
@@ -195,6 +199,7 @@ mod tests {
         assert_eq!(choose(Some(Path::new(".")), Some(Path::new("usr")), &places(), &is_dir, &is_dir), Some(PathBuf::from("/home/p/Downloads")));
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn a_preferred_path_wins_when_it_exists() {
         let is_dir = dirs(&["/home/p/Mods", "/home/p/Downloads"]);
@@ -204,6 +209,7 @@ mod tests {
         assert_eq!(choose(Some(Path::new("/gone/x")), Some(Path::new("/home/p/Mods")), &places(), &is_dir, &exists), Some(PathBuf::from("/home/p/Mods")));
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn the_kept_folder_is_the_files_parent_or_the_picked_folder() {
         let is_dir = dirs(&["/home/p/Reports", "/home/p/Packs", "/tmp/.mount_kiln-AbCd12/usr"]);
