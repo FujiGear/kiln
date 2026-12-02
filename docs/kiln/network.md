@@ -307,7 +307,7 @@ cannot read is left as it is, and kiln.log says why), with one more WELCOME warn
 effect replay: your game now opts in big_stacks (ShroudForge package) as the server does; restart the game to replay it (from
 your game's own record; without one nothing is replayed)". No record is sent: a client replays from its own record of the
 package, under every rule a replay keeps (another game build than its record's, the same package files). The server's sync
-wins over the player's own choice (owner decision, 0.2.0-dev.32): a package the player switched off (`false` in the opt-in
+wins over the player's own choice (0.2.0-dev.32): a package the player switched off (`false` in the opt-in
 file, or the Conflicts page's toggle) is opted in too, and the line names it; the player can switch it off again after
 leaving that server.
 
@@ -463,7 +463,7 @@ limit for a held peer; it is never extended.
 in mode `KILN_NET_GATE_HOLD_ALL` (`kiln_net.h`, kiln.net since 0.2.0-dev.28): every Gameplay Ready is held, a proved
 one's too, and only Kiln.Network's release (or a kick, a lower mode, the 30 s limit) ends it. The controller looks at the
 held peers every step while a requirement lives and lets a peer in as soon as no hold is left on it: a compatible client
-waits at most one step for that. When the last requirement goes, the gate returns to today's mode and kiln.net lets the
+waits at most one step for that. When the last requirement goes, the gate returns to its default mode and kiln.net lets the
 proved peers it holds go by itself. A kiln.net without the mode (`KILN_NET_GATE_CAN_HOLD_ALL` missing) makes `HoldJoins`,
 `HoldPeer` and `OnJoin` throw `KilnUnavailableException("net.gate.hold_all")`; a build without the gate hook makes them
 throw for `net.gate`, and `SetMandatoryProtocol` answers `Ok=false`. Capability rows: `net.admission`, `net.gate.hold_all`.
@@ -638,7 +638,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   `Received invalid machine message on channel 'Debug'` in the server's game log. Nothing in Kiln counted it. Most of all
   it hit the frames a server sends right after a client's handshake (the client is loading the world then), and a few
   client-to-server frames per session. The fix is on the receiving side: a client on an older Kiln still loses
-  server-to-client frames that way, also on a server with this one.
+  server-to-client frames that way, also on a server with 0.2.0-dev.32 or later.
   kiln.net now reads its channel at the game's read too: `net: N Kiln frame(s) so far came while the game's client|server
   loop ran: Kiln read them there` in kiln.log (the first, then every 1000th). A build without the sites logs `no hold on
   channel 12` and behaves as before (docs/re/network.md "The game's loops read channel 12 too").
@@ -691,8 +691,7 @@ The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/confi
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
 
 ## The game's session watch and the receive budget
-Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"; the owner's server stall of
-2026-12-01):
+Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):
 - **The receive budget** (sigdb feature `net.receive_budget`). The game's session thread takes every received packet
   before it sends anything, with no bound: when packets come in at least as fast as it handles them it never sends
   again (no acks, no world, no kicks), the clients resend, its packet pool (2048 packets) fills and stays full, and

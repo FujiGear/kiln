@@ -61,10 +61,10 @@ FreeLibrary** on a native mod.
 ## Switches and policy
 - Enabled precedence: a profile entry with `enabled: false` wins, then `<configDir>/native.json`
   (`{"format": 1, "mods": {"<id>": {"enabled": false}}}`, written by the launcher), then native.json `enabled`.
-- `kiln.json` supports `native.policy` in the top-level, server and client sections. `always` is the default.
-  `verified-only` also allows native mods when the build policy lets an unverified session continue.
-  `never` disables native mods, including profile DLLs loaded by the proxy. An idle session skips native mods
-  and the proxy chain. A DLL deferred by `chain.ini [late]` also follows its mod's side and enable switches.
+- `kiln.json` supports `native.policy` in the top-level, server and client sections. `always` is the default
+  and loads native mods. `verified-only` loads them only on a verified build; an unverified session that was allowed to
+  continue (Yes to Kiln's question, policy `any`, a dedicated server) counts as `always`. `never` disables native mods,
+  including profile DLLs loaded by the proxy. An idle session skips native mods and the proxy chain. A DLL deferred by `chain.ini [late]` also follows its mod's side and enable switches.
 - A mod switched off after the proxy loaded its DLL (a compat rule, `<configDir>/native.json`, a profile entry) still
   runs: the loader shows it as `loaded` with a note, and a compat rule for it is reported as not applied. Activate the
   profile again in the launcher so `chain.ini` leaves the DLL out.
@@ -105,7 +105,7 @@ A native mod gets no call at exit. A plugin (`kiln_plugin_main`, `kiln_api.h`) m
 Kiln calls it once when the game process exits normally with code 0, at the process's exit call: after the game saved,
 closed its worlds and returned from main, before Windows ends the other threads and before any `DLL_PROCESS_DETACH`.
 - **Where it is on:** under Wine (Linux servers, Proton, the Steam Deck). On native Windows a plugin's is off by default
-  in this release, because it has not been proven there; the exit link still runs Kiln's own exit steps there (the task
+  (as of 0.2.0-dev.32.9), because it has not been proven there; the exit link still runs Kiln's own exit steps there (the task
   pool parks, the engine's gate closes). `"unloadAtExit"` in `kiln/kiln.json` decides: `"auto"` (default, the rule
   above), `"on"`, `"off"` (no exit link anywhere, Kiln's own steps included). kiln.log's `unload:` line at boot says
   which and why.
@@ -142,7 +142,8 @@ world in safe idle, a dllmain mod not in chain.ini, a drop-in the profile overri
 boot.json a summary (`native: {loaded, failed, pending}`).
 
 **Off, but its DLL is also a proxy** (0.2.0-dev.31.12). Kiln's proxy loads `kiln/chain.ini [chain]` (the `dinput8.dll` the
-installer moved to `kiln/chain/`) and `dinput8-chain.ini` in its `DllMain`, before kiln-core reads the profile. So a
+installer moved to `kiln/chain/`) and `dinput8-chain.ini` at its entry gate, once Kiln has decided about the game build
+(a start without mods loads none of them). So a
 mod that is off (in the profile, in `<configDir>/native.json`, or by default) whose DLL the player also put in as such
 a proxy (the same bytes) runs all the same. Its row keeps the reason it is off and adds that its DLL loads as a chain
 proxy, which line names it and how to take it out (`;` in front of the line in `kiln\chain.ini`, or the line out of

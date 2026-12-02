@@ -133,9 +133,9 @@ public static class Mods
     /// A const is copied into the mod when it is built, so a mod reading it sees the API it was built against, not the
     /// running one: read <see cref="RuntimeApiVersion"/>.</summary>
     [Obsolete("Use Mods.RuntimeApiVersion: a const is copied into the mod at build time.")]
-    public const string ApiVersion = "0.2.36";
+    public const string ApiVersion = "0.2.37";
 
-    /// <summary>The Kiln mod API version of the Kiln that is running (for example <c>0.2.0</c>); a manifest's
+    /// <summary>The Kiln mod API version of the Kiln that is running (for example <c>0.2.37</c>); a manifest's
     /// <c>apiVersion</c> is checked against it. Read at run time, so a mod built against an older SDK still sees the
     /// running Kiln's API. Kiln keeps the API additive within a major version (including 0.x).</summary>
 #pragma warning disable CS0618 // the one place that reads the const: the property returns the running assembly's value

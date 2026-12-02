@@ -35,7 +35,7 @@ public sealed partial class RecipeEntry : IRegistryEntry
     [RegistryField("recipes.duration", RegistryApplies.Now, JoinedClient = "now")]
     public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, RecipeFields.Duration, _i); set => RegistryCells.Set(_c, RecipeFields.Duration, _i, value); }
 
-    /// <summary>When players see the recipe: game = the game's own knowledge requirement, always = from the start. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
+    /// <summary>When players see the recipe: game = the game's own knowledge requirement, always = no knowledge requirement, listed once the character has picked up one of its ingredients in that world. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
     [RegistryField("recipes.unlock", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
     public RecipeUnlockMode Unlock { get => (RecipeUnlockMode)RegistryCells.Enum(_c, RecipeFields.Unlock, _i, RecipeUnlockModeNames.All); set => RegistryCells.SetEnum(_c, RecipeFields.Unlock, _i, RecipeUnlockModeNames.All, (int)value); }
 
@@ -88,7 +88,7 @@ public sealed partial class RecipeOutput
     public int Count { get => RegistryCells.Int(_c, RecipeFields.OutputsCount, _i); set => RegistryCells.Set(_c, RecipeFields.OutputsCount, _i, value); }
 }
 
-/// <summary>When players see the recipe: game = the game's own knowledge requirement, always = from the start. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
+/// <summary>When players see the recipe: game = the game's own knowledge requirement, always = no knowledge requirement, listed once the character has picked up one of its ingredients in that world. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/recipes.md")]
 public enum RecipeUnlockMode
 {

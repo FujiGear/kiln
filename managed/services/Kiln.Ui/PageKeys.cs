@@ -641,7 +641,7 @@ internal sealed class PageKeys : IKilnPage
         if (rows.Count == 0)
         {
             var none = KilnText.T("keyspage.no_clash");
-            d.Badge(x0 + d.Measure(none, GameTextStyle.UiSecondary, 17).W + d.U(36), y + d.U(22), none, UiTone.Ok);
+            d.Badge(x0 + d.BadgeWidth(none), y + d.U(22), none, UiTone.Ok);
         }
         foreach (var x in rows)
         {

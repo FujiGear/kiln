@@ -165,7 +165,7 @@ engine's functionality also added to Kiln's own C#/native API, so Kiln mod autho
   release (as it does without Kiln). Licence: keep the GPL plugin's source and notice in the bundle.
   **When EML updates:** rebuild the plugin from the new tag; its Lua API is the crate's, so no table to maintain.
 
-### 2.3 ShroudForge: building now
+### 2.3 ShroudForge (2026-11-07: being built; shipped)
 
 - **API surface:** EML's API (it vendors `kfc-parser`) plus its in-game runtime: `runtime.services.get` (read-only
   views of the game's named services through reflection), mod lifecycle and reload, profile patches, settings from
@@ -178,7 +178,7 @@ engine's functionality also added to Kiln's own C#/native API, so Kiln mod autho
 - **Total:** L. **When SF updates:** it releases several times a day; pin to tagged
   releases, not `-dev` builds.
 
-### 2.4 SET: building now
+### 2.4 SET (2026-11-07: being built; shipped, [set.md](set.md))
 
 - **API surface:** finding 6 (about 46 functions + reflection + ImGui).
 - **Kiln today:** a Lua-compat plugin is being built (`native/plugins/set/`), chaining SET's `powrprof.dll`

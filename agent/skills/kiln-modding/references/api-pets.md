@@ -64,7 +64,7 @@ The same as data (`blocks/*.json`, section `pets`; names are the camelCase of th
 
 | Choice | Member | Default and range |
 |---|---|---|
-| The body | `Creature`: a creatures-registry id (`game:enemy_...`) or a creature block of a mod (`my-mod:name`, a `CreatureBlock` handle in a `PetBlock`) | required. Never a template name or GUID. **Creatures that walk**: enemies, wildlife and farm animals (dev.32 beta 2: these walk and never fight, so an attack is `CannotFight` and `EngineGuard` is refused); flyers and bosses are `CreatureUnsupported` |
+| The body | `Creature`: a creatures-registry id (`game:enemy_...`) or a creature block of a mod (`my-mod:name`, a `CreatureBlock` handle in a `PetBlock`) | required. Never a template name or GUID. **Creatures that walk**: enemies, wildlife and farm animals (dev.32+: wildlife and farm pets follow and stay but never fight, since they have no combat AI, so an attack order is `CannotFight` and `EngineGuard` is refused); flyers, bosses and villagers are `CreatureUnsupported` |
 | Name | `Name` on the block and on `PetDefinition` | the creature's own; 1 to 64 UTF-8 bytes |
 | Level and size | `PetLevelPolicy`: `Mode` (`Fixed`, `OwnerAtTame`, `OwnerAtSummon`), `Level` 1..255 (not above the creature's highest), `Scale` 0.25..4 | fixed 1, scale 1 |
 | Following | `PetMovementPolicy`: `Mode` (`QueryInput` Kiln's walk-only routes, `EngineGuard` the game's guard, `Brain` your creature block's own brain under Kiln's lease), `FollowDistance` 1..10, `RunDistance` up to 30, `CatchUpDistance` 10..160, `StuckAfter` 1..30 s, `RepathInterval` 0.1..5 s (TimeSpans; JSON `stuckSeconds`, `repathSeconds`), `GroundSearchMeters` 0.5..8, `AllowCatchUp` | 3 m, run past 10 m, catch up past 60 m or 5 s stuck |
@@ -172,7 +172,7 @@ creature block of your own, or a game creature at another scale, needs a profile
 `tools/pets-clearance/calibrate.sh` (a Kiln source checkout on Linux and a lab base): `docs/kiln/modding/pets.md`. A body
 wider than 2 m or taller than 3 m gets none.
 
-## Adopt a creature, and orders from the owner's game (dev.32 beta 2)
+## Adopt a creature, and orders from the owner's game (dev.32+)
 
 - `Pets.Adopt(owner, definition, creature, PetRequest.New(), new PetAdoptOptions { ... })` makes a record over a creature in
   the world: a wild or farm animal the player tamed the game's way (`NativeTamedEvent`, with `TamedBy`), or any creature you
@@ -201,6 +201,6 @@ stand in for a player on a test server; never ship it.
 ## Rules that bite
 
 [pitfalls.md](pitfalls.md#dev32-additions) has the table. The short list: the API is server-only and tick-thread; every
-request needs its own `PetRequest.New()`; a game creature's id, never a GUID; only creatures that walk (wildlife and farm
-animals never fight); an id lower case with your
+request needs its own `PetRequest.New()`; a game creature's id, never a GUID; only creatures that walk (enemies, wildlife and
+farm animals; wildlife and farm pets never fight); an id lower case with your
 mod id in front; revive costs are one plain stack item; decide by `r.Refusal` (`PetRefusal`), never by the `Reason` text.

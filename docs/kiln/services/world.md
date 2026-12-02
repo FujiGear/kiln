@@ -474,8 +474,8 @@ through `kiln.internal.engine`'s guarded copy, so a page the game freed or prote
 | `template_component(entity, hash, &size)` | since 0.2.0-dev.32.9 (at 664; the table is 672 bytes with it, check `header.size`): the entity's template value of a component, what the game's programs read through a `tpl` slot (the game's GetTemplateComponent: the template resource's data, shared by every entity of the template, read-only), and in `size` the type's reflected size (kiln.types). Server world, tick thread or inside a Kiln program's update, never inside a wrap stage, as `component`; NULL (size 0) when the entity has no template value of that component, kiln.types does not know the hash or GetTemplateComponent did not resolve. Copy what you keep; never write through it. Kiln.Game's per-build aliases use it ([typegen.md](../typegen.md#7-per-build-alias-tables-sigdbtypealias)) |
 | `kiln.types` `ecs_registry` | the component catalog: index, hash, size, type identity, and tracking flags only when they were actually read |
 
-**What works where.** Entity and component reads work on the two exact builds Kiln has profiles for, dedicated server
-26430253 and client 26430625:
+**What works where.** Entity and component reads work on the exact builds Kiln has an engine profile for: dedicated servers 26430253 and
+27054986, clients 26430625, 27054636 and 27063612 ([engine.md](engine.md#profiles)):
 
 | World | Dedicated server | Client hosting a game | Client joined to a server |
 |---|---|---|---|
@@ -483,7 +483,7 @@ through `kiln.internal.engine`'s guarded copy, so a page the game freed or prote
 | client (`KILN_WORLD_CLIENT`) | no client world | yes | yes |
 | prediction | unavailable (a storage no engine view names) | unavailable | unavailable |
 
-On any other build, and on these two when a check below fails, every entity read answers unavailable and the
+On any other build, and on these when a check below fails, every entity read answers unavailable and the
 capability row `world.ecs_read` says why; `ecs_context_snapshot` still answers.
 
 **How a read finds an entity.** From the exact profile's `ecsReadLayout`: the world's entity manager, its entity map
@@ -655,7 +655,7 @@ Nothing waits: a call that cannot take the gate now answers busy at once.
 5. the reflected size is the registered size, and the component is at most the profile's write budget (64 KiB).
 
 `KilnEcsWritePolicy` names the first rule that refused (`why_code` and the same in words). The answer is cached per
-server session; the tracking bits are read again inside every write. Over sigdb's reflection of both exact builds, 535
+server session; the tracking bits are read again inside every write. Over sigdb's reflection of server 26430253 and client 26430625, 535
 of the 687 components are plain (the largest, `ClientCursor`, is 4,328 bytes); which of those are untracked is read
 from the engine at run time, and the in-game check below lists them.
 
@@ -739,7 +739,7 @@ to every hold and, under CPU load, a preemption of up to milliseconds right afte
 long free. The Wine figures above were measured that way.
 
 **Relies on, per build.** For the components the policy admits, the engine's change recorder only reads and returns on
-both exact builds (docs/re/world.md, "The change recorder for untracked components"), so the write does not call it and
+the measured builds (docs/re/world.md, "The change recorder for untracked components"), so the write does not call it and
 no engine code runs inside Kiln's hold. A new game build needs that re-checked; without an exact profile every write is
 unavailable anyway.
 
@@ -844,7 +844,7 @@ for `runtime.services.get` and the `service` override target.
 | `named_service_compare_exchange(owner, view, expected, mask, desired, bytes, confirmed, &reply)` | compare the whole service with `expected`; when equal, write `desired` under `mask` |
 
 **Which services.** Only those the build's exact engine profile names, each with its size, its type's hash, the one game
-system that writes it and where the registry keeps it; on both exact builds today that is `ecs::GameSettings` (144 bytes).
+system that writes it and where the registry keeps it; on all five profiles listed above that is `ecs::GameSettings` (144 bytes).
 Any other name answers `KILN_ERR_NOT_FOUND`. On a build without an exact profile, or whose profile names none, every member
 answers unavailable and the rows `world.named_read` and `world.named_write` say why.
 

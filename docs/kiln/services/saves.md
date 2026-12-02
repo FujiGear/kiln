@@ -200,7 +200,7 @@ public sealed class Swords : Mod
 }
 ```
 
-**Status in this release:** the store, the matching and the API are proven by unit tests against a fake of the game's
+**Evidence:** the store, the matching and the API are proven by unit tests against a fake of the game's
 items (`managed/tests/Kiln.Saves.Tests`), and read the game through kiln.items' item instances (kiln.items v4:
 stamps, locations, save-record fields, the tracker; `InstanceGame.cs`). On a server whose kiln.items has no v4, or has
 the feature off, every call but `Key` throws `KilnUnavailableException("saves.instance_data")` naming `items.instances`
@@ -220,7 +220,7 @@ lab has no real player, so that half rests on unit tests against the fake and on
 | Capability | Means |
 |---|---|
 | `saves.instance_data` | `InstanceData` works: kiln.saves, kiln.items' item instances (`items.instances`), kiln.spawn's holder inspection/search/metadata, and the world's data open (`Saves.WorldDataReady`) |
-| `saves.instance_data.carried` | `Persist.Carried`: not available in this release; declaring such a key throws `KilnUnavailableException` |
+| `saves.instance_data.carried` | `Persist.Carried`: always unavailable (`policy`); declaring such a key throws `KilnUnavailableException` |
 | `saves.instance_data.sync` (dev.27) | the channel `kiln:instance` can open in this process (kiln.net is there): a server sends the values of keys with `Sync`, a client receives them. Off: `InstanceData.Synced` throws `KilnUnavailableException`; a key with `Sync` still declares and works on the server, its values just stay there |
 
 Both are rows of the [capability registry](caps.md), reported by Kiln.Saves; `Capabilities.Get` and

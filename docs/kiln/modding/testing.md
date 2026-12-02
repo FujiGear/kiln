@@ -300,7 +300,7 @@ used. How it works: `docs/re/labbot.md`.
 The bot's name picks its character and account, so the same name is the same character on a world: its per-character
 data (pets, quests) is there when it joins again, in this server session or a later one. Each bot needs a machine index
 no bot held before in its server session (`docs/re/labbot.md`, "A join after a bot left"): about 15 joins per server
-session, then `LabBots.Join` throws `InvalidOperationException` ("no room ... restart the lab"). What a bot does not
+session (about 14 on dedicated server 27054986), then `LabBots.Join` throws `InvalidOperationException` ("no room ... restart the lab"). What a bot does not
 give: a client (what the server sends it goes nowhere; it never acknowledges replication), and movement of its own (it
 stays where it is until something teleports it). Without policy `any` and a lab port every `LabBots` member that
 changes something throws `KilnUnavailableException("labbot.join")` (reason `policy`).

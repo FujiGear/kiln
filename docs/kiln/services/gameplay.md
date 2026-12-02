@@ -309,7 +309,7 @@ its range helper and posted in a later Pre; cancel it to keep the item on the gr
 `events.pickup`, on since 0.2.0-dev.29 and not yet confirmed in a real game. [decisions.md](decisions.md#walk-over-pickup).
 
 Player build edits: `BuildEvent` still reports them after the fact, and `Gameplay.Protect` zones refuse them natively
-(also terraforming). A managed cancelable event for player pieces (`events.build.pieces`) is not in this build, and
+(also terraforming). A managed cancelable event for player pieces (`events.build.pieces`) is not available in 0.2.0-dev.32.9, and
 managed terraform cancel (`events.build.terraform`) is not part of V1.
 
 ### First use of the building hooks

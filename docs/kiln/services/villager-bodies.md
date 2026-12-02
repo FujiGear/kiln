@@ -172,8 +172,8 @@ with the server world.
 
 ## Lab results
 
-Dedicated lab server, no player (Kiln 0.2.0-dev.31.33 (this lane's build), server 26430253, 2026-11-29; `mods/tests/villager-guard-test`,
-evidence in `/mnt/Dongus/kiln-wave/dev31/out/vc-body/lab/`), 24 PASS, 0 FAIL:
+Dedicated lab server, no player (Kiln 0.2.0-dev.31.33, server 26430253, 2026-11-29; `mods/tests/villager-guard-test`,
+evidence kept with the dev.31 villager-body lab), 24 PASS, 0 FAIL:
 
 ```
 boot: villager combat: game:base_npc_townfolk (Base_NPC_Townfolk) gets a combat body from mod villager-guard-test; styles swordAndShield

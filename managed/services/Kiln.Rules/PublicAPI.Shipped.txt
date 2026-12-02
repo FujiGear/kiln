@@ -506,6 +506,7 @@ static Kiln.GlideSteerRule.operator ==(Kiln.GlideSteerRule? left, Kiln.GlideStee
 static Kiln.NoClip.Available.get -> bool
 static Kiln.NoClip.Of(Kiln.EntityId player) -> Kiln.NoClipState!
 static Kiln.NoClip.Set(Kiln.EntityId player, bool on) -> Kiln.NoClipResult!
+static Kiln.NoClip.SetQuietly(Kiln.EntityId player, bool on) -> Kiln.NoClipResult!
 static Kiln.NoClipResult.operator !=(Kiln.NoClipResult? left, Kiln.NoClipResult? right) -> bool
 static Kiln.NoClipResult.operator ==(Kiln.NoClipResult? left, Kiln.NoClipResult? right) -> bool
 static Kiln.NoClipState.operator !=(Kiln.NoClipState? left, Kiln.NoClipState? right) -> bool

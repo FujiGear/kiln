@@ -901,7 +901,7 @@ For dev.27, the fake world: `managed/tests/Kiln.TestKit.Tests/EntitiesTests.cs` 
 `native/services/world/tests/abi.json`, the declaration cases, 513 writes in one step, the limit with refusals, a
 player who leaves while a write waits and the next player in the slot, CurrentTransform's bytes, WriteInfo from four
 threads while the tick thread changes the world) load `tk-world`
-(`mods/TkWorld`, a mod built with Kiln.Sdk whose build filled `"writes": ["Fuel", "ScaleComponent"]` from its code) and
+(`managed/tests/Kiln.TestKit.Tests/mods/TkWorld`, a mod built with Kiln.Sdk whose build filled `"writes": ["Fuel", "ScaleComponent"]` from its code) and
 runs its world code on `kiln.Entities`: typed and reflected reads, entity sets, tracked writes with their answers and
 events, the refusals, a scripted game writer (`Kept` true and false), the lists read at the first step, a fake
 player's entity, the unfaked parts. The same calls run in a lab server in `mods/tests/world-writes-test`
@@ -910,7 +910,7 @@ writes are not clamped as the game's are. Not run: the fake world from the packe
 the tree).
 
 For dev.27, the recording fakes: `SpawnFakeTests.cs` (6), `ChatFakeTests.cs` (4), `ItemsFakeTests.cs` (5),
-`CombatFakeTests.cs` (4) and `TimeFakeTests.cs` (4) run `tk-fakes` (`mods/TkFakes`) against each fake: what it
+`CombatFakeTests.cs` (4) and `TimeFakeTests.cs` (4) run `tk-fakes` (`managed/tests/Kiln.TestKit.Tests/mods/TkFakes`) against each fake: what it
 models, the refusals, a test switching it off, the next harness starting clean, and its structs against the service's
 own mirrors (sizes; the headers are mirrored by hand, not checked field for field). `FakesReviewTests.cs` (14) pins
 where a review found a fake answering otherwise than the native service (`native/services/<service>/`) does for the

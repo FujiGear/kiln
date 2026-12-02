@@ -40,6 +40,9 @@ each with its icon (or its framework's emblem), its name, its author and framewo
   switch here.
 - **Menu entries** (under the list) lists the entries mods added to the game menu you can open from where you are (the
   main menu or the pause menu), also the ones hidden there, and runs them.
+- **Mods that did not start.** When any mod did not start, the first main menu of a start shows one notice: "Kiln: 3 mods
+  did not start. See Mods in the Kiln menu, or the launcher's Play page." Open Mods here to see which ones are in
+  **Error** (a mod that failed to start or whose folder is missing); the launcher's Play page names each with its reason.
 
 ### Settings
 
@@ -87,7 +90,7 @@ a graphics card too slow for it), **On** falls back to dimming.
 ### Keys
 
 Every key binding of Kiln and your mods, grouped by owner (Kiln first, with the menu's own key), with a **Keyboard**
-and a **Controller** column. The columns have a fixed layout: nothing to drag or adjust (thanks to HadToRegister).
+and a **Controller** column. The columns have a fixed layout: nothing to drag or adjust.
 
 - **Change a key**: choose the cell and press the new key, mouse button or controller button (the column says which
   device it listens for). Hold LB, RB, LT or RT and press another button for a combination. **Esc** or **B** cancels.
@@ -104,7 +107,7 @@ this server**. A server can never open one by itself.
 
 ### Commands (in a world)
 
-Since Kiln 0.2.0-dev.32.4 (beta), while you are in a world, **Commands** follows Server: the chat commands the server
+Since Kiln 0.2.0-dev.32.4, while you are in a world, **Commands** follows Server: the chat commands the server
 lets you use, of Kiln and its mods (other loaders' commands are not listed), with how each is typed. The command browser
 is by bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44).
 

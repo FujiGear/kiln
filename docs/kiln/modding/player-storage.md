@@ -62,8 +62,8 @@ across a leave or rebuild. `ItemsStatus.NoInventory` means storage is not ready;
 refused the item. Other refusal/partial outcomes follow [inventory.md](inventory.md).
 
 `Items.Read(player)` and crafting do not see the quiver. Inventory scans omit storage unless explicitly passed
-`InventoryKinds.PlayerStorage`; `InventoryKinds.All` deliberately excludes it. Storage never pays crafting costs in
-this release. A server mod controls all storage moves; do not trust a client-supplied player or slot id.
+`InventoryKinds.PlayerStorage`; `InventoryKinds.All` deliberately excludes it. Storage never pays crafting costs.
+A server mod controls all storage moves; do not trust a client-supplied player or slot id.
 
 ## Choose the filter and death policy
 

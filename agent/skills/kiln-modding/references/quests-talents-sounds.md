@@ -37,6 +37,17 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   `TalentEffect.Callback(apply, remove)`.
 - C#: `Skills.Register(new TalentTree {...})`, `Skills.HolderOf(player)`, `Skills.Unlock/Lock/Respec/Grant/Points/State/Has`,
   `TalentUnlockingEvent` (cancel with a `Reason`), `TalentChangedEvent`. Chat: `/talents`.
+- **A talent change from the player's own client (dev.32.9, mod API 0.2.37; client, hosted worlds only).**
+  `ClientSkills.Unlock(node)`, `Unlearn(node)` and `ResetAll()` (Kiln.Skills) ask for the change through the player's own input,
+  as the game's skill screens do, and the game pays the Runes. Ask `ClientSkills.CanRequest` (row `client.skill_input`,
+  `ClientSkills.RequestCapability`) first: it is off on a joined client, with the reason from `Capabilities.Why`; calling anyway
+  throws `KilnUnavailableException`. Each available call returns a `ClientSkillRequestResult`
+  (`Ok`, `Reason`, `Refusal`: `Busy`, `Stale`, `ModUnloaded`, `Rejected`; `Request`). **One request at a time for the whole client:**
+  wait until `Request.IsFinal`, then send the next. A final state is not "unlocked": the server checks the node, its links, the points
+  and the Runes, and the client shows its tree a few steps late, so read the tree afterwards (`ClientSkills.Nodes`, `Unlocked`,
+  `Find`). The server unlocks a node only next to one the player has: apply a saved loadout in passes. Sample `TalentLoadout`; page
+  `docs/kiln/services/skills.md` ("From the local player's client"). Not yet tried in a real game. `GameTree.GameRequest` stays a
+  clientless lab tool and refuses a player who has a client.
 
 ## Quests (`quests/*.json`, service Quests)
 Comments and trailing commas allowed.

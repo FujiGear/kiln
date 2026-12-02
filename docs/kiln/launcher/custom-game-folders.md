@@ -91,6 +91,10 @@ report carries it.
 
 Steam Deck Game Mode is not covered.
 
+**The game stops at its first loading screen** (NVIDIA with Wayland, with or without Kiln; seen after the game's
+Patch #2): the updated game waits for its window through Xwayland. Add `PROTON_ENABLE_WAYLAND=1 %command%` to
+Enshrouded's launch options in Steam, so Wine's own Wayland driver is used.
+
 ## Unknown game builds
 
 Kiln checks the executable against the build records of the installed runtime, or the runtime the launcher would
@@ -110,8 +114,7 @@ not ask again; a start from Steam's Play button asks in the game. Set `"policy":
 idle on unverified builds. Dedicated servers warn and continue under the default; a server start under
 `verified-only` backs the world up first ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
 
-**No, Cancel, Vanilla and Without mods with a modded world** (0.2.0-dev.32.8). The in-game question says it under the
-owner's question, and the launcher says it where you pick such a start:
+**No, Cancel, Vanilla and Without mods with a modded world** (0.2.0-dev.32.8). The in-game question says it below its own text, and the launcher says it where you pick such a start:
 
 > Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves.
 

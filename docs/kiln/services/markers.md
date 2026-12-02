@@ -73,7 +73,7 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
 ## World label styles and the diamond
 
 Since 0.2.0-dev.32.2, `MarkerSpec.TextStyle` selects a game's named text appearance for the **World** surface, and
-`MarkerSpec.ShowIcon` controls its diamond. Both are optional: `MarkerTextStyle.None` and `ShowIcon = true` keep today's
+`MarkerSpec.ShowIcon` controls its diamond. Both are optional: `MarkerTextStyle.None` and `ShowIcon = true` keep the default
 coloured, outlined 14-pixel label and diamond (scaled by Kiln's UI scale). Map icons and the compass strip are unchanged.
 
 ```csharp

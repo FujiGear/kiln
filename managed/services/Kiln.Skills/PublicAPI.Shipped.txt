@@ -1,4 +1,8 @@
 #nullable enable
+Kiln.ClientSkillAction
+Kiln.ClientSkillAction.ResetAll = 2 -> Kiln.ClientSkillAction
+Kiln.ClientSkillAction.Unlearn = 1 -> Kiln.ClientSkillAction
+Kiln.ClientSkillAction.Unlock = 0 -> Kiln.ClientSkillAction
 Kiln.ClientSkillLink
 Kiln.ClientSkillLink.Bidirectional.get -> bool
 Kiln.ClientSkillLink.Bidirectional.init -> void
@@ -67,6 +71,45 @@ Kiln.ClientSkillPoints.TreeNodes.get -> int
 Kiln.ClientSkillPoints.TreeNodes.init -> void
 Kiln.ClientSkillPoints.UnlockedNodes.get -> int
 Kiln.ClientSkillPoints.UnlockedNodes.init -> void
+Kiln.ClientSkillRefusal
+Kiln.ClientSkillRefusal.Busy = 1 -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRefusal.ModUnloaded = 3 -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRefusal.None = 0 -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRefusal.Rejected = 4 -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRefusal.Stale = 2 -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRequest
+Kiln.ClientSkillRequest.Action.get -> Kiln.ClientSkillAction
+Kiln.ClientSkillRequest.Cancel() -> bool
+Kiln.ClientSkillRequest.ConfirmedByHost.get -> bool
+Kiln.ClientSkillRequest.Id.get -> uint
+Kiln.ClientSkillRequest.IsFinal.get -> bool
+Kiln.ClientSkillRequest.Messages.get -> int
+Kiln.ClientSkillRequest.Node.get -> uint
+Kiln.ClientSkillRequest.State.get -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequest.Version.get -> uint
+Kiln.ClientSkillRequestResult
+Kiln.ClientSkillRequestResult.<Clone>$() -> Kiln.ClientSkillRequestResult!
+Kiln.ClientSkillRequestResult.ClientSkillRequestResult(bool Ok, string? Reason, Kiln.ClientSkillRefusal Refusal, Kiln.ClientSkillRequest? Request) -> void
+Kiln.ClientSkillRequestResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.ClientSkillRefusal Refusal, out Kiln.ClientSkillRequest? Request) -> void
+Kiln.ClientSkillRequestResult.Equals(Kiln.ClientSkillRequestResult? other) -> bool
+Kiln.ClientSkillRequestResult.Ok.get -> bool
+Kiln.ClientSkillRequestResult.Ok.init -> void
+Kiln.ClientSkillRequestResult.Reason.get -> string?
+Kiln.ClientSkillRequestResult.Reason.init -> void
+Kiln.ClientSkillRequestResult.Refusal.get -> Kiln.ClientSkillRefusal
+Kiln.ClientSkillRequestResult.Refusal.init -> void
+Kiln.ClientSkillRequestResult.Request.get -> Kiln.ClientSkillRequest?
+Kiln.ClientSkillRequestResult.Request.init -> void
+Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Applied = 4 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Cancelled = 8 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Consumed = 3 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Delivered = 5 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Queued = 1 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Sent = 2 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Superseded = 6 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.TimedOut = 7 -> Kiln.ClientSkillRequestState
+Kiln.ClientSkillRequestState.Unknown = 0 -> Kiln.ClientSkillRequestState
 Kiln.ClientSkills
 Kiln.GameNodeDefinition
 Kiln.GameNodeDefinition.Class.get -> string?
@@ -439,11 +482,18 @@ Kiln.TalentUnlockingEvent.Tree.get -> Kiln.TalentTree!
 [KILNX001]static Kiln.GameTreeSimResult.operator !=(Kiln.GameTreeSimResult? left, Kiln.GameTreeSimResult? right) -> bool
 [KILNX001]static Kiln.GameTreeSimResult.operator ==(Kiln.GameTreeSimResult? left, Kiln.GameTreeSimResult? right) -> bool
 const Kiln.ClientSkills.Capability = "skills.client_view" -> string!
+const Kiln.ClientSkills.RequestCapability = "client.skill_input" -> string!
+const Kiln.ClientSkills.RequestHoldMessages = 60 -> int
+const Kiln.ClientSkills.RequestQueueMilliseconds = 10000 -> int
 override Kiln.ClientSkillLink.GetHashCode() -> int
 override Kiln.ClientSkillNode.GetHashCode() -> int
 override Kiln.ClientSkillNode.ToString() -> string!
 override Kiln.ClientSkillPoints.GetHashCode() -> int
 override Kiln.ClientSkillPoints.ToString() -> string!
+override Kiln.ClientSkillRequest.ToString() -> string!
+override Kiln.ClientSkillRequestResult.Equals(object? obj) -> bool
+override Kiln.ClientSkillRequestResult.GetHashCode() -> int
+override Kiln.ClientSkillRequestResult.ToString() -> string!
 override Kiln.GameNodeInfo.Equals(object? obj) -> bool
 override Kiln.GameNodeInfo.GetHashCode() -> int
 override Kiln.GameNodeInfo.ToString() -> string!
@@ -478,11 +528,17 @@ static Kiln.ClientSkillNode.operator !=(Kiln.ClientSkillNode left, Kiln.ClientSk
 static Kiln.ClientSkillNode.operator ==(Kiln.ClientSkillNode left, Kiln.ClientSkillNode right) -> bool
 static Kiln.ClientSkillPoints.operator !=(Kiln.ClientSkillPoints left, Kiln.ClientSkillPoints right) -> bool
 static Kiln.ClientSkillPoints.operator ==(Kiln.ClientSkillPoints left, Kiln.ClientSkillPoints right) -> bool
+static Kiln.ClientSkillRequestResult.operator !=(Kiln.ClientSkillRequestResult? left, Kiln.ClientSkillRequestResult? right) -> bool
+static Kiln.ClientSkillRequestResult.operator ==(Kiln.ClientSkillRequestResult? left, Kiln.ClientSkillRequestResult? right) -> bool
 static Kiln.ClientSkills.Available.get -> bool
+static Kiln.ClientSkills.CanRequest.get -> bool
 static Kiln.ClientSkills.Find(uint id) -> Kiln.ClientSkillNode?
 static Kiln.ClientSkills.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillLink>!
 static Kiln.ClientSkills.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillNode>!
 static Kiln.ClientSkills.Points.get -> Kiln.ClientSkillPoints?
+static Kiln.ClientSkills.ResetAll() -> Kiln.ClientSkillRequestResult!
+static Kiln.ClientSkills.Unlearn(uint node) -> Kiln.ClientSkillRequestResult!
+static Kiln.ClientSkills.Unlock(uint node) -> Kiln.ClientSkillRequestResult!
 static Kiln.ClientSkills.Unlocked.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillNode>!
 static Kiln.GameNodeInfo.operator !=(Kiln.GameNodeInfo? left, Kiln.GameNodeInfo? right) -> bool
 static Kiln.GameNodeInfo.operator ==(Kiln.GameNodeInfo? left, Kiln.GameNodeInfo? right) -> bool

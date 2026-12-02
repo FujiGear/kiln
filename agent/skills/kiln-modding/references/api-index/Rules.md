@@ -108,7 +108,7 @@ enum: Off, Unlimited, BuildingArea
 - `static Of(EntityId player) -> NoClipState` — How NoClip stands for `player` now.
 - `const PermissionNode = "kiln.command.noclip" -> string` — The command's permission node (level Admin; a hosted world's host and the console have it).
 - `static Set(EntityId player, bool on) -> NoClipResult` — Turns Kiln's NoClip switch for `player` on or off.
-- `static SetQuietly(EntityId player, bool on) -> NoClipResult` `upcoming` — Turns Kiln's NoClip switch on or off without routine activation and deactivation chat notices.
+- `static SetQuietly(EntityId player, bool on) -> NoClipResult` `0.2.37` — Turns Kiln's NoClip switch on or off without the routine activation and deactivation chat notices (`NoClip.Set` and...
 
 ## NoClipEnd `0.2.2` — Why NoClip ended for a player (`PlayerNoClipEndedEvent`).
 enum: RuleEnded, Death, Teleport, Left `0.2.3`

@@ -100,7 +100,7 @@ mods/<folder or .zip>/
 kiln-eml is an **early plugin**. kiln-core's early step ([early_plugins.cpp](../../native/core/src/early_plugins.cpp))
 runs right after the native mods of phase `early`:
 - on the game's main thread, at the entry gate, before any game code;
-- before sigdb and hooks, and in safe idle too (EML needs no hooks and works on unverified builds);
+- before sigdb and hooks, and whenever the build policy lets mods run (an unverified build runs EML only after Yes, policy `any`, or on a dedicated server; after No or `verified-only` nothing of Kiln runs, kiln-eml included);
 - outside the loader lock, unlike EML.
 
 The early step:

@@ -7,10 +7,13 @@
  * it, with a KilnNativeContext.
  *
  * Phases (native.json "phase"):
- *   dllmain  loaded by the proxy inside its DllMain, under the loader lock, before the core exists (kiln/chain.ini
- *            [profile]). No init call: "init" must be absent. Risky (loader-lock deadlocks); the launcher warns.
- *   early    (default) at the start of kiln_boot, after paths, log and kiln.json; runs even in safe idle.
- *   boot     after Kiln's service DLLs and plugins ran (kiln_plugin_main, on_ready); runs without hooks too.
+ *   dllmain  loaded by the proxy's entry gate after the core's build decision, before the game's entry point
+ *            (kiln/chain.ini [profile]); its DllMain runs under the loader lock. No init call: "init" must be absent.
+ *            Risky (loader-lock deadlocks); the launcher warns.
+ *   early    (default) at the start of kiln_boot, after paths, log, kiln.json, the profile and the build decision;
+ *            runs when the build policy allows mods (not in a declined or verified-only idle start).
+ *   boot     after Kiln's service DLLs and plugins ran (kiln_plugin_main, on_ready); may run without resolved hook
+ *            definitions.
  *   world    at the first world step (the server world on a server, the first client world on a client); needs hooks.
  * Each load and init call is guarded by a structured-exception handler: a fault marks that mod failed, the game runs
  * on. Kiln never calls FreeLibrary on a native mod. Status goes to <kiln>/state/native.json.

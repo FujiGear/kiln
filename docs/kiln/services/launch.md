@@ -20,7 +20,7 @@ for themselves, so two ShroudForge backends never both start.
 | Release hold | `native/core/gates/sfi.json` (the held rows), `native/core/src/sfi_release_policy.{h,cpp}` (the `kiln-sfi.sf18` veto, a row held on one side only); [below](#the-held-row-and-the-kiln-sfisf18-veto) |
 | Internal | `native/core/src/launch_internal.h` (`kiln.internal.launch` v1: the ShroudForge-dialect owner, for Kiln's own services); `api.cpp` `load_one` designates it |
 | File | `kiln/state/launch.json` (the same record for the launcher and kiln-manage; nothing in the process reads it) |
-| Boot | `native/core/src/boot.cpp`: frozen after compat's early rules, before the native mods are discovered; a declined unverified start skips the chain. An unreadable image retains proxy fallback, and a boot that fails before the chain step still loads the chained DLLs after the error (once; `kiln_boot_with_chain`) |
+| Boot | `native/core/src/boot.cpp`: the launch state freezes after compat's early rules, before native mod discovery. A declined unverified start skips the chain. An unreadable image retains proxy fallback. A boot that fails before the chain step still loads the chained DLLs after the error (once; `kiln_boot_with_chain`) |
 | Rust | `crates/sfi/kiln-abi` (`services::kiln_launch`, generated); `crates/sfi/kiln-sfi/src/lib.rs` `read_launch`, `read_build_verified`, `Boundary::native_permission`, `Boundary::native_run`; `crates/sfi/kiln-sfi/src/native_manager/arming.rs` (when the native loader is armed); `crates/sfi/sfi-policy/src/native_selection.rs` `NativePermission`; `gpl/kiln-eml/kiln-eml/src/plugin.rs` `read_launch` and `kiln_mode.rs` (kiln-eml under `kiln`) |
 | kiln-manage | `crates/kiln-manage/src/sfi_backend.rs`: the kiln.json setting read and written as the core decides it (the launcher's side; no idle class); `sfi_plan.rs` (feature `sfi-scan`): the launch-plan producer; `sfi_inspection.rs`: kiln-eml's read-only archive inspector as the producer runs it |
 | Tests | `native/core/tests/test-launch.sh` (the decision table, the record and a 192-byte reader of it, readers and designations racing under TSan, the boot order cut out of boot.cpp with `build_verified` as the early plugins read it, the designation in `load_one`, native.policy and `build_verified` in `launch_boot.cpp`, the state file), `test-service-access.sh` (every view resolves `kiln.launch`, only the services' view `kiln.internal.launch`; nobody publishes either), `test-launch-wine.sh` (launch.json replaced atomically on the Windows code path under Wine, once per boot), `test-abi-headers.sh` (its layout as C and C++) |
@@ -188,7 +188,7 @@ again and refuses package by package (`crates/sfi/sfi-policy/src/launch_plan.rs`
   written by `kiln-manage`, for this executable's SHA-256 and side, requested and selected `kiln` with `kiln-eml` as
   its data writer;
 - no admitted package (`decision: "candidate"`) needs ShroudForge 1.8 (`requires180`, or a DLL on bridge ABI 2), unless
-  the release policy allows 1.8 and the plan says a final 1.8 exists. In this build the release policy never does
+  the release policy allows 1.8 and the plan says a final 1.8 exists. In 0.2.0-dev.32.9 the release policy never does
   (the `kiln-sfi.sf18` veto);
 - `game.archiveBaseOrigin`, when present, is one of `first-managed-unclassified`, `rebaselined-unclassified` and
   `unrecorded` (kiln-eml's read-only inspector's token for the archive base, never "vanilla"); a plan without it is

@@ -1,7 +1,9 @@
 # Writing a Kiln service
 
-No capability ships held by the client gate in 0.2.0-dev.29. Open rows still depend on their services, signatures and side; the [guided checks](../client-pass.md) remain the record of real-game behavior not yet confirmed.
-
+Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the
+release policy's `kiln-sfi.sf18`. Since 0.2.0-dev.32.6 a game build's record can also hold single features on that build,
+with a reason players read ([sigport.md](../sigport.md#holds)). Each release's notes list what a real game has not
+confirmed under "Not yet tried in a real game".
 
 A service is one capability (teleport, items, chat, ...) with three layers. Which services and features a build has
 available is generated from a boot's `capabilities.json`: [../status.generated.md](../status.generated.md). The template is `example`:
@@ -21,10 +23,11 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [assets.md](assets.md) | kiln.assets: mod resources, overrides, icons and retextures |
 | [audio.md](audio.md) | kiln.audio / Kiln.Audio: sounds, music, voice-over and narration |
 | [build.md](build.md) | kiln.build: world edits the game saves and replicates |
+| [build-blocks.md](build-blocks.md) | kiln.build / Kiln.Build: block queries and controlled breaking (since 0.2.0-dev.30.6) |
 | [caps.md](caps.md) | kiln.caps / Capabilities: what works here, and why not (in-core; every service has a row) |
 | [character-data.md](character-data.md) | Character data: per-character mod data, and what travels with a character |
 | [chat.md](chat.md) | kiln.chat: chat lines and commands |
-| [combat.md](combat.md) | kiln.combat: health, damage, healing, kills, god mode and combat events |
+| [combat.md](combat.md) | kiln.combat: health, damage, healing, kills, god mode and combat events; action speed per weapon category (`kiln.combat.speed`) and damage calculation (`kiln.combat.damage`, since 0.2.0-dev.32.9) |
 | [content.md](content.md) | kiln.content: registries and data packs |
 | [creatures.md](creatures.md) | kiln.creatures: one creature's values, variants, AI events, commands and arsenal rules |
 | [engine.md](engine.md) | kiln.engine: which exact game build runs (`identity`, `gate_stats`) against per-build engine profiles (`sigdb/engine/`); the Kiln-internal kiln.internal.engine table (engine reads and the engine's own write gate) for Kiln's own services |
@@ -32,12 +35,12 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [gems.md](gems.md) | Gems: how a gem works, changing one with a data pack, the `Gems` read API and gem events; with [gems-new.md](gems-new.md) (new gems, `Gems.Register`), [gems-forge.md](gems-forge.md) (forge actions from code) and [gems-sockets.md](gems-sockets.md) (sockets on rings, armour, shields) |
 | [gameplay.md](gameplay.md) | kiln.gameplay: player/world interaction events and protection zones |
 | [hooks.md](hooks.md) | kiln.hooks v2: one registry for every hook |
-| [item-costs.md](item-costs.md) | kiln.item_costs: exact costs from a selected slot, with receipts (since 0.2.0-dev.32) Guide: [modding/item-costs.md](../modding/item-costs.md). |
 | [items.md](items.md) | kiln.items: items in inventories |
 | [knowledge.md](knowledge.md) | kiln.knowledge: the game's knowledge, the vanilla journal, dialogue events, the client veto |
 | [client-building-input.md](client-building-input.md) | kiln.client / BuildingInput: the local player's building input (select, place, remove, undo, dismantle) on game client 26430625, hooked at the first request (since 0.2.0-dev.30.3) |
 | [markers.md](markers.md) | kiln.markers / Kiln.Markers: markers on the game's map, Kiln's compass strip and world labels, following an entity, server markers to players with Kiln |
 | [pins.md](pins.md) | kiln.pins v1: read/create/remove the current player's own character map pins, copied snapshots and sampled per-tick events; client only, writes at Pre; C# `Markers.Pins` (Kiln.Markers) and the Gate kind `personalPins` |
+| [places.md](places.md) | Places (Kiln.Blocks): the game's named places at a position, and `PlaceChangedEvent` (since 0.2.0-dev.31.35, mod API 0.2.32) |
 | [map.md](map.md) | kiln.map / Kiln.Map: the world map's view (centre, zoom, screen and world), clicks on it with the marker under the cursor, Kiln's right-click menu entries, map actions (an entry's server half with its permission check) |
 | [net-steam-messages.md](net-steam-messages.md) | kiln.net / SteamMessages: Steam peer-to-peer messages on leased Steam channels, each lease its owner's (since 0.2.0-dev.30.3; C# mods opt in with `"steamMessages": true`) |
 | [npcs.md](npcs.md) | Friendly NPCs and quests in the game's own UI |
@@ -46,8 +49,10 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [survivors.md](survivors.md) | kiln.survivors: recruit roster survivors, give their summon tool, summon them into a base, assign beds (since 0.2.0-dev.31) |
 | [pacing.md](pacing.md) | kiln.pacing: where the game waits, and its task pools |
 | [player-state.md](player-state.md) | Player state and actions |
+| [player-storage.md](player-storage.md) | Kiln.Items: persistent storage for every player (a quiver, a spellbook, an extra bag) that is not part of the backpack (since 0.2.0-dev.30.7, mod API 0.2.16) |
 | [playeranim.md](playeranim.md) | kiln.playeranim / PlayerAnimStates: mods' states in the player's animation graph, merged at boot, the same on the server and every client |
 | [villager-moves.md](villager-moves.md) | villager combat's animation side: the player's combat machines merged into the villager graph (kiln.playeranim), the move sets per fight style (VillagerMoves) |
+| [villager-bodies.md](villager-bodies.md) | villager combat bodies and the villager death guard: which villagers can fight in a start, what their template gets, how Kiln keeps a fighting villager alive (since 0.2.0-dev.31.33) |
 | [players.md](players.md) | kiln.players: who is on the server |
 | [progression.md](progression.md) | kiln.progression: levels, experience, skill tree, skill points |
 | [quests.md](quests.md) | Kiln.Quests: the quest engine behind the game's own quest UI |
@@ -68,10 +73,11 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [tool-payment.md](tool-payment.md) | Terrain-tool placement: pool-item costs, normal building supplies and exact native undo refunds (since 0.2.0-dev.30.5) |
 | [tools.md](tools.md) | Building tools: typed tool/brush/pool blocks, owned material observations and presentation qualification limits (since 0.2.0-dev.30.5) |
 | [types.md](types.md) | kiln.types: the game's types, systems, events and components by name |
+| [ui.md](ui.md) | kiln.ui, native side: window size constraints, the main menu's footer line, overlay images, looks and fonts, drag and drop, docking, popup panels and slot subscriptions (the managed guide is [../ui.md](../ui.md)) |
 | [vfx-cook.md](vfx-cook.md) | VFX blocks: the builder |
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
-| [world.md](world.md) | kiln.world: ECS programs, entity and component access, teleport |
+| [world.md](world.md) | kiln.world: ECS programs, entity and component access, teleport; `template_component` reads the entity's template value (since 0.2.0-dev.32.9) |
 | [worldtables.md](worldtables.md) | kiln.worldtables: the game's shared building-material tables |
 
 ### Service pages added in dev.28
@@ -85,8 +91,6 @@ row above and grows its own page.
 | [terrain.md](terrain.md) | `Kiln.Terrain`: bounded terrain overlays (a vein, a mound, a tunnel) applied once per world with a ledger of owned blocks; managed only, over kiln.build Guide: [modding/terrain-tiles.md](../modding/terrain-tiles.md). |
 | [boot.md](boot.md) | kiln.boot (in-core): `Mod.OnBoot`'s one generation per process; the table, the collector contract (bind, prepare, destroy), `activation_fault`, exit code 0x4B01, `state/boot.json` |
 | [creature-control.md](creature-control.md) | kiln.creature_control / CreatureControl: the one broker that owns a controlled creature body's AI-off layer and SteeringAgent; leases for pets, mounts, vehicles and NPC brains |
-| [pets.md](pets.md) | Kiln.Pets / kiln.pets (dev.32): the pet framework: owned records, bodies through the broker, the native guard and target rule, revive with cost receipts, the owner's view and bar; every behaviour choice is the mod's Guide: [modding/pets.md](../modding/pets.md). |
-| [taming.md](taming.md) | Kiln.Taming (dev.32): the taming framework: attempts with exact-cost steps and receipts, replay-safe requests, timeouts, refund policies, tames bound to Kiln.Pets records, and the game's own taming as mechanism (NativeTaming); every policy is the mod's Guide: [modding/taming.md](../modding/taming.md). |
 | [systems.md](systems.md) | `Kiln.Systems` / kiln.world v4: Before, After and Replace on the game's own ECS programs, per slice or per entity; entity views, write events, attribute formulas |
 
 ### Service pages added in dev.29
@@ -103,11 +107,31 @@ row above and grows its own page.
 | [camera.md](camera.md) | kiln.camera / `Kiln.Camera`: maintained stock-mode locks, render-only paths, follow profiles, lens and shake, final visual snapshots and projection helpers (since mod API 0.2.17) |
 | [client-crosshair.md](client-crosshair.md) | kiln.client.crosshair / `Crosshair` (Kiln.Client): a read-only copy of the game client's own crosshair hit (hit or miss, position, normal, distance, entity, voxel material) with session, step, sequence and age; any thread (since mod API 0.2.22) |
 | [client-game-input.md](client-game-input.md) | kiln.client.game_input / `GameInput` (Kiln.Client): the local player's game actions after the game resolved its input, pressed or released for one input step, repeated at an interval; menu, Kiln-UI and focus gates; stale presses cleared by Kiln (since mod API 0.2.28) |
-| [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted or joined; the server checks and pays the Runes; one request at a time, confirmed by the hosted world or the replicated tree (since mod API 0.2.37) |
 | [mod-values.md](mod-values.md) | `Kiln.ModValues` / kiln.mod-values: mods' own per-character counters, currencies and experience with levels; server ledger saved with the character, the owner's synced copy, carried progress |
 | [server-ui.md](server-ui.md) | `Kiln.ServerUi` / `kiln:server-ui` (Kiln.Blocks): windows a server mod offers its players, drawn in the Kiln menu's Server section; every message checked on the server, masked fields sealed with HPKE to the server's key, sensitive links to the client's (since mod API 0.2.30) |
 | [villager-combat.md](villager-combat.md) | `VillagerCombat` (Kiln.Creatures): a mod's orders to villagers with a combat body (escort, hold, watch, attack, stand), the two brains one at a time (kiln.routines' worker skip, kiln.creatures' enemy brain gate), downings and their events (since mod API 0.2.30) |
 | [routines.md](routines.md) | kiln.routines / `Routines`, `RoutineBlock` (Kiln.Blocks): villager day plans (windows of the game day with the game's own idle, roam, sit, inspect and sleep tasks), keep-awake, manual commands that suspend a plan until `Resume`, assignments saved with the world |
+
+### Service pages added in dev.32
+
+| Page | What |
+|---|---|
+| [item-costs.md](item-costs.md) | kiln.item_costs: exact costs from a selected slot, with receipts (since 0.2.0-dev.32). Guide: [modding/item-costs.md](../modding/item-costs.md). |
+| [pets.md](pets.md) | Kiln.Pets / kiln.pets (since 0.2.0-dev.32): the pet framework: owned records, bodies through the broker, the native guard and target rule, revive with cost receipts, the owner's view and bar; every behaviour choice is the mod's. Guide: [modding/pets.md](../modding/pets.md). |
+| [taming.md](taming.md) | Kiln.Taming (since 0.2.0-dev.32): the taming framework: attempts with exact-cost steps and receipts, replay-safe requests, timeouts, refund policies, tames bound to Kiln.Pets records, and the game's own taming as mechanism (NativeTaming); every policy is the mod's. Guide: [modding/taming.md](../modding/taming.md). |
+| [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted worlds only (a joined client is refused with reason `session`); the server checks and pays the Runes; one request at a time, confirmed by the hosted world (since mod API 0.2.37) |
+| [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`, experimental `KILNX032`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
+
+### Kiln-internal pages
+
+These describe seams between Kiln's own parts. No mod or plugin can use them.
+
+| Page | What |
+|---|---|
+| [eml-archive.md](eml-archive.md) | `kiln.eml.archive` v1: the seam of Kiln's interpreter for ShroudForge mods into kiln-eml's startup pass (declarations only) |
+| [eml-startup.md](eml-startup.md) | `kiln.eml.startup` v1: the startup handshake between kiln-eml and Kiln's interpreter for ShroudForge mods (kiln-sfi); an early export only |
+| [eml-values.md](eml-values.md) | `kiln.eml.values` v1: the typed-value seam of Kiln's interpreter for ShroudForge mods (the mutable graph and the protected Lua-object reader) |
+| [engine-call-recipes.md](engine-call-recipes.md) | the format and review checklist of the reviewed engine calls that Kiln's own services make inside a held write gate (`kiln.internal.engine`; [engine.md](engine.md)) |
 
 ## Native rules
 - `kiln_plugin_main(api, owner, info)`: check `api->abi_version == KILN_ABI_VERSION`, resolve symbols with
@@ -130,7 +154,9 @@ row above and grows its own page.
   the mods load.
 - Threads: game state only on the tick thread, in Pre (no world jobs running) or Post (after `WaitWorldJobs`), or
   inside an ECS program update with declared access. Calls from managed mods arrive on the tick thread.
-- Tables only grow at the end; bump the version for additions. Strings are UTF-8 `KilnStr`. Entities are
+- Tables only grow at the end. A new member is announced by a larger `header.size`: callers check it before reading the
+  member, and the member's `since` mark names the release. The table's version changes only when an existing member's
+  meaning changes. Strings are UTF-8 `KilnStr`. Entities are
   `KilnEntity` (u32). Positions `KilnVec3` in metres (engine: 32.32 fixed, `round(m * 2^32)`).
 - Names you define in sigdb are prefixed with your service: symbols `items/InventoryCommit`, constants
   `items/tx.size`. Unprefixed names belong to the core file (`SimStep`, `world.storage`, `GetEntityTransform`, ...)

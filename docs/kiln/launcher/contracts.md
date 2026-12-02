@@ -38,7 +38,7 @@ Machine-readable copies:
 | `<game>/kiln/unverified-start.json` | launcher (0.2.0-dev.32.7), for a start whose unverified-build question the player answered with Continue; any other start removes it | kiln-core (client; reads and deletes it at every start) | `{"build": "<exe sha256, lower case>", "created": <unix seconds>, "nonce": "<32 random hex>"}`; counts for that exe only when `--kiln-unverified-start=<nonce>` is also in this process's command line (Steam's per-launch `steam://run` args or the direct command, never saved launch options), at most 10 minutes old (60 s ahead), and only where the core would ask (policy `ask`, no play-once no-mods): the game then does not ask again. A file left after a failed handoff or early boot error cannot answer a later Steam Play start, which has no nonce (`kiln_manage::launch::write_unverified_answer`, `native/core/src/config.h` `launcher_allowed_unverified`) |
 | `<game>/kiln/chain.ini` | installer ([chain]), activation ([profile]) | proxy | section 5.3, `fixtures/ini/chain/`, `examples/chain.ini` |
 | `<game>/kiln/chain/once.ini` | launcher (launch mode once) | proxy | section 5.3, `examples/once.ini` |
-| `<game>/dinput8-chain.ini` | EMF's installer | proxy (EMF rules) | EMF `docs/modding/other_mods.md` |
+| `<game>/dinput8-chain.ini` | EMF's installer | proxy (EMF rules) | `docs/modding/other_mods.md` in matenm/emf-enshrouded |
 | `native.json` (mod folder) | mod author | native loader, launcher | `native.schema.json`, `examples/native.json`, `native-plain.json` |
 | `<configDir>/native.json` | launcher | native loader | `native-state.schema.json`, `examples/native-state.json` |
 | `<configDir>/.schema/<file>.json` | Kiln.Api `Config.Register`, kiln-emf | launcher | `config-schema.schema.json`, `examples/config-schema*.json` |
@@ -750,7 +750,7 @@ copies files: it never links or runs an engine's code.
   SEH guard). `init`: an export of `dlls[0]`, called once right after it loads as
   `int __cdecl init(const KilnNativeContext*)` (`native/core/abi/kiln_native.h`); `null` = a plain DLL mod, only
   loaded. Return 0 ok, 1 failed, 2 unsupported. `init` must be null for phase `dllmain`.
-- Phases: `dllmain` (proxy, chain.ini `[profile]`, no init), `early` (start of kiln_boot, also in safe idle), `boot`
+- Phases: `dllmain` (loaded by the proxy's entry gate after Kiln's build decision, chain.ini `[profile]`, no init), `early` (start of kiln_boot, after the build decision; runs when the build policy allows mods), `boot`
   (after Kiln's services and plugins), `world` (first world step, needs hooks; skipped in safe idle).
 - Ordering: the managed resolver's rules: `requires` = required dependency (any version), `after` = loadAfter,
   `before` = loadBefore, `incompatible`; ties by id; cycles fail their members.

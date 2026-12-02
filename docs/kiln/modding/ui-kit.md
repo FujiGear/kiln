@@ -3,8 +3,9 @@
 Kiln's own menu pages (Keys, Server, Conflicts, Tools, Commands) are drawn with one small kit: a list "book" beside a
 framed inspector, a head with the screen title and a counter, captions with the diamond-tipped rule, key and value
 pairs, wrapped and cut text in the game's type, the game's icons, badges, a thin scroll rail, rows drawn by hand with
-the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 that kit is public: `UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
-when Kiln's look changes.
+the game's hover and focus sounds, and an empty state. The public `UiKit` class (mod API 0.2.37) supplies that kit.
+Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them when
+Kiln's look changes.
 
 This page shows how to put a window together with it. The pieces it builds on are in
 [game-look-ui.md](game-look-ui.md): the window frame, UI units and the scale, the tokens, the text styles, the game's
@@ -26,8 +27,11 @@ in your project ([analyzers.md](analyzers.md#kilnx033)):
 </PropertyGroup>
 ```
 
-A mod built with the 0.2.0-dev.32.9 dev kit (or later) asks for that release's mod API, so an older Kiln, which has no
-`UiKit`, refuses to load it instead of failing at the first call.
+## Which Kiln you need
+
+A mod built with the 0.2.0-dev.32.9 dev kit declares `"apiVersion": "0.2.37"`, so an older Kiln, which has no
+`UiKit`, refuses to load it instead of failing at the first call. Add `"kiln": ">=0.2.0-dev.32.9"` to the manifest's
+`dependencies` too, so players see the floor in plain words ([manifest.md](manifest.md#versions-and-ranges)).
 
 ## The window
 
@@ -72,10 +76,11 @@ a screen sized for 1080p (1560 x 860, say) still fits at the player's largest Ki
 | The search line, the list, the foot | `k.BookLayout(book)` → `(Search, List, Foot)` |
 | The foot's hairline and range counter ("12–19 of 46") | `k.BookFoot(foot, k.RangeText(list))` (answers the foot's middle, for a button) |
 | The inspector's motif, caption and heading | `k.InspectorTop(info, iconPath, caption, heading)` (answers where the body starts) |
+| ... with an item's icon or your mod's in the motif | `k.InspectorTop(info, picture, caption, heading)`: any `UiImage` (`Ui.ItemImage(item)`, `ModIcons.Image(icon)`); Kiln's emblem for null |
 | A paragraph | `k.Paragraph(x, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines, 1.36f)` |
 | A caption with the diamond-tipped rule | `k.Divider(x0, x1, y, caption, trailing)` (at the cursor: `ui.SectionDivider`) |
 | A key and value over a hairline | `k.Pair(x0, x1, y, key, value)` (at the cursor: `ui.ValueRow`) |
-| The inspector's foot buttons | `k.InspectorFootBottom(info)`, then `ui.PlaceNextWidget` and `ui.ActionButton` |
+| The inspector's foot buttons | `k.InspectorFootBottom(info)` (`UiKit.InspectorFootUnits` is its distance from the inspector's bottom edge, in units), then `ui.PlaceNextWidget` and `ui.ActionButton` |
 | Nothing to list | `k.EmptyState(list, title, hint, action)` |
 
 The inspector's text starts 35 units in from its sides: `info.X + k.U(35)` to `info.X + info.Width - k.U(35)`. Leave
@@ -140,6 +145,56 @@ if (clicked) _chosen = i;
 arrives and its focus sound when navigation lands on it (once per arrival). `Tile` is Kiln's Conflicts and Server
 records. `k.Focus(x0, y0, x1, y1)` draws the outline alone, only while navigation shows.
 
+### Item slots you handle yourself
+
+`ui.ItemSlotTile` is the game's item slot as a widget: it takes its own clicks. A page with drag and drop (a backpack
+beside a storage list, a crafting grid) handles the slots' input itself, so it draws them with `k.ItemSlot` instead: the
+same look from the same code (the slot's shape and outline, a rarity's tint, the icon, the hover glow, the pressed look, a
+chosen slot's gold outline, the focus outline while navigation shows), drawn only. Give it the state of your own area,
+and a count for its corner:
+
+```csharp
+for (var i = 0; i < slots.Count; i++)
+{
+    var x = x0 + i * (side + k.U(10));
+    var (clicked, item) = k.Hit("##bag" + i, x, y, x + side, y + side);
+    if (clicked) _chosen = i;
+    if (_dragging && PointerOver(x, y, side)) item = item with { Hovered = true };   // the slot a drag is over looks hovered
+    var corner = slots[i].Count > 1 ? UiKit.CountText(slots[i].Count) : null;
+    k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(slots[i].Item), i == _chosen, item, corner: corner);
+}
+```
+
+`k.ItemSlot` plays no sound (`Hit` does) and lays nothing out. The corner is a count or a short word ("Split") on a dark
+plate in the slot's bottom right corner, at the player's text scale while the slot holds it and smaller where it would
+not (never cut: a cut count reads as another number); `UiKit.CountText(count)` makes a count short enough for it (9,999,
+then 12.4k, 3.1M), in the player's culture. It is a new string each call: keep it while the count stays the same.
+`rarity:` tints the slot, `disabled: true` dims it.
+
+## The window's foot
+
+Kiln's pages end in a hint bar of the device the player uses. When your foot also holds a message, measure the bar first
+(`ui.MeasureHintBar(hints)`: its width with this frame's key caps or controller glyphs), give the message what is left
+and place the bar at the right:
+
+```csharp
+var (barW, _) = ui.MeasureHintBar(Foot);
+float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
+var barX = Math.Max(foot.X, right - barW);
+var badgeW = k.BadgeWidth("Synced");
+k.Badge(x + badgeW, cy, "Synced", UiTone.Ok);
+x += badgeW + k.U(12);
+var shown = k.Fit(_message, GameTextStyle.UiControl, 21, Math.Max(0, barX - k.U(24) - x));
+k.Text(x, cy - k.Measure(shown, GameTextStyle.UiControl, 21).Height / 2, shown, GameTextStyle.UiControl, 21, UiToken.Sub);
+ui.PlaceNextWidget(barX, foot.Y, right, foot.Y + foot.Height);
+ui.HintBar(Foot);
+```
+
+Measure it every frame: the player switching between the keyboard and a controller changes its width. A bar placed in a
+rectangle narrower than its measure drops whole hints from its start (the end, Choose and Back, stays). `k.BadgeWidth(text)`
+is the width `k.Badge` gives a badge, for laying out what goes before it. Kiln's own menu cuts its footer line the same
+way.
+
 ## Text
 
 `k.Text(x, y, text, style, size, ink)` draws one of the game's type styles (`GameTextStyle.UiScreenTitle`,
@@ -149,6 +204,7 @@ takes (1.2 em, so rows keep Kiln's rhythm with any font), `k.Fit(text, style, si
 `k.Tip(x, y, text, right)` shows the whole of a cut name while the row is hovered or focused. `k.Paragraph` wraps (and
 cuts at `maxLines`); `k.LinesIn(height, ...)` says how many lines fit above a foot. The player's text scale is in every
 size already; `k.TextGrow` is how much to grow the height of rows that hold text (Kiln's settings rows do).
+`k.TokenColor(token, alpha)` is a colour token's colour (its alpha times `alpha`), for your own `ui.*` calls.
 
 ## The game's art, your icon
 
@@ -165,8 +221,12 @@ size already; `k.TextGrow` is how much to grow the height of rows that hold text
 - `k.ModPicture(Context.Id, x, y, size)` draws your mod's icon as Kiln's Mods and Settings pages show it (your
   `mod-icon.png`, else the Kiln emblem: [mod-icons.md](mod-icons.md); the kit looks it up once);
   `ModIcons.Image(icon)` is the same picture as a `UiImage`.
-- `k.Badge(right, cy, text, tone)` places a state badge by its right edge; `k.ScrollRail` is the thin rail for a region
-  you scroll yourself.
+- `k.InspectorTop(info, picture, caption, heading)` puts a picture of yours in the inspector's motif instead of a game
+  icon: an item's icon (`Ui.ItemImage(item)`), your mod's (`ModIcons.Image(icon)`), any `UiImage`, in full colour, its art
+  fitted in the motif; Kiln's emblem for null.
+- `k.Badge(right, cy, text, tone)` places a state badge by its right edge, sized to its words at the player's text scale
+  (`k.BadgeWidth(text)` is its width; `maxWidth:` cuts the words with "…" past that many pixels); `k.ScrollRail` is the
+  thin rail for a region you scroll yourself.
 
 ## Names, pickers and the controller
 
@@ -175,14 +235,15 @@ Kiln's pages follow a few rules; follow them and your window reads like theirs.
 - **Names, never ids, in rows.** A row shows what the player knows: an item's, creature's or ability's `DisplayName`
   (`Items.DisplayName(item)`, [display-names.md](display-names.md)), never `game:wood_logs` or `0x1a2b3c4d` and never an id
   line under the name. Show an id only on hover (`ui.InfoTip`) or in a raw view the player opens on purpose.
-- **Pick, don't type.** A choice is a `Dropdown`, a `Toggle`, a `ValueSlider`, item slots (`ItemSlotTile`) or a list to
-  pick from, not a text field the player types an id, an enum or a time into. Text fields are for words that are the
-  player's own (a name, a search).
+- **Pick, don't type.** A choice is a `Dropdown`, a `Toggle`, a `ValueSlider`, item slots (`ItemSlotTile`, `k.ItemSlot`)
+  or a list to pick from, not a text field the player types an id, an enum or a time into. Text fields are for words that
+  are the player's own (a name, a search).
 - **Words with colour.** A state is a badge with its words (`StateBadge`, `ListRow`'s `Badge` and `Tone`), never a colour
   alone.
 - **The controller works everywhere.** Every action is a widget or a `k.Hit` area, so the d-pad reaches it; give the safe
   choice `DefaultFocus`; draw the hints of the device the player uses with `ui.HintBar` at the window's foot (`ui.PlaceNextWidget`
-  over a strip `k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f` units tall), and focus visuals only while `k.NavVisible`.
+  over a strip `k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f` units tall; with a message beside it, see
+  [the window's foot](#the-windows-foot)), and focus visuals only while `k.NavVisible`.
 - **Kiln's sizes.** Use the tokens' metrics (`UiMetric.ButtonHeight`, `ControlHeight`, `LibraryRow`, `PanelPadding`) and
   colours (`UiToken.*`) instead of numbers and colours of your own, so the player's size and text settings reach your
   window.
@@ -190,7 +251,8 @@ Kiln's pages follow a few rules; follow them and your window reads like theirs.
 ## Seeing it without the game
 
 The repository's UI preview draws a sample mod screen made only of the kit and the widget set (the stock view of a
-ledger-like mod, its empty state, a controller, the largest size):
+ledger-like mod with backpack slots drawn by hand and a message beside the hint bar, its empty state with the mod's icon
+in the motif, a controller, the largest size):
 
 ```sh
 tools/ui-preview/preview.sh --shell-scene ui-kit            # also ui-kit-empty, ui-kit-controller, ui-kit-max, or all

@@ -35,7 +35,7 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 | `crashes` | Kiln's crash reports, newest first, the text with a filter; from the folder (`logs_crash_reports`) while the server is stopped | crash_reports |
 
 **Kilnwarden-only pages (0.2.0-dev.31.33).** These are in `@kiln/admin-ui` for Kilnwarden's panel and are listed
-nowhere in the Kiln Launcher (owner, 2026-11-29; the host decides which pages it lists):
+nowhere in the Kiln Launcher (the host decides which pages it lists):
 
 | Page (route) | What | Ops |
 |---|---|---|
@@ -225,8 +225,8 @@ web harness) at 1280×800.
 - Screenshots: `node tools/launcher/admin-shots.mjs [--server lab] [--prefix mock-]` → `.out/launcher/admin-shots/`.
 
 ## Pickers instead of text boxes (0.2.0-dev.31.34)
-A box that takes a value from a known set, or a value with a shape, is a visual control (owner 2026-11-29; the first
-report was AlphaNovaLight's, who found "Variant id or template name" on Kilnwarden's Raids > New group). One shared set,
+A box that takes a value from a known set, or a value with a shape, is a visual control (Kilnwarden's Raids > New group once asked for a
+"Variant id or template name" in a text box). One shared set,
 `launcher/src/admin/pick/`, used by every page:
 
 | Piece | What it is | Data |
@@ -256,8 +256,8 @@ Rules every picker keeps:
   tokens only, so a host's theme layer styles them.
 
 ### How a picker looks (0.2.0-dev.31.35)
-The owner's words for them: "modern, sleek, animated, and clean", and "I hate showing things like
-'Material_T2_Ore_Copper'". What follows from that, and where it is:
+A picker is modern, sleek, animated and clean, and never shows a raw id such as `Material_T2_Ore_Copper`.
+What follows from that, and where it is:
 
 - **The name always wins.** A row is two lines: the name on the first, whole (it wraps before it is cut), and under
   it, muted, the row's facts (kind, level, rarity) and its id. In 31.34 the facts and the id did not shrink, so in a
@@ -325,8 +325,8 @@ villager), or where the kind has none a drawing of the creature's type, ours: `b
 `humanoid` (Scavenger, Cyclops, Drak, the players' side; kind villager), else the plain creature glyph (Ancients'
 constructs, HitAll and factions the game adds later). The tile carries the type as `data-glyph`. The portraits themselves are kiln-eml's rendered stills
 ([../emf-portraits.md](../emf-portraits.md)) from the client's render models, which a dedicated server's archives do not
-have: the gameart-cdn lane's PORTRAITS.md has the plan (the owner's client renders a pack per game build, the asset API
-serves it to every host).
+have. A shared portrait pack must be rendered from a client archive for that game build and served at the configured
+root. Where a portrait is absent, the tile keeps its glyph fallback.
 
 Checks: `unit/admin-pick-logic.test.ts` (search, groups, keys, raw ids, steppers), `admin-entity-picker.test.tsx` (the
 combobox as drawn, the raw-id box, the fallback), `admin-creature-picker.test.tsx`, `admin-item-picker.test.tsx`,
@@ -336,8 +336,8 @@ guess, the host's game names); `tests/admin-pickers.spec.ts` runs them in a real
 Raids, Teams, Bases and the 390 px checks, the launcher's mock for the rest: a row's name whole in a narrow column, the
 list's place, the sheet, the states). `tests/admin-picker-goldens.spec.ts` compares golden screenshots of the key
 states at 1440 and 390 px (Linux renders; the mocks' invented content on fallback tiles, never game art; redraw with
-`--update-snapshots` after a change that is meant to be seen). `tests/admin-picker-shots.spec.ts` draws the owner's
-review set, only with `SHOTS=<dir>`; with `KILN_SHOT_ART=<the launcher's game art folder>` the shots show the game's
+`--update-snapshots` after a change that is meant to be seen). `tests/admin-picker-shots.spec.ts` draws the review
+set, only with `SHOTS=<dir>`; with `KILN_SHOT_ART=<the launcher's game art folder>` the shots show the game's
 own icons and names, handed to the page by request interception (read where they are, never copied).
 
 ## The @kiln/admin-ui package
@@ -420,7 +420,7 @@ every module the entry reaches for a style attribute in an HTML string, `setAttr
 and `eval`.
 
 ## Kilnwarden-only features (0.2.0-dev.31.33)
-The admin deck-out is for Kilnwarden's panel alone (owner, 2026-11-29): the ops may live in Kiln.Admin and the pages and
+The admin deck-out is for Kilnwarden's panel alone: the ops may live in Kiln.Admin and the pages and
 panels in this package, which Kilnwarden vendors, but the Kiln Launcher's own host does not list or show any of them.
 The gate is `src/admin/catalog.ts`; nothing else decides it.
 

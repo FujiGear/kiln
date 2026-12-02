@@ -183,7 +183,7 @@ internal sealed class PageConflicts : IKilnPage
         {
             var words = _records is null ? KilnText.T("conflictspage.reading")
                 : _unavailable ? KilnText.T("conflictspage.unavailable") : KilnText.T("conflictspage.none");
-            d.Badge(x0 + d.Measure(words, GameTextStyle.UiSecondary, 17).W + d.U(36), y + d.U(16), words, _unavailable ? UiTone.Neutral : UiTone.Ok);
+            d.Badge(x0 + d.BadgeWidth(words), y + d.U(16), words, _unavailable ? UiTone.Neutral : UiTone.Ok);
             y += d.U(48);
         }
         for (var i = 0; i < records.Count; i++)
@@ -336,8 +336,8 @@ internal sealed class PageConflicts : IKilnPage
             }
             marks.Add(y + d.U(10));
             var iy = y;
-            if (c.Effective) d.Badge(tx + d.Measure(KilnText.T("conflictspage.effective_badge"), GameTextStyle.UiSecondary, 17).W + d.U(36),
-                iy + ch / 2 + d.U(2), KilnText.T("conflictspage.effective_badge"), UiTone.Ok);
+            if (c.Effective) d.Badge(tx + d.BadgeWidth(KilnText.T("conflictspage.effective_badge")), iy + ch / 2 + d.U(2),
+                KilnText.T("conflictspage.effective_badge"), UiTone.Ok);
             else
                 d.Text(tx, iy, KilnText.T(rec.Live ? "conflictspage.holds" : c.BeforeKiln ? "conflictspage.before_kiln"
                         : i == rec.Changes.Count - 1 && rec.Winner is null ? "conflictspage.last" : "conflictspage.earlier")

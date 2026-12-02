@@ -375,7 +375,7 @@ and `kiln.log`. Dedicated servers only: on a game client `update_stage`, `update
 
 ### Places, spawners, groups and raids (0.2.0-dev.31.33)
 
-Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its `@kiln/admin-ui` pages are
+Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pages are
 `AdminSpawnersPage` and `AdminRaidsPage`, and `launcher/src/admin/api/creatures-admin.ts` has the typed calls.
 - **Files.** `kiln/data/kiln-admin/places.json`, `spawners.json`, `groups.json`, `raids.json`: `{"format": 1, "<kind>":
   [...]}`, written atomically at every change. Each change logs one `kiln-admin:` line. Names are 1 to 48 characters;
@@ -418,7 +418,7 @@ Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its 
 
 ### Teams, PvP, bases and protected objects (0.2.0-dev.31.33)
 
-Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its `@kiln/admin-ui` pages are
+Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pages are
 `AdminTeamsPage` and `AdminBasesPage` (and the Zones page's new fields, shown only where the host calls
 `setProtectFeaturesShown(true)`), and `launcher/src/admin/api/protect-admin.ts` has the typed calls. Kiln provides the
 mechanism (Kiln.PlayerHostility, Kiln.Gameplay's zones, kinds and object protections, Kiln.Bases); who owns what and
@@ -470,8 +470,8 @@ docs/re/admin-protect.md 4).
   are for leaders; an invite lasts 5 minutes and is told to the invited player. Player names are not unique: a name two
   online players share (any case) is refused for an invite, and a name two members share for remove and lead, with "ask
   for their SteamID64" (nobody's SteamID64 is shown to another player). `/team` only: lines starting with
-  `!team` are not taken (owner, 2026-11-29; `TeamRules.AcceptBangTeam` is the one switch).
-- **Protected bases.** Off until an admin turns protection on for a base (owner, 2026-11-29). A base's record is kept by
+  `!team` are not taken (`TeamRules.AcceptBangTeam` is the one switch).
+- **Protected bases.** Off until an admin turns protection on for a base. A base's record is kept by
   one of its Flame Altars' own ids (`BaseAltar.Id`, saved with the altar; a base's id changes when an overlapping altar
   comes or goes). Protection is a Kiln.Gameplay box zone on the base's box, refusing strangers (not the team's members
   now, not the listed players, not admins unless `allowAdmins` is off): building, dismantling and digging when `build`;
@@ -744,8 +744,8 @@ ops and topics a user may have.
 
 ## 13. Server stats, the combat tally and the players' session fields (0.2.0-dev.31.33)
 Additions for Kilnwarden's admin deck-out, all within kap/1 (new ops, a new topic, new optional fields). They are
-Kilnwarden's: the Kiln Launcher's own admin pages do not list or show them (owner, 2026-11-29;
-`launcher/src/admin/catalog.ts` has the gate). Typed calls: `launcher/src/admin/api/stats-admin.ts`; the code is in
+Kilnwarden's: the Kiln Launcher's own admin pages do not list or show them (`launcher/src/admin/catalog.ts` has the
+gate). Typed calls: `launcher/src/admin/api/stats-admin.ts`; the code is in
 `mods/Kiln.Admin/Ops.Stats.cs`, `Ops.Tally.cs` and `Ops.Players.cs`.
 
 | Op | Arguments | Result |

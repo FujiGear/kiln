@@ -141,7 +141,7 @@ or a web panel says changes which program the launcher or kilnctl runs (Kilnward
 
 | Where the server runs | Requested restarts (and the update first) | Crash restarts | While |
 |---|---|---|---|
-| Started by the Kiln Launcher (Windows or Linux) | the launcher | the launcher, with supervisor.json's backoff and limit | **only while the launcher is open**: it has no tray, closing its window quits it; the servers keep running, unsupervised (Kiln.Admin then says "restart: unknown"). A launcher started again takes over the servers its earlier run started that still run |
+| Started by the Kiln Launcher (Windows or Linux) | the launcher | the launcher, with supervisor.json's backoff and limit | **only while the launcher runs**: closing its window quits it unless **Keep running in the tray when closed** is on (0.2.0-dev.32.9); a quit launcher leaves the servers running, unsupervised (Kiln.Admin then says "restart: unknown"). A launcher started again takes over the servers its earlier run started that still run |
 | kilnctl's systemd unit (Linux, 24/7) | `kilnctl run` exits 75, the unit starts it again; `kilnctl run` runs SteamCMD first when asked | systemd: `Restart=on-failure`, 15 s, at most 5 starts in 10 minutes (the unit's numbers; supervisor.json's are not used) | always (the unit) |
 | A plain Windows dedicated server | `kilnctl supervise <server folder>` | `kilnctl supervise`, with supervisor.json's backoff and limit | while `kilnctl supervise` runs (below) |
 | A rented host or a container | the host decides; with `KILN_RESTART=host` (a container with `restart: unless-stopped`) Kiln.Admin says "supported" | the host's own | the host |

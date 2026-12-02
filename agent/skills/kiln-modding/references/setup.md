@@ -2,7 +2,7 @@
 
 Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [your first mod](https://frostdev.io/kiln/wiki/first-mod).
 
-`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `0.2.0-dev.32.7` for this release
+`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `0.2.0-dev.32.9` for this release
 (the four `.nupkg` files on its GitHub release), or a unique
 `0.2.0-dev.local.<date>.<time>` for a local pack. `0.2.0` is only the source's base version. These packages use a local feed,
 not nuget.org: pass the MDK feed as `--feed` or `$KILN_FEED`. Use the actual pack version when editing a project by hand.
@@ -46,13 +46,13 @@ installed MDK to confirm availability. These add typed blocks and/or `blocks/*.j
 **dev.26+:** `dotnet new kiln-unit-test -n MyMod.Tests --mod ../MyMod/MyMod.csproj` makes an xunit project on
 the `Kiln.TestKit` package ([testing.md](testing.md)). `Game` in `KilnServices` references `Kiln.Game` (`Kiln.Ecs` typed reads);
 the build then writes `kiln.gametypes.json` beside the mod, which Kiln checks at load. Release packs carry their full version
-(`0.2.0-dev.30.6`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
+(`0.2.0-dev.32.9`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
 folder); after a move, delete a native mod project's `build` folder once (CMake keeps the old SDK path). Not run in a real
 launcher window yet.
 
 The project file:
 ```xml
-<Project Sdk="Kiln.Sdk/0.2.0-dev.32.7">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.9">
   <PropertyGroup>
     <KilnModId>my-mod</KilnModId>
     <Version>1.0.0</Version>
@@ -70,11 +70,13 @@ The project file:
 | `KilnModId` | lower-case `AssemblyName` | `id` |
 | `KilnModName`, `Version` | `AssemblyName`, 1.0.0 | `name`, `version` |
 | `Authors`, `Description`, `PackageLicenseExpression`, `PackageProjectUrl` | | `authors`, `description`, `license`, `url` |
-| `KilnApiVersion` | the SDK's (0.2.36 for dev.32.7) | `apiVersion` |
+| `KilnApiVersion` | the SDK's (0.2.37 for dev.32.9) | `apiVersion` |
 | `KilnSide` | server | `side` |
 | `KilnClients` | from the side: server none, else mod | `clients` |
 | `KilnEntryType` | the only public `Mod` subclass | `entryType` |
-| `KilnAdvanced` | false | `advanced` |
+| `KilnAdvanced` | false | `advanced` (the Native tier; dev.32+ the manifest also takes `native`) |
+| `KilnGate` (dev.32+) | 1 | `gate`: 0 keeps generation 0 (relative ops on the game's value), KILN141 names an op whose base moves |
+| `KilnIcon` (dev.32.2+) | unset (`mod-icon.png` beside the project file is copied and found automatically) | `icon`: an optional different PNG path within the mod (`docs/kiln/modding/mod-icons.md`) |
 | `KilnBoot` (dev.28+) | none | `boot`: `true` or `required` ([boot.md](boot.md)) |
 | `KilnUpdatesRepository` (dev.28+), `KilnUpdatesTagPattern`, `KilnUpdatesAsset`, `KilnUpdatesChannel`; `KilnUpdatesNexusModId`, `KilnUpdatesNexusFileChainId`; `KilnUpdatesProvider` | | `updates` ([manifest.md](manifest.md)) |
 | `KilnFeatures`, `KilnExports` | | `features`, `exports` (KILN121 counts `KilnFeatures` as asked) |
@@ -83,7 +85,7 @@ The project file:
 Not in the manifest:
 | Property | Does |
 |---|---|
-| `KilnServices` | services to reference: Abilities, Assets, Audio, Blocks, Build, Chat, Client, Combat, Content, Creatures, Gameplay, Hooks, Items, Network, Permissions, PlayerAnim, Players, Quests, Rules, Saves, Settings, Skills, Spawn, Time, Ui, Vfx, World; dev.28+ CreatureControl, Queries, Terrain; dev.29+ Systems, Sigs; dev.29.15+ Stations (Kiln.Blocks without Blocks' defaults); dev.31+ Camera, Markers, ModValues, Registry (with `<NoWarn>$(NoWarn);KILNX031</NoWarn>`); dev.32+ Pets, Taming, Map; `Game` (`Kiln.Ecs` types); and `Testing`. Gems are in Abilities, Bases and Stations in Blocks, tasks in Kiln.Api |
+| `KilnServices` | services to reference: Abilities, Assets, Audio, Blocks, Build, Chat, Client, Combat, Content, Creatures, Gameplay, Hooks, Items, Network, Permissions, PlayerAnim, Players, Quests, Rules, Saves, Settings, Skills, Spawn, Time, Ui, Vfx, World; dev.28+ CreatureControl, Queries, Terrain; dev.29+ Systems, Sigs; dev.29.15+ Stations (Kiln.Blocks without Blocks' defaults); dev.31+ Camera, Markers, ModValues, Registry (with `<NoWarn>$(NoWarn);KILNX031</NoWarn>`); dev.32+ Pets, Taming, Map, Gate (with `<NoWarn>$(NoWarn);KILNX032</NoWarn>`); `Game` (`Kiln.Ecs` types); and `Testing`. Gems are in Abilities, Bases and Stations in Blocks, tasks in Kiln.Api |
 | `KilnServer`, `KilnModsDir` | deploy target |
 | `KilnReload` | KilnDeploy also reloads the mod |
 | `KilnModFolders` | data folders copied into the mod; includes `blocks`, content, assets, skills, quests, icons, Impact and audio sources; inspect the installed SDK for the full list |

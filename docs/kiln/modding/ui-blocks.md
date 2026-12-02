@@ -303,6 +303,5 @@ What only a game with the mod can confirm (the unit tests and the dedicated-serv
 11. The local values follow the game (health, position, slots used); **World hour** shows when hosting and says "not shown" on a joined world.
 12. **Rest at the fire** on a joined Kiln server with the mod: the server log shows the player as the command's source, the toast says the reply, **Rests at the fire** goes up. On a vanilla server: the "cannot run UI commands" toast and nothing else.
 
-The guided checks for the owner's two-client pass are in the package's CLIENT-CHECKS.md (09-ui-blocks).
 
 The lab (`mods/tests/ui-blocks-test`, a dedicated server) shows the rest: `ui-blocks-test: PASS ...` lines, and `ui-blocks-test done: N PASS, 0 FAIL`.

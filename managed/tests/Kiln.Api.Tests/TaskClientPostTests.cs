@@ -202,15 +202,25 @@ internal static unsafe class FakeKilnClient
         UseTable(null);
     }
 
+    /// <summary>Makes Kiln.Client look its kiln.client table up again: it forgets the one it kept and its Pre subscription.
+    /// A test class that serves a kiln.client of its own calls it as each test starts and ends (GameInputTests,
+    /// BuildingInputTests, whose fake has no SubscribeTick). Kept, that fake answered every later test, and the next
+    /// Client.Tick subscription (Network's channels take one: CommandIndexLoopbackTests) called its empty SubscribeTick:
+    /// the test host died with SIGSEGV at address 0 in the runs whose random order put such a test after GameInputTests.</summary>
+    internal static void Forget() => UseTable(null);
+
+    /// <summary>The kiln.client table Kiln.Client keeps (0: none; it looks one up at its next use).</summary>
+    internal static nint Kept => (nint)Pointer.Unbox(ClientField("_table").GetValue(null)!);
+
     private static void UseTable(Table* t)
     {
-        var table = Field("_table");
+        var table = ClientField("_table");
         table.SetValue(null, Pointer.Box(t, table.FieldType));
-        Field("_subscribed").SetValue(null, 0);
-
-        static FieldInfo Field(string name) =>
-            typeof(Client).GetField(name, BindingFlags.NonPublic | BindingFlags.Static) ?? throw new MissingFieldException(nameof(Client), name);
+        ClientField("_subscribed").SetValue(null, 0);
     }
+
+    private static FieldInfo ClientField(string name) =>
+        typeof(Client).GetField(name, BindingFlags.NonPublic | BindingFlags.Static) ?? throw new MissingFieldException(nameof(Client), name);
 
     /// <summary>One client-world step: Kiln.Client's Pre on the game's main thread (a thread of this fake's own).</summary>
     internal static void Step()

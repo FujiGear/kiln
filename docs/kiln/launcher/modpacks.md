@@ -84,7 +84,7 @@ Dropping several modpack zips queues separate consent dialogs; each starts with 
 "Add new mods to the active profile" does not bypass this consent flow, including Library's drop target.
 
 ## A modpack dropped on a server's Mods page
-(0.2.0-dev.32.3, Genshi; owner: "modpack onto a server = server-side mods only".) Dropping a Crucible pack (`.kilnpack`)
+(0.2.0-dev.32.3.) A modpack put onto a server brings server-side mods only. Dropping a Crucible pack (`.kilnpack`)
 or a server's modpack (`.zip` with this format-1 `kiln-modpack.json`) on a server's Mods page, or picking one with Add
 mods, installs the pack's **server-side mods** on that server and nothing else:
 - a `.kilnpack` brings the mods its index does not mark unsupported on servers (`env.server`), optional ones as the

@@ -5,7 +5,7 @@
 //     report: unavailable beats whatever a service reports, and a sigdb feature whose symbols resolved);
 //   - KilnApi.feature() answers false for it (api.cpp).
 // kiln.json's "preview" lifts it (config.cpp): true for every name, or a list of names.
-// The running exe's build record adds its own holds (set_build_holds, since 0.2.0-dev.32.5): held the same way, never
+// The running exe's build record adds its own holds (set_build_holds, since 0.2.0-dev.32.6): held the same way, never
 // lifted by "preview".
 #pragma once
 #include <cstdint>
@@ -37,7 +37,7 @@ std::vector<Held> held();
 // `name` is held. Any thread, including before or during boot configuration.
 bool is_held(std::string_view name);
 
-// The running exe's build record holds (config.h build_holds, docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5): they
+// The running exe's build record holds (config.h build_holds, docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.6): they
 // join what is held on this side as rows like the list's, with the text kBuildHoldText + reason + kBuildHoldTail, so
 // every reader of the gate (kiln.caps, KilnApi.feature(), kiln_caps_held(), Capability.IsHeld) treats them alike. Each
 // replaces the list's row of the same name; kiln.json "preview" never lifts them (they are added after it, in

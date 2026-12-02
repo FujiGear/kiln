@@ -66,7 +66,7 @@ returns first, without creating the mutex, so a later `kiln_native_init` can sti
 
 The check in `InitializeASI` relies on Kiln's proxy being loaded before Ultimate ASI Loader. Kiln loads Ultimate ASI
 Loader itself, as `xinput9_1_0.dll` next to the game ([engines](../engines.md)):
-- The proxy (`dinput8.dll`, a DLL the game imports) loads it in its own `DllMain`, from `kiln/chain.ini`: `[chain]`
+- The proxy (`dinput8.dll`, a DLL the game imports) loads it at its entry gate (after Kiln's build decision), from `kiln/chain.ini`: `[chain]`
   when Kiln's installer moved it there, `[profile]` when a profile's `.asi` package brought it. The proxy loads
   `[chain]`, then `dinput8-chain.ini`, then `[profile]`.
 - When `chain.ini [late]` names it, the proxy does not load it. `kiln-core.dll` loads it at the end of its boot, after

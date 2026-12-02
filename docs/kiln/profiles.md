@@ -131,8 +131,8 @@ The next start (no play-once.ini) boots the profile again.
 
 ## chain.ini: other dinput8 mods
 Only one DLL can be `dinput8.dll`. When the installer finds another tool's `dinput8.dll` (EMF's loader, an unknown
-proxy), it moves it to `kiln/chain/` and lists it in `kiln/chain.ini`. The proxy loads, in its `DllMain` and before
-it installs Kiln's entry gate:
+proxy), it moves it to `kiln/chain/` and lists it in `kiln/chain.ini`. The proxy loads, at its entry gate and only once Kiln
+has decided to run mods on this build:
 1. `kiln/chain.ini [chain]` (lines before any section count too): the displaced proxies;
 2. `<game>/dinput8-chain.ini` (EMF's list, with EMF's rules: only paths inside the game folder);
 3. `kiln/chain.ini [profile]` (native mods with phase `dllmain`; the launcher writes it), or `kiln/chain/once.ini`.

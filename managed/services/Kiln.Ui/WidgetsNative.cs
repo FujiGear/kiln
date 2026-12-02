@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui.widgets v1 (native/core/abi/services/kiln_ui_widgets.h): the game-look widget set (UiDrawWidgets.cs,
-// UiWidgetTypes.cs). Layouts mirror the C header; Kiln.Ui.Tests' WidgetsTests checks their sizes and offsets.
+// UiWidgetTypes.cs) and the members added in 0.2.0-dev.32.9 (Table2: item_slot_look, hint_bar_size). Layouts mirror the C
+// header; Kiln.Ui.Tests' WidgetsTests checks their sizes and offsets.
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -27,6 +28,9 @@ internal static unsafe class WidgetsNative
 
     // KilnUiRow.row_flags
     public const uint RowChevron = 1, RowSmallIcon = 2;
+
+    // KilnUiSlotLook.look (KILN_UI_SLOT_*, 0.2.0-dev.32.9)
+    public const uint SlotHovered = 1u << 0, SlotPressed = 1u << 1, SlotFocused = 1u << 2, SlotSelected = 1u << 3, SlotDisabled = 1u << 4;
 
     // KilnUiWidgetsInput.flags (KILN_UI_INPUT_*) / .device (KILN_UI_DEVICE_*)
     public const uint InputLive = 1, InputPadConnected = 2, InputPointerMoved = 4, InputTextActive = 8;
@@ -103,6 +107,18 @@ internal static unsafe class WidgetsNative
         public NativeStr Label, Key;
     }
 
+    /// <summary>KilnUiSlotLook, 72 bytes (0.2.0-dev.32.9).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SlotLook
+    {
+        public uint Size, Look;
+        public float X0, Y0, X1, Y1;
+        public ulong Image;
+        public uint RarityRgba, Reserved0;
+        public NativeStr Corner;
+        public fixed uint Reserved[4];
+    }
+
     /// <summary>KilnUiWidgetsApi v1, in the header's order.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
@@ -140,9 +156,29 @@ internal static unsafe class WidgetsNative
         public delegate* unmanaged[Cdecl]<Hint*, uint, int> HintBar;
     }
 
+    /// <summary>KilnUiWidgetsApi with the members added in 0.2.0-dev.32.9 after v1's (a table of an older kiln.ui is
+    /// smaller: <see cref="T2"/> is null there).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table2
+    {
+        public Table V1;
+        public delegate* unmanaged[Cdecl]<SlotLook*, void> ItemSlotLook;
+        public delegate* unmanaged[Cdecl]<Hint*, uint, float*, float*, void> HintBarSize;
+    }
+
     private static Lazy<nint> _table = new(() => (nint)Services.Get<Table>(Service, Version));
     public static Table* T => (Table*)Volatile.Read(ref _table).Value;
     public static bool Available => T != null;
+
+    /// <summary>The table with item_slot_look and hint_bar_size, or null (no kiln.ui.widgets, or an older one).</summary>
+    public static Table2* T2
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table2) ? (Table2*)t : null;
+        }
+    }
 
     internal static void ResetForTests() => Volatile.Write(ref _table, new Lazy<nint>(() => (nint)Services.Get<Table>(Service, Version)));
 

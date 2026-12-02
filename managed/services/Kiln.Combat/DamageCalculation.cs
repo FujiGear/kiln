@@ -371,7 +371,7 @@ public static unsafe partial class Combat
     ///     if (!hit.GameCrit || hit.IsHealing || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
     ///     var total = 0f;
     ///     foreach (var t in DamageTypes.All)
-    ///     total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
+    ///         total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
     ///     hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
     /// });
     /// </code></example>

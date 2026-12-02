@@ -15,7 +15,7 @@ costs, the refund policy, the times and the pet.
 - Assembly: `Taming` (and `Pets`, `Items`, `Blocks` as you use them). Server side; a joined client has no attempts.
 - Pages: `docs/kiln/modding/taming.md`, `docs/kiln/services/taming.md`, wiki https://frostdev.io/kiln/wiki/taming. Sample:
   `TamingSample` (`/tame begin|step|feed|retry|cancel|status`).
-- Status: dev.32 beta. Ran on dedicated lab servers with bots (the natural bait, eat and pet flow with who made each step included), not
+- Status: dev.32+. Ran on dedicated lab servers with bots (the natural bait, eat and pet flow with who made each step included), not
   with a client: a client's own petting, the client's progress display and a held refund over a real leave were not seen in a real game.
 
 ## Declare a taming

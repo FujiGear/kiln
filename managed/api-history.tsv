@@ -14229,6 +14229,8 @@ managed	Kiln.Combat	Kiln.ActionSpeedStatus.Reason.get -> string?	0.2.0-dev.31.30
 managed	Kiln.Combat	Kiln.ActionSpeedStatus.Reason.init -> void	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	Kiln.ActionSpeedStatus.Sequence.get -> bool	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	Kiln.ActionSpeedStatus.Sequence.init -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	Kiln.ActionSpeedStatus.WeaponCategories.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.ActionSpeedStatus.WeaponCategories.init -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	Kiln.AttributeIds	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.AttributeIds.AttributeIds() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.AttributeIds.AttributeIds(Kiln.GameAttribute Kind, uint CurrentId, uint MinId, uint MaxId, uint ComponentHash, bool GameClamp) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -14354,6 +14356,52 @@ managed	Kiln.Combat	Kiln.CombatStatus.Regeneration.get -> bool	<=0.2.0-dev.26	<=
 managed	Kiln.Combat	Kiln.CombatStatus.Regeneration.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.CombatStatus.RepeatHits.get -> ulong	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.CombatStatus.RepeatHits.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	Kiln.DamageAmounts	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageAmounts.DamageAmounts() -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageAmounts.Total.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageAmounts.Unattributed.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageAmounts.this[Kiln.DamageType type].get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Amount.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Amount.set -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.AttackCategoryMask.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.AttackMod.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Attacker.get -> Kiln.EntityId	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.BackstabBonus(Kiln.DamageType type) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Base.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Bonus(Kiln.DamageType type) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Crit.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Crit.set -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.CritChance.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.CritFactor.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.DamageByType.get -> Kiln.DamageAmounts	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.DamageCalculation() -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Final.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.GameAmount.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.GameCrit.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.HasPreTarget.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.HasRaw.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.HealthChange.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.HealthChange.set -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Hit.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.HitAmount.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.ImpactId.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.IsBackstab.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.IsBlocked.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.IsHealing.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.IsPlayerAttacker.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.IsVisceral.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.PreTarget.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.ProgramId.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Raw.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.RawAmount.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.StatScale.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Susceptible.get -> Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.Target.get -> Kiln.EntityId	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.TargetFactor(Kiln.DamageType type) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.TargetImmune.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculation.WeaponScale.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageCalculationHandler	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	Kiln.DamageOptions	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.DamageOptions.<Clone>$() -> Kiln.DamageOptions!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.DamageOptions.Aggro.get -> float	<=0.2.0-dev.26	<=0.2.1
@@ -14374,6 +14422,39 @@ managed	Kiln.Combat	Kiln.DamageOptions.Silent.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.DamageOptions.Silent.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.DamageOptions.Source.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.DamageOptions.Source.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Blunt = 2 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Cut = 0 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Explosion = 12 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Fire = 3 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Fog = 5 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Healing = 7 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Ice = 4 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Lightning = 6 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Metal = 11 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Pierce = 1 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Poison = 8 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Stone = 10 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageType.Wood = 9 -> Kiln.DamageType	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageTypes	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Blunt.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Cut.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Damage.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.DamageVector() -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.DamageVector(System.ReadOnlySpan<float> values) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Explosion.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Fire.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Fog.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Healing.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Ice.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Lightning.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Metal.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Pierce.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Poison.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Stone.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.Wood.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.DamageVector.this[Kiln.DamageType type].get -> float	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	Kiln.EntityDamagedEvent	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityDamagedEvent.Amount.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityDamagedEvent.Attacker.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
@@ -14436,6 +14517,7 @@ managed	Kiln.Combat	Kiln.EntityFallEvent.Step.get -> ulong	<=0.2.0-dev.26	<=0.2.
 managed	Kiln.Combat	Kiln.EntityHealEvent	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityHealEvent.Cause.get -> Kiln.HealCause	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityHurtEvent	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	Kiln.EntityHurtEvent.DamageByType.get -> Kiln.DamageAmounts	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	Kiln.EntityHurtEvent.Lethal.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityKnockbackEvent	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.EntityKnockbackEvent.Attacker.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
@@ -14464,6 +14546,15 @@ managed	Kiln.Combat	Kiln.GameAttribute.Health = 1 -> Kiln.GameAttribute	<=0.2.0-
 managed	Kiln.Combat	Kiln.GameAttribute.Mana = 3 -> Kiln.GameAttribute	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.GameAttribute.Oxygen = 5 -> Kiln.GameAttribute	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.GameAttribute.Stamina = 2 -> Kiln.GameAttribute	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	Kiln.GameComboSpeed	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.Combo.get -> System.TimeSpan	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.DefaultCombo.get -> System.TimeSpan	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.DefaultLinks.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.DisplayName.get -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.Factor.get -> double	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.Links.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.SkillNames.get -> System.Collections.Generic.IReadOnlyList<string!>!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.GameComboSpeed.SkillNodes.get -> System.Collections.Generic.IReadOnlyList<uint>!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	Kiln.HealCause	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.HealCause.Attribute = 3 -> Kiln.HealCause	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.HealCause.Hit = 0 -> Kiln.HealCause	<=0.2.0-dev.26	<=0.2.1
@@ -14585,9 +14676,19 @@ managed	Kiln.Combat	Kiln.PlayerRespawnEvent.Involves(Kiln.EntityId entity) -> bo
 managed	Kiln.Combat	Kiln.PlayerRespawnEvent.Player.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.PlayerRespawnEvent.Position.get -> Kiln.WorldPosition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	Kiln.PlayerRespawnEvent.Step.get -> ulong	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	Kiln.WeaponCategory	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.DisplayName.get -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.Equals(Kiln.WeaponCategory other) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.Id.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.IsKnown.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.Name.get -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.Name.init -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.WeaponCategory() -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	Kiln.WeaponCategory.WeaponCategory(string! name) -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	const Kiln.ActionSpeed.Max = 10 -> double	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	const Kiln.ActionSpeed.MeleeSamplingAbove = 2 -> double	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	const Kiln.ActionSpeed.Min = 0.5 -> double	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	const Kiln.DamageTypes.Count = 13 -> int	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	const Kiln.PlayerHostility.MaxGroup = 4095 -> int	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Combat	override Kiln.ActionSpeedChanged.GetHashCode() -> int	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	override Kiln.ActionSpeedStatus.Equals(object? obj) -> bool	0.2.0-dev.31.30	0.2.28
@@ -14600,9 +14701,12 @@ managed	Kiln.Combat	override Kiln.CombatChangedEvent.ToString() -> string!	0.2.0
 managed	Kiln.Combat	override Kiln.CombatStatus.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.CombatStatus.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.CombatStatus.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	override Kiln.DamageAmounts.ToString() -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	override Kiln.DamageCalculation.ToString() -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	override Kiln.DamageOptions.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.DamageOptions.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.DamageOptions.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	override Kiln.DamageVector.ToString() -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	override Kiln.Health.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.Health.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	override Kiln.HitResult.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -14611,15 +14715,27 @@ managed	Kiln.Combat	override Kiln.HitResult.ToString() -> string!	<=0.2.0-dev.26
 managed	Kiln.Combat	override Kiln.PlayerHostilityStatus.Equals(object? obj) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Combat	override Kiln.PlayerHostilityStatus.GetHashCode() -> int	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Combat	override Kiln.PlayerHostilityStatus.ToString() -> string!	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Combat	override Kiln.WeaponCategory.GetHashCode() -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	override Kiln.WeaponCategory.ToString() -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeed.Available.get -> bool	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeed.Changed -> System.Action<Kiln.ActionSpeedChanged>?	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeed.Clear(Kiln.EntityId player) -> void	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeed.Clear(Kiln.EntityId player, Kiln.ActionKind kind) -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.ClearCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory category) -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind kind) -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId player, Kiln.ItemId weapon) -> Kiln.GameComboSpeed?	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId weapon, System.Collections.Generic.IEnumerable<uint>! skillNodes) -> Kiln.GameComboSpeed?	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeed.Get(Kiln.EntityId player, Kiln.ActionKind kind) -> double	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.GetCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> double	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.ActionSpeed.GetEffective(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.WeaponCategory category) -> double	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeed.Set(Kiln.EntityId player, Kiln.ActionKind kind, double multiplier) -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.SetCategory(Kiln.EntityId player, Kiln.WeaponCategory category, double multiplier) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory category, double multiplier) -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeed.SetDefault(Kiln.ActionKind kind, double multiplier) -> void	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeed.Status.get -> Kiln.ActionSpeedStatus!	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.WeaponCategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeaponCategory>!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.ActionSpeed.WeaponCategoryOf(Kiln.ItemId item) -> Kiln.WeaponCategory?	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.ActionSpeedChanged.operator !=(Kiln.ActionSpeedChanged left, Kiln.ActionSpeedChanged right) -> bool	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeedChanged.operator ==(Kiln.ActionSpeedChanged left, Kiln.ActionSpeedChanged right) -> bool	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	static Kiln.ActionSpeedStatus.operator !=(Kiln.ActionSpeedStatus? left, Kiln.ActionSpeedStatus? right) -> bool	0.2.0-dev.31.30	0.2.28
@@ -14646,6 +14762,7 @@ managed	Kiln.Combat	static Kiln.Combat.HitsAvailable.get -> bool	<=0.2.0-dev.26	
 managed	Kiln.Combat	static Kiln.Combat.IsInvulnerable(Kiln.EntityId entity) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.Combat.IsSheltered(Kiln.EntityId entity) -> bool	0.2.0-dev.32.1	0.2.34
 managed	Kiln.Combat	static Kiln.Combat.Kill(Kiln.EntityId target, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	static Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler! handler, int priority = 0) -> System.IDisposable!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.Combat.SetHealth(Kiln.EntityId entity, int value) -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.Combat.SetInvulnerable(Kiln.EntityId entity, bool on = true) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.Combat.Shelter(Kiln.EntityId player) -> System.IDisposable!	0.2.0-dev.32.1	0.2.34
@@ -14653,8 +14770,11 @@ managed	Kiln.Combat	static Kiln.Combat.Status.get -> Kiln.CombatStatus?	<=0.2.0-
 managed	Kiln.Combat	static Kiln.Combat.TryGetHealth(Kiln.EntityId entity, out Kiln.Health health) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.CombatStatus.operator !=(Kiln.CombatStatus? left, Kiln.CombatStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.CombatStatus.operator ==(Kiln.CombatStatus? left, Kiln.CombatStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	static Kiln.DamageCalculation.HealthChangeOf(Kiln.DamageVector values) -> int	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.DamageOptions.operator !=(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.DamageOptions.operator ==(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	static Kiln.DamageTypes.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.DamageType>!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.DamageTypes.DisplayNameOf(Kiln.DamageType type) -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static Kiln.Health.operator !=(Kiln.Health left, Kiln.Health right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.Health.operator ==(Kiln.Health left, Kiln.Health right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	static Kiln.HitResult.operator !=(Kiln.HitResult? left, Kiln.HitResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -14669,13 +14789,17 @@ managed	Kiln.Combat	static Kiln.PlayerHostility.SetHostile(int groupA, int group
 managed	Kiln.Combat	static Kiln.PlayerHostility.Status.get -> Kiln.PlayerHostilityStatus!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Combat	static Kiln.PlayerHostilityStatus.operator !=(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Combat	static Kiln.PlayerHostilityStatus.operator ==(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Combat	static Kiln.WeaponCategory.operator !=(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Combat	static Kiln.WeaponCategory.operator ==(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	static readonly Kiln.DamageOptions.Default -> Kiln.DamageOptions!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	virtual Kiln.DamageCalculationHandler.Invoke(ref Kiln.DamageCalculation hit) -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Combat	~override Kiln.ActionSpeedChanged.Equals(object obj) -> bool	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	~override Kiln.ActionSpeedChanged.ToString() -> string	0.2.0-dev.31.30	0.2.28
 managed	Kiln.Combat	~override Kiln.AttributeIds.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	~override Kiln.AttributeIds.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	~override Kiln.AttributeReading.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Combat	~override Kiln.Health.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	~override Kiln.WeaponCategory.Equals(object obj) -> bool	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Content	Kiln.Content	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Content	Kiln.ContentChange	0.2.0-dev.27	0.2.2
 managed	Kiln.Content	Kiln.ContentChange.Applied = 3 -> Kiln.ContentChange	0.2.0-dev.27	0.2.2
@@ -30627,6 +30751,7 @@ managed	Kiln.Rules	static Kiln.GlideSteerRule.operator ==(Kiln.GlideSteerRule? l
 managed	Kiln.Rules	static Kiln.NoClip.Available.get -> bool	0.2.0-dev.27	0.2.2
 managed	Kiln.Rules	static Kiln.NoClip.Of(Kiln.EntityId player) -> Kiln.NoClipState!	0.2.0-dev.27	0.2.2
 managed	Kiln.Rules	static Kiln.NoClip.Set(Kiln.EntityId player, bool on) -> Kiln.NoClipResult!	0.2.0-dev.27	0.2.2
+managed	Kiln.Rules	static Kiln.NoClip.SetQuietly(Kiln.EntityId player, bool on) -> Kiln.NoClipResult!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Rules	static Kiln.NoClipResult.operator !=(Kiln.NoClipResult? left, Kiln.NoClipResult? right) -> bool	0.2.0-dev.27	0.2.2
 managed	Kiln.Rules	static Kiln.NoClipResult.operator ==(Kiln.NoClipResult? left, Kiln.NoClipResult? right) -> bool	0.2.0-dev.27	0.2.2
 managed	Kiln.Rules	static Kiln.NoClipState.operator !=(Kiln.NoClipState? left, Kiln.NoClipState? right) -> bool	0.2.0-dev.27	0.2.2
@@ -31677,6 +31802,10 @@ managed	Kiln.Sigs	virtual Kiln.Sigs.Time.GetGameTime.Handler.Invoke(ref Kiln.Sig
 managed	Kiln.Sigs	virtual Kiln.Sigs.Time.SetTimeScale.Handler.Invoke(ref Kiln.Sigs.Time.SetTimeScale.Call call) -> void	0.2.0-dev.29	0.2.4
 managed	Kiln.Sigs	virtual Kiln.Sigs.Weather.SampleAt.Handler.Invoke(ref Kiln.Sigs.Weather.SampleAt.Call call) -> void	0.2.0-dev.29	0.2.4
 managed	Kiln.Sigs	virtual Kiln.Sigs.World.ReadOther.Handler.Invoke(ref Kiln.Sigs.World.ReadOther.Call call) -> void	0.2.0-dev.29	0.2.4
+managed	Kiln.Skills	Kiln.ClientSkillAction	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillAction.ResetAll = 2 -> Kiln.ClientSkillAction	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillAction.Unlearn = 1 -> Kiln.ClientSkillAction	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillAction.Unlock = 0 -> Kiln.ClientSkillAction	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	Kiln.ClientSkillLink	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	Kiln.ClientSkillLink.Bidirectional.get -> bool	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	Kiln.ClientSkillLink.Bidirectional.init -> void	0.2.0-dev.31.13	0.2.22
@@ -31745,6 +31874,45 @@ managed	Kiln.Skills	Kiln.ClientSkillPoints.TreeNodes.get -> int	0.2.0-dev.31.13	
 managed	Kiln.Skills	Kiln.ClientSkillPoints.TreeNodes.init -> void	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	Kiln.ClientSkillPoints.UnlockedNodes.get -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	Kiln.ClientSkillPoints.UnlockedNodes.init -> void	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRefusal.Busy = 1 -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRefusal.ModUnloaded = 3 -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRefusal.None = 0 -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRefusal.Rejected = 4 -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRefusal.Stale = 2 -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Action.get -> Kiln.ClientSkillAction	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Cancel() -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.ConfirmedByHost.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Id.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.IsFinal.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Messages.get -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Node.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.State.get -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequest.Version.get -> uint	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.<Clone>$() -> Kiln.ClientSkillRequestResult!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.ClientSkillRequestResult(bool Ok, string? Reason, Kiln.ClientSkillRefusal Refusal, Kiln.ClientSkillRequest? Request) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.ClientSkillRefusal Refusal, out Kiln.ClientSkillRequest? Request) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Equals(Kiln.ClientSkillRequestResult? other) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Ok.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Ok.init -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Reason.get -> string?	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Reason.init -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Refusal.get -> Kiln.ClientSkillRefusal	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Refusal.init -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Request.get -> Kiln.ClientSkillRequest?	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestResult.Request.init -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Applied = 4 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Cancelled = 8 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Consumed = 3 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Delivered = 5 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Queued = 1 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Sent = 2 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Superseded = 6 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.TimedOut = 7 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	Kiln.ClientSkillRequestState.Unknown = 0 -> Kiln.ClientSkillRequestState	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	Kiln.ClientSkills	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	Kiln.GameNodeDefinition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	Kiln.GameNodeDefinition.Class.get -> string?	<=0.2.0-dev.26	<=0.2.1
@@ -32117,11 +32285,18 @@ managed	Kiln.Skills	[KILNX001]static Kiln.GameTree.Simulate(params (Kiln.GameTre
 managed	Kiln.Skills	[KILNX001]static Kiln.GameTreeSimResult.operator !=(Kiln.GameTreeSimResult? left, Kiln.GameTreeSimResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	[KILNX001]static Kiln.GameTreeSimResult.operator ==(Kiln.GameTreeSimResult? left, Kiln.GameTreeSimResult? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	const Kiln.ClientSkills.Capability = "skills.client_view" -> string!	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	const Kiln.ClientSkills.RequestCapability = "client.skill_input" -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	const Kiln.ClientSkills.RequestHoldMessages = 60 -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	const Kiln.ClientSkills.RequestQueueMilliseconds = 10000 -> int	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	override Kiln.ClientSkillLink.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillNode.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillNode.ToString() -> string!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillPoints.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillPoints.ToString() -> string!	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	override Kiln.ClientSkillRequest.ToString() -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	override Kiln.ClientSkillRequestResult.Equals(object? obj) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	override Kiln.ClientSkillRequestResult.GetHashCode() -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	override Kiln.ClientSkillRequestResult.ToString() -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	override Kiln.GameNodeInfo.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.GameNodeInfo.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.GameNodeInfo.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -32156,11 +32331,17 @@ managed	Kiln.Skills	static Kiln.ClientSkillNode.operator !=(Kiln.ClientSkillNode
 managed	Kiln.Skills	static Kiln.ClientSkillNode.operator ==(Kiln.ClientSkillNode left, Kiln.ClientSkillNode right) -> bool	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.ClientSkillPoints.operator !=(Kiln.ClientSkillPoints left, Kiln.ClientSkillPoints right) -> bool	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.ClientSkillPoints.operator ==(Kiln.ClientSkillPoints left, Kiln.ClientSkillPoints right) -> bool	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	static Kiln.ClientSkillRequestResult.operator !=(Kiln.ClientSkillRequestResult? left, Kiln.ClientSkillRequestResult? right) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	static Kiln.ClientSkillRequestResult.operator ==(Kiln.ClientSkillRequestResult? left, Kiln.ClientSkillRequestResult? right) -> bool	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	static Kiln.ClientSkills.Available.get -> bool	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	static Kiln.ClientSkills.CanRequest.get -> bool	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	static Kiln.ClientSkills.Find(uint id) -> Kiln.ClientSkillNode?	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.ClientSkills.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillLink>!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.ClientSkills.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillNode>!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.ClientSkills.Points.get -> Kiln.ClientSkillPoints?	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	static Kiln.ClientSkills.ResetAll() -> Kiln.ClientSkillRequestResult!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	static Kiln.ClientSkills.Unlearn(uint node) -> Kiln.ClientSkillRequestResult!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	static Kiln.ClientSkills.Unlock(uint node) -> Kiln.ClientSkillRequestResult!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	static Kiln.ClientSkills.Unlocked.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClientSkillNode>!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	static Kiln.GameNodeInfo.operator !=(Kiln.GameNodeInfo? left, Kiln.GameNodeInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	static Kiln.GameNodeInfo.operator ==(Kiln.GameNodeInfo? left, Kiln.GameNodeInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -37655,6 +37836,7 @@ managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.ItemSlotTile(string! id, Kiln.UiImage? ico
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.KeyHint(Kiln.UiHintAction action, string! label) -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.LastWidget.get -> Kiln.UiWidgetState	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.ListRow(string! id, in Kiln.UiRowContent row, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.MeasureHintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> (float Width, float Height)	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.MeasureStyledText(string! text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.Meter(string! id, float fraction, string? label = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiDraw.NineSlice(Kiln.UiGameArt! art, float x0, float y0, float x1, float y1, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window, Kiln.UiNineSliceOptions? options = null) -> bool	0.2.0-dev.32.2	0.2.35
@@ -37686,6 +37868,7 @@ managed	Kiln.Ui	[KILNX033]Kiln.UiFont.GameItalic = 3 -> Kiln.UiFont	0.2.0-dev.32
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.Border.get -> (float Left, float Top, float Right, float Bottom)	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.Height.get -> int	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.Image.get -> Kiln.UiImage?	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.Path.get -> string!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.State.get -> Kiln.UiArtState	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiGameArt.UiGameArt() -> void	0.2.0-dev.32.2	0.2.35
@@ -37728,6 +37911,53 @@ managed	Kiln.Ui	[KILNX033]Kiln.UiInputDevice.KeyboardMouse = 0 -> Kiln.UiInputDe
 managed	Kiln.Ui	[KILNX033]Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.At(float x, float y) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Badge(float right, float cy, string! text, Kiln.UiTone tone, float maxWidth = 0) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.BadgeWidth(string! text) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui) -> Kiln.UiKit!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Begin(Kiln.UiDraw! ui, Kiln.UiMenuPageContext! page) -> Kiln.UiKit!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.BookFoot(Kiln.UiRect foot, string? counter) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.BookHead(Kiln.UiRect book, string! title, string? counter = null, Kiln.UiTone? counterTone = null) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.BookLayout(Kiln.UiRect book) -> (Kiln.UiRect Search, Kiln.UiRect List, Kiln.UiRect Foot)	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.ContentArea.get -> Kiln.UiRect	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Diamond(float cx, float cy, float size, Kiln.Color fill) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Divider(float x0, float x1, float y, string! caption, string? trailing = null) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Draw.get -> Kiln.UiDraw!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.EmptyState(Kiln.UiRect area, string! title, string? hint = null, string? action = null, Kiln.UiWidgetOptions actionOptions = default(Kiln.UiWidgetOptions)) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.FillShown(in Kiln.UiWidgetState row) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Fit(string! text, Kiln.GameTextStyle style, float size, float width) -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Focus(float x0, float y0, float x1, float y1) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Hit(string! id, float x0, float y0, float x1, float y1, bool focusNow = false, bool disabled = false) -> (bool Clicked, Kiln.UiItem Item)	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Icon(string! path, float x, float y, float size, Kiln.Color tint) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.IconOr(string! path, float x, float y, float size, Kiln.Color tint) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.InspectorFootBottom(Kiln.UiRect inspector) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, Kiln.UiImage? picture, string! caption, string! heading) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.InspectorTop(Kiln.UiRect inspector, string! iconPath, string! caption, string! heading) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.ItemSlot(float x0, float y0, float x1, float y1, Kiln.UiImage? icon, bool selected, in Kiln.UiItem item, Kiln.Color? rarity = null, string? corner = null, bool disabled = false) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.LineHeight(Kiln.GameTextStyle style, float size = 0) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.LinesIn(float height, Kiln.GameTextStyle style, float size = 0, float lineGap = 1.3) -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Measure(string? text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.ModPicture(string! modId, float x, float y, float size) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.NavVisible.get -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.NavVisible.set -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Pair(float x0, float x1, float y, string! key, string! value, Kiln.UiToken valueInk = Kiln.UiToken.Ink, float height = 42) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Paragraph(float x, float y, float width, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, int maxLines = 2147483647, float lineGap = 1.3) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.RangeText(Kiln.UiScrollList! list) -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Rect(float x0, float y0, float x1, float y1, Kiln.Color color, float thickness = 0) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.RowInk(in Kiln.UiWidgetState row, Kiln.UiToken normal = Kiln.UiToken.Ink) -> Kiln.UiToken	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Rule(float x0, float x1, float y, Kiln.UiToken token = Kiln.UiToken.Rule, float alpha = 1) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Scale.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.ScrollRail(float x, float y0, float y1, float scroll, float scrollMax) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Split(Kiln.UiRect area) -> (Kiln.UiRect Book, Kiln.UiRect Inspector)	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Text(float x, float y, string? text, Kiln.GameTextStyle style, float size = 0, Kiln.UiToken? ink = null, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.TextGrow.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Tile(float x0, float y0, float x1, float y1, bool selected, in Kiln.UiItem item) -> bool	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Tip(float x, float y, string! text, float right) -> void	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.TokenColor(Kiln.UiToken token, float alpha = 1) -> Kiln.Color	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.Tokens.get -> Kiln.UiTokens!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.U(float units) -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]Kiln.UiKit.UiKit() -> void	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Ui	[KILNX033]Kiln.UiLetterBoard	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiLetterBoard.Backspace() -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiLetterBoard.Capitals.get -> bool	0.2.0-dev.32.2	0.2.35
@@ -38201,6 +38431,7 @@ managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.Default(string! engine) -> Kiln.M
 managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.EmblemOf(string! engine) -> string!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.Emblems.get -> System.Collections.Generic.IReadOnlyList<string!>!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.For(string! engine, string? folder) -> Kiln.ModIcon!	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.Image(Kiln.ModIcon! icon) -> Kiln.UiImage?	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Ui	[KILNX033]static Kiln.ModIcons.Of(string! modId) -> Kiln.ModIcon!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.Ui.AddMenuSection(string! modId, Kiln.UiMenuSection! section) -> Kiln.UiMenuSectionHandle!	0.2.0-dev.32.3	0.2.36
 managed	Kiln.Ui	[KILNX033]static Kiln.Ui.AddSettingsActions(string! modId, Kiln.UiSettingsActions! actions) -> System.IDisposable!	0.2.0-dev.32.2	0.2.35
@@ -38215,6 +38446,9 @@ managed	Kiln.Ui	[KILNX033]static Kiln.UiGameLook.Scale.get -> Kiln.UiScaleInfo	0
 managed	Kiln.Ui	[KILNX033]static Kiln.UiGameLook.Tokens.get -> Kiln.UiTokens!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.UiHint.operator !=(Kiln.UiHint left, Kiln.UiHint right) -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.UiHint.operator ==(Kiln.UiHint left, Kiln.UiHint right) -> bool	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]static Kiln.UiKit.CountText(long count) -> string!	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]static Kiln.UiKit.InspectorFootUnits.get -> float	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Ui	[KILNX033]static Kiln.UiKit.SectionGapUnits.get -> float	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Ui	[KILNX033]static Kiln.UiLetterBoard.Letters.get -> string!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.UiScaleInfo.operator !=(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.UiScaleInfo.operator ==(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool	0.2.0-dev.32.2	0.2.35
@@ -39923,10 +40157,14 @@ native	services/kiln_abilities.h	services/kiln_abilities.h:KilnAbilitiesApi:sequ
 native	services/kiln_abilities.h	services/kiln_abilities.h:KilnAbilitiesApi:set_listener	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_abilities.h	services/kiln_abilities.h:KilnAbilitiesApi:set_wrap_dispatcher	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_abilities.h	services/kiln_abilities.h:KilnAbilitiesApi:status	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:combo_speed	0.2.0-dev.32.9	0.2.37
 native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:item_kinds	0.2.0-dev.31.30	0.2.28
+native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:set_class_rates	0.2.0-dev.32.9	0.2.37
 native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:set_item_kinds	0.2.0-dev.31.30	0.2.28
 native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:set_rates	0.2.0-dev.31.30	0.2.28
+native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:set_weapon_classes	0.2.0-dev.32.9	0.2.37
 native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:status	0.2.0-dev.31.30	0.2.28
+native	services/kiln_action_speed.h	services/kiln_action_speed.h:KilnActionSpeedApi:weapon_classes	0.2.0-dev.32.9	0.2.37
 native	services/kiln_assets.h	services/kiln_assets.h:KilnAssetsApi:blob_add	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_assets.h	services/kiln_assets.h:KilnAssetsApi:blob_add_ex	0.2.0-dev.28	0.2.3
 native	services/kiln_assets.h	services/kiln_assets.h:KilnAssetsApi:blob_catalog_close	0.2.0-dev.28	0.2.3
@@ -40063,6 +40301,9 @@ native	services/kiln_client_game_input.h	services/kiln_client_game_input.h:KilnC
 native	services/kiln_client_game_input.h	services/kiln_client_game_input.h:KilnClientGameInputApi:repeat	0.2.0-dev.31.30	0.2.28
 native	services/kiln_client_game_input.h	services/kiln_client_game_input.h:KilnClientGameInputApi:subscribe	0.2.0-dev.31.30	0.2.28
 native	services/kiln_client_game_input.h	services/kiln_client_game_input.h:KilnClientGameInputApi:unsubscribe	0.2.0-dev.31.30	0.2.28
+native	services/kiln_client_skill_input.h	services/kiln_client_skill_input.h:KilnClientSkillInputApi:cancel	0.2.0-dev.32.9	0.2.37
+native	services/kiln_client_skill_input.h	services/kiln_client_skill_input.h:KilnClientSkillInputApi:status	0.2.0-dev.32.9	0.2.37
+native	services/kiln_client_skill_input.h	services/kiln_client_skill_input.h:KilnClientSkillInputApi:submit	0.2.0-dev.32.9	0.2.37
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:attribute_add	0.2.0-dev.20	0.2.0
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:attribute_add_by	0.2.0-dev.32	0.2.33
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:attribute_get	0.2.0-dev.20	0.2.0
@@ -40082,6 +40323,9 @@ native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:set_health_by
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:set_invulnerable	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:set_listener	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_combat.h	services/kiln_combat.h:KilnCombatApi:status	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_combat_damage.h	services/kiln_combat_damage.h:KilnCombatDamageApi:event_parts	0.2.0-dev.32.9	0.2.37
+native	services/kiln_combat_damage.h	services/kiln_combat_damage.h:KilnCombatDamageApi:set_dispatcher	0.2.0-dev.32.9	0.2.37
+native	services/kiln_combat_damage.h	services/kiln_combat_damage.h:KilnCombatDamageApi:status	0.2.0-dev.32.9	0.2.37
 native	services/kiln_combat_hostility.h	services/kiln_combat_hostility.h:KilnCombatHostilityApi:census	0.2.0-dev.31.33	0.2.30
 native	services/kiln_combat_hostility.h	services/kiln_combat_hostility.h:KilnCombatHostilityApi:census_rows	0.2.0-dev.31.33	0.2.30
 native	services/kiln_combat_hostility.h	services/kiln_combat_hostility.h:KilnCombatHostilityApi:clear_owner	0.2.0-dev.31.33	0.2.30
@@ -41188,9 +41432,11 @@ native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:dr
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:focus_ring	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:hint	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:hint_bar	0.2.0-dev.32.2	0.2.35
+native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:hint_bar_size	0.2.0-dev.32.9	0.2.37
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:info_tip	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:input	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:item_slot	0.2.0-dev.32.2	0.2.35
+native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:item_slot_look	0.2.0-dev.32.9	0.2.37
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:list_begin	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:list_end	0.2.0-dev.32.2	0.2.35
 native	services/kiln_ui_widgets.h	services/kiln_ui_widgets.h:KilnUiWidgetsApi:list_row	0.2.0-dev.32.2	0.2.35
@@ -41299,6 +41545,7 @@ native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:server_world	<=0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:status	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:teleport	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:teleport_cancel	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:template_component	0.2.0-dev.32.9	0.2.37
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:transform	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:unbind_program_world	0.2.0-dev.29	0.2.4
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:unregister_program	0.2.0-dev.20	0.2.0

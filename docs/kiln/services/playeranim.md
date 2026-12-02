@@ -6,9 +6,6 @@ they name (`like`), and serves the result through kiln.assets before the game re
 modder's guide is [modding/animations.md](../modding/animations.md), "Player states"; evidence:
 [docs/re/models.md](../../re/models.md) 7.5.
 
-**Status (dev.26):** works on a test server (a dedicated lab server; a fake client for the join check). Not run in a
-real game client.
-
 | Layer | Where |
 |---|---|
 | C table | `native/core/abi/services/kiln_playeranim.h` (`kiln.playeranim` v1) |
@@ -44,8 +41,8 @@ PlayerAnimGraphState g = PlayerAnimStates.Graph;                  // Off, Waitin
 PlayerAnimStateInfo? s = PlayerAnimStates.Find("my-mod", "cinder-slash-1");   // status Live, Refused, Pending, Unavailable
 IReadOnlyList<PlayerAnimGameState> game = PlayerAnimStates.FindGameStates("Attack_Sword_Shield_01");
 ```
-Any thread. `Available` says whether the service is here. `PlayerAnimStates.Define` (definitions from code) is not built
-in this release: it returns `Refused` with a reason and keeps nothing; write the state in `assets/player-states.json`.
+Any thread. `Available` says whether the service is here. `PlayerAnimStates.Define` (definitions from code) is not
+supported: it returns `Refused` with a reason and keeps nothing; write the state in `assets/player-states.json`.
 
 ## kiln.log
 ```

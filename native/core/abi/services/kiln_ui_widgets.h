@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.widgets v1 (native/services/ui, client only; experimental since 0.2.0-dev.32.x, KILNX033): the game-look widget
+ * kiln.ui.widgets v1 (native/services/ui, client only; experimental since 0.2.0-dev.32.2, KILNX033): the game-look widget
  * set of Kiln's redesigned UI (the approved design "Kiln in Embervale", plate 13 "Default components"), drawn by Kiln in
  * Dear ImGui with the game's own art, type and sounds through kiln.ui.theme (kiln_ui_theme.h). Kiln.Ui's pages, managed
  * mods (UiDraw.ActionButton, Toggle, ValueSlider, ...) and native plugins share this one implementation, which keeps each
@@ -233,6 +233,26 @@ typedef struct KilnUiHint {
                                Scroll: [↑][↓]) */
 } KilnUiHint;               /* 40 bytes */
 
+/* item_slot_look (added in 0.2.0-dev.32.9): item_slot's look, drawn only. The states item_slot takes from input come in
+ * KilnUiSlotLook.look instead. */
+enum {  /* KilnUiSlotLook.look */
+    KILN_UI_SLOT_HOVERED = 1u << 0,     /* the pointer is over it: the hover glow, the slot a little brighter */
+    KILN_UI_SLOT_PRESSED = 1u << 1,     /* held: the press travel, darker, the pressed line along its bottom */
+    KILN_UI_SLOT_FOCUSED = 1u << 2,     /* the focus outline (give it only while keyboard or pad navigation shows) */
+    KILN_UI_SLOT_SELECTED = 1u << 3,    /* the chosen slot: its own gold outline, kept while focus moves */
+    KILN_UI_SLOT_DISABLED = 1u << 4,    /* 0.48 alpha, greyed; no hover or press look */
+};
+typedef struct KilnUiSlotLook {
+    uint32_t size;          /* sizeof(KilnUiSlotLook) */
+    uint32_t look;          /* KILN_UI_SLOT_* */
+    float x0, y0, x1, y1;   /* the slot, screen pixels */
+    KilnHandle image;       /* a kiln.ui image in it (an item icon, as item_slot draws it); 0: empty */
+    uint32_t rarity_rgba;   /* its shape and outline tinted (0xRRGGBBAA, as item_slot); 0: the plain slot */
+    uint32_t reserved0;     /* 0 */
+    KilnStr corner;         /* a count or a short word on a dark plate in the bottom right corner ("12", "1.2k"); empty: none */
+    uint32_t reserved[4];
+} KilnUiSlotLook;           /* 72 bytes */
+
 typedef struct KilnUiWidgetsApi {
     KilnServiceHeader header; /* { sizeof(KilnUiWidgetsApi), KILN_UI_WIDGETS_VERSION } */
 
@@ -343,6 +363,20 @@ typedef struct KilnUiWidgetsApi {
      *   them instead of 26): (PREV, "") + (NEXT, "Sections") reads [Q][E] Sections, [LB][RB] Sections. Answers the index
      *   of a hint clicked with the mouse this frame, else -1. */
     int32_t(KILN_CALL* hint_bar)(const KilnUiHint* hints, uint32_t count);
+
+    /* ---- added in 0.2.0-dev.32.9: check header.size first ---- */
+
+    /* item_slot_look: item_slot's look over the rectangle of `look` (KilnUiSlotLook), drawn only: no ImGui item (no id,
+     *   input, navigation or sound) and the layout and the cursor untouched. For slots whose clicks, drags and drops the
+     *   page handles itself (its own hit area gives the states). item_slot draws through the same code; a corner plate
+     *   is this call's only addition. Nothing for NULL, a size below sizeof(KilnUiSlotLook), an empty rectangle or
+     *   outside a frame callback. */
+    void(KILN_CALL* item_slot_look)(const KilnUiSlotLook* look);
+    /* hint_bar_size: the size in pixels hint_bar draws `hints` with at the cursor (every hint, the last-used device's key
+     *   caps or glyphs, the words), so a page can size the rest of its foot and place() the bar in what is left (placed
+     *   narrower, the bar drops whole hints from its start). 0, 0 for no hints or outside a frame callback; width or
+     *   height may be NULL. */
+    void(KILN_CALL* hint_bar_size)(const KilnUiHint* hints, uint32_t count, float* width, float* height);
 } KilnUiWidgetsApi;
 
 #ifdef __cplusplus
@@ -352,6 +386,7 @@ static_assert(sizeof(KilnUiListState) == 72, "KilnUiListState is 72 bytes");
 static_assert(sizeof(KilnUiRow) == 120, "KilnUiRow is 120 bytes");
 static_assert(sizeof(KilnUiCard) == 104, "KilnUiCard is 104 bytes");
 static_assert(sizeof(KilnUiHint) == 40, "KilnUiHint is 40 bytes");
+static_assert(sizeof(KilnUiSlotLook) == 72, "KilnUiSlotLook is 72 bytes");
 #endif
 
 #ifdef __cplusplus

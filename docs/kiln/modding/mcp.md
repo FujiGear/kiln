@@ -93,7 +93,7 @@ it on first use, or takes the zip from the GitHub release with `--data`.
 ## Running the hosted kind yourself
 
 ```sh
-kiln mcp --http 127.0.0.1:8777 --data kiln-mcp-data-0.2.0-dev.31.30.zip     # http://127.0.0.1:8777/mcp
+kiln mcp --http 127.0.0.1:8777 --data kiln-mcp-data-0.2.0-dev.32.9.zip     # http://127.0.0.1:8777/mcp
 ```
 
 Only the knowledge tools are there: an HTTP server never lists or runs a project tool. Options: `--path` (default

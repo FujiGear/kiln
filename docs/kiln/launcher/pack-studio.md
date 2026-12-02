@@ -1,7 +1,6 @@
 # Pack Studio (Crucible packs, the creator's side)
 
-Pack Studio is the launcher's tool for making Crucible packs (design: /mnt/Dongus/kiln-wave/dev29/out/modpack-share/DESIGN.md
-section 3, build steps 6 and 9). It is desktop only; the Deck installs Studio-made packs like any other pack. It shows
+Pack Studio is the launcher's tool for making Crucible packs. It is desktop only; the Deck installs Studio-made packs like any other pack. It shows
 while Crucible is on (crucible_status.enabled, the same switch as every Crucible surface): header **Studio**, routes
 /studio (the packs, New pack) and /studio/<id>/<tab>. The format, instances and updates are in [crucible.md](crucible.md).
 
@@ -131,4 +130,4 @@ credits call fails resumes the same pack and version; Make public; a gone pack r
 runs in launcher/scripts/crucible-e2e.mjs against the real service, MinIO and the fake relay: link-only, then public
 with credits, then a friend installs it by its code (layer and captured key included). Playwright (mock mode):
 tests/studio.spec.ts (every tab's flow, Crucible off, the Deck without Studio) and tests/studio-data.spec.ts (the
-data editors). Not tried with a real game or server (the owner's tests).
+data editors). Not tried with a real game or server.

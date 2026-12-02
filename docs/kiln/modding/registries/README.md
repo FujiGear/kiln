@@ -469,8 +469,8 @@ is refused for that target without dropping unrelated valid edits.
 Direct-drop arrays keep their physical slots and indices: removal layers set affected `chance` and `weight` to zero rather
 than resizing the list. Every required drop row and recipe dependency row must be proven on the running build; otherwise
 item removal is refused **whole**, with no partial loot/recipe hiding. In particular, `drop tables not proven on this build`
-means no item removal was applied. The current build records (server 1287369, since 31.x) prove the drop rows, so item removal
-applies there; a later game build Kiln has not proven yet refuses it whole again. Missing/invalid group
+means no item removal was applied. The server build records of 26430253 (svn 1287369) and 27054986 (svn 1313305) prove the drop rows (`content.drops`), so
+item removal applies there; a later game build Kiln has not proven yet refuses it whole again. Missing/invalid group
 metadata, or removing the last safely spawnable stack in a selector group, also refuses the whole item removal. A later
 registry chance/weight edit cannot reactivate a disabled slot: removal wins and the conflicting edit is reported.
 
