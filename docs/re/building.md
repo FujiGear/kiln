@@ -119,16 +119,21 @@ inline sites go on with the item's own ItemInfo (hooked at the label store right
 helper `0xd1fbf8` (`test byte [rdi+0x5dc],8` and `cmp [rdi],0x2950da8d`) draws an extra layer for every IsBlueprint item but the
 hammer itself, a copy of the hammer too; which screen uses it was not followed.
 
-**The building camera mode is not read** (**[dis]**, same builds). `equipment.buildingCameraMode` (`keen::BuildingCameraMode`:
-Orbit 0, Free 1, FreeHorizontalWhileUsing 2) sits at ItemInfo `+0x104 +0x29e = +0x3a2` on 27063612 (`+0x39e` on 26430625). The game
-data sets Orbit on its 92 building items (the hammer, the shapes, the Overgrowth and Decay tools and brushes, the Sparkworks Tool,
-the `BuildTool_Voxel_Placement_*` pieces) and Free on the other 4,294. No load of the field was found in either client or the
-27054986 server: every `+0x3a2` / `+0x29e` (`+0x39e` / `+0x29a` on 26430625) operand is an ECS program-accessor block (`[rbx+0x3a8]`,
-`[rbx+0x388..0x398]`, `word [rbx+0x3a0]`, `call 0x9d9830`) or an engine struct, and no wider load of an ItemInfo covers it; the same
-search finds the neighbouring `restrictDistance` / `directionalDistances` reads (`cmp byte [rax+0x3ac/0x3ad],0`, cursor code
-`0x294be0` with the held ItemInfo at `ctx+0x70`). So a copy's `Fields["equipment.buildingCameraMode"]` is written (Kiln's
-registry shows it) and changes nothing; `FbUiLocaGameplayActionLabels.buildingCameraMode` is the label of the player's own
-camera-mode input.
+**No identified live building-camera reader** (**[dis]**, clients 26430625 / 27054636 / 27063612 and server 27054986).
+`equipment.buildingCameraMode` (`keen::BuildingCameraMode`: Orbit 0, Free 1, FreeHorizontalWhileUsing 2) sits at ItemInfo
+`+0x104 +0x29e = +0x3a2` on 27063612 / 27054636 / 27054986 (`+0x39e` on 26430625). The game data sets Orbit on its 92 building
+items (the hammer, the shapes, the Overgrowth and Decay tools and brushes, the Sparkworks Tool, the
+`BuildTool_Voxel_Placement_*` pieces) and Free on the other 4,294.
+
+The review found a leaf predicate that the original unwind-table-only search missed: client 26430625 `0x2c2260`, both newer
+clients `0x2c5020`, server `0xaefc0`. It tests the pointer for null, loads the byte at the reflected absolute field offset and
+returns whether it is zero. No direct call/tail jump, absolute function pointer or RIP-relative address reference to this leaf
+was found on any of the four exes. Other exact-offset hits use ECS program-accessor blocks (`[rbx+0x3a8]`,
+`[rbx+0x388..0x398]`, `word [rbx+0x3a0]`) or engine structs. This is bounded static evidence, not proof that no computed or
+indirect path can read the field. The neighbouring `restrictDistance` / `directionalDistances` reads are in the cursor code
+(`0x294be0` on 27063612, held ItemInfo at `ctx+0x70`). A copy's `Fields["equipment.buildingCameraMode"]` is written (Kiln's
+registry shows it), but changing the field alone is **not verified to control the camera**; the name hooks do not implement
+camera control. `FbUiLocaGameplayActionLabels.buildingCameraMode` is the label of the player's own camera-mode input.
 
 **A pool lists 64 items at most** (client, **[dec] [data]**, and a crash on a client). The client program `player_ui` (`0x2b8430`, from the program table at
 `0x1e25a90`) calls `0x3cca80` on every update of the local player. It builds a cache at `player_ui + 0x1f50`, keyed by item id, of entries of `0x610` bytes:

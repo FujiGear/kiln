@@ -969,12 +969,13 @@ With `content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_
   **it shows the new item itself**: a copy of the Construction Hammer, or a copy of that copy, has its own name,
   description and icon in those screens; a copy of a building shape still shows as the tool that picks it, and a copy of
   the improved hammer as the Construction Hammer (the game shows the improved hammer so). `Items.ShownAs` and
-  `InventorySlot.DisplayName` say the same. Two things a copy of a building tool cannot change, because the game keeps
-  them outside the item: **a pick replaces it** (the building menu puts the picked shape into the tool's slot; from then
+  `InventorySlot.DisplayName` say the same (the managed root metadata refreshes in the background after construction or
+  reload). Two limits remain: **a pick replaces it** (the building menu puts the picked shape into the tool's slot; from then
   on the slot holds that shape, which the game shows as the Construction Hammer: docs/re/building.md "The pick"), and
-  **`equipment.buildingCameraMode` does nothing** on client 27063612 (and 26430625): Kiln writes the copy's value
-  (`Content.Items.Fields` shows it), but no code of those builds reads the field (docs/re/building.md "In an
-  inventory"), so the building camera is the game's whatever an item says.
+  **the name hooks do not implement camera control**. Kiln writes `equipment.buildingCameraMode` (`Content.Items.Fields`
+  shows it), but the static review identified only an unreferenced leaf predicate reading it, not a live camera reader,
+  on clients 26430625 / 27054636 / 27063612 and server 27054986. Changing this field alone is not verified to control the
+  camera (docs/re/building.md "In an inventory").
 - **Crafting UI**: the client's unlocked-recipe lists (`unlocked_recipes_ui`) iterate the recipe resource's array, not
   the registry maps; the service's getter hook returns the array plus the new recipes, and resets the UI's cached
   knowledge version so the lists are rebuilt after recipes are added or removed.
