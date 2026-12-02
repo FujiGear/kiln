@@ -84,6 +84,40 @@ source, the popup, the knowledge. Slots, rules, ledger and statuses are the plai
 nothing. To see every item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
 ([services/items.md](../services/items.md#items-received-since-020-dev3211)).
 
+### Replacing an item so other mods can follow it (since 0.2.0-dev.32.12)
+A mod that swaps an item for another (a leveller's copy at the player's level, the next tier, a re-rolled piece) used to take
+the old one and give the new one: two transactions, and to every other mod the new piece is just something `Created` that
+nothing ties to what it replaced. A mod that tracks items (Auto Loot's salvage rules apply to looted gear only) then loses it,
+or has to guess the pair by time. Do it in one call instead, and the new item's `ItemsReceivedEvent` names the old one:
+
+```csharp
+// the replacing mod: when a piece of gear arrives, give a levelled copy in its place
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Ref.IsNone || e.Mod == "my-leveller" || !Items.ReplacesAvailable) return;   // gear only; not our own copies
+    _ = Items.Replace(e.Player, e.Ref, e.Item, gear: new Gear(Level: 30));         // the next tier: another ItemId
+});
+
+// a mod that follows items: whatever replaced an item it knows takes its place
+var looted = new HashSet<ItemInstanceRef>();
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Kind == ReceivedKind.World && !e.Ref.IsNone) looted.Add(e.Ref);
+    if (!e.Replaces.IsNone && looted.Remove(e.Replaces) && !e.Ref.IsNone) looted.Add(e.Ref);
+});
+```
+
+- `Items.Replace(owner, old, item, count, gear, options)`: `old` is the exact item (a ref with its stamp), `item` the new one
+  (the same item or another; gear comes one piece for one). It runs in one transaction: the old item is taken out of its slot
+  and the new one created there (else in an empty slot), or nothing happens (`SlotChanged` when the item moved, went, or the
+  ref is stale; `Refused` when it is worn, held or has a gem slot).
+- `e.Replaces` is set only for an `Items.Replace`, and only when that transaction itself took exactly that item out of the
+  same player's inventories, after Kiln checked the ref against the item in the slot and its stamp. It is never set for a
+  take then a give, Kiln's re-creation of gear (gem sockets), or a `GiveEquip` over worn gear; a mod can trust it as far as
+  it trusts its own refs. Match it against refs you kept (`Ref` of earlier events, slots, results), never against item ids.
+- Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
+  [services/items.md](../services/items.md#replacing-an-item-since-020-dev3212).
+
 ### Checked moves
 
 `Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked

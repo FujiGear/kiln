@@ -4,23 +4,25 @@
 
 namespace DocSnippets.docs_modding_inventory_2
 {
-    using static DocSnippets.docs_modding_inventory_2.Stubs;
-    internal static class Stubs
-    {
-        public static EntityId player => default!;
-        public static EntityId chest => default!;
-        public static ItemId flint => default!;
-    }
     public sealed partial class Snippet : Mod
     {
-        public async Task Run()
+        public override void OnLoad()
         {
-#line 95 "docs/kiln/modding/inventory.md"
-if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
-var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
-var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
-MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);   // exactly 3, exactly into that slot
-if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+#line 94 "docs/kiln/modding/inventory.md"
+// the replacing mod: when a piece of gear arrives, give a levelled copy in its place
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Ref.IsNone || e.Mod == "my-leveller" || !Items.ReplacesAvailable) return;   // gear only; not our own copies
+    _ = Items.Replace(e.Player, e.Ref, e.Item, gear: new Gear(Level: 30));         // the next tier: another ItemId
+});
+
+// a mod that follows items: whatever replaced an item it knows takes its place
+var looted = new HashSet<ItemInstanceRef>();
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Kind == ReceivedKind.World && !e.Ref.IsNone) looted.Add(e.Ref);
+    if (!e.Replaces.IsNone && looted.Remove(e.Replaces) && !e.Ref.IsNone) looted.Add(e.Ref);
+});
 #line default
         }
     }
@@ -32,13 +34,37 @@ namespace DocSnippets.docs_modding_inventory_3
     internal static class Stubs
     {
         public static EntityId player => default!;
+        public static EntityId chest => default!;
         public static ItemId flint => default!;
     }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 130 "docs/kiln/modding/inventory.md"
+#line 129 "docs/kiln/modding/inventory.md"
+if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
+var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
+var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
+MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);   // exactly 3, exactly into that slot
+if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_4
+{
+    using static DocSnippets.docs_modding_inventory_4.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+        public static ItemId flint => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 164 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid

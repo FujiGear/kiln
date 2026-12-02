@@ -30,6 +30,13 @@ PickupEvent with the container as source, the "+N" popup, item-obtained knowledg
 entered a player's inventories, whatever put them there, one per player and item per transaction (gear: one per piece), with
 `Kind` (`Inventory` / `World` / `Created`), `Source`, `Pickup`, `Mod` (null: the game), gear `Level` / `Rarity`; moves inside
 one player's inventories are none. Guide: `docs/kiln/services/items.md` (Items received).
+dev.32.12+: `await Items.Replace(owner, oldRef, item, count, gear, options)` gives an item in place of one particular item in
+one transaction (the old one taken out of its slot, the new one created there, or neither); the new item's
+`ItemsReceivedEvent.Replaces` names the old ref (`ReplacesDisplayName` its name), set only when that transaction itself
+removed exactly that item from the same player, after Kiln checked the ref's stamp. A take then a give, gem-socket
+re-creation and `GiveEquip` over worn gear name nothing. Worn, held or gem-slot gear is `Refused`; a moved, gone or stale ref
+`SlotChanged`. Check `Items.ReplacesAvailable`. Guide: `docs/kiln/modding/inventory.md` (Replacing an item so other mods can
+follow it).
 dev.32.11+: `await Items.MoveWithin(owner, expected, destination, count)` rearranges one owner's inventory (a mod's own
 backpack grid, a chest) as the game's own drag does: into an empty slot; onto the same plain item, merged up to its max stack
 (`Partial`, the rest stays; a full stack `NoRoom`); onto another item or gear, the whole stack swaps (`Changes[1]` is the stack
