@@ -232,8 +232,8 @@ public static partial class Map
 
     /// <summary>Centres the map on <paramref name="position"/> (and sets the game's zoom step). <b>Not available on any
     /// game build yet</b>: the game's map view centres and zooms through code that differs between builds and is not
-    /// mapped; the task answers <see cref="MapControlRefusal.Unavailable"/> with the reason. The call is here so a later
-    /// Kiln adds it without a change for mods. Since 0.2.0-dev.32.11.</summary>
+    /// mapped; the task answers <see cref="MapControlRefusal.Unavailable"/> with the reason, and nothing is written to the
+    /// game. The call is here so a later Kiln adds it without a change for mods. Since 0.2.0-dev.32.11.</summary>
     [ClientOnly]
     public static Task<MapControlResult> CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default) =>
         MapControl.Run(MapOperation.CenterOn, screen, position: position, zoomStep: zoomStep);
@@ -241,14 +241,16 @@ public static partial class Map
 
 internal static unsafe class MapControl
 {
-    /// <summary>Tests: the native request instead of kiln.map's (rc, id); the done callback is the pending's own.</summary>
-    internal static Func<MapNative.Request, Action<MapNative.Result>, (int Rc, ulong Id)>? RequestOverride;
+    /// <summary>Tests: the native request instead of kiln.map's (owner, request -> rc, id; owner 0 = Kiln.Map's own); the
+    /// done callback is the pending's own.</summary>
+    internal static Func<ulong, MapNative.Request, Action<MapNative.Result>, (int Rc, ulong Id)>? RequestOverride;
 
     /// <summary>Tests: on the game's main thread.</summary>
     internal static Func<bool>? MainThreadOverride;
 
     private static readonly object Lock = new();
     private static readonly Dictionary<long, Pending> Pendings = new();
+    private static readonly HashSet<ModContext> Watched = new();  // mods whose unload cancels their requests (once each)
     private static long _next;
     private static ulong _owner;
 
@@ -340,12 +342,15 @@ internal static unsafe class MapControl
         var p = new Pending(mod, op);
         var key = Interlocked.Increment(ref _next);
         lock (Lock) Pendings[key] = p;
-        if (mod is not null) mod.Retiring += () => Drop(key);
+        Watch(mod);
+        // the mod's own native owner: the host revokes it at the mod's unload and kiln.map then ends its open requests
+        // without acting (a close, open or tab switch of a mod that is gone never happens a frame later); 0 = Kiln.Map's
+        var owner = mod is { Owner: not 0 } ? mod.Owner : 0ul;
         int rc;
         ulong id;
         if (RequestOverride is { } o)
         {
-            (rc, id) = o(q, r => Finish(key, r));
+            (rc, id) = o(owner, q, r => Finish(key, r));
         }
         else
         {
@@ -356,7 +361,7 @@ internal static unsafe class MapControl
                 return Refuse(op, MapControlRefusal.Unavailable, "kiln.map v2 is not here");
             }
             ulong got = 0;
-            rc = t->Ask(Owner(), &q, &OnDone, (void*)key, &got);
+            rc = t->Ask(owner != 0 ? owner : Owner(), &q, &OnDone, (void*)key, &got);
             id = got;
         }
         if (rc == MapNative.Ok && id != 0) return p.Tcs.Task;
@@ -368,26 +373,38 @@ internal static unsafe class MapControl
             MapNative.WrongThread => Refuse(op, MapControlRefusal.WrongThread, "not the game's main thread"),
             MapNative.Unavailable => Refuse(op, MapControlRefusal.Unavailable,
                 Can(op, out var w) ? $"{op} is not available here" : w),
-            MapNative.Revoked => Refuse(op, MapControlRefusal.Unavailable, "Kiln's map owner is gone"),
+            MapNative.Revoked => Refuse(op, MapControlRefusal.Unavailable, "the mod is unloading"),
             _ => Refuse(op, MapControlRefusal.Unavailable, $"kiln.map refused the request ({rc})"),
         };
     }
 
-    // One native owner for Kiln.Map's requests: a mod's are tracked here (its unload drops them).
+    // Kiln.Map's own native owner, for requests made outside a mod (a mod's go with the mod's own owner).
     private static ulong Owner()
     {
         if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.map");
         return _owner;
     }
 
-    private static void Drop(long key)
+    // A mod's unload cancels its open requests' tasks (one Retiring handler per mod, not one per request).
+    private static void Watch(ModContext? mod)
     {
-        Pending? p;
+        if (mod is null) return;
+        bool added;
+        lock (Lock) added = Watched.Add(mod);
+        if (added) mod.Retiring += () => Retire(mod);
+        if (!mod.Alive) Retire(mod);  // the unload may have run before the handler was attached
+    }
+
+    private static void Retire(ModContext mod)
+    {
+        List<Pending> gone = [];
         lock (Lock)
         {
-            if (!Pendings.Remove(key, out p)) return;
+            Watched.Remove(mod);
+            foreach (var (k, p) in Pendings.ToArray())
+                if (ReferenceEquals(p.Mod, mod)) { Pendings.Remove(k); gone.Add(p); }
         }
-        p.Tcs.TrySetCanceled();
+        foreach (var p in gone) p.Tcs.TrySetCanceled();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -419,7 +436,11 @@ internal static unsafe class MapControl
 
     internal static void ResetForTests()
     {
-        lock (Lock) Pendings.Clear();
+        lock (Lock)
+        {
+            Pendings.Clear();
+            Watched.Clear();
+        }
         RequestOverride = null;
         MainThreadOverride = null;
     }

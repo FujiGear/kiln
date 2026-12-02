@@ -14,6 +14,7 @@ public sealed class MapControlTests : MapTestBase
     internal MapStateData? StateData;
     internal readonly List<MapNative.Request> Asked = new();
     internal readonly List<Action<MapNative.Result>> Dones = new();
+    internal readonly List<ulong> Owners = new();
     internal int AskRc = MapNative.Ok;
 
     // all three operations here (close, open, switch-tab), not the centre
@@ -26,8 +27,9 @@ public sealed class MapControlTests : MapTestBase
         MapControl.MainThreadOverride = () => true;
         StateData = State(MapNative.StateOpen | MapNative.StateMenu, screen: MapNative.ScreenStandalone, tab: 1);
         MapNative.StateOverride = () => StateData;
-        MapControl.RequestOverride = (q, done) =>
+        MapControl.RequestOverride = (owner, q, done) =>
         {
+            Owners.Add(owner);
             Asked.Add(q);
             Dones.Add(done);
             return (AskRc, AskRc == MapNative.Ok ? (ulong)Asked.Count : 0);
@@ -227,6 +229,29 @@ public sealed class MapControlTests : MapTestBase
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
         Dones[0](Result(MapNative.Done, 0, "late"));  // a late native result changes nothing
         Assert.Equal(0, MapControl.Open);
+    }
+
+    [Fact]
+    public async Task AModsRequestsGoWithItsOwnOwnerSoItsUnloadEndsThemInKilnMapToo()
+    {
+        // the mod's native owner (77): the host revokes it at the unload, and kiln.map then ends its open requests without
+        // acting (a close, open or tab switch of a mod that is gone never happens a frame later)
+        var mod = HostAccess.CreateContext(new ModInfo("modB", "Mod B", "1.0.0", Path.GetTempPath()), 77, Path.GetTempPath());
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        Task<MapControlResult> close, tab;
+        try
+        {
+            close = Map.Close();
+            tab = Map.SwitchTab(MapMenuTab.Journal);
+        }
+        finally { ModContext.CurrentMod = previous; }
+        _ = Map.Open();  // no mod: Kiln.Map's own owner
+        Assert.Equal(new ulong[] { 77, 77, 0 }, Owners);
+        mod.Retire();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => close);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tab);
+        Assert.Equal(1, MapControl.Open);  // Kiln.Map's own open stays
     }
 
     public new void Dispose()

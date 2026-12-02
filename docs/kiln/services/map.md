@@ -215,14 +215,15 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made on.
 - **`Map.CenterOn(position, zoomStep, screen)`** is **not available on any game build yet**: the game has no "centre on a
   point" of its own, and its map view centres and zooms through code that differs between game builds; Kiln does not guess
-  at it. The call answers `Unavailable` with that reason, so a later Kiln adds it without a change for mods.
+  at it. The call answers `Unavailable` with that reason and writes nothing (the game is not asked either), so a later
+  Kiln adds it without a change for mods.
 - **Results, not exceptions.** Every call returns a `Task<MapControlResult>`: `Ok`, or a `Refusal` and its `Reason`, and
   then nothing happened: `NotOnClient`, `WrongThread` (call on the game's main thread: a mod tick, `Client.Post`, a map
   callback), `Unavailable` (`Map.ControlUnavailableReason(op)` says why: another game build, a kiln-core without kiln.map
   v2), `NotOpen`, `StaleScreen` (another map than the handle's shows), `StaleSession` (another world), `Busy`,
   `InputHeld`, `Closing`, `NotInGame`, `NotSeen` (the game did not do it in 120 UI frames), `QueueFull` (8 open requests,
   every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
-  game's main thread after that frame.
+  game's main thread after that frame. A mod's unload cancels its open tasks, and Kiln then does nothing more for them.
 - **Builds.** Measured statically on clients 26430625, 27054636 and 27063612 (sigdb features `map.close`, `map.open`,
   `map.tabs`, each with its measured-build qualification): another game build keeps them off until Kiln is updated for it.
   The game's side: [docs/re/map.md](../../re/map.md) section 9.
