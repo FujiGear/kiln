@@ -962,13 +962,19 @@ RegistrySection lower_registry_section(const PackFile& file, const registry::jso
 // *doc becomes what the old path still applies (the rules without a registry form, and every other section). nullopt: the
 // file gives the registry nothing. Both readers call it, the stage at the start (registry_sections) and each world's packs
 // (stage_pack), on the same text: the same batches and the same hash, so a world's load recomposes only when the file changed.
-std::optional<RegistrySection> gate_section(const PackFile& file, json* doc, const registry::Schema& schema, std::vector<std::string>* kept) {
+// added: what each mod built for the Gate adds in all its files (gate_added), so a rule naming an entry another file of the same
+// mod adds keeps its path too (pack-own-items).
+std::optional<RegistrySection> gate_section(const PackFile& file, json* doc, const registry::Schema& schema, std::vector<std::string>* kept,
+                                            const std::map<std::string, packlow::Added>* added) {
     packlow::FieldOf field_of;
     {
         std::lock_guard lock(g_gen_mu);
         field_of = g_pack_field_of;
     }
-    const packlow::Lowered L = packlow::lower(*doc, file.mod, file.version, section_source(file.rel), field_of);
+    const packlow::Added* own = nullptr;
+    if (added)
+        if (const auto it = added->find(file.mod); it != added->end()) own = &it->second;
+    const packlow::Lowered L = packlow::lower(*doc, file.mod, file.version, section_source(file.rel), field_of, own);
     if (kept) *kept = L.kept;
     const bool has_registry = doc->contains("registry");
     if (L.ir.is_null() && !has_registry) return std::nullopt;
@@ -988,6 +994,13 @@ std::optional<RegistrySection> gate_section(const PackFile& file, json* doc, con
     for (registry::Refusal& r : refused) s.refused.push_back(std::move(r));
     s.batches.insert(s.batches.begin(), std::move(b));
     return s;
+}
+
+// pack-own-items: the entries a mod built for the Gate adds in one of its documents, merged into what its others add. Both readers
+// of the packs (registry_sections at the start, apply_all_packs at each world) build it over the same files before lowering any.
+void gate_added(const std::string& mod, const json& doc, std::map<std::string, packlow::Added>* out) {
+    if (!doc.is_object() || packs_generation(mod) != 1) return;
+    packlow::merge_added(&(*out)[mod], packlow::added_names(doc));
 }
 
 struct ParsedPack {
@@ -1011,12 +1024,13 @@ ParsedPack parse_pack(const PackFile& file, const std::string& text, bool ok) {
 }
 
 // The registry stage's part of a pack that will apply: its section for the live stage, and the checks of the legacy path.
-void stage_pack(ParsedPack& p, const registry::Schema* live_schema, std::vector<RegistrySection>* sections) {
+void stage_pack(ParsedPack& p, const registry::Schema* live_schema, std::vector<RegistrySection>* sections,
+                const std::map<std::string, packlow::Added>* added) {
     // the Gate: a mod built for it gives its pack's sections to the registry (with no live registry, they apply here, as before)
     if (p.valid && live_schema && p.doc.is_object() && packs_generation(p.file.mod) == 1) {
         std::vector<std::string> kept;
         const bool had_registry = p.doc.contains("registry");
-        if (auto s = gate_section(p.file, &p.doc, *live_schema, &kept)) {
+        if (auto s = gate_section(p.file, &p.doc, *live_schema, &kept, added)) {
             for (const std::string& k : kept) p.report.warnings.push_back(k);
             if (!s->batches.empty() && !s->batches.front().edits.empty())
                 LOGI("data packs of %s: %s: %zu rule value(s) are the mod's registry edits (built for the Gate)%s", p.file.mod.c_str(),
@@ -1112,7 +1126,10 @@ PacksReport apply_all_packs(const std::vector<PackFile>& files) {
             }
         }
     }
-    for (ParsedPack& p : packs) stage_pack(p, live_schema.get(), &sections);
+    std::map<std::string, packlow::Added> added;  // pack-own-items: each Gate mod's adds over all its files, before any is lowered
+    for (const ParsedPack& p : packs)
+        if (p.valid) gate_added(p.file.mod, p.doc, &added);
+    for (ParsedPack& p : packs) stage_pack(p, live_schema.get(), &sections, &added);
 
     PacksReport rep;
     std::set<std::string> threw;  // mods a pack of which threw while it applied
@@ -1222,9 +1239,12 @@ PacksReport apply_all_packs(const std::vector<PackFile>& files) {
                 ApplyResult r;
                 uint32_t fi = 0x800;
                 bool again_ok = !again.empty();
+                std::map<std::string, packlow::Added> again_added;
+                for (const KeptFile& kf : again)
+                    if (ParsedPack q = parse_pack(kf.file, kf.text, true); q.valid) gate_added(q.file.mod, q.doc, &again_added);
                 for (const KeptFile& kf : again) {
                     ParsedPack p = parse_pack(kf.file, kf.text, true);
-                    stage_pack(p, live_schema.get(), &again_sections);
+                    stage_pack(p, live_schema.get(), &again_sections, &again_added);
                     if (!apply_one(p, ++fi, &r)) {  // an ordinary problem in r (a field error) is no reason to drop them
                         again_ok = false;
                         break;
@@ -1286,14 +1306,26 @@ const registry::Schema& registry_schema() {
 
 std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& files, const registry::Schema& schema) {
     std::vector<RegistrySection> out;
+    std::vector<std::pair<bool, std::string>> texts;
+    texts.reserve(files.size());
+    std::map<std::string, packlow::Added> added;  // pack-own-items: each Gate mod's adds over all its files, as apply_all_packs reads them
     for (const PackFile& f : files) {
         bool ok = false;
-        const std::string text = read_file(upath(f.path), &ok);
-        if (!ok) continue;
+        texts.emplace_back(false, read_file(upath(f.path), &ok));
+        texts.back().first = ok;
+        if (ok && packs_generation(f.mod) == 1)
+            if (const json doc = json::parse(texts.back().second, nullptr, false, true);
+                !doc.is_discarded() && doc.is_object() && (!doc.contains("format") || doc["format"] == 1))
+                gate_added(f.mod, doc, &added);
+    }
+    for (size_t i = 0; i < files.size(); ++i) {
+        const PackFile& f = files[i];
+        if (!texts[i].first) continue;
+        const std::string& text = texts[i].second;
         if (packs_generation(f.mod) == 1) {  // the Gate: its data pack sections are its registry edits too
             json doc = json::parse(text, nullptr, false, true);
             if (doc.is_discarded() || !doc.is_object() || (doc.contains("format") && doc["format"] != 1)) continue;  // the packs' reader says why
-            if (auto s = gate_section(f, &doc, schema, nullptr)) out.push_back(std::move(*s));
+            if (auto s = gate_section(f, &doc, schema, nullptr, &added)) out.push_back(std::move(*s));
             continue;
         }
         const registry::json doc = registry::json::parse(text, nullptr, false, true);

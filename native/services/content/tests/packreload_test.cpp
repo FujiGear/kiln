@@ -929,6 +929,37 @@ void gate_packs() {
     fs::remove_all(g_root);
 }
 
+// pack-own-items (32.11, Flamebound Ledger 0.8.x): a Gate mod's rule naming an item it adds itself (here in another of its files)
+// stays a data pack rule of the old path, said in the pack's report and kiln.log: the stage would read the debug name as
+// game:<lower case>, which no entry is (the item is a registry entry only from the world's begin). Its rule of a game item is
+// still its registry edit, and the stage's reader at the start gives the same section (same hash).
+void gate_own_adds() {
+    setup();
+    write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "name": "gatemod", "version": "2.0.0", "gate": 1})");
+    pack("gatemod", "a.json", R"({"format": 1, "items": {"add": [{"name": "gatemod.Thing", "v": "1"}]}})");
+    pack("gatemod", "b.json", R"({"format": 1, "items": {"gatemod.thing": {"maxStackSize": 9}, "Stone": {"maxStackSize": 25}}})");
+    pack_mods(R"(["gatemod"])");
+    world_load();
+    const RegistrySection* gs = nullptr;
+    for (const RegistrySection& x : g_staged)
+        if (x.mod == "gatemod" && x.source == "content/b.json") gs = &x;
+    check(gs && gs->batches.size() == 1 && gs->batches[0].edits.size() == 1 && gs->batches[0].edits[0].select.id == "Stone",
+          "own adds: only the game item's rule is the mod's registry edit (none names gatemod.thing)");
+    check(logged("1 rule value(s) are the mod's registry edits (built for the Gate), 1 stay data pack rules") &&
+              logged("items gatemod.thing: stays a data pack rule") && logged("gatemod's own added item (\"gatemod.thing\")"),
+          "own adds: kiln.log names the rule that stays and why");
+    std::string sig;
+    const auto at_start = registry_sections(discover_packs(&sig), registry_schema());
+    const RegistrySection* ss = nullptr;
+    for (const RegistrySection& x : at_start)
+        if (x.mod == "gatemod" && x.source == "content/b.json") ss = &x;
+    check(ss && gs && ss->hash == gs->hash && ss->batches.size() == 1 && ss->batches[0].edits.size() == 1,
+          "own adds: the stage reads the same section at the start (the mod's adds from all its files: same hash)");
+    world_reset(true, "is stopping");
+    reg(KILN_CONTENT_ITEMS) = Registry{};
+    fs::remove_all(g_root);
+}
+
 // Codex R4-08: folder discovery reads kiln.mod.json as Kiln.Host and kiln-manage do (comments, trailing commas, whitespace trimmed as
 // string.Trim and str::trim trim it). A data-only pack whose kilnBuild has a trailing comma, or no-break spaces around its api, is
 // found by its own id (not its folder's name), with its version and side, and is generation 1: here (packs.cpp discover_packs) and
@@ -1073,6 +1104,7 @@ int main() {
     level_guard_cases();
     modified_follows_registry_layers();
     gate_packs();
+    gate_own_adds();
     gate_discovery_spellings();
     run();
     if (failures) std::printf("packreload-test: %d check(s) FAILED\n", failures);
