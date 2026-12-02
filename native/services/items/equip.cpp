@@ -25,6 +25,7 @@
 
 #include "callbacks.h"
 #include "engine.h"
+#include "received.h"
 #include "storage_guard.h"
 #include "gems_logic.h"
 #include "equip_logic.h"
@@ -554,6 +555,7 @@ void run_set(const Access& a, uint64_t* it, KilnEntity player, SetRequest&& set,
 // kiln.world calls this once per player character per step (each mode: `ctx` iterates that entity).
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity player, void*) {
     if (g_pending_n.load(std::memory_order_acquire) == 0 && g_sets_ready.load(std::memory_order_acquire) == 0) return;
+    ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): its commits are kiln.items'
     Request batch[kPerPlayerStep];
     uint32_t n = 0;
     SetRequest set;

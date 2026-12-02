@@ -46,6 +46,7 @@
 
 #include "../quests/kiln_knowledge.h"
 #include "engine.h"
+#include "received.h"
 #include "equip.h"
 #include "equip_logic.h"
 #include "kiln_call_site.hpp"
@@ -3247,6 +3248,7 @@ const char* action_name(uint32_t a) {
 
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity, void*) {
     if (g_off.load()) return;
+    ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): its commits are kiln.items'
     if (!resolve_slots()) {
         switch_off("kiln.world did not report kiln_items_stations' iterator slots");
         return;

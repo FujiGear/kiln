@@ -1041,6 +1041,19 @@ LedgerTotals fill_changes(KilnItemsMoveResult* res, const std::vector<PageSet>& 
     return t;
 }
 
+// KILN_ITEMS_MOVE_AS_PICKUP (0.2.0-dev.32.11): right before the commit of a move that commits, the transaction gets the
+// pickup notice the game's own loot-all gives its transactions (docs/re/items.md section 25): the pickup bit, `to` as the
+// operator (PickupEvent's receiver), `from` as the source, and for a player the knowledge queue (item-obtained knowledge).
+// Only the commit's event step reads them: the move itself ran with operator 0 and no flags like every move, and a move
+// that does not commit is never armed (InventoryRollback runs the event step too, with the knowledge queue as it is).
+void arm_pickup(const Access& a, uint8_t* tx, KilnEntity from, KilnEntity to) {
+    if (!E.pickup_move_ok) return;
+    tx[E.tx_flags] |= E.tx_pickup;
+    std::memcpy(tx + E.tx_operator, &to, sizeof to);
+    std::memcpy(tx + E.tx_source, &from, sizeof from);
+    if (to >= 1 && to <= kMaxPlayer && a.knowledge) std::memcpy(tx + E.tx_knowledge, &a.knowledge, sizeof a.knowledge);
+}
+
 void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
     const auto& r = job.r;
     const auto* checked = (r.flags & KILN_ITEMS_MOVE_CHECKED) ? &job : nullptr;
@@ -1146,8 +1159,12 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
     // A canceled quick stack / move all still commits what a handler moved itself first (shroudlink's `on_transfer`
     // moves are the mods' own, whatever the game's transfer then does); nothing moved: nothing to commit.
     const bool failed = game_error != 0 || (r.kind != KILN_MOVE_STACK && canceled && res->done == 0);
-    if (!failed && ok && !dry) E.commit(tx);
-    else E.rollback(tx);
+    if (!failed && ok && !dry) {
+        if (r.flags & KILN_ITEMS_MOVE_AS_PICKUP) arm_pickup(a, tx, r.from, r.to);  // 0.2.0-dev.32.11: only a move that commits
+        E.commit(tx);
+    } else {
+        E.rollback(tx);
+    }
     E.free_arrays(tx);
     if (r.kind == KILN_MOVE_STACK) {
         if (!ok) {
@@ -1273,6 +1290,17 @@ void abandon_tx(uint8_t* tx) {
         E.free_arrays(tx);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+}
+
+void tx_op_list(const uint8_t* tx, const uint8_t** ops, uint64_t* count) {
+    const Ops o = ops_of(tx);
+    *ops = o.p;
+    *count = o.n;
+}
+
+bool commit_rolls_back(const uint8_t* tx) {
+    return (tx[E.tx_guard_flags]&0x40)!=0 ||  // kiln-game-value: sigdb @items/CommitGuards (its pattern pins the rollback bit 0x40)
+        (rd<uint64_t>(tx,E.tx_empty_state)==0 && rd<uint64_t>(tx,E.tx_touched_count)!=0);
 }
 
 bool read_inventory(uintptr_t world, void* registry, KilnEntity entity, ReadOut* out, unsigned long* code) {
@@ -1852,8 +1880,7 @@ static void give_equip_run(const Access& a, const KilnItemsGiveEquipRequest& r, 
         ok=moved && rd<uint32_t>(moved,0)==old.item && rd<uint32_t>(moved,4)==old.count && rd<uint32_t>(moved,8)==old.pide;
         if (!ok) why="the replaced stack moved before the equipment commit";
     }
-    const bool guarded=(tx[E.tx_guard_flags]&0x40)!=0 ||
-        (rd<uint64_t>(tx,E.tx_empty_state)==0 && rd<uint64_t>(tx,E.tx_touched_count)!=0);
+    const bool guarded=commit_rolls_back(tx);
     if(ok && guarded) { ok=false; why="the inventory commit would roll back"; }
     res->game_error=out.error;
     state->finalizing=true;

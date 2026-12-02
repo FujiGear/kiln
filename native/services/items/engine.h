@@ -144,6 +144,16 @@ struct Engine {
     // (sigdb @items/CommitGuards): flags byte (bit 0x40 = roll back), the InventoryEmptyState accessor's slot, the touched
     // inventories' count. A set refuses before the commit when either would make the commit roll back by itself.
     int64_t tx_guard_flags = 0, tx_empty_state = 0, tx_touched_count = 0;
+    // 0.2.0-dev.32.11, items received and moves like a pickup (docs/re/items.md section 25): the op record's fields and the
+    // kinds the commit's event step (items/CommitEvents) counts, the transaction's flags byte, pickup bit, source word and
+    // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:
+    // feature items.move.pickup with moves (KILN_ITEMS_MOVE_AS_PICKUP).
+    int64_t op_type = 0, op_item = 0, op_amount = 0, op_pide = 0, op_stride = 0;
+    uint8_t op_put_moved = 0, op_take_moved = 0, op_take = 0;
+    int64_t tx_flags = 0, tx_source = 0, tx_knowledge = 0;
+    uint8_t tx_pickup = 0;
+    bool received_ok = false;
+    bool pickup_move_ok = false;
 
     int64_t world_storage = 0;      // world -> entity storage
     int64_t tx_size = 0;            // InventoryTx bytes (result flags + 8, rounded to 16)
@@ -252,6 +262,12 @@ bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t
 bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res, unsigned long* code);
 // After a fault inside run_job: best-effort rollback + free (guarded).
 void abandon_tx(uint8_t* tx);
+
+// The op list of a transaction (tx + items/tx.ops: the records and their count). Not guarded.
+void tx_op_list(const uint8_t* tx, const uint8_t** ops, uint64_t* count);
+// Whether InventoryCommit would roll `tx` back by itself (@items/CommitGuards: the rollback bit, or touched inventories
+// without an InventoryEmptyState accessor). Not guarded.
+bool commit_rolls_back(const uint8_t* tx);
 
 // Runs one Fuel request inside the program update: tracked writes (WriteOther + AttrChanged), only where the value
 // changes. res->changes lists what changed (up to KILN_ITEMS_MAX_FUEL_CHANGES).

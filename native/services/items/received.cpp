@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: MIT
+// gate: binder inventoryState (items received: the game's inventory commit read for what arrived in players' inventories)
+// kiln.items.received v1 (kiln_items_received.h, 0.2.0-dev.32.11): a hook on the game's inventory commit (items/
+// InventoryCommit, the commit every inventory change goes through) reads each committed transaction of the server world:
+// its op list (the arrivals the way the commit's own event step counts them, the takes), each slot's holder, the pickup
+// bit, operator and source. received_logic.h decides the rows; they are queued here and delivered on the tick thread in
+// the next Pre. Evidence: docs/re/items.md section 25.
+//
+// Threads: the hook runs on whatever game thread commits (game programs on worker threads, kiln.items' own programs).
+// Inside it only reads happen, each under a structured-exception guard, into a per-thread scratch (no allocation after a
+// thread's first commit); the queue takes one short lock. Nothing is called back inside the game's transaction.
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <vector>
+
+#include "engine.h"
+#include "gear.h"
+#include "instances.h"
+#include "inventory_kinds_logic.h"
+#include "kiln_hook.hpp"
+#include "received.h"
+#include "received_logic.h"
+#include "xfer.h"
+#include "xfer_logic.h"
+
+namespace kitems {
+// Inside a namespace of its own: the host test compiles this file into one unit with engine.cpp and xfer.cpp.
+namespace rcv {
+namespace {
+
+constexpr uint32_t kMaxOps = 512;      // ops read per transaction (more: truncated)
+constexpr uint32_t kMaxRows = 64;      // rows per transaction
+constexpr size_t kMaxQueued = 4096;    // rows waiting for delivery
+constexpr size_t kMaxListeners = 64;
+constexpr uint64_t kMaxFaults = 8;     // faulted reads before the event is turned off until a restart
+constexpr uint32_t kMaxHolders = 32;   // distinct inventories per transaction whose holder is remembered
+constexpr uint32_t kMaxWalk = 8;       // OwnerRelationship steps from an inventory up to its holder
+constexpr uint8_t kPutNew = 0;  // kiln-game-value: sigdb @items/CommitEvents.arrivals (its test al,al: the arrival kind besides items/op.put_moved)
+
+template <typename T>
+T rd(const void* p, int64_t off) {
+    T v;
+    std::memcpy(&v, static_cast<const uint8_t*>(p) + off, sizeof v);
+    return v;
+}
+
+// ---- state ----
+struct Listener {
+    uint64_t handle = 0;
+    KilnOwner owner = 0;
+    KilnItemsReceivedFn fn = nullptr;
+    void* user = nullptr;
+    std::atomic<bool> ended{false};
+};
+
+std::mutex g_mu;  // listeners, the queue, the detail; never held while calling the game or a listener
+std::mutex g_deliver_mu;  // held while listeners are called: end() from another thread waits for a call in progress
+std::vector<std::shared_ptr<Listener>> g_listeners;
+std::vector<KilnItemsReceived> g_queue;
+char g_detail[160] = "";
+bool g_install_failed = false;  // g_mu
+std::atomic<bool> g_on{false};         // a listener exists and the event is on: the hook reads commits
+std::atomic<bool> g_off{false};        // turned off (faults) until a restart
+std::atomic<bool> g_installed{false};
+std::atomic<uint64_t> g_next{1ull << 41};
+std::atomic<uint64_t> g_step{0};
+std::atomic<uint64_t> g_commits{0}, g_rows{0}, g_dropped{0}, g_truncated{0}, g_faults{0}, g_unread{0}, g_nested{0};
+kiln::RawHook h_commit;
+
+thread_local bool t_kiln = false;  // ReceivedTag
+thread_local KilnOwner t_owner = 0;
+thread_local uint64_t t_ticket = 0;
+thread_local uint32_t t_depth = 0;  // inside a commit this hook reads
+thread_local bool t_delivering = false;
+
+// What one commit needs, per thread (allocated at the thread's first commit read, kept for the process).
+struct Scratch {
+    Access a;
+    received::Op ops[kMaxOps];
+    bool used[kMaxOps];
+    received::Row rows[kMaxRows];
+    uint32_t nrows = 0;
+    struct Held {
+        uint32_t inventory, holder;
+        bool player;
+    } held[kMaxHolders];
+    uint32_t nheld = 0;
+    PageSet pages;  // a holder's pages, read after the commit for created gear
+};
+thread_local Scratch* t_scratch = nullptr;
+
+void set_detail(const char* text) {
+    std::lock_guard lock(g_mu);
+    std::snprintf(g_detail, sizeof g_detail, "%s", text);
+}
+
+void fault(unsigned long code) {
+    const uint64_t n = g_faults.fetch_add(1) + 1;
+    if (n < kMaxFaults) return;
+    if (g_off.exchange(true)) return;
+    g_on.store(false, std::memory_order_release);
+    char b[160];
+    std::snprintf(b, sizeof b, "turned off until a restart: reading the game's commit faulted %llu times (last 0x%08lx)",
+                  static_cast<unsigned long long>(n), code);
+    set_detail(b);
+    items_log(KILN_LOG_ERROR, "items received: %s", b);
+}
+
+// The world's type index of accessor `which` (a pointer to the component's u16 type index, docs/re/items.md section 5).
+bool accessor_ok(const Access& a, int which) {
+    if (!a.acc[which] || !a.storage) return false;
+    void* registry = *static_cast<void**>(a.storage);
+    if (!registry) return false;
+    const uint32_t hash = kAccHashes[which];
+    const uint16_t* want = E.component_map_find(static_cast<uint8_t*>(registry) + E.registry_components, &hash);
+    return want && rd<uint16_t>(reinterpret_cast<const void*>(a.acc[which]), 0) == *want;
+}
+
+const void* read_comp(const Access& a, int which, uint32_t entity) {
+    PtrSize ps{};
+    E.read_other(&ps, a.storage, a.acc[which], entity);
+    return ps.size ? ps.ptr : nullptr;
+}
+
+// The holder of an inventory (kiln_items_received.h): its OwnerRelationship up to the first entity with an InventorySetup
+// that is not an item entity (no ItemState). False when none is found within kMaxWalk steps.
+bool holder_of(const Access& a, uint32_t inventory, uint32_t* holder, bool* player) {
+    uint32_t e = inventory;
+    for (uint32_t step = 0; step < kMaxWalk && e; ++step) {
+        if (read_comp(a, A_SETUP, e) && !read_comp(a, A_ITEMSTATE, e)) {
+            uint8_t flags = 0;
+            kinds::Facts f;
+            f.setup = setup_flags(a, e, &flags);
+            f.setup_flags = flags;
+            *holder = e;
+            *player = kinds::classify(f) == KILN_INVENTORY_KIND_PLAYER;
+            return true;
+        }
+        const void* owner = read_comp(a, A_OWNER, e);
+        if (!owner) return false;
+        const uint32_t next = rd<uint32_t>(owner, 0);
+        if (next == e) return false;
+        e = next;
+    }
+    return false;
+}
+
+void hold(Scratch* s, uint64_t slot, received::Op* op) {
+    const uint32_t inventory = KILN_SLOT_INVENTORY(slot);
+    for (uint32_t i = 0; i < s->nheld; ++i)
+        if (s->held[i].inventory == inventory) {
+            op->holder = s->held[i].holder;
+            op->player = s->held[i].player;
+            return;
+        }
+    uint32_t holder = 0;
+    bool player = false;
+    if (!holder_of(s->a, inventory, &holder, &player)) holder = 0, player = false;
+    op->holder = holder;
+    op->player = player;
+    if (s->nheld < kMaxHolders) s->held[s->nheld++] = {inventory, holder, player};
+}
+
+received::OpKind kind_of(uint8_t k) {
+    if (k == kPutNew) return received::OpKind::PutNew;
+    if (k == E.op_put_moved) return received::OpKind::PutMoved;
+    if (k == E.op_take_moved) return received::OpKind::TakeMoved;
+    if (k == E.op_take) return received::OpKind::Take;
+    return received::OpKind::Other;
+}
+
+// Before the original commit: what the transaction will commit. False: nothing for a listener (no arrival, a rollback,
+// another world, a transaction this Kiln cannot read). Not guarded (before() is).
+bool before_impl(void* tx, Scratch* s) {
+    s->nrows = 0;
+    const auto* t = static_cast<const uint8_t*>(tx);
+    const uint8_t* ops = nullptr;
+    uint64_t n = 0;
+    tx_op_list(t, &ops, &n);
+    if (!ops || n == 0) return false;
+    const uint32_t m = static_cast<uint32_t>(n < kMaxOps ? n : kMaxOps);
+    bool arrival = false;
+    for (uint32_t i = 0; i < m && !arrival; ++i) {
+        const uint8_t k = ops[i * E.op_stride + E.op_type];
+        arrival = k == kPutNew || k == E.op_put_moved;
+    }
+    if (!arrival || commit_rolls_back(t)) return false;
+    TxWhy why;
+    if (!access_from_tx_reads(tx, &s->a, &why)) {
+        if (why.check != TxCheck::OtherWorld) g_unread.fetch_add(1, std::memory_order_relaxed);
+        return false;  // another world's (a hosting player's prediction or client world), or not readable: untouched
+    }
+    if (!accessor_ok(s->a, A_OWNER) || !accessor_ok(s->a, A_ITEMSTATE)) {
+        g_unread.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    g_commits.fetch_add(1, std::memory_order_relaxed);
+    if (n > kMaxOps) g_truncated.fetch_add(1, std::memory_order_relaxed);
+    s->nheld = 0;
+    for (uint32_t i = 0; i < m; ++i) {
+        const uint8_t* op = ops + i * E.op_stride;
+        received::Op& o = s->ops[i];
+        o = received::Op{};
+        o.kind = kind_of(op[E.op_type]);
+        if (o.kind == received::OpKind::Other) continue;
+        o.slot = rd<uint64_t>(op, 0);
+        o.item = rd<uint32_t>(op, E.op_item);
+        o.amount = rd<uint16_t>(op, E.op_amount);
+        o.pide = rd<uint32_t>(op, E.op_pide);
+        hold(s, o.slot, &o);
+    }
+    received::Tx info;
+    info.operator_entity = rd<uint32_t>(t, E.tx_operator);
+    info.source = rd<uint32_t>(t, E.tx_source);
+    info.pickup = (t[E.tx_flags] & E.tx_pickup) != 0;
+    info.kiln = t_kiln;
+    info.owner = t_owner;
+    info.ticket = t_ticket;
+    info.step = g_step.load(std::memory_order_relaxed);
+    const received::Result r = received::classify(s->ops, m, info, s->rows, kMaxRows, s->used);
+    if (r.truncated) g_truncated.fetch_add(1, std::memory_order_relaxed);
+    s->nrows = r.rows;
+    return r.rows != 0;
+}
+
+bool before(void* tx, Scratch* s) {
+    unsigned long code = 0;
+    __try {
+        return before_impl(tx, s);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        fault(code);
+        return false;
+    }
+}
+
+// After the original commit: the item entity of each created piece of gear (the commit wrote it into the stack), then
+// the rows go to the queue.
+void after_impl(Scratch* s) {
+    uint32_t read_holder = 0;
+    for (uint32_t i = 0; i < s->nrows; ++i) {
+        received::Row& row = s->rows[i];
+        if (!row.read_after) continue;
+        if (read_holder != row.r.player) {
+            bool init = false;
+            if (!read_pages(s->a, row.r.player, &s->pages, &init)) s->pages.n = 0;
+            read_holder = row.r.player;
+        }
+        for (uint32_t p = 0; p < s->pages.n; ++p)
+            for (const Stack& st : s->pages.p[p].s)
+                if (st.slot == row.r.slot && st.item == row.r.item) row.r.pide = st.pide;
+    }
+}
+
+void after(Scratch* s) {
+    unsigned long code = 0;
+    __try {
+        after_impl(s);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        for (uint32_t i = 0; i < s->nrows; ++i)
+            if (s->rows[i].read_after) s->rows[i].r.pide = 0;
+        fault(code);
+    }
+}
+
+void queue(Scratch* s) {
+    const uint32_t n = received::finish(s->rows, s->nrows);
+    std::lock_guard lock(g_mu);
+    for (uint32_t i = 0; i < n; ++i) {
+        if (g_queue.size() >= kMaxQueued) {
+            g_dropped.fetch_add(n - i, std::memory_order_relaxed);
+            break;
+        }
+        g_queue.push_back(s->rows[i].r);
+        g_rows.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+Scratch* scratch() {
+    if (!t_scratch) t_scratch = new (std::nothrow) Scratch();
+    return t_scratch;
+}
+
+void around(void* tx, CommitFn original, Scratch* s) {
+    ++t_depth;
+    const bool rows = before(tx, s);
+    __try {
+        original(tx);
+    } __finally {
+        --t_depth;
+    }
+    if (!rows) return;
+    after(s);
+}
+
+void on_commit(void* tx, CommitFn original);
+
+void __fastcall hk_commit(void* tx) {
+    on_commit(tx, [](void* t) { h_commit.call<void>(t); });
+}
+
+// The first listener installs the hook (g_mu held). It is never removed.
+bool install_locked() {
+    if (g_installed.load()) return true;
+    if (g_install_failed) return false;
+    if (!h_commit.install(items_api(), items_owner(), reinterpret_cast<uintptr_t>(E.commit), reinterpret_cast<void*>(&hk_commit),
+                          "items/InventoryCommit")) {
+        g_install_failed = true;
+        std::snprintf(g_detail, sizeof g_detail, "the hook on the game's inventory commit could not be placed: %s", h_commit.error());
+        items_log(KILN_LOG_ERROR, "items received: %s", g_detail);
+        return false;
+    }
+    g_installed.store(true);
+    items_log(KILN_LOG_INFO, "items received: the hook on the game's inventory commit is in");
+    return true;
+}
+
+const char* off_reason() {
+    return !E.tx_ok ? "the game's inventory transaction is not available on this build (items.transaction)"
+           : !E.received_ok ? "items.received is off on this build (sigdb)"
+                            : nullptr;
+}
+
+void refresh_on_locked() {
+    bool any = false;
+    for (const auto& l : g_listeners) any = any || !l->ended.load();
+    g_on.store(any && !g_off.load() && g_installed.load(), std::memory_order_release);
+}
+
+// ---- the table ----
+KilnResult KILN_CALL t_listen(KilnOwner owner, KilnItemsReceivedFn fn, void* user, uint64_t* out) {
+    if (!fn || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (const char* why = off_reason()) {
+        set_detail(why);
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (g_off.load()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_mu);
+    if (g_listeners.size() >= kMaxListeners) return KILN_ERR_UNAVAILABLE;
+    if (!install_locked()) return KILN_ERR_UNAVAILABLE;
+    auto l = std::make_shared<Listener>();
+    l->handle = g_next.fetch_add(1);
+    l->owner = owner;
+    l->fn = fn;
+    l->user = user;
+    g_listeners.push_back(l);
+    refresh_on_locked();
+    *out = l->handle;
+    return KILN_OK;
+}
+
+KilnResult end_where(bool (*match)(const Listener&, uint64_t), uint64_t key) {
+    bool found = false;
+    {
+        std::lock_guard lock(g_mu);
+        for (auto it = g_listeners.begin(); it != g_listeners.end();) {
+            if (match(**it, key)) {
+                (*it)->ended.store(true);
+                it = g_listeners.erase(it);
+                found = true;
+            } else {
+                ++it;
+            }
+        }
+        refresh_on_locked();
+        if (g_listeners.empty()) g_queue.clear();
+    }
+    // a call in progress on another thread finishes before end returns; from inside a listener there is nothing to wait for
+    if (found && !t_delivering) {
+        std::lock_guard wait(g_deliver_mu);
+    }
+    return found ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+KilnResult KILN_CALL t_end(uint64_t handle) {
+    return end_where([](const Listener& l, uint64_t h) { return l.handle == h; }, handle);
+}
+
+KilnResult KILN_CALL t_status(KilnItemsReceivedStatus* out) {
+    if (!out || out->size < sizeof(KilnItemsReceivedStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    const char* why = off_reason();
+    std::lock_guard lock(g_mu);
+    out->available = !why && !g_off.load() && !g_install_failed ? 1 : 0;
+    out->hooked = g_installed.load() ? 1 : 0;
+    out->listeners = static_cast<uint32_t>(g_listeners.size());
+    out->commits = g_commits.load();
+    out->rows = g_rows.load();
+    out->dropped = g_dropped.load();
+    out->truncated = g_truncated.load();
+    out->faults = g_faults.load();
+    std::snprintf(out->detail, sizeof out->detail, "%s", why ? why : g_detail);
+    return KILN_OK;
+}
+
+bool call_listener(const Listener& l, const KilnItemsReceived* rows, uint32_t n, unsigned long* code) {
+    __try {
+        l.fn(rows, n, l.user);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::atomic<bool> g_listener_fault_warned{false};
+
+
+void on_commit(void* tx, CommitFn original) {
+    if (!g_on.load(std::memory_order_acquire)) return original(tx);
+    if (t_depth) {  // a commit inside a commit (not seen in the game): not read
+        g_nested.fetch_add(1, std::memory_order_relaxed);
+        return original(tx);
+    }
+    Scratch* s = scratch();
+    if (!s) return original(tx);
+    around(tx, original, s);
+    if (s->nrows) queue(s);
+    s->nrows = 0;
+}
+
+void set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }
+
+void deliver() {
+    std::vector<KilnItemsReceived> rows;
+    std::vector<std::shared_ptr<Listener>> ls;
+    {
+        std::lock_guard lock(g_mu);
+        if (g_queue.empty()) return;
+        rows.swap(g_queue);
+        ls = g_listeners;
+    }
+    if (ls.empty()) return;
+    // gear: its stamp and its level and rarity, read now that the item entities the commits made exist
+    for (KilnItemsReceived& r : rows) {
+        if (!r.pide) continue;
+        r.stamp = stamp_for(r.pide, r.item);
+        KilnItemsGearState st{};
+        if (gear_read(r.pide, 0, &st) == KILN_OK && st.item == r.item) {
+            r.level = static_cast<uint16_t>((st.flags & KILN_ITEMS_GEAR_HAS_LEVEL) ? st.level : st.level_ui);
+            r.rarity = st.rarity;
+            r.flags |= KILN_RECEIVED_LEVEL;
+        }
+    }
+    std::lock_guard calls(g_deliver_mu);
+    t_delivering = true;
+    for (const auto& l : ls) {
+        if (l->ended.load()) continue;
+        unsigned long code = 0;
+        if (!call_listener(*l, rows.data(), static_cast<uint32_t>(rows.size()), &code) && !g_listener_fault_warned.exchange(true))
+            items_log(KILN_LOG_ERROR, "items received: a listener (owner %llu) faulted (0x%08lx); it stays registered",
+                      static_cast<unsigned long long>(l->owner), code);
+    }
+    t_delivering = false;
+}
+
+void cancel_owner(KilnOwner owner) {
+    end_where([](const Listener& l, uint64_t o) { return l.owner == o; }, owner);
+}
+
+void world_closed() {
+    std::lock_guard lock(g_mu);
+    g_queue.clear();
+}
+
+}  // namespace
+}  // namespace rcv
+
+const KilnItemsReceivedApi kReceivedTable = {
+    {sizeof(KilnItemsReceivedApi), KILN_ITEMS_RECEIVED_VERSION},
+    &rcv::t_listen,
+    &rcv::t_end,
+    &rcv::t_status,
+};
+
+ReceivedTag::ReceivedTag(KilnOwner owner, uint64_t ticket) : active_(rcv::t_kiln), owner_(rcv::t_owner), ticket_(rcv::t_ticket) {
+    rcv::t_kiln = true;
+    rcv::t_owner = owner;
+    rcv::t_ticket = ticket;
+}
+
+ReceivedTag::~ReceivedTag() {
+    rcv::t_kiln = active_;
+    rcv::t_owner = owner_;
+    rcv::t_ticket = ticket_;
+}
+
+void received_on_commit(void* tx, CommitFn original) { rcv::on_commit(tx, original); }
+void received_set_step(uint64_t step) { rcv::set_step(step); }
+void received_deliver() { rcv::deliver(); }
+void received_cancel_owner(KilnOwner owner) { rcv::cancel_owner(owner); }
+void received_world_closed() { rcv::world_closed(); }
+
+}  // namespace kitems

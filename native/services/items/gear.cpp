@@ -40,6 +40,7 @@
 #include "callbacks.h"
 #include "durability_refresh.h"
 #include "engine.h"
+#include "received.h"
 #include "gear_logic.h"
 #include "items_internal.h"
 #include "upgrade_logic.h"
@@ -922,6 +923,7 @@ void run_costs(const Reader& reader, uint64_t step) {
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity, void*) {
     g_last_update.store(current_step(), std::memory_order_relaxed);
     if (g_off.load() || (g_pending_n.load(std::memory_order_acquire) == 0 && !costs::pending())) return;
+    ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): its commits are kiln.items'
     if (!resolve_slots()) return switch_off(KILN_CAP_REASON_FAULTED, "kiln.world did not report kiln_items_gear's iterator slots");
     Reader reader{};
     Access a{};

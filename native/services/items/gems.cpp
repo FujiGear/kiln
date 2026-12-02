@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "received.h"
 #include "equip.h"
 #include "equip_logic.h"
 #include "gems_logic.h"
@@ -1471,6 +1472,7 @@ bool probe_forges(const gems::Layout* L, const uint64_t* h, const uint32_t* forg
 
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity player, void*) {
     if (g_pending_n.load(std::memory_order_acquire) == 0 && g_forge_probe_n.load(std::memory_order_acquire) == 0) return;
+    ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): its commits are kiln.items'
     Request batch[kPerPlayerStep];
     uint32_t n = 0;
     {
