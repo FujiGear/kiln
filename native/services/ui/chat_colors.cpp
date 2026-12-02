@@ -149,12 +149,10 @@ void delete_marker() {
 }
 // Before a hook changes what the game parses or draws: the marker is on the disk first.
 bool guard_before() {
-    bool write = false;
-    {
-        std::lock_guard lk(g_guard_mu);
-        write = cr::guard_begin(g_guard);
-    }
-    if (!write || write_marker()) return true;
+    // Parser hooks can run on different threads. Neither another hook nor a frame's deletion may overtake this write.
+    std::lock_guard lk(g_guard_mu);
+    if (!g_markup_live.load(std::memory_order_acquire) && !g_names_live.load(std::memory_order_acquire)) return false;
+    if (!cr::guard_begin(g_guard) || write_marker()) return true;
     markup_off("its crash guard could not write kiln/state/chat-colors.trying");
     names_off("its crash guard could not write kiln/state/chat-colors.trying");
     return false;
@@ -324,21 +322,13 @@ void chat_colors_extend(cr::Vocabulary& v, const cc::Bundle& b, const KilnTypesA
 }
 
 void chat_colors_after_frame() {
-    bool clear = false;
-    {
-        std::lock_guard lk(g_guard_mu);
-        clear = cr::guard_frame(g_guard);
-    }
-    if (clear) delete_marker();
+    std::lock_guard lk(g_guard_mu);
+    if (cr::guard_frame(g_guard)) delete_marker();
 }
 
 void chat_colors_exit() {
-    bool clear = false;
-    {
-        std::lock_guard lk(g_guard_mu);
-        clear = cr::guard_exit(g_guard);
-    }
-    if (clear) delete_marker();
+    std::lock_guard lk(g_guard_mu);
+    if (cr::guard_exit(g_guard)) delete_marker();
 }
 
 KilnResult chat_colors_io(KilnUiChatLines* io) {

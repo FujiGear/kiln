@@ -17,6 +17,7 @@ for t in chat_rich_keys_test chat_rich_wire_test chat_rich_markup_test chat_rich
 done
 # the sigdb names are gated by chat.ui.rich / images / linecolor; with client exes (KILN_CLIENT_EXES=a:b:c or
 # KILN_CLIENT_EXE, read only) they resolve and a broken capture turns off only its own feature
+PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_colors_guard_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_rich_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_colors_sigdb_test.py"
 echo "chat_rich: all checks passed"
