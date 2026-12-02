@@ -83,6 +83,9 @@ def main():
             payer_callers = sorted(callers(image, payer))
             check(len(payer_callers) == 2 and function_start(raw, payer_callers[0]) == reset,
                   f'{side}: the next call is skills/Reset ({reset:#x}), the respec payer\'s first caller')
+            call = payer_callers[0]
+            check(raw[call - 6:call] == bytes.fromhex('0FB7D0488BCB'),
+                  f'{side}: skills/Reset narrows PointsSpent to u16 (movzx edx,ax) before calling the payer')
             check(function_start(raw, target) == target, f'{side}: respec/FreeSkills ({target:#x}) is a function entry')
             print(f'INFO {side} {path}: call at {site:#x} -> respec/FreeSkills {target:#x}, skills/Reset {reset:#x}; '
                   f'first bytes {raw[target:target + 4].hex()}')

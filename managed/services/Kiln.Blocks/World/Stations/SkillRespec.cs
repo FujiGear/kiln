@@ -45,8 +45,9 @@ public readonly record struct SkillRespecSource(SkillRespecSourceKind Kind, Enti
 /// from (<see cref="SkillRespec.Price"/>). Since 0.2.0-dev.32.11.</summary>
 /// <param name="Player">The player.</param>
 /// <param name="Item">The reset's item: the game's own (its payer's constant, Runes on every build Kiln knows).</param>
-/// <param name="Count">What the reset charges now: <paramref name="PointsSpent"/>, or 0 when the world's free-skills flag
-/// is on or nothing is spent (the game's payer then takes nothing).</param>
+/// <param name="Count">What the reset charges now: <paramref name="PointsSpent"/> narrowed to the game's payer's unsigned
+/// 16-bit argument (wraps for a modded tree above that range), or 0 when the world's free-skills flag is on or nothing is
+/// spent (the game's payer then takes nothing).</param>
 /// <param name="PointsSpent">The player's points spent, as the game's reset sums them (Kiln shadow nodes included; a level
 /// taken under a <c>PlayerRules.SkillCost</c> factor counts what was paid for it).</param>
 /// <param name="FreeSkills">The world's free-skills flag, read with the game's own function; null when this build could not
@@ -94,8 +95,9 @@ public static class SkillRespec
     /// <summary>What the game's skill reset would charge <paramref name="player"/> now, and the sources it would take it from
     /// in its own order (<see cref="SkillRespecPrice"/>). Read-only; changes nothing.</summary>
     /// <remarks>
-    /// <para>The count is the game's rule: the reset charges the points spent in its respec item, nothing when the world's
-    /// free-skills flag is on (read with the game's own function) or nothing is spent. A <c>PlayerRules.SkillCost</c> factor
+    /// <para>The count is the game's rule: the reset narrows the points spent to its payer's unsigned 16-bit argument and
+    /// charges that many of its respec item, nothing when the world's free-skills flag is on (read with the game's own
+    /// function) or nothing is spent. A <c>PlayerRules.SkillCost</c> factor
     /// is in the points spent (a level taken under it counts what was paid).</para>
     /// <para>The sources are the payer's own: the player's bag, the Magic chests of the base the player stands in (with the
     /// right to use the base's storage), then the player's respec links (<see cref="CraftSourceOptions.Respec"/>) in the order
@@ -140,7 +142,9 @@ public static class SkillRespec
     internal static SkillRespecPrice Compose(EntityId player, ItemId item, int spent, bool? free, bool baseAccess, bool links,
         StationsNative.RespecSource[] rows)
     {
-        var count = free == true ? 0 : spent;
+        // skills/Reset passes movzx edx,ax from PointsSpent to Payer(u16): preserve that narrowing, not a clamp.
+        // Qualified on all five binaries by respec_price_sigdb_test.py; PointsSpent itself stays the full sum.
+        var count = free == true ? 0 : unchecked((ushort)spent);
         var available = rows.Aggregate(0L, (sum, r) => sum + (long)Math.Min(r.Holds, (ulong)long.MaxValue));
         var left = available >= count ? (long)count : 0;  // short: the game's payment takes nothing
         var sources = new List<SkillRespecSource>(rows.Length);

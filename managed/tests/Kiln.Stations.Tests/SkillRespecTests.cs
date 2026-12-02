@@ -77,6 +77,21 @@ public sealed class SkillRespecTests : IDisposable
         Assert.True(h.Run(() => SkillRespec.Price(Player)).Affordable);  // nothing spent: the payer takes nothing
     }
 
+    [Theory]
+    [InlineData(65535, 65535)]
+    [InlineData(65536, 0)]
+    [InlineData(65537, 1)]
+    public void A_modded_high_cost_tree_uses_the_games_payer_argument_width(int spent, int count)
+    {
+        using var h = new KilnHarness();
+        SkillRespec.SnapshotHook = _ => Snap(spent);
+        Serve(StationsNative.Ok, false, false, false, Row(StationsNative.RespecBag, 3, 65537));
+        var price = h.Run(() => SkillRespec.Price(Player));
+        Assert.Equal(spent, price.PointsSpent);  // the full progression sum is still useful data
+        Assert.Equal(count, price.Count);
+        Assert.Equal(count, price.Sources.Single().Take);
+    }
+
     [Fact]
     public void No_player_or_no_points_is_a_price_with_a_reason()
     {

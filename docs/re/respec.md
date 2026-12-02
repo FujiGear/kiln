@@ -19,6 +19,11 @@ docs/re/progression.md section 3, docs/re/abilities.md "Expanding the skill tree
 | reset all (`skills/Reset`) | `0xb9a00` (call S `0xd4944`) | `0x2ce370` (call C `0x2e89a4`) | `PointsSpent` (S `0x9222f0`), then the payer with that sum **only when its pay flag (dl) is set**: `test sil,sil; je` (S `0xb9a96`); a refusal leaves Reset without resetting (`test al,al; je` S `0xb9aa6`) |
 | the join check's reset | `0xb9a00` from S `0xd48a7` | from C `0x2e8907` | `xor edx,edx` before the call: pay 0, **free**, the payer is never called |
 
+Before the paid call to the payer, Reset narrows the points-spent sum to its unsigned 16-bit cost argument
+(`movzx edx,ax; mov rcx,rbx; call Payer`, S `0xb9a9b`): a modded tree above 65,535 points wraps, not clamps.
+`respec_price_sigdb_test.py` verifies this sequence on all five approved binaries; `SkillRespecPrice.Count` follows it
+while `PointsSpent` keeps the full sum.
+
 The action's reset passes `!free-skills` (S `0x9398f0`, `xor al,1; movzx edx,al`), so it is paid unless the world's
 free-skills setting is on. The respec payer has exactly these two callers on each exe (the unlearn and Reset) **[sig]**.
 The free-skills function itself (sigdb `respec/FreeSkills`, captured from that call since 0.2.0-dev.32.11; Kiln.Blocks
