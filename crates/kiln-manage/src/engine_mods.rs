@@ -1791,20 +1791,99 @@ fn sf_settings_in(text: &str, values: bool) -> Option<std::collections::BTreeMap
 fn sf_settings_changed(dirs: &DataDirs, dst: &Path, r: &Placement, values: bool) -> bool {
     const EXT: &str = "extended.mod.json";
     let Ok(now) = std::fs::read_to_string(dst.join(EXT)) else { return false };
-    let placed = match current_receipt(dst, r).extension {
-        Some(placed) => placed,
+    let placed = match placed_extension(dirs, dst, r) {
+        Ok(Some(placed)) => placed,
+        Ok(None) => return false,
+        Err(()) => return true,
+    };
+    sf_settings_in(&now, values) != sf_settings_in(&placed, values)
+}
+
+/// The `extended.mod.json` text Kiln placed in its copy `dst` (receipt `r`), as [`sf_settings_changed`] compares with:
+/// the receipt's record of Kiln's own file, or for an older EML receipt that lists the file without it the Library's
+/// file. Ok(None): Kiln placed no such file. Err: it cannot be told (that Library entry cannot be read).
+fn placed_extension(dirs: &DataDirs, dst: &Path, r: &Placement) -> std::result::Result<Option<String>, ()> {
+    const EXT: &str = "extended.mod.json";
+    match current_receipt(dst, r).extension {
+        Some(placed) => Ok(Some(placed)),
         None if r.files.contains_key(EXT) => {
             let m = &r.marker;
             let library = crate::library::path_of(dirs, &crate::library::LibraryRef {
                 kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() });
-            match library.ok().and_then(|l| std::fs::read_to_string(l.join(EXT)).ok()) {
-                Some(shipped) => shipped,
-                None => return true,
+            library.ok().and_then(|l| std::fs::read_to_string(l.join(EXT)).ok()).map(Some).ok_or(())
+        }
+        None => Ok(None),
+    }
+}
+
+/// A copy of Kiln's whose ShroudForge setting values are the player's and that nothing runs ([`kept_sf_values`]).
+pub(crate) struct KeptSfValues {
+    /// The copy's folder.
+    pub copy: PathBuf,
+    /// The `extended.mod.json` text Kiln placed there ([`placed_extension`]): its `settings` are the ones to put back.
+    pub placed: String,
+}
+
+/// The copies of `kind`/`id` (a ShroudForge mod, or an EML mod ShroudForge reads) that Kiln keeps switched off in
+/// `game` as the holders of the player's ShroudForge values: a ShroudForge copy the profile no longer lists, or an EML
+/// copy [`keep_sf_values`] kept. Each is Kiln's by its receipt and marker ([`owned`]), in its engine's folder, with its
+/// switch off, and its settings are not the ones Kiln placed. For "Remove its settings too" ([`crate::mod_settings`]);
+/// nothing is written. Copies that hold such values but are left alone (the switch is on, ownership or the placed
+/// values cannot be told) are a sentence each in `notes`.
+pub(crate) fn kept_sf_values(dirs: &DataDirs, game: &Path, kind: ModKind, id: &str, notes: &mut Vec<String>) -> Vec<KeptSfValues> {
+    const EXT: &str = "extended.mod.json";
+    if !matches!(kind, ModKind::ShroudForge | ModKind::Eml)
+        || !std::fs::symlink_metadata(placements_file(game)).is_ok_and(|m| m.is_file()) { return Vec::new(); }
+    let receipts = match placements(game) {
+        Ok(r) => r,
+        Err(e) => {
+            notes.push(format!("ShroudForge settings in Kiln's copies in {} stay: its placement record cannot be read ({})", game.display(), e.message));
+            return Vec::new();
+        }
+    };
+    let route = crate::sfi_routing::route_of(game);
+    let mut out = Vec::new();
+    for r in receipts.iter().filter(|r| r.marker.kind == kind && r.marker.id == id) {
+        let dst = &r.path;
+        if check_placement_path(game, r, &route).is_err() && !other_route_folder(game, r, &route) { continue; }
+        if refuse_symlink_path(game, &dst.join(EXT)).is_err() || !std::fs::symlink_metadata(dst.join(EXT)).is_ok_and(|m| m.is_file()) { continue; }
+        let stays = |why: &str| format!("{}: its ShroudForge settings (extended.mod.json) stay: {why}", dst.display());
+        let placed = match placed_extension(dirs, dst, r) {
+            Ok(Some(placed)) => placed,
+            Ok(None) => continue,
+            Err(()) => {
+                notes.push(stays("Kiln has no record of the values it placed there"));
+                continue;
+            }
+        };
+        let Ok(now) = std::fs::read_to_string(dst.join(EXT)) else { continue };
+        if sf_settings_in(&now, true) == sf_settings_in(&placed, true) { continue; }
+        match owned(game, &receipts, dst, kind, id) {
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => {
+                notes.push(stays("Kiln cannot verify the folder is still its copy"));
+                continue;
             }
         }
-        None => return false,
-    };
-    sf_settings_in(&now, values) != sf_settings_in(&placed, values)
+        match crate::shroudforge::read_mod(dst) {
+            Ok(m) if !m.enabled => out.push(KeptSfValues { copy: dst.clone(), placed }),
+            Ok(_) => notes.push(stays("ShroudForge's switch is on there, so the game may use them")),
+            Err(e) => notes.push(stays(&format!("ShroudForge's file cannot be read ({})", reason_at(dst, e.message)))),
+        }
+    }
+    out
+}
+
+/// Puts the ShroudForge settings Kiln placed (`placed`, [`KeptSfValues::placed`]) back into its copy `copy` in `game`,
+/// under the activation lock, leaving the switch as it is ([`crate::shroudforge::put_back_settings`]). Refused when the
+/// switch was turned on since [`kept_sf_values`] looked. Ok(false): they were those already.
+pub(crate) fn put_back_sf_values(game: &Path, copy: &Path, placed: &str) -> Result<bool> {
+    let _lock = engine_lock(game, &game.join("kiln/state"))?;
+    refuse_symlink_path(game, &copy.join("extended.mod.json"))?;
+    if crate::shroudforge::read_mod(copy)?.enabled {
+        return Err(Error::new(ErrorCode::Conflict, "ShroudForge's switch is on there now, so the game may use them"));
+    }
+    crate::shroudforge::put_back_settings(copy, placed)
 }
 
 /// Kiln's EML copy `dst` holds ShroudForge settings that are not the ones Kiln placed ([`sf_settings_changed`]): values

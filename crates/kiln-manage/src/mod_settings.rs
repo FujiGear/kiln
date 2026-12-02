@@ -7,7 +7,10 @@
 //! - every known client game: `kiln/state/placed-settings/<kind>/<id>/` (the settings of a mod Kiln does not place
 //!   now: an engine copy's settings, ShroudForge's `extended.mod.json` values, EML's `config.txt`/`config.ini`, SET's
 //!   `settings.json`), and the settings files (by extension, [`crate::settings_files`]) in
-//!   `kiln/kept-mod-files/<kind>/<id>/` (other files the mod wrote stay);
+//!   `kiln/kept-mod-files/<kind>/<id>/` (other files the mod wrote stay), and the ShroudForge values in Kiln's
+//!   switched-off copy of a ShroudForge mod (or of an EML mod ShroudForge reads) that activation keeps as their holder
+//!   ([`crate::engine_mods::kept_sf_values`]): its `extended.mod.json` `settings` go back to the ones Kiln placed, the
+//!   copy and its switch stay (a copy whose switch is on keeps them, and a note says so);
 //! - every config folder: each profile's `<data>/profiles/<pid>/config/`, a copied profile's
 //!   `<game>/kiln/profiles/<pid>/config/`, the game's own `kiln/config/`. There: Kiln's config files of the mod
 //!   (for the kinds that use them: `<id>.json`, `<id>-server.json`, `<id>-client.json` and every file a snapshot in
@@ -58,6 +61,9 @@ enum What {
     File,
     /// `mods.<key>` of a shared JSON file.
     Entry(String),
+    /// The `settings` of a ShroudForge `extended.mod.json` in a copy Kiln keeps switched off, put back to the ones in
+    /// this text (what Kiln placed there: [`crate::engine_mods::kept_sf_values`]).
+    SfValues(String),
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +80,7 @@ impl Item {
     fn label(&self) -> String {
         match &self.what {
             What::Entry(key) => format!("{} (mods.{key})", self.path.display()),
+            What::SfValues(_) => format!("{} (settings)", self.path.display()),
             _ => self.path.display().to_string(),
         }
     }
@@ -286,6 +293,14 @@ fn plan(dirs: &DataDirs, games: &[crate::game::GameInstall], kind: ModKind, id: 
                     backup: base.join(crate::engine_mods::KEPT_MOD_FILES).join(kind.as_str()).join(id).join(&rel) });
             }
         }
+        // the ShroudForge values in Kiln's switched-off copies (a ShroudForge mod's, or an EML mod's ShroudForge reads),
+        // kept there as their holders: put back to the ones Kiln placed, the copy stays as it is otherwise
+        for kept in crate::engine_mods::kept_sf_values(dirs, &g.path, kind, id, notes) {
+            let path = kept.copy.join("extended.mod.json");
+            let rel = crate::winpath::relative_folder(&g.path, &kept.copy).map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("shroudforge-mods").join(kept.copy.file_name().unwrap_or_default()));
+            items.push(Item { path, root: g.path.clone(), what: What::SfValues(kept.placed), backup: base.join(rel).join("extended.mod.json") });
+        }
         cfg.items(&g.path.join(crate::paths::game::CONFIG), &g.path, &base.join("kiln/config"), &mut items);
         for (pid, p) in sub_dirs(&g.path.join(crate::paths::game::COPY_PROFILES)) {
             cfg.items(&p.join("config"), &g.path, &base.join("kiln/profiles").join(tag(&pid)).join("config"), &mut items);
@@ -410,13 +425,17 @@ fn backup_as(dirs: &DataDirs, name: &str, kind: &str, id: &str, mods: &[String],
         let dst = to.join(&item.backup);
         match item.what {
             What::Dir => { crate::util::copy_tree(&item.path, &dst)?; }
-            What::File | What::Entry(_) => {
+            What::File | What::Entry(_) | What::SfValues(_) => {
                 if let Some(p) = dst.parent() { std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?; }
                 std::fs::copy(&item.path, &dst).map_err(io_at(&dst, "copying to"))?;
             }
         }
         let mut r = serde_json::json!({ "from": item.path.display().to_string(), "backup": item.backup.to_string_lossy().replace('\\', "/") });
-        if let What::Entry(key) = &item.what { r["entry"] = serde_json::json!(format!("mods.{key}")); }
+        match &item.what {
+            What::Entry(key) => r["entry"] = serde_json::json!(format!("mods.{key}")),
+            What::SfValues(_) => r["entry"] = serde_json::json!("settings"),
+            _ => {}
+        }
         record.push(r);
     }
     let mut doc = serde_json::json!({ "format": 1, "kind": kind, "id": id, "removed": crate::util::now_rfc3339(), "items": record });
@@ -448,6 +467,10 @@ fn take_out(item: &Item) -> Result<bool> {
             if out == text { return Ok(false); }
             crate::durable::replace(&item.path, out.as_bytes())?;
             return Ok(true);
+        }
+        What::SfValues(placed) => {
+            let copy = item.path.parent().expect("a copy's file");
+            return crate::engine_mods::put_back_sf_values(&item.root, copy, placed);
         }
     }
     // the folders it leaves empty, up to the one that holds every mod of the kind (`placed-settings/<kind>`,

@@ -792,14 +792,41 @@ fn extension_text(m: &SfMod) -> Result<String> {
     Ok(serde_json::to_string_pretty(&v).map_err(|e| Error::invalid(e.to_string()))? + "\n")
 }
 
+/// Puts the `settings` of `placed` (the `extended.mod.json` text Kiln placed in this copy) back into the copy's file in
+/// `folder`, as they were written there, and leaves the rest of the file (its switch) as it is: "Remove its settings
+/// too" for a copy Kiln keeps switched off ([`crate::mod_settings`]). `placed` without `settings`: the member goes.
+/// Ok(false): the file says that already.
+pub(crate) fn put_back_settings(folder: &Path, placed: &str) -> Result<bool> {
+    let p = folder.join("extended.mod.json");
+    let (text, tree) = read_text(&p, true)?;
+    let placed = placed.trim_start_matches('\u{feff}');
+    let from = crate::jsonc::parse_tree(placed)?;
+    let key = [PathSeg::Key("settings".into())];
+    let out = match (from.at(&key), tree.at(&key)) {
+        (Some(want), Some(now)) => format!("{}{}{}", &text[..now.span.start], want.raw(placed), &text[now.span.end..]),
+        (Some(want), None) => set_value(&text, &key, &serde_json::from_str(want.raw(placed))
+            .map_err(|e| Error::invalid(format!("the settings Kiln placed are no strict JSON: {e}")))?)?,
+        (None, _) => crate::jsonc::remove_value(&text, &key)?,
+    };
+    if out == text {
+        return Ok(false);
+    }
+    write_extension_in(folder, &out)?;
+    Ok(true)
+}
+
 fn write_extension(m: &SfMod, text: &str) -> Result<()> {
+    write_extension_in(&m.folder, text)
+}
+
+fn write_extension_in(folder: &Path, text: &str) -> Result<()> {
     serde_json::from_str::<serde_json::Value>(text)
         .map_err(|e| Error::invalid(format!("ShroudForge would refuse the edit: strict JSON is required: {e}")))?;
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::invalid("the settings file would be larger than 2 MiB"));
     }
     // a mod folder in the game: never through a fixed temp name a file of the player's may have
-    crate::durable::replace(&m.folder.join("extended.mod.json"), text.as_bytes())
+    crate::durable::replace(&folder.join("extended.mod.json"), text.as_bytes())
 }
 
 /// A whole number written without its fraction by an earlier Kiln (`[2, 1.5]` for a fractional list, `2` for a
