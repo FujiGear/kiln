@@ -448,7 +448,9 @@ load order above every older mod, each relative op on the value beneath.
   number`): a selector by number, `@where`, `add`, references (icons, models, `item:<name>`, GUIDs), flag lists, `reset`, a
   recipe input by category, and the `drops`, `templates` and `sequences` sections (the reason names the registry form to use:
   `drops` in the pack's `"registry"` section by the table's Kiln id; a new template or sequence is the registry's `add` with
-  `"like"`, an existing one's member the Advanced tier's raw entry).
+  `"like"`, an existing one's member the Advanced tier's raw entry). Since 0.2.0-dev.32.11 a rule that names an entry the
+  mod adds itself in an `add` list of any of its packs (and a recipe list naming such an item) stays too: that entry is a
+  registry entry only from each world's begin ([data packs](../modding/data-packs.md#rules-on-your-own-added-items-mods-built-for-the-gate)).
 - **Buffs and skills.** Their registries take no raw path, so a `buffs` or `skills` rule's member is the Kiln field it is one to
   one on this build (a buff's `defaultLifeTime` is `buffs.duration`, its `applyType` `buffs.stacking`, a skill node's `costs`
   `skills.cost`), and an entry named by its `0x` id is its Kiln id (`0xcdbe9c80` is `game:buff_cdbe9c80`, a node's
