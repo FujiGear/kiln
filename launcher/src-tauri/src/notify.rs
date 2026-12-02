@@ -90,6 +90,9 @@ pub struct Note {
     /// The game runs: a launcher window without the focus is behind it then.
     #[serde(default)]
     pub game_running: bool,
+    /// Already said in the game. Remember the key without showing it, also across frontend reloads.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 fn yes() -> bool {
@@ -104,7 +107,7 @@ pub enum Verdict {
     Shown,
     /// This event was decided before.
     Again,
-    /// The window is in sight: the player sees it there.
+    /// The player sees it in the launcher, or the game already said it (`Note.quiet`).
     InSight,
     /// "Desktop notifications" is off.
     Off,
@@ -125,6 +128,11 @@ pub struct WindowSeen {
 /// The launcher is out of the player's sight: hidden (the tray), minimised, its page hidden, or behind the running game.
 pub fn out_of_sight(w: WindowSeen, page_visible: bool, game_running: bool) -> bool {
     !w.visible || w.minimized || !page_visible || (game_running && !w.focused)
+}
+
+/// Whether this event still needs a desktop notification. Quiet decisions reach the ledger but never the OS.
+fn desktop_wanted(note: &Note, w: WindowSeen) -> bool {
+    !note.quiet && out_of_sight(w, note.page_visible, note.game_running)
 }
 
 /// The events decided this run and the last notifications' times.
@@ -336,7 +344,7 @@ pub fn notify(app: &AppHandle, note: Note) -> Verdict {
         focused: w.is_focused().unwrap_or(true),
     });
     // no main window: the launcher is quitting
-    let away = w.is_some_and(|w| out_of_sight(w, note.page_visible, note.game_running));
+    let away = w.is_some_and(|w| desktop_wanted(&note, w));
     let enabled = crate::state::read_settings().map(|s| s.desktop_notifications).unwrap_or(true);
     let verdict = LEDGER.lock().unwrap_or_else(|e| e.into_inner()).admit(&note.key, Instant::now(), supported(), enabled, away);
     if verdict == Verdict::Shown {
@@ -524,6 +532,28 @@ mod tests {
     }
 
     #[test]
+    fn quiet_game_notices_survive_a_frontend_reload_without_using_the_burst() {
+        let mut l = Ledger::new();
+        let t = Instant::now();
+        let mut n: Note = serde_json::from_str(r#"{"key":"mod-start:a","target":"start","title":"t","body":"b","action":"a","pageVisible":false,"gameRunning":true,"quiet":true}"#).unwrap();
+        let hidden = WindowSeen { visible: false, ..SHOWN };
+        assert!(n.quiet);
+        assert!(!desktop_wanted(&n, hidden));
+        assert_eq!(l.admit(&n.key, t, true, true, desktop_wanted(&n, hidden)), Verdict::InSight);
+        // The game closes and the frontend reloads: its new NotifyMemory sends the same start, no longer quiet.
+        n.game_running = false;
+        n.quiet = false;
+        assert!(desktop_wanted(&n, hidden));
+        assert_eq!(l.admit(&n.key, t, true, true, desktop_wanted(&n, hidden)), Verdict::Again);
+        // Failures first learned after a different start closed still show.
+        n.key = "mod-start:b".into();
+        assert_eq!(l.admit(&n.key, t, true, true, desktop_wanted(&n, hidden)), Verdict::Shown);
+        for i in 1..BURST {
+            assert_eq!(l.admit(&format!("update:{i}"), t, true, true, true), Verdict::Shown);
+        }
+    }
+
+    #[test]
     fn never_more_than_a_burst_in_a_minute() {
         let mut l = Ledger::new();
         let t = Instant::now();
@@ -558,7 +588,7 @@ mod tests {
         assert_eq!(n.target, Target::Mods);
         assert!(!n.page_visible && n.game_running);
         let n: Note = serde_json::from_str(r#"{"key":"k","target":"build","title":"t","body":"b","action":"a"}"#).unwrap();
-        assert!(n.page_visible && !n.game_running, "an older page: visible, no game");
+        assert!(n.page_visible && !n.game_running && !n.quiet, "an older page: visible, no game, not quiet");
         assert_eq!(serde_json::to_value(Verdict::InSight).unwrap(), "inSight");
     }
 

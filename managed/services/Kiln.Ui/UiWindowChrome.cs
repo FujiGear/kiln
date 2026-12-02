@@ -34,6 +34,9 @@ internal static unsafe class ChromeNative
     public const uint Waiting = 0, Entering = 1, Shown = 2, Leaving = 3, Done = 4;
     // KILN_UI_PLACE_*
     public const uint PlaceStack = 0, PlaceTopCenter = 1, PlaceTopLeft = 2, PlaceTopRight = 3;
+    // KilnUiChromeToast.flags (0.2.0-dev.32.11): in, one the player clicks away; out, a left click landed on it
+    // kiln-game-value: not a game value: kiln.ui.chrome ABI flag bits, mirrored from kiln_ui_chrome.h
+    public const uint ToastDismiss = 1, ToastClicked = 0x10000;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Window
@@ -53,7 +56,8 @@ internal static unsafe class ChromeNative
         public ulong Id;
         public NativeStr Caption, Title, Body;
         public float AgeMs, HoldMs, DelayMs;
-        public fixed uint Reserved[3];
+        public uint Flags;
+        public fixed uint Reserved[2];
     }
 
     [StructLayout(LayoutKind.Sequential)]

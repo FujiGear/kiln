@@ -1619,6 +1619,8 @@ export interface TrayNote {
   pageVisible: boolean;
   /** The game runs (a window without the focus is behind it). */
   gameRunning: boolean;
+  /** Already said in the game: remember the key, but never show a desktop notification. */
+  quiet?: boolean;
 }
 /** What became of a note (src-tauri/src/notify.rs Verdict). */
 export type NotifyVerdict = "shown" | "again" | "inSight" | "off" | "unsupported" | "tooMany";

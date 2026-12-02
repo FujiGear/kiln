@@ -31,6 +31,8 @@ pub const KILN_UI_PLACE_STACK: i32 = 0;
 pub const KILN_UI_PLACE_TOP_CENTER: i32 = 1;
 pub const KILN_UI_PLACE_TOP_LEFT: i32 = 2;
 pub const KILN_UI_PLACE_TOP_RIGHT: i32 = 3;
+pub const KILN_UI_TOAST_CLICKED: i32 = 65536;
+pub const KILN_UI_TOAST_DISMISS: i32 = 1;
 pub const KILN_UI_TOAST_DONE: i32 = 4;
 pub const KILN_UI_TOAST_ENTERING: i32 = 1;
 pub const KILN_UI_TOAST_LEAVING: i32 = 3;
@@ -63,7 +65,8 @@ pub struct KilnUiChromeToast {
     pub age_ms: f32,
     pub hold_ms: f32,
     pub delay_ms: f32,
-    pub reserved: [u32; 3],
+    pub flags: u32,
+    pub reserved: [u32; 2],
 }
 
 #[repr(C)]

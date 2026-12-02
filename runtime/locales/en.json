@@ -1300,10 +1300,15 @@
     "render_off_slow": "{mod}: a render handler was turned off (too slow)"
   },
   "modstart": {
-    "toast": {
-      "one": "Kiln: {count} mod did not start. See Mods in the Kiln menu, or the launcher's Play page.",
-      "other": "Kiln: {count} mods did not start. See Mods in the Kiln menu, or the launcher's Play page."
-    }
+    "title": {
+      "one": "Kiln: {count} mod did not start.",
+      "other": "Kiln: {count} mods did not start."
+    },
+    "names_more": {
+      "one": "{names} and {count} more",
+      "other": "{names} and {count} more"
+    },
+    "where": "See Mods in the Kiln menu, or the launcher's Play page."
   },
   "refusal": {
     "server": "The server refused this game.",

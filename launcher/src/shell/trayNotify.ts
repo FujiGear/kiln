@@ -6,7 +6,8 @@
 // - a Kiln update: the launcher's own update (it brings the Kiln runtime) found, or downloaded and waiting for a restart;
 // - mod updates: mods the last check found a new version for; one notification for the new ones together, each mod and
 //   version once (a later check that finds one more names that one, never the ones before);
-// - mods that did not start at the last start: the Play page's strip, its own data and rules (shell/startFailures.ts);
+// - mods that did not start at the last start: the Play page's strip, its own data and rules (shell/startFailures.ts)
+//   never while the game runs (32.11: its own toast at the main menu says it; startEvent's `quiet`);
 // - a game version Kiln has not verified (Steam updated the game; the Play page's banner).
 // A click brings the launcher forward on the page that says it (routeOf; shell/TrayHost.tsx).
 import type { BuildCheck, NotifyTarget, StartFailure, TrayNote, UpdateStatus } from "../api/commands";
@@ -23,6 +24,8 @@ export interface NotifyEvent {
   target: NotifyTarget;
   title: string;
   body: string;
+  /** Decided without a notification by the backend ledger too: the game shows it itself. */
+  quiet?: boolean;
 }
 
 /** At most this many names in a notification; the rest are counted. */
@@ -76,9 +79,15 @@ export function modUpdatesEvent(items: { item: string; name: string }[], told: R
 
 /** The last start's mods that did not start (`failed`: shell/startFailures.ts noticeFailures, so the strip's rules: not
  *  while a new start is on its way, not after the player dismissed it); `key`: that start's (startKey). */
-export function startEvent(key: string | null, failed: StartFailure[]): NotifyEvent | null {
+export function startEvent(key: string | null, failed: StartFailure[], ctx: { gameRunning?: boolean } = {}): NotifyEvent | null {
   if (!key || !failed.length) return null;
-  return { key: `mod-start:${key}`, target: "start", title: t("play.modStart.title", { count: failed.length }), body: nameList(failed.map((f) => f.name || f.id)) };
+  return {
+    key: `mod-start:${key}`, target: "start", title: t("play.modStart.title", { count: failed.length }), body: nameList(failed.map((f) => f.name || f.id)),
+    // (notice-dup, 32.11) the running game says it itself (Kiln's toast at its main menu, Kiln.Ui ModStartNotice): a
+    // desktop notification beside it was the same news twice, bottom right with the system's sound. Decided, not shown:
+    // that start is never notified later either (the game closed, the strip still lists it)
+    ...(ctx.gameRunning ? { quiet: true } : {}),
+  };
 }
 
 /** A game version Kiln has not verified (the exe as it is now: GameStatus.build), not while Steam still changes the
@@ -115,6 +124,7 @@ export class NotifyMemory {
     for (const e of events) {
       if (!e || this.sent.has(e.key)) continue;
       this.sent.add(e.key);
+      // Quiet events also reach the backend ledger: this page's memory is lost on a frontend reload.
       out.push(e);
     }
     for (const i of items) this.modItems.add(i.item);

@@ -542,6 +542,15 @@ void draw_toast(ImDrawList* d, const KilnUiChromeToast& e, const Laid& l, const 
     const std::string_view body = l.body_in_title ? title : view(e.body, kBodyBytes);
     draw_lines(d, KILN_TEXT_STYLE_UI_SECONDARY, body, l.body, x, y, units::kToastBody, units::kToastBody * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_SUB], alpha));
+    // one the player clicks away: a small cross in the corner (0.2.0-dev.32.11)
+    if (e.flags & KILN_UI_TOAST_DISMISS) {
+        const Box m = skin::close_mark(b, s);
+        const uint32_t col = u32(c[KILN_UI_TOKEN_SUB], alpha);
+        const float w = std::max(1.0f, 1.5f * s);
+        d->AddLine(ImVec2(m.x0, m.y0), ImVec2(m.x1, m.y1), col, w);
+        d->AddLine(ImVec2(m.x0, m.y1), ImVec2(m.x1, m.y0), col, w);
+        return;
+    }
     // Kiln's ember diamond in the corner: the notice is Kiln's
     const ImVec2 sp(b.x1 - (units::kSparkRight + units::kSpark * 0.5f) * s, b.y0 + (units::kSparkTop + units::kSpark * 0.5f) * s);
     const float r = units::kSpark * 0.7071f * s;
@@ -641,6 +650,11 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
     std::erase_if(g_sounded, [&](uint64_t id) { return !listed(id); });
     std::erase_if(g_laid, [&](const auto& kv) { return !listed(kv.first); });
     ImDrawList* d = ImGui::GetForegroundDrawList();
+    // a left click this frame, only seen (it reaches the game: no capture, no hover claim): a dismissible toast under it is
+    // told KILN_UI_TOAST_CLICKED
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    for (uint32_t i = 0; i < n; ++i) list[i].flags &= ~KILN_UI_TOAST_CLICKED;
     for (uint32_t pl = 0; pl < KILN_UI_PLACE_COUNT; ++pl) {
         std::vector<uint32_t> idx;
         for (uint32_t i = 0; i < n; ++i)
@@ -668,6 +682,7 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
             const Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k]->w) * s, cv.y + (y0 + laid[k]->h) * s};
             if (pl == KILN_UI_PLACE_TOP_CENTER) draw_notice(d, e, *laid[k], b, p.alpha, t, s);
             else draw_toast(d, e, *laid[k], b, p.alpha, t, s);
+            if (skin::toast_clicked(e.flags, p.state, b, pressed, io.MousePos.x, io.MousePos.y)) list[idx[k]].flags |= KILN_UI_TOAST_CLICKED;
         }
     }
     return left;

@@ -688,9 +688,13 @@
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
   },
   "modstart": {
-    "toast": {
-      "other": "Kiln：{count} 个模组未能启动。请查看 Kiln 菜单中的「模组」，或启动器的「开始游戏」页面。"
-    }
+    "title": {
+      "other": "Kiln：{count} 个模组未能启动。"
+    },
+    "names_more": {
+      "other": "{names}，另有 {count} 个"
+    },
+    "where": "请查看 Kiln 菜单中的「模组」，或启动器的「开始游戏」页面。"
   },
   "refusal": {
     "server": "服务器拒绝了此客户端的连接。",

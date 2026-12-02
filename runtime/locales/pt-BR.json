@@ -695,10 +695,14 @@
     "render_off_slow": "{mod}: um handler de renderização foi desativado (lento demais)"
   },
   "modstart": {
-    "toast": {
-      "one": "Kiln: {count} mod não iniciou. Veja Mods no menu do Kiln ou a página Jogar do launcher.",
-      "other": "Kiln: {count} mods não iniciaram. Veja Mods no menu do Kiln ou a página Jogar do launcher."
-    }
+    "title": {
+      "one": "Kiln: {count} mod não iniciou.",
+      "other": "Kiln: {count} mods não iniciaram."
+    },
+    "names_more": {
+      "other": "{names} e mais {count}"
+    },
+    "where": "Veja Mods no menu do Kiln ou a página Jogar do launcher."
   },
   "refusal": {
     "server": "O servidor recusou este jogo.",
