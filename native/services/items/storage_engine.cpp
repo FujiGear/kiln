@@ -186,10 +186,14 @@ bool inventory_from_character(const void* character, Inventory* out) {
         count[2]{read<uint32_t>(main, 8), read<uint32_t>(extra, 8)};
     uint64_t n = read<uint64_t>(b.data(), l.list + 8), cap = read<uint64_t>(b.data(), l.list + 16);
     auto ptr = read<const uint8_t*>(b.data(), l.list);
-    if (out->main_pages > 16 || out->extra_pages > 16 || n > 248 || cap < n || uint64_t(count[0]) + count[1] != n ||
-        first[0] != 0 || first[1] != count[0] || (n && !ptr))
+    // A capture of a character without a backpack leaves the backpack range as its default {0, 0, 0} (page_ranges_ok):
+    // refusing it refused every save's storage freeze of such a character ("refused freeze for slot mask", saves-io).
+    if (out->main_pages > 16 || out->extra_pages > 16 || n > 248 || cap < n ||
+        !page_ranges_ok(first[0], count[0], first[1], count[1], n) || (n && !ptr))
         return false;
     for (unsigned k = 0; k < 2; ++k) {
+        if (!count[k])
+            continue;
         if (first[k] > n || count[k] > n - first[k])
             return false;
         for (uint32_t i = 0; i < count[k]; ++i) {

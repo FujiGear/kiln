@@ -169,6 +169,21 @@ void left_capture_tests() {
     Frozen copy;
     CHECK(m.take(tag, &copy) == KILN_OK && copy.captures.empty() && copy.entries.empty());
 }
+// saves-io: every autosave of a character without a backpack logged "refused freeze for slot mask 0x1" (storage.cpp).
+// The game's Capture resets the character from a default one and fills the backpack range only while a backpack is
+// linked (client 27063612: 0xe37c30 calls the range fill 0xe38d90 for +0x1e44 inside its backpack-link loop), so the
+// captured character has main {k pages, first 0, count k} and backpack {0, 0, 0}; the game's Read gives {0, k, 0}.
+void capture_range_tests() {
+    CHECK(page_ranges_ok(0, 12, 12, 30, 42));  // with a backpack: Read and Capture agree
+    CHECK(page_ranges_ok(0, 12, 12, 0, 12));   // without one, as Read sets it
+    CHECK(page_ranges_ok(0, 12, 0, 0, 12));    // without one, as Capture leaves it (was refused)
+    CHECK(page_ranges_ok(0, 0, 0, 0, 0));      // nothing at all
+    CHECK(page_ranges_ok(7, 0, 0, 5, 5));      // an empty main range's first index says nothing either
+    CHECK(!page_ranges_ok(0, 12, 0, 30, 42));  // backpack records over the main ones: never valid
+    CHECK(!page_ranges_ok(1, 12, 13, 0, 13));  // records before the main range
+    CHECK(!page_ranges_ok(0, 12, 12, 0, 13));  // a record in no range
+    CHECK(!page_ranges_ok(0, 12, 12, 1, 12));  // more records than the vector holds
+}
 int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
@@ -410,6 +425,7 @@ int main(int argc, char** argv) {
     CHECK(forbidden_action(safe, malformed, [](uint32_t) { return false; }));
     parked_bound_tests();
     left_capture_tests();
+    capture_range_tests();
     std::printf("storage logic: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }
