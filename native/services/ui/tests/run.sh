@@ -133,6 +133,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # Issue 44 Phase 1c: bounded reverse history search, matching, UTF-16/UTF-8 and distinct entries.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_search_test.cpp" -o "$out/chat_search_test"
 "$out/chat_search_test"
+# The game's own chat in an offline world (lane chat-offline): the three mid hooks' decisions, the line queue, the ops
+bash "$here/chat_offline_test.sh"
 # Issue 44: history draft, commands-only persistence policy, sensitive text, UTF-8.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_history_test.cpp" -o "$out/chat_history_test"
 "$out/chat_history_test"
@@ -250,6 +252,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -pthread -fsanitize=add
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/render_sigdb_test.py"
 # chat history's sigdb names are all gated by chat.ui.input; with the client exe installed, its layout resolves (read only)
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_sigdb_test.py"
+# the offline chat's sites (chat.ui.offline): names gated and builds listed; with KILN_CHAT_OFFLINE_EXES (or
+# KILN_CLIENT_EXE) every site is checked in the exes (read as files)
+PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_offline_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/per_caller_test.py"
 # Confirmation qualification reads static PE copies only; never launch these paths.
 echo "== ui_confirm_sigdb_test.py"

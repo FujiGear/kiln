@@ -980,6 +980,8 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
 // native game pointer, and can only queue an index for the next validated hook.
 KilnResult chat_search_io(KilnUiChatSearch* io) {
     if (!io || io->size < sizeof(KilnUiChatSearch)) return KILN_ERR_INVALID_ARGUMENT;
+    // Ops 4 and 5 are the offline chat's (chat_offline.cpp), on the same private slot: on with or without the search.
+    if (chat_offline_op(io->operation)) return chat_offline_io(io);
     if (!g_search_on.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     // An older Kiln.Ui.dll does not understand this slot: do not intercept
     // Ctrl+R until the matching managed search panel explicitly opts in.
@@ -1029,6 +1031,10 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
     }
     return KILN_ERR_INVALID_ARGUMENT;
 }
+
+// The player's chat switches for chat_offline.cpp (ui.h): the same environment and kiln.json readers as above.
+int chat_env_switch(const char* name) { return env_switch(name); }
+bool chat_kiln_json_option(const char* key, bool fallback) { return kiln_json_chat_option(key, fallback); }
 
 // on_unload (ui.cpp): the last list is written and the writer thread joined, while the process still runs.
 void chat_input_exit() {
