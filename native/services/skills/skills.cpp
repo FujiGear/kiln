@@ -40,6 +40,7 @@
 #include "shadow.h"
 #include "client_view.h"
 #include "game_request.h"
+#include "login_diagnostic.h"
 #include "tree.h"
 
 namespace fs = std::filesystem;
@@ -736,8 +737,20 @@ int strip_raw(uint8_t* iter, uint32_t* ids, uint8_t* levels, uintptr_t* comp, ui
     }
 }
 
-// The check said no (out[0] 0 = decided, out[8] 0 = invalid), so the game resets the tree right after this returns: says
-// why, with the game's own functions. Before this the only trace was the reset itself.
+// A rejection is only the verdict. The caller or Reset may be patched by another loader; the reset hook observes
+// actual clearing separately, so this diagnostic never claims that the tree was reset.
+bool foreign_login_reset_call() {
+    const auto* hooks = kiln::hooks_v2(g_api);
+    if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) || !hooks->code_state) return false;
+    uintptr_t call = 0;
+    if (g_api->symbol(kstr("skills/LoginResetCall"), &call) != KILN_OK || !call) return false;
+    uint32_t state = KILN_CODE_UNKNOWN; uint64_t generation = 0;
+    // Include the call's argument setup: keep-skills patches jump from there over the call, leaving its E8 untouched.
+    int64_t span = 0;
+    if (g_api->constant(kstr("skills/login.reset_span"), &span) != KILN_OK || span <= 0 || span > KILN_HOOKS_CODE_RANGE_MAX) return false;
+    return hooks->code_state(call, static_cast<size_t>(span), &state, &generation) == KILN_OK && state == KILN_CODE_FOREIGN;
+}
+
 void log_failed_check(const uint8_t* out, uint8_t* iter) {
     uint8_t* u = nullptr;
     void* tree = nullptr;
@@ -758,16 +771,16 @@ void log_failed_check(const uint8_t* out, uint8_t* iter) {
         return;
     }
     if (!g_fns_on) {
-        SW("the game's join check rejected a character's tree (%u nodes): it resets it", count);
+        SW("the game's join check rejected a character's tree (%u nodes); %s", count, diagnostic::rejection_suffix(foreign_login_reset_call()));
         return;
     }
     const bool rebuilt = g_call_bool3(reinterpret_cast<void*>(G.ui_rebuild), 2, 0, ui, u, tree) == 1;
     const bool connected = rebuilt && g_call_bool3(reinterpret_cast<void*>(G.connected), 3, 0, ui, nullptr, tree) == 1;
     const bool levels = rebuilt && g_call_bool3(reinterpret_cast<void*>(G.levels_valid), 4, 0, u, ui, tree) == 1;
-    SW("the game's join check rejected a character's tree (%u nodes): %s. The game resets the whole tree, free; shadow "
-       "nodes go with it", count,
+    SW("the game's join check rejected a character's tree (%u nodes): %s; %s", count,
        !rebuilt ? "a node id the tree does not know" : !connected ? "some nodes are not linked to a root (an admin force unlock?)"
-       : !levels ? "a level above a node's maxLevel" : "it costs more than the character's skill points");
+       : !levels ? "a level above a node's maxLevel" : "it costs more than the character's skill points",
+       diagnostic::rejection_suffix(foreign_login_reset_call()));
 }
 
 // SEH part: the list the game's join check judges (its first byte, `initialized`, is still 0 when the check runs).

@@ -31,6 +31,8 @@
 #include <unordered_set>
 
 #include "cost_ledger.h"
+#include "game_request.h"
+#include "login_diagnostic.h"
 #include "kiln_hook.hpp"
 #include "player_scan.h"
 #include "services/kiln_client.h"
@@ -541,7 +543,7 @@ bool copy_list(uint8_t* iter, uint8_t* out, uint8_t** unlocked) {
 
 void reset_game(uint8_t* iter, char paid);
 
-void hk_reset(uint8_t* iter, char paid) {
+void reset_with_costs(uint8_t* iter, char paid) {
     // a pending unlock's discount belongs to the unlock's cost check only, never to a respec's price
     t_pending.on = false;
     if (!g_cost_any.load(std::memory_order_relaxed)) return reset_game(iter, paid);
@@ -561,6 +563,28 @@ void hk_reset(uint8_t* iter, char paid) {
         e.ledger.clear();
         return true;
     });
+}
+
+request::Unlocked g_reset_layout;
+int saved_node_count(uint8_t* iter) {
+    if (!g_reset_layout.slots) return -1;
+    __try {
+        const auto* u = *reinterpret_cast<uint8_t* const*>(iter + L_unlocked);
+        if (!u) return -1;
+        int count = 0;
+        for (uint32_t i = 0; i < g_reset_layout.slots; ++i) {
+            uint32_t id = 0;
+            std::memcpy(&id, u + g_reset_layout.ids + size_t{i} * sizeof id, sizeof id);
+            if (id) ++count;
+        }
+        return count;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+void hk_reset(uint8_t* iter, char paid) {
+    const int before = paid ? -1 : saved_node_count(iter);
+    reset_with_costs(iter, paid);
+    if (diagnostic::reset_cleared(before, paid ? -1 : saved_node_count(iter)))
+        logf(KILN_LOG_WARN, "skills: observed a free reset: %d saved native node(s) cleared", before);
 }
 
 void reset_game(uint8_t* iter, char paid) {
@@ -696,6 +720,9 @@ bool init(const KilnApi* api, KilnOwner owner) {
 }
 
 void ready() {
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(kstr(KILN_TYPES_SERVICE), 1));
+    const std::string reset_why = request::detail::unlocked(types, &g_reset_layout);
+    if (!reset_why.empty()) logf(KILN_LOG_WARN, "skills: free-reset observation unavailable: %s", reset_why.c_str());
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     C = static_cast<const KilnClientApi*>(g_api->service(kstr("kiln.client"), 1));
     P = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
