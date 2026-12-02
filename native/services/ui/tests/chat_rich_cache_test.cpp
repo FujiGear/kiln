@@ -87,6 +87,42 @@ int main() {
         prepare(*empty, v, o);
         CHECK(empty->built && !empty->ok && empty->markup.empty() && empty->line_colour && empty->rgb == 0xFF5555);
     }
+    // ---- a parser fault must stop cached extension markup without invalidating its borrowed bytes ----
+    {
+        Vocabulary v;
+        add_tag(v, "b", "bold");
+        CHECK(add_extension(v, "orangeText", "namedStyles/orangeText/orangeText"));
+        v.styles.back().colour = true;
+        v.styles.back().rgb = 0xFF8800;
+        v.colours = v.extensions = true;
+        auto e = entry(0x80000003u, "orange");
+        e->line.nodes[0].colour = 0x01FF8800u;
+        BuildOptions o;
+        prepare(*e, v, o);
+        CHECK(e->ok && e->markup == "<orangeText>orange</style>");
+        const char* borrowed = e->markup.data();
+        v.extensions = false;  // the extension lookup is no longer reachable after a fault
+        prepare(*e, v, o);
+        CHECK(!e->ok && e->markup.data() == borrowed && e->markup == "<orangeText>orange</style>");
+        auto plain = entry(0x80000004u, "plain");
+        prepare(*plain, v, o);
+        CHECK(plain->ok && plain->markup == "plain");
+        v.extensions = true;  // the immutable published vocabulary stays unchanged when the hook faults
+        auto cached = entry(0x80000005u, "orange");
+        cached->line.nodes[0].colour = 0x01FF8800u;
+        prepare(*cached, v, o);
+        CHECK(cached->ok && cached->extensions);
+        const char* held = cached->markup.data();
+        o.extensions = false;
+        prepare(*cached, v, o);
+        CHECK(!cached->ok && cached->markup.data() == held);
+        auto fresh = entry(0x80000006u, "orange");
+        fresh->line.nodes[0].colour = 0x01FF8800u;
+        prepare(*fresh, v, o);
+        CHECK(fresh->ok && !fresh->extensions && fresh->markup == "<b>orange</b>");
+        prepare(*plain, v, o);
+        CHECK(plain->ok && plain->markup == "plain");
+    }
     // ---- the crash guard ----
     {
         Guard g;

@@ -27,6 +27,8 @@ KilnResult chat_colors_io(KilnUiChatLines* io);
 // The Caps flag it adds (KILN_UI_CHAT_FEATURE_NAMECOLOR) and a count that moves when it changes.
 uint32_t chat_colors_features();
 uint32_t chat_colors_changes();
+// The extra styles' parser hooks are still live; rich markup must not emit their tags after a fault.
+bool chat_colors_markup_live();
 
 // chat_rich.cpp: the final vocabulary (null until the style colours were read), a request to read it now (a name table
 // came before any RichLine), and whether rich lines are on (names are coloured only with them).

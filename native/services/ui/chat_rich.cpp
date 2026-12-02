@@ -319,6 +319,7 @@ cr::BuildOptions build_options() {
     cr::BuildOptions o;
     o.line_colour = g_colour_live.load(std::memory_order_relaxed);
     o.images = g_images.load(std::memory_order_relaxed);
+    o.extensions = chat_colors_markup_live();
     return o;
 }
 

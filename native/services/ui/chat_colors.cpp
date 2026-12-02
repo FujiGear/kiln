@@ -372,5 +372,6 @@ uint32_t chat_colors_features() {
 }
 
 uint32_t chat_colors_changes() { return g_changes.load(std::memory_order_acquire); }
+bool chat_colors_markup_live() { return g_markup_live.load(std::memory_order_acquire); }
 
 }  // namespace kui

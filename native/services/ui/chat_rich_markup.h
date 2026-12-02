@@ -194,10 +194,12 @@ struct BuildOptions {
     bool images = true;         // chat.ui.images
     size_t cap = kMaxMarkupBytes;
     const KeyLabels* key_labels = nullptr;  // immutable reader-local snapshot, held for the build
+    bool extensions = true;     // the extra styles' parser hooks are still live (fault -> off for this process)
 };
 
 struct Built {
     std::string markup;
+    bool extensions = false;    // the markup actually uses an extension tag
     bool line_colour = false;   // the root component has a colour: rgb is the line's
     uint32_t rgb = 0;
 };
@@ -240,7 +242,7 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         std::string tag;
         bool extension = false;
         if (e.has && !(o.line_colour && b.line_colour && e.rgb == root)) {
-            const int s = nearest(v, e.rgb);
+            const int s = nearest(v, e.rgb, v.extensions && o.extensions);
             tag = s >= 0 ? v.styles[static_cast<size_t>(s)].tag : v.bold_tag;
             extension = s >= 0 && v.styles[static_cast<size_t>(s)].extension;
         } else if (e.flags & kBold) {
@@ -264,6 +266,7 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         } else if (p.tag.empty()) {
             b.markup += p.text;
         } else {
+            b.extensions |= p.extension;
             b.markup += '<';
             b.markup += p.tag;
             b.markup += '>';
