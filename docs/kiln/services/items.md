@@ -544,6 +544,7 @@ if (Items.CheckedTakesAvailable)
 - **A gem in the gem slot:** `GemSocketed`, nothing taken.
 - **Another item, or another item entity** in the slot (`InventorySlot.Ref`'s stamp, when the read had one: item instances
   on): `SlotChanged`, nothing taken. Without a stamp the slot, item and item entity are checked, as `TakeSlot` does.
+  If item instances switch off after a stamped request is queued, it reports `Unavailable`, nothing taken.
 - **A gem slot Kiln cannot read** (no verified `WeaponGemSlot` accessor in kiln.items' program on this server, a gem slot by
   the item's ItemState without the component, a component that is no item stack, a fault): `Refused`, nothing taken. A
   checked take never takes gear blindly: without the accessor (no kiln.world, or its optional gem-aware program refused)
@@ -557,9 +558,10 @@ if (Items.CheckedTakesAvailable)
   then `stamp`, the stamp `pide` must still have, 0 = none, and `reserved` 0; a stamp needs `pide`, and is
   `KILN_ERR_UNAVAILABLE` while item instances are off). The status `KILN_ITEMS_GEM_SOCKETED` (11) is a checked take's only.
   An older kiln.items refuses the flag with `KILN_ERR_INVALID_ARGUMENT`. Tests: `move_test.cpp` mode `checked-take` (a gem
-  socketed after the request, an empty gem slot, none, a stamp mismatch, unreadable and faulting gem slots, no accessor,
-  plain stacks, the plain take unchanged, the request check), `Kiln.Items.Tests/TakeCheckedTests.cs`. Not seen in a real
-  game yet (the game calls are those of a take and of the replacement's gem slot read).
+  socketed after the request, an empty gem slot, none, a stamp mismatch, item instances switching off before execution,
+  unreadable and faulting gem slots, no accessor, plain stacks with either no-entity word, the plain take unchanged, the
+  request check), `Kiln.Items.Tests/TakeCheckedTests.cs`. Not seen in a real game yet (the game calls are those of a take
+  and of the replacement's gem slot read).
 
 ## Moves like a pickup (since 0.2.0-dev.32.11)
 `MoveOptions.AsPickup` makes a move commit the way the game's own loot-all does: with the game's pickup notice. The game then

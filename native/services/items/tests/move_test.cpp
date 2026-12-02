@@ -1667,6 +1667,12 @@ void checked_take_test() {
     r = take(5, SWORD, 1, 5104, CHECKED, st + 1);
     check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104 && !stamps().gone(5104) && g_ops.empty(),
           "checked take: a stamp that is not the item entity's now is SlotChanged, nothing removed");
+    // Item instances may switch off after submission but before this queued take runs.
+    E.instances_ok = false;
+    r = take(5, SWORD, 1, 5104, CHECKED, st);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 5) == 5104 && g_ops.empty() && g_trace.empty(),
+          "checked take: instances switched off after submission is Unavailable, not SlotChanged; nothing removed");
+    E.instances_ok = true;
     // a plain stack has no gem slot: taken as any exact-slot take; it has no stamp either
     put(A, 0, WOOD, 9);
     r = take(0, WOOD, 4, 0, CHECKED);
@@ -1674,6 +1680,15 @@ void checked_take_test() {
     r = take(0, WOOD, 1, 0, CHECKED, 33);
     check(r.status == KILN_ITEMS_SLOT_CHANGED && count_at(A, 0) == 5 && g_ops.empty(),
           "checked take: a stamp on a plain stack (no item entity) is SlotChanged");
+    // The game's other no-item-entity representation is a plain stack too, not gear.
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 2, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 3 && g_trace == "ir",
+          "checked take: a plain stack with the no-entity sentinel supports a multi-item take");
+    r = take(0, WOOD, 1, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2 && g_trace == "ir",
+          "checked take: the no-entity sentinel never reads a gear gem slot");
+    put(A, 0, WOOD, 5);
     // the exact-slot checks are unchanged
     r = take(5, SWORD, 1, 5999, CHECKED);
     check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104, "checked take: another item entity in the slot is SlotChanged");

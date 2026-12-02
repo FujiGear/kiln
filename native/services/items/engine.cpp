@@ -611,6 +611,9 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
 
 // `stamp`: KILN_ITEMS_TAKE_CHECKED's KilnItemsCheckedTakeRequest.stamp (0 = none)
 void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_t* tx, KilnItemsResult* res) {
+    const bool checked = (r.flags & KILN_ITEMS_TAKE_CHECKED) != 0;
+    if (checked && stamp && !instances_on())
+        return fail(res, KILN_ITEMS_UNAVAILABLE, "item instances are off: the taken item's stamp cannot be checked");
     const auto* setup = static_cast<const uint8_t*>(other(a, A_SETUP, r.entity));
     if (!setup) return fail(res, KILN_ITEMS_NO_INVENTORY, "entity %u has no inventory (no InventorySetup)", r.entity);
     const bool exact = (r.flags & KILN_ITEMS_EXACT_SLOT) != 0;
@@ -621,7 +624,10 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_
         if (exact) {
             const uint8_t* st = stack_at(a, r.slot);
             if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot));
-            const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4), pide = rd<uint32_t>(st, 8);
+            const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4);
+            const Stack cell{r.slot, id, cnt, rd<uint32_t>(st, 8)};
+            // Checked takes accept both of the game's "no item entity" words, as Items.Read does.
+            const uint32_t pide = checked ? pide_of(cell) : cell.pide;
             if (id != r.item || cnt == 0)
                 return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, r.item);
             if (r.pide && pide != r.pide)
@@ -637,7 +643,7 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint8_
     E.tx_ctor(tx);
     E.tx_init(tx, s);
     // checked-take: the slot's item entity (stamp, gem slot) in this transaction, the last read before the removal
-    if ((r.flags & KILN_ITEMS_TAKE_CHECKED) && !(exact && r.slot && take_check_ok(a, seen_id, seen_pide, stamp, res))) {
+    if (checked && !(exact && r.slot && take_check_ok(a, seen_id, seen_pide, stamp, res))) {
         if (!exact || !r.slot) fail(res, KILN_ITEMS_REFUSED, "a checked take needs an exact slot");
         E.rollback(tx);
         E.free_arrays(tx);
