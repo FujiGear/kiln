@@ -122,10 +122,11 @@ int main() {
         e.measured(1.0, -6.0f);
         check(near(e.adapted(), -1.0) && e.measurements() == 3, "a frame a little older than the last, read back late: dropped");
         e.measured(0.05, -3.0f);
-        check(near(e.adapted(), -3.0), "a clock that jumped back by more than the gap: seeds again");
-        e.measured(0.06, NAN);
-        check(near(e.adapted(), -3.0) && e.measurements() == 4, "a NaN measurement is ignored");
-        e.measured(0.07, 40.0f);
+        check(near(e.adapted(), -1.0) && e.measurements() == 3 && e.seeds() == 2,
+              "a frame more than the re-seed gap older, read back late: also dropped without re-seeding");
+        e.measured(1.2, NAN);
+        check(near(e.adapted(), -1.0) && e.measurements() == 3, "a NaN measurement is ignored");
+        e.measured(1.3, 40.0f);
         check(e.last_measured() == kExposureLog2Max && e.adapted() <= kExposureLog2Max, "a measurement is clamped into range");
         e.reset();
         check(!e.seeded() && e.gain() == 1.0f, "reset: gain 1 until the next measurement");

@@ -60,8 +60,8 @@ struct ExposureStatus {
 class Exposure {
 public:
     // A frame's measurement: its compose time (seconds, a clock that only goes up) and log2 mean luminance. The first one, or one after a
-    // gap longer than reseed_gap either way (the backdrop was away; a clock that jumped back), seeds the level; one a little older than the
-    // last (images read back out of order) is dropped; the rest move it toward the measurement. NaN is ignored.
+    // gap longer than reseed_gap (the backdrop was away), seeds the level; any older than the last (images read back out of order) is
+    // dropped, even after a long delay; the rest move it toward the measurement. NaN is ignored.
     void measured(double when, float log2_mean);
     // Forget: gain 1 until the next measurement (a lost device).
     void reset();

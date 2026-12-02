@@ -57,10 +57,10 @@ void Exposure::measured(double when, float log2_mean) {
     std::lock_guard<std::mutex> lk(mu_);
     const double dt = when - last_;
     // a frame older than the last one measured, come in late (a swapchain hands its images out of order): dropped
-    if (seeded_ && dt < 0 && dt >= -kExposureTuning.reseed_gap) return;
+    if (seeded_ && dt < 0) return;
     ++count_;
     measured_ = v;
-    if (!seeded_ || dt < 0 || dt > kExposureTuning.reseed_gap) {
+    if (!seeded_ || dt > kExposureTuning.reseed_gap) {
         seeded_ = true;
         adapted_ = v;
         ++seeds_;
