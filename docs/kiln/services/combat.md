@@ -95,7 +95,7 @@ using Kiln;
 
 MaxHealthResult r = Combat.RaiseMaxHealth(wolf, 400);   // at least 400; never lowers a stronger creature
 // r.Max 400, r.Natural 92 (what the game makes of it), r.Bonus 308 (Kiln's share), r.Current (keeps its share)
-if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld
+if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
 MaxHealthResult now = Combat.GetMaxHealth(wolf);        // Max, Natural, Bonus, Target (highest), OwnTarget (yours)
 Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back to the next raise or its own maximum
 ```
@@ -110,14 +110,21 @@ Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back
   same attribute) Kiln's share follows, so the maximum stays `max(atLeast, natural)`. The game's enemy scaling, on a level
   or player-count change, resets a creature's current health to its share of the *base* maximum; for a raised creature
   Kiln puts it back at its share of the full maximum in the next step.
+- **Kiln's share is its own.** Other modifiers of the same attribute (the game's buffs, other mods; also negative ones)
+  add to it and never change Kiln's accounting: the maximum stays `max(atLeast, natural)` with them, and a release removes
+  exactly Kiln's share (a -10 debuff on a 119 creature raised to 400: 400 while raised, 109 after the release).
 - **This session only.** The game does not save health: a server restart, a world reload or the creature's despawn ends
   the raise. Raise again when your mod finds the creature again (for example when it loads or a player comes near).
-  Another entity that later gets the same id is never raised (Kiln checks the entity's identity stamp each step).
+- **Identity, fail closed.** Kiln identifies the creature by kiln.world's generation of its id (every entity, loaded from
+  the save or spawned), else by kiln.spawn's identity stamp (its SpawnTime or tracked record). Another creature that later
+  gets the id is never touched: Kiln forgets the raise without a write. A creature Kiln cannot identify right now is
+  refused (`NoIdentity`; try again later), and while a raised creature's identity cannot be checked Kiln writes nothing.
 - **Not for players** (`MaxHealthRefusal.Player`): their health is saved and recomputed by the game's player programs.
   `GetMaxHealth` reads a player's numbers.
-- Server only, tick thread (`InvalidOperationException` elsewhere). Capability `combat.max_health`: off on an older Kiln
-  runtime, or on a game build whose attribute data has no `Health_Max_Adder` that adds straight to the maximum (then
-  kiln.log says `max health: off: <why>` and the calls answer `Unavailable`). Up to 4096 raised entities at once.
+- Server only, tick thread, never from inside a world program's step (`InvalidOperationException` elsewhere). Capability
+  `combat.max_health`: off on an older Kiln runtime, on a game build whose attribute data has no `Health_Max_Adder` that
+  adds straight to the maximum (then kiln.log says `max health: off: <why>`), or when neither kiln.world's entity reads nor
+  kiln.spawn is there to identify creatures; the calls then answer `Unavailable`. Up to 4096 raised entities at once.
 - Server: dedicated, and a game that hosts its world. No Kiln client needed; joined vanilla players see the new maximum
   on the creature's health bar.
 
@@ -126,7 +133,9 @@ PASS / 0 FAIL): a Vukah 119/119 raised to 400 reads 400/400 in `Combat.GetHealth
 (also read through the lab channel before and while the bot player stood next to it); a level-12 Vukah (511) "raised" to 400
 stays 511/511; one at half health raised to 600 reads 297/600, released 58/119 (the game rounds the share down); a level
 change made the game re-base it (`base 119 -> 417: current 417 -> 1000 of 1000`, then back to level 1 at half health:
-`current 59 -> 496 of 1000`); refusals: a player id, 0, over 1,000,000,000, a missing entity.
+`current 59 -> 496 of 1000`); refusals: a player id, 0, over 1,000,000,000, a missing entity. Again after the Sol review's
+fixes (identity by generation, else stamp; signed modifiers): 36 PASS / 0 FAIL; kiln.world's `entity_open` answered STALE
+for a creature right after its first raise, and its spawn stamp decided.
 
 **Recipe: a guarding companion as strong as its owner.**
 
@@ -310,8 +319,11 @@ Gate core) and `test-gate-binder.sh` (kiln.combat's glue: kiln.world may load af
 **Maximum health (since 0.2.0-dev.32.11; check `header.size >= offsetof(KilnCombatApi, max_health_get) + sizeof(void*)`):**
 `max_health_raise(owner, entity, at_least, KilnMaxHealth*)`, `max_health_release(owner, entity, out)`, `max_health_get(owner,
 entity, out)`; `KilnMaxHealth {size, refusal, current, max, natural, bonus, target, own_target}` (32 bytes),
-`KILN_MAX_HEALTH_REFUSAL_*` (none, no health, player, value, unavailable, full, no world), `KILN_MAX_HEALTH_TARGET_MAX`
-1,000,000,000. Tick thread; owner 0 is refused for raise and release; `release_owner` ends an owner's raises at the next Pre.
+`KILN_MAX_HEALTH_REFUSAL_*` (none, no health, player, value, unavailable, full, no world, no identity),
+`KILN_MAX_HEALTH_TARGET_MAX` 1,000,000,000. Tick thread, and `WRONG_THREAD` from inside a world program's step (kiln.world
+`in_program`, checked before any Health read); owner 0 is refused for raise and release; `release_owner` ends an owner's
+raises at the next Pre. Identity: kiln.world `entity_open`'s generation (three tries when it answers STALE), else
+kiln.spawn's stamp; neither: `NO_IDENTITY`.
 The slots come from the attribute resource by name (`<Health>_Max_Base`, `<Health>_Max_Adder`), every id checked with the
 registry's attrFind, and the maximum's formula must be exactly base + adder (alone, or inside `ScaleToNewMax` of the
 current value); anything else turns only this off. The share is written with the game's attrAdd on the Adder id (the same
