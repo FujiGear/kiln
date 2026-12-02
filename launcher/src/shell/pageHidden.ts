@@ -20,10 +20,14 @@ function setInTray(on: boolean) {
 function follow() {
   if (following) return;
   following = true;
+  // an event heard first is newer than the answer to the question asked at load
+  let heard = false;
   void onKilnEvent("kiln://tray", (e) => {
-    if (e.kind === "hidden" || e.kind === "shown") setInTray(e.kind === "hidden");
+    if (e.kind !== "hidden" && e.kind !== "shown") return;
+    heard = true;
+    setInTray(e.kind === "hidden");
   }).catch(() => {});
-  void trayHidden().then(setInTray, () => {});
+  void trayHidden().then((on) => { if (!heard) setInTray(on); }, () => {});
 }
 
 function subscribe(changed: () => void) {
