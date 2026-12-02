@@ -1916,6 +1916,7 @@
       "shownOff": "Desactivar visibles ({count})",
       "allOff": "Desactivar todos ({count})",
       "moreActions": "Más acciones de la lista",
+      "moreLinks": "Más: {links}",
       "setSelOn": "Activar ({count})",
       "setSelOff": "Desactivar ({count})",
       "setRestore": "Restaurar",

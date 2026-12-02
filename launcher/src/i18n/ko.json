@@ -1885,6 +1885,7 @@
       "shownOff": "보이는 것 끄기 ({count})",
       "allOff": "모두 끄기 ({count})",
       "moreActions": "목록의 다른 작업",
+      "moreLinks": "더 보기: {links}",
       "setSelOn": "켜기 ({count})",
       "setSelOff": "끄기 ({count})",
       "setRestore": "복원",

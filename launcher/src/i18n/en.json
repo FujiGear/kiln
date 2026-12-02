@@ -2536,6 +2536,7 @@
       "shownOff": "Shown off ({count})",
       "allOff": "All off ({count})",
       "moreActions": "More list actions",
+      "moreLinks": "More: {links}",
       "setSelOn": "Switch on ({count})",
       "setSelOff": "Switch off ({count})",
       "setRestore": "Restore",

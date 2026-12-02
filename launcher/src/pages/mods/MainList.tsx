@@ -5,7 +5,9 @@
 // the last activation said about mod folders, when it said something), Last adds, Add mods, and the list's "More" menu.
 // All on and All off live only in that menu (HadToRegister 12-01: "All off (35)" wrapped right above "Add mods" and one
 // misclick switched every mod off), with "Restore the mod set from before …" for the profile's last bulk switches
-// (shell/mods.ts keepModSet). The links never wrap one by one: what does not fit goes into the menu, Add mods never.
+// (shell/mods.ts keepModSet). The links never wrap one by one: what does not fit goes into the menu, Add mods never; the
+// menu's button then names them, with an ember dot, and a link that leaves or comes back flies: the genie (./barMore.tsx,
+// ./barGenie.ts; HadToRegister 12-02).
 // A bulk switch's Undo shows at once under the bar, and only there (HadToRegister 12-01). It scrolls inside the page.
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
@@ -13,6 +15,7 @@ import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { AddReport, GameInstall, ModKind, ModSet } from "../../api/commands";
@@ -39,6 +42,7 @@ import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { formatLocale, useT } from "../../i18n";
+import { MoreDot, moreLabel, useBarGenie } from "./barMore";
 
 /** More rows than this: the filter shows. */
 const FILTER_FROM = 6;
@@ -76,16 +80,20 @@ async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
   else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
 }
 
-/** The bar's links that may go into the More menu when the bar is narrow, the first kept longest. */
+/** The bar's links that may go into the More menu when the bar is narrow, the first kept longest: Catalog goes first,
+ *  then Engines, then Load order, and Check for updates last (HadToRegister 12-02, with the window's 1024 minimum). */
 type BarLink = "order" | "updates" | "engines" | "catalog";
-const KEEP_ORDER: BarLink[] = ["order", "updates", "engines", "catalog"];
+const KEEP_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 
 /** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never
  *  wrapped one by one, and the rest go into the More menu. `acts`: the group (its children are what it shows); `measure`:
- *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render and
- *  when the bar's width changes; a resize that changes nothing renders nothing (only a changed count does). */
-function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[]): number {
+ *  every link, hidden, by name (data-link), for the width of the next one to come back; `moreOwn`: the More menu has
+ *  items of its own, so its button stays with every link on the bar (else the last link back takes the button's room).
+ *  Checked after every render, as the window is resized (before that frame is painted), when the bar's width changes,
+ *  and when an action comes, goes or changes its width; a check that changes nothing renders nothing (only a changed
+ *  count does). */
+function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[], moreOwn: boolean): number {
   const [fit, setFit] = useState(links.length);
   const n = Math.min(fit, links.length);
   // one step (a link fewer or one more) from the count this render shows; the next render takes the next step
@@ -102,24 +110,57 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     if (used > a.clientWidth + 0.5 && n > 0) setFit(n - 1);
     else if (n < links.length) {
       const next = m.querySelector<HTMLElement>(`[data-link="${links[n]}"]`);
+      // the last link back empties a menu that held only links: the More button goes, and its room is the link's
+      const more = n === links.length - 1 && !moreOwn ? a.querySelector(".k-mods-more")?.closest("[data-k-menu]") : null;
+      const freed = more && more.parentElement === a ? more.getBoundingClientRect().width + gap : 0;
       // the group on a line of its own when it has to: the whole bar's width is its room
-      if (next && used + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
+      if (next && used - freed + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
     }
   };
   useEffect(() => {
-    const el = bar.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    // the width only: the bar's own height changes when its groups wrap, which a step just did
+    const el = bar.current, group = acts.current;
+    if (!el || !group || typeof ResizeObserver === "undefined") return;
+    // the bar: its width only (its own height changes when its groups wrap, which a step just did). The width last
+    // fitted for is shared by the resize event and the observer, so one width is fitted once (Sol 12-02)
     let width = -1;
-    const watch = new ResizeObserver((seen) => {
-      const w = seen[seen.length - 1]?.contentRect.width ?? -1;
-      if (w === width) return;
+    const newWidth = (w: number) => {
+      if (Math.abs(w - width) < 0.01) return false;
       width = w;
-      step.current();
+      return true;
+    };
+    const watch = new ResizeObserver((seen) => {
+      if (newWidth(seen[seen.length - 1]?.contentRect.width ?? -1)) step.current();
     });
     watch.observe(el);
-    return () => watch.disconnect();
-  }, [bar]);
+    // the window resized: the fit is done before the frame is painted (the observers' steps come after it, so for one
+    // frame the actions would overflow the bar; Sol 12-02)
+    const resized = () => {
+      const s = getComputedStyle(el), edge = (v: string) => parseFloat(v) || 0;
+      const w = el.getBoundingClientRect().width - edge(s.paddingLeft) - edge(s.paddingRight) - edge(s.borderLeftWidth) - edge(s.borderRightWidth);
+      if (newWidth(w)) flushSync(() => step.current());
+    };
+    window.addEventListener("resize", resized);
+    // the actions themselves: one that comes, goes or changes its width. Notes and Last adds show by their own state,
+    // without a render of this list or a change of the bar's width (Sol 12-02: Notes (12) left Check for updates cut off)
+    const widths = new WeakMap<Element, number>();
+    const sized = new ResizeObserver((seen) => {
+      let changed = false;
+      for (const e of seen) {
+        if (widths.get(e.target) !== e.contentRect.width) changed = true;
+        widths.set(e.target, e.contentRect.width);
+      }
+      if (changed) step.current();
+    });
+    const kids = new Set<Element>();
+    const track = () => {
+      for (const k of kids) if (k.parentElement !== group) { kids.delete(k); sized.unobserve(k); }
+      for (const k of group.children) if (!kids.has(k)) { kids.add(k); sized.observe(k); }
+    };
+    track();
+    const comings = new MutationObserver(() => { track(); step.current(); });
+    comings.observe(group, { childList: true });
+    return () => { watch.disconnect(); window.removeEventListener("resize", resized); sized.disconnect(); comings.disconnect(); };
+  }, [bar, acts]);
   useLayoutEffect(() => step.current());
   return n;
 }
@@ -355,16 +396,23 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const actsEl = useRef<HTMLDivElement>(null);
   const measureEl = useRef<HTMLDivElement>(null);
   const links = KEEP_ORDER.filter((l) => (l === "updates" ? mods.rows.length > 0 : l === "catalog" ? nexus : true));
-  const fit = useBarFit(barEl, actsEl, measureEl, links);
+  // the More menu's own items: the bulk switches (with mods listed) and the mod sets to restore
+  const bulkShown = mods.rows.length > 0 && !mods.error;
+  const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
+  const fit = useBarFit(barEl, actsEl, measureEl, links, bulkShown || sets.length > 0);
   const inline = links.slice(0, fit);
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
     : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
+  // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
+  const inMenu = links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b));
+  const moreName = moreLabel(t, inMenu.map((l) => (l === "updates" ? t("mods.list.checkUpdates") : linkText(l))));
+  const fxEl = useRef<HTMLCanvasElement>(null);
+  useBarGenie({ bar: barEl, acts: actsEl, measure: measureEl, fx: fxEl }, links, inline);
   const runUpdates = () => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); };
   const to: Record<Exclude<BarLink, "updates">, string> = { order: "/mods/order", engines: "/mods/engines", catalog: "/catalog" };
   const barLink = (l: BarLink): ReactNode => l === "updates"
     ? <button type="button" className="k-link" disabled={checking} title={t("mods.list.checkUpdatesHint")} onClick={runUpdates}>{linkText(l)}</button>
     : <Link className="k-link" to={to[l]}>{linkText(l)}</Link>;
-  const sets = modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
   const setName = (s: ModSet): string => {
     const n = s.count ?? 0;
     if (s.action === "restore") return t("mods.list.setRestore");
@@ -388,18 +436,18 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       onSelect: () => restore(s),
     };
   };
-  const bulkItems: MenuItem[] = mods.rows.length > 0 && !mods.error ? [
+  const bulkItems: MenuItem[] = bulkShown ? [
     { label: filtered ? t("mods.list.shownOn", { count: planOn.change.length }) : t("mods.list.allOn", { count: planOn.change.length }), sep: true,
       disabled: !loaded || !planOn.change.length, title: bulkTitle(true), onSelect: () => setAll(true) },
     { label: filtered ? t("mods.list.shownOff", { count: planOff.change.length }) : t("mods.list.allOff", { count: planOff.change.length }),
       disabled: !loaded || !planOff.change.length, title: bulkTitle(false), onSelect: () => setAll(false) },
   ] : [];
   const moreItems: MenuItem[] = [
-    ...links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b)).map((l): MenuItem => (l === "updates"
+    ...inMenu.map((l): MenuItem => (l === "updates"
       ? { label: linkText(l), disabled: checking, title: t("mods.list.checkUpdatesHint"), onSelect: runUpdates }
       : { label: linkText(l), onSelect: () => navigate(to[l]) })),
     ...bulkItems,
-    ...(mods.error ? [] : sets.map((s, i) => restoreItem(s, i === 0))),
+    ...sets.map((s, i) => restoreItem(s, i === 0)),
   ];
 
   const foundStart = shown.findIndex((r) => r.found);
@@ -409,6 +457,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
       <div ref={barEl} className="k-mods-bar">
+        <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
         {many && (
           <div className="k-mods-find">
             <WellInput label={t("mods.list.filter")} compact value={text} onChange={(e) => setText(e.target.value)} onClear={() => setText("")} wellStyle={{ flex: "1 1 130px", maxWidth: 250 }}
@@ -424,7 +473,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <FolderNotesButton gameId={game.id} />
           <RecentAddsButton />
           <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
-          {moreItems.length > 0 && <Menu label={t("mods.list.moreActions")} icon={<MoreHorizontal />} size="s" items={moreItems} />}
+          {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
         </div>
         <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
           {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}

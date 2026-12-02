@@ -1916,6 +1916,7 @@
       "shownOff": "Gezeigte aus ({count})",
       "allOff": "Alle aus ({count})",
       "moreActions": "Weitere Listenaktionen",
+      "moreLinks": "Mehr: {links}",
       "setSelOn": "Einschalten ({count})",
       "setSelOff": "Ausschalten ({count})",
       "setRestore": "Wiederherstellen",

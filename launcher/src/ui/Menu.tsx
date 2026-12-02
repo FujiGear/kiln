@@ -18,7 +18,8 @@ export interface MenuItem {
   title?: string;
 }
 
-export function Menu({ label, icon, items, align = "right", variant, size }: { label: string; icon: ReactNode; items: MenuItem[]; align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize }) {
+/** `buttonClass`: a class on the trigger button (the main list's More button draws its dot and pulse over it). */
+export function Menu({ label, icon, items, align = "right", variant, size, buttonClass }: { label: string; icon: ReactNode; items: MenuItem[]; align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize; buttonClass?: string }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
@@ -104,7 +105,7 @@ export function Menu({ label, icon, items, align = "right", variant, size }: { l
   };
   return (
     <div ref={ref} style={{ position: "relative" }} data-k-menu="">
-      <IconButton label={label} icon={icon} variant={variant} size={size} onClick={toggle} aria-haspopup="menu" aria-expanded={open} />
+      <IconButton label={label} icon={icon} variant={variant} size={size} className={buttonClass} onClick={toggle} aria-haspopup="menu" aria-expanded={open} />
       {open && createPortal(
         <div ref={list} className="k-popover" role="menu" aria-label={label} style={place} onKeyDown={move}>
           {items.map((it, i) => (

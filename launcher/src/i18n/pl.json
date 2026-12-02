@@ -1978,6 +1978,7 @@
       "shownOff": "Widoczne wył. ({count})",
       "allOff": "Wszystkie wył. ({count})",
       "moreActions": "Więcej działań listy",
+      "moreLinks": "Więcej: {links}",
       "setSelOn": "Włącz ({count})",
       "setSelOff": "Wyłącz ({count})",
       "setRestore": "Przywróć",

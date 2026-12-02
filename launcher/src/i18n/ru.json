@@ -1978,6 +1978,7 @@
       "shownOff": "Показанные выкл. ({count})",
       "allOff": "Все выкл. ({count})",
       "moreActions": "Другие действия списка",
+      "moreLinks": "Ещё: {links}",
       "setSelOn": "Включить ({count})",
       "setSelOff": "Выключить ({count})",
       "setRestore": "Восстановить",
