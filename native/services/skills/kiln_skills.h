@@ -270,6 +270,20 @@ typedef struct KilnSkillsApi {
     uint64_t(KILN_CALL* cost_seq)(void);
     KilnResult(KILN_CALL* cost_wait)(int32_t on);
     KilnResult(KILN_CALL* cost_forget)(uint32_t world, KilnEntity entity);
+    /* ---- Kiln's own unlock at the game's price under the player's rules (unlock-pricing, 0.2.0-dev.32.11). Appended:
+     * check header.size before use.
+     * cost_unlock: *out_paid = what one more level of `node` costs `entity` through the game's own unlock now: the node's
+     *   price less the discount its Reachable hook notes under the player's factor (the same rule, so the game's price
+     *   when no factor applies, and for a factor of 1 or more). `tree`: the world's SkillTree (the node's price is read
+     *   there; a shadow node's from the table). With `note` != 0, inside shadow_scope(world, entity) on this thread and
+     *   after Kiln's own link check said yes, the discount is also noted exactly as the game's Reachable notes it: the
+     *   scoped NodeSet of that node that follows on this thread records the level with it, so the player's PointsSpent
+     *   counts what was paid. The note is for that one NodeSet only, and ends at any shadow_scope change. Without the
+     *   cost hooks (shadow_on 0): KILN_ERR_UNAVAILABLE, the game's unlock then pays its own price too.
+     *   KILN_ERR_INVALID_ARGUMENT: no out_paid, entity 0, no tree, or a note outside that player's shadow_scope. Any
+     *   thread, no allocation. */
+    KilnResult(KILN_CALL* cost_unlock)(uint32_t world, KilnEntity entity, uint32_t node, void* tree, int32_t note,
+                                       uint32_t* out_paid);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

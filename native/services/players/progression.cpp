@@ -91,6 +91,7 @@ using EmitFn = void* (*)(void* buffer, uint32_t hash, uint32_t size, uint16_t pr
 using JobProgramIdFn = uint16_t (*)(void* job);
 using JobBufferFn = void* (*)(void* job);
 using ProgramTimeFn = int64_t* (*)(void* ctx, int64_t* out);
+using FreeSkillsFn = bool (*)();
 
 struct Fns {
     AttrFindFn attr_find = nullptr;
@@ -112,6 +113,7 @@ struct Fns {
     JobProgramIdFn job_program = nullptr;
     JobBufferFn job_buffer = nullptr;
     ProgramTimeFn program_time = nullptr;
+    FreeSkillsFn free_skills = nullptr;  // respec/FreeSkills (optional): the world's free-skills flag, as the game reads it
 } F;
 
 struct Layout {
@@ -275,6 +277,16 @@ int64_t g_points_total(void* know, void* bal, uint32_t level, uint32_t entity) {
         F.points_total(out, know, bal, level, entity);
         if (out[0] != 0) return -2;
         return *reinterpret_cast<const uint32_t*>(out + 8);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+// The world's free-skills flag through the game's own function (respec/FreeSkills): 1 on, 0 off, -1 not read (it did not
+// resolve on this build, or faulted).
+int g_free_skills() {
+    if (!F.free_skills) return -1;
+    __try {
+        return F.free_skills() ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -546,7 +558,8 @@ const KilnSkillsApi* shadow_api() {
     static const KilnSkillsApi* s = nullptr;
     if (s) return s;
     const auto* t = static_cast<const KilnSkillsApi*>(g_api->service(kstr(KILN_SKILLS_SERVICE), 1));
-    if (!t || t->header.size < sizeof(KilnSkillsApi) || !t->shadow_on || !t->shadow_on()) return nullptr;
+    // the members up to cost_forget (0.2.30); cost_unlock (unlock-pricing) is checked where it is used
+    if (!t || t->header.size < offsetof(KilnSkillsApi, cost_unlock) || !t->shadow_on || !t->shadow_on()) return nullptr;
     s = t;
     return s;
 }
@@ -566,6 +579,18 @@ public:
 private:
     const KilnSkillsApi* s_;
 };
+
+// unlock-pricing (owner 12-02, "the way the game does"): what Kiln's unlock of one level of `id` charges the player: what
+// the game's own unlock charges under their rules (kiln.skills cost_unlock: the node's price less the PlayerRules.SkillCost
+// discount the game's Reachable hook would note, by the hook's own rule). `note`: Kiln's unlock is about to take it, so the
+// discount is noted for the NodeSet that follows (inside this player's ShadowScope), which records the level as the game's
+// unlock does. Without kiln.skills' cost member or hooks: the game's price, as the game's own unlock pays then too.
+uint32_t unlock_price(KilnEntity e, uint32_t id, uint16_t game_price, void* tree, bool note) {
+    const KilnSkillsApi* s = shadow_api();
+    if (!s || s->header.size < offsetof(KilnSkillsApi, cost_unlock) + sizeof s->cost_unlock || !s->cost_unlock) return game_price;
+    uint32_t paid = game_price;
+    return s->cost_unlock(KILN_WORLD_SERVER, e, id, tree, note ? 1 : 0, &paid) == KILN_OK ? paid : game_price;
+}
 
 uint32_t shadow_taken(KilnEntity e) {
     const KilnSkillsApi* s = shadow_api();
@@ -952,18 +977,24 @@ void apply_skill(Pending& q, const Comps& c, const Ctx& x, KilnEntity e, KilnPro
                 set_res_reason(r, "not linked to an unlocked node (force skips this)");
                 return;
             }
-            const int64_t spent = g_points_spent(ui, x.tree);
-            const int64_t total = x.know ? g_points_total(x.know, x.bal, r.before.level, e) : -1;
-            if (spent < 0 || total < 0) {
-                r.status = KILN_ERR_UNAVAILABLE;
-                set_res_reason(r, "the skill points did not read (force skips the cost check)");
-                return;
-            }
-            if (total < spent + cost) {
-                r.status = KILN_ERR_INVALID_ARGUMENT;
-                set_res_reason(r, "needs %u skill point(s), %lld available (give points, raise the level, or force)",
-                               static_cast<unsigned>(cost), static_cast<long long>(total - spent));
-                return;
+            // the game's own unlock (S 0xbbc60): the price under the player's rules (noted for the NodeSet below, which
+            // records it), no cost check for a node of price 0 or while the world's free-skills flag is on, else
+            // spent + price <= points
+            const uint32_t price = unlock_price(e, id, cost, x.tree, true);
+            if (plan::cost_checked(cost, g_free_skills())) {
+                const int64_t spent = g_points_spent(ui, x.tree);
+                const int64_t total = x.know ? g_points_total(x.know, x.bal, r.before.level, e) : -1;
+                if (spent < 0 || total < 0) {
+                    r.status = KILN_ERR_UNAVAILABLE;
+                    set_res_reason(r, "the skill points did not read (force skips the cost check)");
+                    return;
+                }
+                if (total < spent + price) {
+                    r.status = KILN_ERR_INVALID_ARGUMENT;
+                    set_res_reason(r, "needs %u skill point(s), %lld available (give points, raise the level, or force)",
+                                   static_cast<unsigned>(price), static_cast<long long>(total - spent));
+                    return;
+                }
             }
         }
         mark(ctx, iter, s_unlocked);
@@ -1750,7 +1781,8 @@ KilnResult KILN_CALL t_simulate(const KilnSkillSimStep* steps, uint32_t count, K
 // respec-apis (0.2.0-dev.32.11): the restore plan (progression_plan.h) with the game's own functions on a COPY of the player's
 // UnlockedSkillNodes, as t_simulate does on an empty one. No ShadowScope around the link check and the setter: on a scratch
 // list kiln.skills' hooks then note no skill-cost discount, write no record and refuse a shadow node (which the plan never
-// passes). The starting points are the scoped read every progression read makes (what apply_skill's check compares).
+// passes). The starting points are the scoped read every progression read makes (what apply_skill's check compares); each
+// step's price is the one apply_skill charges (unlock_price without a note) and the free-skills flag the one it reads.
 struct PlanOps {
     void* tree;
     uint8_t* list;       // the copy
@@ -1766,8 +1798,13 @@ struct PlanOps {
         f.root = f.known && type == 0;
         uint32_t level = 0;
         f.shadow = f.known && shadow && shadow->shadow_level(KILN_WORLD_SERVER, e, id, &level, nullptr) == KILN_OK;
+        if (f.known) {
+            const uint32_t paid = unlock_price(e, id, f.cost, tree, false);
+            f.paid = static_cast<uint16_t>(paid < f.cost ? paid : f.cost);
+        }
         return f;
     }
+    int free_skills() const { return g_free_skills(); }
     int rebuild() { return g_ui_rebuild(ui, list, tree); }
     int reachable(uint32_t id) { return g_reachable(id, ui, tree); }
     int unlock(uint32_t id) { return g_node_set(id, list, true, tree); }
@@ -1966,6 +2003,11 @@ void main(const KilnApi* api, KilnOwner owner) {
                   sym("players/JobProgramId", &F.job_program) && sym("players/JobEventBuffer", &F.job_buffer) &&
                   c32("players/event.xp_gained", &L.ev_xp) && c32("players/event.xp_gained_size", &L.ev_xp_size);
     if (events) sym("players/ProgramTime", &F.program_time);
+    // unlock-pricing: the world's free-skills flag, read with the game's own function (the respec's sigdb row; optional:
+    // without it Kiln's unlock and plan keep the cost check, as the game does with the flag off on every shipped build)
+    if (skills && !sym("respec/FreeSkills", &F.free_skills))
+        PI("skills: the game's free-skills flag is not read on this build (respec/FreeSkills did not resolve): Kiln's unlock "
+           "keeps its cost check");
     // live-balance 4b: Level_Max, the copied maximum in the same Level block (the id items/attr.level_max captures from
     // UnlockPerk's own AttrFind; the character load path writes the same id, docs/re/progression.md). Without it only the
     // XP requirement follows a live balance change.

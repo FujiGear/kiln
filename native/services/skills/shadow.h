@@ -54,6 +54,9 @@ KilnResult t_cost_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPaid* i
 KilnResult t_cost_discount(uint32_t world, KilnEntity e, int32_t* out);
 KilnResult t_cost_client(float factor, int32_t discount);
 uint64_t t_cost_seq();
+// Kiln's own unlock (kiln.progression's apply_skill and its plan): the price the game's unlock charges now, and with note
+// the discount noted for the scoped NodeSet that follows, as the game's Reachable notes it (kiln_skills.h cost_unlock).
+KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid);
 
 // table
 KilnResult t_nodes(uint32_t* out, uint32_t cap, uint32_t* n);

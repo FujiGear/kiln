@@ -182,8 +182,10 @@ was paid, not the game's prices.
   judged at the game's prices. Ending the rule later never leaves anyone over budget, and a respec (which charges the
   spent sum in runes) refunds what was paid. Unlearning one node gives back that level's discount; the game's own
   unlearn charges that node's full price in runes, as without the rule.
-- **Who it covers.** Unlocks through the game's skill screen (its unlock action). Kiln's own unlocks
-  (`Progression.Unlock`, the admin `skill_unlock` op) pay the game's price and are not recorded.
+- **Who it covers.** Unlocks through the game's skill screen (its unlock action), and since 0.2.0-dev.32.11 Kiln's own
+  unlocks without force (`Progression.Unlock`, the admin `skill_unlock` op, `/skill unlock`): they charge the rule's price
+  through the same rule and are recorded the same way ([progression.md](progression.md#unlocks-price)). A forced Kiln
+  unlock pays the game's price and is not recorded (before 0.2.0-dev.32.11 every Kiln unlock did).
 - **Clients.** A Kiln 0.2.0-dev.31.33 (or later) client gets the factor and the record's sum through the `kiln:rules`
   channel, so its skill screen shows the same points and lets the cheaper unlock through. A game without Kiln counts
   the game's prices on its screen and may show "not enough points" and never send the unlock.

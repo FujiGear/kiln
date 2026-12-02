@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "../progression.cpp"
+#include "../../skills/cost_ledger.h"
 
 namespace kiln::players {
 bool in_game(KilnEntity) { return true; }
@@ -335,7 +336,7 @@ void changed_rewards_grant_points_not_flags() {
 alignas(8) uint8_t plan_unlocked[kUnlockedSize];
 uint8_t plan_node_a[kNodeSize], plan_node_b[kNodeSize];
 int plan_index(uint32_t id) { return id == 0xa ? 0 : id == 0xb ? 1 : -1; }
-void plan_runtime_reads_a_copy() {
+void plan_fixture() {
     reset_runtime();
     std::memset(plan_unlocked, 0, sizeof plan_unlocked);
     plan_unlocked[0] = 1;  // initialized
@@ -408,6 +409,9 @@ void plan_runtime_reads_a_copy() {
     g_w.world = api.server_world();
     g_w.looked = true;
     g_w.tree = &bal_token, g_w.knowledge = &bal_token, g_w.attr_reg = &reg_token, g_w.balancing = &bal_token;
+}
+void plan_runtime_reads_a_copy() {
+    plan_fixture();
     // the player has 0xa: raising 0xb to 2 costs 4 more of 6 (1 spent)
     const uint32_t a = 0xa;
     std::memcpy(plan_unlocked + kU_Known, &a, 4);
@@ -457,6 +461,191 @@ void plan_runtime_reads_a_copy() {
     g_skills_ok = false;
     g_w = World{};
 }
+
+// unlock-pricing (owner 12-02): Kiln's Unlock (force off) charges what the game's own unlock charges under the player's
+// rules. A fake kiln.skills plays its cost hooks: cost_unlock prices a level (cost_ledger.h's rule) and notes it, the
+// "hooked" NodeSet records a noted level's discount, the "hooked" PointsSpent counts what was paid.
+struct FakeSkills {
+    float factor = 1.0f;
+    struct Note {
+        bool on = false;
+        uint32_t node = 0;
+        uint16_t discount = 0;
+    } note;
+    int32_t recorded = 0;  // the record's discounts
+    int notes = 0, prices = 0;
+    KilnEntity scope = 0;
+} fs;
+KilnSkillsApi fake_skills{};
+decltype(F.node_set) game_node_set = nullptr;
+decltype(F.points_spent) game_points_spent = nullptr;
+uint16_t fake_price(uint32_t id) { return id == 0xa ? plan_node_a[kN_Cost] : id == 0xb ? plan_node_b[kN_Cost] : 0; }
+void use_fake_skills() {
+    fs = FakeSkills{};
+    fake_skills = KilnSkillsApi{};
+    fake_skills.header = {sizeof(KilnSkillsApi), KILN_SKILLS_VERSION};
+    fake_skills.shadow_on = +[]() -> uint32_t { return 1; };
+    fake_skills.shadow_scope = +[](uint32_t, KilnEntity e) -> KilnResult {
+        fs.scope = e;
+        fs.note.on = false;
+        return KILN_OK;
+    };
+    fake_skills.shadow_level = +[](uint32_t, KilnEntity, uint32_t, uint32_t*, uint32_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    fake_skills.shadow_get = +[](uint32_t, KilnEntity, KilnSkillsShadowEntry*, uint32_t, uint32_t* n) -> KilnResult {
+        *n = 0;
+        return KILN_OK;
+    };
+    fake_skills.cost_unlock = +[](uint32_t, KilnEntity e, uint32_t node, void*, int32_t note, uint32_t* paid) -> KilnResult {
+        if (note && fs.scope != e) return KILN_ERR_INVALID_ARGUMENT;
+        const uint16_t price = fake_price(node);
+        *paid = kiln::skills::cost::paid(price, fs.factor);
+        ++fs.prices;
+        if (note) ++fs.notes, fs.note = {true, node, kiln::skills::cost::discount(price, fs.factor)};
+        return KILN_OK;
+    };
+    api.service = +[](KilnStr name, uint32_t) -> const void* {
+        return std::strncmp(name.ptr, KILN_SKILLS_SERVICE, name.len) == 0 ? &fake_skills : nullptr;
+    };
+    game_node_set = F.node_set;
+    game_points_spent = F.points_spent;
+    F.node_set = +[](uint32_t id, void* unlocked, bool unlock, void* tree) {
+        const auto n = fs.note;
+        fs.note.on = false;
+        const bool ok = game_node_set(id, unlocked, unlock, tree);
+        if (ok && unlock && n.on && n.node == id) fs.recorded += n.discount;
+        return ok;
+    };
+    F.points_spent = +[](const void* masks, const void* levels, void* tree) -> int32_t {
+        return game_points_spent(masks, levels, tree) - (fs.scope ? fs.recorded : 0);
+    };
+}
+uint32_t points_total = 6;
+void points_total_is(uint32_t v) {
+    points_total = v;
+    F.points_total = +[](void* out, void*, void*, uint32_t, uint32_t) -> void* {
+        static_cast<uint8_t*>(out)[0] = 0;
+        std::memcpy(static_cast<uint8_t*>(out) + 8, &points_total, 4);
+        return out;
+    };
+}
+KilnProgressionResult unlock(uint32_t node, bool force = false) {
+    Comps c{};
+    CHECK(comps_of(1, &c));
+    const Ctx context{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+    Pending q{};
+    q.req.op = KILN_PROG_OP_UNLOCK;
+    q.req.node = node;
+    q.req.flags = force ? KILN_PROG_FORCE : 0;
+    q.res.before = read(1, c, context, 0);
+    apply_skill(q, c, context, 1, nullptr, iterator);
+    return q.res;
+}
+int64_t spent_now() {
+    Comps c{};
+    comps_of(1, &c);
+    return read(1, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, 0).points_spent;
+}
+void give_player_a() {
+    std::memset(plan_unlocked + kU_Known, 0, kU_Count * 4);
+    std::memset(plan_unlocked + kU_Levels, 0, kU_Count);
+    const uint32_t a = 0xa;
+    std::memcpy(plan_unlocked + kU_Known, &a, 4);
+}
+void teardown_plan() {
+    F.free_skills = nullptr;
+    world_api.component = nullptr;
+    api.service = +[](KilnStr, uint32_t) -> const void* { return nullptr; };
+    g_skills_ok = false;
+    g_w = World{};
+}
+
+void unlock_without_a_rule_is_the_game_price() {
+    plan_fixture();
+    use_fake_skills();
+    points_total_is(6);
+    give_player_a();  // 1 spent; 0xb costs 2 a level
+    auto r = unlock(0xb);
+    CHECK(r.status == KILN_OK && r.applied == 1 && spent_now() == 3);
+    r = unlock(0xb);
+    CHECK(r.status == KILN_OK && spent_now() == 5);
+    r = unlock(0xb);  // 5 + 2 > 6
+    CHECK(r.status == KILN_ERR_INVALID_ARGUMENT && std::strstr(r.reason, "needs 2 skill point(s), 1 available"));
+    CHECK(fs.recorded == 0);
+    teardown_plan();
+}
+
+void unlock_under_a_factor_pays_the_rule_price() {
+    plan_fixture();
+    use_fake_skills();
+    points_total_is(4);
+    give_player_a();
+    fs.factor = 0.5f;  // 0xb: 1 a level
+    // the plan: 0xb to 3 costs 3 more, 4 in all: ok (at the game's price 7 > 4: refused before)
+    const KilnSkillPlanEntry build[] = {{0xa, 1}, {0xb, 3}};
+    KilnSkillPlanResult pr{};
+    pr.size = sizeof pr;
+    uint32_t order[8] = {};
+    CHECK(t_plan(1, build, 2, &pr, order, 8) == KILN_OK);
+    CHECK(pr.problem == KILN_PLAN_OK && pr.steps == 3 && pr.need == 4 && pr.have == 4);
+    for (uint32_t i = 0; i < pr.steps && i < 8; ++i) {
+        const auto r = unlock(order[i]);
+        CHECK(r.status == KILN_OK && r.applied == 1);
+    }
+    CHECK(fs.notes == 3 && fs.recorded == 3);  // every level recorded with its discount, as the game's unlock records it
+    CHECK(spent_now() == 4);                   // the points count what was paid
+    // a factor that still leaves too few points: the plan and Unlock agree
+    give_player_a();
+    fs.recorded = 0;
+    points_total_is(3);
+    CHECK(t_plan(1, build, 2, &pr, order, 8) == KILN_OK && pr.problem == KILN_PLAN_NOT_ENOUGH_POINTS && pr.need == 4 &&
+          pr.have == 3);
+    CHECK(unlock(0xb).status == KILN_OK && unlock(0xb).status == KILN_OK);
+    const auto r = unlock(0xb);
+    CHECK(r.status == KILN_ERR_INVALID_ARGUMENT && std::strstr(r.reason, "needs 1 skill point(s), 0 available"));
+    CHECK(!fs.note.on);  // the refused unlock's note ended with its scope
+    // force: no rule, no check, no record (unchanged)
+    const int notes = fs.notes;
+    CHECK(unlock(0xb, true).status == KILN_OK && fs.notes == notes && fs.recorded == 2);
+    teardown_plan();
+}
+
+void an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price() {
+    plan_fixture();
+    use_fake_skills();
+    points_total_is(3);
+    give_player_a();
+    fs.factor = 0.5f;
+    fake_skills.header.size = offsetof(KilnSkillsApi, cost_unlock);  // complete pre-32.11 table, no tail member
+    CHECK(unlock(0xb).status == KILN_OK && spent_now() == 3);
+    CHECK(fs.prices == 0 && fs.notes == 0 && fs.recorded == 0);  // never called the absent member
+    fake_skills.header.size = sizeof fake_skills;
+    fake_skills.cost_unlock = +[](uint32_t, KilnEntity, uint32_t, void*, int32_t, uint32_t*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;  // shadow hooks off: the game's own unlock has no rule either
+    };
+    const auto r = unlock(0xb);
+    CHECK(r.status == KILN_ERR_INVALID_ARGUMENT && std::strstr(r.reason, "needs 2 skill point(s), 0 available"));
+    CHECK(spent_now() == 3 && fs.recorded == 0);
+    teardown_plan();
+}
+
+void unlock_with_free_skills_skips_the_cost_check() {
+    plan_fixture();
+    use_fake_skills();
+    points_total_is(1);
+    give_player_a();  // 1 of 1 spent
+    F.free_skills = +[] { return true; };
+    const KilnSkillPlanEntry build[] = {{0xa, 1}, {0xb, 2}};
+    KilnSkillPlanResult pr{};
+    pr.size = sizeof pr;
+    uint32_t order[8] = {};
+    CHECK(t_plan(1, build, 2, &pr, order, 8) == KILN_OK && pr.problem == KILN_PLAN_OK && pr.steps == 2);
+    CHECK(unlock(0xb).status == KILN_OK && unlock(0xb).status == KILN_OK);
+    CHECK(spent_now() == 5);  // the levels still count (the game's unlock only skips its check)
+    // the flag off (as on every shipped build): checked again
+    F.free_skills = +[] { return false; };
+    CHECK(unlock(0xb).status == KILN_ERR_INVALID_ARGUMENT);
+    teardown_plan();
+}
 }  // namespace
 int runtime_tests() {
     widening_layout_does_not_need_grant_or_singleton_wrapper();
@@ -469,6 +658,10 @@ int runtime_tests() {
     production_wrap_and_program_do_not_both_refresh();
     refused_and_pending_stages_use_the_program();
     plan_runtime_reads_a_copy();
+    unlock_without_a_rule_is_the_game_price();
+    unlock_under_a_factor_pays_the_rule_price();
+    an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price();
+    unlock_with_free_skills_skips_the_cost_check();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

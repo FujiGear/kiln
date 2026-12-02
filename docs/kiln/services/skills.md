@@ -215,7 +215,17 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   shadow node by its level). The join check judges game nodes only, with their discounts. Unlearning gives back the
   discount of the level that went (kept for the game's undo, which sets the level again when the respec items lack; a
   new unlock's Reachable drops it); a respec or the join check's reset clears the record. Kiln's own NodeSet calls (no
-  Reachable before them) pay the game's price.
+  Reachable before them) pay the game's price, except Kiln's own unlock (below).
+- **Kiln's own unlock** (`Progression.Unlock` without force, the admin `skill_unlock` op; since 0.2.0-dev.32.11): kiln.progression
+  runs its link check and sums inside `shadow_scope`, where Reachable notes nothing, so it asks `cost_unlock` (appended
+  after `cost_forget`; check `header.size`): the price one more level costs the player through the game's unlock now (the
+  node's price less the discount Reachable would note: the same function, so no second formula), and with `note` the
+  discount is noted for the scoped NodeSet of that node that follows on the same thread, which records the level exactly
+  as the game's unlock does. A note ends at that NodeSet and at any `shadow_scope` change (an unlock its cost check
+  refused leaves nothing behind); a note outside the player's own scope is refused. A forced unlock asks nothing and still
+  pays the game's price, unrecorded. Host test `tests/unlock_cost_test.sh` (shadow.cpp's own hooks over a fake game: no
+  rule, factor 0.5, 0, a refused factor above 1, a forced unlock, a note that is never used, the game's own unlock
+  unchanged).
 - **A row per level.** The record keeps one row per level of a node, lowest first, and fits them to the node's level at
   every unlock and unlearn (the level the game's list holds, S `0x91fe90`; a shadow node's from the table): a level
   taken without the record (Kiln's own unlock, another world) is a 0 row, and rows above the node's level (a reset or an

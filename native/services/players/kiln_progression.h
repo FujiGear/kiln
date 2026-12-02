@@ -108,7 +108,9 @@ enum {
 
 /* KilnProgressionRequest.flags */
 enum {
-    KILN_PROG_FORCE = 0x01u,    /* unlock: skip the link and the cost check; lock: skip the "rest stays connected" check */
+    KILN_PROG_FORCE = 0x01u,    /* unlock: skip the link and the cost check (and pay the game's price; without force the
+                                   price is the game's unlock's under the player's rules, since 0.2.0-dev.32.11); lock: skip
+                                   the "rest stays connected" check */
     KILN_PROG_NO_EVENT = 0x02u, /* add_experience: no XPGainedEvent */
 };
 
@@ -231,7 +233,9 @@ typedef struct KilnSkillPlanResult {
     uint32_t size;     /* set before calling: sizeof(KilnSkillPlanResult) */
     uint32_t problem;  /* KILN_PLAN_* */
     uint32_t node, level, current, max_level;
-    int64_t need;      /* points the player's spent points reach after the plan (start + the game's price of each step) */
+    int64_t need;      /* points the player's spent points reach after the plan (start + each step's price under the
+                          player's PlayerRules.SkillCost rule, what the unlock charges since 0.2.0-dev.32.11); NOT_ENOUGH_POINTS:
+                          a step the unlock's own check refuses (none for a price of 0 or under free skills) */
     int64_t have;      /* the player's skill points in all */
     uint32_t steps;    /* unlock requests in the plan (on OK: all of them, also when `order` was too small) */
     uint32_t reserved;

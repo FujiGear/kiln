@@ -21,8 +21,13 @@ struct FakeTree {
     std::multimap<uint32_t, uint32_t> links;
     void node(uint32_t id, uint16_t cost, uint8_t max = 0, bool root = false, bool shadow = false) {
         NodeFacts f;
-        f.known = true, f.root = root, f.shadow = shadow, f.max = max, f.cost = cost;
+        f.known = true, f.root = root, f.shadow = shadow, f.max = max, f.cost = cost, f.paid = cost;
         nodes[id] = f;
+    }
+    // unlock-pricing: what each level costs the player under a PlayerRules.SkillCost factor (kiln.skills cost_unlock:
+    // the price times the factor, rounded up; here half)
+    void half() {
+        for (auto& [id, f] : nodes) f.paid = static_cast<uint16_t>((f.cost + 1) / 2);
     }
     void link(uint32_t a, uint32_t b) { links.emplace(a, b), links.emplace(b, a); }
 };
@@ -36,6 +41,8 @@ struct FakeOps {
     size_t capacity = 256;
     int rebuilds = 0, reach_calls = 0, sets = 0;
     bool fault_reach = false, deny_connected = false;
+    int free = 0;  // the world's free-skills flag as the game's own function answers it (-1: not read)
+    int free_skills() const { return free; }
     NodeFacts facts(uint32_t id) const {
         auto it = tree.nodes.find(id);
         return it == tree.nodes.end() ? NodeFacts{} : it->second;
@@ -100,15 +107,19 @@ FakeTree tree() {
     return t;
 }
 
-// What Kiln's unlock would do with the order, one step at a time on the player's own list, with its own checks.
-bool replay(const FakeTree& t, std::map<uint32_t, uint32_t> list, const std::vector<uint32_t>& order, int64_t spent, int64_t total) {
+// What Kiln's unlock would do with the order, one step at a time on the player's own list, with its own checks: the game's
+// unlock handler's (S 0xbbc60): no cost check for a price of 0 or under free skills, else spent + the price the player
+// pays <= total; each level then counts what was paid.
+bool replay(const FakeTree& t, std::map<uint32_t, uint32_t> list, const std::vector<uint32_t>& order, int64_t spent, int64_t total,
+            int free = 0) {
     FakeOps ops{t, list};
     for (uint32_t id : order) {
         ops.rebuild();
         if (ops.reachable(id) != 1) return false;
-        if (total < spent + ops.facts(id).cost) return false;
+        const NodeFacts f = ops.facts(id);
+        if (f.cost != 0 && free != 1 && total < spent + f.paid) return false;
         if (ops.unlock(id) != 1) return false;
-        spent += ops.facts(id).cost;
+        spent += f.paid;
     }
     return true;
 }
@@ -218,6 +229,68 @@ void test_reasons() {
     }
 }
 
+// unlock-pricing (owner 12-02): the plan's points follow what Kiln's unlock charges, which is what the game's own unlock
+// charges under the player's rules: the SkillCost price, no cost check under free skills or for a free node.
+void test_points_follow_the_game_unlock_price() {
+    std::vector<uint32_t> order;
+    // no rule: the game's price (10 for 10, 11 x3, 12)
+    {
+        const FakeTree t = tree();
+        FakeOps ops{t};
+        const Outcome o = make({{10, 1}, {11, 3}, {12, 1}}, {}, 0, 9, ops, &order);
+        CHECK(o.problem == kNotEnoughPoints && o.need == 10 && o.have == 9);
+    }
+    // No Unlock calls are needed: unreadable points do not prevent restoring a build already held.
+    {
+        const FakeTree t = tree();
+        FakeOps ops{t, {{10, 1}}};
+        const Outcome o = make({{10, 1}}, {{10, 1}}, -1, -1, ops, &order);
+        CHECK(o.problem == kOk && order.empty() && o.need == 0 && o.have == 0);
+        CHECK(ops.sets == 0 && ops.rebuilds == 0);
+    }
+    // a factor of 0.5: 1 + 3 x 1 + 2 = 6 of 9: ok, and Kiln's unlock passes every step at that price
+    FakeTree half = tree();
+    half.half();
+    {
+        FakeOps ops{half};
+        const Outcome o = make({{10, 1}, {11, 3}, {12, 1}}, {}, 0, 9, ops, &order);
+        CHECK(o.problem == kOk && o.need == 6 && o.have == 9 && order.size() == 5);
+        CHECK(replay(half, {}, order, 0, 9));
+        CHECK(!replay(tree(), {}, order, 0, 9));  // the game's price would not
+    }
+    // under the factor, still too few: NotEnoughPoints with the discounted need
+    {
+        FakeOps ops{half};
+        const Outcome o = make({{10, 1}, {11, 3}, {12, 1}}, {}, 2, 7, ops, &order);
+        CHECK(o.problem == kNotEnoughPoints && o.need == 8 && o.have == 7);
+        CHECK(order.empty() || !replay(half, {}, order, 2, 7));
+    }
+    // the world's free-skills flag on: the game's unlock skips its cost check, and so does the plan (spent still grows)
+    {
+        const FakeTree t = tree();
+        FakeOps ops{t};
+        ops.free = 1;
+        const Outcome o = make({{10, 1}, {11, 3}, {12, 1}}, {}, 0, 0, ops, &order);
+        CHECK(o.problem == kOk && o.need == 10 && o.have == 0 && order.size() == 5);
+        CHECK(replay(t, {}, order, 0, 0, 1));
+        FakeOps unknown{t};
+        unknown.free = -1;  // not read on this build: checked, as the flag is off in every shipped build
+        CHECK(make({{10, 1}, {11, 3}, {12, 1}}, {}, 0, 0, unknown, &order).problem == kNotEnoughPoints);
+    }
+    // a node of price 0 is never cost-checked by the game: an over-budget tree may still take it
+    {
+        FakeTree t = tree();
+        t.node(50, 0);
+        t.link(1, 50);
+        FakeOps ops{t};
+        const Outcome o = make({{50, 1}}, {}, 5, 3, ops, &order);
+        CHECK(o.problem == kOk && order == (std::vector<uint32_t>{50}));
+        CHECK(replay(t, {}, order, 5, 3));
+        FakeOps more{t};
+        CHECK(make({{50, 1}, {20, 1}}, {}, 5, 3, more, &order).problem == kNotEnoughPoints);
+    }
+}
+
 // The player's own list is never touched: the ops get a copy (progression.cpp copies it the same way).
 void test_reads_only() {
     const FakeTree t = tree();
@@ -277,6 +350,7 @@ int main() {
     test_empty_tree_to_a_build();
     test_partial_tree_continues_without_a_reset();
     test_reasons();
+    test_points_follow_the_game_unlock_price();
     test_reads_only();
     test_bounds();
     std::printf("progression_plan_test: %d pass, %d fail\n", pass, fail);
