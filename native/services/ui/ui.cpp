@@ -660,6 +660,11 @@ KilnResult KILN_CALL t_chat_search(KilnUiChatSearch* io) {
     if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
     return chat_search_io(io);
 }
+// Rich chat lines (issue #44 phase 2): Kiln.Ui's RichLine feed and Caps flags; never a native mod's.
+KilnResult KILN_CALL t_chat_lines(KilnUiChatLines* io) {
+    if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
+    return chat_lines_io(io);
+}
 // A window's begin and end (Kiln.Ui's windows and screens, native plugins): kiln.ui.widgets' mark after the begin, unwound
 // before the end, so a callback that threw with a panel, a list or a child window open does not make this End() end that
 // child instead of the window, nor the next window draw inside it (widgets.h, 0.2.0-dev.32.2).
@@ -755,8 +760,12 @@ static_assert(offsetof(KilnUiApi, pointer) == 1056 && offsetof(KilnUiApi, drag_s
 static_assert(offsetof(KilnUiApi, popups) == 1080 && sizeof(KilnUiPopups) == 88 &&
                   offsetof(KilnUiPopups, frame) == 16 && offsetof(KilnUiPopups, rect) == 24 && sizeof(KilnUiPopupRect) == 16,
               "kiln.ui appends popups after drop_target (0.2.0-dev.31.9, issue 117; UiNative.TablePopups)");
-static_assert(offsetof(KilnUiApi, claim_back) == 1096 && sizeof(KilnUiApi) == 1104,
+static_assert(offsetof(KilnUiApi, claim_back) == 1096,
               "kiln.ui appends claim_back after window_state (0.2.0-dev.32.2; UiNative.TableBack)");
+static_assert(offsetof(KilnUiApi, chat_lines) == 1104 && sizeof(KilnUiApi) == 1112 && sizeof(KilnUiChatLines) == 40 &&
+                  offsetof(KilnUiChatLines, data_len) == 20 && offsetof(KilnUiChatLines, data) == 24 &&
+                  offsetof(KilnUiChatLines, reason) == 32,
+              "kiln.ui appends chat_lines after claim_back (issue #44 phase 2, internal; UiNative.TableChatLines)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
@@ -840,6 +849,7 @@ const KilnUiApi kTable = {
     &t_popups,  // the game's popup panels (0.2.0-dev.31.9, issue 117)
     &t_window_state,  // a window's place, dragged or resized by the player: window docking (issue 149)
     &t_claim_back,  // the Kiln shell handles Escape and B itself (0.2.0-dev.32.2)
+    &t_chat_lines,  // issue #44 phase 2 internal rich chat lines
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
@@ -920,9 +930,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's
     // crash guard that the overlay's start did not end it (overlay_guard.cpp); chat history's last file write is done
-    // (chat_input_probe.cpp)
+    // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
-        info->on_unload = [](void*) { scroll_exit(); overlay_guard_exit(); chat_input_exit(); };
+        info->on_unload = [](void*) { scroll_exit(); overlay_guard_exit(); chat_input_exit(); chat_rich_exit(); };
     // the cursor import slots are patched once vulkan-1.dll loads (vk_install), long after the exe's own start-up code
     if (!overlay_drawing_on()) {
         // No Vulkan load observer, exports, objects or pre-overlay callbacks in this mode.

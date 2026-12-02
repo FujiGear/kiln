@@ -120,3 +120,37 @@ Both call sites are reached from the HUD chat and the Social tab; the caller's s
 (widget bytes = the command, no control bytes); `EditSetText` followed by `TextInputProcess` shows the new text and
 the caller's string reads it back; Up/Down recall and the draft come back in both fields; Enter, Escape, Alt+Tab and
 gameplay arrows are unaffected; commands survive a restart.
+
+## Rich lines in the chat's line renderer (GitHub #44 phase 2, kiln.ui chat_rich.cpp)
+Static, clients 26430625, 27054636 and 27063612 (exe read as a file; out/chat-rich-native/static-proofs.txt in the dev.32
+wave; sigdb `client.d/chatui-rich.json`). The renderer `LineRender(ui, line, age, ...)` (`chatui/LineRender`; HUD and
+Social callers) escapes the line's name, then its text, each with `LineEscape(&result, &str)` (`chatui/LineEscape`: the
+platform filter, then the UI formatter `%k` with escape character `\` over `<`; about 40 callers in the UI). The result
+is `{u8 error; ...; GameText}`: LineRender keeps the text's at `rbp + lr.text_result` (`-0x50`) and reads its GameText at
+`rbp + lr.text_result_text` (`-0x48`) only when the error byte is 0, else an empty text. `LineEscape` returns its out
+pointer (`mov rbx, rcx` at entry, `mov rax, rbx` before `ret`). For a line of type 4 with tag1 0 that text goes to
+`NativeTextLine` as it is; type 0 formats `"<%s>%s:</%s> %s"` around it (the name in `chatNameSelf` / `chatNameOther`).
+- **Site 1**, `chatui/LineTextEscapeReturn`: the return point of the text's escape. There `rbx` is the line (`lea rdx,
+  [rbx + line.text]` before the call), `rax` the result. Kiln's mid hook writes a Kiln line's markup as the result's
+  GameText `{ptr, len, hash}` and error 0. The hash is FNV-1a 64 over the bytes, sign-extended, as the footer's line.
+- **Site 2**, `chatui/LineTextReturn`: the return point of the main `NativeTextLine(&object, &text, style, 1)`, object at
+  `rbp + lr.textobj` (`0x1c0`; `NativeTextLine` returns it in `rax`). `NativeTextLine` initialises the object's colour at
+  `+0xb0` to `0xffffffff`, its flags word at `+0x90` and its bits byte at `+0xd4` to 0 (the main menu footer's
+  `footer.text_color / text_flags / text_bits` minus `footer.text`). The footer's own code colours its line with
+  `colour = (colour & 0xFFFFFF) | alpha`, `bits |= 1`, `flags |= 0x40` (sigdb `@chatui/TextColorBits` captures the 1 and the
+  0x40 from it). LineRender fades a line through calls on the node, not through this colour. Between this point and
+  `NativeTextDraw(object)` Kiln sets a Kiln line's own colour (keen::Color, A B G R) the same way.
+- Neither function's entry is hooked: NativeTextLine's first 28 bytes are Building Tools' `UiBeginText` signature
+  (docs/kiln/engines/README.md), LineEscape has about 40 other callers. The bytes a mid hook rewrites at both sites
+  (14 at most) hold no branch target of LineRender; the escape site's third instruction is RIP-relative (relocated).
+- **The markup's vocabulary.** The tag parser compares a tag's name against a table of 16 `{name, path}` string views
+  (`chatui/MarkupTags`, 0x20 apart, the path at +0x10; `chatui/MarkupTagLookup`'s loop `cmp rdi, 0x10`): `b` -> `bold`,
+  `i` -> `italic`, `h1`-`h3`, `warning`, `mutedItalic`, `location`, `npc`, `craftingstation`, `keyitem`, `lorename`,
+  `chatNameSelf` -> `namedStyles/textChatSpeakerNameSelf/...`, `chatNameOther`, `upgradeHighlight`, `attribute` ->
+  `namedStyles/impactAttribute/...`. A style's colour, size and case are `keen::FbUiBundle.namedStyles.<style>` (kiln.types).
+  `<img name>` looks `name` up in 22 `{legacy, new}` pairs (`chatui/MarkupImages`): `arrow_left_right`, `missing`,
+  `taming_questionmark`, `taming_exclamation`, `vanity`, the `gemeffect_*` names, `fishingtutorial_fishstamina`,
+  `gizmo_rotate_x/y/z`, `external_link`, `info_circle`, `warning_triangle`, `edit`. Kiln reads both tables from the running
+  exe at start and emits nothing else.
+- Not seen in a real game yet: that the markup draws (bold, the alias colours, images), that the object colour shows and
+  fades with the line, and whether the object colour also recolours alias spans inside the line.

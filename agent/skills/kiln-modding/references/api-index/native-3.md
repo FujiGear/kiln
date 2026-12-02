@@ -153,7 +153,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.33` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
-### KilnUiApi — 1104 bytes
+### KilnUiApi — 1112 bytes
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
@@ -291,6 +291,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.popups` @1080 `0.2.19` — Additive size-guarded tail (0.2.0-dev.31.9; check header.size >= offsetof(KilnUiApi, popups) +...
 - kiln_ui.h `KilnUiApi.window_state` @1088 `0.2.23` — Additive size-guarded tail (0.2.0-dev.31.16, GitHub issue 149; check header.size >= offsetof(KilnUiApi...
 - kiln_ui.h `KilnUiApi.claim_back` @1096 `0.2.35` — Additive size-guarded tail (0.2.0-dev.32.2, the Kiln shell's Back stack; check header.size >=...
+- kiln_ui.h `KilnUiApi.chat_lines` @1104 `upcoming` — Additive size-guarded tail (GitHub issue 44 phase 2; check header.size >= offsetof(KilnUiApi, chat_lines)...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16

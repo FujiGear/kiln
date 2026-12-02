@@ -128,6 +128,12 @@ void chat_input_exit();           // on_unload: writes the history file still pe
 KilnResult chat_completion_io(KilnUiChatCompletion* io);  // internal managed snapshot/selection/replacement, NOT game call
 KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snapshot/mouse selection, NOT a game call
 
+// ---- chat_rich.cpp (GitHub issue 44 phase 2: Kiln's rich lines in the game's chat) ----
+bool chat_rich_install();        // game_install: the two mid hooks in the chat line renderer, unless switched off
+void chat_rich_after_frame();    // game's UI thread, after each UI frame: pins, crash guard, the style colours' read
+void chat_rich_exit();           // on_unload: the crash guard's marker goes
+KilnResult chat_lines_io(KilnUiChatLines* io);  // internal Kiln.Ui RichLine feed and Caps flags, NOT a game call
+
 // The window procedure's one hook point for the game's chat field (input.cpp calls it on the window thread, before
 // Kiln's own key handling). Set by chat_input_probe_install while chat history or its diagnostic runs; null otherwise,
 // and in the input.cpp host harnesses, which do not link chat_input_probe.cpp.

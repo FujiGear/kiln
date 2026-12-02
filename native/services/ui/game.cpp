@@ -441,6 +441,7 @@ void after_frame(uintptr_t sys10) {
     footer_after_frame(sys10);  // the canvas for the mark next to Kiln's line in the main menu's footer (menu_footer.cpp)
     scale_after_frame(sys10, g_frame_no);  // the game's canvas: kiln.ui.theme's one UI scale (ui_scale.cpp)
     scroll_after_frame(g_frame_no);  // the scrolling pause menu's crash guard (menu_scroll.cpp)
+    chat_rich_after_frame();  // rich chat lines: pins, their crash guard (chat_rich.cpp)
     g_ui_thread = GetCurrentThreadId();
     Raw raw{};
     const bool ok = read_state(sys10, &raw);
@@ -635,6 +636,7 @@ bool game_install() {
     }
     add_builtin_entries();
     chat_input_probe_install();  // opt-in read-only probe or KILN_CHAT_HISTORY preview; default no hook
+    chat_rich_install();  // Kiln's rich lines in the game's chat (chat_rich.cpp): its own log line
     const bool footer = footer_install();  // Kiln's line in the main menu's footer (menu_footer.cpp): its own log line
     // the Gate (localRender's gameUi, gate_kind.cpp): Kiln's own lines in the game's menus, once each, under kiln.ui
     if (L.main_menu || L.system_menu || L.crafting) gate_game_ui("kiln.ui game menus (Kiln's entries in the main, pause and crafting menus)");

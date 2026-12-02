@@ -31,6 +31,31 @@
       "confidence": "guess",
       "note": "command completion writes the chat field's text"
     },
+    "chat.ui.images": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "chat.ui.images"
+        ],
+        "capabilities": [
+          "chat.ui.rich"
+        ],
+        "constants": [
+          "chatui/markup.image_count",
+          "chatui/markup.image_stride"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/chat_rich.cpp:383"
+      ],
+      "confidence": "guess",
+      "note": "the game's legacy image names a rich chat line may show (<img name>), read from the markup's image table"
+    },
     "chat.ui.input": {
       "kind": "sigdb-feature",
       "sides": [
@@ -62,6 +87,103 @@
       ],
       "confidence": "guess",
       "note": "the chat input's text processing hooked (commands, completion)"
+    },
+    "chat.ui.linecolor": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "chat.ui.linecolor"
+        ],
+        "capabilities": [
+          "chat.ui.rich"
+        ],
+        "constants": [
+          "chatui/textobj.color_flag",
+          "chatui/textobj.color_bit"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextReturn",
+          "mode": "steer",
+          "at": "native/services/ui/chat_rich.cpp:446"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a Kiln chat line's colour on its text object (colour word, colour flag, colour bit), as the main menu footer sets its own",
+          "via": [
+            "chatui/LineTextReturn"
+          ],
+          "constants": [
+            "chatui/lr.textobj",
+            "ui/footer.text",
+            "ui/footer.text_color",
+            "ui/footer.text_flags",
+            "ui/footer.text_bits"
+          ],
+          "at": "native/services/ui/chat_rich.cpp:348"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_rich.cpp:446",
+        "native/services/ui/chat_rich.cpp:348"
+      ],
+      "confidence": "guess",
+      "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
+    },
+    "chat.ui.rich": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "chat.ui.rich"
+        ],
+        "constants": [
+          "chatui/line.tag1",
+          "chatui/line.tag2",
+          "chatui/markup.tag_count",
+          "chatui/markup.tag_stride",
+          "chatui/markup.tag_path"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextEscapeReturn",
+          "mode": "steer",
+          "at": "native/services/ui/chat_rich.cpp:439"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a Kiln chat line's escaped text (LineEscape's result in the chat line renderer's frame) replaced by Kiln's markup",
+          "via": [
+            "chatui/LineTextEscapeReturn"
+          ],
+          "constants": [
+            "chatui/lr.text_result",
+            "chatui/lr.text_result_text"
+          ],
+          "at": "native/services/ui/chat_rich.cpp:334"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_rich.cpp:439",
+        "native/services/ui/chat_rich.cpp:334",
+        "native/services/ui/chat_rich.cpp:378",
+        "native/services/ui/chat_rich.cpp:523"
+      ],
+      "confidence": "guess",
+      "note": "Kiln's rich lines in the game's chat (GitHub #44 phase 2): the game's own markup tags, read from its alias table"
     },
     "kiln.craftmenu": {
       "kind": "service",

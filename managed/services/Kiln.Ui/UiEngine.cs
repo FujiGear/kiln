@@ -116,6 +116,7 @@ internal static unsafe class UiEngine
         GraphicsTools.Start();  // Kiln's own graphics tools (kiln.json "graphics"), handed to kiln.ui (0.2.0-dev.29.18)
         CommandIndexNetwork.Start();
         ChatCompletionNetwork.Start(); // optional kiln:chat completion protocol
+        ChatLinesBridge.Start(); // #44 phase 2: kiln:chatlines' RichLines to kiln.ui's native renderer, its flags for Caps
         UiNative.ChatSearchEnable(); // Phase 1c: only a matching managed UI activates Ctrl+R capture
         KeyBindings.Load();
         var bindingOwner = ModContext.CurrentMod;

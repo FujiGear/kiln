@@ -136,6 +136,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_sea
 # Issue 44: history draft, commands-only persistence policy, sensitive text, UTF-8.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_history_test.cpp" -o "$out/chat_history_test"
 "$out/chat_history_test"
+# Issue 44 phase 2: rich chat lines (decoder, markup, cache, crash guard, the two hooks over a fake frame)
+bash "$here/chat_rich_test.sh"
 # Issue 44: chat-history.json's format, and its writer thread (the UI thread never waits for the disk; chat_store.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../third_party" "$here/chat_store_test.cpp" \
     -o "$out/chat_store_test"
@@ -250,9 +252,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -pthread -fsanitize=add
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/render_sigdb_test.py"
 # chat history's sigdb names are all gated by chat.ui.input; with the client exe installed, its layout resolves (read only)
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_sigdb_test.py"
-# Issue 44 phase 2: the rich chat lines' sigdb names are gated by chat.ui.rich / images / linecolor; with client exes
-# (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE, read only) they resolve and a broken capture turns off only its own feature
-PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_rich_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/per_caller_test.py"
 # Confirmation qualification reads static PE copies only; never launch these paths.
 echo "== ui_confirm_sigdb_test.py"
