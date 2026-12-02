@@ -1016,6 +1016,9 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
     case 4: // reset UI candidates; never turn history off
         g_keys.completion(true, false, false);
         return KILN_OK;
+    case 5: // private hint capability: the native pad switch, not just the last input device
+        io->suggestions = g_pad_on.load(std::memory_order_acquire) ? 1u : 0u;
+        return KILN_OK;
     default:
         return KILN_ERR_INVALID_ARGUMENT;
     }

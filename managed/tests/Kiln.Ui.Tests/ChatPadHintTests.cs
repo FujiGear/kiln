@@ -26,7 +26,7 @@ public sealed class ChatPadHintTests
     public void ControllerNamesItsButtons(UiGlyphFamily family, string next, string back)
     {
         Assert.Equal((next, back), ChatPadHints.Buttons(family));
-        var hint = ChatPadHints.Completion(Input(UiInputDevice.Gamepad, family));
+        var hint = ChatPadHints.Completion(Input(UiInputDevice.Gamepad, family), padEnabled: true);
         Assert.Equal(KilnText.T("chat.completion.hint_pad", ("next", next), ("back", back)), hint);
         Assert.StartsWith(next + ":", hint);
         Assert.DoesNotContain("Tab", hint);

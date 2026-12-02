@@ -227,7 +227,10 @@ only gets copies:
   takes (Tab only with suggestions; Up, Down and Escape only with the list active). Turning them on names the
   snapshot's field and revision and is refused for a stale one;
 - operation 3: one replace of the whole line, applied by the UI thread with `EditSetText` only when the field, the
-  revision and the expected text still match.
+  revision and the expected text still match;
+- operation 5: whether the native controller buttons are enabled (`suggestions` is 1 or 0 for this query), so Kiln.Ui
+  shows controller hints only while `ui.chatPad` / `KILN_CHAT_PAD` allows them. Older native code refuses this query,
+  leaving the keyboard hint. No game memory is read.
 Game evidence: [docs/re/chat-input.md](../../re/chat-input.md#tab-completion-cursor-node-and-rectangle).
 
 After them: byte 1032 is `chat_completion` (Kiln.Ui's own chat Tab completion, refused from native plugins),

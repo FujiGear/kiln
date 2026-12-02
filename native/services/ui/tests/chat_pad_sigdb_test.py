@@ -57,6 +57,8 @@ assert 'captured ? nullptr : g_chat_pad.load(' in input_cpp and \
 keys_cpp = (root / 'native/services/ui/keys.cpp').read_text()
 assert keys_cpp.index('own_offer(e)') < keys_cpp.index('chat(key.vk, key.mods, key.down != 0)') < \
     keys_cpp.index('subs = g_subs'), 'owners, then chat, then ordinary key subscribers'
+assert 'io->suggestions = g_pad_on.load(std::memory_order_acquire) ? 1u : 0u;' in code, \
+    'the private hint capability must follow the native pad kill switch'
 
 exes = [p for p in os.environ.get('KILN_CLIENT_EXES', '').split(':') if p] or \
     ([os.environ['KILN_CLIENT_EXE']] if os.environ.get('KILN_CLIENT_EXE') else [])

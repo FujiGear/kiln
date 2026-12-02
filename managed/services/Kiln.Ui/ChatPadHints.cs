@@ -18,9 +18,13 @@ internal static class ChatPadHints
     };
 
     /// <summary>The completion list's hint: the controller's buttons when it was used last, else the keys.</summary>
-    internal static string Completion(in UiWidgetInput input)
+    internal static string Completion(in UiWidgetInput input) =>
+        Completion(input, input.Device == UiInputDevice.Gamepad && UiNative.ChatPadEnabled());
+
+    // The native switch is authoritative (including environment overrides); older native code fails closed.
+    internal static string Completion(in UiWidgetInput input, bool padEnabled)
     {
-        if (input.Device != UiInputDevice.Gamepad) return KilnText.T("chat.completion.hint");
+        if (input.Device != UiInputDevice.Gamepad || !padEnabled) return KilnText.T("chat.completion.hint");
         var (next, back) = Buttons(input.Glyphs);
         return KilnText.T("chat.completion.hint_pad", ("next", next), ("back", back));
     }
