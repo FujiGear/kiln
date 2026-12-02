@@ -250,6 +250,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -pthread -fsanitize=add
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/render_sigdb_test.py"
 # chat history's sigdb names are all gated by chat.ui.input; with the client exe installed, its layout resolves (read only)
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_sigdb_test.py"
+# Issue 44 phase 2: the rich chat lines' sigdb names are gated by chat.ui.rich / images / linecolor; with client exes
+# (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE, read only) they resolve and a broken capture turns off only its own feature
+PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_rich_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/per_caller_test.py"
 # Confirmation qualification reads static PE copies only; never launch these paths.
 echo "== ui_confirm_sigdb_test.py"
