@@ -329,6 +329,36 @@ void signed_modifier() {
     CHECK(p.adder_delta == -281 && r.max == 119 && r.adder == 0, "release after -10/+10: max %d adder %d", r.max, r.adder);
 }
 
+// A signed modifier may put the natural max below zero while Kiln keeps the raised max positive. Ending the last
+// raise must still remove the whole contribution: target() == 0 means no owner, not a request to keep the max at zero.
+void negative_natural_release() {
+    for (bool owner_release : {false, true}) {
+        Book book;
+        uint32_t why = 0;
+        Entry* e = book.raise(6001, A, 400, Id(kSpawnStamp), &why);
+        Reading r = rd(119, 119, 0);
+        Plan p = kc::maxhp::plan(*e, r);
+        r = write(r, p);
+        book.commit(6001, p, r);
+        r.adder -= 200, r.max -= 200;  // another mod's -200; natural = 119 - 200 = -81
+        p = kc::maxhp::plan(*e, r);
+        CHECK(p.natural == -81 && p.bonus == 481 && p.adder_delta == 200, "negative natural is still raised to 400");
+        r = write(r, p);
+        book.commit(6001, p, r);
+        if (owner_release) book.release_owner(A);
+        else book.release(6001, A);
+        p = kc::maxhp::plan(*e, r);
+        CHECK(p.bonus == 0 && p.adder_delta == -481,
+              "%s must remove all of Kiln's share: bonus %d delta %d", owner_release ? "release_owner" : "release", p.bonus, p.adder_delta);
+        r.current = 0;  // a dead creature remains dead when the game's maximum returns below zero
+        r = write(r, p);
+        book.commit(6001, p, r);
+        CHECK(r.max == -81 && r.adder == -200 && book.find(6001) == nullptr,
+              "%s leaves the other modifier intact and forgets the raise: max %d adder %d entries %zu",
+              owner_release ? "release_owner" : "release", r.max, r.adder, book.size());
+    }
+}
+
 void identity() {
     using kc::maxhp::match;
     auto now = [](bool absent, bool gen_read, uint32_t gen, uint64_t stamp) {
@@ -404,6 +434,7 @@ int main() {
     identity();
     health_floor();
     signed_modifier();
+    negative_natural_release();
     enter_checks();
     if (const char* path = std::getenv("KILN_ATTR_RESOURCE"); path && *path) {
         std::ifstream f(path, std::ios::binary);

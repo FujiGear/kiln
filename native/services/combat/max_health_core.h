@@ -96,7 +96,8 @@ inline Plan plan(const Entry& e, const Reading& r) {
     const int32_t applied = e.applied;  // never inferred from the slot: other modifiers there are signed
     const int64_t natural = static_cast<int64_t>(r.max) - applied;
     const int64_t others = static_cast<int64_t>(r.adder) - applied;  // the game's own modifiers in the slot
-    int64_t bonus = std::max<int64_t>(0, static_cast<int64_t>(e.target()) - natural);
+    // No owners means no contribution, even when another modifier makes the natural max negative: zero is not a target.
+    int64_t bonus = e.targets.empty() ? 0 : std::max<int64_t>(0, static_cast<int64_t>(e.target()) - natural);
     bonus = std::min<int64_t>(bonus, static_cast<int64_t>(INT32_MAX) - std::max<int64_t>(others, 0));  // the slot stays s32
     bonus = std::min<int64_t>(bonus, static_cast<int64_t>(INT32_MAX) - std::max<int64_t>(natural, 0));  // and so does the max
     bonus = std::max<int64_t>(bonus, 0);
