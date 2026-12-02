@@ -204,6 +204,23 @@ void refused_and_pending_stages_use_the_program() {
         CHECK(level_block.maximum == 60 && marks == 1);
     }
 }
+void widening_layout_does_not_need_grant_or_singleton_wrapper() {
+    reset_runtime(); F = {}; L = {};
+    api.feature = +[](KilnStr name) { return std::string_view(name.ptr, name.len) == "players.knowledge_points_wide"; };
+    api.constant = +[](KilnStr name, int64_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        if (n == "players/know.system") return KILN_ERR_UNAVAILABLE;
+        *out = n == "players/know.block_stride" ? 144 : 8;
+        return KILN_OK;
+    };
+    api.symbol = +[](KilnStr, uintptr_t* out) -> KilnResult {
+        static auto index = +[](const void*, const uint32_t*) { return uint64_t{0}; };
+        *out = reinterpret_cast<uintptr_t>(index); return KILN_OK;
+    };
+    kiln::progression::main(&api, 0);
+    CHECK(F.know_index != nullptr && L.know_stride == 144 && L.know_data == 8);
+    CHECK(!g_know_ok && !g_level_ok && !g_skills_ok);
+}
 void external_per_level_change_refreshes_readout() {
     reset_runtime();
     g_balance.initialize({60, 2});
@@ -275,6 +292,7 @@ void changed_rewards_grant_points_not_flags() {
 }
 }  // namespace
 int runtime_tests() {
+    widening_layout_does_not_need_grant_or_singleton_wrapper();
     external_per_level_change_refreshes_readout();
     wide_sum_reads_effective_resource();
     changed_rewards_grant_points_not_flags();

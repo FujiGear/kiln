@@ -1841,18 +1841,21 @@ void main(const KilnApi* api, KilnOwner owner) {
                   sym("players/SkillPointsTotal", &F.points_total) && sym("players/SkillPointsSpent", &F.points_spent) &&
                   sym("players/SkillPointsPerLevel", &F.per_level);
     int64_t k[10] = {};
-    bool know = feat("players.skill_knowledge") && sym("players/KnowledgeIndex", &F.know_index) &&
-                sym("players/KnowledgePlayerContext", &F.know_ctx) && sym("players/KnowledgeQueuePush", &F.know_push) &&
-                constant("players/know.system", &k[0]) && constant("players/know.single", &k[1]) &&
+    const bool know_system = constant("players/know.system", &k[0]);
+    bool know_layout = (feat("players.skill_knowledge") || feat("players.knowledge_points_wide")) &&
+                sym("players/KnowledgeIndex", &F.know_index) &&
+                constant("players/know.single", &k[1]) &&
                 constant("players/know.blocks", &k[2]) && constant("players/know.block_valid", &k[3]) &&
                 constant("players/know.data", &k[4]) && constant("players/know.data_resource", &k[5]) &&
                 constant("players/know.skill_points", &k[6]) && constant("players/know.block_capacity", &k[7]) &&
                 constant("players/know.block_values", &k[8]) && constant("players/know.block_stride", &k[9]);
-    if (know) {
+    if (know_layout) {
         L.know_system = k[0], L.know_single = k[1], L.know_blocks = k[2], L.know_valid = k[3], L.know_data = k[4];
         L.know_res = k[5], L.know_points = k[6], L.know_cap = k[7], L.know_values = k[8], L.know_stride = k[9];
-        know = L.know_stride > 0 && L.know_stride < 0x1000;
+        know_layout = L.know_stride > 0 && L.know_stride < 0x1000;
     }
+    const bool know = know_layout && know_system && feat("players.skill_knowledge") &&
+        sym("players/KnowledgePlayerContext", &F.know_ctx) && sym("players/KnowledgeQueuePush", &F.know_push);
     bool events = level && feat("players.progression_events") && sym("players/EmitEvent", &F.emit) &&
                   sym("players/JobProgramId", &F.job_program) && sym("players/JobEventBuffer", &F.job_buffer) &&
                   c32("players/event.xp_gained", &L.ev_xp) && c32("players/event.xp_gained_size", &L.ev_xp_size);
