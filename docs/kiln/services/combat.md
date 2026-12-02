@@ -846,3 +846,6 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   written back and what never is). Managed: `managed/tests/Kiln.Contract.Tests/DamageCalculationTests.cs` (fake table:
   parts, the chain, a throwing handler, unload, the joined client, the capability; kiln#174's Blizzard numbers). Lab:
   `mods/tests/damage-lab` (`/dmg run`, typed by a lab bot; lab servers only). Sample: `mods/samples/CritMultiplies`.
+- **Sample note.** `CritMultiplies` multiplies the hit by the crit factor but keeps the backstab bonus additive,
+  outside the crit, by design: a critical backstab is `hit x crit + base x backstab`, not `(hit + backstab) x crit`. Change
+  that line if a mod wants backstab inside the crit.
