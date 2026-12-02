@@ -4378,7 +4378,7 @@
         {
           "symbol": "items/InventoryCommit",
           "mode": "observe",
-          "at": "native/services/items/received.cpp:312"
+          "at": "native/services/items/received.cpp:343"
         }
       ],
       "api": [
@@ -4418,7 +4418,7 @@
           "via": [
             "items/InventoryCommit"
           ],
-          "at": "native/services/items/engine.cpp:1049",
+          "at": "native/services/items/engine.cpp:1052",
           "constants": [
             "items/tx.flags",
             "items/tx.pickup",
@@ -4433,7 +4433,7 @@
         "Items.PickupMovesAvailable"
       ],
       "evidence": [
-        "native/services/items/engine.cpp:1049",
+        "native/services/items/engine.cpp:1052",
         "native/services/items/items.cpp:2257"
       ],
       "confidence": "checked"
@@ -4455,7 +4455,7 @@
         "ItemsReceived"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_items_received.h:32"
+        "native/core/abi/services/kiln_items_received.h:33"
       ],
       "confidence": "checked",
       "note": "listen / end / status of the commit hook's rows",
@@ -4463,7 +4463,7 @@
         {
           "symbol": "items/InventoryCommit",
           "mode": "observe",
-          "at": "native/services/items/received.cpp:312"
+          "at": "native/services/items/received.cpp:343"
         }
       ]
     }
