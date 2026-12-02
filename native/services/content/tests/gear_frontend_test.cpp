@@ -153,9 +153,10 @@ boothook::OldDoc doc_of(const json& patch, const std::string& mod = "gearmod", c
 }
 
 // The resource patch's way: every value set on the bytes as they are (gamedata_bootpatch.cpp build's sets). refused: collects the
-// members whose value the field cannot hold (an op that takes perkUpgradeCostSeed, a uint32, below 0), which the resource patch
-// refuses one set at a time and leaves as they are (refl.cpp's encode; without it such a value fails the check).
+// members whose value the field cannot hold. Any refusal rejects the whole document: apply rebuilds the original bytes without
+// it, and will not substitute the registry's copy for that document, even if other fields could be written.
 std::vector<uint8_t> patched(std::vector<uint8_t> b, const boothook::OldDoc& d, std::vector<std::string>* refused = nullptr) {
+    const std::vector<uint8_t> original = b;
     const kc::gd::TType* t = kc::gd::type_named("keen::BalancingTable");
     const uintptr_t lo = reinterpret_cast<uintptr_t>(b.data());
     for (const auto& [path, value] : d.sets) {
@@ -175,7 +176,7 @@ std::vector<uint8_t> patched(std::vector<uint8_t> b, const boothook::OldDoc& d, 
         check(parsed, path + " " + value.dump() + ": " + err);
         std::memcpy(reinterpret_cast<void*>(found[0].node.addr), out, f.bytes);
     }
-    return b;
+    return refused && !refused->empty() ? original : b;
 }
 
 // One start of the stage with these documents below it (and a mod's registry section, when given), the front-end candidate
@@ -226,6 +227,18 @@ Start start(const std::string& dir, const Game& g, const std::vector<boothook::O
     out.report = files.report.empty() ? json() : json::parse(files.report);
     out.log = files.log;
     return out;
+}
+
+// A resource patch with one unencodable value is rejected as a document, not partially applied (the real build/apply).
+void refused_document(size_t table) {
+    const std::vector<uint8_t> base = bytes_of(Game{}, table);
+    for (const char* member : {"durabilityStart", "playerLevelCap"}) {
+        const boothook::OldDoc d = doc_of({{"set", {{member, 200}, {"perkUpgradeCostSeed", {{"add", -9}}}}}});
+        std::vector<std::string> refused;
+        const std::vector<uint8_t> copy = patched(base, d, &refused);
+        check(refused == std::vector<std::string>{"perkUpgradeCostSeed"}, "the negative uint32 operation is named");
+        check(copy == base, "a rejected resource-patch document keeps none of its valid sets (before or after the refusal)");
+    }
 }
 
 // ---- generated gearRules ----
@@ -288,12 +301,12 @@ struct Gen {
     }
 };
 
-// Every generated gearRules: the registry takes it, and its bytes are the resource patch's.
+// Every generated gearRules: byte-identical when writable; inverted clamps stay patches, unencodable documents are rejected.
 void both_ways(const std::string& dir, size_t table) {
     Gen gen;
     const Game g;
     const std::vector<uint8_t> base = bytes_of(g, table);
-    size_t same = 0, lowered = 0, kept_clamp = 0, unchanged = 0, refused_both = 0;
+    size_t same = 0, lowered = 0, kept_clamp = 0, unchanged = 0, rejected = 0;
     for (int n = 0; n < 1500; ++n) {
         const bool bad = n % 10 == 9;  // some with an op whose min is above its max: the registry does not take those
         const json rules = gen.rules(bad);
@@ -324,24 +337,38 @@ void both_ways(const std::string& dir, size_t table) {
         std::vector<uint8_t> registry_way = base;
         std::vector<stage::BootOutcome> out;
         std::vector<std::string> notes;
-        // one outcome per value, every one ok; a value the table already holds (a raiseOnly below the game's number) is not
-        // written again (compare-before-write), so the writes can be fewer than the values: the bytes below decide
+        // One outcome per value; a value the table already holds (a raiseOnly below the game's number) is not written again
+        // (compare-before-write), so the writes can be fewer than the values. Refusals are checked separately below.
         const size_t written = boothook::write(s.boot[0].key, s.boot[0].type, &registry_way, s.boot[0], &out, &notes);
-        // a value its field cannot hold is refused both ways, that value alone (its outcome names why); the rest is written
         const size_t not_ok = static_cast<size_t>(std::count_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; }));
         check(out.size() == d.sets.size() && written <= d.sets.size() - refused.size() && not_ok == refused.size(),
               "every value's outcome ok but the ones the resource patch refuses too (" + std::to_string(refused.size()) + "): " + what);
-        if (!refused.empty()) ++refused_both;
-        unchanged += d.sets.size() - refused.size() - written;
+        if (!refused.empty()) {
+            std::set<std::string> failed_paths;
+            for (const auto& o : out) {
+                if (o.ok) continue;
+                const auto f = std::find_if(s.boot[0].fields.begin(), s.boot[0].fields.end(), [&](const auto& f) { return f.field == o.field; });
+                check(f != s.boot[0].fields.end() && f->row && f->row->paths.size() == 1 && !o.why.empty(), "every refused value names its field and reason");
+                failed_paths.insert(f->row->paths[0]);
+            }
+            check(failed_paths == std::set<std::string>(refused.begin(), refused.end()), "the same fields refuse, not only the same count: " + what);
+            check(old_way == base, "one unencodable value rejects the entire resource-patch document: " + what);
+            // apply refuses this front-end before comparing copies (its old document failed), not a byte-identical success.
+            // bootpatch_test's refused_front_end_document exercises that production path and its reported reason.
+            ++rejected;
+            continue;
+        }
+        unchanged += d.sets.size() - written;
         size_t at = 0;
         while (at < base.size() && old_way[at] == registry_way[at]) ++at;
         check(at == base.size(), "the same bytes both ways: " + what + " (first difference at byte " + std::to_string(at) + ")");
         ++same;
     }
-    check(lowered > 1000 && same + kept_clamp == lowered && kept_clamp > 5, "most generated rules lower and every one is one of the two");
-    std::printf("gear-frontend: %zu generated gearRules: %zu byte-identical through the registry (%zu values already held, not rewritten; %zu with a "
-                "value both ways refuse), %zu kept as resource patches (min above max)\n",
-                lowered, same, unchanged, refused_both, kept_clamp);
+    check(lowered > 1000 && same + kept_clamp + rejected == lowered && kept_clamp > 5 && rejected > 0,
+          "most generated rules lower and every one is byte-identical, kept for an inverted clamp, or rejected as a whole");
+    std::printf("gear-frontend: %zu generated gearRules: %zu byte-identical through the registry (%zu values already held, not rewritten), "
+                "%zu kept as resource patches (min above max), %zu rejected documents (unencodable value)\n",
+                lowered, same, unchanged, kept_clamp, rejected);
 }
 
 // The cases each key of gearRules has, at the edges of their ranges, one at a time.
@@ -1309,6 +1336,7 @@ int main(int argc, char** argv) {
         const size_t table = kc::rbtest::gear_balance_type();
         gear_vocabulary(dir);
         each_key(dir, table);
+        refused_document(table);
         both_ways(dir, table);
         not_taken(dir);
         std::printf("gear-frontend: what the registry does not take is named (%d checks so far)\n", checks);

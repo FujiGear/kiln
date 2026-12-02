@@ -404,6 +404,36 @@ void all_or_nothing() {
     check(vanilla.value == 10 && vanilla.marks == 0, "the game's own bytes are never written");
 }
 
+// A failed scalar set rejects the entire document before the registry can substitute its partially successful copy.
+void refused_front_end_document() {
+    namespace hook = registry::boothook;
+    namespace stage = registry::stage;
+    std::vector<stage::FrontEnd> fronts;
+    size_t registry_calls = 0;
+    hook::Hooks hooks;
+    hooks.run = [](const std::vector<hook::OldDoc>& docs) {
+        stage::BootResource rb;
+        rb.key = docs.at(0).res;
+        rb.type = docs.at(0).type;
+        rb.front = {docs.at(0).mod + "/" + docs.at(0).key};
+        return std::vector<stage::BootResource>{rb};
+    };
+    hooks.write = [&](const KilnAssetKey&, const std::string&, std::vector<uint8_t>*, const stage::BootResource&,
+                      std::vector<stage::BootOutcome>*, std::vector<std::string>*) {
+        ++registry_calls;
+        return size_t{0};
+    };
+    hooks.fronts = [&](const std::vector<stage::FrontEnd>& result) { fronts = result; };
+    hook::set(&hooks);
+    run(docs_of({{"a", "bad-scalar", plain({{"set", {{"a-good", 42}, {"value", "not-a-number"}}}})}}));
+    hook::set(nullptr);
+    check(faults.size() == 1 && has(faults[0].reason, "not a number"), "the failed scalar set faults its document");
+    check(put_count == 0 && vanilla.value == 10, "none of the rejected document is served");
+    check(registry_calls == 0, "a rejected document never attempts the registry substitute");
+    check(fronts.size() == 1 && fronts[0].state == "resourcePatch" && has(fronts[0].why, "its resource patch was not applied"),
+          "the failed document remains a resource patch, with the reason, never a successful front-end");
+}
+
 // A structural-only document is faulted when kiln.assets refuses the copy, and when the copy would be over 64 MiB.
 void put_and_size_faults() {
     put_fail = true;
@@ -709,6 +739,7 @@ int main() {
         check(!one({{"resource", "fixture"}, {"type", "keen::ecs::TemplateResource"}, {"removeComponents", {"currentTransform"}}}),
               "CurrentTransform is refused without the types too");
         all_or_nothing();
+        refused_front_end_document();
         put_and_size_faults();
         conflicts();
         copy_clear_replace();
