@@ -24,19 +24,37 @@ internal static class ApiScanCompilationErrors
         switch (diagnostic.Id)
         {
             case "CS0534" or "CS7036":
-                return node.FirstAncestorOrSelf<ClassDeclarationSyntax>() is { } declaration &&
-                       model.GetDeclaredSymbol(declaration) is INamedTypeSymbol declared && JsonContextTypes(compilation, declared) is not null;
+            {
+                if (node.FirstAncestorOrSelf<ClassDeclarationSyntax>() is not { } declaration ||
+                    model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol declared ||
+                    JsonContextTypes(compilation, declared) is null) return false;
+                // CS0534 can also name an unrelated abstract member on an intermediate base. Only the JSON base's
+                // two generated overrides, and its required constructor argument, are generator omissions.
+                var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+                if (diagnostic.Id == "CS7036")
+                    return SymbolEqualityComparer.Default.Equals(declared.BaseType,
+                               compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")) &&
+                           message.Contains("JsonSerializerContext.JsonSerializerContext(", StringComparison.Ordinal);
+                return message.Contains("'JsonSerializerContext.GetTypeInfo(", StringComparison.Ordinal) ||
+                       message.Contains("'System.Text.Json.Serialization.JsonSerializerContext.GetTypeInfo(", StringComparison.Ordinal) ||
+                       message.EndsWith("'JsonSerializerContext.GeneratedSerializerOptions.get'", StringComparison.Ordinal) ||
+                       message.EndsWith("'System.Text.Json.Serialization.JsonSerializerContext.GeneratedSerializerOptions.get'", StringComparison.Ordinal);
+            }
             case "CS1729":
-                return node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is { } creation &&
-                       (creation.ArgumentList?.Arguments.Count ?? 0) <= 1 &&
-                       (model.GetTypeInfo(creation).Type ?? model.GetTypeInfo(creation).ConvertedType) is INamedTypeSymbol created &&
-                       JsonContextTypes(compilation, created) is not null;
+                if (node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is not { } creation ||
+                    (creation.ArgumentList?.Arguments.Count ?? 0) > 1 ||
+                    (model.GetTypeInfo(creation).Type ?? model.GetTypeInfo(creation).ConvertedType) is not INamedTypeSymbol created ||
+                    JsonContextTypes(compilation, created) is null) return false;
+                return creation.ArgumentList?.Arguments.FirstOrDefault() is not { } argument ||
+                       compilation.GetTypeByMetadataName("System.Text.Json.JsonSerializerOptions") is { } options &&
+                       Microsoft.CodeAnalysis.CSharp.CSharpExtensions.ClassifyConversion(model, argument.Expression, options).IsImplicit;
             default:
                 if (node.FirstAncestorOrSelf<MemberAccessExpressionSyntax>() is not { } access ||
                     (model.GetTypeInfo(access.Expression).Type ?? model.GetSymbolInfo(access.Expression).Symbol as ITypeSymbol) is not INamedTypeSymbol owner ||
                     JsonContextTypes(compilation, owner) is not { } names) return false;
                 var name = access.Name.Identifier.ValueText;
-                return name == "Default" || names.Contains(name);
+                var staticAccess = model.GetSymbolInfo(access.Expression).Symbol is INamedTypeSymbol;
+                return name == "Default" ? staticAccess : !staticAccess && names.Contains(name);
         }
     }
 
