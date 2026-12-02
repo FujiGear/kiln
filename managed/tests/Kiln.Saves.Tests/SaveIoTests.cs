@@ -134,6 +134,42 @@ public sealed class SaveIoTests : IDisposable
     }
 
     [Fact]
+    public void The_forced_manifest_flush_covers_its_installed_name()
+    {
+        var path = Pending(77);
+        var bytes = System.Text.Encoding.UTF8.GetBytes("{\"revision\":77}");
+        var sawFlush = false;
+        WorldStore.IoHook = op =>
+        {
+            if (op != "flush") return;
+            sawFlush = true;
+            Assert.True(File.Exists(path), "error the forced flush ran before the manifest rename");
+        };
+        var disk = new DiskTime();
+        WorldStore.WriteAtomic(path, bytes, ref disk);
+        Assert.True(sawFlush);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Written_through_files_replace_atomically_even_with_long_Windows_paths()
+    {
+        var folder = Path.Combine(_h.Root, new string('a', 110), new string('b', 110));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "sidecar.json");
+        Assert.True(path.Length > 260);
+        var disk = new DiskTime();
+        WorldStore.WriteAtomic(path, [1, 2, 3], ref disk, WorldStore.Durability.Through);
+        WorldStore.WriteAtomic(path, [4, 5, 6], ref disk, WorldStore.Durability.Through);
+        Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(path));
+        Assert.Equal(2, disk.Files);
+        Assert.Equal(2, disk.Through);
+        Assert.Empty(Directory.EnumerateFiles(folder, "*.tmp-*"));
+        // Native rename failures must still be IOExceptions, so the writer's bounded retry path handles them.
+        Assert.Throws<IOException>(() => WorldStore.WriteAtomic(folder, [7], ref disk, WorldStore.Durability.Through));
+    }
+
+    [Fact]
     public void ASaveWritesItsStagingOnceAndForcesOneFile()
     {
         using var native = new FakeSavesTable();

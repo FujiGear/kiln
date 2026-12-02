@@ -703,18 +703,19 @@ CPU in 40 s of wall time a minute, and the confirmations' renames (about 20 s la
 staging, a few hundred ms before the snapshot staging and with the same kinds of files, renamed in 1.6 ms (median). The
 writer caught up every time, one staging behind, never more; the world files were fine.
 
-What the writer does: `File.Move(tmp, path, overwrite: true)`, which on Windows is `MoveFileExW` with
-`MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED` (no `MOVEFILE_WRITE_THROUGH`), after the temp file was forced to disk
-(`FlushFileBuffers`; since saves-io only the pending manifest is, "One write per save") and closed; .NET checks that the source exists first. Measured on a Windows 11 PC with Windows
+The writer at the time of those measurements used `File.Move(tmp, path, overwrite: true)`, which on Windows is
+`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED` (no `MOVEFILE_WRITE_THROUGH`), after the temp file
+was forced to disk and closed. The saves-io review changed the durability ordering ("One write per save", below), not
+in response to those timings. Measured on a Windows 11 PC with Windows
 Defender on (real-time, cloud protection, defaults; NVMe), 40 stagings of two blobs and a manifest per variant: the
 rename 0.26 ms median (0.9 ms the slowest), over an existing file 0.29 ms, with `MOVEFILE_WRITE_THROUGH` 0.36 ms,
 renamed through the still-open handle (`SetFileInformationByHandle`, `FileRenameInfo` and `FileRenameInfoEx`) 0.21 ms,
 and no rename at all saves those 0.26 ms; the same with 24 MB world-file writes and copies going on next to it. Forcing to
 disk was the largest part (1.6 ms a file). So neither the flags nor replacing nor the rename itself explains 20 s:
 something on that PC holds renames in the data folder (an antivirus or other file-system filter: backup or ransomware
-protection, a sync or indexing tool); Kiln cannot tell which. The write path is unchanged: every variant keeps the same
-crash safety, none was measurably faster where renames are healthy, and which one would avoid that PC's 20 s cannot be
-known without that PC.
+protection, a sync or indexing tool); Kiln cannot tell which. Those timing measurements did not simulate power loss and
+are not evidence of equivalent power-loss durability. None was measurably faster where renames are healthy, and which
+one would avoid that PC's 20 s cannot be known without that PC.
 
 What changed is what it means: a world write that goes ahead of a writer that is only slow is a delay, not an error
 (above), and player storage says the same (`player-storage: world generation N was written before its storage reached
@@ -748,19 +749,25 @@ the saves made during the pause were pumped).
   says so (`written after waiting 1000 ms for a later staging of this save that did not come`); the next save does not
   wait for a staging the last one did not have. A load, a backup, a drain or a stop never waits for a held staging: it
   is written at once.
-- **One forced file per save.** Blobs, the confirmation and a hosted player's character sidecar are written through
-  (`FILE_FLAG_WRITE_THROUGH`: the file's own data is on the disk when its write returns, without emptying the drive's
-  cache); only the pending manifest, written after its blobs, is forced (`FlushFileBuffers`, which also commits the file
-  system's journal of the blobs' renames). A crash gives the old or the new generation as before: a blob is
-  content-addressed and checked by every load, so one the disk lost makes its manifest unusable, never wrong, and the
-  load takes an older generation; no older manifest names a blob new in this one. The log line says how the files
-  reached the disk: `2 files written (1 forced to disk, 1 written through): ...`.
+- **One explicit file flush per changed save.** Blobs, the confirmation and a hosted player's character sidecar are
+  written through (`FILE_FLAG_WRITE_THROUGH`) and renamed on Windows with `MOVEFILE_REPLACE_EXISTING |
+  MOVEFILE_WRITE_THROUGH`, without allowing a cross-volume copy. The pending manifest, written after its blobs, is
+  renamed while its handle is still open and then forced through that handle (`FlushFileBuffers`), covering its own
+  installed name as well as its data. A file flush is not a volume-wide durability barrier: each blob's data and name
+  must precede the manifest independently, and a confirmation's name must precede deleting the pending manifest.
+  This relies on the Windows filesystem/storage honoring those operations; it cannot protect against a drive that
+  ignores persistence requests, and tests that copy the folder do not simulate power loss. Every load checks blobs by
+  sha256: an unusable generation falls back to an older complete one. The log line counts explicit file flushes, not
+  all hardware flush commands: `2 files written (1 forced to disk, 1 written through): ...`.
 - **The character sidecar is written off the tick.** Kiln keeps what it last read or wrote of each sidecar in memory, so
   a merge reads nothing; the hosted player's file is written by the writer, after the save's own files (a staging goes
   first, and a held staging is not cut short for it). The writer always writes the newest contents, so a later save's
   changes are never overwritten by an earlier one still queued. A client's copy from its server is still written before
-  its acknowledgement. A crash before the writer wrote it keeps the sidecar's earlier revision, as a crash between a save
-  and its sidecar write could before.
+  its acknowledgement. Failed writes get bounded retries and are queued again at every save or world close, even when
+  the character data did not change. A close forgets the clean cache even if its pending write finishes after the close,
+  so an external restore between worlds is read next time. The shutdown event drains once, after queuing the final
+  sidecar updates as well as the world confirmation. A permanent IO failure or an expired drain is logged; an abrupt
+  exit before a queued update finishes still keeps the sidecar's earlier revision.
 - **tick-stats.jsonl says it.** The server world's `tick-stats.jsonl` line has a `saves` section each minute that had a
   save or a pump call (none on an older core): per kind of job of the writer (`stagings`, `confirmations`, `sidecars`)
   how many (`n`), their files and of them `forced` and `through`, the writer's time (`ms`, `max_ms`), the longest wait in

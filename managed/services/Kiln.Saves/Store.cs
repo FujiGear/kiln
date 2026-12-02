@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -89,8 +91,8 @@ internal sealed unsafe class WorldStore
     }
 
     /// <summary>Files <see cref="WriteAtomic(string, byte[])"/> wrote in this process, of them the ones forced to disk
-    /// (FlushFileBuffers: the drive empties its whole write cache) and the ones written through (FILE_FLAG_WRITE_THROUGH:
-    /// the file's own data goes to the disk with the write); tests count them per save (saves-io: one forced write per
+    /// (FlushFileBuffers on the installed file) and the ones written through (FILE_FLAG_WRITE_THROUGH, with a Windows
+    /// MOVEFILE_WRITE_THROUGH rename); tests count them per save (saves-io: one explicit file flush per
     /// save, its pending manifest).</summary>
     internal static long FilesWritten, FilesForced, FilesThrough;
 
@@ -787,11 +789,11 @@ internal sealed unsafe class WorldStore
         /// <summary>Written to the system only: an unchanged generation's pending manifest and confirmation (class remarks).</summary>
         Lazy,
         /// <summary>Written through (FILE_FLAG_WRITE_THROUGH): its data is on the disk when the write returns, without
-        /// FlushFileBuffers emptying the drive's whole write cache, which held the game's own reads on that disk (a
-        /// player's D:, seconds per flush). Blobs, confirmations, a character's sidecar.</summary>
+        /// an explicit FlushFileBuffers per file. Its same-volume rename also uses MOVEFILE_WRITE_THROUGH, independently of
+        /// the pending manifest's flush. Blobs, confirmations, a character's sidecar.</summary>
         Through,
-        /// <summary>Written through and then forced (FlushFileBuffers, which also commits the file system's journal of the
-        /// renames before it): a staging's pending manifest, the one forced write of a save, after its blobs.</summary>
+        /// <summary>Written through, renamed, then forced through the still-open handle (FlushFileBuffers covers its data
+        /// and metadata): a staging's pending manifest, the one forced write of a save, after its blobs.</summary>
         Forced,
     }
 
@@ -807,7 +809,9 @@ internal sealed unsafe class WorldStore
         var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         Io("create");
-        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16,
+        // The complete temp file is renamed with this handle still open. A forced manifest's ONE flush must cover its
+        // installed name too, not only the temp file's data. Readers only see the complete bytes after the rename.
+        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete, 1 << 16,
                                 how == Durability.Lazy ? FileOptions.None : FileOptions.WriteThrough);
         var ms = Since(t);
         disk.CreateMs += ms;
@@ -816,15 +820,26 @@ internal sealed unsafe class WorldStore
         {
             t = System.Diagnostics.Stopwatch.GetTimestamp();
             fs.Write(data);
-            fs.Flush(flushToDisk: false);  // to the system
+            fs.Flush(flushToDisk: false);  // drain FileStream's buffer; non-lazy writes use FILE_FLAG_WRITE_THROUGH
             ms = Since(t);
             disk.WriteMs += ms;
             disk.Note("writing", path, ms);
+
+            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            Io("rename");
+            if (how == Durability.Through && OperatingSystem.IsWindows())
+                MoveThrough(tmp, path);
+            else
+                File.Move(tmp, path, overwrite: true);
+            ms = Since(t);
+            disk.RenameMs += ms;
+            disk.Note("renaming", path, ms);
+
             if (force)
             {
                 t = System.Diagnostics.Stopwatch.GetTimestamp();
                 Io("flush");
-                fs.Flush(flushToDisk: true);
+                fs.Flush(flushToDisk: true);  // NTFS file data AND metadata, after installing the manifest's final name
                 ms = Since(t);
                 disk.FlushMs += ms;
                 disk.Note("forcing to disk", path, ms);
@@ -848,17 +863,34 @@ internal sealed unsafe class WorldStore
             disk.CloseMs += ms;
             disk.Note("closing", path, ms);
         }
-        // On Windows File.Move is MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED), no write-through (0.2.0-dev.31.5
-        // measured it: about 0.3 ms with Windows Defender on, see docs/kiln/services/saves.md "A slow writer").
-        t = System.Diagnostics.Stopwatch.GetTimestamp();
-        Io("rename");
-        File.Move(tmp, path, overwrite: true);
-        ms = Since(t);
-        disk.RenameMs += ms;
-        disk.Note("renaming", path, ms);
         disk.Files++;
         Interlocked.Increment(ref FilesWritten);
     }
+
+    // FILE_FLAG_WRITE_THROUGH applies to the file's writes, not a later File.Move (which opens a different handle).
+    // Blobs, confirmations and sidecars need a durable final name of their OWN: flushing another file is not a volume
+    // flush. No COPY_ALLOWED: the temp name is in the same directory, so this must stay an atomic, same-volume rename.
+    private static void MoveThrough(string from, string to)
+    {
+        // kiln-game-value: not a game value: Win32 MoveFileExW MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH flags.
+        const uint ReplaceExisting = 0x1, WriteThrough = 0x8;
+        if (!MoveFileExW(ExtendedPath(from), ExtendedPath(to), ReplaceExisting | WriteThrough))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            throw new IOException($"Durable rename failed: {new Win32Exception(error).Message}", new Win32Exception(error));
+        }
+    }
+
+    private static string ExtendedPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileExW(string existing, string replacement, uint flags);
 
     private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
 

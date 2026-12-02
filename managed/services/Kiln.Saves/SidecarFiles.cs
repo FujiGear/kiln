@@ -247,8 +247,8 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             disk.CpuMs += Since(t1);
             same = !retried && _forced != null && _confirmed is { } c && c.Revision == job.Rev - 1 && c.Bundles == bundles &&
                    disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
-            // Written through, not forced (saves-io): its data is on the disk before its rename and before the pending
-            // manifest's delete, which is what forcing gave it; the save's one forced write was its pending manifest.
+            // Written through, not explicitly flushed (saves-io): its data AND final name (MOVEFILE_WRITE_THROUGH on
+            // Windows) precede the pending manifest's delete. The pending manifest's flush is not a volume-wide barrier.
             WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk,
                                    same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
             disk.Delete(pending);
