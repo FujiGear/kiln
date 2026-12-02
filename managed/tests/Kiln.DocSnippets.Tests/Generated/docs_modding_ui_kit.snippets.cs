@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_ui_kit_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 43 "docs/kiln/modding/ui-kit.md"
+#line 47 "docs/kiln/modding/ui-kit.md"
 private readonly UiKit _kit = new();
 
 void Draw(UiDraw ui)
@@ -36,7 +36,7 @@ namespace DocSnippets.docs_modding_ui_kit_2
         public async Task Run()
         {
             string _term = "";
-#line 92 "docs/kiln/modding/ui-kit.md"
+#line 96 "docs/kiln/modding/ui-kit.md"
 var (search, list, foot) = k.BookLayout(book);
 ui.PlaceNextWidget(search.X, search.Y, search.X + search.Width, search.Y + search.Height);
 if (ui.SearchField("##ledger.search", ref _term, "Search your stock")) _rows.ScrollToTop();
@@ -85,7 +85,7 @@ namespace DocSnippets.docs_modding_ui_kit_3
         public async Task Run()
         {
             int _chosen = -1;
-#line 134 "docs/kiln/modding/ui-kit.md"
+#line 138 "docs/kiln/modding/ui-kit.md"
 var (clicked, item) = k.Hit("##chest" + i, x0, y, x1, y + h);
 var fill = k.Tile(x0, y, x1, y + h, i == _chosen, item);   // ground, hover, selection bar, cream fill, focus outline
 k.Text(x0 + k.U(20), y + k.U(14), chest.Name, GameTextStyle.UiSubsection, 28, fill ? UiToken.FocusInk : UiToken.Ink);
@@ -114,7 +114,7 @@ namespace DocSnippets.docs_modding_ui_kit_4
         public async Task Run()
         {
             int _chosen = -1;
-#line 153 "docs/kiln/modding/ui-kit.md"
+#line 157 "docs/kiln/modding/ui-kit.md"
 for (var i = 0; i < slots.Count; i++)
 {
     var x = x0 + i * (side + k.U(10));
@@ -144,7 +144,7 @@ namespace DocSnippets.docs_modding_ui_kit_5
     {
         public async Task Run()
         {
-#line 177 "docs/kiln/modding/ui-kit.md"
+#line 181 "docs/kiln/modding/ui-kit.md"
 var (barW, _) = ui.MeasureHintBar(Foot);
 float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
 var barX = Math.Max(foot.X, right - barW);

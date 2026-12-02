@@ -13,7 +13,7 @@ namespace DocSnippets.skill_api_npcs_1
     {
         public async Task Run()
         {
-#line 21 "agent/skills/kiln-modding/references/api-npcs.md"
+#line 24 "agent/skills/kiln-modding/references/api-npcs.md"
 foreach (var v in Villagers.List().Where(v => Npcs.CanSpeak(v.Entity))) { /* an NPC with dialogue lines */ }
 _ = Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(6));      // once, now, no voice-over; 0.5 s to 60 s
 var speech = Npcs.Speech(npc);                                      // this mod's override of that NPC's greetings
@@ -39,7 +39,7 @@ namespace DocSnippets.skill_api_npcs_2
     {
         public async Task Run()
         {
-#line 68 "agent/skills/kiln-modding/references/api-npcs.md"
+#line 71 "agent/skills/kiln-modding/references/api-npcs.md"
 var plea = Npcs.MenuLine(npc);
 plea.Pick = SpeechPick.By(ctx => fed.Contains(ctx.Player) ? -1 : 0);   // no plea for a player who fed it
 _ = plea.Replace("Please, Flameborn, I haven't eaten in days.");
@@ -63,7 +63,7 @@ namespace DocSnippets.skill_api_npcs_3
     {
         public async Task Run()
         {
-#line 79 "agent/skills/kiln-modding/references/api-npcs.md"
+#line 82 "agent/skills/kiln-modding/references/api-npcs.md"
 _ = Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.")
 {
     Reply = "Bread! Bless you.",                 // in the speech box when picked (null: none)

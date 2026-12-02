@@ -18,11 +18,15 @@ from pathlib import Path
 root, out = map(Path, sys.argv[1:])
 s = (root / 'native/services/vfx/boot.cpp').read_text()
 def between(first, last):
+    # each marker must be in boot.cpp: a missing one took the rest of the file (counts_from_game's api_path, 32.10)
+    for marker in (first, last):
+        if marker not in s:
+            sys.exit(f'run_shader.sh: {marker!r} is not in native/services/vfx/boot.cpp; update the slice markers')
     return first + s.split(first, 1)[1].split(last, 1)[0]
 (out / 'reskin_impl.inc').write_text(
     between('struct Reskin {', 'kvb::GameCounts g_game;') +
-    between('bool read_game_materials(', 'kvb::GameCounts counts_from_game()') +
-    between('KilnOwner reskin_owner_locked(', '// Serves the result.'))
+    between('bool read_game_materials(', 'kvb::GameCounts counts_from_game(') +
+    between('KilnOwner reskin_owner_locked(', 'void declare_vfx_ref('))
 PY
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" -I"$root/native/core/abi" -I"$out" \
     "$here/test_reskins.cpp" "${objects[@]}" -o "$out/test_reskins"

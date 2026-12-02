@@ -49,6 +49,21 @@ public sealed class ApiScanSourceTests
                     public static bool HostAvailable => Transport?.Invoke() == true;
                     internal static System.Func<bool>? Transport;
                 }
+                // 32.11 base-red: a table published once through a static Lazy (UiGameLook.Available's ThemeNative,
+                // UiWidgets.Available's WidgetsNative); a Lazy made from a method group is not followed
+                public static unsafe class LazySvc
+                {
+                    private struct Table { public int X; }
+                    private const string Service = "kiln.lazy";
+                    private static System.Lazy<nint> _table = new(() => (nint)Services.Get<Table>(Service, 1));
+                    private static Table* T => (Table*)System.Threading.Volatile.Read(ref _table).Value;
+                    internal static bool Here => T != null;
+                    public static bool Available => Here;
+                    private static System.Lazy<nint> _found = new(Find);
+                    private static nint Find() => 0;
+                    private static Table* F => (Table*)System.Threading.Volatile.Read(ref _found).Value;
+                    public static bool FoundAvailable => F != null;
+                }
                 public static unsafe class Svc
                 {
                     private struct Table { public int X; }
@@ -107,6 +122,9 @@ public sealed class ApiScanSourceTests
         Assert.False(resolved.ContainsKey("P:Kiln.Seams.NotAvailable"));                                     // a helper that asks none
         Assert.Equal(("svc.host,svc.host.live", "[CapabilityGuard(\"svc.host\")]; [CapabilityGuard(\"svc.host.live\")]"), Row("P:Kiln.Seams.HostAvailable"));
         (string, string) Row(string id) => (string.Join(",", resolved[id].Rows), resolved[id].Why);
+        Assert.Equal(("kiln.lazy", "T != null: Services.Get(\"kiln.lazy\")"), Row("P:Kiln.LazySvc.Here"));  // through a static Lazy
+        Assert.Equal(("kiln.lazy", "via Kiln.LazySvc.Here"), Row("P:Kiln.LazySvc.Available"));
+        Assert.False(resolved.ContainsKey("P:Kiln.LazySvc.FoundAvailable"));                               // new(Find): not followed
         Assert.Equal("kiln.svc", rows["Available"]);              // T != null, T from Services.Get("kiln.svc")
         Assert.Equal("kiln.svc", rows["DelegatedAvailable"]);     // through U => T
         Assert.Equal("kiln.svc", rows["LocalAvailable"]);         // through var t = T
@@ -124,6 +142,38 @@ public sealed class ApiScanSourceTests
         Assert.False(rows.ContainsKey("Busy"));                    // asks no row
         Assert.Equal("kiln.svc", rows["EarlyAvailable"]);          // returns false first when the table is null
         Assert.False(rows.ContainsKey("CachedAvailable"));         // answers from a cache before the check
+    }
+
+    [Theory]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.Value", true)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)System.Threading.Volatile.Read(ref _table).Value", true)]
+    [InlineData("new(() => { _ = Services.Get<Table>(\"kiln.lazy\", 1); return (nint)1; })", "(Table*)_table.Value", false)]
+    [InlineData("new(() => Services.Get<Table>(\"kiln.lazy\", 1) == null ? (nint)1 : (nint)2)", "(Table*)_table.Value", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.GetHashCode()", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)(_table.IsValueCreated ? 1 : 2)", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)(_table.Value + 1)", false)]
+    [InlineData("new(() => (nint)1), _other = new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.Value", false)]
+    public void Lazy_guard_requires_the_service_result_to_be_the_tested_pointer(string initializer, string pointer, bool guard)
+    {
+        var tree = CSharpSyntaxTree.ParseText($$"""
+            namespace Kiln;
+            public static unsafe class Services { public static T* Get<T>(string name, int version) where T : unmanaged => null; }
+            public static unsafe class LazySvc
+            {
+                private struct Table { public int X; }
+                private static System.Lazy<nint> _table = {{initializer}};
+                private static Table* T => {{pointer}};
+                public static bool Available => T != null;
+            }
+            """, cancellationToken: TestContext.Current.CancellationToken);
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var compilation = CSharpCompilation.Create("Kiln.LazySvc", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+        var model = compilation.GetSemanticModel(tree);
+        var available = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<PropertyDeclarationSyntax>()
+            .Single(p => p.Identifier.ValueText == "Available");
+        Assert.Equal(guard, ApiScanGuards.Read(model, available, TestContext.Current.CancellationToken) is not null);
     }
 
     [Theory]

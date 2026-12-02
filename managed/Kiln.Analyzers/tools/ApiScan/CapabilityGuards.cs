@@ -158,7 +158,8 @@ internal static class ApiScanGuards
     /// <summary>The service a native table property, field or local holds: the one constant name its declaration asks
     /// for with <c>Services.Get&lt;T&gt;(name, ...)</c> or <c>Backend.Current.Service(name, ...)</c> (what Services.Get
     /// calls), also through the other tables, table properties and methods it reads (<c>T => BuildNative.T</c>,
-    /// <c>_table = PlayerAnimNative.Get()</c>, <c>var t = CreaturesNative.T;</c>), up to three steps; null when it asks
+    /// <c>_table = PlayerAnimNative.Get()</c>, <c>var t = CreaturesNative.T;</c>, a static <c>Lazy</c> made with a lambda that
+    /// asks: <c>T => (Table*)Volatile.Read(ref _table).Value</c>), up to three steps; null when it asks
     /// for none or for more than one.</summary>
     internal static string? TableRow(ISymbol table, Compilation compilation, CancellationToken ct = default)
     {
@@ -181,6 +182,8 @@ internal static class ApiScanGuards
                 if (decl is VariableDeclaratorSyntax && symbol is IFieldSymbol) decl = decl.Parent?.Parent ?? decl;  // a field: its declaration
                 if (!compilation.SyntaxTrees.Contains(decl.SyntaxTree)) continue;
                 var model = compilation.GetSemanticModel(decl.SyntaxTree);
+                if (decl is PropertyDeclarationSyntax { ExpressionBody.Expression: { } value } && LazyTableRow(value, model, ct) is { } lazyRow)
+                    names.Add(lazyRow);
                 foreach (var n in decl.DescendantNodesAndSelf())
                 {
                     if (n is InvocationExpressionSyntax inv && model.GetSymbolInfo(inv, ct).Symbol is IMethodSymbol m)
@@ -205,6 +208,45 @@ internal static class ApiScanGuards
             }
             return true;
         }
+    }
+
+    // ThemeNative / WidgetsNative: the tested pointer is exactly a static Lazy<nint>'s Value, whose factory returns
+    // exactly the service address. Merely mentioning a Lazy (IsValueCreated), or asking the service and then returning
+    // something else, proves nothing. Read only this variable's initializer, never another field in its declaration.
+    private static string? LazyTableRow(ExpressionSyntax value, SemanticModel model, CancellationToken ct)
+    {
+        if (value is not CastExpressionSyntax { Expression: MemberAccessExpressionSyntax access } cast ||
+            model.GetTypeInfo(cast.Type, ct).Type is not IPointerTypeSymbol ||
+            model.GetSymbolInfo(access, ct).Symbol is not IPropertySymbol { Name: "Value" } property)
+            return null;
+        var receiver = access.Expression;
+        if (receiver is InvocationExpressionSyntax { ArgumentList.Arguments: [{ RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword } arg] } read &&
+            model.GetSymbolInfo(read, ct).Symbol is IMethodSymbol { Name: "Read", IsStatic: true } method &&
+            method.ContainingType.ToDisplayString() == "System.Threading.Volatile")
+            receiver = arg.Expression;
+        if (model.GetSymbolInfo(receiver, ct).Symbol is not IFieldSymbol
+            { IsStatic: true, Type: INamedTypeSymbol { Name: "Lazy", Arity: 1, TypeArguments: [{ SpecialType: SpecialType.System_IntPtr }],
+                ContainingNamespace.Name: "System", ContainingNamespace.ContainingNamespace.IsGlobalNamespace: true } } lazy ||
+            !SymbolEqualityComparer.Default.Equals(lazy.ContainingAssembly, model.Compilation.Assembly) ||
+            !SymbolEqualityComparer.Default.Equals(property.ContainingType, lazy.Type))
+            return null;
+        foreach (var r in lazy.DeclaringSyntaxReferences)
+        {
+            if (r.GetSyntax(ct) is not VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax
+                { ArgumentList.Arguments: [{ Expression: ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 0,
+                    ExpressionBody: CastExpressionSyntax { Expression: InvocationExpressionSyntax lookup } address } }] } creation } variable ||
+                !model.Compilation.SyntaxTrees.Contains(variable.SyntaxTree))
+                continue;
+            var lm = model.Compilation.GetSemanticModel(variable.SyntaxTree);
+            if (lm.GetSymbolInfo(creation, ct).Symbol is IMethodSymbol constructor &&
+                SymbolEqualityComparer.Default.Equals(constructor.ContainingType, lazy.Type) &&
+                lm.GetTypeInfo(address.Type, ct).Type?.SpecialType == SpecialType.System_IntPtr &&
+                lm.GetSymbolInfo(lookup, ct).Symbol is IMethodSymbol { Name: "Get", IsStatic: true, IsGenericMethod: true, ReturnType: IPointerTypeSymbol } get &&
+                get.ContainingType.ToDisplayString() == "Kiln.Services" && lookup.ArgumentList.Arguments.Count > 0 &&
+                lm.GetConstantValue(lookup.ArgumentList.Arguments[0].Expression, ct) is { HasValue: true, Value: string row })
+                return row;
+        }
+        return null;
     }
 
     // `=> e`, `{ get => e; }`, `{ get { return e; } }` (one return; locals before it are fine)
