@@ -17,6 +17,14 @@
         }
       ]
     },
+    "chatui/TextInputFocus": {
+      "comment": "The game's 'focus this text field' (lane chat-pad, #44 phase 5): (widget, u8 focus, const GameText* label). It takes the field's state block through TextInputState (the rel32 below), sets editing and, when focusing with no request open, asks the platform for its virtual keyboard (Steam: ShowGamepadTextInput, the full-screen gamepad keyboard) with the field's text and `label` as the description. The Social tab's chat re-focuses its field with it; the HUD chat never calls it. Kiln calls it for the focused HUD or Social field on the pad's Y, inside the scoped TextInputProcess hook. 26430625 0xd8bee0, 27054636 0xda5450, 27063612 0xda5340 (same bytes apart from the state hash). docs/re/chat-input.md 'The virtual keyboard'.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 49 8B E8 0F B6 FA 48 BA ?? ?? ?? ?? ?? ?? ?? ?? 41 B8 01 00 00 00 48 8B F1 E8 {chatui/TextInputState:rel32} 48 8B D8 80 B8 ?? ?? ?? ?? 00 75 ?? 40 84 FF 74 ?? C6 80 ?? ?? ?? ?? 01"
+        }
+      ]
+    },
     "chatui/EditSetText": {
       "find": [
         {
@@ -290,6 +298,20 @@
       "constants": [
         "chatui/widget.node",
         "chatui/edit.cursor"
+      ]
+    },
+    "chat.ui.padkeyboard": {
+      "symbols": [
+        "chatui/TextInputFocus",
+        "chatui/TextInputProcess",
+        "chatui/TextInputState",
+        "chatui/HudInputReturn",
+        "chatui/SocialInputReturn"
+      ],
+      "constants": [
+        "chatui/state.hash.lo",
+        "chatui/state.hash.hi",
+        "chatui/state.editing"
       ]
     },
     "chat.ui.offline": {

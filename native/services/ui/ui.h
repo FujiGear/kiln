@@ -150,6 +150,11 @@ struct ChatInputSink {
     void (*blur)();                                                      // the window lost focus / the game was deactivated
 };
 void input_set_chat_sink(const ChatInputSink* sink);  // input.cpp; the sink must live for the process
+// The chat field's controller buttons (lane chat-pad): a pad press or release (kiln.ui's pad codes, pad_keys.h; `mods`:
+// the shoulders and triggers held) while Kiln does not have the input; true keeps a press from the game until its
+// release. Called on the game's pad polling threads. input.cpp; null turns it off.
+using ChatPadFn = bool (*)(uint32_t vk, uint32_t mods, bool down);
+void input_set_chat_pad(ChatPadFn fn);
 
 // ---- input.cpp ----
 void input_install_iat();       // SetCursorPos / ClipCursor slots of the game exe (plugin main)

@@ -96,6 +96,9 @@ textkeep::Sent g_sent;
 textkeep::Field g_text_field;
 // The game's chat field (ui.h ChatInputSink, chat_input_probe.cpp): set while chat history runs, null otherwise.
 std::atomic<const ChatInputSink*> g_chat_sink{nullptr};
+// The game's chat field's controller buttons (ui.h input_set_chat_pad, chat_input_probe.cpp; lane chat-pad): set while
+// pad support in the chat runs, null otherwise. Called on the threads the game polls the pad from.
+std::atomic<ChatPadFn> g_chat_pad{nullptr};
 std::atomic<uint32_t> g_pressed_vk{0}, g_pressed_mods{0};
 bool g_was_capturing = false;
 
@@ -1226,6 +1229,10 @@ bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool ca
         bool keep = false;
         if (own_route(e, down, false, &keep)) return down && keep;
     }
+    // The game's chat field with typing focus takes its few buttons next (chat_keys.h Router::pad; never a release), as it
+    // takes Up/Down/Tab before the key subscribers on the keyboard. Never while Kiln has the input.
+    if (!captured)
+        if (const ChatPadFn chat = g_chat_pad.load(std::memory_order_acquire); chat && chat(vk, mods, down)) return down;
     const bool keep = keys_dispatch_to(k, KILN_UI_KEYS_PAD, controller);  // owners first, then the key subscribers
     return down && keep;
 }
@@ -1275,7 +1282,9 @@ namespace {
 // Returns the buttons kept from the game (hidden until their release); a kept B is reported in *b_kept. The owners of
 // kiln.ui.input (0.2.0-dev.31.13) get the presses first (pad_key).
 uint32_t pad_presses(DWORD user, const PadState& pad, bool captured, bool* b_kept, bool connected = true) {
-    if (!keys_pad_wanted()) {  // nobody listens: no presses, nothing kept (a hold that began with a listener ends here)
+    // nobody listens (no key subscriber, no owner, no chat field's buttons): no presses, nothing kept (a hold that began
+    // with a listener ends here)
+    if (!keys_pad_wanted() && !g_chat_pad.load(std::memory_order_acquire)) {
         g_pad_buttons.reset(user);
         return 0;
     }
@@ -1573,6 +1582,7 @@ void hook_sent_keys() {
 }  // namespace
 
 void input_set_chat_sink(const ChatInputSink* sink) { g_chat_sink.store(sink, std::memory_order_release); }
+void input_set_chat_pad(ChatPadFn fn) { g_chat_pad.store(fn, std::memory_order_release); }
 
 void input_install_iat() {
     HMODULE exe = GetModuleHandleW(nullptr);

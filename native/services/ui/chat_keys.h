@@ -9,6 +9,8 @@
 #include <deque>
 #include <mutex>
 
+#include "pad_keys.h"
+
 namespace kui::chat_keys {
 
 enum class Action : uint8_t {
@@ -45,6 +47,7 @@ public:
             enter_down_.store(false, std::memory_order_release);
             enter_char_pending_.store(false, std::memory_order_release);
             escape_char_pending_.store(false, std::memory_order_release);
+            keyboard_.store(false, std::memory_order_release);  // a pad keyboard request belongs to this focus
             for (auto& held : search_keys_down_) held.store(false, std::memory_order_release);
         } else {
             active_.store(true, std::memory_order_release);
@@ -237,6 +240,55 @@ public:
         return true;
     }
 
+    // A controller's press or release in the focused chat field (lane chat-pad, #44 phase 5; input.cpp's XInput hook,
+    // on the thread the game polls the pad from). `vk`: kiln.ui's pad codes (pad_keys.h, 0x200 + XInput's bit), `mods`:
+    // the shoulders and triggers held (pad_keys.h kMod*). The same rules as the keys above, on the pad's buttons:
+    // D-pad Up/Down = Up/Down, RB = Tab, LB = Shift+Tab, B = Esc (list open only), and Y asks for the game's own
+    // virtual keyboard for the field (pad_keyboard). True takes the press (hidden from the game until its release);
+    // releases, chords and every other button are never taken. Nothing is taken while a Ctrl+R search is open.
+    bool pad(uint32_t vk, uint32_t mods, bool down) {
+        constexpr uint32_t kPadUp = pad::kVkFirst + 0, kPadDown = pad::kVkFirst + 1, kPadLB = pad::kVkFirst + 8,
+                           kPadRB = pad::kVkFirst + 9, kPadB = pad::kVkFirst + 13, kPadY = pad::kVkFirst + 15;
+        if (!down || mods != 0 || !focused() || searching()) return false;
+        if (vk == kPadY) {
+            if (!pad_keyboard_.load(std::memory_order_acquire)) return false;
+            keyboard_.store(true, std::memory_order_release);
+            return true;
+        }
+        constexpr uint8_t kEnabled = 1, kSuggestions = 2, kList = 4;
+        const uint8_t comp = completion_.load(std::memory_order_acquire);
+        const bool list_open = (comp & kEnabled) && (comp & kList);
+        const bool has_candidates = (comp & kEnabled) && (comp & kSuggestions);
+        Action action{};
+        if (vk == kPadUp || vk == kPadDown) {
+            if (list_open) action = vk == kPadUp ? Action::SelectOlder : Action::SelectNewer;
+            else if (history_.load(std::memory_order_acquire)) action = vk == kPadUp ? Action::Older : Action::Newer;
+            else return false;
+        } else if (vk == kPadRB || vk == kPadLB) {
+            if (!has_candidates && !list_open) return false;
+            action = vk == kPadRB ? Action::CompleteNext : Action::CompletePrevious;
+        } else if (vk == kPadB) {
+            if (!list_open) return false;
+            action = Action::Dismiss;
+        } else return false;
+        std::lock_guard lock(mu_);
+        if (!active_.load(std::memory_order_acquire) || pending_.size() >= 32) return false;
+        pending_.push_back({action, 0});
+        return true;
+    }
+
+    // The pad's Y may ask for the game's virtual keyboard (chat_input_probe.cpp: kiln.json ui.chatPad and the sigdb
+    // feature chat.ui.padkeyboard).
+    void pad_keyboard(bool enabled) {
+        pad_keyboard_.store(enabled, std::memory_order_release);
+        if (!enabled) keyboard_.store(false, std::memory_order_release);
+    }
+    // UI thread, in the scoped TextInputProcess for the focused field: one request per accepted Y press.
+    bool take_keyboard() {
+        if (!focused()) return false;
+        return keyboard_.exchange(false, std::memory_order_acq_rel);
+    }
+
     // The game accepts a literal '\t' in WM_CHAR. Only swallow one that is
     // paired with an accepted Tab keydown in this focused chat input.
     bool take_tab_character() {
@@ -267,6 +319,8 @@ private:
     std::array<std::atomic<bool>, 256> search_keys_down_{}; // dedupe raw/legacy navigation & Backspace
     std::atomic<bool> tab_character_{false};
     std::atomic<bool> tab_down_{false};
+    std::atomic<bool> pad_keyboard_{false};  // the pad's Y may ask for the game's virtual keyboard
+    std::atomic<bool> keyboard_{false};      // an accepted Y press waiting for the scoped hook
     std::mutex mu_;
     struct Event { Action action; uint32_t character; };
     std::deque<Event> pending_;
