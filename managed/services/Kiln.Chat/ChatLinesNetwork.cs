@@ -34,7 +34,7 @@ internal static class ChatLinesNetwork
     internal static Func<ChatClientFeatures> LocalFeatures = static () => ChatLinesClient.Features(out _);
 
     /// <summary>Hands a RichLine body to this process's own client (the hosted player). Tests replace it.</summary>
-    internal static Action<byte[]> LocalDeliver = static body => ChatLinesClient.Deliver(ChatLinesClient.Hosted, body);
+    internal static Func<byte[], bool> LocalDeliver = static body => ChatLinesClient.Deliver(ChatLinesClient.Hosted, body);
 
     private static (bool, EntityId) ReadLocalState()
     {
@@ -149,8 +149,7 @@ internal static class ChatLinesNetwork
         {
             try
             {
-                LocalDeliver(body);
-                return true;
+                return LocalDeliver(body);
             }
             catch (Exception e)
             {

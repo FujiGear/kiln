@@ -149,6 +149,29 @@ public sealed class ChatRichServerTests : KilnTest
     }
 
     [Fact]
+    public void A_refused_hosted_delivery_falls_back_to_an_untagged_line()
+    {
+        var local = new EntityId(9);
+        var previous = ChatLinesClient.Sink;
+        try
+        {
+            ChatLinesClient.Sink = new RefusingSink();
+            ChatLinesNetwork.LocalState = () => (true, local);
+            ChatLinesNetwork.LocalFeatures = () => ChatClientFeatures.Rich;
+            var o = new FakeLines();
+            ChatRichSend.Tell(o, ChatRichSend.NetRichOut.Instance, local, Line(), ChatLineCategory.System, null, rich: true);
+            Assert.Equal(0u, Assert.Single(o.Calls).Tag2);
+        }
+        finally { ChatLinesClient.Sink = previous; }
+    }
+
+    private sealed class RefusingSink : ChatLinesClient.ISink
+    {
+        public bool Deliver(object? link, ReadOnlySpan<byte> body) => false;
+        public ChatClientFeatures Features(out uint changes) { changes = 0; return ChatClientFeatures.Rich; }
+    }
+
+    [Fact]
     public void Each_recipient_gets_an_id_of_its_own_never_0()
     {
         var o = new FakeLines();
@@ -200,7 +223,7 @@ public sealed class ChatRichServerTests : KilnTest
         var got = new List<byte[]>();
         ChatLinesNetwork.LocalState = () => (true, local);
         ChatLinesNetwork.LocalFeatures = () => ChatClientFeatures.Rich;
-        ChatLinesNetwork.LocalDeliver = got.Add;
+        ChatLinesNetwork.LocalDeliver = body => { got.Add(body); return true; };
         Assert.Equal(ChatClientFeatures.Rich, ChatLinesNetwork.FeaturesOf(local));
         var o = new FakeLines();
         ChatRichSend.Tell(o, ChatRichSend.NetRichOut.Instance, local, Line(), ChatLineCategory.System, null, rich: true);
