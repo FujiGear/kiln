@@ -254,6 +254,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
 - kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
 
+## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
+### KilnClientSkillInputApi — 32 bytes
+- kiln_client_skill_input.h `KilnClientSkillInputApi.submit` @8 `upcoming` — Queues one request for the live client session ('expected_session' 0, or KilnClientState.client_session)....
+- kiln_client_skill_input.h `KilnClientSkillInputApi.status` @16 `upcoming` — A copy of the request's state; any id but the caller's latest answers UNKNOWN.
+- kiln_client_skill_input.h `KilnClientSkillInputApi.cancel` @24 `upcoming` — *cancelled 1 for the caller's latest request while QUEUED; a SENT one cannot be called back (0).
+
 ## services/kiln_combat.h — service `kiln.combat`
 ### KilnCombatApi — 160 bytes
 - kiln_combat.h `KilnCombatApi.health` @8 — NOT_FOUND: no such entity or it has no Health component.

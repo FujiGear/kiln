@@ -122,6 +122,11 @@ public static partial class Coverage
             "OnSample and Repeat throw InvalidOperationException. Kiln.Api.Tests drive the managed side on a fake " +
             "kiln.client.game_input table",
             "kiln.client.game_input", "client.game_input");
+        Row("Client skill requests (Kiln.Skills, since 0.2.0-dev.32.9)", CoverageKind.Unavailable,
+            "no fake: ClientSkills.Unlock, Unlearn and ResetAll write the local player's skill action into a game client's own " +
+            "input; the kit's harness is a server with no client world, so ClientSkills.CanRequest is false and the three throw " +
+            "KilnUnavailableException. Kiln.Players.Tests drive the managed side on a fake kiln.client.skill_input table",
+            "kiln.client.skill_input", "client.skill_input");
         Row("Steam peer messages (Kiln.Network)", CoverageKind.Unavailable,
             "no fake: SteamMessages moves a mod's own Steam networking messages through kiln.net and the game's Steam; the kit " +
             "has neither, so Open throws KilnUnavailableException (offline) and Status answers not answered. " +

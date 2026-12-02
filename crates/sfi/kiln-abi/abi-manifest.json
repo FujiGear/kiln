@@ -1550,6 +1550,48 @@
       },
       "sha256": "ce0c224ca499adf87cc08f55f0f8fc3f623322bee502a77fd96a83dbe2fd6228"
     },
+    "native/core/abi/services/kiln_client_skill_input.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnClientSkillInputApi": {
+          "align": 8,
+          "fields": {
+            "cancel": 24,
+            "header": 0,
+            "status": 16,
+            "submit": 8
+          },
+          "size": 32
+        },
+        "KilnSkillInputRequest": {
+          "align": 4,
+          "fields": {
+            "node": 8,
+            "op": 4,
+            "reserved": 12,
+            "size": 0
+          },
+          "size": 16
+        },
+        "KilnSkillInputStatus": {
+          "align": 8,
+          "fields": {
+            "age_ms": 32,
+            "flags": 24,
+            "node": 12,
+            "op": 8,
+            "player": 16,
+            "size": 0,
+            "state": 4,
+            "steps": 28,
+            "version": 20
+          },
+          "size": 40
+        }
+      },
+      "sha256": "50edb08944bb3ff14e0c7272c9cd394d65470c5f5cae7a5c105cfdbe95950a06"
+    },
     "native/core/abi/services/kiln_combat.h": {
       "function_macros": [
         "KILN_COMBAT_MASK"
@@ -12363,7 +12405,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "ecb72c0b6d37953544f29d3e8e25e08b6fd4047484156fde3d2f37fe91c98887",
+    "src/layout.rs": "be2c2b3a82cda201be92be4c4b59c91dd3c7172f699bc1b2e5309b3f0e5d1fde",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12379,6 +12421,7 @@
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "d9aec3ebad991061a4e0b56768001874c66c46b32daeca6c798347c1789a2ce0",
+    "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
     "src/services/kiln_combat.rs": "df54769d3ba36f6b81dc9fafee1410097c30895faaa2a6933b4721b704d28117",
     "src/services/kiln_combat_damage.rs": "2dde09c4e2270751f57bb3c50b3c5904f2c395d5043a86e90a5533ab01c90073",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
@@ -12477,7 +12520,7 @@
     "src/services/kiln_world.rs": "320641b9898417e32464aa8cb2e2941a654cf0677c6627c766dcf17af93d259d",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "bfb34a603183f9d5e28c82543873f53d3a7a96b9fc3a6f65390918fd95012abc"
+    "src/services/mod.rs": "937f7b2a4f4a845447c039bb181c795889ececd52b859ca89fc9fc5c93b74987"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

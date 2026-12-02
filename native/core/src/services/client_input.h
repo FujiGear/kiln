@@ -47,6 +47,10 @@ void visit(uintptr_t input, uintptr_t record, KilnEntity entity, const Site& sit
 using Consumer = void (*)(uintptr_t record, uintptr_t input, uintptr_t world, KilnEntity entity, uint32_t session,
                           uint32_t version);
 void set_consumer(Consumer consumer);
+// The third: kiln.client.skill_input's producer (client_skill_input.h), given at its first submit. Called from visit()
+// for the selected player only, after the game input consumer (which reads the game's own sample first) and before
+// building input; it writes only ClientPlayerInput.data.unlockSkillAction, which neither of the others touches.
+void set_skill_consumer(Consumer consumer);
 
 // The observation link itself (client.cpp): one kiln.hooks mid link at client/InputObserved, installed at the first need
 // of either consumer (building input's first submit, game input's first use) and never removed. observation_ready():
