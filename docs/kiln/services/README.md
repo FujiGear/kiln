@@ -167,6 +167,10 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+One more is the core's own, resolves through the services' `KilnApi` only, and nobody may publish it:
+`kiln.internal.tickstats` (`native/core/src/tickstats_internal.h`, since 0.2.0-dev.32.9): a service adds a section to the
+server world's tick-stats.jsonl line (`add_section(owner, key, fn, user, &handle)`; fn writes one JSON object once a
+minute on the tick thread; a broken one is left out of that line). kiln.net's `net` section is the first.
 One more is the core's own and resolves through the services' `KilnApi` and the managed host's `KilnApi`, and nobody may
 publish it: `kiln.internal.owners` (`native/core/src/owners_internal.h`), what the managed host admitted an owner to. Kiln.Host
 grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, and kiln.net's `steam_open` admits it

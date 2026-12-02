@@ -258,6 +258,10 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // api_service_managed_host); nobody publishes the name. v1 grants (dev.30), v2 owner_id (kiln.registry, dev.31).
     if (sv(name) == KILN_OWNERS_INTERNAL_SERVICE)
         return min_version <= KILN_OWNERS_INTERNAL_VERSION ? reg::owners_internal_table() : nullptr;
+    // kiln.internal.tickstats (tickstats_internal.h): the core's own, for Kiln's services only; nobody publishes the
+    // name. Sections on the server world's tick-stats.jsonl line (since 0.2.0-dev.32.9).
+    if (sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE)
+        return min_version <= KILN_TICKSTATS_INTERNAL_VERSION ? tick::tickstats_internal_table() : nullptr;
 
     // kiln.profile works in safe idle too: early native mods and the managed host read it to find their mods/configs.
     if (sv(name) == KILN_PROFILE_SERVICE) return min_version <= KILN_PROFILE_VERSION ? profile::table() : nullptr;
@@ -300,11 +304,11 @@ bool managed_host_name(std::string_view name) {
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend), kiln.launch, kiln.internal.launch,
-    // kiln.internal.hooks, kiln.internal.owners and kiln.internal.gate (the Gate's binder table, an in-core service:
-    // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
+    // kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats and kiln.internal.gate (the Gate's binder table, an
+    // in-core service: services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
-        sv(name) == KILN_GATE_INTERNAL_SERVICE) {
+        sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;
