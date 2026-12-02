@@ -44,14 +44,14 @@ internal static class ContentNames
 
     /// <summary>The definition of a new item with this id, or null (none, or the listing is being read: asked again, it
     /// answers). A miss reads the listing again in the background, at most every <see cref="Stale"/>.</summary>
-    public static Def? Find(uint id)
+    public static Def? Find(uint id, bool refresh = false)
     {
         lock (Gate)
         {
-            if (_defs.TryGetValue(id, out var d)) return d;
-            if (_reading == null && (_readAt == 0 || Clock() - _readAt >= Stale))
+            _defs.TryGetValue(id, out var d);
+            if ((d is null || refresh) && _reading == null && (_readAt == 0 || Clock() - _readAt >= Stale))
                 _reading = Task.Run(Read);
-            return null;
+            return d;
         }
     }
 
@@ -209,7 +209,9 @@ internal static class ContentNames
     /// this id, or its base not known yet. Never waits.</summary>
     internal static uint? RootBaseOf(uint id)
     {
-        var d = Find(id);
+        // The listing can precede construction, and a reload can change the root of an already cached definition. Unlike
+        // immutable resource names, this metadata must refresh on a hit too (in the background, with the usual backoff).
+        var d = Find(id, refresh: true);
         if (d?.RootBase is { } recorded) return recorded;  // kiln.content's own record, what its client hooks decide by
         if (d?.BaseGuid is not { } b) return null;
         for (var depth = 0; depth < 16; depth++)

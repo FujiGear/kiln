@@ -233,6 +233,29 @@ public sealed class ShownAsTests : IDisposable
     }
 
     [Fact]
+    public void A_cached_definition_refreshes_its_root_after_construction_and_reload()
+    {
+        var guid = Guid.Parse("5b0e3c7a-8f21-4d6e-9a43-2c71f08d5e19");
+        var id = NewContent.IdOf(guid);
+        long now = 100;
+        ContentNames.Clock = () => Interlocked.Read(ref now);
+        string Listing(string? root) => "[{\"kind\":\"item\",\"guid\":\"" + guid + "\"" +
+            (root is null ? "" : ",\"rootBase\":\"" + root + "\"") + "}]";
+        var listing = Listing(null);  // listed before a world built its clone: a positive cache entry, but no root yet
+        ContentNames.ListingOverride = () => Volatile.Read(ref listing);
+        Assert.NotNull(ContentNames.FindNow(id));
+        Assert.Null(ContentNames.RootBaseOf(id));
+        Volatile.Write(ref listing, Listing("0x2950da8d"));
+        Interlocked.Add(ref now, ContentNames.Stale + 1);
+        Assert.True(SpinWait.SpinUntil(() => ContentNames.RootBaseOf(id) == Hammer.Value, TimeSpan.FromSeconds(5)),
+            "a cached definition must retry its root after the native clone is built");
+        Volatile.Write(ref listing, Listing("0x57855b62"));
+        Interlocked.Add(ref now, ContentNames.Stale + 1);
+        Assert.True(SpinWait.SpinUntil(() => ContentNames.RootBaseOf(id) == HammerImproved.Value, TimeSpan.FromSeconds(5)),
+            "a redefinition must refresh the cached root used by ShownAs");
+    }
+
+    [Fact]
     public void A_registry_entry_of_a_shape_keeps_the_shape_s_name()
     {
         KnowGameFlags();
