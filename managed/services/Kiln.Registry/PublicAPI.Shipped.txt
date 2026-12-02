@@ -65,6 +65,7 @@
 [KILNX031]Kiln.Registry.BalanceEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.BalanceEntry.Salvage.get -> Kiln.Registry.BalanceSalvage!
 [KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!
+[KILNX031]Kiln.Registry.BalanceEntry.SkillPoints.get -> Kiln.Registry.BalanceSkillPoints!
 [KILNX031]Kiln.Registry.BalanceEntry.SkillPointsPerLevel.get -> int
 [KILNX031]Kiln.Registry.BalanceEntry.SkillPointsPerLevel.set -> void
 [KILNX031]Kiln.Registry.BalanceEntry.SocketChance.get -> Kiln.Registry.BalanceSocketChance!
@@ -159,6 +160,11 @@
 [KILNX031]Kiln.Registry.BalanceSalvage.End.set -> void
 [KILNX031]Kiln.Registry.BalanceSalvage.Start.get -> int
 [KILNX031]Kiln.Registry.BalanceSalvage.Start.set -> void
+[KILNX031]Kiln.Registry.BalanceSkillPoints
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.get -> int
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.set -> void
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.get -> int
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.set -> void
 [KILNX031]Kiln.Registry.BalanceSocketChance
 [KILNX031]Kiln.Registry.BalanceSocketChance.Common.get -> double
 [KILNX031]Kiln.Registry.BalanceSocketChance.Common.set -> void
@@ -1024,6 +1030,17 @@
 [KILNX031]Kiln.Registry.ItemRestore.Mana.set -> void
 [KILNX031]Kiln.Registry.ItemRestore.ManaGain.get -> double
 [KILNX031]Kiln.Registry.ItemRestore.ManaGain.set -> void
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Kind.get -> Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.get -> int
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.set -> void
+[KILNX031]Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardKind.ElixirWell = 1 -> Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardKind.ShroudRoot = 0 -> Kiln.Registry.KnowledgeRewardKind
 [KILNX031]Kiln.Registry.LimitsEntry
 [KILNX031]Kiln.Registry.LimitsEntry.DisplayName.get -> string!
 [KILNX031]Kiln.Registry.LimitsEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
@@ -1646,6 +1663,7 @@
 [KILNX031]Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Intro.get -> Kiln.Registry.IntroEntry!
 [KILNX031]Kiln.Registry.RegistryStage.Items.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>!
+[KILNX031]Kiln.Registry.RegistryStage.Knowledge.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.KnowledgeRewardEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Limits.get -> Kiln.Registry.LimitsEntry!
 [KILNX031]Kiln.Registry.RegistryStage.Loot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemLootEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.LootRules.get -> Kiln.Registry.LootRulesEntry!

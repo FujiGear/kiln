@@ -27823,6 +27823,7 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.RarityDurability.get 
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.Registry.get -> string!	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.Salvage.get -> Kiln.Registry.BalanceSalvage!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!	0.2.0-dev.32.1	0.2.34
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.SkillPoints.get -> Kiln.Registry.BalanceSkillPoints!	0.2.0-dev.32.10	0.2.38
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.SkillPointsPerLevel.get -> int	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.SkillPointsPerLevel.set -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceEntry.SocketChance.get -> Kiln.Registry.BalanceSocketChance!	0.2.0-dev.31	0.2.17
@@ -27917,6 +27918,11 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSalvage.End.get -> int	0.2.
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSalvage.End.set -> void	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSalvage.Start.get -> int	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSalvage.Start.set -> void	0.2.0-dev.32	0.2.33
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSkillPoints	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.get -> int	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.set -> void	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.get -> int	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.set -> void	0.2.0-dev.32.10	0.2.38
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSocketChance	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSocketChance.Common.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.BalanceSocketChance.Common.set -> void	0.2.0-dev.31	0.2.17
@@ -28782,6 +28788,17 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.ItemRestore.Mana.get -> double	0.2
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.ItemRestore.Mana.set -> void	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.ItemRestore.ManaGain.get -> double	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.ItemRestore.ManaGain.set -> void	0.2.0-dev.32	0.2.33
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayName.get -> string!	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Id.get -> Kiln.Registry.RegistryId	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Kind.get -> Kiln.Registry.KnowledgeRewardKind	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Registry.get -> string!	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.get -> int	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.set -> void	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardKind	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardKind.ElixirWell = 1 -> Kiln.Registry.KnowledgeRewardKind	0.2.0-dev.32.10	0.2.38
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.KnowledgeRewardKind.ShroudRoot = 0 -> Kiln.Registry.KnowledgeRewardKind	0.2.0-dev.32.10	0.2.38
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LimitsEntry	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LimitsEntry.DisplayName.get -> string!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LimitsEntry.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.32	0.2.33
@@ -29404,6 +29421,7 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Fog.get -> Kiln.Regi
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Intro.get -> Kiln.Registry.IntroEntry!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Items.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>!	0.2.0-dev.31	0.2.17
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Knowledge.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.KnowledgeRewardEntry!>!	0.2.0-dev.32.10	0.2.38
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Limits.get -> Kiln.Registry.LimitsEntry!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Loot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemLootEntry!>!	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.LootRules.get -> Kiln.Registry.LootRulesEntry!	0.2.0-dev.32	0.2.33
