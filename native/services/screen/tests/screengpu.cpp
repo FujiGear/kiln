@@ -773,6 +773,19 @@ void sg_inject(const char* function, int result, int after) {
     i.on = result != 0;
 }
 
+// The blur's exposure levelling: on, seeded, the gain the next blurred frame gets and the one the last used, the adapted and last measured
+// log2 luminance, how many measurements.
+void sg_backdrop_exposure(int* on, int* seeded, float* gain, float* used, float* adapted, float* measured, uint32_t* measurements) {
+    const kscreen::ExposureStatus e = g_pass->backdrop_exposure();
+    *on = e.on;
+    *seeded = e.seeded;
+    *gain = e.gain;
+    *used = e.used;
+    *adapted = e.adapted;
+    *measured = e.measured;
+    *measurements = e.measurements;
+}
+
 // A new pass: what a fresh process would have. Everything of the old one goes first.
 void sg_new_pass(void) {
     vkQueueWaitIdle(g_queue);

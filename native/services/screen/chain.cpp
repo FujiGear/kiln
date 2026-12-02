@@ -46,7 +46,10 @@ struct Push {
 };
 static_assert(sizeof(Push) == 80);
 
-enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim = 5 };
+enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim = 5, Measure = 6 };
+
+// the measure step's grid, read back per swapchain image: kExposureGrid^2 RGBA16F texels
+constexpr VkDeviceSize kMeasureBytes = kExposureGrid * kExposureGrid * 4 * sizeof(uint16_t);
 
 #define KCHAIN_DEVICE_FNS(X)                                                                                                         \
     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindImageMemory)     \
@@ -56,7 +59,9 @@ enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim 
     X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets)                           \
     X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateQueryPool) X(vkDestroyQueryPool)                     \
     X(vkGetQueryPoolResults) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)          \
-    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp)
+    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) X(vkCmdPushConstants) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp)         \
+    X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkMapMemory)                       \
+    X(vkCmdCopyImageToBuffer) X(vkCmdPipelineBarrier)
 
 struct Fns {
 #define KCHAIN_FN(n) PFN_##n n = nullptr;
@@ -95,6 +100,10 @@ struct Chain::Impl {
     VkRenderPass level_pass = VK_NULL_HANDLE;
     VkPipeline level_pipeline = VK_NULL_HANDLE;
     bool blur_device_failed = false;
+    VkRenderPass measure_pass = VK_NULL_HANDLE;    // the exposure's grid: written, then copied out (TRANSFER_SRC)
+    VkPipeline measure_pipeline = VK_NULL_HANDLE;
+    bool measure_device_failed = false;
+    Exposure exposure;                             // the adapted level: kept while the device is (a new swapchain is the same scene)
     // the swapchain format's
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkRenderPass load_pass = VK_NULL_HANDLE;    // the swapchain image with LOAD, for the fades
@@ -108,6 +117,16 @@ struct Chain::Impl {
     VkDescriptorSet copy_set = VK_NULL_HANDLE;
     Level l1, l2, l3a, l3b;
     bool levels = false;
+    // the exposure's measure step and its read back: one region of kMeasureBytes per swapchain image
+    Level grid;
+    VkBuffer readback = VK_NULL_HANDLE;
+    VkDeviceMemory readback_memory = VK_NULL_HANDLE;
+    const uint16_t* readback_map = nullptr;
+    uint32_t readback_slots = 0;
+    std::vector<uint8_t> measuring;   // a slot's frame was measured and not read yet
+    std::vector<double> measured_at;  // that frame's compose time
+    std::atomic<bool> exposure_on{false};
+    std::atomic<float> used_gain{1.0f};
     std::vector<VkFramebuffer> load_framebuffers;  // each swapchain image with load_pass: a render pass is used with framebuffers made for it
     VkQueryPool queries = VK_NULL_HANDLE;
     uint32_t slots = 0;
@@ -217,6 +236,53 @@ struct Chain::Impl {
             deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             deps[1].dstStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
         }
+        VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        rp.attachmentCount = 1;
+        rp.pAttachments = &a;
+        rp.subpassCount = 1;
+        rp.pSubpasses = &sub;
+        rp.dependencyCount = 2;
+        rp.pDependencies = deps;
+        VkRenderPass out = VK_NULL_HANDLE;
+        const VkResult r = fn.vkCreateRenderPass(device, &rp, nullptr, &out);
+        if (r != VK_SUCCESS) {
+            set_reason("could not create a render pass (VkResult %d)", static_cast<int>(r));
+            return VK_NULL_HANDLE;
+        }
+        return out;
+    }
+
+    // The exposure's grid: RGBA16F like the levels, written by the measure step and left for the copy to the host buffer.
+    VkRenderPass make_measure_pass() {
+        VkAttachmentDescription a{};
+        a.format = kLevelFormat;
+        a.samples = VK_SAMPLE_COUNT_1_BIT;
+        a.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        a.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        a.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        a.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription sub{};
+        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sub.colorAttachmentCount = 1;
+        sub.pColorAttachments = &ref;
+        VkSubpassDependency deps[2]{};
+        // the last frame's copy out of it and its write before this one's write
+        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        deps[0].dstSubpass = 0;
+        deps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        // this write before the copy
+        deps[1].srcSubpass = 0;
+        deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        deps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
         VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         rp.attachmentCount = 1;
         rp.pAttachments = &a;
@@ -345,6 +411,16 @@ struct Chain::Impl {
         return level_pipeline != VK_NULL_HANDLE;
     }
 
+    // The exposure's render pass and pipeline. A failure here leaves the blur unlevelled.
+    bool build_measure_device() {
+        if (measure_pipeline) return true;
+        if (measure_device_failed) return false;
+        measure_pass = make_measure_pass();
+        if (measure_pass) measure_pipeline = make_pipeline(measure_pass, false);
+        measure_device_failed = !measure_pipeline;
+        return measure_pipeline != VK_NULL_HANDLE;
+    }
+
     bool build_format(const ChainTarget& t) {
         if (out_pipeline && format == t.format && made_for == t.render_pass) return true;
         destroy_format();
@@ -433,7 +509,8 @@ struct Chain::Impl {
         return true;
     }
 
-    bool make_level(Level& l, VkExtent2D e) {
+    bool make_level(Level& l, VkExtent2D e, VkRenderPass rp = VK_NULL_HANDLE, VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT) {
+        if (!rp) rp = level_pass;
         l.extent = e;
         VkResult r;
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -444,7 +521,7 @@ struct Chain::Impl {
         ii.arrayLayers = 1;
         ii.samples = VK_SAMPLE_COUNT_1_BIT;
         ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | usage;
         ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         if ((r = fn.vkCreateImage(device, &ii, nullptr, &l.image)) != VK_SUCCESS) return no("an image for the blur", r);
         VkMemoryRequirements req{};
@@ -462,15 +539,88 @@ struct Chain::Impl {
         vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         if ((r = fn.vkCreateImageView(device, &vi, nullptr, &l.view)) != VK_SUCCESS) return no("a view for the blur", r);
         VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        fi.renderPass = level_pass;
+        fi.renderPass = rp;
         fi.attachmentCount = 1;
         fi.pAttachments = &l.view;
         fi.width = e.width;
         fi.height = e.height;
         fi.layers = 1;
         if ((r = fn.vkCreateFramebuffer(device, &fi, nullptr, &l.framebuffer)) != VK_SUCCESS) return no("a framebuffer for the blur", r);
-        write_set(l.set, l.view);
+        if (l.set) write_set(l.set, l.view);
         return true;
+    }
+
+    // The exposure's grid and the host buffer it is copied to, one region per swapchain image.
+    bool build_measure(uint32_t images) {
+        if (!images) {
+            set_reason("no swapchain images");
+            return false;
+        }
+        if (!make_level(grid, {kExposureGrid, kExposureGrid}, measure_pass, VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return false;
+        VkResult r;
+        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bi.size = kMeasureBytes * images;
+        bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if ((r = fn.vkCreateBuffer(device, &bi, nullptr, &readback)) != VK_SUCCESS) return no("a buffer for the exposure", r);
+        VkMemoryRequirements req{};
+        fn.vkGetBufferMemoryRequirements(device, readback, &req);
+        VkMemoryAllocateInfo mi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        mi.allocationSize = req.size;
+        // every device has a host-visible, coherent type: no flush or invalidate
+        mi.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (mi.memoryTypeIndex == UINT32_MAX) return no("memory for the exposure", VK_ERROR_FEATURE_NOT_PRESENT);
+        if ((r = fn.vkAllocateMemory(device, &mi, nullptr, &readback_memory)) != VK_SUCCESS) return no("memory for the exposure", r);
+        if ((r = fn.vkBindBufferMemory(device, readback, readback_memory, 0)) != VK_SUCCESS) return no("memory for the exposure", r);
+        void* map = nullptr;
+        if ((r = fn.vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &map)) != VK_SUCCESS) return no("a mapping for the exposure", r);
+        readback_map = static_cast<const uint16_t*>(map);
+        readback_slots = images;
+        measuring.assign(images, 0);
+        measured_at.assign(images, 0.0);
+        return true;
+    }
+
+    void destroy_measure() {
+        exposure_on.store(false, std::memory_order_release);
+        destroy_level(grid);
+        if (readback) fn.vkDestroyBuffer(device, readback, nullptr);
+        if (readback_memory) fn.vkFreeMemory(device, readback_memory, nullptr);  // unmaps
+        readback = VK_NULL_HANDLE;
+        readback_memory = VK_NULL_HANDLE;
+        readback_map = nullptr;
+        readback_slots = 0;
+        measuring.clear();
+        measured_at.clear();
+    }
+
+    // After slot's fence: its frame's measurement into the adapted level.
+    void collect_measure(uint32_t slot) {
+        if (slot >= readback_slots || !measuring[slot]) return;
+        measuring[slot] = 0;
+        float v = 0;
+        if (reduce_measure(readback_map + slot * (kMeasureBytes / sizeof(uint16_t)), kExposureGrid * kExposureGrid, &v))
+            exposure.measured(measured_at[slot], v);
+    }
+
+    // The measure step on the eighth (l3a, read as the next step's input), then the grid's copy to slot's region for the host.
+    void record_measure(VkCommandBuffer cb, uint32_t slot, Push& push, double now) {
+        step(cb, measure_pass, grid.framebuffer, grid.extent, measure_pipeline, l3a.set, push, Measure, l3a.extent, 8);
+        VkBufferImageCopy region{};
+        region.bufferOffset = kMeasureBytes * slot;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {kExposureGrid, kExposureGrid, 1};
+        fn.vkCmdCopyImageToBuffer(cb, grid.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1, &region);
+        VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.buffer = readback;
+        b.offset = region.bufferOffset;
+        b.size = kMeasureBytes;
+        fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &b, 0, nullptr);
+        measuring[slot] = 1;
+        measured_at[slot] = now;
     }
 
     bool build_levels() {
@@ -491,6 +641,7 @@ struct Chain::Impl {
 
     void destroy_swapchain() {
         if (!device) return;
+        destroy_measure();
         destroy_level(l1);
         destroy_level(l2);
         destroy_level(l3a);
@@ -525,6 +676,12 @@ struct Chain::Impl {
         destroy_format();
         if (level_pipeline) fn.vkDestroyPipeline(device, level_pipeline, nullptr);
         if (level_pass) fn.vkDestroyRenderPass(device, level_pass, nullptr);
+        if (measure_pipeline) fn.vkDestroyPipeline(device, measure_pipeline, nullptr);
+        if (measure_pass) fn.vkDestroyRenderPass(device, measure_pass, nullptr);
+        measure_pipeline = VK_NULL_HANDLE;
+        measure_pass = VK_NULL_HANDLE;
+        measure_device_failed = false;
+        exposure.reset();
         if (layout) fn.vkDestroyPipelineLayout(device, layout, nullptr);
         if (set_layout) fn.vkDestroyDescriptorSetLayout(device, set_layout, nullptr);
         if (sampler) fn.vkDestroySampler(device, sampler, nullptr);
@@ -594,9 +751,18 @@ bool Chain::build(const ChainTarget& t) {
     }
     d.levels = true;
     blur_.store(true, std::memory_order_release);
-    d.logf(KILN_LOG_INFO, "screen: backdrop built for %ux%u in %.1f ms (blur levels %ux%u, %ux%u, %ux%u)", t.extent.width, t.extent.height,
+    // the exposure levelling: without it the blur shows unlevelled (gain 1)
+    if (d.build_measure_device() && d.build_measure(t.images)) {
+        d.exposure_on.store(true, std::memory_order_release);
+    } else {
+        d.destroy_measure();
+        d.logf(KILN_LOG_WARN, "screen: the backdrop's exposure levelling cannot run (%s): the blur shows unlevelled", reason().c_str());
+        std::lock_guard<std::mutex> lk(d.reason_mu);
+        d.reason.clear();
+    }
+    d.logf(KILN_LOG_INFO, "screen: backdrop built for %ux%u in %.1f ms (blur levels %ux%u, %ux%u, %ux%u%s)", t.extent.width, t.extent.height,
            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), d.l1.extent.width, d.l1.extent.height,
-           d.l2.extent.width, d.l2.extent.height, d.l3a.extent.width, d.l3a.extent.height);
+           d.l2.extent.width, d.l2.extent.height, d.l3a.extent.width, d.l3a.extent.height, d.exposure_on.load() ? ", exposure levelled" : "");
     return true;
 }
 
@@ -619,10 +785,16 @@ void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint
         d.step(cb, d.made_for, target, d.extent, d.out_pipeline, d.copy_set, push, Dim, d.extent, 1);
         return;
     }
+    // the exposure levelling: the adapted gain multiplies the look's (linear, before the vignette's colour), so it carries into BlurY
+    const bool measure = d.exposure_on.load(std::memory_order_acquire) && slot < d.readback_slots;
+    const float level = measure ? d.exposure.gain() : 1.0f;
+    for (int i = 0; i < 3; ++i) push.gain[i] *= level;
+    d.used_gain.store(level, std::memory_order_relaxed);
     const VkExtent2D e1 = d.l1.extent, e2 = d.l2.extent, e3 = d.l3a.extent;
     d.step(cb, d.level_pass, d.l1.framebuffer, e1, d.level_pipeline, d.copy_set, push, First, d.extent, 2);
     d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, d.l1.set, push, Halve, e1, 4);
     d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l2.set, push, Halve, e2, 8);
+    if (measure) d.record_measure(cb, slot, push, f.now);
     d.step(cb, d.level_pass, d.l3b.framebuffer, e3, d.level_pipeline, d.l3a.set, push, BlurX, e3, 8);
     d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l3b.set, push, BlurY, e3, 8);
     d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, d.l3a.set, push, Up, e3, 4);
@@ -650,6 +822,7 @@ void Chain::stamp_end(VkCommandBuffer cb, uint32_t slot) {
 
 void Chain::collect(uint32_t slot) {
     Impl& d = *d_;
+    d.collect_measure(slot);
     if (!d.queries || slot >= d.slots || !d.stamped[slot]) return;
     d.stamped[slot] = 0;
     uint64_t t[2] = {0, 0};
@@ -662,6 +835,19 @@ void Chain::collect(uint32_t slot) {
     d.times_at = (d.times_at + 1) % kTimes;
     d.times_n = std::min(d.times_n + 1, kTimes);
     ++d.measured;
+}
+
+ExposureStatus Chain::exposure() const {
+    const Impl& d = *d_;
+    ExposureStatus s;
+    s.on = d.exposure_on.load(std::memory_order_acquire);
+    s.seeded = d.exposure.seeded();
+    s.gain = s.on ? d.exposure.gain() : 1.0f;
+    s.used = d.used_gain.load(std::memory_order_relaxed);
+    s.adapted = d.exposure.adapted();
+    s.measured = d.exposure.last_measured();
+    s.measurements = d.exposure.measurements();
+    return s;
 }
 
 float Chain::gpu_ms() const {

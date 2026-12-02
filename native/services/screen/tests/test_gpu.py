@@ -234,18 +234,70 @@ def look(b, c, px, py, W, H):
     return c + (np.array([lin(b.vignette[i]) for i in range(3)]) - c) * v
 
 
-def blur_values(b, linear, t):
-    """What the blur's last step writes (the shader's values: encoded for t 1 and 2, linear for t 0, scRGB for t 3), at full weight."""
+def blur_values(b, linear, t, exposure=1.0):
+    """What the blur's last step writes (the shader's values: encoded for t 1 and 2, linear for t 0, scRGB for t 3), at full weight. exposure:
+    the levelling's gain that frame (exposure.h), multiplying the look's gain."""
     H, W = linear.shape[:2]
     l1 = halve(soft_clip(t_decode(t, linear)))
     l2 = halve(l1)
     l3 = halve(l2)
-    l3 = gauss(gauss(l3, 1), 0)
+    l3 = gauss(gauss(l3, 1), 0) * exposure
     h3, w3 = l3.shape[:2]
     l3 = t_encode(t, look(b, l3, (np.arange(w3) + 0.5) * 8, (np.arange(h3) + 0.5) * 8, W, H))
     up2 = upsample(l3, *l2.shape[:2])
     up1 = upsample(up2, *l1.shape[:2])
     return upsample(up1, H, W)
+
+
+# ---- the blur's exposure levelling (exposure.h), written again: the tuning is read from exposure.h, the rest is the description's -------------
+_tuning = re.search(r"kExposureTuning\{([^}]*)\}", (HERE.parent / "exposure.h").read_text()).group(1)
+EXP_TARGET, EXP_STRENGTH, EXP_MIN, EXP_MAX, EXP_TAU, EXP_GAP = (float(v.strip().rstrip("f")) for v in _tuning.split(","))
+EXP_GRID = 16
+EXP_FLOOR = 1 / 4096
+
+
+def measure_ref(linear, t):
+    """The frame's log2 geometric-mean luminance as the measure step and reduce_measure give it: the eighth (decoded, soft-clipped, three
+    halvings), a 16x16 grid of blocks [p * n / 16, (p + 1) * n / 16) (at least one texel), the blocks' means weighted by their counts."""
+    l3 = halve(halve(halve(soft_clip(t_decode(t, linear)))))
+    lum = np.log2(np.maximum(l3 @ np.array([0.2126, 0.7152, 0.0722]), EXP_FLOOR))
+    h, w = lum.shape
+    total = count = 0.0
+    for gy in range(EXP_GRID):
+        y0 = gy * h // EXP_GRID
+        y1 = max((gy + 1) * h // EXP_GRID, y0 + 1)
+        for gx in range(EXP_GRID):
+            x0 = gx * w // EXP_GRID
+            x1 = max((gx + 1) * w // EXP_GRID, x0 + 1)
+            block = lum[y0:y1, x0:x1]
+            total += block.sum()
+            count += block.size
+    return total / count
+
+
+def gain_for(adapted):
+    return float(np.clip(2 ** ((np.log2(EXP_TARGET) - adapted) * EXP_STRENGTH), EXP_MIN, EXP_MAX))
+
+
+class ExposureModel:
+    """Exposure::measured and what reaches the frames: a frame's measurement is read back when its image comes round again (`images` frames
+    later, before that frame is recorded). Every frame here is drawn, so images come round in order."""
+
+    def __init__(self, images):
+        self.images, self.pending, self.adapted, self.last = images, [], None, 0.0
+
+    def frame(self, now, value):
+        """One blurred frame at `now` of a picture whose measurement is `value`: the gain it is drawn with."""
+        if len(self.pending) >= self.images:
+            when, v = self.pending.pop(0)
+            dt = when - self.last
+            if self.adapted is None or dt < 0 or dt > EXP_GAP:
+                self.adapted = v
+            else:
+                self.adapted += (v - self.adapted) * (1 - np.exp(-dt / EXP_TAU))
+            self.last = when
+        self.pending.append((now, value))
+        return 1.0 if self.adapted is None else gain_for(self.adapted)
 
 
 def dim_linear(b, linear, weight=1.0, t=0):
@@ -335,6 +387,8 @@ lib.sg_surface_formats.argtypes = [ctypes.c_char_p, ctypes.c_int]
 lib.sg_status.argtypes = [ctypes.POINTER(ctypes.c_int)] * 3 + [ctypes.POINTER(ctypes.c_uint64)] * 2 + [ctypes.POINTER(ctypes.c_double), ctypes.c_char_p, ctypes.c_int]
 lib.sg_backdrop.argtypes = [ctypes.POINTER(Backdrop), ctypes.c_int]
 lib.sg_bench.argtypes = [ctypes.c_int]
+if hasattr(lib, "sg_backdrop_exposure"):
+    lib.sg_backdrop_exposure.argtypes = [ctypes.POINTER(ctypes.c_int)] * 2 + [ctypes.POINTER(ctypes.c_float)] * 4 + [ctypes.POINTER(ctypes.c_uint32)]
 lib.sg_backdrop_budget.argtypes = [ctypes.c_float]
 lib.sg_backdrop_status.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_uint64),
                                    ctypes.c_char_p, ctypes.c_int]
@@ -386,6 +440,24 @@ def bd_status():
 
 def ask(b):
     return lib.sg_backdrop(ctypes.byref(b), 0)
+
+
+def exposure():
+    """The blur's exposure levelling now (Chain::exposure). Without it (a runner from before it): off, gain 1."""
+    f = getattr(lib, "sg_backdrop_exposure", None)
+    if f is None:
+        return dict(on=False, seeded=False, gain=1.0, used=1.0, adapted=0.0, measured=0.0, measurements=0)
+    on, seeded = ctypes.c_int(), ctypes.c_int()
+    gain, used, adapted, measured = ctypes.c_float(), ctypes.c_float(), ctypes.c_float(), ctypes.c_float()
+    n = ctypes.c_uint32()
+    f(on, seeded, gain, used, adapted, measured, n)
+    return dict(on=bool(on.value), seeded=bool(seeded.value), gain=gain.value, used=used.value, adapted=adapted.value, measured=measured.value,
+                measurements=n.value)
+
+
+def used():
+    """The gain the last blurred frame was drawn with."""
+    return exposure()["used"]
 
 
 def let_go(immediate=1):
@@ -651,7 +723,10 @@ for name in FORMATS:
         ask(b)
         got = s.until_drawn(image, 1.0)
         check(got is not None and lib.sg_drawn_mode() == BLUR, f"{name} {size}: the backdrop builds and draws blurred")
-        final = blur_values(b, linear, t)
+        if (w, h) == (BW, BH):
+            check(exposure()["used"] == 1.0, f"{name} {size}: the first blurred frame is drawn unlevelled (nothing measured yet)")
+        # the second size: a new swapchain, the same scene; the level carries on from the first (away for less than the re-seed gap)
+        final = blur_values(b, linear, t, used())
         compare_backdrop(s, got, s.decode(final) if t in (1, 2) else final, f"{name} {size}: blurred and dimmed")
         if (w, h) == (BW, BH):
             # the soft clip: an HDR highlight of 10000 cd/m2 behind the menu stays under SDR white after the blur
@@ -675,6 +750,11 @@ for name in FORMATS:
             # a strength under 1: the blur blended over the picture by it, in the swapchain's own values (a fade's frames are the same)
             ask(backdrop(fade_in=0, fade_out=0, strength=0.5))
             got, _ = s.frame(image, 1.3)
+            # the first blurred frame's measurement came back with its image: this frame is levelled by it (seeded at once)
+            e, m = exposure(), measure_ref(linear, t)
+            check(e["on"] and e["seeded"] and abs(e["measured"] - m) < 0.02 and abs(e["used"] - gain_for(m)) < 0.01,
+                  f"{name}: the exposure measured the frame in light ({e['measured']:.3f} log2, reference {m:.3f}) and levels by {e['used']:.3f}")
+            final = blur_values(b, linear, t, used())
             sharp = held if t in (1, 2) else linear
             blend = sharp + (final - sharp) * 0.5
             compare_backdrop(s, got, s.decode(blend) if t in (1, 2) else blend, f"{name}: at strength 0.5, half over the picture")
@@ -687,7 +767,7 @@ for name in FORMATS:
             ask(backdrop(fade_in=0, fade_out=0))
             got, _ = s.frame(image, 1.5)
             effected, _ = s.unpack(s.pack(s.encode(apply_effect(e, linear, edge_of(w, h)))), w, h)
-            fin = blur_values(b, s.decode(effected), t)
+            fin = blur_values(b, s.decode(effected), t, used())
             compare_backdrop(s, got, s.decode(fin) if t in (1, 2) else fin, f"{name}: an effect, then the backdrop over it")
             lib.sg_stop(hfx, 1)
         let_go(1)
@@ -749,6 +829,100 @@ check(st["gpu_ms"] > 0 and not st["off"] and st["blur"], f"the pass times its ow
 let_go(1)
 lib.sg_clear()
 
+# ---- the blur's exposure levelling: measured on the GPU, adapting with time and not frames, clamped ----------------------------------------------------------
+tag("backdrop exposure")
+lib.sg_new_pass()
+EW, EH = 64, 48
+s = Screen("B8G8R8A8_UNORM", EW, EH, count=3)
+b = backdrop(fade_in=0, fade_out=0)
+
+
+def scene(scale, seed=9):
+    """A picture (encoded) and its linear light as the pass reads it."""
+    v = np.clip(test_image(EW, EH, seed=seed) * scale, 0, 1)
+    held, _ = s.unpack(s.pack(v), EW, EH)
+    return v, s.decode(held)
+
+
+mid, mid_lin = scene(0.8)
+dark, dark_lin = scene(0.15)
+night, night_lin = scene(0.02)
+snow = np.full((EH, EW, 3), 1.0)
+snow_lin = s.decode(s.unpack(s.pack(snow), EW, EH)[0])
+m_mid, m_dark, m_night, m_snow = (measure_ref(x, 1) for x in (mid_lin, dark_lin, night_lin, snow_lin))
+check(m_night < m_dark < m_mid < m_snow, f"the scenes measure apart (log2 {m_night:.2f} < {m_dark:.2f} < {m_mid:.2f} < {m_snow:.2f})")
+ask(b)
+s.until_drawn(mid, 10.0)
+model = ExposureModel(s.images)
+model.frame(10.0, m_mid)
+e = exposure()
+check(e["on"] and not e["seeded"] and e["used"] == 1.0, "built with the blur; the first frame is drawn unlevelled")
+# the menu stays open on the mid scene, then the scene goes dark for three seconds, at 60 fps: the GPU's level follows the model frame by frame
+now, worst, worst_img, frames = 10.0, 0.0, 0.0, 0
+for scene_v, scene_lin, m, seconds in ((mid, mid_lin, m_mid, 0.5), (dark, dark_lin, m_dark, 3.0)):
+    for i in range(int(seconds * 60)):
+        now += 1 / 60
+        want = model.frame(now, m)
+        got, drew = s.frame(scene_v, now)
+        e = exposure()
+        worst = max(worst, abs(e["used"] - want))
+        frames += 1
+        if i % 30 == 29:
+            worst_img = max(worst_img, compare_backdrop(s, got, s.decode(blur_values(b, scene_lin, 1, want)), f"exposure at {now - 10:.2f} s: the blur levelled by {want:.3f}"))
+check(worst < 0.01, f"over {frames} frames the gain each frame was drawn with is the model's (time-based, read back {s.images} frames late; worst {worst:.4f})")
+check(abs(e["adapted"] - model.adapted) < 0.02 and abs(e["adapted"] - m_dark) < 0.05 * abs(m_mid - m_dark) and e["gain"] > gain_for(m_mid),
+      f"after 3 s of a darker scene the level is 95% of the way there (log2 {e['adapted']:.2f}, model {model.adapted:.2f}, measured {m_dark:.2f}) and lifts it")
+# night: lifted at most max_gain, so it does not turn grey; bright snow: brought down at most min_gain
+for name_, v_, lin_, m_, bound in (("night", night, night_lin, m_night, EXP_MAX), ("bright snow", snow, snow_lin, m_snow, EXP_MIN)):
+    for i in range(int(6 * 60)):
+        now += 1 / 60
+        got, _ = s.frame(v_, now)
+    e = exposure()
+    check(abs(e["used"] - bound) < 1e-5, f"{name_}: the gain stops at its clamp ({e['used']:.3f}, clamp {bound}; unclamped {2 ** ((np.log2(EXP_TARGET) - m_) * EXP_STRENGTH):.3f})")
+    compare_backdrop(s, got, s.decode(blur_values(b, lin_, 1, bound)), f"{name_}: the blur levelled by its clamp")
+# frame-rate independent: one second of the dark scene after the mid one, at 30 and at 144 fps, ends at the same level
+ends = {}
+for fps in (30, 144):
+    let_go(1)
+    s.raw(mid, now + 0.1)
+    now += 10.0  # longer than the re-seed gap: the next measurement seeds again
+    ask(b)
+    for i in range(s.images + 1):
+        s.frame(mid, now)  # seeded on the mid scene
+    e = exposure()
+    check(abs(e["adapted"] - e["measured"]) < 1e-6 and abs(e["measured"] - m_mid) < 0.02, f"{fps} fps: after the menu was away it seeds again at once (log2 {e['adapted']:.3f})")
+    t0 = now
+    for i in range(1, fps + 1):
+        s.frame(dark, t0 + i / fps)
+    for i in range(s.images):
+        s.frame(dark, t0 + 1.0)  # the clock held: the last frames' measurements come back without moving it further
+    ends[fps] = exposure()["adapted"]
+ideal = m_mid + (m_dark - m_mid) * (1 - np.exp(-1.0 / EXP_TAU))
+check(abs(ends[30] - ends[144]) < 0.01 and abs(ends[30] - ideal) < 0.03,
+      f"after one second at 30 and at 144 fps the level is the same (log2 {ends[30]:.4f} and {ends[144]:.4f}; 1 - exp(-1 / tau) of the way: {ideal:.4f})")
+# a lightning flash: a few frames of a much brighter picture move the level only a little
+let_go(1)
+s.raw(mid, now + 0.1)
+now += 10.0
+ask(b)
+for i in range(s.images + 1):
+    s.frame(mid, now)
+before_flash = exposure()["adapted"]
+for i in range(6):
+    now += 1 / 60
+    s.frame(snow, now)
+for i in range(s.images):
+    s.frame(snow, now)
+moved = exposure()["adapted"] - before_flash
+jump = m_snow - m_mid
+check(0 < moved < 0.15 * jump, f"a 0.1 s flash {jump:.2f} stops brighter moves the level {moved:.2f} stops (1 - exp(-0.1 / tau) of the way), not all the way")
+# the dim is never levelled
+ask(backdrop(fade_in=0, fade_out=0, mode=DIM))
+got, drew = s.frame(dark, now + 0.01)
+compare(s, got, dim_linear(backdrop(mode=DIM), dark_lin), "the dim only is not levelled")
+let_go(1)
+lib.sg_clear()
+
 # ---- the backdrop on a real swapchain, and a resize -----------------------------------------------------------------------------------------------------------------
 tag("backdrop swapchain")
 if lib.sg_surface_formats(ctypes.create_string_buffer(4096), 4096) >= 0:
@@ -761,12 +935,13 @@ if lib.sg_surface_formats(ctypes.create_string_buffer(4096), 4096) >= 0:
     got = s.until_drawn(image, 1.0)
     compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "swapchain: the backdrop, read back from a driver's swapchain image")
     for i in range(30):
-        s.frame(image, 1.0 + i / 60)
+        got, _ = s.frame(image, 1.0 + i / 60)
+    compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1, used())), "swapchain: and levelled by its exposure half a second later")
     s2 = Screen(UNORM_BGRA, 200, 120, kind=1, count=3)
     image2 = test_image(200, 120, seed=4)
     held2, _ = s2.unpack(s2.pack(image2), 200, 120)
     got2 = s2.until_drawn(image2, 2.0)
-    compare_backdrop(s2, got2, s2.decode(blur_values(b, s2.decode(held2), 1)), "swapchain: after a resize the backdrop goes on at the new size")
+    compare_backdrop(s2, got2, s2.decode(blur_values(b, s2.decode(held2), 1, used())), "swapchain: after a resize the backdrop goes on at the new size")
     let_go(1)
     lib.sg_clear()
 else:
@@ -854,7 +1029,7 @@ ask(backdrop(fade_in=1))
 raw, drew = s.raw(image, 200.0)  # its fade starts: nothing yet
 got, drew = s.frame(image, 200.5)
 check(drew and lib.sg_drawn_mode() == BLUR, "no blending: drawn half way through its fade")
-compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1)), "no blending: half way through its fade it is the blur at full weight, not blended")
+compare_backdrop(s, got, s.decode(blur_values(b, s.decode(held), 1, used())), "no blending: half way through its fade it is the blur at full weight, not blended")
 alpha = s.unpack(s.raw(image, 200.6)[0], 32, 32)[1]
 check(float(np.min(alpha)) == 1.0, "no blending: alpha stays opaque")
 check("cannot be blended into" in log_text(), "no blending: with a log line")
@@ -1089,6 +1264,7 @@ lib.sg_clear()
 # ---- what it costs --------------------------------------------------------------------------------------------------------------------------------------------------------
 tag("cost")
 lib.sg_new_pass()
+lib.sg_backdrop_budget(1e6)  # timed whatever it costs: at 4K a weak iGPU's blur is over the 3 ms budget and would step aside before the dim is timed
 for w, h_ in ((1920, 1080), (2560, 1440), (3840, 2160)):
     s = Screen("B8G8R8A8_UNORM", w, h_)
     image = np.zeros((h_, w, 3)) + 0.4

@@ -12,6 +12,7 @@
 
 #include "backdrop.h"
 #include "core.h"
+#include "exposure.h"
 #include "services/kiln_ui.h"
 
 namespace kscreen {
@@ -72,6 +73,8 @@ public:
     // Low end: a backdrop whose fastest frame of a window of 31 (no effects in them) took longer than this, in ms, steps aside on this
     // swapchain (Kiln's menus dim the game themselves). kBackdropBudgetMs by default; tests set it.
     void set_backdrop_budget(float ms);
+    // The blur's exposure levelling (chain.h): tests and diagnostics.
+    ExposureStatus backdrop_exposure() const;
 
 private:
     struct Impl;

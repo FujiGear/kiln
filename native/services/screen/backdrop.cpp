@@ -149,6 +149,7 @@ bool Backdrop::compose(double now, bool can_draw, BackdropFrame& f) {
     f.mode = current_.mode;
     f.weight = shown_;
     f.look = to_gpu(current_);
+    f.now = now;
     return f.weight > 0;
 }
 

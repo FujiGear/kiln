@@ -22,6 +22,7 @@ struct BackdropFrame {
     uint32_t mode = KILN_SCREEN_BACKDROP_NONE;  // what was asked for: BLUR or DIM (the pass may draw BLUR as DIM)
     float weight = 0;                          // fade level x strength, 0..1
     GpuLook look{};
+    double now = 0;                            // compose's clock (seconds): the exposure levelling's frame times (chain.cpp)
 };
 
 // The game's frosted glass: highlights soft-clipped from 0.6 with a 0.4 shoulder before the blur (data/frosted-glass.json of the

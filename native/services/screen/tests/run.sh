@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and runs kiln.screen's host tests: the effect list and the backdrop's requests, no game, no GPU, no Wine. On a GPU: build.sh, then test_gpu.py.
+# Builds and runs kiln.screen's host tests: the effect list, the backdrop's requests and its exposure levelling, no game, no GPU, no Wine. On a GPU: build.sh, then test_gpu.py.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
@@ -14,3 +14,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -I"$he
 "$out/test_backdrop_asan"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread -I"$here/../../../core/abi" -I"$here/.." "$here/test_backdrop.cpp" "$here/../backdrop.cpp" "$here/../core.cpp" -o "$out/test_backdrop_tsan"
 "$out/test_backdrop_tsan" | tail -1
+# the blurred backdrop's exposure levelling (exposure.cpp)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -I"$here/../../../core/abi" -I"$here/.." "$here/test_exposure.cpp" "$here/../exposure.cpp" -o "$out/test_exposure_asan"
+"$out/test_exposure_asan"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread -I"$here/../../../core/abi" -I"$here/.." "$here/test_exposure.cpp" "$here/../exposure.cpp" -o "$out/test_exposure_tsan"
+"$out/test_exposure_tsan" | tail -1
