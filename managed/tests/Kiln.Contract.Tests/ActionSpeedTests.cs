@@ -802,6 +802,21 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     }
 
     [Fact]
+    public void A_combo_result_is_a_sealed_class_without_public_construction()
+    {
+        var type = typeof(GameComboSpeed);
+        Assert.True(type.IsClass);
+        Assert.True(type.IsSealed);
+        Assert.Empty(type.GetConstructors());
+    }
+
+    [Fact]
+    public void A_combo_result_has_no_positional_deconstruction()
+    {
+        Assert.Null(typeof(GameComboSpeed).GetMethod("Deconstruct"));
+    }
+
+    [Fact]
     public void A_combo_result_has_a_non_null_display_name()
     {
         var result = ActionSpeed.GameComboSpeedWith(new ItemId(0x52), []);

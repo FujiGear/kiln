@@ -419,6 +419,8 @@ plays it with the attack held (the first registered opportunity wins), and answe
 default time per attack over the player's: Heavy Hitter on a greatsword 1.1098, Swift Blades on a one-handed sword 1.1446,
 1 when no node of the player's changes it), the swings (`Links`, `DefaultLinks`), the combo times (`DefaultCombo`,
 `Combo`) and the nodes whose hand-overs it took (`SkillNodes`, `SkillNames`), with a never-null `DisplayName` label.
+`GameComboSpeed` is a sealed class with get-only properties, no public constructor and no `Deconstruct`: obtain it from
+these reads and access its named properties, so future versions can add details without breaking callers.
 `GameComboSpeedWith(weapon, nodes)` asks the same for any node ids. Null when the item has no light-attack combo (tools,
 bows) or the read is not available here.
 Server or host, tick thread. A mod that copies a game skill can show the game's number and leave its own multiplier off
