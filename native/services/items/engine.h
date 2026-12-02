@@ -240,6 +240,8 @@ struct Job {
     KilnItemsRequest r{};
     uint32_t dye = 0;          // v7 KILN_ITEMS_DYE (from KilnItemsRequestEx)
     float durability = 1.0f;   // v7 KILN_ITEMS_DURABILITY
+    uint32_t old_item = 0;     // KILN_ITEMS_REPLACE_LINKED (KilnItemsReplaceRequest, 0.2.0-dev.32.12): the item replaced
+    uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have
 };
 
 // A Fuel request (set / add / fill) or one keep-full entry, as the program sees it.
@@ -257,6 +259,10 @@ bool verify_access(const uint64_t* it, const int* singleton_slots, const int* ac
 
 // With the equipment program's current player entity; owns fault cleanup and never rolls back after commit starts.
 bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t* tx, KilnItemsEquipResult* result, unsigned long* code);
+
+// KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.12): the request is a whole KilnItemsReplaceRequest naming the old item (slot,
+// item entity, item, a stamp), with no RECIPE or REPLACE and its reserved words 0. submit's check; tested on the host.
+bool replace_linked_request_valid(const KilnItemsRequest* r);
 
 // Runs one give / take inside the program update. tx: E.tx_size bytes, 16-aligned.
 bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res, unsigned long* code);

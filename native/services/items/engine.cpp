@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "instances.h"
 #include "pide.h"
+#include "received.h"
 #include "upgrade_logic.h"
 #include "equip_logic.h"
 #include "storage_guard.h"
@@ -247,16 +248,17 @@ const uint8_t* stack_at(const Access& a, uint64_t slot) {
     return inv ? inv + 12 * KILN_SLOT_INDEX(slot) : nullptr;
 }
 
-// KILN_ITEMS_REPLACE (v7): the slot must hold exactly this one item entity of this item; read before the transaction.
+// KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.12): the slot must hold exactly this one item
+// entity of `old_item` (REPLACE: the request's item); read before the transaction.
 // The re-creation destroys the old item entity, so worn or held gear (a player's equipment slots and the item in hand,
 // as moves protect them, or ItemState IsEquipped) and gear with a gem slot (ItemState HasWeaponGemSlot: a gem in it would
 // be destroyed with its carrier) are refused; the caller's earlier read may be a step old.
-bool replace_source_ok(const Access& a, const KilnItemsRequest& r, KilnItemsResult* res) {
+bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_item, KilnItemsResult* res) {
     const uint8_t* st = stack_at(a, r.slot);
     if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot)), false;
     const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4), pide = rd<uint32_t>(st, 8);
-    if (id != r.item || cnt != 1)
-        return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, r.item), false;
+    if (id != old_item || cnt != 1)
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, old_item), false;
     if (pide != r.pide)
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item entity %u, not %u", pide, r.pide), false;
     PlayerGuard g;
@@ -275,11 +277,12 @@ bool replace_source_ok(const Access& a, const KilnItemsRequest& r, KilnItemsResu
     return true;
 }
 
-// The take half of a REPLACE on the give's transaction: exactly one op 1 (take) of `r.pide` out of `r.slot`.
-bool replace_take(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnItemsResult* res) {
+// The take half of a REPLACE (or REPLACE_LINKED) on the give's transaction: exactly one op 1 (take) of `r.pide` out of
+// `r.slot`.
+bool replace_take(const Access& a, const KilnItemsRequest& r, uint32_t old_item, uint8_t* tx, KilnItemsResult* res) {
     (void)a;
     Result12 out{};
-    E.remove_items(&out, tx, r.entity, r.item, r.slot, 1);
+    E.remove_items(&out, tx, r.entity, old_item, r.slot, 1);
     const Ops ops = ops_of(tx);
     uint32_t takes = 0;
     bool exact = true;
@@ -296,9 +299,26 @@ bool replace_take(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnI
     return true;
 }
 
+// A REPLACE_LINKED give's commit (createPide inside it, as any give's) with its declaration set on this thread: cleared
+// however the commit ends (a fault inside it unwinds through the __finally to run_job's handler).
+void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
+    replaced_begin(d);
+    __try {
+        pide_commit(tx, E.commit, o);
+    } __finally {
+        replaced_end();
+    }
+}
+
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
-    const bool replace = (r.flags & KILN_ITEMS_REPLACE) != 0;
+    // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.12) gives a mod's new item in place of a named one,
+    // checked against Kiln's own stamp of it, and the commit names it in the new item's items-received row
+    const bool linked = (r.flags & KILN_ITEMS_REPLACE_LINKED) != 0;
+    const bool replace = linked || (r.flags & KILN_ITEMS_REPLACE) != 0;
+    const uint32_t old_item = linked ? job.old_item : r.item;
+    if (linked && !instances_on())
+        return fail(res, KILN_ITEMS_UNAVAILABLE, "item instances are off: the replaced item's stamp cannot be checked");
     const auto* setup = static_cast<const uint8_t*>(other(a, A_SETUP, r.entity));
     if (!setup) return fail(res, KILN_ITEMS_NO_INVENTORY, "entity %u has no inventory (no InventorySetup)", r.entity);
     if (!setup[E.setup_initialized])
@@ -311,8 +331,18 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     const bool gear = (rd<uint32_t>(info, E.item_flags) & 2u) != 0;
     if (!storage_accepts(r.entity, r.item, gear, r.slot))
         return fail(res, KILN_ITEMS_FILTERED, "the player storage filter refuses item 0x%08x", r.item);
-    if (replace && !gear) return fail(res, KILN_ITEMS_REFUSED, "item 0x%08x is no gear (no item entity to re-create)", r.item);
-    if (replace && !replace_source_ok(a, r, res)) return;
+    if (replace && !linked && !gear)
+        return fail(res, KILN_ITEMS_REFUSED, "item 0x%08x is no gear (no item entity to re-create)", r.item);
+    if (linked && gear && r.count != 1)
+        return fail(res, KILN_ITEMS_REFUSED, "one piece of gear replaces one item: count %u, not 1", r.count);
+    if (linked && (!r.slot || !r.pide))
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "the replaced item needs its slot and item entity");
+    if (replace && !replace_source_ok(a, r, old_item, res)) return;
+    // the item named must be the item entity Kiln stamped: a forged, stale or destroyed one's stamp is not its stamp now
+    const uint32_t old_stamp = linked ? stamp_for(r.pide, old_item) : 0;
+    if (linked && (job.old_stamp == 0 || old_stamp != job.old_stamp))
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u is not the item named (stamp %u is not its stamp)", r.pide,
+                    job.old_stamp);
     const bool player = r.entity >= 1 && r.entity <= kMaxPlayer;
     uint8_t flags = 0;
     if ((r.flags & KILN_ITEMS_NOTIFY) && player) flags |= 0x01;  // PickupEvent + "+N" popup
@@ -321,7 +351,7 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     fill_setup(a, r, flags, s);
     E.tx_ctor(tx);
     E.tx_init(tx, s);
-    if (replace && !replace_take(a, r, tx, res)) {  // nothing of the give runs: roll the take back
+    if (replace && !replace_take(a, r, old_item, tx, res)) {  // nothing of the give runs: roll the take back
         E.rollback(tx);
         E.free_arrays(tx);
         res->change_count = 0;
@@ -361,7 +391,10 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
         o.item = r.item;
         o.dye = job.dye;
         o.durability = job.durability;
-        pide_commit(tx, E.commit, o);  // createPide runs inside the commit
+        if (linked)  // the commit hook names the old item in the new item's rows only if this commit's op list takes exactly it
+            commit_replaced(tx, o, ReplacedDecl{r.entity, r.pide, old_stamp, old_item, r.slot, r.item});
+        else
+            pide_commit(tx, E.commit, o);  // createPide runs inside the commit
     } else {
         E.rollback(tx);
     }
@@ -374,7 +407,7 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     if (queued != res->done) {  // the op list and the result disagree: report it, trust the game's count
         std::snprintf(res->message, sizeof res->message, "note: %u queued vs %u reported", queued, res->done);
     }
-    if (commit && replace) stamp_destroyed(r.pide, r.item);  // v7: the old item entity is gone (a tombstone from now on)
+    if (commit && replace) stamp_destroyed(r.pide, old_item);  // v7: the old item entity is gone (a tombstone from now on)
     if (commit && gear) {  // the game created each item entity at commit
         for (uint32_t i = 0; i < res->change_count; ++i) {
             if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
@@ -1234,6 +1267,14 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
     return true;
 }
 }  // namespace
+
+// KILN_ITEMS_REPLACE_LINKED's request (engine.h)
+bool replace_linked_request_valid(const KilnItemsRequest* r) {
+    if (!r || !(r->flags & KILN_ITEMS_REPLACE_LINKED) || r->size < sizeof(KilnItemsReplaceRequest)) return false;
+    const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
+    return r->slot && r->pide && rr->old_item && rr->old_stamp && !rr->reserved[0] && !rr->reserved[1] &&
+           !rr->ex.reserved[0] && !rr->ex.reserved[1] && !(r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_REPLACE));
+}
 
 // ---- guarded entry points ----
 
