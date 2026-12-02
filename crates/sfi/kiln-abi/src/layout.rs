@@ -973,8 +973,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, reader_mask) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, account) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, text_len) == 24);
-    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, reserved) == 28);
-    assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatApi>() == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, tag2) == 28);
+    assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatApi>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_chat::KilnChatApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, subscribe) == 8);
@@ -989,6 +989,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, send_by) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, say_by) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, inject_by) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, send_tagged_by) == 104);
     assert!(core::mem::size_of::<crate::services::kiln_client::KilnClientState>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_client::KilnClientState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client::KilnClientState, size) == 0);
@@ -7017,7 +7018,18 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiPointer, y) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiPointer, held) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiPointer, reserved) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1104);
+    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiChatLines>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiChatLines>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, operation) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, link) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, flags) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, changes) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, data_len) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, data) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, reason) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiChatLines, reserved) == 36);
+    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1112);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, status) == 8);
@@ -7157,6 +7169,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, popups) == 1080);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, window_state) == 1088);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, claim_back) == 1096);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, chat_lines) == 1104);
     assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiTickApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiTickApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTickApi, header) == 0);

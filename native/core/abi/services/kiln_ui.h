@@ -18,7 +18,8 @@
  * then pointer, drag_source and drop_target (0.2.0-dev.30.3): the pointer and held buttons, and drag and drop between
  * widgets, for frame callbacks, then popups (0.2.0-dev.31.9): the game's popup panels, then window_state (0.2.0-dev.31.16,
  * issue 149): a window's place and whether the player drags or resizes it, for window docking, then claim_back
- * (0.2.0-dev.32.2): the Kiln shell handles Escape and a controller's B itself (its Back stack).
+ * (0.2.0-dev.32.2): the Kiln shell handles Escape and a controller's B itself (its Back stack), then chat_lines (GitHub
+ * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -965,6 +966,45 @@ typedef struct KilnUiPointer {
     uint32_t reserved;
 } KilnUiPointer;    /* 24 bytes */
 
+/* Issue #44 phase 2: internal Kiln.Ui transport for Kiln's rich chat lines (kiln:chatlines v1), NOT for native plugins.
+ * Appended after claim_back at byte 1104. kiln.ui draws a Kiln line of the game's chat (tag1 0, tag2 the line's id) with
+ * the game's own markup and an exact line colour when its RichLine is known; every other line is the game's. The caller
+ * sets size and operation:
+ *  1 put: data/data_len = one RichLine body (kiln:chatlines message 2: the bytes after the channel's message id, as
+ *    received) for server link `link` (a link other than the current one first forgets the old link's lines).
+ *    KILN_ERR_INVALID_ARGUMENT: the body breaks a rule of the format (reason = which); KILN_ERR_UNAVAILABLE: rich lines
+ *    are off (the player's switch, the build, the crash guard, a fault).
+ *  2 reset: forget every line; link = the server link the next lines belong to (0: none).
+ *  3 features: out flags = what the player's chat can show now (KILN_UI_CHAT_FEATURE_*, the Caps message's flags) and
+ *    changes = a count that moves whenever flags change (a fault, the crash guard), so the caller sends Caps again.
+ *  4 keylabels: replace the reader-local binding-id -> display-label map (no RichLine body is changed). data/data_len
+ *    holds u16 count (0..256), then (u8 id byte count, UTF-8 id, u8 label byte count, UTF-8 label) per entry; id 1..64 B,
+ *    label 1..32 B, strict UTF-8 without controls, unique ids, no trailing bytes. At most 25090 bytes. Invalid input is
+ *    refused atomically (KILN_ERR_INVALID_ARGUMENT); the old map stays. Kiln.Ui feeds it on service ticks.
+ * Any thread. No game pointer and no chat text crosses it outward; nothing is logged of a line. */
+enum {
+    KILN_UI_CHAT_LINES_PUT = 1u,
+    KILN_UI_CHAT_LINES_RESET = 2u,
+    KILN_UI_CHAT_LINES_FEATURES = 3u,
+    KILN_UI_CHAT_LINES_KEYLABELS = 4u,
+};
+enum {
+    KILN_UI_CHAT_FEATURE_RICH = 1u << 0,       /* Kiln lines drawn with the game's markup (bold, italic, style colours, images) */
+    KILN_UI_CHAT_FEATURE_LINECOLOR = 1u << 1,  /* a line's own colour, exact */
+    KILN_UI_CHAT_FEATURE_CLICK = 1u << 2,      /* clickable lines (phase 3; not yet) */
+    KILN_UI_CHAT_FEATURE_LOG = 1u << 3,        /* the scrollback panel (phase 4; not yet) */
+};
+typedef struct KilnUiChatLines {
+    uint32_t size, operation;
+    uint32_t link;           /* put, reset: the server link */
+    uint32_t flags;          /* features (out): KILN_UI_CHAT_FEATURE_* */
+    uint32_t changes;        /* features (out) */
+    uint32_t data_len;       /* put: body bytes (at most 16 KiB); keylabels: local map bytes (at most 25090) */
+    const uint8_t* data;     /* put: the unchanged RichLine body; keylabels: the reader-local label map */
+    uint32_t reason;         /* put (out): 0, or the decoder's refusal (native/services/ui/chat_rich_wire.h Error) */
+    uint32_t reserved;
+} KilnUiChatLines;           /* 40 bytes */
+
 typedef struct KilnUiApi {
     KilnServiceHeader header; /* { sizeof(KilnUiApi), KILN_UI_VERSION } */
     KilnResult(KILN_CALL* status)(KilnUiStatus* out);
@@ -1446,6 +1486,10 @@ typedef struct KilnUiApi {
      * a host that stops drawing (unloaded, faulted) never leaves Escape dead. A text field still gets Escape first.
      * Kiln.Ui's call: refused for native plugins (UNAVAILABLE). Any thread. */
     KilnResult(KILN_CALL* claim_back)(void);
+    /* Additive size-guarded tail (GitHub issue 44 phase 2; check header.size >= offsetof(KilnUiApi, chat_lines) +
+     * sizeof(void*) and the pointer): Kiln.Ui's rich chat lines (KilnUiChatLines). Native plugins are refused
+     * (KILN_ERR_UNAVAILABLE). INVALID_ARGUMENT: NULL, size too small, an unknown operation or a bad body. */
+    KilnResult(KILN_CALL* chat_lines)(KilnUiChatLines* io);
 } KilnUiApi;
 
 /* ====================================================================================================================

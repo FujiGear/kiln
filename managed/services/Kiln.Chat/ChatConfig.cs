@@ -13,6 +13,8 @@ internal static class ChatConfig
     private static string? _path;
     private static DateTime _stamp;
     private static UnknownCommandPolicy? _unknownCommands;
+    private static bool? _rich, _plainClickHints;
+    private static IReadOnlyDictionary<string, ChatText>? _prefixes;
 
     public static string? FilePath
     {
@@ -42,6 +44,47 @@ internal static class ChatConfig
         }
     }
 
+    /// <summary>The file's <c>"rich"</c>: false sends every line plain (no kiln:chatlines RichLine); null when it doesn't say.</summary>
+    public static bool? Rich
+    {
+        get
+        {
+            lock (Lock)
+            {
+                Refresh();
+                return _rich;
+            }
+        }
+    }
+
+    /// <summary>The file's <c>"plainClickHints"</c>: a rich line's plain text ends with its run commands in brackets
+    /// (" (/home)"); null when it doesn't say (on).</summary>
+    public static bool? PlainClickHints
+    {
+        get
+        {
+            lock (Lock)
+            {
+                Refresh();
+                return _plainClickHints;
+            }
+        }
+    }
+
+    /// <summary>The file's <c>"prefixes"</c>: mod id (or "kiln") -> the prefix of its rich lines (markup, ChatText.Parse);
+    /// null when it doesn't say.</summary>
+    public static IReadOnlyDictionary<string, ChatText>? Prefixes
+    {
+        get
+        {
+            lock (Lock)
+            {
+                Refresh();
+                return _prefixes;
+            }
+        }
+    }
+
     private static void Refresh()
     {
         var path = FilePath;
@@ -58,6 +101,8 @@ internal static class ChatConfig
         _path = path;
         _stamp = stamp;
         _unknownCommands = null;
+        _rich = _plainClickHints = null;
+        _prefixes = null;
         if (stamp == default) return;
         try
         {
@@ -70,6 +115,8 @@ internal static class ChatConfig
             if (error is not null) Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {path}: {error}");
             else if (_unknownCommands is { } u)
                 Backend.Current.Log(0, LogLevel.Info, $"kiln.chat: {path}: unknown commands {(u == UnknownCommandPolicy.Reply ? "get Kiln's reply" : "pass through")}");
+            (_rich, _plainClickHints, _prefixes) = ParseRich(doc.RootElement, out var errors);
+            foreach (var msg in errors) Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {path}: {msg}");
         }
         catch (Exception e)
         {
@@ -98,6 +145,47 @@ internal static class ChatConfig
         return null;
     }
 
+    /// <summary>The rich-line keys of a chat.json root (GitHub issue 44 phase 2): <c>"rich"</c>, <c>"plainClickHints"</c>
+    /// (booleans) and <c>"prefixes"</c> (an object of mod id -> markup). A bad value is reported and left out.</summary>
+    internal static (bool? Rich, bool? PlainClickHints, IReadOnlyDictionary<string, ChatText>? Prefixes) ParseRich(JsonElement root,
+        out List<string> errors)
+    {
+        errors = [];
+        bool? rich = null, hints = null;
+        Dictionary<string, ChatText>? prefixes = null;
+        if (root.ValueKind != JsonValueKind.Object) return (null, null, null);
+        foreach (var p in root.EnumerateObject())
+        {
+            switch (p.Name)
+            {
+                case "rich" or "plainClickHints":
+                    if (p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    {
+                        errors.Add($"{p.Name} must be true or false, not {p.Value.GetRawText()}; ignored");
+                        break;
+                    }
+                    if (p.Name == "rich") rich = p.Value.GetBoolean();
+                    else hints = p.Value.GetBoolean();
+                    break;
+                case "prefixes":
+                    if (p.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        errors.Add("prefixes must be an object of mod id -> markup; ignored");
+                        break;
+                    }
+                    prefixes = new Dictionary<string, ChatText>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var e in p.Value.EnumerateObject())
+                    {
+                        if (e.Value.ValueKind != JsonValueKind.String) errors.Add($"prefixes.{e.Name} must be a string; ignored");
+                        else if (!ChatText.TryParse(e.Value.GetString()!, out var t, out var why)) errors.Add($"prefixes.{e.Name}: {why}; ignored");
+                        else prefixes[e.Name] = t;
+                    }
+                    break;
+            }
+        }
+        return (rich, hints, prefixes);
+    }
+
     /// <summary>Test hook: read the file again at the next use.</summary>
     internal static void ResetForTests()
     {
@@ -106,6 +194,8 @@ internal static class ChatConfig
             _path = null;
             _stamp = default;
             _unknownCommands = null;
+            _rich = _plainClickHints = null;
+            _prefixes = null;
         }
     }
 }

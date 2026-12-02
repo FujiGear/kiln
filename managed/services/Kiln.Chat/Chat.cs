@@ -123,7 +123,13 @@ public enum ServerLineStyle
 /// <param name="Account">The speaker's account id hash.</param>
 /// <param name="ReaderMask">Bit r set: reader r will not be sent this line (done with it, or it was not addressed to that reader).</param>
 /// <param name="Text">The line's text.</param>
-public readonly record struct ChatLine(uint Type, uint Connection, ulong Account, uint ReaderMask, string Text);
+public readonly record struct ChatLine(uint Type, uint Connection, ulong Account, uint ReaderMask, string Text)
+{
+    /// <summary>The line's tag2: a Kiln rich line's id (<c>0x80000000 | n</c>, the reader got its pieces on
+    /// <c>kiln:chatlines</c>), 0 for any other line, and 0 when this game build's sigdb does not say where the inbox keeps it
+    /// (or an older kiln-chat.dll). Since 0.2.0-dev.32.11.</summary>
+    public uint Tag2 { get; init; }
+}
 
 /// <summary>
 /// The server's text chat (service <c>kiln.chat</c>): see players' lines (and drop them), send server lines.
@@ -166,7 +172,7 @@ public static unsafe partial class Chat
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeStatus
+    internal struct NativeStatus
     {
         public uint Size;
         public byte ReceiveHooked, SendReady, R0, R1;
@@ -175,15 +181,15 @@ public static unsafe partial class Chat
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeLineInfo
+    internal struct NativeLineInfo
     {
         public uint Size, Type, Connection, ReaderMask;
         public ulong Account;
-        public uint TextLen, Reserved;
+        public uint TextLen, Tag2;  // Tag2: "reserved" (0) before 0.2.0-dev.32.11
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Table
+    internal struct Table
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<NativeMessage*, void*, byte>, void*, ulong*, int> Subscribe;
@@ -201,7 +207,7 @@ public static unsafe partial class Chat
     // the v1 table. Kept apart from Table: Services.Get takes a table that covers its type, so a kiln.chat without them (an
     // older kiln-chat.dll, the test kit's fake) is still the v1 table (review of G10: it was refused, Chat unavailable)
     [StructLayout(LayoutKind.Sequential)]
-    private struct TableTail
+    internal struct TableTail
     {
         public Table Base;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint*, int> SendBy;
@@ -209,8 +215,19 @@ public static unsafe partial class Chat
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, int> InjectBy;
     }
 
+    // since 0.2.0-dev.32.11 (issue 44 phase 2): send_by with a tag2 (a rich line's id), after the owned members
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableTagged
+    {
+        public TableTail Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint, uint*, int> SendTaggedBy;
+    }
+
     // kiln.chat with the owned members (the Gate records each line for the mod that sent it), else null
     private static TableTail* Owned(Table* t) => t->Header.Size >= (uint)sizeof(TableTail) ? (TableTail*)t : null;
+
+    // kiln.chat with send_tagged_by, else null (an older kiln-chat.dll, the test kit's fake: rich lines go plain)
+    private static TableTagged* Tagged(Table* t) => t->Header.Size >= (uint)sizeof(TableTagged) ? (TableTagged*)t : null;
 
     private static int SayAs(Table* t, uint speaker, NativeStr text, uint to) =>
         Owned(t) is var o && o != null ? o->SayBy(Services.CallerOwner, speaker, text, to) : t->Say(speaker, text, to);
@@ -228,6 +245,7 @@ public static unsafe partial class Chat
         ModCalls.OnRetire(mod =>
         {
             lock (Lock) Handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod));
+            lock (PrefixLock) ModPrefixes.Remove(mod.Info.Id);  // its rich lines' prefix (Styles.Prefix)
         });
     }
 
@@ -457,7 +475,7 @@ public static unsafe partial class Chat
             if (rc == NotFound) return null;
             Check(rc, "Chat.Diagnostics.LastLine");
             var len = (int)Math.Min(info.TextLen, (uint)MaxBytes);
-            return new ChatLine(info.Type, info.Connection, info.Account, info.ReaderMask, Encoding.UTF8.GetString(buf, len));
+            return new ChatLine(info.Type, info.Connection, info.Account, info.ReaderMask, Encoding.UTF8.GetString(buf, len)) { Tag2 = info.Tag2 };
         }
     }
 

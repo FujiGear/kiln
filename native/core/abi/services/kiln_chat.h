@@ -77,7 +77,8 @@ typedef struct KilnChatLineInfo {
     uint32_t reader_mask;   /* bit r set = reader r will not be sent this line (done, or not addressed) */
     uint64_t account;
     uint32_t text_len;      /* full length; the copy is cut to the buffer */
-    uint32_t reserved;
+    uint32_t tag2;          /* since 0.2.0-dev.32.11 (was reserved, always 0): the line's tag2 (a Kiln rich line's id,
+                             * send_tagged_by), 0 when this build's sigdb has no chat/node.tag2 */
 } KilnChatLineInfo;
 
 typedef struct KilnChatApi {
@@ -108,6 +109,12 @@ typedef struct KilnChatApi {
     KilnResult(KILN_CALL* send_by)(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t* delivered);
     KilnResult(KILN_CALL* say_by)(KilnOwner owner, KilnEntity speaker, KilnStr text, KilnEntity to);
     KilnResult(KILN_CALL* inject_by)(KilnOwner owner, uint32_t connection, KilnStr text);
+    /* ---- since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2. The line is the
+     * same notice as send's (type 4, tag1 0, so a client's renderer draws its text alone and ignores tag2), stored with
+     * tag2 = `tag2`: Kiln.Chat puts a rich line's id there (0x80000000 | n), after it sent that reader the line's
+     * components on kiln:chatlines. For Kiln.Chat's own use; a plugin sends with send / send_by. Recorded as send_by.
+     * Same threads and results as send. Check header.size before calling it. */
+    KilnResult(KILN_CALL* send_tagged_by)(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t tag2, uint32_t* delivered);
 } KilnChatApi;
 
 #ifdef __cplusplus

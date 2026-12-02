@@ -1,0 +1,287 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "GitHub #44 phases 2-4 on the client (dev.32 lanes chat-design, chat-rich-native; out/chat-design/DESIGN.md sections 1 and 9). The chat's line renderer LineRender(ui, line, age, ...) (HUD and Social callers) escapes the line's name and text with LineEscape (the UI's %k formatter, escape char '\\\\' over '<'; about 40 callers), then builds the line's text object with NativeTextLine and draws it. Kiln hooks neither function's entry (Building Tools scans NativeTextLine's first bytes; docs/kiln/engines/README.md): kiln.ui's rich lines are two mid hooks inside LineRender, at the return point of its text escape (LineTextEscapeReturn: rbx is the line, rax LineEscape's result {u8 error; ...; GameText at lr.text_result_text - lr.text_result}) and of its main NativeTextLine call (LineTextReturn: the text object at rbp + lr.textobj, whose colour, flags and bits sit where the main menu footer's do relative to ui/footer.text; the bit values from the footer's own code, @chatui/TextColorBits). The markup vocabulary is the game's: the alias table its tag parser searches (MarkupTags: {name, path} string views, the path 'namedStyles/<style>/<style>' or a font variant) and the legacy image names (MarkupImages: {legacy, new}). Line layout captured from LineRender's own reads. Checked static on clients 26430625, 27054636, 27063612 (native/services/ui/tests/chat_sigdb_test.py; out/chat-rich-native/static-proofs.txt). ClientReceiveAddLine: the return point of the client's ChatMessageServerMessage handler's ChatLogAdd call, for the scrollback tap (chat.ui.log, phase 4); HudLineReturn / SocialLineReturn and UiNodeRect for clickable lines (chat.ui.click, phase 3).",
+  "symbols": {
+    "chatui/LineRender": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 55 56 57 41 56 41 57 48 8D A8 88 FC FF FF"
+        }
+      ]
+    },
+    "chatui/LineEscape": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 7C 24 18 55 48 8D AC 24 30 FC FF FF 48 81 EC D0 04 00 00 48 8D 45 C8"
+        }
+      ]
+    },
+    "chatui/LineTextEscapeReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 256
+          },
+          "pattern": "48 8D 53 {chatui/line.name:d8} 4C 89 7C 24 ?? 48 8D 4D ?? F2 0F 10 7C 24 ?? 33 FF E8 {chatui/LineEscape:rel32} 48 8D 93 {chatui/line.text:d32} 48 8D 4D {chatui/lr.text_result:d8} E8 {chatui/LineEscape:rel32}",
+          "offset": 42
+        }
+      ]
+    },
+    "@chatui/LineRender.fields": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 512
+          },
+          "pattern": "4C 8B 83 {chatui/line.account:d32} 4D 85 C0 74 ?? 48 85 D2 74"
+        },
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 512
+          },
+          "pattern": "0F B6 83 {chatui/line.type:d32} F2 0F 11 4D ?? 0F 11 54 24 ?? F2 0F 10 4A 10 F2 0F 11 4D ?? 0F 10 02 0F 11 45 ?? 83 F8 05 0F 87"
+        },
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 1024
+          },
+          "pattern": "39 BB {chatui/line.tag1:d32} 74 ?? 8B 93 {chatui/line.tag1:d32} 4C 8D 8B {chatui/line.tag2:d32} 4C 8D 45"
+        }
+      ]
+    },
+    "chatui/LineTextReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 4096
+          },
+          "pattern": "41 B1 01 F2 0F 11 7C 24 ?? 4C 8B C7 48 8D 8D {chatui/lr.textobj:d32} F3 45 0F 59 C0 F3 44 0F 59 05 ?? ?? ?? ?? E8 {ui/NativeTextLine:rel32} 48 8B 8D {chatui/lr.textobj_node:d32}",
+          "offset": 38
+        }
+      ]
+    },
+    "chatui/HudLineReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/HudChatWindow",
+            "size": 8192
+          },
+          "pattern": "48 8B D7 49 8B CD E8 {chatui/LineRender:rel32}",
+          "offset": 11
+        }
+      ]
+    },
+    "chatui/SocialLineReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/SocialChat",
+            "size": 16384
+          },
+          "pattern": "49 8B D5 48 8B CF E8 {chatui/LineRender:rel32}",
+          "offset": 11
+        }
+      ]
+    },
+    "chatui/ClientReceiveAddLine": {
+      "find": [
+        {
+          "pattern": "48 89 9D ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 E8 {chat/ChatLogAdd:rel32}",
+          "offset": 19
+        }
+      ]
+    },
+    "@chatui/LineRender.escape": {
+      "comment": "LineRender's use of the text escape's result: error byte at the result's start, GameText at lr.text_result_text (cmp byte [rbp+r], dil; lea rax, [rbp+t]; the escaped text when the byte is 0). Displacements are signed bytes.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 512
+          },
+          "pattern": "40 38 7D {chatui/lr.text_result:d8} 48 8D 45 {chatui/lr.text_result_text:d8} 0F 11 45 ?? 4C 89 7C 24 ?? 48 8D 54 24"
+        }
+      ]
+    },
+    "@chatui/TextColorBits": {
+      "comment": "The main menu footer's own colour write on its NativeTextLine object (its build-number line, right after ui/MainMenuFooterBuildLine; the legal line repeats the same code further on): and eax, 0xFFFFFF; or byte [rbp+footer.text_bits], color_bit; or eax, 0x7F000000; mov [rbp+footer.text_color], eax; ...; or dx, color_flag (the flags word at footer.text_flags). Kiln sets a chat line's colour the same way.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MainMenuFooterBuildLine",
+            "size": 96
+          },
+          "pattern": "25 FF FF FF 00 80 8D ?? ?? ?? ?? {chatui/textobj.color_bit:d8} 0D 00 00 00 7F 89 85 ?? ?? ?? ?? 66 83 CA {chatui/textobj.color_flag:d8}"
+        }
+      ]
+    },
+    "chatui/MarkupTagLookup": {
+      "comment": "The markup tag parser's alias search: MarkupTags is its table of {name, path} string views (stride markup.tag_stride, markup.tag_count entries; name at +0, path at markup.tag_path).",
+      "find": [
+        {
+          "pattern": "4C 8D 3D {chatui/MarkupTags:rel32} 33 DB 4D 8B F7 8B FB 41 0F 10 06 48 8D 55 ?? 48 8D 4D ?? 66 0F 7F 75 ?? 0F 29 45 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 48 FF C7 49 83 C6 {chatui/markup.tag_stride:d8} 48 83 FF {chatui/markup.tag_count:d8} 72"
+        }
+      ]
+    },
+    "@chatui/MarkupTagLookup.entry": {
+      "comment": "After a match: the entry's path string view (pointer at markup.tag_path).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/MarkupTagLookup",
+            "size": 128
+          },
+          "pattern": "48 C1 E7 05 42 0F 10 4C 3F {chatui/markup.tag_path:d8} 4A 8B 5C 3F"
+        }
+      ]
+    },
+    "chatui/MarkupImageLookup": {
+      "comment": "The <img> tag's legacy name search: MarkupImages is its table of {legacy, new} string views (stride markup.image_stride, markup.image_count entries); a legacy name is what the parser accepts.",
+      "find": [
+        {
+          "pattern": "4C 8D 3D {chatui/MarkupImages:rel32} 49 8B FF 33 DB ?? ?? 0F 10 07 48 8D 55 ?? 48 8D 4D ?? 66 0F 7F 75 ?? 0F 29 45 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 48 FF C3 48 83 C7 {chatui/markup.image_stride:d8} 48 83 FB {chatui/markup.image_count:d8} 72"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "chatui/line.name": {
+      "min_votes": 1
+    },
+    "chatui/line.text": {
+      "min_votes": 1
+    },
+    "chatui/line.account": {
+      "min_votes": 1
+    },
+    "chatui/line.type": {
+      "min_votes": 1
+    },
+    "chatui/line.tag1": {
+      "min_votes": 2
+    },
+    "chatui/line.tag2": {
+      "min_votes": 1
+    },
+    "chatui/lr.textobj": {
+      "min_votes": 1
+    },
+    "chatui/lr.textobj_node": {
+      "min_votes": 1
+    },
+    "chatui/lr.text_result": {
+      "min_votes": 2
+    },
+    "chatui/lr.text_result_text": {
+      "min_votes": 1
+    },
+    "chatui/textobj.color_bit": {
+      "min_votes": 1
+    },
+    "chatui/textobj.color_flag": {
+      "min_votes": 1
+    },
+    "chatui/markup.tag_stride": {
+      "min_votes": 1
+    },
+    "chatui/markup.tag_count": {
+      "min_votes": 1
+    },
+    "chatui/markup.tag_path": {
+      "min_votes": 1
+    },
+    "chatui/markup.image_stride": {
+      "min_votes": 1
+    },
+    "chatui/markup.image_count": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "chat.ui.rich": {
+      "symbols": [
+        "chatui/LineRender",
+        "chatui/LineEscape",
+        "chatui/LineTextEscapeReturn",
+        "@chatui/LineRender.fields",
+        "@chatui/LineRender.escape",
+        "chatui/MarkupTagLookup",
+        "@chatui/MarkupTagLookup.entry",
+        "chatui/MarkupTags"
+      ],
+      "constants": [
+        "chatui/line.text",
+        "chatui/line.tag1",
+        "chatui/line.tag2",
+        "chatui/line.type",
+        "chatui/line.account",
+        "chatui/lr.text_result",
+        "chatui/lr.text_result_text",
+        "chatui/markup.tag_stride",
+        "chatui/markup.tag_count",
+        "chatui/markup.tag_path"
+      ]
+    },
+    "chat.ui.images": {
+      "symbols": [
+        "chatui/MarkupImageLookup",
+        "chatui/MarkupImages"
+      ],
+      "constants": [
+        "chatui/markup.image_stride",
+        "chatui/markup.image_count"
+      ]
+    },
+    "chat.ui.linecolor": {
+      "symbols": [
+        "chatui/LineTextReturn",
+        "ui/NativeTextLine",
+        "ui/MainMenuFooterBuildLine",
+        "@chatui/TextColorBits"
+      ],
+      "constants": [
+        "chatui/lr.textobj",
+        "ui/footer.text",
+        "ui/footer.text_color",
+        "ui/footer.text_flags",
+        "ui/footer.text_bits",
+        "chatui/textobj.color_bit",
+        "chatui/textobj.color_flag",
+        "chatui/line.tag2"
+      ]
+    },
+    "chat.ui.click": {
+      "symbols": [
+        "chatui/LineRender",
+        "chatui/LineTextReturn",
+        "ui/NativeTextLine",
+        "ui/UiNodeRect",
+        "chatui/HudLineReturn",
+        "chatui/SocialLineReturn",
+        "@chatui/LineRender.fields"
+      ],
+      "constants": [
+        "chatui/lr.textobj",
+        "chatui/lr.textobj_node",
+        "chatui/line.tag2",
+        "ui/sys.frame_arg",
+        "ui/sys.viewport",
+        "ui/sys.px_per_unit"
+      ]
+    },
+    "chat.ui.log": {
+      "symbols": [
+        "chat/ChatLogAdd",
+        "chatui/ClientReceiveAddLine"
+      ],
+      "constants": []
+    }
+  }
+}

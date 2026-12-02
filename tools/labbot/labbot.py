@@ -310,7 +310,7 @@ class Bot:
 
     def told(self, since=0):
         """The server's chat lines to this bot since line number `since` (a command's replies, "[Server] ..."):
-        [{"n", "text", "mask", "connection"}].
+        [{"n", "text", "mask", "connection", "tag2"}] (tag2: a Kiln rich line's id, 0 otherwise).
         Two lines the server adds in the same step show only the second (labbot-test reads the newest inbox line)."""
         return self.lab.call("told", id=self.id, since=since)["lines"]
 

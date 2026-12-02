@@ -403,6 +403,7 @@ public static class KeyBindings
     private static KeyBinding[] _all = [];
     private static Dictionary<string, string> _saved = new(StringComparer.Ordinal);
     private static bool _loaded;
+    private static string? _loadedPath;
     internal const string MenuId = "kiln.menu";
 
     /// <summary>Registers <paramref name="id"/> ("mymod.toggle") with <paramref name="defaultKey"/> ("F8", "Ctrl+K").
@@ -528,25 +529,32 @@ public static class KeyBindings
     {
         lock (Lock)
         {
-            if (_loaded) return;
-            _loaded = true;
             var path = FilePath;
-            if (path is null || !File.Exists(path)) return;
-            try
+            if (_loaded && path == _loadedPath) return;
+            _loaded = true;
+            _loadedPath = path;
+            _saved = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (path is not null && File.Exists(path))
             {
-                var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+                try
                 {
-                    CommentHandling = JsonCommentHandling.Skip,
-                    AllowTrailingCommas = true,
-                });
-                if (root?["bindings"] is JsonObject o)
-                    foreach (var (k, v) in o)
-                        if (v?.GetValueKind() == JsonValueKind.String) _saved[k] = v.GetValue<string>();
+                    var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip,
+                        AllowTrailingCommas = true,
+                    });
+                    if (root?["bindings"] is JsonObject o)
+                        foreach (var (k, v) in o)
+                            if (v?.GetValueKind() == JsonValueKind.String) _saved[k] = v.GetValue<string>();
+                }
+                catch (Exception e)
+                {
+                    UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (using defaults)");
+                }
             }
-            catch (Exception e)
-            {
-                UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (using defaults)");
-            }
+            // A new profile must update existing registrations as well as bindings registered after the switch.
+            foreach (var b in _all)
+                b.Key = _saved.TryGetValue(b.Id, out var saved) && KeyChord.TryParse(saved, out var key) ? key : b.Default;
         }
     }
 

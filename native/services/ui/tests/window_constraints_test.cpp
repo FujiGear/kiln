@@ -52,7 +52,9 @@ static_assert(offsetof(KilnUiApi, popups) == offsetof(KilnUiApi, drop_target) + 
 static_assert(offsetof(KilnUiApi, window_state) == offsetof(KilnUiApi, popups) + sizeof(void*));
 // claim_back (0.2.0-dev.32.2) after it
 static_assert(offsetof(KilnUiApi, claim_back) == offsetof(KilnUiApi, window_state) + sizeof(void*));
-static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, claim_back) + sizeof(void*));
+// chat_lines (issue 44 phase 2, internal to Kiln.Ui) after it
+static_assert(offsetof(KilnUiApi, chat_lines) == offsetof(KilnUiApi, claim_back) + sizeof(void*));
+static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, chat_lines) + sizeof(void*));
 int main() {
     // Drawing off: no frame/context, just as KILN_UI_OVERLAY=0. Must not enter ImGui.
     kui_draw::t_set_next_window_size_constraints(300, 0, 300, 918);

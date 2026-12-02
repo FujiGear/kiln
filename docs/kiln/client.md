@@ -118,6 +118,10 @@ default, read by kiln.ui at start (top level only), shown in the launcher's Sett
 `"ui": {"chatCompletion": false}`: Tab completion of Kiln commands in the game's chat off
 ([chat-history.md](chat-history.md#tab-completion)); on by default (0.2.0-dev.29.22), needs Kiln on the server, read by kiln.ui at start
 (top level only), shown in the launcher's Settings.
+`"ui": {"chatRich": false}` (GitHub #44 phase 2): Kiln's rich lines in the game's chat off (a server's coloured,
+bold or image lines then show as plain text, and the server is told so); on by default, `KILN_CHAT_RICH=0/1` wins where
+it is set; read by kiln.ui at start (top level only). A build without sigdb feature `chat.ui.rich`, a fault, or a game that
+ended while Kiln's lines were drawn (`kiln/state/chat-rich.trying`: off for one start) turns them off by itself.
 `"ui": {"overlay": "off"}` (0.2.0-dev.29.18): Kiln's overlay drawing off, as `KILN_UI_OVERLAY=0` (which wins where it
 is set); `"auto"` by default; read by kiln.ui at start (top level only), shown in the launcher's Settings
 ([ui.md](ui.md#frame-generation-mods-and-drawing-off)).

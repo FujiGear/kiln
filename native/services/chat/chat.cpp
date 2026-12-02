@@ -71,7 +71,8 @@ using MarkSentFn = void(__fastcall*)(void* sys, void* node, uint32_t reader, uin
 
 struct SysOffsets {
     int64_t max_text = 0x400, inbox_tail = -1, inbox_count = -1, r_active = -1, r_gen = -1, r_pending = -1,
-            r_stride = -1, readers = -1, n_len = -1, n_handle = -1, n_account = -1, n_mask = -1, n_text = -1;
+            r_stride = -1, readers = -1, n_len = -1, n_handle = -1, n_account = -1, n_mask = -1, n_text = -1,
+            n_tag2 = -1;  // optional (chat/node.tag2): last_line reports a line's tag2
 } C;
 struct PlayerOffsets {
     int64_t gs_chat = -1, gs_players = -1, stride = -1, size = -1, peer = -1, perms = -1, name = -1, entity = -1,
@@ -244,15 +245,16 @@ bool find_by(uint32_t handle, KilnEntity entity, KilnChatPlayer* out) {
 // (its text alone, as the game's join and leave notices).
 constexpr uint8_t kLineTyped = 0, kLineNotice = 4;
 
-// Adds a line of `type` spoken by (handle, account). only_reader >= 0 narrows it to that reader.
+// Adds a line of `type` spoken by (handle, account), with tag2 (0 for every line but a Kiln rich line's: tag1 stays 0, so
+// the client's renderer never reads tag2). only_reader >= 0 narrows it to that reader.
 // Returns false when the game refused it; *addressed = the target reader will be sent the line.
 bool add_line(uint8_t* sys, uint8_t type, uint32_t handle, uint64_t account, const char* text, size_t len, int only_reader,
-              bool* addressed) {
+              bool* addressed, uint32_t tag2 = 0) {
     *addressed = false;
     ChatResult r{};
     StrView v{text, len};
     OptTime none{};
-    if (!guarded_add(&r, sys, type, &v, 0, 0, handle, account, &none) || r.code != 0) {
+    if (!guarded_add(&r, sys, type, &v, 0, tag2, handle, account, &none) || r.code != 0) {
         logf(KILN_LOG_WARN, "chat: ChatLogAdd refused a line (code %u)", r.code);
         return false;
     }
@@ -450,7 +452,7 @@ KilnResult KILN_CALL unsubscribe(KilnHandle handle) {
     return KILN_OK;
 }
 
-KilnResult KILN_CALL send(KilnEntity to, KilnStr text, uint32_t* delivered) {
+KilnResult KILN_CALL send_tagged(KilnEntity to, KilnStr text, uint32_t tag2, uint32_t* delivered) {
     if (delivered) *delivered = 0;
     if (!text.ptr || !text.len) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
@@ -465,16 +467,19 @@ KilnResult KILN_CALL send(KilnEntity to, KilnStr text, uint32_t* delivered) {
         if (to && all[i].entity != to) continue;
         ++matched;
         bool addressed = false;
-        if (add_line(sys, kLineNotice, all[i].connection, all[i].account, text.ptr, len, static_cast<int>(all[i].reader), &addressed) &&
+        if (add_line(sys, kLineNotice, all[i].connection, all[i].account, text.ptr, len, static_cast<int>(all[i].reader), &addressed,
+                     tag2) &&
             addressed)
             ++count;
     }
     if (delivered) *delivered = count;
     if (to && !matched) return KILN_ERR_NOT_FOUND;
-    logf(KILN_LOG_DEBUG, "chat: server line to %s: %u of %u players addressed: %.*s", to ? "one player" : "all", count,
-         matched, static_cast<int>(len), text.ptr);
+    logf(KILN_LOG_DEBUG, "chat: server line to %s: %u of %u players addressed (tag2 0x%x): %.*s", to ? "one player" : "all",
+         count, matched, tag2, static_cast<int>(len), text.ptr);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL send(KilnEntity to, KilnStr text, uint32_t* delivered) { return send_tagged(to, text, 0, delivered); }
 
 KilnResult KILN_CALL say(KilnEntity speaker, KilnStr text, KilnEntity to) {
     if (!text.ptr || !text.len || !speaker) return KILN_ERR_INVALID_ARGUMENT;
@@ -544,6 +549,7 @@ KilnResult KILN_CALL last_line(KilnChatLineInfo* info, char* text, size_t capaci
     li.account = at<uint64_t>(node, C.n_account);
     li.reader_mask = at<uint32_t>(node, C.n_mask);
     li.text_len = at<uint32_t>(node, C.n_len);
+    li.tag2 = C.n_tag2 >= 0 ? at<uint32_t>(node, C.n_tag2) : 0;
     if (info) *info = li;
     if (text && capacity) {
         const size_t n = std::min<size_t>(li.text_len, capacity - 1);
@@ -622,6 +628,15 @@ KilnResult KILN_CALL send_by(KilnOwner owner, KilnEntity to, KilnStr text, uint3
 KilnResult KILN_CALL say_by(KilnOwner owner, KilnEntity speaker, KilnStr text, KilnEntity to) {
     const KilnResult rc = say(speaker, text, to);
     if (text.ptr) noted(owner, kChatSay, args_text("text", std::string_view(text.ptr, text.len), "to", to), {}, "Chat.Say", rc);
+    return rc;
+}
+// a rich line's plain notice (Kiln.Chat): recorded as a send of its owner, with its tag2
+KilnResult KILN_CALL send_tagged_by(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t tag2, uint32_t* delivered) {
+    uint32_t n = 0;
+    const KilnResult rc = send_tagged(to, text, tag2, &n);
+    if (delivered) *delivered = n;
+    if (text.ptr) noted(owner, kChatSend, args_text("text", std::string_view(text.ptr, text.len), "to", to),
+                        "{\"delivered\":" + std::to_string(n) + "}", "Chat.Send", rc);
     return rc;
 }
 KilnResult KILN_CALL inject_by(KilnOwner owner, uint32_t connection, KilnStr text) {
@@ -713,7 +728,8 @@ const KilnChatApi kTable = {{sizeof(KilnChatApi), KILN_CHAT_VERSION},
                             &last_line,
                             &send_by,
                             &say_by,
-                            &inject_by};
+                            &inject_by,
+                            &send_tagged_by};
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -753,6 +769,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                  cst("chat/node.len", &C.n_len) && cst("chat/node.handle", &C.n_handle) &&
                  cst("chat/node.account", &C.n_account) && cst("chat/node.mask", &C.n_mask) &&
                  cst("chat/node.text", &C.n_text);
+    if (g_can_send && !cst("chat/node.tag2", &C.n_tag2)) C.n_tag2 = -1;  // optional: only last_line's tag2
     g_mark_sent = reinterpret_cast<MarkSentFn>(mark);
     g_can_players = feat("chat.players") && cst("chat/gs.players", &P.gs_players) &&
                     cst("chat/gs.player_stride", &P.stride) && cst("chat/gs.players_size", &P.size) &&
@@ -775,9 +792,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     logf(KILN_LOG_INFO, "chat: hooks on ChatReceive rva 0x%llx, ChatLogAdd rva 0x%llx (receive call rva 0x%llx); "
-         "receive %s, send %s, players %s",
+         "receive %s, send %s, players %s, line tag2 %s",
          static_cast<unsigned long long>(receive - g_base), static_cast<unsigned long long>(add - g_base),
          static_cast<unsigned long long>(receive_call ? receive_call - g_base : 0), g_can_receive ? "on" : "off",
-         g_can_send ? "on" : "off", g_can_players ? "on" : "off");
+         g_can_send ? "on" : "off", g_can_players ? "on" : "off", C.n_tag2 >= 0 ? "read" : "not read (no chat/node.tag2)");
     return api->register_service(owner, KilnStr{KILN_CHAT_SERVICE, sizeof(KILN_CHAT_SERVICE) - 1}, &kTable);
 }
