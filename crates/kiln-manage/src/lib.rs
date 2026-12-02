@@ -201,6 +201,8 @@ pub mod vendor;
 pub mod community;
 #[cfg(all(feature = "zip", feature = "http"))]
 pub mod crucible;
+#[cfg(feature = "datapack-links")]
+pub mod datapack;
 
 pub use error::{Error, ErrorCode, Result};
 

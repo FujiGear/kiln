@@ -10,6 +10,7 @@ import "./api/adminTauri";
 import { UiModeGate } from "./deck/mode";
 import { SnapshotGate } from "./shell/SnapshotGate";
 import { DataFolderGate } from "./shell/DataFolderGate";
+import { DatapackHost } from "./shell/DatapackHost";
 import { Started } from "./shell/started";
 import { installCloseGuard } from "./shell/closeGuard";
 import { setLanguage } from "./i18n";
@@ -39,6 +40,7 @@ const router = createHashRouter([{
     <DataFolderGate>
       <SnapshotGate><LanguageSync /><UiModeGate>
         <App />
+        <DatapackHost />
       </UiModeGate></SnapshotGate>
     </DataFolderGate>
   ),

@@ -466,6 +466,56 @@ fn destination(dirs: &DataDirs, install: &GameInstall) -> Result<Dest> {
     })
 }
 
+#[cfg(feature = "datapack-links")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatapackTarget {
+    kind: DatapackTargetKind,
+    profile_id: Option<String>,
+    profile_name: Option<String>,
+    previous: Option<ProfileMod>,
+}
+
+#[cfg(feature = "datapack-links")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum DatapackTargetKind { Active, Resume, New, Library }
+
+#[cfg(feature = "datapack-links")]
+impl DatapackTarget {
+    fn of(dest: &Dest, id: &str) -> Self {
+        let (kind, profile) = match dest {
+            Dest::Active(p) => (DatapackTargetKind::Active, Some(p)),
+            Dest::Resume(p) => (DatapackTargetKind::Resume, Some(p)),
+            Dest::Make => (DatapackTargetKind::New, None),
+            Dest::Library(_) => (DatapackTargetKind::Library, None),
+        };
+        Self {
+            kind,
+            profile_id: profile.map(|p| p.id.clone()),
+            profile_name: profile.map(|p| p.name.clone()).or_else(|| (kind == DatapackTargetKind::New).then(|| DEFAULT_PROFILE.into())),
+            previous: profile.and_then(|p| p.mods.kiln.iter().find(|m| m.id == id)).cloned(),
+        }
+    }
+}
+
+#[cfg(feature = "datapack-links")]
+fn datapack_id_available(dirs: &DataDirs, id: &str) -> Result<()> {
+    for (folder, entry) in library::records(dirs, ModKind::Kiln) {
+        if entry.id == id && !crate::manifest::read_kiln(&folder)?.entry_assembly.is_empty() {
+            return Err(Error::new(ErrorCode::Conflict, "An installed mod uses this ID and contains code. Choose a different mod ID in the generator."));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "datapack-links")]
+pub fn datapack_target(dirs: &DataDirs, install: &GameInstall, id: &str) -> Result<DatapackTarget> {
+    kiln_in_game(install)?;
+    datapack_id_available(dirs, id)?;
+    Ok(DatapackTarget::of(&destination(dirs, install)?, id))
+}
+
 fn needs_activation(dest: &Dest) -> bool {
     matches!(dest, Dest::Make | Dest::Resume(_))
 }
@@ -734,15 +784,26 @@ fn missing_for(dirs: &DataDirs, profile: &Profile, added: &[ProfileChange]) -> R
 /// undone (and a profile made for it removed) before the error returns; rollback failures are included in the
 /// error, and the library keeps what it imported.
 pub fn add(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(crate::proc::find_game(install)?.is_some()), progress)
+    add_impl(dirs, install, paths, &|| Ok(crate::proc::find_game(install)?.is_some()), |_, _| Ok(()), progress)
 }
 
 /// [`add`] with the game's running state given (tests).
 pub fn add_with(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], running: bool, progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(running), progress)
+    add_impl(dirs, install, paths, &|| Ok(running), |_, _| Ok(()), progress)
 }
 
-fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>, progress: &mut dyn Progress) -> Result<AddReport> {
+#[cfg(feature = "datapack-links")]
+pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf, id: &str, expected: &DatapackTarget, progress: &mut dyn Progress) -> Result<AddReport> {
+    add_impl(dirs, install, &[path], &|| Ok(crate::proc::find_game(install)?.is_some()), |dirs, dest| {
+        if DatapackTarget::of(dest, id) != *expected {
+            return Err(Error::new(ErrorCode::Conflict, "The profile or its copy of this pack changed. Review the updated details before trying again."));
+        }
+        datapack_id_available(dirs, id)
+    }, progress)
+}
+
+fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>,
+    check: impl Fn(&DataDirs, &Dest) -> Result<()>, progress: &mut dyn Progress) -> Result<AddReport> {
     if paths.is_empty() {
         return Err(Error::invalid("Nothing to add."));
     }
@@ -753,6 +814,7 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     let _lock = lock(dirs)?;
     // where the mods go is decided before anything is imported, so a refusal changes nothing
     let dest = destination(dirs, install)?;
+    check(dirs, &dest)?;
     let running = is_running()?;
     if needs_activation(&dest) && running {
         return Err(running_error(&dest));
@@ -789,6 +851,7 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     }
     // Imports may take seconds. Re-read both the active profile and process state before any game write.
     let dest = destination(dirs, install)?;
+    check(dirs, &dest)?;
     let running = is_running()?;
     report.running = running;
     if needs_activation(&dest) && running {

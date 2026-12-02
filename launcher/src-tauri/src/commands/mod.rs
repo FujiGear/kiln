@@ -33,6 +33,7 @@ pub mod vendor;
 pub mod community;
 pub mod pack;
 pub mod crucible;
+pub mod datapack;
 pub mod studio;
 // the check before Play
 pub mod sfi;
