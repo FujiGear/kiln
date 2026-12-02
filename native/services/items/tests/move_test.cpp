@@ -2737,6 +2737,18 @@ void received_test() {
           "received: the game's pickup of gear: its new item entity, World from the drop, PICKUP, GEAR, LEVEL; not Kiln's");
     check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).level == 20 && rx_at(g_rx_got, 0).rarity == 3, "received: the gear's level and rarity, read at delivery");
 
+    // 7b. a transaction without an ItemState accessor (the walk then ends at the first InventorySetup): still read, the
+    // player's own page is the player
+    g_rx_got.clear();
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 3), IRON, 6, 0);
+    std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));  // tx[5]: no ItemState accessor
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).count == 6,
+          "received: a transaction without an ItemState accessor is still read (the player's page is the player)");
+
     // 8. a commit inside a commit (not seen in the game): the inner one passes through unread, the outer one is read
     g_rx_got.clear();
     rx_tx_ctor(big);

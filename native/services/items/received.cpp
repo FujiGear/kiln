@@ -130,11 +130,13 @@ const void* read_comp(const Access& a, int which, uint32_t entity) {
 }
 
 // The holder of an inventory (kiln_items_received.h): its OwnerRelationship up to the first entity with an InventorySetup
-// that is not an item entity (no ItemState). False when none is found within kMaxWalk steps.
+// that is not an item entity (no ItemState; without the transaction's ItemState accessor, the first with an
+// InventorySetup). False when none is found within kMaxWalk steps.
 bool holder_of(const Access& a, uint32_t inventory, uint32_t* holder, bool* player) {
     uint32_t e = inventory;
     for (uint32_t step = 0; step < kMaxWalk && e; ++step) {
-        if (read_comp(a, A_SETUP, e) && !read_comp(a, A_ITEMSTATE, e)) {
+        const bool item_entity = a.acc[A_ITEMSTATE] && read_comp(a, A_ITEMSTATE, e);
+        if (read_comp(a, A_SETUP, e) && !item_entity) {
             uint8_t flags = 0;
             kinds::Facts f;
             f.setup = setup_flags(a, e, &flags);
@@ -197,10 +199,13 @@ bool before_impl(void* tx, Scratch* s) {
         if (why.check != TxCheck::OtherWorld) g_unread.fetch_add(1, std::memory_order_relaxed);
         return false;  // another world's (a hosting player's prediction or client world), or not readable: untouched
     }
-    if (!accessor_ok(s->a, A_OWNER) || !accessor_ok(s->a, A_ITEMSTATE)) {
+    if (!accessor_ok(s->a, A_OWNER)) {  // every transaction that touches an inventory has it (the commit's touch walk reads it)
         g_unread.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    // ItemState only tells an item entity holding an inventory (a worn backpack) from its holder; without it the walk ends
+    // at the first entity with an InventorySetup
+    if (!accessor_ok(s->a, A_ITEMSTATE)) s->a.acc[A_ITEMSTATE] = 0;
     g_commits.fetch_add(1, std::memory_order_relaxed);
     if (n > kMaxOps) g_truncated.fetch_add(1, std::memory_order_relaxed);
     s->nheld = 0;
