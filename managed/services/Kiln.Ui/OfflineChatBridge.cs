@@ -24,7 +24,6 @@ internal static class OfflineChatBridge
     private static bool? _told;         // what kiln.ui was last told
     private static bool _absent;        // kiln.ui has no offline chat here: nothing to do for the process
     private static long _nextReady = long.MinValue;
-    private static int _warned;
 
     /// <summary>The game said "offline session" at the last readiness look (kiln.ui sees it while the HUD runs the
     /// chat's test). Any thread; for later chat phases (issue #44) beside <see cref="Client.State"/>.</summary>
@@ -64,8 +63,7 @@ internal static class OfflineChatBridge
         {
             var outcome = Submit(text);
             if (outcome is OfflineChat.Outcome.Command or OfflineChat.Outcome.Shown) continue;
-            if (Interlocked.Increment(ref _warned) <= 8)
-                Backend.Current.Log(0, LogLevel.Warn, $"ui: offline chat: a line was not handled ({outcome}; no text logged)");
+            Backend.Current.Log(0, LogLevel.Warn, $"ui: offline chat: a line was not handled ({outcome}; no text logged)");
         }
     }
 
@@ -79,7 +77,6 @@ internal static class OfflineChatBridge
         _told = null;
         _absent = false;
         _nextReady = long.MinValue;
-        _warned = 0;
         OfflineSession = false;
     }
 }

@@ -12,3 +12,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$he
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread -I"$here/.." -I"$here/../../../core/abi" \
     "$here/chat_offline_test.cpp" -o "$out/chat_offline_tsan_test"
 "$out/chat_offline_tsan_test"
+# The actual native logging wrapper, not a copy of its refusal policy (Windows/SEH is outside this function).
+python3 -I - "$here/../chat_offline.cpp" "$out/chat_offline_on_send.inc" <<'PY'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+start = source.index('void on_send(KilnRegisters& r) {')
+end = source.index('\nbool symbol(', start)
+Path(sys.argv[2]).write_text(source[start:end])
+PY
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$out" -I"$here/.." -I"$here/../../../core/abi" \
+    "$here/chat_offline_log_test.cpp" -o "$out/chat_offline_log_test"
+"$out/chat_offline_log_test"

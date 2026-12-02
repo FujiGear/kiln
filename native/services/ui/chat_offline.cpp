@@ -24,7 +24,7 @@ chat_offline::Offline g_offline;
 chat_offline::Sites g_sites;
 kiln::MidHook2 g_gate_hook, g_open_hook, g_send_hook;
 std::atomic<bool> g_installed{false};
-std::atomic<uint32_t> g_taken{0}, g_refused{0};
+std::atomic<uint32_t> g_taken{0};
 
 int64_t tick_ms() { return static_cast<int64_t>(now_ms()); }  // kiln.ui's clock (ui.h)
 
@@ -77,7 +77,7 @@ void on_send(KilnRegisters& r) {
     if (*pushed == chat_offline::Push::Queued) {
         if (g_taken.fetch_add(1, std::memory_order_relaxed) == 0)
             logf(KILN_LOG_INFO, "ui: offline chat: first line taken for Kiln.Chat (no text logged)");
-    } else if (g_refused.fetch_add(1, std::memory_order_relaxed) < 8) {
+    } else {
         const char* why = *pushed == chat_offline::Push::Full       ? "too many lines waiting for the world's tick"
                           : *pushed == chat_offline::Push::NotReady ? "Kiln.Chat cannot take lines now"
                                                                     : "not a chat line (empty, too long or control characters)";

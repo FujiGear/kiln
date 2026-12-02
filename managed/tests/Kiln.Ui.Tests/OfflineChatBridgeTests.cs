@@ -82,6 +82,25 @@ public sealed class OfflineChatBridgeTests : IDisposable
     }
 
     [Fact]
+    public void EveryUnhandledLineIsLoggedEvenAfterEightFailures()
+    {
+        var previous = Backend.Current;
+        var backend = new FakeUi.FakeUiTable.Backend();
+        Backend.Current = backend;
+        try
+        {
+            _ready = true;
+            _outcome = OfflineChat.Outcome.NotReady;
+            for (var i = 0; i < OfflineChatBridge.MaxPerTick; i++) _native.Enqueue($"private line {i}");
+            OfflineChatBridge.Tick();
+            var warnings = backend.Logs.Where(l => l.Contains("a line was not handled", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(OfflineChatBridge.MaxPerTick, warnings.Length);
+            Assert.DoesNotContain(backend.Logs, l => l.Contains("private line", StringComparison.Ordinal));
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    [Fact]
     public void WithoutKilnUisOfflineChatTheBridgeStaysIdle()
     {
         // an older kiln.ui, a game build chat.ui.offline was not measured on, or ui.offlineChat false
