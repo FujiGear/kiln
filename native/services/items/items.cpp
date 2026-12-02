@@ -141,7 +141,9 @@ static_assert(sizeof(KilnItemsRequestEx) == 56 && offsetof(KilnItemsRequestEx, d
               offsetof(KilnItemsRequestEx, durability) == 44 && sizeof(KilnItemsSocketRoll) == 24);
 // 0.2.0-dev.32.12: the replacement a mod declares (KILN_ITEMS_REPLACE_LINKED)
 static_assert(sizeof(KilnItemsReplaceRequest) == 72 && offsetof(KilnItemsReplaceRequest, old_item) == 56 &&
-              offsetof(KilnItemsReplaceRequest, old_stamp) == 60 && offsetof(KilnItemsReplaceRequest, reserved) == 64);
+              offsetof(KilnItemsReplaceRequest, old_stamp) == 60 && offsetof(KilnItemsReplaceRequest, old_socket) == 64 &&
+              offsetof(KilnItemsReplaceRequest, reserved) == 68);
+static_assert(KILN_ITEMS_REPLACE_SOCKET_NONE == 0u && KILN_ITEMS_REPLACE_SOCKET_EMPTY == 1u);
 static_assert(KILN_ITEMS_REPLACE_LINKED == 0x4000u && KILN_ITEMS_HAS_REPLACE_LINKED == 0x10u);
 static_assert(sizeof(KilnSetRequestV1) == 56 && offsetof(KilnSetRequestV1, entries) == 16 && offsetof(KilnSetRequestV1, process_session) == 40);
 static_assert(sizeof(KilnSetSlotValueV1) == 32 && sizeof(KilnSetChangeV1) == 72);
@@ -304,12 +306,18 @@ const NameRef kSysWrite[] = {NR("KnowledgeTriggerQueue")};
 const NameRef kOtherWrite[] = {NR("Fuel"),      NR("Inventory"),         NR("InventoryEmptyState"), NR("InventorySetup"),
                                NR("ItemState"), NR("OwnerRelationship"), NR("SlotSelection")};
 const NameRef kEventsOut[] = {NR("InventoryFull"), NR("PickupEvent")};
+// gem-slot-replace: read-only access to the old item's gem slot for a declared replacement (engine.cpp replace_socket_ok),
+// declared through kiln.world only (its slot is asked by name; the own registration's fixed iterator layout stays as it
+// is, and without the accessor gear with a gem slot is refused as unreadable)
+const NameRef kOtherRead[] = {NR("WeaponGemSlot")};
 ProgramDesc g_desc{};
 
 // Iterator slots of the four singletons (sys-read order, then sys-write), the 7 accessors and the 2 event senders.
 int g_sing_slots[4] = {1, 2, 3, 4};
 int g_acc_slots[A_COUNT] = {5, 6, 7, 8, 9, 10, 11};
 int g_ev_slots[2] = {12, 13};
+int g_socket_slot = -1;  // WeaponGemSlot (other read, kiln.world only); -1: none
+bool g_socket_logged = false;
 bool g_slots_ready = false;
 
 Access g_access;       // verified accessors (stable across updates)
@@ -345,6 +353,9 @@ bool resolve_world_slots() {
     for (int s : g_sing_slots) if (s < 1 || s >= 64) return false;
     for (int s : g_acc_slots) if (s < 1 || s >= 64) return false;
     for (int s : g_ev_slots) if (s < 1 || s >= 64) return false;
+    // optional: without it only a declared replacement of gear with a gem slot is refused
+    g_socket_slot = g_world_api->program_slot(g_world_program, KILN_SLOT_OTHER_READ, KilnStr{kOtherRead[0].s, kOtherRead[0].n});
+    if (g_socket_slot < 1 || g_socket_slot >= 64) g_socket_slot = -1;
     g_slots_ready = true;
     return true;
 }
@@ -607,6 +618,17 @@ void program_body(void* ctx, const uint64_t* it) {
             if (a.acc[i] != g_access.acc[i] || a.items != g_access.items) return broken("the program's accessors changed");
     }
 
+    a.socket = g_socket_slot > 0 ? socket_accessor(a, it[g_socket_slot]) : 0;
+    if (!g_socket_logged) {
+        g_socket_logged = true;
+        if (a.socket)
+            LOGI("program %s: WeaponGemSlot read accessor verified (type %u): Items.Replace takes gear with an empty gem slot",
+                 kProgramName, *reinterpret_cast<uint16_t*>(a.socket));
+        else
+            LOGW("program %s: no verified WeaponGemSlot read accessor (%s): Items.Replace refuses gear with a gem slot",
+                 kProgramName, g_socket_slot > 0 ? "its type index is not the world's WeaponGemSlot" : "not declared or own registration");
+    }
+
     ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): this program's commits are kiln.items'
     storage_program(a);
     run_fuel_jobs(a);
@@ -772,7 +794,8 @@ bool register_own() {
 }
 
 bool register_with_world(const KilnWorldApi* w) {
-    std::vector<KilnStr> sr, sw, ow, eo;
+    std::vector<KilnStr> sr, sw, ow, orr, eo;
+    for (auto& n : kOtherRead) orr.push_back(KilnStr{n.s, n.n});
     for (auto& n : kSysRead) sr.push_back(KilnStr{n.s, n.n});
     for (auto& n : kSysWrite) sw.push_back(KilnStr{n.s, n.n});
     for (auto& n : kOtherWrite) ow.push_back(KilnStr{n.s, n.n});
@@ -785,6 +808,7 @@ bool register_with_world(const KilnWorldApi* w) {
     d.singletons_read = KilnNames{sr.data(), static_cast<uint32_t>(sr.size()), 0};
     d.singletons_write = KilnNames{sw.data(), static_cast<uint32_t>(sw.size()), 0};
     d.singletons_write_optional = 1;
+    d.other_read = KilnNames{orr.data(), static_cast<uint32_t>(orr.size()), 0};
     d.other_write = KilnNames{ow.data(), static_cast<uint32_t>(ow.size()), 0};
     d.events_out = KilnNames{eo.data(), static_cast<uint32_t>(eo.size()), 0};
     KilnHandle h = 0;
@@ -1290,6 +1314,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if (linked) {
         q.job.old_item = rr->old_item;
         q.job.old_stamp = rr->old_stamp;
+        q.job.old_socket = rr->old_socket;
     }
     q.submitted = g_step.load();
     {

@@ -2912,7 +2912,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, ex) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, old_item) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, old_stamp) == 60);
-    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, reserved) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, old_socket) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsReplaceRequest, reserved) == 68);
     assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsChange>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsChange>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChange, slot) == 0);

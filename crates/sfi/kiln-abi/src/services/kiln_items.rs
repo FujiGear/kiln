@@ -131,6 +131,8 @@ pub const KILN_ITEMS_RENAME_TOO_LONG: i32 = 3;
 pub const KILN_ITEMS_RENAME_UNAVAILABLE: i32 = 7;
 pub const KILN_ITEMS_REPLACE: i32 = 2048;
 pub const KILN_ITEMS_REPLACE_LINKED: i32 = 16384;
+pub const KILN_ITEMS_REPLACE_SOCKET_EMPTY: u32 = 1;
+pub const KILN_ITEMS_REPLACE_SOCKET_NONE: u32 = 0;
 pub const KILN_ITEMS_ROLL_CRAFT: i32 = 1;
 pub const KILN_ITEMS_ROLL_GIVE: i32 = 4;
 pub const KILN_ITEMS_ROLL_LOOT: i32 = 2;
@@ -241,7 +243,8 @@ pub struct KilnItemsReplaceRequest {
     pub ex: KilnItemsRequestEx,
     pub old_item: KilnItemId,
     pub old_stamp: u32,
-    pub reserved: [u32; 2],
+    pub old_socket: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

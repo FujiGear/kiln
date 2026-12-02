@@ -95,10 +95,15 @@ enum {
                                             preferably in that slot (no merge), both or neither. `item` may differ from
                                             old_item; gear: count 1. `slot` must be one of `entity`'s. SLOT_CHANGED: the
                                             slot is not `entity`'s, holds something else, or the stamp is not that item
-                                            entity's (a forged, stale or destroyed one); REFUSED as KILN_ITEMS_REPLACE
-                                            (worn or held, a gem slot, no readable ItemState), and for gear with count
-                                            above 1. Not with RECIPE or REPLACE; ALL_OR_NOTHING and NO_MERGE always
-                                            hold. KILN_ERR_UNAVAILABLE while item instances (the stamps) are off */
+                                            entity's (a forged, stale or destroyed one); REFUSED for worn or held gear,
+                                            no readable ItemState, and gear with count above 1. The old item's gem slot
+                                            is read right before the take, in the same transaction, and must be what
+                                            old_socket names: an EMPTY gem slot is replaced (it goes with the old item;
+                                            the new item has one only by the game's own roll or GEM_SLOT /
+                                            GEM_SLOT_ANY); a gem in it, or a gem slot Kiln cannot read: REFUSED; a gem
+                                            slot old_socket does not name, or none where it names one: SLOT_CHANGED.
+                                            Not with RECIPE or REPLACE; ALL_OR_NOTHING and NO_MERGE always hold.
+                                            KILN_ERR_UNAVAILABLE while item instances (the stamps) are off */
 };
 
 typedef struct KilnItemsRequest {
@@ -134,8 +139,18 @@ typedef struct KilnItemsReplaceRequest {
     KilnItemsRequestEx ex;
     KilnItemId old_item;  /* the item `slot` holds now */
     uint32_t old_stamp;   /* the stamp of `pide` (kiln.items' item instances: a read's, a result's or an event's), not 0 */
-    uint32_t reserved[2]; /* 0 */
+    uint32_t old_socket;  /* KILN_ITEMS_REPLACE_SOCKET_*: the gem slot the caller saw on the old item (item instances:
+                             KILN_ITEMS_INSTANCE_GEM with gem 0 = an empty one); any other value is refused */
+    uint32_t reserved;    /* 0 */
 } KilnItemsReplaceRequest;
+
+/* KilnItemsReplaceRequest.old_socket (0.2.0-dev.32.12, with KILN_ITEMS_REPLACE_LINKED). kiln.items reads the old item's
+ * gem slot (keen::ecs::WeaponGemSlot) through its own program's accessor right before the take and replaces it only when
+ * the gem slot is still what the request names: a gem in it is REFUSED (it would be destroyed with its carrier), an
+ * unreadable one REFUSED, a change since the caller looked SLOT_CHANGED (read the item again). */
+#define KILN_ITEMS_REPLACE_SOCKET_NONE 0u  /* the old item has no gem slot */
+#define KILN_ITEMS_REPLACE_SOCKET_EMPTY 1u /* the old item has an empty gem slot: replace it all the same (the socket goes
+                                              with the old item entity; nothing is in it) */
 
 /* KilnItemsResult.status */
 enum {
