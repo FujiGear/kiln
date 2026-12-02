@@ -1,10 +1,5 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
-## ProcessingBlock — How a station works on its own.
-- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
-- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
-- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
 ## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
 - `PropBlock(PropBlock original)`
 - `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
@@ -45,6 +40,36 @@
 
 ## SeatBlock — A seat: the game's sitting, and comfort of the chair category.
 - `Sits { get; init; } -> SpotBlock?` — Where the player sits.
+
+## SkillRespec `upcoming` — The game's skill reset's price data for respec and loadout mods: what the Flame Altar's reset would charge a player and where it would take it from, so a mod charges...
+- `static Price(EntityId player) -> SkillRespecPrice` — What the game's skill reset would charge `player` now, and the sources it would take it from in its own order...
+
+## SkillRespecPrice `upcoming` — What the game's skill reset (the Flame Altar's) would charge `SkillRespecPrice.Player` now and where it would take it from (`SkillRespec.Price`).
+- `SkillRespecPrice(EntityId Player, ItemId Item, int Count, int PointsSpent, bool? FreeSkills, IReadOnlyList<SkillRespecSource> Sources, bool BaseChestsPay, bool LinksPay, string Reason)`
+- `Affordable { get; } -> bool` — The sources cover `SkillRespecPrice.Count` (always for a count of 0).
+- `Available { get; } -> long` — What the sources hold together.
+- `BaseChestsPay { get; init; } -> bool` — The player may use the base's storage: the base's Magic chests pay (false: the payer skips them and none are listed).
+- `Count { get; init; } -> int` — What the reset charges now: `PointsSpent`, or 0 when the world's free-skills flag is on or nothing is spent (the...
+- `FreeSkills { get; init; } -> bool?` — The world's free-skills flag, read with the game's own function; null when this build could not read it (then...
+- `Item { get; init; } -> ItemId` — The reset's item: the game's own (its payer's constant, Runes on every build Kiln knows).
+- `ItemDisplayName { get; } -> string` — The item's name players see ("Runes"); never null or empty.
+- `LinksPay { get; init; } -> bool` — The respec pays from Kiln's respec links on this server (capability `Crafting.RespecSourcesCapability`); false: the...
+- `Ok { get; } -> bool` — The price was read: `SkillRespecPrice.Reason` is empty.
+- `Player { get; init; } -> EntityId` — The player.
+- `PointsSpent { get; init; } -> int` — The player's points spent, as the game's reset sums them (Kiln shadow nodes included; a level taken under a...
+- `Reason { get; init; } -> string` — Why there is no price (not a player in game, the skill points not readable yet); empty when there is.
+- `Sources { get; init; } -> IReadOnlyList<SkillRespecSource>` — The sources holding the item, in the order the game's payer takes from them: the bag, the Magic chests of the base...
+
+## SkillRespecSource `upcoming` — One place the game's skill reset takes its item from, and what it would take there for this price.
+- `SkillRespecSource()`
+- `SkillRespecSource(SkillRespecSourceKind Kind, EntityId Entity, long Holds, int Take)`
+- `Entity { get; init; } -> EntityId` — Whose inventory: the player (bag), the chest, the linked container.
+- `Holds { get; init; } -> long` — How many of the item it holds now.
+- `Kind { get; init; } -> SkillRespecSourceKind` — The bag, a base chest or a respec link.
+- `Take { get; init; } -> int` — How many the game's payer would take from it for `SkillRespecPrice.Count`: the sources in order until the count is met.
+
+## SkillRespecSourceKind `upcoming` — Where the game's skill reset takes its item from (`SkillRespecSource.Kind`).
+enum: Bag, BaseChest, Link
 
 ## SpotBlock — Where on the thing the player sits or lies, in its own axes: metres from its origin, and which way they face, in degrees about the vertical (0: its +z).
 - `At { get; init; } -> Vector3` — Metres from the thing's origin, in its own axes.

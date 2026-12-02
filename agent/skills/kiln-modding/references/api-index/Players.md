@@ -511,10 +511,12 @@ enum: None, Actor, Locomotion, Player, Motion, ClientUi, Ability, Input, Action,
 ## Progression — Level, experience, skill tree and skill points of the players in game (kiln.progression).
 - `static AddExperience(EntityId entity, uint amount, ExperienceSource source = ExperienceSource.None, bool sendEvent = true) -> Task<ProgressionResult>` — Grants experience like a quest reward: the game counts it in its next step and levels the player up, one level per step.
 - `static Available { get; } -> bool` — True when any part of kiln.progression works on this build (see `Progression.Status`; capability `kiln.progression`).
+- `static CheckBuild(EntityId player, IReadOnlyList<SkillBuildNode> build) -> SkillBuildCheck` `upcoming` — Can `player`'s skill tree be raised to `build` with `Progression.Unlock` (without force), and in which order: a...
 - `static FindNode(uint id) -> SkillNode?` — The node with this id, or null.
 - `static Get(EntityId entity) -> ProgressionSnapshot?` — A player's progression, or null when the entity is not a player in game.
 - `static GiveSkillPoints(EntityId entity, int points) -> Task<ProgressionResult>` — Gives unspent skill points by unlocking whole, unowned knowledge rewards, at most...
 - `static Lock(EntityId entity, uint node, bool force = false) -> Task<ProgressionResult>` — Locks a node for a player (one level less for a node with levels).
+- `const MaxBuildNodes = 512 -> int` `upcoming` — The most nodes `Progression.CheckBuild` takes.
 - `static ParseNode(string text) -> SkillNode?` — Parses a node given as "0x1234abcd", hex digits ("ffd5f940") or a decimal id; null when it is not in the tree.
 - `static Respec(EntityId entity) -> Task<ProgressionResult>` — Locks every node and gives the spent points back, free, like the game's own reset.
 - `static SetExperience(EntityId entity, uint experience) -> Task<ProgressionResult>` — Sets a player's experience into the current level.
@@ -599,6 +601,32 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `Submitted { get; init; } -> ulong` — Requests submitted so far.
 - `TreeNodes { get; init; } -> int` — How many nodes the skill tree has.
 - `World { get; init; } -> bool` — The server world's singletons were found.
+
+## SkillBuildCheck `upcoming` — What `Progression.CheckBuild` found: the build can be restored (`SkillBuildCheck.Ok`, with an `SkillBuildCheck.Order`), or the first reason it cannot.
+- `SkillBuildCheck(EntityId Player, SkillBuildProblem Problem, uint Node, int Level, int CurrentLevel, int MaxLevel, int PointsNeeded, int PointsHave, IReadOnlyList<uint> Order, string Reason)`
+- `CurrentLevel { get; init; } -> int` — NeedsReset: the player's level of `Node` now.
+- `Level { get; init; } -> int` — The build's level of `Node` (NeedsReset: 0 when the build lacks it).
+- `MaxLevel { get; init; } -> int` — BadLevel: the node's highest level (0: a plain node, level 1 only).
+- `Node { get; init; } -> uint` — The node the problem is about; 0 when none.
+- `NodeDisplayName { get; } -> string` — The name players see for `SkillBuildCheck.Node`; never null ("" when the problem names no node).
+- `Ok { get; } -> bool` — The build can be restored with `SkillBuildCheck.Order`.
+- `Order { get; init; } -> IReadOnlyList<uint>` — When `SkillBuildCheck.Ok`: one node id per `Progression.Unlock` call (a node with levels once per level), in an...
+- `Player { get; init; } -> EntityId` — The player checked.
+- `PointsHave { get; init; } -> int` — The player's skill points in all; 0 when the check stopped before the points.
+- `PointsNeeded { get; init; } -> int` — The points the player's spent points reach once the order ran (what they spent now plus the game's price of each...
+- `Problem { get; init; } -> SkillBuildProblem` — The first reason the build cannot be restored; `SkillBuildProblem.None` when it can.
+- `Reason { get; init; } -> string` — The problem in words; empty when `SkillBuildCheck.Ok`.
+
+## SkillBuildNode `upcoming` — One node of a skill build: the node and the level the build has it at.
+- `SkillBuildNode()`
+- `SkillBuildNode(uint Id, int Level)`
+- `DisplayName { get; } -> string` — The name players see for the node, as `SkillNode.DisplayName`; never null or empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `SkillBuildNode.DisplayName` comes from.
+- `Id { get; init; } -> uint` — The node's id (`SkillNode.Id`).
+- `Level { get; init; } -> int` — 1 for a plain node; 1..`SkillNode.MaxLevel` for a node with levels.
+
+## SkillBuildProblem `upcoming` — Why a build cannot be restored with `Progression.Unlock` (`SkillBuildCheck.Problem`).
+enum: None, NotAPlayer, Unavailable, UnknownNode, DuplicateNode, BadLevel, ShadowNode, NeedsReset, NotConnected, NotEnoughPoints, ListFull
 
 ## SkillNode — One node of the game's skill tree.
 - `SkillNode()`
