@@ -96,8 +96,9 @@ The creative menu (Kiln.Rules' `CreativeMenu`, `Kiln.Ui.Preview/CreativeScenes.c
 catalogue a server sends (Kiln's shipped item list as a 0.2.0-dev.32.8 server lists it), at 2560x1440 (`--size 2560x1440`):
 `creative-off` (Jace's report: creative mode off, the Items page), `creative-off-max` and `creative-on-max` (Kiln size
 150 %, text 140 %), `creative-on` (an item picked), `creative-controller`, `creative-powers` (`-max`, `-off`),
-`creative-world` (`-max`), `creative-empty`, `creative-place` (the backpack picker), `creative-player` (no admin); and
-`creative-1080` at 1920x1080.
+`creative-world` (`-max`), `creative-empty`, `creative-place` (the backpack picker), `creative-player` (no admin),
+`creative-powers-old` (a server older than the switches); `creative-1080`, `creative-1080-max` and
+`creative-world-1080-max` (Kiln size 150 %, text 140 %) at 1920x1080; `creative-4k` at 3840x2160.
 (`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
 with `--branch`): `report.md` (the result first; per plate: state, data source, per region colour, structure and coverage
 scores, limits, verdict and a reading such as "darker by 6 L, much less detail"), `report.json`, and per plate `<id>.png`

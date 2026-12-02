@@ -82,6 +82,18 @@ public sealed class CreativeMenuItemsTests
         }
     }
 
+    // ---- taking ----
+
+    // a double click on Take (or on a backpack slot) is one take; a second click a moment later is another
+    [Fact]
+    public void ADoubleClickTakesOnce()
+    {
+        Assert.True(CreativeMenu.GiveDue(10_000, long.MinValue / 2));  // the first take
+        Assert.False(CreativeMenu.GiveDue(10_000 + 120, 10_000));       // a double click's second click
+        Assert.False(CreativeMenu.GiveDue(10_000 + CreativeMenu.GiveGapMs - 1, 10_000));
+        Assert.True(CreativeMenu.GiveDue(10_000 + CreativeMenu.GiveGapMs, 10_000));
+    }
+
     // ---- words ----
 
     // Kiln's English texts (runtime/locales/en.json), flattened to their keys

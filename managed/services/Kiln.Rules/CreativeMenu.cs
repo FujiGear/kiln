@@ -276,9 +276,21 @@ internal static partial class CreativeMenu
     internal static IEnumerable<CreativeItem> Page(IReadOnlyList<CreativeItem> items, int page) =>
         items.Skip(Math.Max(0, page) * PageSize).Take(PageSize);
 
+    // A double click is one take: a second Take (or slot) within this time of the last is dropped. The server still bounds
+    // every player's requests (CreativeInbox: 4 pending, 64 a second); this only keeps a double click from taking twice.
+    internal const long GiveGapMs = 300;
+    private static long _gaveAt = long.MinValue / 2;
+
+    /// <summary>Whether a take asked at <paramref name="now"/> (Environment.TickCount64) goes out, the last one at
+    /// <paramref name="last"/> (tests).</summary>
+    internal static bool GiveDue(long now, long last) => now - last >= GiveGapMs;
+
     private static void Give(CreativeItem i, int count, ulong slot = 0)
     {
         if (i.Id == 0) return;
+        var now = Environment.TickCount64;
+        if (!GiveDue(now, _gaveAt)) return;
+        _gaveAt = now;
         lock (Lock) _reply = "";
         var options = i.IsGear ? CreativeGiveOptions.Of(_upgrades, _gemSlot && i.Category == ItemCategory.Weapons, _journey) : 0;
         CreativeNet.Ask(new CreativeRequest(CreativeAsk.Give, i.Id, count, i.IsGear ? _level : -1, i.IsGear ? _rarity : -1, Options: options,

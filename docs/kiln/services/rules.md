@@ -376,17 +376,20 @@ the category, the d-pad reaches everything and the inspector follows the focus.
   and the character screen, and one taken here only sits in the backpack. Pick an item and the inspector names it (its
   internal name and id only on hover), and offers gear's **Level**, **Rarity**, **Upgrades** and **Gem slot**, the
   **Count** (1, 10, 100 or a stack, or the slider; 9,999 at most), **Take** and **Place...**. Items go where the game puts
-  picked-up items, with its "+N" popup. Needs creative mode; the inspector says so where the buttons would be.
+  picked-up items, with its "+N" popup; a double click takes once. Needs creative mode; the inspector says so where the
+  buttons would be.
 - **Names**: an item shows the name your own game gives it (in its text language), else the server's, else one made from
   its debug name, never the debug name itself: the character looks, which have no text in the game's data, read
   "Beard: Full", "Hair: Pony Bun" ([display names](../modding/display-names.md)).
 - **Powers**: every modular effect as a row under four headings with its state (On, Off, Not available) and value; the
   inspector says what it does, why it cannot be switched on (see "Modular Creative effects") and holds its switch. The
-  "About this server" row shows the server's `/creative status` sentence.
+  "About this server" row shows the server's `/creative status` sentence (on a server older than the switches, the
+  inspector shows it under what that server says you have).
 - **World**: the time of day, the day and night cycle and the map reveal as rows, each set in the inspector: a jump
-  forward to every third hour, or an hour on the slider and **Set to 14:00**; the cycle **Normal**, **Stopped** (the sun
-  stands still; sleeping doesn't move it) or **Fast** (a whole day and night in about 90 s); the reveal radius. Time and
-  cycle are admins only, for the whole world, until set back or the server restarts.
+  forward to every third hour, or an hour on the slider and its quarter (:00, :15, :30, :45), then **Set to 14:30**; the
+  cycle **Normal**, **Stopped** (the sun stands still; sleeping doesn't move it) or **Fast** (a whole day and night in
+  about 90 s); the reveal radius. Time and cycle are admins only, for the whole world, until set back or the server
+  restarts.
 - **Found only** (journey): the list shows only items you have picked up, crafted or used (the game's item knowledge,
   read on the server), so you find or craft the first one as the game intends and then take as many as you like.
 - A "Creative" line on the HUD while creative mode is on.

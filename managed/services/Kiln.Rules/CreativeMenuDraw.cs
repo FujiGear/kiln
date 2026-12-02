@@ -80,7 +80,7 @@ internal static partial class CreativeMenu
 
     private static int _namesGeneration = int.MinValue;
     private static string[] _chipNames = [], _rarityNames = [], _flightNames = [], _mapNames = [], _cycleNames = [], _tabNames = [];
-    private static UiHint[] _itemHints = [], _pageHints = [], _keyHints = [];
+    private static UiHint[] _itemHints = [], _pageHints = [], _keyHints = [], _keyPageHints = [];
 
     // The words in the language Kiln's UI shows (render thread; made again only when it changes).
     private static void Names()
@@ -99,12 +99,14 @@ internal static partial class CreativeMenu
             new(UiHintAction.Move, KilnText.T("shell.hints.move")), new(UiHintAction.Confirm, KilnText.T("shell.hints.choose")),
             new(UiHintAction.Back, KilnText.T("shell.hints.back")),
         ];
-        // the keyboard and mouse: no page or category keys (the tabs and chips are clicked)
+        // the keyboard and mouse: no page or category keys (the tabs and chips are clicked); Ctrl+F only where a search box
+        // is (Items)
         _keyHints =
         [
             new(UiHintAction.Search, KilnText.T("shell.hints.search")), new(UiHintAction.Confirm, KilnText.T("shell.hints.choose")),
             new(UiHintAction.Back, KilnText.T("shell.hints.back")),
         ];
+        _keyPageHints = [new(UiHintAction.Confirm, KilnText.T("shell.hints.choose")), new(UiHintAction.Back, KilnText.T("shell.hints.back"))];
         _itemHints =
         [
             new(UiHintAction.Previous, ""), new(UiHintAction.Next, KilnText.T("shell.hints.sections")),
@@ -128,7 +130,49 @@ internal static partial class CreativeMenu
         return made.Length > 0 ? made : "Item " + i.Id.ToString("x8", CultureInfo.InvariantCulture);
     }
 
-    private static string NameOf(in CreativeItem i) => ItemName(i, _clientNames is { } n && n.TryGetValue(i.Id, out var c) ? c : null);
+    // the names made, by item id, for the catalogue and the player's names as they are now (render thread): a tile's name is
+    // asked every frame, and one made from a debug name is a new string each time
+    // (and a tile's count line, in Kiln's language)
+    private static readonly Dictionary<uint, string> Named = new(), Counted = new();
+    private static (int Catalog, int Names, int Words) _namedFor = (-1, -1, int.MinValue);
+
+    private static void KeepNamed()
+    {
+        var now = (Volatile.Read(ref _catalogVersion), Volatile.Read(ref _namesVersion), KilnText.Generation);
+        if (now == _namedFor) return;
+        Named.Clear();
+        Counted.Clear();
+        _namedFor = now;
+    }
+
+    private static string NameOf(in CreativeItem i)
+    {
+        KeepNamed();
+        if (Named.TryGetValue(i.Id, out var known)) return known;
+        var name = ItemName(i, _clientNames is { } n && n.TryGetValue(i.Id, out var c) ? c : null);
+        Named[i.Id] = name;
+        return name;
+    }
+
+    // the catalogue by item id (the backpack's slots name what they hold every frame: no scan of 4,000 items per slot)
+    private static Dictionary<uint, CreativeItem> _byId = new();
+    private static int _byIdFor = -1;
+
+    private static CreativeItem CatalogItem(uint id)
+    {
+        if (id == 0) return default;
+        lock (Lock)
+        {
+            if (_byIdFor != _catalogVersion)
+            {
+                var byId = new Dictionary<uint, CreativeItem>(Catalog.Count);
+                foreach (var c in Catalog) byId.TryAdd(c.Id, c);
+                _byId = byId;
+                _byIdFor = _catalogVersion;
+            }
+            return _byId.GetValueOrDefault(id);
+        }
+    }
 
     // The player's own names, read on a worker (Items.DisplayName reads the game's item data the first time it meets an item:
     // never 4,000 of those reads in one frame), for the catalogue as it is now.
@@ -200,8 +244,7 @@ internal static partial class CreativeMenu
         _search = search;
         if (pick != 0)
         {
-            CreativeItem it;
-            lock (Lock) it = Catalog.FirstOrDefault(i => i.Id == pick);
+            var it = CatalogItem(pick);
             if (it.Id != 0)
             {
                 Select(it);
@@ -263,7 +306,8 @@ internal static partial class CreativeMenu
         }
         _focusOpen = false;
         ui.PlaceNextWidget(area.X, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
-        ui.HintBar(UiWidgets.Input.Device != UiInputDevice.Gamepad ? _keyHints : _tab == 0 ? _itemHints : _pageHints);
+        var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        ui.HintBar(_tab == 0 ? pad ? _itemHints : _keyHints : pad ? _pageHints : _keyPageHints);
     }
 
     // LB / RB: the page before or after; LT / RT on Items: the category before or after (with the game's tab sound).
@@ -427,6 +471,20 @@ internal static partial class CreativeMenu
         k.ScrollRail(railX, c.WindowY + k.U(6), c.WindowY + c.WindowHeight - k.U(6), after.ScrollY, after.ScrollMaxY);
     }
 
+    // A list row's second line cut with "…" to the room the row leaves it (kiln.ui.widgets' row clips it at its badge or
+    // trailing column, mid-letter: 1080p at the largest Kiln size and text scale cut "Map reveal isn't available in this
+    // version of the g"). The row's places (widgets_list.cpp): its padding and the framed icon slot on the left, the badge
+    // column (at least 147 units) and the trailing column (at least 54) on the right, 12 units between columns.
+    private static string? RowLine(UiKit k, string? text, float rowW, string? badge, string? trailing)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        var room = rowW - k.U(2 * 13 + 56 + 2 * 2 + 15);
+        if (!string.IsNullOrEmpty(badge))
+            room -= Math.Max(k.Measure(badge, GameTextStyle.UiSecondary).Width + k.U(2 * 9 + 11 + 7), k.U(147)) + k.U(12);
+        if (!string.IsNullOrEmpty(trailing)) room -= Math.Max(k.Measure(trailing, GameTextStyle.UiSecondary).Width, k.U(54)) + k.U(12);
+        return k.Fit(text, GameTextStyle.UiSecondary, 0, Math.Max(room, k.U(40)));
+    }
+
     // The server's last answer, over an inspector's foot: answers its height (0: none).
     private static float ReplyHeight(UiKit k, float w, out string text, out UiToken ink)
     {
@@ -501,15 +559,31 @@ internal static partial class CreativeMenu
             _revealAt = at % PageSize;
         }
         _reveal = false;
-        CreativeItem sel = default;
+        ItemsBook(ui, k, book, shown, total, have, chipTotal, foundUnavailable);
+        // the item picked is looked up after the book: a tile clicked or focused there this frame picked it, and the
+        // inspector clamps the level and count to that item's ranges (looked up before, it clamped them to the item picked
+        // before for one frame: a 24-25 helmet picked after a 10-11 one showed level 24, not its 25)
+        ItemInspector(ui, k, info, s, Picked(shown));
+    }
+
+    private static List<CreativeItem>? _pickedIn;
+    private static uint _pickedId;
+    private static CreativeItem _picked;
+
+    // _selected in the list shown, kept while neither changes (no scan of the list every frame)
+    private static CreativeItem Picked(List<CreativeItem> shown)
+    {
+        if (_selected == 0) return default;
+        if (_selected == _pickedId && ReferenceEquals(shown, _pickedIn)) return _picked;
+        _picked = default;
         foreach (var i in shown)
             if (i.Id == _selected)
             {
-                sel = i;
+                _picked = i;
                 break;
             }
-        ItemsBook(ui, k, book, shown, total, have, chipTotal, foundUnavailable);
-        ItemInspector(ui, k, info, s, sel);
+        (_pickedId, _pickedIn) = (_selected, shown);
+        return _picked;
     }
 
     private static void ItemsBook(UiDraw ui, UiKit k, UiRect book, List<CreativeItem> shown, int total, int have, int chipTotal, bool foundUnavailable)
@@ -704,12 +778,17 @@ internal static partial class CreativeMenu
 
     private static string CountText(in CreativeItem it)
     {
+        KeepNamed();
+        if (Counted.TryGetValue(it.Id, out var known)) return known;
+        string text;
         if (it.IsGear)
         {
             int lo = Math.Max(1, it.LevelMin), hi = Math.Max(lo, it.LevelMax);
-            return KilnText.T("creative.item.level_fixed", ("level", hi > lo ? $"{lo}–{hi}" : lo.ToString(CultureInfo.CurrentCulture)));
+            text = KilnText.T("creative.item.level_fixed", ("level", hi > lo ? $"{lo}–{hi}" : lo.ToString(CultureInfo.CurrentCulture)));
         }
-        return "×" + Math.Max(1, it.MaxStack).ToString("N0", CultureInfo.CurrentCulture);
+        else text = "×" + Math.Max(1, it.MaxStack).ToString("N0", CultureInfo.CurrentCulture);
+        Counted[it.Id] = text;
+        return text;
     }
 
     // The item's slot: a dark ground, its edge (the rarity's colour on gear), the game's icon of the item, else the category's
@@ -818,6 +897,9 @@ internal static partial class CreativeMenu
         {
             var on = (s.Access & CreativeAccess.On) != 0;
             var canGive = (s.Access & CreativeAccess.Give) != 0;
+            // the backpack picker only while taking is allowed (the old window drew its grid only then): an item picked up
+            // before creative mode ended is put back, so no slot click asks for a take the server would refuse
+            if (!canGive) _held = 0;
             float x0 = info.X + k.U(InfoX), x1 = info.X + info.Width - k.U(InfoX);
             var bottom = k.InspectorFootBottom(info);
             var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
@@ -880,9 +962,16 @@ internal static partial class CreativeMenu
         y += k.LineHeight(GameTextStyle.UiCaption, cs) + k.U(9);
         var hy = y;
         var hs = Sz(k, 40);
-        y += k.Paragraph(x0, y, x1 - x0, name, GameTextStyle.UiWindowTitle, hs, null, 2, 1.1f) + k.U(12);
+        // two lines of the name where the inspector has the room, one where two would take a fifth of it (1080p at the largest
+        // Kiln size and text scale: the options below keep their room); a name cut short shows whole on hover
+        var lines = 2 * k.LineHeight(GameTextStyle.UiWindowTitle, hs) * 1.1f > info.Height * 0.2f ? 1 : 2;
+        var cut = x1 > x0 && Kit.Wrap(name, GameTextStyle.UiWindowTitle, hs, x1 - x0).Length > lines;
+        y += k.Paragraph(x0, y, x1 - x0, name, GameTextStyle.UiWindowTitle, hs, null, lines, 1.1f) + k.U(12);
         if (ui.Pointer is { } p && p.X >= x0 && p.X <= x1 && p.Y >= hy && p.Y <= y)
-            k.Tip(x0, y, KilnText.T("creative.item.technical", ("name", it.Name), ("id", "0x" + it.Id.ToString("x8", CultureInfo.InvariantCulture))), x1);
+        {
+            var technical = KilnText.T("creative.item.technical", ("name", it.Name), ("id", "0x" + it.Id.ToString("x8", CultureInfo.InvariantCulture)));
+            k.Tip(x0, y, cut ? name + "\n" + technical : technical, x1);
+        }
         return y;
     }
 
@@ -1004,8 +1093,7 @@ internal static partial class CreativeMenu
         {
             var sl = slots[i];
             float sx = x0 + i % cols * (size + gap), sy = y + i / cols * (size + gap);
-            CreativeItem held = default;
-            if (sl.Item != 0) lock (Lock) held = Catalog.FirstOrDefault(c => c.Id == sl.Item);
+            var held = CatalogItem(sl.Item);
             var fits = sl.Item == 0 || sl.Item == it.Id;
             ui.PlaceNextWidget(sx, sy, sx + size, sy + size);
             var image = sl.Item != 0 ? Ui.ItemImage(new ItemId(sl.Item)) : null;
@@ -1083,10 +1171,11 @@ internal static partial class CreativeMenu
                         y = k.Divider(x0 + k.U(10), x1 - k.U(10), y, CreativeText.GroupName(group), on ? $"{rows.Count(r => r.On)} / {rows.Count}" : null);
                         foreach (var p in rows)
                         {
+                            var badge = p.Why is not null ? Capital(T("creative.powers.unavailable")) : T(p.On ? "widgets.on" : "widgets.off");
                             var row = new UiRowContent
                             {
-                                Title = p.Label, Subtitle = p.Why ?? p.Value, Height = rowH / k.Scale, Icon = Art(GroupArt(p.Group)),
-                                Badge = p.Why is not null ? Capital(T("creative.powers.unavailable")) : T(p.On ? "widgets.on" : "widgets.off"),
+                                Title = p.Label, Subtitle = RowLine(k, p.Why ?? p.Value, x1 - x0, badge, null), Height = rowH / k.Scale,
+                                Icon = Art(GroupArt(p.Group)), Badge = badge,
                                 Tone = p.Why is not null ? UiTone.Warn : p.On ? UiTone.Ok : UiTone.Neutral,
                             };
                             ui.PlaceNextWidget(x0, y, x1, y + rowH);
@@ -1154,6 +1243,12 @@ internal static partial class CreativeMenu
                     y += Para(k, bx0, y, w, on || s.Rules.Length > 0 ? KilnText.T("creative.powers.yours", ("rules", s.Rules)) : T("creative.powers.none"), 21,
                         UiToken.Ink) + k.U(UiKit.SectionGapUnits);
                     y = FlightMode(ui, k, s, bx0, bx1, y);
+                    // its /creative status sentence (such a server has no "About this server" row: the book lists no powers)
+                    if (s.Hooks.Length > 0)
+                    {
+                        y = k.Divider(bx0, bx1, y + k.U(UiKit.SectionGapUnits - 8), T("creative.powers.server"));
+                        y += Para(k, bx0, y, w, s.Hooks, 21, UiToken.Sub) + k.U(8);
+                    }
                 }
                 else
                 {
@@ -1243,7 +1338,7 @@ internal static partial class CreativeMenu
                 ];
                 for (var i = 0; i < rows.Length; i++)
                 {
-                    rows[i] = rows[i] with { Icon = Art(WorldArt[i]) };
+                    rows[i] = rows[i] with { Icon = Art(WorldArt[i]), Subtitle = RowLine(k, rows[i].Subtitle, x1 - x0, null, rows[i].Trailing) };
                     ui.PlaceNextWidget(x0, y, x1, y + rowH);
                     if (_focusOpen && i == _worldRow) ui.FocusKeyboardHere();
                     if (ui.ListRow(Ids.Of("##creative.world", i), rows[i], new UiWidgetOptions { Selected = i == _worldRow })) _worldRow = i;
@@ -1318,13 +1413,22 @@ internal static partial class CreativeMenu
         // the hours every three, one click each; any hour on the slider, then Set
         var (pick, bottom) = ChipRow(k, "##creative.hours", TimeChips, -1, x0, x1, y);
         if (pick >= 0) CreativeNet.Ask(TimeRequest(pick * 3));
-        y = k.Divider(x0, x1, bottom + k.U(6), T("creative.time.hour"));
+        // the hour on the slider and its quarter as chips (the old window's slider set any minute: the quarter keeps 14:30)
+        _hours = Math.Clamp(_hours, 0, 23.75f);
+        var hour = MathF.Floor(_hours);
+        var quarter = Math.Clamp((int)MathF.Round((_hours - hour) * 4), 0, 3);
+        y = k.Divider(x0, x1, bottom + k.U(6), T("creative.time.hour"), Time.Format(hour + quarter / 4.0));
         var ch = k.U(k.Tokens.Metric(UiMetric.ControlHeight));
-        var hour = MathF.Floor(Math.Clamp(_hours, 0, 23));
         ui.PlaceNextWidget(x0, y, x1, y + ch);
-        if (ui.ValueSlider("##creative.hour", ref hour, 0, 23, 1, "%02.0f:00")) _hours = hour;
-        return y + ch + k.U(8);
+        if (ui.ValueSlider("##creative.hour", ref hour, 0, 23, 1, "%02.0f")) hour = MathF.Round(Math.Clamp(hour, 0, 23));
+        y += ch + k.U(8);
+        var (q, qb) = ChipRow(k, "##creative.minutes", MinuteChips, quarter, x0, x1, y);
+        if (q >= 0) quarter = q;
+        _hours = hour + quarter / 4f;
+        return qb + k.U(8);
     }
+
+    private static readonly string[] MinuteChips = [":00", ":15", ":30", ":45"];
 
     private static float CycleBody(UiKit k, CreativeStateMsg s, float x0, float x1, float y)
     {

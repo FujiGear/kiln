@@ -84,6 +84,12 @@ internal static unsafe class ShellScenes
         ["creative-empty"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Search = "obsidian zz" })),
         ["creative-place"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Pick = "Material_T1_Wood_Logs", Placing = true })),
         ["creative-player"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { Admin = false })),
+        // the review's: 1080p at the largest Kiln size and text scale (the tightest room), 4K, a server older than the
+        // switches (its status sentence in the inspector)
+        ["creative-1080-max"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-world-1080-max"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-4k"] = new(3840, 2160, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })),
+        ["creative-powers-old"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1, Effects = false })),
     };
 
     private const int ImGuiKeyRight = 514;
