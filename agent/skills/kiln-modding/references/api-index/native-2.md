@@ -116,6 +116,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_layout.h `KilnItemsLayoutApiV1.status` @8 `0.2.34` — Whether layouts can run now (available: equipment sets can, the game's selection removal and slot transfer...
 - kiln_items_layout.h `KilnItemsLayoutApiV1.apply` @16 `0.2.34` — Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's...
 
+## services/kiln_items_received.h — service `kiln.items.received`
+### KilnItemsReceivedApi — 32 bytes
+- kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `upcoming`
+- kiln_items_received.h `KilnItemsReceivedApi.end` @16 `upcoming`
+- kiln_items_received.h `KilnItemsReceivedApi.status` @24 `upcoming`
+
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes
 - kiln_items_storage.h `KilnItemsStorageApi.register_storage` @8 `0.2.16` — Registers one storage for every player.

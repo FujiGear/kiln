@@ -38,6 +38,14 @@ public static unsafe partial class Items
         /// <summary>Kiln.Items' session row: moves run right now (the kiln_items program runs in a server world).</summary>
         public const string Moves = "items.moves";
 
+        /// <summary>sigdb: the hook on the game's inventory commit behind <see cref="ItemsReceivedEvent"/> (kiln.items.received,
+        /// 0.2.0-dev.32.11); Kiln.Items lowers it when that table is missing (an older kiln-items.dll) or says it is off.</summary>
+        public const string Received = "items.received";
+
+        /// <summary>sigdb: <see cref="MoveOptions.AsPickup"/> (0.2.0-dev.32.11): the commit's pickup notice armed by a move;
+        /// Kiln.Items lowers it when kiln.items does not set KILN_ITEMS_HAS_PICKUP_MOVE (an older one, or moves off).</summary>
+        public const string MovePickup = "items.move.pickup";
+
         /// <summary>sigdb: item instances (kiln.items v4: stamps, locations, save-record fields, following), what
         /// <see cref="ItemInstanceRef"/>, <see cref="Items.Held"/>, <see cref="Items.Equipped"/> and Kiln.Saves'
         /// InstanceData need.</summary>
@@ -131,6 +139,7 @@ public static unsafe partial class Items
     {
         PlayerStorageRuntime.ReportCapabilities();  // kiln.items.storage is a table of its own: its rows do not follow kiln.items'
         ReportInventoryKinds();                     // so is kiln.items.inventory_kinds (0.2.0-dev.31)
+        ReportReceived();                           // and kiln.items.received (0.2.0-dev.32.11)
         ItemCosts.Runtime.ReportCapabilities();     // and kiln.item_costs (0.2.0-dev.32): items.costs.exact, items.costs.wear
         RefreshGiveEquip();
         var t = T;  // Services.Get puts the reason on kiln.items when the table is missing or older
@@ -139,7 +148,7 @@ public static unsafe partial class Items
             var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
             Capabilities.Report(Caps.ResultPeek, CapabilityState.Unavailable, reason, text);
             foreach (var name in (string[])[Caps.Fuel, Caps.Move, Caps.Names, Caps.Transfer, Caps.Moves, Caps.Instances, Caps.Equip, Caps.EquipSets, Caps.GearOptions, Caps.ToolWear,
-                         Caps.GearPower, Caps.GearArmor, Caps.Rename]) Lower(name, reason, text);
+                         Caps.GearPower, Caps.GearArmor, Caps.Rename, Caps.MovePickup]) Lower(name, reason, text);
             foreach (var name in (string[])[Caps.GearRead, Caps.GearWrite, Caps.GearDurability, Caps.GearUpgrade, Caps.EquipLayouts, Caps.EquipLayoutsRanged]) Capabilities.Report(name, CapabilityState.Unavailable, reason, text);
             return;
         }
@@ -189,7 +198,7 @@ public static unsafe partial class Items
         var s3 = Status3();
         if (s3 == null)
         {
-            foreach (var name in (string[])[Caps.Move, Caps.Names, Caps.Transfer, Caps.Moves])
+            foreach (var name in (string[])[Caps.Move, Caps.Names, Caps.Transfer, Caps.Moves, Caps.MovePickup])
                 Lower(name, CapabilityReason.ServiceOlder, string.Format(older, "move, name or transfer functions"));
         }
         else
@@ -197,6 +206,8 @@ public static unsafe partial class Items
             // kiln.items decided these when it started (items.cpp resolve()): names and the transfer hooks stay as they are
             if (!s3.Names) Off(Caps.Names, s3.Detail, Caps.Read);
             if (!s3.TransferHooks) Off(Caps.Transfer, s3.Detail, Caps.Transaction);
+            // moves like a pickup (0.2.0-dev.32.11): kiln.items sets the status bit when it has them and they are on here
+            if (!PickupBitReported()) Lower(Caps.MovePickup, CapabilityReason.ServiceOlder, string.Format(older, "moves like a pickup"));
             RefreshMoves();
             _capabilityTick ??= ServiceTickAccess.Add("kiln.items capabilities", step =>
             {
@@ -484,6 +495,31 @@ public static unsafe partial class Items
             ? Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service)
             : (CapabilityReason.ServiceMissing, "kiln.items.inventory_kinds is not loaded (an older kiln-items.dll)");
         Capabilities.Report(Caps.InventoryKinds, CapabilityState.Unavailable, reason, text);
+    }
+
+    // items.received: the table of its own (kiln.items.received) and kiln.items; fixed once reported, lowered only.
+    private static void ReportReceived()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.Received, reason, text);
+            return;
+        }
+        if (ReceivedNative.StatusOf() is not { } status)
+            Lower(Caps.Received, CapabilityReason.ServiceOlder, "kiln.items.received is not loaded (an older kiln-items.dll; update Kiln)");
+        else if (!status.Available)
+            Off(Caps.Received, status.Detail, Caps.Transaction);
+    }
+
+    // KILN_ITEMS_HAS_PICKUP_MOVE in status2, whether or not moves run right now (an older kiln.items never sets it)
+    private static bool PickupBitReported()
+    {
+        var t = V3;
+        if (t == null) return false;
+        ItemsNative.Status2 status = default;
+        status.Size = (uint)sizeof(ItemsNative.Status2);
+        return t->GetStatus2(&status) == ItemsNative.Ok && (status.Reserved & ItemsNative.HasPickupMove) != 0;
     }
 
     // `name` is off although its sigdb row may say it resolved: kiln.items' own checks said no.

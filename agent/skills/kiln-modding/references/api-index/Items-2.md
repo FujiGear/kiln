@@ -42,11 +42,13 @@
 - `static MoveAll(EntityId from, EntityId to, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` — Runs the game's own move all from `from` into `to`: every stack that fits.
 - `static MoveChecked(EntityId from, InventorySlot expected, EntityId to, int count, InventorySlot? destination = null) -> Task<MoveResult>` `0.2.28` — Moves `count` items of a slot only while it still holds what a read saw, and, with `destination`, only into exactly...
 - `static MovesAvailable { get; } -> bool` — True when moves work right now (capability `items.move`, and the kiln_items program runs in the server world)...
+- `static PickupMovesAvailable { get; } -> bool` `upcoming` — True when `MoveOptions.AsPickup` works right now: moves work (`Items.MovesAvailable`) and this runtime's kiln.items...
 - `static PlanSet(EntityId player, EquipmentSet set) -> EquipmentSetPlanResult` `0.2.4` — Checks `set` against a snapshot of `player`'s inventory taken now and returns the plan: the game's equip and unequip...
 - `static PowerAvailable { get; } -> bool` `0.2.12` — True when `Items.SetPower` can act (capability `items.gear.power`).
 - `static QuickStack(EntityId from, EntityId to, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` — Runs the game's own quick stack from `from` into `to`: every stack of `from` that `to` already holds a stack of...
 - `static RarityOf(ItemInstanceRef item) -> ItemRarity?` `0.2.12` — The item's rarity now (the game's itemRarityOf: its enhancement slots - 1, or its type's rarity when it has none)...
 - `static Read(EntityId entity) -> InventoryContents?` — The inventory of `entity`, or null when it has none (or it does not exist).
+- `static ReceivedEventsAvailable { get; } -> bool` `upcoming` — True when `ItemsReceivedEvent` can be posted here: kiln.items reads the game's inventory commit on this build...
 - `static RegisterPlayerStorage(string key, int slots, StorageFilter filter, StorageDeath death = StorageDeath.Keep) -> PlayerStorage` `0.2.16` — Registers a storage every player of the server world gets: a quiver, a spellbook, an extra bag.
 - `static ResultPeekAvailable { get; } -> bool` — The runtime can observe inventory commits before their next-step callbacks.
 - `static ScopeOf(EntityId player) -> EquipmentSetScope?` `0.2.34` — The scope of `player`'s session now (this process, this server world, this life of the player), for an `GearLayout`...
@@ -110,6 +112,24 @@
 - `Slot { get; init; } -> SlotId` — The slot.
 
 ## ItemsGivenEvent — Kiln.Items gave items (see `ItemsTransactionEvent`).
+
+## ItemsReceivedEvent `upcoming` — Items entered a player's inventories: a pickup, a container take, crafting output, a trade or a reward, a mod's `Items.Give` or `Items.Move`, whatever put them there.
+- `Count { get; } -> int` — How many arrived (for that player in that transaction; a piece of gear: 1).
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped name, a mod's name...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `ItemsReceivedEvent.DisplayName` comes from.
+- `Info { get; } -> ItemInfo?` — The item from the catalog (null when unknown).
+- `Item { get; } -> ItemId` — The item.
+- `ItemEntity { get; } -> EntityId` — The item entity of a piece of gear (the one the commit created, for new gear); none for a plain stack.
+- `Kind { get; } -> ReceivedKind` — Where they came from.
+- `Level { get; } -> int?` — The gear's level as Kiln read it when posting; null for a plain stack or when it could not be read...
+- `Mod { get; } -> string?` — The id of the mod whose Kiln call put them there (`Items.Give`, `Items.Move`, ...), "kiln" for Kiln's own work; null...
+- `Pickup { get; } -> bool` — True when the game sent its own pickup notice for them, as for any pickup: its PickupEvent (Kiln.Gameplay's...
+- `Player { get; } -> EntityId` — The player who received the items.
+- `Rarity { get; } -> ItemRarity?` — The gear's rarity as Kiln read it when posting; null for a plain stack or when it could not be read.
+- `Ref { get; } -> ItemInstanceRef` — The piece of gear as one particular item (its entity and stamp); `ItemInstanceRef.None` for a plain stack or while...
+- `Slot { get; } -> SlotId` — The slot they arrived in (for items spread over several slots, the first).
+- `Source { get; } -> EntityId` — The holder they were taken from (`ReceivedKind.Inventory`), the entity the game named (`ReceivedKind.World`...
+- `Step { get; } -> ulong` — The sim step the transaction committed in.
 
 ## ItemsResult — What a give or take did.
 - `ItemsResult(ItemsStatus Status, EntityId Entity, ItemId Item, int Requested, int Done, IReadOnlyList<ItemChange> Changes, string Message, int GameError, int Steps, bool DryRun)`
@@ -190,7 +210,7 @@ enum: Done, Partial, NoRoom, NotEnough, NoInventory, UnknownItem, SlotChanged, R
 enum: Stack, QuickStack, All
 
 ## MoveOptions — Options of a move (`Items.Move`, `Items.QuickStack`, `Items.MoveAll`).
-enum: None, DryRun, Equipped, ActionBar, Silent
+enum: None, DryRun, Equipped, ActionBar, Silent, AsPickup `upcoming`
 
 ## MoveResult — What a move did.
 - `MoveResult(ItemsStatus Status, MoveKind Kind, EntityId From, EntityId To, int Requested, int Done, int Stacks, IReadOnlyList<MoveChange> Changes, string Message, int GameError, bool Canceled, int Steps, bool DryRun)`
@@ -356,6 +376,9 @@ enum: None, Waiting, Ready, Parked, Locked
 - `Max { get; init; } -> ItemRarity` — The highest rarity it upgrades to (default Legendary, the game's highest).
 - `Socket { get; init; } -> SocketRule` — What happens about a gem socket (default `SocketRule.Keep`).
 - `Steps { get; init; } -> IDictionary<ItemRarity, UpgradeStep>` — The steps, by the rarity each reaches (Uncommon ..
+
+## ReceivedKind `upcoming` — Where received items came from (`ItemsReceivedEvent.Kind`).
+enum: Unknown, Inventory, World, Created
 
 ## Replaced `0.2.15` — Where GiveEquip puts the equipment slot's previous stack.
 enum: Backpack, Take
