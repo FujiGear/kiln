@@ -2495,13 +2495,16 @@ catch (KilnUnavailableException e)
   only from its NPC window, and only right after that NPC's dialog. Normally the player talks to the NPC first, then
   picks crafting. The game keeps a record of the HUD screen shown just before the current one, and the NPC window checks
   that record. Kiln updates that record when it opens the screen, so the game's own NPC window draws it the same way.
-  Kiln changes that record only for its own request about that NPC. Before 0.2.0-dev.32.11, the camera moved to the
+  Kiln changes that record only for its own request about that NPC, the first time the game's NPC window runs after
+  the request. Before 0.2.0-dev.32.11, the camera moved to the
   NPC and the result said `Opened`, but the game drew no recipes.
 - **A crafting screen counts only when its recipes are drawn (since 0.2.0-dev.32.11).** For `NpcCrafting` and
   `StationCrafting`, Kiln checks that the game drew its crafting menu for the entity's workshop. Kiln.Ui's
   `GameScreen.Crafting` shows the same menu. If the game sets the screen up but does not draw it, the result is
   `NoCraftingMenu`. In that case, or when the screen is left up without a workshop, Kiln returns the HUD with the
-  game's own back action and does not leave a camera-only screen.
+  game's own back action and does not leave a camera-only screen. A crafting screen about the entity that was already
+  up before the request (the player's own) is left as it is. A menu that Kiln.Ui still shows from before the request
+  does not count, so the answer can take a few more UI frames when that same workshop's menu was just showing.
 - **Refusals** (`EntityScreenRefusal`): `NotInWorld` (asked with no local player in a world), `WorldChanged`,
   `HudHidden` (the game showed no HUD the whole wait: loading, its UI hidden), `NoUpdate` (the local player's HUD did
   not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the

@@ -1090,8 +1090,9 @@ the HUD went from 26 to 27 and the menu appeared in the first frame.
 - **Station crafting is not affected.** PlayStateUi's mode-3 call draws 25. `StationCase` then calls the same
   `CraftingMenu({1, workshop})`.
 - **The crafting sub-mode is not the cause.** The qword at `GameUiData+0x31e90` has four cases. Case 0 is the
-  station's menu, case 1 is `0xc0e380`, case 2 is the player's own menu, and case 3 is `0xb507e0`. It is one value for
-  the whole game, read the same way by both paths.
+  station's menu, case 1 is `0xc0e380`, case 2 is the player's own menu, and case 3 is `0xb507e0`. On 27054636 and
+  27063612 it is at `GameUiData+0x32408` and has a fifth case (4: `0xcd3130` / `0xcd2fc0`). It is one value
+  for the whole game, read the same way by both paths.
 
 **What Kiln does (0.2.0-dev.32.11).**
 
@@ -1101,12 +1102,15 @@ the HUD went from 26 to 27 and the menu appeared in the first frame.
    (`+0x57`). The first instruction there is an 8-byte position-independent `movzx`, and the stores after it are also
    position-independent. The only branch to the site is the null-state jump, which lands on its first byte.
 
-   When Kiln's NPC request has been asked and the play data in `r15` shows 27 with that target, the hook writes the
-   gate's 26 into `[rcx]` once. The game's window then follows its own 27 path. The tracker sees no further change,
-   so the record stays 26 while the screen is up.
+   The window's first run after Kiln asks for an NPC screen decides. If the play data in `r15` shows 27 with that
+   target in the same world, the hook writes the gate's 26 into `[rcx]` once. Either way that request's mark is spent,
+   so a later HUD 27 about the NPC that Kiln did not ask for is never marked. The game's window then follows its own 27
+   path. The tracker sees no further change, so the record stays 26 while the screen is up.
 2. **The crafting-model check.** Both crafting kinds answer `OPENED` only when kiln.ui's screen shows the crafting-menu
    builder running for that HUD and the entity's workshop, in a UI frame after the ask. Otherwise the result is
-   `NO_CRAFTING_MENU` (18), and Kiln puts the HUD back with the setter and InGame.
+   `NO_CRAFTING_MENU` (18), and Kiln puts the HUD back with the setter and InGame, unless that screen about the entity
+   was already up before the ask. Kiln.ui reports the menu for 3 UI frames after its builder last ran. If it still
+   showed that workshop's menu at the ask, only a frame at least 3 frames after the ask counts (review-npc-craft-179).
 
 **Not seen in a game:** the drawn NPC menu after Kiln's change to the record, Esc closing it, and the camera after the
 put-back.
