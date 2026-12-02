@@ -34,9 +34,15 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
 
     public bool Deliver(object? link, ReadOnlySpan<byte> richLineBody)
     {
-        uint generation;
-        lock (_gate) generation = LinkFor(link, World());
-        var rc = UiNativeChatLines.Put(generation, richLineBody, out var reason);
+        int rc;
+        uint reason;
+        lock (_gate)
+        {
+            var generation = LinkFor(link, World());
+            // Keep the put ordered with Forget and world changes. Otherwise an in-flight old-generation put can
+            // arrive after Reset and make the native cache adopt the retired generation again (hosted delivery).
+            rc = UiNativeChatLines.Put(generation, richLineBody, out reason);
+        }
         if (rc == UiNativeChatLines.Refused && Interlocked.Increment(ref _refused) <= 4)
             Backend.Current.Log(0, LogLevel.Warn, $"chat: a rich line was refused by kiln.ui (reason {reason}); it shows as plain text");
         return rc == UiNative.Ok;
@@ -44,6 +50,15 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
 
     public ChatClientFeatures Features(out uint changes)
     {
+        lock (_gate)
+        {
+            var world = World();
+            if (_have && world != _world)
+            {
+                _world = world;
+                NewGeneration();  // polling must retire the old world even if no new RichLine arrives
+            }
+        }
         var flags = UiNativeChatLines.Features(out changes);
         return (ChatClientFeatures)(flags & (uint)(ChatClientFeatures.Rich | ChatClientFeatures.LineColor |
                                                    ChatClientFeatures.Click | ChatClientFeatures.Log));

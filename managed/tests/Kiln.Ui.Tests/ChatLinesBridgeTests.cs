@@ -18,6 +18,7 @@ public sealed unsafe class ChatLinesBridgeTests : IDisposable
     private static int _answer;
     private static uint _flags, _changes, _reason;
     private static uint _world;
+    private static ManualResetEventSlim? _putEntered, _allowPut;
 
     public ChatLinesBridgeTests()
     {
@@ -29,6 +30,7 @@ public sealed unsafe class ChatLinesBridgeTests : IDisposable
         _answer = 0;
         _flags = _changes = _reason = 0;
         _world = 1;
+        _putEntered = _allowPut = null;
         ChatLinesBridge.World = static () => _world;
         ChatLinesBridge.Instance.ResetForTests();
         ChatLinesClient.Sink = null;
@@ -50,6 +52,11 @@ public sealed unsafe class ChatLinesBridgeTests : IDisposable
     {
         if (io->Size < (uint)sizeof(UiNativeChatLines.ChatLines)) return UiNativeChatLines.Refused;
         var body = io->Data == null ? [] : new ReadOnlySpan<byte>(io->Data, (int)io->DataLen).ToArray();
+        if (io->Operation == UiNativeChatLines.OpPut && _putEntered is { } entered)
+        {
+            entered.Set();
+            _allowPut!.Wait(TimeSpan.FromSeconds(10));
+        }
         Calls.Add((io->Operation, io->Link, body));
         if (io->Operation == UiNativeChatLines.OpFeatures)
         {
@@ -95,6 +102,52 @@ public sealed unsafe class ChatLinesBridgeTests : IDisposable
         Assert.Equal(new[] { (2u, 4u) }, Calls.Select(c => (c.Op, c.Link)));
         Assert.True(ChatLinesClient.Deliver(ChatLinesClient.Hosted, Body));
         Assert.Equal((2u, 5u), (Calls[1].Op, Calls[1].Link));  // the same link again is a new link after a forget
+    }
+
+    [Fact]
+    public void A_reset_cannot_be_overtaken_by_an_in_flight_hosted_put()
+    {
+        UiNativeChatLines.Override = &Slot;
+        ChatLinesBridge.Start();
+        using var entered = _putEntered = new ManualResetEventSlim();
+        using var release = _allowPut = new ManualResetEventSlim();
+        using var forgetting = new ManualResetEventSlim();
+        var put = Task.Run(() => ChatLinesClient.Deliver(ChatLinesClient.Hosted, Body));
+        Task? reset = null;
+        bool resetBeforePut;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            reset = Task.Run(() => { forgetting.Set(); ChatLinesBridge.Instance.Forget(); });
+            Assert.True(forgetting.Wait(TimeSpan.FromSeconds(10)));
+            resetBeforePut = reset.Wait(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(put.Wait(TimeSpan.FromSeconds(10)));
+            if (reset is not null) Assert.True(reset.Wait(TimeSpan.FromSeconds(10)));
+            _putEntered = _allowPut = null;
+        }
+        Assert.False(resetBeforePut);
+        Assert.Equal(new[] { (2u, 1u), (1u, 1u), (2u, 2u) }, Calls.Select(c => (c.Op, c.Link)));
+    }
+
+    [Fact]
+    public void A_world_change_forgets_old_lines_even_without_another_delivery()
+    {
+        UiNativeChatLines.Override = &Slot;
+        ChatLinesBridge.Start();
+        Assert.True(ChatLinesClient.Deliver(ChatLinesClient.Hosted, Body));
+        Calls.Clear();
+        _world = 2;
+        ChatLinesClient.Features(out _);  // polled every service tick, even when nobody sends a line
+        Assert.Equal(new[] { (2u, 2u), (3u, 0u) }, Calls.Select(c => (c.Op, c.Link)));
+        Calls.Clear();
+        ChatLinesClient.Features(out _);
+        Assert.Equal(new[] { (3u, 0u) }, Calls.Select(c => (c.Op, c.Link)));
+        Assert.True(ChatLinesClient.Deliver(ChatLinesClient.Hosted, Body));
+        Assert.Equal((1u, 2u), (Calls[^1].Op, Calls[^1].Link));
     }
 
     [Fact]
