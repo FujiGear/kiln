@@ -1750,26 +1750,11 @@ details) and its developer tools do. The player's setting `blurBehindMenus` (Kil
 draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
 
 ### Commands: the command browser (since 0.2.0-dev.32.4)
-By bisdat (PR #169, kiln#44). The commands of Kiln and Kiln mods (Kiln.Commands; other loaders' chat commands are not
-listed) that the server lets this player use, from kiln:commands ([services/chat.md](services/chat.md#command-browser-kilncommands)),
-in the Kiln menu's **Commands** section (`ShellSection.Commands`, Kiln's own, after Server under the rail's Game menu
-caption, the game's chat-text icon). It is on the rail only while the game is in a world (hosting or joined): the main
-menu's rail stays the six, and leaving the world while it shows shows Mods. No public API, no setting.
-
-The page (`PageCommands.cs`) has the Mods page's two panes:
-- the list: COMMANDS and the count, the search (names, aliases, descriptions and mod names; Ctrl+F and Y focus it, Esc
-  clears a term), the mod picker (All, then each mod by its display name, with counts), a line in the warning colour
-  when the server shortened its list, library rows (the owning mod's icon where this game has that Kiln mod, else
-  Kiln's emblem; `/name`; the one-line description), the range counter and **Refresh** (greyed for 2 s after each
-  request; **Retry** after no answer);
-- the framed detail: the mod's name over `/name`, the description, the aliases, each usage line with **Copy** and
-  **Use**, and the arguments as facts (`<amount> whole number 1..1000 · Optional · Default: 10`), a choice's values as
-  chips.
-
-No permission node, mod id or level appears anywhere (the mod id only groups). Server text is drawn as sent, as plain
-text, never as a widget label. Empty states: no world, a server that does not share its list ("This server doesn't
-share its command list; /help still works"), waiting, no answer (with Retry), no match. The texts are Kiln's
-(`commands.*`, in every language Kiln ships).
+The Kiln menu's **Commands** section lists the commands the server lets this player use. Player instructions are in
+[the Kiln menu](kiln-menu.md#commands-in-a-world); the channel and permission-filtered payload are in
+[services/chat.md](services/chat.md#command-browser-kilncommands). `ShellSection.Commands` is Kiln's own section, after
+Server under the rail's Game caption, and is present only in a world. Leaving the world while it is open shows Mods.
+The page adds no public API or setting; commands registered through Kiln.Commands appear without extra registration.
 
 The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
 the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
@@ -1783,8 +1768,8 @@ it takes the held line once, only into an empty, validated, focused chat editor 
 the held line and is kept. Op 3's text and revision guard, the UI-thread edit and its read-back remain the final
 authority. A disconnect, a world change and the 30 s expiry drop the held line. No native hook or ABI is added.
 
-Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), today's three-column browser shows in the
-section instead.
+Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), the section shows the three-column browser
+of 0.2.0-dev.32.4 (mods and counts, search and rows, details) instead.
 
 Not yet tried in a real game (host tests and the UI preview's shell scenes `commands`, `commands-controller`,
 `commands-shortened` and `commands-unsupported` only): the section with a real server's list, admin and non-admin

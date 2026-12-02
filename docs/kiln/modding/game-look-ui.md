@@ -10,7 +10,8 @@ runs. Kiln never ships them, and neither should your mod. Where a piece cannot b
 the system font, no sound.
 
 This page is the guide. To make a whole window look like Kiln's own pages (the list book beside a framed inspector, heads,
-dividers, hand-drawn rows), use the kit those pages are drawn with: [ui-kit.md](ui-kit.md). The reference is the API's XML
+dividers, hand-drawn rows), use the kit those pages are drawn with: [ui-kit.md](ui-kit.md). Follow its
+[names, pickers and controller rules](ui-kit.md#names-pickers-and-the-controller) for player-facing rows and choices. The reference is the API's XML
 docs; [ui.md](../ui.md) has the rest of Kiln.Ui (windows, screens, HUD lines, key bindings, the game's own menus). Players:
 [the Kiln menu](../kiln-menu.md).
 
@@ -25,8 +26,8 @@ use until you opt in ([analyzers.md](analyzers.md#kilnx033)). Names and token se
 </PropertyGroup>
 ```
 
-The 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35; the 0.2.0-dev.32.9 dev kit asks for 0.2.37. Older Kilns refuse
-to load a mod that asks for a newer API. These additions do not change existing calls' names or arguments.
+A mod built with the 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35 (the 0.2.0-dev.32.9 kit asks for 0.2.37), so older
+Kilns refuse it. Nothing you already call changed its name or its arguments.
 
 ## What your windows look like
 

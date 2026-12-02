@@ -115,9 +115,9 @@ public sealed class AltarSettings
   The old config page (`Ui.AddConfigPage` screens) and the launcher's offline editor ignore them.
 - They are `[Experimental("KILNX033")]` with the rest of the in-game UI rebuild: opt in with
   `<NoWarn>$(NoWarn);KILNX033</NoWarn>` ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
-  API 0.2.35, which the SDK writes into `kiln.mod.json` as its `apiVersion` by default: an older Kiln then refuses the mod at
-  load ("needs Kiln API 0.2.35"). A mod that sets a lower `KilnApiVersion` to run on
-  older Kilns too must leave `Unit` out: an older Kiln cannot read a `[Range]` that sets it, so `Config.Register` throws
+  API 0.2.35 or later. The 0.2.0-dev.32.9 SDK writes its own mod API, 0.2.37, into `kiln.mod.json` as `apiVersion` by
+  default: an older Kiln then refuses the mod at load ("needs Kiln API 0.2.37"). A mod that sets a lower `KilnApiVersion`
+  to run on older Kilns too must leave `Unit` out: an older Kiln cannot read a `[Range]` that sets it, so `Config.Register` throws
   there and the mod fails to load. `[Swatch]` and `[ItemIcon]` are only ignored there (a drop-down). Without the tags
   nothing changes for your mod.
 

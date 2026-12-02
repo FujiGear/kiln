@@ -252,7 +252,7 @@ beyond the ids the mod uses itself.
 `Kiln.Game` (the game's ECS types as C# structs: `Kiln.Ecs.*`, and the nine dev.24 types of `Kiln.GameTypes.*`, now
 obsolete) is generated when it is built: `tools/typegen/typegen.py` runs on a layout dump of the game's reflection
 table, `sigdb/types/<side>/<sha256>.json`, and nothing it writes is committed. The dumps are committed: structure only
-(names, sizes, offsets, type hashes, enum values), under the owner's ruling. The default is the newest server dump,
+(names, sizes, offsets, type hashes, enum values). The default is the newest server dump,
 `sigdb/types/server/f0d824be….json` (game svn 1287369); a client dump (`5d9ef2f1…`) and the old nine-type server dump
 (`c5c9fe50…`) are there too. Details: [typegen.md](../typegen.md).
 
@@ -276,7 +276,7 @@ dotnet build managed/Kiln.Game -c Release --artifacts-path $KILN_OUT/dotnet -p:K
 - **Stays local, never committed or shipped**: `client.json` (with its `vfx` section), `server.json`, `types/*.json` and the local
   `Kiln.Game/Generated.cs`. They are made on the user's machine from the user's own install. Like gameart, the default
   location is the launcher's data folder, outside the repository and the game folder.
-- **Committed and game-derived**, structure only, under the owner's ruling: the layout dumps `sigdb/types/<side>/*.json`
+- **Committed and game-derived**, structure only: the layout dumps `sigdb/types/<side>/*.json`
   (type and field names, offsets, sizes, type hashes and enum values of the game's ECS closure, read from its
   reflection) and `managed/Kiln.Game/Generated.cs` (the nine dev.24 types). No other game data goes into the tree.
 - **Committed and invented**: `crates/kiln-manage/src/catalog/testdata/client.json` and `testdata/icons/*.webp`

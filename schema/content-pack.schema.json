@@ -449,7 +449,7 @@
           "maximum": 1023,
           "description": "Water charges a craft (RecipeInfo.waterCharges; 1 charge = 64 water units), as the recipe screen's Water row shows it. A station with a tank (Seedbed, Oven, Cooking Station, Laboratory, Coffee Brewer, Beehive) takes it from its own tank at the start of each craft; a crafting menu (hand, Workbench, Kitchen, NPCs) from the crafter and the base's wells and barrels. Default: the base recipe's water, none for a recipe with only a station. kiln lint KL408 warns at a station without a tank or above its tank."
         },
-        "unlock": { "enum": ["always", "base"], "x-kiln-caseInsensitive": true, "description": "always (default): no knowledge requirement; base: the base recipe's requirement." },
+        "unlock": { "enum": ["always", "base"], "x-kiln-caseInsensitive": true, "description": "always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only after the character has picked up one of its ingredients in that world (the game's rule for recipes without a requirement). base: the base recipe's requirement." },
         "menu": {
           "$ref": "#/$defs/hexId",
           "x-kiln-ref": "workshops",

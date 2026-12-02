@@ -307,7 +307,7 @@ cannot read is left as it is, and kiln.log says why), with one more WELCOME warn
 effect replay: your game now opts in big_stacks (ShroudForge package) as the server does; restart the game to replay it (from
 your game's own record; without one nothing is replayed)". No record is sent: a client replays from its own record of the
 package, under every rule a replay keeps (another game build than its record's, the same package files). The server's sync
-wins over the player's own choice (owner decision, 0.2.0-dev.32): a package the player switched off (`false` in the opt-in
+wins over the player's own choice (0.2.0-dev.32): a package the player switched off (`false` in the opt-in
 file, or the Conflicts page's toggle) is opted in too, and the line names it; the player can switch it off again after
 leaving that server.
 
@@ -691,8 +691,7 @@ The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/confi
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
 
 ## The game's session watch and the receive budget
-Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"; the owner's server stall of
-2026-12-01):
+Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):
 - **The receive budget** (sigdb feature `net.receive_budget`). The game's session thread takes every received packet
   before it sends anything, with no bound: when packets come in at least as fast as it handles them it never sends
   again (no acks, no world, no kicks), the clients resend, its packet pool (2048 packets) fills and stays full, and

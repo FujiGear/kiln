@@ -2,7 +2,7 @@
 
 kiln-emf (`native/plugins/emf`) hands every EMF mod an `EmfApi` table built on Kiln's services. This page lists
 every function of EMF 0.6.22's C API (v49, 144 functions, `sdk/include/emf/emf_api.h`; v41, v42, v45, v48 and v49 added none) and every function of its Lua
-API (`docs/modding/lua.md`), with the Kiln service behind it, the nearest Kiln C# API, and the status.
+API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behind it, the nearest Kiln C# API, and the status.
 
 - **full**: behaves as EMF documents. **partial**: the difference is in the row. **not yet**: Kiln does not carry
   the function; it logs `emf: <mod> called <fn>, not supported (not available on Kiln yet)` once per mod and returns
@@ -336,7 +336,7 @@ Why `path_find` stays unavailable: Kiln's own path queue (`kiln.queries` `path_s
 [queries.md](services/queries.md#native-table)) finds walking routes only, with free space and an iteration limit,
 and is not wired to kiln-emf: it has no jump or door moves, and no creature profile. Planning as a creature needs that
 creature's walking profile (its `PathWalker`, `PathFinder` and behaviour templates) as a fact Kiln owns, from Kiln's
-own qualified reverse engineering, so a mod never sees game layouts; EMF's notes (`docs/engine_parts/re_path_queries.md`)
+own qualified reverse engineering, so a mod never sees game layouts; EMF's notes (`docs/engine_parts/re_path_queries.md` in matenm/emf-enshrouded)
 say which game behaviour matters, not where Kiln reads it. Carrying it takes three parts: the other move kinds in
 `kiln.queries`, a creature profile read inside Kiln core, and kiln-emf's query and result translation.
 

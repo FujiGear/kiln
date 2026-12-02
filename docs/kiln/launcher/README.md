@@ -2,6 +2,18 @@
 
 | Doc | What |
 |---|---|
+| [app.md](app.md) | the launcher app: its pages and settings, the mod list, the Play page, tray and notifications, start-up and close rules |
+| [servers.md](servers.md) | servers in the launcher: the kinds of server, install, run, supervise and administer them |
+| [admin-pages.md](admin-pages.md) | the launcher's server administration pages on Kiln.Admin's op table, and the `@kiln/admin-ui` package for web pages |
+| [modpacks.md](modpacks.md) | server modpacks: how a player gets a server's mods (the server says what it needs, the launcher offers, downloads, checks and installs it) |
+| [bundle.md](bundle.md) | runtime bundles and the installer: how Kiln reaches a game folder (the launcher, `kilnctl deploy --bundle`, `kilnctl client install`) |
+| [core.md](core.md) | `kiln-manage`, the library behind kilnctl and the launcher: what each core module does |
+| [discord.md](discord.md) | the launcher's optional Discord features: the Community page, sign-in through frostdev.io, "Send to Kiln support", the tester programme, Rich Presence |
+| [registry-conflicts.md](registry-conflicts.md) | the Conflicts page: registry conflicts, refused edits, the registry plan and its rollback |
+| [shroudforge-backend.md](shroudforge-backend.md) | Settings: the ShroudForge card, which backend runs this game's ShroudForge mods |
+| [design-system.md](design-system.md) | the launcher's design system ("Hearth"): rules, tokens and the shared UI components |
+| [gameart.md](gameart.md) | game art from the player's own game, shown in the save editor and the admin map: never bundled, copied from the installed client |
+| [windows-checklist.md](windows-checklist.md) | Windows: what was checked under Wine and what still needs a real PC |
 | [contracts.md](contracts.md) | every format, path, flow, Tauri command, event, error code and crate module (the contracts) |
 | [admin-protocol.md](admin-protocol.md) | KAP/1: Kiln.Admin over TCP (framing, handshake, ops, SSH tunnels) |
 | [../dedicated-servers.md](../dedicated-servers.md) | for server owners: Kiln on a dedicated server (rented with FTP, own Windows PC, own Linux with kilnctl), checking it, admin, mods, game updates, removing it |

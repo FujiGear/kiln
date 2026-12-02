@@ -1,8 +1,8 @@
 # Writing Kiln mods
 
-Kiln loads C# mods into the Enshrouded server and client. Each feature page states what still needs a client check. This folder is the modder's guide; the
+Kiln loads C# mods into the Enshrouded server and client. Each feature page says what has not been seen in a real game. This folder is the modder's guide; the
 framework's internals are in `docs/kiln/architecture.md`. What is available on a build, and each guided client check's last verdict, is in the
-generated [../status.generated.md](../status.generated.md); what has no API yet is in [limits.md](limits.md).
+generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-11-12, server build 26430253); what has no API yet is in [limits.md](limits.md).
 
 | Page | What |
 |---|---|
@@ -19,7 +19,7 @@ generated [../status.generated.md](../status.generated.md); what has no API yet 
 | [faults.md](faults.md) | Fault policy, crash reports, `kiln.json` `mods` settings |
 | [contract.md](contract.md) | The API contract: the one error rule, identity types (`EntityRef`, `PlayerRef`, `ItemId`), thread attributes |
 | [../services/caps.md](../services/caps.md) | Asking what works: `Capabilities.Is/Get/Why/All`, why a capability is off; the manifest's `features` rules (manifest.md, "Asking what works") |
-| [limits.md](limits.md) | What a mod cannot do yet: each gap, what stands in the way, the release it is planned for |
+| [limits.md](limits.md) | What a mod cannot do yet: what has no API, what is limited, and the hard caps |
 | [blocks.md](blocks.md) | Building blocks: effects, statuses, spells, abilities, perks, talents, bodies, loot, affixes and UI; what they compile to, client requirements and errors. Start here to make something |
 | [block-kinds.md](block-kinds.md) | A kind of block a mod adds: the provider's record and pure compiler, the consumer's blocks in C# and JSON, plans, application states, limits |
 | [affixes.md](affixes.md) | Affixes: rolled modifiers on one item ("+5 Strength", "+10% Move Speed"), as affix kinds and pools, which are blocks (`Blocks.Define`, `affixes` and `affixPools` in `blocks/*.json`, or `Affixes.Define`); kept with the item, applied while it is worn or in hand, shown in players' games (dev.27) |
@@ -75,6 +75,9 @@ generated [../status.generated.md](../status.generated.md); what has no API yet 
 | [player-states.md](player-states.md) | Every state and action a player can be in: `player.Is(...)`, `PlayerStateChangedEvent`, `PlayerActionEvent`, and what is left out |
 | [../services/client-building-input.md](../services/client-building-input.md) | Building input (0.2.0-dev.30.3, game client only): select, place, remove, undo and dismantle through the local player's own input (`kiln.client`); the server still checks permissions, resources and range; one request at a time; game client 26430625 (`client.building_input`), not checked in a real game yet. Guide: [building-input.md](building-input.md) |
 | [game-input.md](game-input.md) | Game input (0.2.0-dev.31.30, game client only): read the local player's actions after the game's own bindings, press or release one for an input step, repeat it (hold-to-repeat in ten lines, a bow that lets go when drawn); `client.game_input`, not checked in a real game yet. Reference: [../services/client-game-input.md](../services/client-game-input.md); for Combat And Attack Tweaks: [catt-porting-input.md](catt-porting-input.md) |
+| [action-speed.md](action-speed.md) | Attack and action speed per player and per weapon category (`ActionSpeed`, since 0.2.0-dev.31.30; categories and `GameComboSpeedOf` since 0.2.0-dev.32.9): faster or slower attacks, bow draws and tool swings |
+| [catt-action-speed.md](catt-action-speed.md) | For the Combat And Attack Tweaks author: which of the native notes' sites each Kiln API replaces, and what is still the mod's |
+| [boot-gamedata.md](boot-gamedata.md) | The boot game-data snapshot: the game's data as shipped, read by `Mod.OnBoot` before the game has loaded any of it, and how the snapshot is made |
 | [../services/net-steam-messages.md](../services/net-steam-messages.md) | Steam messages (0.2.0-dev.30.3): a mod's own Steam peer-to-peer messages on leased Steam channels, beside the game's connection (`kiln.net`): status, open, close, maintain (who may start a session), send, receive, accept (`net.steam_messages`); a mod opts in with `"steamMessages": true` in kiln.mod.json |
 | [../services/steamguard.md](../services/steamguard.md) | The achievement guard (experimental, game client only): keep tests and admin commands from unlocking Steam achievements |
 | [debugging.md](debugging.md) | Breakpoints in a running server or game client: `kiln debug` and netcoredbg |
@@ -123,7 +126,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `AffixSword` | Affix blocks: a sword that rolls one of three affixes defined in `blocks/affixes.json` (`/affix-sword`); the bonus acts while it is in hand; `/affixes` lists what the held item carries; in the player's game a notice shows the roll |
 | `ItemData` | `InstanceData`: `/notch` cuts a notch into the weapon or tool in your hand and the count stays with that one item through moves, saves and restarts; `/notches` lists them. Side `both` since dev.27: the key has `Sync = InstanceSync.Holder`, so the holder's game gets the count and shows it as a notice |
 | `SavedData` | The three places a mod keeps what must outlast a restart: a guestbook with the world (`WorldData`), a visit count per player by Steam id (`PlayerData`), a label on the chest next to you (`EntityData`, the chest found with `Nearby`), and a permission node of the mod's own (`Permissions.Register`). `/visits`, `/guestbook`, `/label`, `/labels`. Tested offline in `Kiln.TestKit.Tests` (`SampleModsTests`) |
-| `AdminTools` | This release's player calls, each used as the contract asks: `/strike` warns, then `Players.Kick`, then `Bans.Add` for a day (the capability asked first, the result read), `/pardon`, `/strikes`; `/scout` turns Kiln's NoClip switch (`NoClip.Set`) for an admin and `PlayerNoClipEndedEvent` says why it ended |
+| `AdminTools` | Kiln's player calls, each used as the contract asks: `/strike` warns, then `Players.Kick`, then `Bans.Add` for a day (the capability asked first, the result read), `/pardon`, `/strikes`; `/scout` turns Kiln's NoClip switch (`NoClip.Set`) for an admin and `PlayerNoClipEndedEvent` says why it ended |
 | `CalmBell` | An interaction offer of a mod's own and a game setting changed for a while: `/bell` puts down a barrel with `Offers.SpawnWithOffer`; a player who uses it halves `enemyDamageFactor` for ten minutes through `Settings.TrySet`, and the server's own value is put back, also when the mod unloads |
 | `CritMultiplies` | `Combat.OnDamageCalculated`: a player's critical hit multiplies the whole hit, percent bonuses included (crit = hit x crit damage, kiln#174), from the parts the game built the hit from (`Hit`, `CritFactor`, the target's `TargetFactor`) |
 | `WeaponSpeeds` | `ActionSpeed` by weapon category (since 0.2.0-dev.32.9): one-handed swords 15% faster for every player with `ActionSpeed.SetCategoryDefault`, set in `OnLoad` before the game's categories are known; `/weapons` lists the game's categories (`ActionSpeed.WeaponCategories`) and what your light attacks run at with each |
@@ -142,6 +145,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `GemSample` | a new gem from a data pack alone (the Gem of Deep Cuts: a Gem of Bleeding clone with its own GUID, texts, PNG icon, rarity and numbers) and a tweak of the game's Gem of Bleeding (bleeds 1.5 times as long); the Gems guide, docs/kiln/services/gems.md ("New gems", gems-new.md) |
 | `GemEffects` | `Gems.Register` with C# effects through Kiln's trigger programs: the Gem of Frostbite (a critical hit chills the target) and the Gem of Renewal (a kill heals the wearer), `/gemeffects [level]` for admins; docs/kiln/services/gems-new.md |
 | `SkillTreeSample` | kiln.skills: two nodes in the game's own skill tree and a Kiln talent tree, "Ember Arts", from `skills/sample.json` |
+| `TalentLoadout` | `ClientSkills.Unlock` and `ResetAll` (since 0.2.0-dev.32.9, mod API 0.2.37): Ctrl+Shift+7 saves the talent nodes you have, Ctrl+Shift+8 resets the tree and unlocks them again one request at a time; hosted client only ([services/skills.md](../services/skills.md)) |
 | `NpcSample` | a friendly NPC (Tobin, a fisher clone with its own name, dialogue and roster entry), a voiced quest in the game's journal, a trade; a creature whose brain walks a route from `Queries.FindPath` (`PathWalker.cs`) |
 | `quests-sample` | a quest chain in the game's own UI from one file, `quests/sample.json`: the Warden, his topics and voice, journal, HUD and map markers; one more quest in C# |
 | `FrostboltBlock` | the first blocks: a staff spell, a sword and a status sharing one Frost Burst effect, with VFX of its own; Frostlance as data |

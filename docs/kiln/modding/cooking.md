@@ -32,8 +32,8 @@ older Kiln, cooked before receipts existed, in a folder handed to `Assets.LoadMa
 
 | `"cooked"` | A cooked file no receipt lists |
 |---|---|
-| `"warn"` (the default) | loads, and kiln.log says once per mod which files were not cooked on this machine and how to cook them |
-| `"local"` | does not load; kiln.log says which and how to cook them |
+| `"warn"` (the default in 0.2.0-dev.27) | loads, and kiln.log says once per mod which files, that they were not cooked on this machine, how to cook them, and (in the log's words) that a later release will not load them |
+| `"local"` | does not load; kiln.log says which and how to cook them. The default may change to `local` in a later release |
 | `"any"` | loads; kiln.log says once at the start that the check is off (development servers) |
 
 ```
@@ -90,7 +90,7 @@ what it says.
 - **A dedicated server's operator** runs `kiln cook <server>/kiln/mods/<mod> --game <server>` for each mod with a recipe,
   after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or
   newer**: with the default `"warn"` the server keeps loading files cooked by an older Kiln (they have no receipt) and
-  warns about each; the plain command writes their receipts.
+  warns about each; the default may change to `local` in a later release. The plain command writes their receipts.
   [../dedicated-servers.md](../dedicated-servers.md#mods-on-the-server).
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
