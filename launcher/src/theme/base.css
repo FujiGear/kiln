@@ -43,8 +43,6 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 @property --mx { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --my { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --k { syntax: "<number>"; inherits: false; initial-value: 0; }
-/* 1024x640: the smallest the pages are laid out for, when a window manager makes the window smaller than its minimum
-   (src-tauri/tauri.conf.json: 1130 wide, where Play's list keeps Check for updates on its bar, HadToRegister 12-02) */
 .k-app { position: relative; height: 100%; min-height: 640px; min-width: 1024px; overflow: hidden; background: var(--k-bg-0);
   /* the kiln's mouth on Play: 40% of the width, 62.5% of the height, at most 800 px (shell/Stage.tsx draws the same) */
   --kiln: min(800px, calc(max(1024px, 100vw) * .4), calc(max(640px, 100vh) * .625)); }

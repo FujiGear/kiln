@@ -78,9 +78,10 @@ async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
   else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
 }
 
-/** The bar's links that may go into the More menu when the bar is narrow, the first kept longest. */
+/** The bar's links that may go into the More menu when the bar is narrow, the first kept longest: Catalog goes first,
+ *  then Engines, then Load order, and Check for updates last (HadToRegister 12-02, with the window's 1024 minimum). */
 type BarLink = "order" | "updates" | "engines" | "catalog";
-const KEEP_ORDER: BarLink[] = ["order", "updates", "engines", "catalog"];
+const KEEP_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 
 /** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never

@@ -232,7 +232,9 @@ test("text from a provider is shown as text, and only a page Kiln built is ever 
   await mock(page, "set", "new-items", { candidateVersion: '<img src=x onerror="window.__pwned=1">', pageUrl: "javascript:window.__pwned=1" });
   await checkButton(page).click();
   await expect(row(page, "New Items")).toContainText('Update <img src=x onerror="window.__pwned=1">');
-  await expect(row(page, "New Items").locator("img")).toHaveCount(0);
+  // the provider's text is no picture in the update notice (the row's own mod icon is one, rightly)
+  await expect(row(page, "New Items").locator(".k-mod-note img, .k-mod-update img")).toHaveCount(0);
+  await expect(row(page, "New Items").locator(".k-mod-note")).toContainText('Update <img src=x onerror="window.__pwned=1">');
   // no page to open: the notice is words, not a link
   await expect(row(page, "New Items").getByRole("button", { name: /open its page/ })).toHaveCount(0);
   for (const url of ["https://evil.example/releases", "https://github.com.evil.example/x", "http://github.com/a/b", "https://github.com/a/b\" onclick=\"x"]) {

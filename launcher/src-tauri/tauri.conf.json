@@ -15,7 +15,7 @@
         "title": "Kiln",
         "width": 1280,
         "height": 800,
-        "minWidth": 1130,
+        "minWidth": 1024,
         "minHeight": 640,
         "dragDropEnabled": true,
         "backgroundColor": "#080504"

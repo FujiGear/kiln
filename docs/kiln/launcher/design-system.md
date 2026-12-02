@@ -55,9 +55,7 @@ google/fonts releases, each with its OFL licence beside it): no web-font URLs. T
 `-label`, `-mono`; classes `k-d`, `k-sc`, `k-mono`.
 
 ## Layout
-- Window 1280×800, minimum 1130×640 (Play's list keeps Check for updates on its bar there, HadToRegister 12-02). Every
-  page fits 1024×640, the pages' own floor (`.k-app`), for a window manager that ignores the minimum. Lists scroll
-  inside the sheet, never the window.
+- Window 1280×800, minimum 1024×640: every page fits the minimum. Lists scroll inside the sheet, never the window.
 - Spacing steps 4 8 12 16 20 24 32 40 (2, 6, 10, 14, 18 inside controls and rows).
 - Header 76 high, 40 left (28 under 1180 wide, where the logo shows the mark only and nav words are 17.5 px), 84 right
   (room for the pilot light). Nav words size to their text; the gold diamond sits under the active one.
