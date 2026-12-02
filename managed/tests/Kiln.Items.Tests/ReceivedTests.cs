@@ -28,6 +28,8 @@ public sealed unsafe class ReceivedTests : IDisposable
     }
 
     private static int _calls;
+    private static int _listenVersion;
+    private static uint _listenSize;
     private static ItemsNative.MoveRequest _last;
     private static uint _reserved;
     private static byte _available;
@@ -64,6 +66,8 @@ public sealed unsafe class ReceivedTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Listen(ulong owner, delegate* unmanaged[Cdecl]<ReceivedNative.Row*, uint, void*, void> fn, void* user, ulong* handle)
     {
+        _listenVersion = 1;
+        _listenSize = (uint)sizeof(ReceivedNative.Row);
         *handle = 1;
         return ItemsNative.Ok;
     }
@@ -225,8 +229,76 @@ public sealed unsafe class ReceivedTests : IDisposable
     private static int ListenV3(ulong owner, uint size, delegate* unmanaged[Cdecl]<ReceivedNative.RowV3*, uint, void*, void> fn, void* user,
         ulong* handle)
     {
+        _listenVersion = 3;
+        _listenSize = size;
         *handle = 3;
         return size == (uint)sizeof(ReceivedNative.RowV3) ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListenV2(ulong owner, uint size, delegate* unmanaged[Cdecl]<ReceivedNative.RowV2*, uint, void*, void> fn,
+        void* user, ulong* handle)
+    {
+        _listenVersion = 2;
+        _listenSize = size;
+        *handle = 2;
+        return size == (uint)sizeof(ReceivedNative.RowV2) ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    [Fact]
+    public void The_event_has_no_shipped_public_constructor_to_break()
+    {
+        Assert.Empty(typeof(ItemsReceivedEvent).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+        Assert.Single(typeof(ItemsReceivedEvent).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance));
+    }
+
+    [Fact]
+    public void Subscription_uses_v3_or_falls_back_to_the_shipped_v2_and_v1_signatures()
+    {
+        var table = new ReceivedNative.TableV3
+        {
+            V2 = new ReceivedNative.TableV2 { V1 = *_r, ListenV2 = &ListenV2 },
+            ListenV3 = &ListenV3,
+        };
+        var type = typeof(ItemsReceived);
+        var listener = type.GetField("_listener", Statics)!;
+        var failed = type.GetField("_failed", Statics)!;
+        var sync = type.GetMethod("Sync", Statics)!;
+        var wasListener = listener.GetValue(null);
+        var wasFailed = failed.GetValue(null);
+        using var sub = Events.On<ItemsReceivedEvent>(_ => { });
+        try
+        {
+            ReceivedNative.UseForTests(&table.V2.V1);
+            foreach (var version in new[] { 3, 2, 1 })
+            {
+                table.V2.V1.Header = new ServiceHeader
+                {
+                    Size = version == 3 ? (uint)sizeof(ReceivedNative.TableV3)
+                        : version == 2 ? (uint)sizeof(ReceivedNative.TableV2) : (uint)sizeof(ReceivedNative.Table),
+                    Version = (uint)version,
+                };
+                listener.SetValue(null, 0UL);
+                failed.SetValue(null, false);
+                _listenVersion = 0;
+                sync.Invoke(null, new object[] { 1UL });
+                Assert.Equal(version, _listenVersion);
+                Assert.Equal(version == 3 ? 184u : version == 2 ? 96u : 72u, _listenSize);
+                Assert.Equal((ulong)version, listener.GetValue(null));
+                Assert.False((bool)failed.GetValue(null)!);
+            }
+            table.V2.V1.Header.Size = (uint)sizeof(ReceivedNative.TableV3);
+            table.ListenV3 = null;  // large enough, but no v3 function: v2 is still usable
+            listener.SetValue(null, 0UL);
+            sync.Invoke(null, new object[] { 1UL });
+            Assert.Equal(2, _listenVersion);
+        }
+        finally
+        {
+            listener.SetValue(null, wasListener);
+            failed.SetValue(null, wasFailed);
+            ReceivedNative.UseForTests(_r);
+        }
     }
 
     private static ReceivedNative.RowV3 RowV3(uint kind, uint origin, string mod, ulong owner = 0)

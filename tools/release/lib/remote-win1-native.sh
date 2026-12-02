@@ -14,6 +14,9 @@
 # A different clang version on win1, or no LLVM there, fails the job (exit 3): release.sh then builds them here.
 # Env: SOURCE_DATE_EPOCH, KILN_GIT, KILN_RELEASE_BUILD (release.sh's), RELEASE_WORK (release.sh's $work: the path maps),
 # XWIN_ROOT (default ~/.cache/cargo-xwin/xwin), KILN_REMOTE_HOST (default kiln-win1); win1's slots as remote-win1.sh.
+# KILN_NATIVE_TEST_SUITE: unset = the DLL build above; items = tests/run.sh's Windows runs, items-received = its focused
+# received hook test, apis = full managed build + gen-apis --check, apis-generate = regenerate (returned under
+# RWORK/generated/). Test/generator modes do not return DLLs; successful runs are marked by RWORK/ok.
 set -euo pipefail
 [[ $# == 2 ]] || { echo "usage: $0 SRC RWORK" >&2; exit 2; }
 src=$(realpath -e -- "$1") rwork=$(realpath -m -- "$2")
@@ -41,12 +44,28 @@ case $xwin in
   "$HOME"/*) xmapped=/build${xwin#"$HOME"} ;;
   *) xmapped=$xwin ;;
 esac
-targets=(kiln-core kiln-proxy kiln-native-hello)
-for dir in "$src"/native/services/*/ "$src"/native/plugins/*/; do
-  [[ -f $dir/CMakeLists.txt ]] || continue
-  t=kiln-$(basename "$dir"); [[ $t == kiln-shroudlink ]] && continue
-  targets+=("$t")
-done
+# Test mode builds and runs Windows test executables on the runner, never through local Wine.
+# `items` follows tests/run.sh's Windows targets and runs; `items-received` is its focused hook regression.
+test_suite=${KILN_NATIVE_TEST_SUITE:-}
+case "$test_suite" in
+  items)
+    line=$(sed -n '/^"$here\/\.\.\/\.\.\/\.\.\/build.sh" /p' "$src/native/services/items/tests/run.sh")
+    line=${line#*build.sh\" }; line=${line% >/dev/null}
+    read -r -a targets <<<"$line"
+    [[ ${#targets[@]} -gt 0 && ${targets[0]} == items-move-test ]] || { say "cannot read items test targets"; exit 2; }
+    ;;
+  items-received) targets=(items-move-test) ;;
+  apis|apis-generate) targets=() ;;
+  '')
+    targets=(kiln-core kiln-proxy kiln-native-hello)
+    for dir in "$src"/native/services/*/ "$src"/native/plugins/*/; do
+      [[ -f $dir/CMakeLists.txt ]] || continue
+      t=kiln-$(basename "$dir"); [[ $t == kiln-shroudlink ]] && continue
+      targets+=("$t")
+    done
+    ;;
+  *) say "unknown KILN_NATIVE_TEST_SUITE: $test_suite"; exit 2 ;;
+esac
 say "clang $llvm, xwin $xhash ($(wc -l <"$rwork/xwin.list") files), ${#targets[@]} targets"
 
 tar -cf "$rwork/up.tar" --exclude=./.cache --exclude=./launcher/node_modules --exclude=./tools/vscode/node_modules --exclude=./third_party \
@@ -96,6 +115,18 @@ foreach (\$n in 'INCLUDE','LIB','LIBPATH','VCToolsInstallDir','VCINSTALLDIR','Wi
 \$env:XWIN_ROOT = \$X
 \$env:SOURCE_DATE_EPOCH = '$(esc "$SOURCE_DATE_EPOCH")'; \$env:KILN_GIT = '$(esc "${KILN_GIT:-}")'; \$env:KILN_RELEASE_BUILD = '$(esc "${KILN_RELEASE_BUILD:-}")'
 \$env:KILN_OUT = "\$J\out"
+if ('$(esc "$test_suite")' -in @('apis', 'apis-generate')) {
+    try {
+        & "\$J\src\managed\Kiln.Analyzers\tools\gen-apis.ps1" -Check:('$(esc "$test_suite")' -eq 'apis')
+    } catch { Write-Output \$_; exit 8 }
+    tar -cf "\$J\results.tar" -C "\$J\src" managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs
+    if (\$LASTEXITCODE -ne 0) { exit 7 }
+    \$stage = "\$J\out\analyzers\apiscan-stage"
+    \$xml = @(Get-ChildItem \$stage -Filter '*.xml' | ForEach-Object { \$_.Name })
+    tar -rf "\$J\results.tar" -C \$stage @xml
+    if (\$LASTEXITCODE -ne 0) { exit 7 }
+    exit 0
+}
 # release.sh's path maps, for win1's paths: the work folder, the home folder, the export; the xwin root as it is named here
 \$pm = '/clang:-ffile-prefix-map="' + \$J + '=/build/work" /clang:-ffile-prefix-map="' + \$env:USERPROFILE + '=/build" /clang:-ffile-prefix-map="' + \$J + '\src=/kiln" /clang:-ffile-prefix-map="' + \$X + '=$(esc "$xmapped")"'
 \$env:CFLAGS = \$pm; \$env:CXXFLAGS = \$pm; \$env:LDFLAGS = '/pdbaltpath:%_PDB%'
@@ -106,6 +137,26 @@ cmake --build "\$J\out\cmake" -j $jobs --target ${targets[*]} *> "\$J\build.log"
 "remote-win1-native: build rc=\$rc, " + [int]((Get-Date) - \$t).TotalSeconds + " s with the upload's extraction"
 if (\$rc -ne 0) { Get-Content "\$J\build.log" | Select-String -Pattern 'error|FAILED' | Select-Object -First 30 | ForEach-Object { \$_.Line }; exit 5 }
 \$b = "\$J\out\cmake\bin"
+if ('$(esc "$test_suite")' -ne '') {
+    \$runs = @('items-move-test.exe received')
+    if ('$(esc "$test_suite")' -eq 'items') {
+        \$line = Get-Content "\$J\src\native\services\items\tests\run.sh" | Where-Object { \$_ -match '^for run in ' }
+        \$runs = @([regex]::Matches(\$line, '"([^"]+)"') | ForEach-Object { \$_.Groups[1].Value })
+        if (\$runs.Count -eq 0) { 'remote-win1-native: no items test runs'; exit 8 }
+    }
+    \$failed = 0
+    foreach (\$run in \$runs) {
+        "== \$run (Windows native)"
+        \$parts = \$run.Split(' ')
+        \$exe = Join-Path "\$b\items-tests" \$parts[0]
+        \$a = @(\$parts | Select-Object -Skip 1)
+        & \$exe @a
+        if (\$LASTEXITCODE -ne 0) { \$failed++ }
+    }
+    "remote-win1-native: tests " + (\$runs.Count - \$failed) + '/' + \$runs.Count + ' runs passed'
+    if (\$failed) { exit 8 }
+    exit 0
+}
 \$keep = New-Object System.Collections.Generic.List[string]
 Get-ChildItem \$b -File | Where-Object { \$_.Extension -in '.dll','.pdb' } | ForEach-Object { \$keep.Add(\$_.Name) }
 # this build's stamp (generated/kiln_build.h): the stage builds kiln-sfi.dll with it, so it carries the core's stamp
@@ -150,6 +201,19 @@ ssh_ "powershell -NoProfile -ExecutionPolicy Bypass -File $J\\job.ps1" & child=$
 wait "$child" || rc=$?
 child=""
 ((rc == 0)) || { say "the job failed (rc $rc)"; exit "$rc"; }
+if [[ -n $test_suite ]]; then
+  if [[ $test_suite == apis || $test_suite == apis-generate ]]; then
+    scp_ "$host:$wj/results.tar" "$rwork/" || { say "download failed"; exit 4; }
+    mkdir -p "$rwork/generated"
+    tar -xf "$rwork/results.tar" -C "$rwork/generated"
+    rm -f -- "$rwork/results.tar"
+  fi
+  rm -f -- "$rwork/up.tar"
+  mkdir -p "$rwork/bin"
+  : >"$rwork/ok"
+  say "$test_suite Windows tests passed"
+  exit 0
+fi
 scp_ "$host:$wj/results.tar" "$rwork/" || { say "download failed"; exit 4; }
 mkdir -p "$rwork/bin"
 tar -xf "$rwork/results.tar" -C "$rwork/bin"

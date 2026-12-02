@@ -3862,6 +3862,32 @@ void received_test() {
               "received v3: a pickup of a Kiln-spawned loose item: World, MOD with the spawn's mod and stamp (kiln.spawn asked once)");
         check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).source == 3460 && rx_at(g_rx_got, 0).kind == KILN_RECEIVED_WORLD,
               "received v3: the v1 listener gets the same row (its first 72 bytes)");
+        uint64_t v2 = 0;
+        check(kReceivedTable.listen_v2(48, sizeof(KilnItemsReceivedV2), &rx_listener_v2, nullptr, &v2) == KILN_OK,
+              "received v3: a shipped v2 listener coexists with v1 and v3");
+        g_rx_got.clear();
+        g_rx_v2.clear();
+        g_rx_v3.clear();
+        g_rx_asked = 0;
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(0, KILN_SLOT_ID(P, 1), WOOD, 2, 0);
+        op_add(0, KILN_SLOT_ID(P, 2), IRON, 3, 0);
+        const uint32_t source = 3460;
+        std::memcpy(big->b + 0xE4, &source, 4);
+        g_rx_seen = RxCommitSeen{};
+        const int lookups = hooks_shim::service_calls;
+        E.commit(big->b);
+        check(hooks_shim::service_calls == lookups && g_rx_asked == 1 && g_rx_seen.calls == 1,
+              "received v3: two World rows cost one origin call and no service lookup inside the commit");
+        received_deliver();
+        check(g_rx_v3.size() == 2 && g_rx_v2.size() == 2 && g_rx_got.size() == 2 &&
+                  std::memcmp(&rx2_at(0), &rx3_at(0).v2, sizeof(KilnItemsReceivedV2)) == 0 &&
+                  std::memcmp(&rx2_at(1), &rx3_at(1).v2, sizeof(KilnItemsReceivedV2)) == 0 &&
+                  std::memcmp(&rx_at(g_rx_got, 1), &rx3_at(1).v2.row, sizeof(KilnItemsReceived)) == 0 &&
+                  rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_MOD && rx3_at(1).source_origin == KILN_RECEIVED_ORIGIN_MOD,
+              "received v3: multirow batches keep v1/v2 row strides and byte-identical prefixes");
+        check(kReceivedTable.end(v2) == KILN_OK, "received v3: end ends the coexisting v2 listener");
         for (uint32_t source : {3461u, 3462u}) {
             g_rx_v3.clear();
             pickup(source);
@@ -3891,6 +3917,18 @@ void received_test() {
         check(g_rx_seen.calls == 1 && g_rx_v3.size() == 1 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN &&
                   kReceivedTable.status(&after) == KILN_OK && after.faults == before.faults && after.available == 1,
               "received v3: a fault inside kiln.spawn's origin: the commit ran once, the row says UNKNOWN, the hook's faults untouched");
+        KilnSpawnApi old_spawn = g_rx_spawn;
+        old_spawn.header.size = offsetof(KilnSpawnApi, origin);  // shipped table ends before origin, even if memory follows
+        kitems::rcv::g_spawn.store(nullptr);
+        hooks_shim::spawn_table = &old_spawn;
+        s3.size = sizeof s3;
+        check(kReceivedTable.status(&s3) == KILN_OK && (s3.reserved2 & KILN_RECEIVED_HAS_SOURCE_ORIGIN) == 0,
+              "received v3: an older kiln.spawn is size-gated before reading origin");
+        g_rx_v3.clear();
+        g_rx_asked = 0;
+        pickup(3460);
+        check(g_rx_asked == 0 && g_rx_v3.size() == 1 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN,
+              "received v3: an older kiln.spawn keeps World rows UNKNOWN without calling its tail");
         kitems::rcv::g_spawn.store(nullptr);  // no kiln.spawn
         hooks_shim::spawn_table = nullptr;
         g_rx_v3.clear();

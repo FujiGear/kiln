@@ -35,8 +35,10 @@ inline KilnResult KILN_CALL revoke(KilnHandle) { return KILN_OK; }
 
 // What service("kiln.spawn") answers (move_test's received v3: a fake kiln.spawn with origin); null: no kiln.spawn.
 inline const void* spawn_table = nullptr;
+inline int service_calls = 0;
 
 inline const void* KILN_CALL service(KilnStr name, uint32_t) {
+    ++service_calls;
     if (name.ptr && name.len == sizeof(KILN_SPAWN_SERVICE) - 1 && std::memcmp(name.ptr, KILN_SPAWN_SERVICE, name.len) == 0)
         return spawn_table;
     static KilnHooksApi table = [] {
