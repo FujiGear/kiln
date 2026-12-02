@@ -206,8 +206,10 @@ public static partial class Items
     /// events are available, kiln-items.dll serves the v3 rows and says kiln.spawn can check the entities it made (an older
     /// one, or kiln.world's entity reads off on this build: false, and every SourceOrigin is Unknown). Since 0.2.0-dev.32.12.
     /// Read live.</summary>
-    public static bool SourceOriginsAvailable =>
-        ReceivedEventsAvailable && ReceivedNative.HasV3 && ReceivedNative.StatusOf() is { SourceOrigins: true };
+    public static bool SourceOriginsAvailable => ReceivedEventsAvailable && SourceOriginsReported();
+
+    // the v3 table, and its status's KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (kiln.spawn's origin can check entities)
+    private static bool SourceOriginsReported() => ReceivedNative.HasV3 && ReceivedNative.StatusOf() is { SourceOrigins: true };
 }
 
 /// <summary>The producer of <see cref="ItemsReceivedEvent"/>: a native listener exists exactly while someone subscribes.</summary>

@@ -4,13 +4,18 @@
 use crate::*;
 pub type KilnItemsReceivedFn = Option<unsafe extern "C" fn(*const KilnItemsReceived, u32, *mut core::ffi::c_void)>;
 pub type KilnItemsReceivedV2Fn = Option<unsafe extern "C" fn(*const KilnItemsReceivedV2, u32, *mut core::ffi::c_void)>;
+pub type KilnItemsReceivedV3Fn = Option<unsafe extern "C" fn(*const KilnItemsReceivedV3, u32, *mut core::ffi::c_void)>;
 pub const KILN_ITEMS_RECEIVED_SERVICE: &[u8] = b"kiln.items.received\0";
-pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 2;
+pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 3;
 pub const KILN_RECEIVED_BY_KILN: i32 = 2;
 pub const KILN_RECEIVED_CREATED: i32 = 3;
 pub const KILN_RECEIVED_GEAR: i32 = 4;
+pub const KILN_RECEIVED_HAS_SOURCE_ORIGIN: i32 = 1;
 pub const KILN_RECEIVED_INVENTORY: i32 = 1;
 pub const KILN_RECEIVED_LEVEL: i32 = 8;
+pub const KILN_RECEIVED_ORIGIN_GAME: i32 = 1;
+pub const KILN_RECEIVED_ORIGIN_MOD: i32 = 2;
+pub const KILN_RECEIVED_ORIGIN_UNKNOWN: i32 = 0;
 pub const KILN_RECEIVED_PICKUP: i32 = 1;
 pub const KILN_RECEIVED_REPLACES: i32 = 16;
 pub const KILN_RECEIVED_UNKNOWN: i32 = 0;
@@ -50,6 +55,17 @@ pub struct KilnItemsReceivedV2 {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnItemsReceivedV3 {
+    pub v2: KilnItemsReceivedV2,
+    pub source_origin: u32,
+    pub reserved: u32,
+    pub source_owner: KilnOwner,
+    pub source_stamp: u64,
+    pub source_mod: [core::ffi::c_char; 64],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsReceivedStatus {
     pub size: u32,
     pub available: u8,
@@ -73,4 +89,5 @@ pub struct KilnItemsReceivedApi {
     pub end: Option<unsafe extern "C" fn(u64) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnItemsReceivedStatus) -> KilnResult>,
     pub listen_v2: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsReceivedV2Fn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub listen_v3: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsReceivedV3Fn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
 }

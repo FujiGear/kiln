@@ -67,6 +67,7 @@
 - `static SetRarity(ItemInstanceRef item, ItemRarity rarity, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets an item's rarity in place: the same item entity, its item data and affixes stay on it.
 - `static SetToolWearPerDebit(ItemId tool, int perDebit) -> ToolWearResult` `0.2.3` — Sets what each of the game's debits costs `tool`: a hit that debits the weapon, a projectile spawned with it.
 - `static ShownAs(ItemId item) -> ItemId` `0.2.34` — The item the game shows for `item` in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1): the item...
+- `static SourceOriginsAvailable { get; } -> bool` `upcoming` — True when `ItemsReceivedEvent.SourceOrigin` can say `SourceOrigin.Mod` here: received events are available...
 - `static Status() -> ItemsServiceStatus?` — The service's state, or null when it is not loaded.
 - `static Status3() -> ItemsV3Status?` — The v3 parts' state (moves, names, transfer hooks, counters), or null on an older runtime.
 - `static Take(EntityId target, ItemId item, int count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) -> Task<ItemsResult>` — Takes `count` x `item` out of `target`'s inventory, all or nothing.
@@ -137,6 +138,8 @@
 - `ReplacesDisplayName { get; } -> string` — The name of the item `ItemsReceivedEvent.Replaces` names, as `ItemInfo.DisplayName` gives it; "Nothing" when it...
 - `Slot { get; } -> SlotId` — The slot they arrived in (for items spread over several slots, the first).
 - `Source { get; } -> EntityId` — The holder they were taken from (`ReceivedKind.Inventory`), the entity the game named (`ReceivedKind.World`...
+- `SourceMod { get; } -> string?` — The mod whose spawn made the source when `ItemsReceivedEvent.SourceOrigin` is `SourceOrigin.Mod`: the id the spawn...
+- `SourceOrigin { get; } -> SourceOrigin` — Who made the loose entity the items were picked up from (`ReceivedKind.World`): `SourceOrigin.Mod` when a Kiln spawn...
 - `Step { get; } -> ulong` — The sim step the transaction committed in.
 
 ## ItemsResult — What a give or take did.
@@ -415,6 +418,9 @@ enum: Backpack, Take
 
 ## SocketRule `0.2.12` — What an upgrade does about a gem socket (`RarityUpgradeRule.Socket`).
 enum: Keep, GameChance
+
+## SourceOrigin `upcoming` — Who made the loose entity a `ReceivedKind.World` pickup came from (`ItemsReceivedEvent.SourceOrigin`, since 0.2.0-dev.32.12).
+enum: Unknown, Game, Mod
 
 ## StackEquipment `0.2.4` — A plain stack (no item entity): the item type, the inventory slot it is in, and how many it held when the decision was made.
 - `StackEquipment(ItemId Item, SlotId Source, int ExpectedCount)`
