@@ -861,7 +861,6 @@
       "needs_creative": "아이템을 가져가려면 크리에이티브 모드가 필요합니다.",
       "search": "검색",
       "no_equipment": "장비 제외",
-      "journey": "찾은 것만",
       "journey_tip": "여정: 주웠거나 제작했거나 사용한 아이템입니다. 첫 번째는 게임 의도대로 찾거나 제작하고, 그 뒤로는 원하는 만큼 가져가세요.",
       "category": "분류",
       "found_unknown": "이 서버는 어떤 아이템을 찾았는지 알 수 없습니다.",
@@ -869,9 +868,12 @@
       "of": "아이템 {total}개 중 {count}개",
       "none_found": "아직 찾은 것이 없습니다. 먼저 아이템을 줍거나 제작하세요.",
       "none_match": "맞는 아이템이 없습니다.",
+      "found_only": "찾은 것만",
+      "empty_hint": "다른 단어나 카테고리를 시도하거나 검색을 지우세요.",
+      "clear": "모든 아이템 보기",
+      "looks_note": "캐릭터 외형은 이발사와 캐릭터 화면에서 적용합니다. 여기서 가져가도 배낭에 들어갈 뿐입니다.",
       "pick": "아이템을 고르세요.",
       "previous": "이전",
-      "page": "{page}/{pages} 페이지",
       "next": "다음"
     },
     "category": {
@@ -885,7 +887,7 @@
       "tools": "도구",
       "instruments": "악기",
       "fishing": "낚시",
-      "customization": "꾸미기",
+      "customization": "외형",
       "gems": "보석",
       "palettes": "색상 팔레트",
       "animal_food": "동물 먹이",
@@ -913,7 +915,6 @@
       "count": "수량",
       "take": "{count}개 가져가기",
       "place": "놓기...",
-      "place_tip": "집은 뒤 아래 배낭 칸을 클릭해서 그곳에 넣으세요.",
       "technical": "내부 이름: {name} ({id})"
     },
     "rarity": {
@@ -926,7 +927,6 @@
     "map": {
       "caption": "지도 밝히기",
       "unavailable": "이 게임 버전에서는 지도 밝히기를 쓸 수 없습니다.",
-      "radius": "밝힐 반경",
       "game": "보통",
       "r200": "200 m",
       "r400": "400 m",
@@ -936,7 +936,6 @@
     "flight": {
       "caption": "캐릭터 비행",
       "unavailable": "사용할 수 없음: 서버가 캐릭터 비행을 허용해야 하며 (rules.json의 allowCharacterFlight), 양쪽 게임 모두 이를 지원하는 Kiln이 필요합니다.",
-      "flight": "비행",
       "off": "꺼짐",
       "unlimited": "무제한",
       "building": "건축 구역에서만",

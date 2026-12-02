@@ -861,7 +861,6 @@
       "needs_creative": "领取物品需要开启创造模式。",
       "search": "搜索",
       "no_equipment": "隐藏装备",
-      "journey": "仅显示已发现的物品",
       "journey_tip": "先按正常玩法拾取、制作或使用一次物品，再从此处不限量领取。",
       "category": "类别",
       "found_unknown": "服务器无法判断你发现过哪些物品。",
@@ -869,9 +868,12 @@
       "of": "物品：{count} / {total}",
       "none_found": "尚未发现此类物品，请先拾取或制作。",
       "none_match": "无匹配物品。",
+      "found_only": "仅已发现",
+      "empty_hint": "试试其他词语或类别，或清除搜索。",
+      "clear": "显示全部物品",
+      "looks_note": "角色外观通过理发师和角色界面穿戴。在这里拿取只会放进背包。",
       "pick": "请选择物品。",
       "previous": "上一页",
-      "page": "第 {page}/{pages} 页",
       "next": "下一页"
     },
     "category": {
@@ -885,7 +887,7 @@
       "tools": "工具",
       "instruments": "乐器",
       "fishing": "钓鱼",
-      "customization": "自定义",
+      "customization": "角色外观",
       "gems": "宝石",
       "palettes": "调色板",
       "animal_food": "动物饲料",
@@ -913,7 +915,6 @@
       "count": "数量",
       "take": "领取 {count}",
       "place": "放置……",
-      "place_tip": "拿起物品后，点击下方背包格即可放入。",
       "technical": "内部名称：{name}（{id}）"
     },
     "rarity": {
@@ -926,7 +927,6 @@
     "map": {
       "caption": "揭开地图迷雾",
       "unavailable": "当前游戏版本无法使用揭开地图功能。",
-      "radius": "探索半径",
       "game": "正常",
       "r200": "200 米",
       "r400": "400 米",
@@ -936,7 +936,6 @@
     "flight": {
       "caption": "角色飞行",
       "unavailable": "不可用：服务器需要允许角色飞行（在其 rules.json 中设置 allowCharacterFlight），并且两端游戏都需要支持该功能的 Kiln。",
-      "flight": "飞行",
       "off": "关",
       "unlimited": "无限制",
       "building": "仅限建造区域",

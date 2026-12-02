@@ -30,6 +30,24 @@ public sealed class ShippedCatalogTests
         Assert.Equal("Critter Bait", ItemCatalog.ShippedName(528166824));
     }
 
+    // gen_items_tsv.py writes the debug name where the game has no text (the character looks and some 115 others): no name,
+    // so a DisplayName goes on to the name made from the debug name instead of showing VC_Beard01_full (Jace, 12-01)
+    [Fact]
+    public void A_debug_name_in_the_name_column_is_no_name()
+    {
+        Assert.Contains((3039438419u, "VC_Beard01_full"), ItemCatalog.ShippedDebugNames());
+        Assert.Null(ItemCatalog.ShippedName(3039438419));
+        var placeholders = 0;
+        foreach (var (id, debug) in ItemCatalog.ShippedDebugNames())
+        {
+            var name = ItemCatalog.ShippedName(id);
+            Assert.NotEqual(debug, name);
+            if (name is null) placeholders++;
+        }
+        Assert.InRange(placeholders, 100, 400);
+        Assert.Equal("Beard: Full", ItemNames.Of(3039438419, ItemCatalog.ShippedName(3039438419), "VC_Beard01_full").Name);
+    }
+
     [Fact]
     public void Names_are_the_newest_texts()
     {

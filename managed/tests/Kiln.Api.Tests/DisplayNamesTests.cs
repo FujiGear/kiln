@@ -56,6 +56,47 @@ public sealed class DisplayNamesTests
     public void Makes_a_readable_name(string debugName, string expected) =>
         Assert.Equal(expected, DisplayNames.FromDebugName(debugName));
 
+    // a character's looks (items.tsv's VC_ entries, which have no text of their own: Jace's creative menu 12-01 listed them as
+    // VC_Beard01_full): the part, then the style; run-together style words apart; variant numbers out
+    [Theory]
+    [InlineData("VC_Beard01_full", "Beard: Full")]
+    [InlineData("VC_Beard02_chincurtain", "Beard: Chin Curtain")]
+    [InlineData("VC_Beard03_muttonchops", "Beard: Mutton Chops")]
+    [InlineData("VC_Beard07_soulpatch", "Beard: Soul Patch")]
+    [InlineData("VC_Hair01_longtied", "Hair: Long Tied")]
+    [InlineData("VC_Hair_00_00_bald", "Hair: Bald")]
+    [InlineData("VC_Hair_01_02_pony_bun", "Hair: Pony Bun")]
+    [InlineData("VC_Hair_04_02_frenchcrop", "Hair: French Crop")]
+    [InlineData("VC_Hair_04_05_braid_01", "Hair: Braid")]
+    [InlineData("VC_Hair_09_sideParting", "Hair: Side Parting")]
+    [InlineData("VC_Haircap_02_fade", "Hair Cap: Fade")]
+    [InlineData("VC_Body_Head_Female_04_mid_mixed", "Head: Female Mid Mixed")]
+    [InlineData("VC_Body_Head_01_old", "Head: Old")]
+    [InlineData("VC_Body_LowerArms_Female_05_elder", "Lower Arms: Female Elder")]
+    [InlineData("VC_Body_Chest_01", "Body: Chest")]
+    [InlineData("VC_Body_Hands_Dummy", "Body: Hands")]
+    public void Names_a_characters_looks_by_part_and_style(string debugName, string expected) =>
+        Assert.Equal(expected, DisplayNames.FromDebugName(debugName));
+
+    [Fact]
+    public void Every_shipped_look_gets_a_part_and_no_debug_word()
+    {
+        using var s = typeof(Items).Assembly.GetManifestResourceStream("Kiln.Items.items.tsv");
+        Assert.NotNull(s);
+        using var r = new StreamReader(s);
+        var looks = 0;
+        while (r.ReadLine() is { } line)
+        {
+            var f = line.Split('\t');
+            if (f.Length < 2 || !f[1].StartsWith("VC_", StringComparison.Ordinal)) continue;
+            looks++;
+            var shown = DisplayNames.FromDebugName(f[1]);
+            Assert.Matches(@"^[A-Z][a-z]+( [A-Z][a-z]+)?(: [A-Z][a-z]+( [A-Z][a-z]+)*)?$", shown);
+            Assert.DoesNotContain("VC", shown);
+        }
+        Assert.True(looks >= 100, $"{looks} looks");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

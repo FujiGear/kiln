@@ -362,37 +362,49 @@ checks are unchanged. No sensitive message or player-data field is repurposed.
 
 ## Creative menu
 Creative mode's tools beyond the rules, in one Kiln screen: **F7** in the game (Kiln menu > Keys changes it), or
-**Creative** in the pause menu (shown to admins and to players in creative mode).
+**Creative** in the pause menu (shown to admins and to players in creative mode). Since 0.2.0-dev.32.9 it is drawn with
+Kiln's UI kit ([modding/ui-kit.md](../modding/ui-kit.md)) like Kiln's own pages: the three pages as tabs with creative
+mode's state (and an admin's **Turn on** / **Turn off**) beside them, each page a list beside a framed inspector, and the
+hints of the device you use at the foot. It lays itself out in the room it has (Kiln keeps a screen inside the display), at
+any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
+the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries), a search, a category, "without equipment" (weapons, armour, rings and gems left out). Pick an
-  item: **Take 1**, **Take** a stack, or **Take** a count up to one stack (9,999 at most); gear gets a level and a rarity. Items go where the game puts
-  picked-up items, with its "+N" popup. Needs creative mode.
-- **Powers**: every modular effect as a check box under four headings, with a plain name, a line of help, its value with
-  its unit and, when it cannot be switched on, why (see "Modular Creative effects"); "About this server" (folded) holds the
-  server's `/creative status` sentence.
-- **World**: the time of day (jump forward to an hour, or pick one with the slider and **Set to 14:30**) and the day and
-  night cycle: **Normal**, **Stopped** (the sun stands still; sleeping doesn't move it), **Fast** (a whole day and night in
-  about 90 s). Admins only; for the whole world, until it is set back or the server restarts. The map reveal sits on this
-  page too.
-- **Only what I have found** (journey): the list shows only items you have picked up, crafted or used (the game's
-  item knowledge, read on the server), so you find or craft the first one as the game intends and then take as many as
-  you like.
-- Creative mode on or off for yourself (admins), and a "Creative" line on the HUD while it is on.
+  and retired entries) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
+  **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
+  equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
+  (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
+  and the character screen, and one taken here only sits in the backpack. Pick an item and the inspector names it (its
+  internal name and id only on hover), and offers gear's **Level**, **Rarity**, **Upgrades** and **Gem slot**, the
+  **Count** (1, 10, 100 or a stack, or the slider; 9,999 at most), **Take** and **Place...**. Items go where the game puts
+  picked-up items, with its "+N" popup. Needs creative mode; the inspector says so where the buttons would be.
+- **Names**: an item shows the name your own game gives it (in its text language), else the server's, else one made from
+  its debug name, never the debug name itself: the character looks, which have no text in the game's data, read
+  "Beard: Full", "Hair: Pony Bun" ([display names](../modding/display-names.md)).
+- **Powers**: every modular effect as a row under four headings with its state (On, Off, Not available) and value; the
+  inspector says what it does, why it cannot be switched on (see "Modular Creative effects") and holds its switch. The
+  "About this server" row shows the server's `/creative status` sentence.
+- **World**: the time of day, the day and night cycle and the map reveal as rows, each set in the inspector: a jump
+  forward to every third hour, or an hour on the slider and **Set to 14:00**; the cycle **Normal**, **Stopped** (the sun
+  stands still; sleeping doesn't move it) or **Fast** (a whole day and night in about 90 s); the reveal radius. Time and
+  cycle are admins only, for the whole world, until set back or the server restarts.
+- **Found only** (journey): the list shows only items you have picked up, crafted or used (the game's item knowledge,
+  read on the server), so you find or craft the first one as the game intends and then take as many as you like.
+- A "Creative" line on the HUD while creative mode is on.
 
 - **Item options** for gear: **Upgrades** (0-5: upgrades unlocked as at the workbench, each one level higher; 5 = all
   the item has, which its rarity decides) and, for weapons, **Gem slot** (an empty gem slot when the game's roll gave
-  none). With "Only what I have found" the final level, including upgrades, is capped at your character's level
-  (server side). Gear is refused if its minimum plus the requested upgrades cannot fit, or the character's level is unavailable.
+  none). With "Found only" the final level, including upgrades, is capped at your character's level (server side). Gear
+  is refused if its minimum plus the requested upgrades cannot fit, or the character's level is unavailable.
 - **World > Map reveal**: normal (the game's range), 200 m, 400 m or the whole map. Client only, for this session while creative
   mode is on (back to the game's when you leave the world or creative mode ends). What is uncovered stays uncovered
   for the character: the game saves it. "Whole map" sweeps the map over about a second, not in one frame.
-- **Powers > Character flight**: the mode (Off, Unlimited, or Building areas only; see "Character flight" below) sits under
-  the Character flight check box. Shown when the server's `rules.json` allows it; a key for it (`kiln.creative.flight`, no
-  default) toggles it in Kiln menu > Keys. (Before 0.2.0-dev.31.32 it was on the World page.)
-- **Items > Backpack**: a grid of your backpack's slots. **Place...** picks the selected item up (with its count, level,
-  rarity and options); clicking an empty slot, or one holding the same item, puts it there (the rest goes where the
-  game puts it). The server checks that the slot is in your own backpack. This is pick-and-click: Kiln's overlay has
-  no drag gesture (see "Limits"), and it cannot drop onto the game's own inventory screen.
+- **Powers > Character flight**: the mode (Off, Unlimited, or Building areas only; see "Character flight" below) as chips
+  in the Character flight power's inspector. Shown when the server's `rules.json` allows it; a key for it
+  (`kiln.creative.flight`, no default) toggles it in Kiln menu > Keys. (Before 0.2.0-dev.31.32 it was on the World page.)
+- **Items > Place...**: the inspector shows your backpack's slots, the selected item picked up (with its count, level,
+  rarity and options); clicking an empty slot, or one holding the same item, puts it there (the rest goes where the game
+  puts it); **Put back** cancels. The server checks that the slot is in your own backpack. This is pick-and-click: Kiln's
+  overlay has no drag gesture (see "Limits"), and it cannot drop onto the game's own inventory screen.
 - **Creative Mode (Nexus 146) in the same game**: when kiln-flame runs Creative Mode (`kiln.flame` says
   `running("creative")`), Kiln's creative mode stays idle: no `/creative on`, no menu key or pause entry (Creative
   Mode's own menu serves), no takes, time or cycle changes, and kiln.rules installs none of its creative hooks (free

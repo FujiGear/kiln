@@ -1472,7 +1472,6 @@
       "needs_creative": "Taking items needs creative mode.",
       "search": "Search",
       "no_equipment": "Without equipment",
-      "journey": "Only what I have found",
       "journey_tip": "Journey: items you have picked up, crafted or used. Find or craft the first one as the game intends, then take as many as you like.",
       "category": "Category",
       "found_unknown": "This server cannot tell which items you have found.",
@@ -1480,9 +1479,12 @@
       "of": "{count} of {total} items",
       "none_found": "Nothing found here yet: pick up or craft items first.",
       "none_match": "No items match.",
+      "found_only": "Found only",
+      "empty_hint": "Try another word or category, or clear the search.",
+      "clear": "Show all items",
+      "looks_note": "Character looks are worn through the barber and the character screen. Taken here, one only sits in your backpack.",
       "pick": "Pick an item.",
       "previous": "Previous",
-      "page": "Page {page} of {pages}",
       "next": "Next"
     },
     "category": {
@@ -1496,7 +1498,7 @@
       "tools": "Tools",
       "instruments": "Instruments",
       "fishing": "Fishing",
-      "customization": "Customization",
+      "customization": "Character looks",
       "gems": "Gems",
       "palettes": "Colour palettes",
       "animal_food": "Animal food",
@@ -1524,7 +1526,6 @@
       "count": "Count",
       "take": "Take {count}",
       "place": "Place...",
-      "place_tip": "Pick it up, then click a slot in the backpack grid below to put it there.",
       "technical": "Internal name: {name} ({id})"
     },
     "rarity": {
@@ -1537,7 +1538,6 @@
     "map": {
       "caption": "Map reveal",
       "unavailable": "Map reveal isn't available in this version of the game.",
-      "radius": "Reveal radius",
       "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
@@ -1547,7 +1547,6 @@
     "flight": {
       "caption": "Character flight",
       "unavailable": "Not available: the server has to allow character flight (allowCharacterFlight in its rules.json), and both games need a Kiln that supports it.",
-      "flight": "Flight",
       "off": "Off",
       "unlimited": "Unlimited",
       "building": "Building areas only",

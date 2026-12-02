@@ -92,6 +92,12 @@ Hearth & Home's one under the Mods caption, open on the first), `menu-sections-l
 mod's own hint), `menu-sections-many` (sixteen: the rail scrolls, the section shown brought into view),
 `menu-sections-large` (Kiln size 150 %: the rows give way, then the rail scrolls) and `menu-sections-none` (no section:
 the rail as on plate 01). The plates have no mod section, so the gate shows the rail did not move.
+The creative menu (Kiln.Rules' `CreativeMenu`, `Kiln.Ui.Preview/CreativeScenes.cs`): its real screen fed the state and the
+catalogue a server sends (Kiln's shipped item list as a 0.2.0-dev.32.8 server lists it), at 2560x1440 (`--size 2560x1440`):
+`creative-off` (Jace's report: creative mode off, the Items page), `creative-off-max` and `creative-on-max` (Kiln size
+150 %, text 140 %), `creative-on` (an item picked), `creative-controller`, `creative-powers` (`-max`, `-off`),
+`creative-world` (`-max`), `creative-empty`, `creative-place` (the backpack picker), `creative-player` (no admin); and
+`creative-1080` at 1920x1080.
 (`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
 with `--branch`): `report.md` (the result first; per plate: state, data source, per region colour, structure and coverage
 scores, limits, verdict and a reading such as "darker by 6 L, much less detail"), `report.json`, and per plate `<id>.png`
