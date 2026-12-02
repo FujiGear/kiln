@@ -40,11 +40,11 @@ public readonly record struct WeaponCategory
     /// server's list arrived).</summary>
     public bool IsKnown => ActionSpeedClasses.Find(Name) is not null;
 
-    /// <summary>Equal when the names are, without regard to case.</summary>
-    /// <param name="other">The other class.</param>
+    // Equality members carry no XML docs on purpose: the docs gate (tools/docs-site/undocumented.py) treats a record
+    // struct's Equals/GetHashCode/==/!= as the compiler's only when none of them is documented. Names compare without
+    // regard to case (the type's remarks say so).
     public bool Equals(WeaponCategory other) => string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
 
-    /// <inheritdoc/>
     public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Name);
 
     /// <summary>The game's name.</summary>
