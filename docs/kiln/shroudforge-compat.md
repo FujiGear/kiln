@@ -1,6 +1,6 @@
 # ShroudForge mods on Kiln (design, licence boundary, API coverage)
 
-Owner: agent `sf` (2026-11-07). Players' guide: [shroudforge.md](shroudforge.md). Wiki note: [wiki-notes/sf.md](wiki-notes/sf.md).
+Owner: agent `sf` (2026-11-07). Players' guide: [shroudforge.md](shroudforge.md).
 
 ShroudForge (SF, [bonsaibauer/shroudforge](https://github.com/bonsaibauer/shroudforge), MIT) is a
 mod loader for Enshrouded. Kiln started as a fork of it. SF mods are Lua packages: `mod.json` (EML's manifest),
@@ -1107,8 +1107,8 @@ not run for this change; their fake host has no `build_info`, so they take the "
   profile switch, are never changed.
 - **Launcher UI**: SF mods on the Library and Profile pages; a settings screen from `settings_schema` + `settings_values`,
   saved through `set_setting` (SF applies `live` settings at once); status from `shroudforge::status` + `effects`.
-  Proposed texts are in [wiki-notes/sf.md](wiki-notes/sf.md). Replace "Kiln replaces ShroudForge" with "Kiln runs next to
-  ShroudForge: your ShroudForge mods keep working".
+  The text says "Kiln runs next to ShroudForge: your ShroudForge mods keep working", never "Kiln replaces ShroudForge"
+  (the players' text: [shroudforge.md](shroudforge.md)).
 - **Servers**: instance creation skips `shroudforge` (`server/instance.rs` reflink SKIP). For SF mods on a Kiln server
   instance, copy the base install's `shroudforge/`, `winmm.dll` and SF's mods folder. Modpacks: add SF packages as files
   under `mods/`. No Wine override is needed in hosted mode.
