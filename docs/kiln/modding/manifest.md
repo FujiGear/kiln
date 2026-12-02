@@ -240,6 +240,18 @@ clients. A Kiln client without a mod that states `mod` is refused too, with a me
 A client let in anyway (`modSync: off`) doesn't get entities of new templates, but a new item it meets can still crash
 it: see [Clients without Kiln](../network.md#clients-without-kiln).
 
+### Mods with their own in-game UI
+If the mod's client window talks to the server over the mod's own channel, declare `"clients": "mod"` (with
+`side: "both"`). A player without the mod, or with another version of it, is then refused at join with the mod named,
+and the launcher offers the server's modpack. With `none` the same player joins, the window opens, and every action
+only says it is not connected.
+
+Use `none` only when the mod is still useful without its window (chat commands, server logic) and the window handles a
+mismatch itself: when the channel does not reach the server (`channel.ReachesServer` is false), compare the server's
+mods (`Network.Server?.Mods`, each a `NetRemoteMod` with `Id` and `Version`) with your own id and version, and show a
+clear "the server runs <mod> <version>: update the mod" (or "the server does not run this mod") instead of a bare
+"not connected".
+
 ## Mods of data only
 A mod needs no code. Without `entryAssembly` (and `entryType`) Kiln.Host loads the folder as a mod with nothing to run: it has
 its id, version, dependencies, side and a place in the load order, a line in the mod list (`kiln/logs/mods.txt`, the launcher's
