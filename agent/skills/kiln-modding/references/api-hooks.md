@@ -1,12 +1,13 @@
-# The mod API: hooks (advanced tier) and other engines
+# The mod API: hooks (Native tier) and other engines
 
-Part of the mod API guides ([api.md](api.md) is the index). Here: the advanced tier: hooks on the game's functions, hooks
+Part of the mod API guides ([api.md](api.md) is the index). Here: the Native tier: hooks on the game's functions, hooks
 inside another mod's DLL, native plugin rows, typed hooks, closed-source DLL mods, and EML, EMF and other engines' mods next
 to yours. Signatures are the common ones; the XML docs and the generated API reference ([docs-map.md](docs-map.md)) have the
 rest.
 
-## Hooks (advanced tier only) and other DLL mods
-Only when no service does the job, and only with `"advanced": true`. dev.26+: the gate reads the manifest's `advanced`
+## Hooks (Native tier only) and other DLL mods
+Only when no service does the job, and only with `"native": true` (dev.32+) or the older `"advanced": true` (the same setting;
+a Kiln before dev.32 knows only `advanced`, so a mod for older Kilns keeps it; the tiers: `docs/kiln/modding/tiers.md`). dev.26+: the gate reads the manifest's `advanced`
 (`ModInfo.Advanced`) and also covers `OriginalCode.Read`/`FindUnique`/`TryFindUnique`, `Keep.Block`/`Keep.Span`,
 `Arsenals.JobHandler`, `Is.Job`, `Act.Job`, `Abilities.Programs.Register` and `NativeCall.Bytes`: without it they throw
 `InvalidOperationException`. An unloaded mod can no longer install hooks. Since dev.21 every hook Kiln places on the game exe goes
@@ -57,7 +58,7 @@ EMF/Shroudtopia hooks outside the exe stay plain safetyhook.
   (<owner>) chained over <module>+0x...`, dev.29.19+ with the file in brackets (`xhl.dll+0x4410 [mods/xhl/xhl.dll]`).
 
 **Hooks inside another mod's DLL (dev.29.19+; Kiln's hook tests under Wine and on Windows, not yet in a real game).**
-For mods that extend other mods (a fix for Creative Mode's search). `Hooks.Module("creative.dll")` (advanced tier, row
+For mods that extend other mods (a fix for Creative Mode's search). `Hooks.Module("creative.dll")` (Native tier, row
 `hooks.foreign_modules`: `KilnUnavailableException` on an older Kiln) opens a loaded module by its file name and pins it
 until the game exits. It never loads it: `KeyNotFoundException` while it is not there; `Hooks.TryModule(name, out var m)`
 and try again from a later tick. Then addresses in its executable code are targets for `Hooks.Detour` and `Hooks.Mid`:

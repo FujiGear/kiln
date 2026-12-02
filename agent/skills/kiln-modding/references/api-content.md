@@ -5,10 +5,14 @@ Part of the mod API guides ([api.md](api.md) is the index). Here: content regist
 ([docs-map.md](docs-map.md)) have the rest.
 
 ## Content and game data
+Where a registry has the field, edit it by Kiln id from `Mod.OnRegistry` (the Stable tier; guide: [api-registry.md](api-registry.md)):
+`Registries.For(context).Alter(stage => stage.Items["game:material_t1_wood_logs"].MaxStack = 2000)`. The `Content.*` path form below
+names the game's own fields and is the Advanced tier: it works while the game's names hold, and KILN124 (info) names the registry
+field that covers a constant path. Use it for what no registry field covers yet, and for new items and recipes.
 ```csharp
 Content.OnReady(_ =>                              // after the packs, at every world load and pack reload
 {
-    Content.Items.Get("Material_T1_Wood_Logs")!.MaxStack = 2000;
+    Content.Items.Get("Material_T1_Wood_Logs")!.MaxStack = 2000;     // Advanced tier: a registry field covers it (items.maxStack)
     Content.Recipes.Get("Tool_basic_FishingRod_T0_PK")!.CraftingDuration = TimeSpan.FromSeconds(5);
     var r = Content.Apply("""{ "items": { "Material_*": { "maxStackSize": { "mul": 2 } } } }""");
 });
@@ -29,10 +33,11 @@ Station, Laboratory, Coffee Brewer, Beehive) take it from their own tank, crafti
 from the player and the base's wells and barrels. Not the old "Water" canteen item. Replaces `Fields["waterCharges"]` (`Water` sends a pack's `"water"`; never both).
 **Kiln registries (preferred over raw `Content` paths for data edits; experimental `KILNX031`; the full guide is
 [api-registry.md](api-registry.md)):** `Mod.OnRegistry` +
-`Kiln.Registry.Registries.For(context)`: `Items`, `Recipes`, `Loot`, `Drops`, `Balance`, and since 0.2.0-dev.32
-`LootRules` (`game:loot`: `RarityWeights.Common..Legendary`, the world-wide rarity weights) and `RandomLoot` (every random
-loot table: `Level`, `LevelOffset`, `LevelOffsetRange`, `Rarity.<rarity>.Mode/Weight`; `game:labels_*` enemies and
-generic containers, `game:world_*` chests placed in the world). Edits read below the mod's own layers; for settings- or
+`Kiln.Registry.Registries.For(context)`: one typed property per registry (`Items`, `Recipes`, `Loot`, `Drops`, `Balance`, and since
+0.2.0-dev.32 `Creatures`, `Arsenals`, `Perks`, `Skills`, `Buffs`, `Abilities`, `World`, `Limits`, `LootRules`, `RandomLoot`, and
+more; the list is in [api-registry.md](api-registry.md)). `LootRules` is `game:loot`: `RarityWeights.Common..Legendary`, the
+world-wide rarity weights; `RandomLoot` is every random loot table: `Level`, `LevelOffset`, `LevelOffsetRange`,
+`Rarity.<rarity>.Mode/Weight`; `game:labels_*` enemies and generic containers, `game:world_*` chests placed in the world. Edits read below the mod's own layers; for settings- or
 state-driven edits declare `[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]` and call
 `Registries.Reauthor()` when an input changes, never from inside `OnRegistry` (the pass runs
 again, replacing its layers, never stacking; its layers are then the newest, over other mods' WorldLoad edits; the

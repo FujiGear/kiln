@@ -47,12 +47,13 @@ arrives (the game's selection sync no longer puts it back on the equipped item f
 `kiln.json` `"ui": {"ammoTrace": true}` traces each pick in kiln.log (docs/kiln/ui.md, "Tracing a pick of the list"). Rows `ui.ammo.list` and `ui.ammo.pick` (`Available`,
 `PicksAvailable`); test kit `kiln.AmmoList`. Page `docs/kiln/ui.md`.
 
-**Looks and themes (dev.29.16+; not yet seen in a real game).** `UiStyle.Player` (the look the player chose) is the
-default for `Ui.Window`, `Ui.Screen` and crafting panels; before, windows had Kiln's ember look. `ui.Palette` reads the
-look's colours by role. `Ui.Themes.Define(name, new UiThemeSpec { ... })` makes a theme for your own windows
-(`Theme =` on their options, or `using (ui.Theme(theme))`); `UiThemeSpec.OfferToPlayer = true` lets the player pick it
-for Kiln's UI. A mod
-never restyles other windows. `Ui.LoadFont(path)` and `ui.ModFont(font)` give your windows a font. Wiki
+**Looks (dev.29.16+; the game look dev.32.2+; not yet seen in a real game).** `UiStyle.Player` (the look the player chose) is the
+default for `Ui.Window`, `Ui.Screen` and crafting panels. Since mod API 0.2.35 a window of a mod built for it is drawn in the game's
+look ([below](#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329)); a theme of your own or `Style = UiStyle.Kiln` opts out
+of the frame, and an older mod keeps the look it had. `ui.Palette` reads the look's colours by role.
+`Ui.Themes.Define(name, new UiThemeSpec { ... })` makes a theme for windows that keep their own look (`Theme =` on their options, or
+`using (ui.Theme(theme))`); `UiThemeSpec.OfferToPlayer = true` lets the player pick it for Kiln's UI. A mod never restyles other
+windows. `Ui.LoadFont(path)` and `ui.ModFont(font)` give your windows a font. Wiki
 [looks](https://frostdev.io/kiln/wiki/ui-looks); page `docs/kiln/ui.md`.
 
 **Item icons and names (dev.29.15+; not yet seen on screen).** `Ui.ItemImage(id)`, `ui.ItemIcon(...)`,
@@ -115,6 +116,50 @@ from the same game build (`kiln catalog build --side client`, local `kiln/catalo
 missing catalog; `Preload` loads ahead of time. dev.21+: while another thread loads the catalog (`Preload`, or a first call),
 `Texts.Get` returns `null` at once instead of waiting; `Texts.Status` says "still loading". Catalogs contain game data and
 must not ship in a mod.
+
+## Mod windows in the game's look and UiKit (dev.32.2+, UiKit dev.32.9+)
+Kiln.Ui, client. Experimental (`KILNX033`): opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`; names, tokens and widget options
+can still change. A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to
+load it instead of failing at the first call. Pages: `docs/kiln/modding/game-look-ui.md` (the guide), `docs/kiln/modding/ui-kit.md`,
+`docs/kiln/modding/mod-icons.md`; `docs/kiln/kiln-menu.md` shows players the menu. Not yet seen in a real game with a mod's own page.
+- **The window.** A `Ui.Window` or `Ui.Screen` of a mod built for 0.2.35 or later gets the game's frame, a title row with a close
+  button, a solid reading surface, the world dimmed and blurred behind it (`UiWindowOptions.Backdrop = false` keeps it sharp,
+  `TitleBar = false` drops the title row) and the player's UI scale. Plain ImGui drawn inside takes the look's colours and font:
+  `ui.TokenLook()`. Leave `Style` at `UiStyle.Player` and define no theme: a custom `UiThemeSpec` takes the frame away. A screen's
+  width and height are capped at the display since 0.2.37, so a 1560 x 860 page still fits at the largest Kiln size.
+- **The pieces.** Sizes are UI units (pixels at 1920 x 1080, times `ui.Scale`). `UiGameLook` gives the tokens (`UiToken`, `UiMetric`),
+  the game's text styles (`GameTextStyle.UiScreenTitle` to `UiPlaceholder`, `ui.StyledText`), its art (`UiGameLook.ArtAt(path)`,
+  `ui.NineSlice`) and controller glyphs; `ui.TokenOverride` changes a token for one window. The widget set: `ui.ActionButton`, `Toggle`,
+  `CheckOption`, `ValueSlider`, `Dropdown`, `TextBox`, `SearchField`, `TabStrip`, `KeyHint`, `HintBar`, `ListRow` with `UiScrollList`,
+  `Card`, `ItemSlotTile`, `ValueRow`, `StateBadge`, `InfoTip`, `InfoLine`, `Meter`, `SectionDivider`, `FocusRing`, `BeginGamePanel` /
+  `EndGamePanel`, with `UiWidgetOptions` and `ui.LastWidget`. Check `UiWidgets.Available` (false on a dedicated server); keep a plain
+  ImGui path for it.
+- **Your mod in Kiln's menu.** A `mod-icon.png` (256 x 256 sRGB PNG, transparent, at the mod root; or the manifest's `icon`) shows on
+  the Mods and Settings pages and in the launcher; `ModIcons.Of(modId)` gives the picture for a window of your own. A typed config
+  becomes a Settings form with no code; `Ui.AddSettingsActions(modId, new UiSettingsActions { ... })` adds a row of buttons under it.
+  `Ui.AddMenuSection(modId, new UiMenuSection { Title, Draw, ... })` (mod API 0.2.36) adds a page of your own to the menu's rail: two
+  per mod, refused with a reason on the handle (`Added`, `RefusedReason`) and never thrown; `Ui.OpenMenuSection(modId)` opens it.
+  `await Ui.Confirm(title, body, yes, no, token)` asks a yes or no (the safe choice focused). `Ui.OpenEntityScreen`,
+  `Ui.CreateCharacterPreview` and `Ui.CharacterPreviewCapability` open the game's own screens and draw a character (check their
+  capabilities first).
+- **`UiKit` (mod API 0.2.37): a page that looks like Kiln's own.** Keep one `UiKit` per window and start it at the top of each frame:
+  `var k = _kit.Begin(ui)` (in a menu section: `Begin(ui, page)`, which takes the shell's scale and navigation state). Then lay
+  the page out in `k.ContentArea`: `k.Split(area)` gives the list book and the framed inspector; `BookHead`, `BookLayout` (search,
+  list, foot), `BookFoot` with `RangeText(list)`; `InspectorTop(info, icon or picture, caption, heading)` and `InspectorFootBottom`;
+  `Divider`, `Pair`, `Paragraph`, `Text` (the game's type styles; `Measure`, `Fit`, `LineHeight`, `Tip`); `Hit` (a clickable area
+  with the game's hover and focus sounds) and `Tile` for rows drawn by hand; `ItemSlot` (draw only, for drag and drop; `CountText`);
+  `EmptyState`, `Badge`, `Focus`, `Icon`, `ModPicture`; `U(units)`, `Scale`, `Tokens` and `NavVisible`. Rows are `ui.ListRow` in a
+  `UiScrollList`. A row's icon is any `UiImage` (`Ui.ItemImage(item)`, `ModIcons.Image(icon)`, `UiGameArt.Image`): the images Kiln
+  gives are Kiln's, so ask again each frame. `ui.MeasureHintBar(hints)` measures the hint bar for a foot that also holds a message.
+- **Rules Kiln's pages follow.** A row shows a `DisplayName`, never an id or a debug name and never an id line under a name (an id
+  only on hover or in a raw view). A choice is a `Dropdown`, `Toggle`, `ValueSlider`, item slots or a list to pick from, not a text
+  field the player types an id, an enum or a time into. A state is a badge with words, not a colour alone. Every action is a widget or
+  a `k.Hit` area so the d-pad reaches it, and focus visuals show only while `k.NavVisible`. Use the tokens' metrics and colours, not
+  numbers of your own.
+- **Never ship the game's art.** The font, UI textures, sounds and glyphs are read from the player's own game while it runs; where
+  one cannot be read, the kit draws Kiln's flat fallback.
+- `UiKit`, the widget set and the game look are left out of [api-index/](api-index/INDEX.md) (experimental): read the pages above and
+  the XML docs of Kiln.Api. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
 
 ## The game's inventory slots, item detail and outlines (dev.30+)
 Kiln.Ui, client only. Everything here happens in one player's game: the server and other players see nothing unless your mod

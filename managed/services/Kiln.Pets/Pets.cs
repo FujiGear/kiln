@@ -62,7 +62,7 @@ public static partial class Pets
     /// <returns>Ok with the registered definition (the same definition again is Ok and posts no event); or Ok false:
     /// <c>DefinitionInUse</c> (another definition under the id while one of its pets has a live body or a revive running),
     /// <c>CreatureUnknown</c> (no such creature, or a creature block that is not defined) or <c>CreatureUnsupported</c> (not an
-    /// enemy creature that walks, or a boss).</returns>
+    /// enemy, wildlife or farm animal that walks, or a boss).</returns>
     /// <remarks>Threads: the tick thread, or any thread before a server world runs (a mod's <c>OnLoad</c>, a game client's
     /// too). It is not any-thread while a server world runs: whether the id's pets have live bodies is the roster's state,
     /// which only the tick thread reads (<c>Scheduler.Post</c> brings a definition there).</remarks>

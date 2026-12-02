@@ -75,7 +75,9 @@ slash commands work). `"unknownCommands": "reply"` in `kiln/config/chat.json` br
 `Players.Joined/Left` (`Action<Player>`). Progression: `player.Progression.Read()`, `AddExperience(n, source)`,
 `SetLevel`, `GiveSkillPoints(n)` (up to the game's givable flags), `Unlock(node)`, `Lock`, `Respec()`;
 `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent`. Changes return `Task<ProgressionResult>`; game refusals come
-back as `Ok = false`, not exceptions. Level cap 50. New nodes and trees: [talents](quests-talents-sounds.md).
+back as `Ok = false`, not exceptions. Level cap 50. New nodes and trees: [talents](quests-talents-sounds.md). A client asking the
+server for a talent change through the player's own input (`ClientSkills.Unlock`, dev.32.9):
+[talents](quests-talents-sounds.md#talents-skillsjson-service-skills).
 
 **Admin (dev.27+; test connections only, no real player's game).** `await Players.Kick(playerRef, reason)` /
 `Network.Kick(peer, reason)` → `KickResult`; `PlayerKickedEvent`. `Bans.Add(playerRef | steamId, reason, duration?)`,
