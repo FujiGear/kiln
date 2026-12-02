@@ -2749,6 +2749,39 @@ void received_test() {
     check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).count == 6,
           "received: a transaction without an ItemState accessor is still read (the player's page is the player)");
 
+    // 7c. (review-items-received) the same without ItemState, into a worn backpack: the backpack is an item entity with an
+    // InventorySetup of its own, lying in a slot of the player's (its owner's) inventory; its page's arrivals are the
+    // player's, and a move between the backpack and the player's own page is inside the player (no row)
+    {
+        constexpr uint32_t BAGE = 310, BAGP = 311, BAGITEM = 9;
+        received_world();
+        make_setup(BAGE, {BAGP});  // flags 0: not a player
+        comp(T_ITEMSTATE, BAGE, kItemStateSize);
+        std::memcpy(comp(T_OWNER, BAGP, 4).data(), &BAGE, 4);  // the backpack's page: owned by the backpack
+        std::memcpy(comp(T_OWNER, BAGE, 4).data(), &P, 4);     // the backpack: owned by the page it lies in
+        put(P, 2, BAGITEM, 1, BAGE);                           // ... slot 2 of the player's own page
+        put(BAGP, 0, IRON, 4);
+        g_rx_got.clear();
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(0, KILN_SLOT_ID(BAGP, 1), WOOD, 3, 0);
+        std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));  // tx[5]: no ItemState accessor
+        E.commit(big->b);
+        received_deliver();
+        check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).item == WOOD && rx_at(g_rx_got, 0).count == 3,
+              "received without ItemState: 3 wood created in the worn backpack's page are the player's");
+        g_rx_got.clear();
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(4, KILN_SLOT_ID(BAGP, 0), IRON, 4, 0);
+        op_add(5, KILN_SLOT_ID(P, 3), IRON, 4, 0);
+        std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));
+        E.commit(big->b);
+        received_deliver();
+        check(g_rx_got.empty(), "received without ItemState: iron moved from the worn backpack to the player's own page: no row");
+        received_world();
+    }
+
     // 8. a commit inside a commit (not seen in the game): the inner one passes through unread, the outer one is read
     g_rx_got.clear();
     rx_tx_ctor(big);

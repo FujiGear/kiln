@@ -129,23 +129,44 @@ const void* read_comp(const Access& a, int which, uint32_t entity) {
     return ps.size ? ps.ptr : nullptr;
 }
 
+// Whether item entity `e` lies in a slot of `owner`'s Inventory (the slot's item entity is e): how a worn backpack, an
+// item entity with an InventorySetup of its own, is told from a holder when the transaction has no ItemState accessor.
+// A chest or a tame animal (OwnerRelationship: its session owner) never lies in a slot.
+bool lies_in_slot(const Access& a, uint32_t e, uint32_t owner) {
+    PtrSize ps{};
+    E.read_other(&ps, a.storage, a.acc[A_INVENTORY], owner);
+    if (!ps.ptr || ps.size < kInventorySize) return false;
+    for (uint32_t k = 0; k < kInventorySize / 12; ++k)
+        if (rd<uint32_t>(ps.ptr, 12 * k + 8) == e) return true;
+    return false;
+}
+
 // The holder of an inventory (kiln_items_received.h): its OwnerRelationship up to the first entity with an InventorySetup
-// that is not an item entity (no ItemState; without the transaction's ItemState accessor, the first with an
-// InventorySetup). False when none is found within kMaxWalk steps.
+// that is not an item entity (no ItemState; without the transaction's ItemState accessor, not lying in a slot of its
+// owner's inventory). False when none is found within kMaxWalk steps.
 bool holder_of(const Access& a, uint32_t inventory, uint32_t* holder, bool* player) {
     uint32_t e = inventory;
     for (uint32_t step = 0; step < kMaxWalk && e; ++step) {
-        const bool item_entity = a.acc[A_ITEMSTATE] && read_comp(a, A_ITEMSTATE, e);
-        if (read_comp(a, A_SETUP, e) && !item_entity) {
-            uint8_t flags = 0;
-            kinds::Facts f;
-            f.setup = setup_flags(a, e, &flags);
-            f.setup_flags = flags;
-            *holder = e;
-            *player = kinds::classify(f) == KILN_INVENTORY_KIND_PLAYER;
-            return true;
+        const void* owner = nullptr;
+        if (read_comp(a, A_SETUP, e)) {
+            bool item_entity = false;
+            if (a.acc[A_ITEMSTATE]) {
+                item_entity = read_comp(a, A_ITEMSTATE, e) != nullptr;
+            } else {  // review-items-received: a worn backpack without ItemState (else its page's items were no player's)
+                owner = read_comp(a, A_OWNER, e);
+                item_entity = owner && lies_in_slot(a, e, rd<uint32_t>(owner, 0));
+            }
+            if (!item_entity) {
+                uint8_t flags = 0;
+                kinds::Facts f;
+                f.setup = setup_flags(a, e, &flags);
+                f.setup_flags = flags;
+                *holder = e;
+                *player = kinds::classify(f) == KILN_INVENTORY_KIND_PLAYER;
+                return true;
+            }
         }
-        const void* owner = read_comp(a, A_OWNER, e);
+        if (!owner) owner = read_comp(a, A_OWNER, e);
         if (!owner) return false;
         const uint32_t next = rd<uint32_t>(owner, 0);
         if (next == e) return false;
