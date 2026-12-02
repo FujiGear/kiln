@@ -914,7 +914,7 @@ own pitch (nose pulled to 5 degrees down) needs two players in one world to watc
 ## Manual test (needs the game)
 No server needed: Kiln in the game, a throwaway world hosted from the game (co-op, or offline). On a dedicated server
 the same works for an admin who joins with Kiln.
-1. `/creative` in chat (a world hosted offline has no chat: write the line `/creative` into
+1. `/creative` in chat (offline too since 0.2.0-dev.32.11; or write the line `/creative` into
    `kiln/control/console/creative.cmd` in the game folder; it runs as your character, and
    `creative.result.json` next to it shows the reply) → "Creative mode is on: fly anywhere …". kiln.log:
    `kiln.rules: applied … 'creative'` and `kiln.rules: local player's rules: flags 0x21df` (0x1df where glider steering

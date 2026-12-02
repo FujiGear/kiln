@@ -58,6 +58,33 @@ for this session, and slash commands retained from earlier games are available t
 - This uses the existing `ui.chatHistory` setting. It needs no server, new persistence, or public mod API. Query
   contents and matches are never logged.
 
+## Offline worlds
+Since 0.2.0-dev.32.11 the game's own chat works in a world you play **offline** (single player with the session mode
+Offline), with the same key and window as online. On its own the game has no chat there: it neither shows the chat nor
+opens it, and it does not send what you type. Kiln opens it and handles what you send itself, inside the game; nothing
+goes over a network and nothing is sent through Steam.
+- **Enter** (or your key for the chat) opens the chat as online; Escape closes it.
+- **Commands** (`/help`, `/creative`, ...) run as if you had typed them on a server: as your character, with the host's
+  rights, through Kiln's commands, Kiln mods' and EMF mods' (kiln-emf). Their replies show in the chat.
+- **Other text** shows in your chat only, as `YourName: text` (there is nobody else in an offline world). It is not
+  sent anywhere and mods' chat handlers do not see it.
+- **Mods' messages** to you (Kiln mods' `Chat.Tell`, `Chat.Broadcast`, command replies, EMF mods' chat messages) show
+  in the chat, as in a hosted world.
+- History, Ctrl+R, Tab completion and the command browser work as online.
+- A `/` line that names no Kiln command goes on to the game as typed, as on a server; the game does not show typed
+  lines offline, so you see nothing for it.
+- The Social tab's chat stays the game's: offline the game does not open the Social screen.
+- The game's "Hide text chat" option still hides it.
+
+It is on by default. To keep an offline world without chat: `{ "ui": { "offlineChat": false } }` in `kiln/kiln.json`
+(restart the game; `KILN_CHAT_OFFLINE=1` / `=0` wins, for testers). kiln.log says at start whether it is on
+(`ui: offline chat on: ...`). On a game build Kiln has not been measured on, it stays off on its own (`ui: offline chat
+unavailable: this game build is not one chat.ui.offline was measured on`) and an offline world has no chat, as in the
+game. Online and in worlds you host for others nothing changes: the game's chat is the game's.
+
+How it works: [docs/re/chat-input.md](../re/chat-input.md#offline-worlds); the server side:
+[services/chat.md](services/chat.md#offline-worlds).
+
 ## For mod authors
 - There is no API: the history is the player's, and Kiln never reads or logs the text (kiln.log gets counts only).
 - It does not see your mod's chat messages or replies, only what the player sends from these two fields.
@@ -77,6 +104,7 @@ Environment variables, for testers; they win over the setting:
 | `KILN_CHAT_HISTORY_TRACE=1` | with history on: counts and flags in kiln.log (lengths, whether a line was a command), never text |
 | `KILN_CHAT_HISTORY_DIAG=1` | watches keys and sent lines without taking any key or keeping anything |
 | `KILN_CHAT_INPUT_PROBE=1` | only logs that the HUD and Social chat calls were seen |
+| `KILN_CHAT_OFFLINE=1` / `=0` | the chat in offline worlds on / off, whatever kiln.json says ([Offline worlds](#offline-worlds)) |
 
 ## Tab completion
 Tab in the same two chat fields completes Kiln commands: `/he` and Tab gives `/help`. First built by bisdat (GitHub

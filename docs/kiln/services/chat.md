@@ -176,10 +176,37 @@ Lab: `tools/lab/lab.sh start chat` (port 25720, text chat on), join with the Adm
 ## In a game client (hosted worlds)
 - `client.d/chat.json` re-cuts the receive-call pattern for the client build (it also captures `chat/gs.chat`).
 - When the game closes the server world, the GameServer pointer and lines queued for that world are dropped; ChatReceive
-  gives the next world's GameServer at its first call. In an Offline session the game has no text chat at all.
-- Commands then come through the console folder (`kiln/control/console/*.cmd`), whose lines run as the console acting as
+  gives the next world's GameServer at its first call.
+- The console folder (`kiln/control/console/*.cmd`) works in every hosted world: its lines run as the console acting as
   the host's own character once it is in the world, so commands that need a player work there
   ([commands.md](../commands.md#console-folder-and-kilnctl-cmd)).
+
+## Offline worlds
+On its own the game has no text chat in a world played offline (session area Offline): it does not draw the HUD chat,
+Enter does not open it, and it drops a typed line instead of sending it (docs/re/chat-input.md, "Offline worlds").
+Since 0.2.0-dev.32.11 Kiln opens the game's own chat there ([the player's page](../chat-history.md#offline-worlds)) and
+takes what the player sends (lane chat-offline; no mod API change). The world's server runs in the same process, so all
+of this is local: no network send, no Steam call.
+
+| Layer | What | File |
+|---|---|---|
+| kiln.ui (native) | three mid hooks, only where the game's own `play.online` byte says offline: the HUD draws its chat, Enter opens it, and HudChatWindow's call of QueueChatMessage is skipped with the line taken into a queue (16 lines, 1024 bytes each) | `native/services/ui/chat_offline.cpp`, `chat_offline.h`; sigdb feature `chat.ui.offline` (`client.d/chatui.json`, qualified per measured build) |
+| Kiln.Ui | on the world's tick: tells kiln.ui whether Kiln.Chat can take lines, hands each line to Kiln.Chat | `managed/services/Kiln.Ui/OfflineChatBridge.cs` |
+| Kiln.Chat | a command line: `Chat.Diagnostics.Inject(connection of the local player, line)`, so `Chat.Received`, Kiln's commands and every kiln.chat subscriber (kiln-emf's EMF commands) get it exactly as a typed line on a server, at the next step; other text: a notice "Name: text" to the local player only (no `ServerPrefix`, no handler, nothing typed) | `managed/services/Kiln.Chat/OfflineChat.cs` |
+
+- What shows: the game lists only notices (type 4) while its text chat is off, which it is offline, and only lines whose
+  speaker it knows: Kiln's server lines are notices spoken by their recipient, so `Chat.Tell`, `Broadcast`, command
+  replies and EMF mods' `chat_tell` show offline unchanged. Typed lines (`Chat.Say`, a slash line no one consumed) do
+  not show offline.
+- kiln.ui opens the chat only while Kiln.Chat can take a line (`OfflineChat.Ready`: kiln.chat is there and the hosted
+  local player is in the world's chat players); otherwise, and on a game build `chat.ui.offline` was not measured on,
+  an offline world keeps the game's behaviour (no chat). The player's switch: `"ui": {"offlineChat": false}`.
+- Online and hosted worlds are unchanged: there the game's `play.online` byte is set and none of the hooks acts; vanilla
+  peers, other loaders' chat (EMF `#!emf1` lines, ShroudForge) and the game's send path are untouched.
+- Tests: `native/services/ui/tests/chat_offline_test.sh` (the hooks' decisions over fake registers and memory, the
+  queue, the private ops), `chat_offline_sigdb_test.py` (every site on 26430625, 27054636, 27063612 with
+  `KILN_CHAT_OFFLINE_EXES`), `Kiln.TestKit.Tests` `OfflineChatTests` (end to end on the fake kiln.chat: offline/hosted,
+  joined, a player not yet in the chat), `Kiln.Ui.Tests` `OfflineChatBridgeTests`.
 
 ## Command browser (kiln:commands)
 
