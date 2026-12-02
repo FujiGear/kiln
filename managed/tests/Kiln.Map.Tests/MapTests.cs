@@ -721,7 +721,7 @@ public sealed class AbiTests
         Assert.Equal(72, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.WorldWidth)));
         Assert.Equal(92, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.ViewportX)));
         Assert.Equal(120, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.HudScreen)));
-        Assert.Equal(16, sizeof(MapNative.Table));
+        Assert.Equal(8, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.ReadView)));  // v1's view slot stays
         Assert.Equal(176, sizeof(MapNative.MarkerRow));
         Assert.Equal(16, (int)Marshal.OffsetOf<MapNative.MarkerRow>(nameof(MapNative.MarkerRow.X)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.MarkerRow>("Owner"));
