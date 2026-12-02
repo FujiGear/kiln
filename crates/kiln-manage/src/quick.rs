@@ -501,6 +501,50 @@ impl DatapackTarget {
 
 #[cfg(feature = "datapack-links")]
 fn datapack_id_available(dirs: &DataDirs, id: &str) -> Result<()> {
+    crate::datapack::validate_id(id)?;
+    // A link never chooses a path, but an existing library ancestor must not redirect the generated files.
+    // Check on every target review and again under quick.lock immediately before each import/profile write.
+    let mut path = dirs.root.clone();
+    for component in ["library", "kiln", id] {
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                if import_is_link(&meta) || !meta.is_dir() {
+                    return Err(Error::new(ErrorCode::Refused, "The data pack's library path contains a link or is not a folder."));
+                }
+                for entry in std::fs::read_dir(&path)? {
+                    let name = entry?.file_name();
+                    if let Some(name) = name.to_str()
+                        && name.eq_ignore_ascii_case(component) && name != component
+                    {
+                        return Err(Error::new(ErrorCode::Conflict, "The data pack's library path has a Windows case alias. Rename that folder before importing."));
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(crate::util::io_at(&path, "reading")(e)),
+        }
+        path.push(component);
+    }
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if import_is_link(&meta) || !meta.is_dir() {
+                return Err(Error::new(ErrorCode::Refused, "The data pack's library folder is a link or is not a folder."));
+            }
+            let mut names = std::collections::HashSet::new();
+            for entry in std::fs::read_dir(&path)? {
+                let entry = entry?;
+                let meta = std::fs::symlink_metadata(entry.path())?;
+                if import_is_link(&meta) || (!meta.is_file() && !meta.is_dir()) {
+                    return Err(Error::new(ErrorCode::Refused, "The data pack's library versions contain a link or special file."));
+                }
+                if !names.insert(entry.file_name().to_string_lossy().to_ascii_lowercase()) {
+                    return Err(Error::new(ErrorCode::Conflict, "The data pack's library versions have a Windows case collision."));
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(crate::util::io_at(&path, "reading")(e)),
+    }
     for (folder, entry) in library::records(dirs, ModKind::Kiln) {
         if entry.id == id && !crate::manifest::read_kiln(&folder)?.entry_assembly.is_empty() {
             return Err(Error::new(ErrorCode::Conflict, "An installed mod uses this ID and contains code. Choose a different mod ID in the generator."));

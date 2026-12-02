@@ -3279,7 +3279,7 @@ export const crucibleTrustSet = (id: string, name: string, trusted: boolean) => 
 /** kiln:// links that arrived (drained); "kiln://crucible-link" {count} says one did. */
 export const crucibleLinks = () => call<string[]>("crucible_links");
 
-export interface DatapackPreview { id: string; name: string; version: string; sections: { name: string; count: number; all: boolean }[]; changes: string }
+export interface DatapackPreview { id: string; name: string; version: string; sections: { name: string; count: number; all: boolean }[]; manifest: string; changes: string }
 export interface DatapackTarget { kind: "active" | "resume" | "new" | "library"; profileId: ProfileId | null; profileName: string | null; previous: ProfileMod | null }
 export const datapackLinks = () => call<string[]>("datapack_links");
 export const datapackPreview = (link: string) => call<DatapackPreview>("datapack_preview", { link });

@@ -86,13 +86,22 @@ function DatapackReview({ link, close }: { link: string; close: () => void }) {
         const label = t(key);
         return <li key={name}>{label === key ? name : label} · {count}{all && <> · {t("datapackImport.all")}</>}</li>;
       })}{pack.sections.length > 12 && <li>{t("datapackImport.moreSections", { count: pack.sections.length - 12 })}</li>}</ul>}
-      <details>
-        <summary>{t("datapackImport.viewJson")}</summary>
-        <pre tabIndex={0} style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pack.changes}</pre>
-      </details>
+      <DatapackFiles pack={pack} />
       {!loading && !game && <Banner tone="warn">{t("datapackImport.findGame")}</Banner>}
       {runtimeMissing && <Banner tone="warn">{t("datapackImport.installKiln")}</Banner>}
     </> : !error && <p role="status">{t("datapackImport.loading")}</p>}
     {(targetError || error) && <div role="alert"><Banner tone="err">{targetError || error}</Banner></div>}
   </Modal>;
+}
+
+/** The two files Add writes, kept as escaped text even when a web link carries HTML. */
+export function DatapackFiles({ pack }: { pack: Pick<api.DatapackPreview, "manifest" | "changes"> }) {
+  const t = useT();
+  return <details>
+    <summary>{t("datapackImport.viewJson")}</summary>
+    <p><code>kiln.mod.json</code></p>
+    <pre tabIndex={0} style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pack.manifest}</pre>
+    <p><code>content/changes.json</code></p>
+    <pre tabIndex={0} style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pack.changes}</pre>
+  </details>;
 }
