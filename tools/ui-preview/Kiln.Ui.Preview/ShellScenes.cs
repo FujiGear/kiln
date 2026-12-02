@@ -66,9 +66,28 @@ internal static unsafe class ShellScenes
         ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
         ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
         ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the creative menu (CreativeScenes.cs; Jace's report 12-01: 2560x1440, the default Kiln size, creative mode off, the
+        // Items page clipped at its right edge and its list through the frame): off and on at 1440p, at the largest Kiln size and
+        // text scale (150 % and 140 %), at 1080p, a controller in the item grid, the Powers and World pages, a search without a
+        // match, the backpack picker and a player who is no admin
+        ["creative-off"] = new(2560, 1440, r => CreativeScenes.Scene(r, new())),
+        ["creative-off-max"] = new(2560, 1440, r => CreativeScenes.Scene(r, new())) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-on"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })),
+        ["creative-on-max"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-1080"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Pick = "Material_T1_Wood_Logs", Reply = "Gave 999 x Wood Logs." })),
+        ["creative-controller"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Downs = 2, Rights = 1 })) { Input = "xbox" },
+        ["creative-powers"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1 })),
+        ["creative-powers-max"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1 })) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-powers-off"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { Tab = 1 })),
+        ["creative-world"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })),
+        ["creative-world-max"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })) { UiScale = 1.5f, TextScale = 1.4f },
+        ["creative-empty"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Search = "obsidian zz" })),
+        ["creative-place"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Pick = "Material_T1_Wood_Logs", Placing = true })),
+        ["creative-player"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { Admin = false })),
     };
 
     private const int ImGuiKeyRight = 514;
+    private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
 
     /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
     /// <paramref name="outDir"/>. 0: at least one rendered.</summary>

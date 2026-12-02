@@ -132,7 +132,7 @@ internal static class CreativeMenu
         ModContext.CurrentMod = null;  // Kiln's, not the mod whose tick happened to start it
         try
         {
-            _screen = Ui.Screen(KilnText.T("creative.title"), Draw, new UiScreenOptions { Style = UiStyle.Player, Width = 820, Height = 600 });
+            _screen = Ui.Screen(KilnText.T("creative.title"), Draw, ScreenOptions());
             _screen.Opened += () => Interlocked.Exchange(ref _refreshRequested, 1);
             _openKey = KeyBindings.Register(KeyId, DefaultKey, () => _screen.Toggle(), KilnText.T("creative.key.open"), KilnText.T("creative.key.category"));
             _flightKey = KeyBindings.Register(FlightKeyId, "None", ToggleFlight, KilnText.T("creative.key.flight"), KilnText.T("creative.key.category"));
@@ -298,7 +298,29 @@ internal static class CreativeMenu
 
     internal static bool SupportsEffects { get { lock (Lock) return _state?.Effects is { Count: > 0 }; } }
 
-    private static void Draw(UiDraw ui)
+    /// <summary>The screen's options (Start, and the UI preview's scenes).</summary>
+    internal static UiScreenOptions ScreenOptions() => new() { Style = UiStyle.Player, Width = 820, Height = 600 };
+
+    /// <summary>The UI preview: the menu's own inputs as a newly started game has them.</summary>
+    internal static void PreviewReset()
+    {
+        _search = "";
+        _category = 0;
+        _noEquipment = _journey = false;
+        _selected = 0;
+        _page = 0;
+        _held = 0;
+    }
+
+    /// <summary>The UI preview: a page, a search, an item picked, the backpack picker.</summary>
+    internal static void PreviewShow(int tab, string search, uint pick, bool placing)
+    {
+        _search = search;
+        if (pick != 0) _selected = pick;
+        if (placing) _held = pick;
+    }
+
+    internal static void Draw(UiDraw ui)
     {
         if (CreativeFlame.Running) { ui.TextWrapped(CreativeFlame.Note + "."); return; }
         lock (Lock)
