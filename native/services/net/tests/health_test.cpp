@@ -161,8 +161,11 @@ void t5_incident() {
     if (!said.empty()) {
         CHECK(has(said[0], "looks stuck") && has(said[0], "receive livelock") && has(said[0], "receive budget is on"), "%s", said[0].c_str());
         CHECK(!has(said[0], "packet pool is out of memory"), "Kiln's own line never repeats the game's text: %s", said[0].c_str());
+        // the budget frees the loop, not the pool: with the pool full the session's sends find no packet either (the
+        // Steam receive thread refills every packet the loop frees), so the line never promises a recovery
+        CHECK(has(said[0], "restart the server") && !has(said[0], "backlog drains"), "%s", said[0].c_str());
     }
-    if (said.size() > 1) CHECK(has(said[1], "still stuck"), "%s", said[1].c_str());
+    if (said.size() > 1) CHECK(has(said[1], "still stuck") && has(said[1], "restart the server"), "%s", said[1].c_str());
     std::string sec = w.section(t);
     CHECK(one_object(sec), "%s", sec.c_str());
     CHECK(has(sec, "\"cap\":2048") && has(sec, "\"max\":2048") && has(sec, "\"peak\":2048"), "the full pool: %s", sec.c_str());

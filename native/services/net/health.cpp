@@ -191,7 +191,8 @@ std::vector<std::string> Watch::due(uint64_t now_ms, bool budget_on) {
                       "(docs/re/network.md \"The receive livelock\"). %s",
                       pool, static_cast<unsigned long long>(recent),
                       budget_on ? "Kiln's receive budget is on: it ends the game's receive step after 512 packets or 25 ms, so "
-                                  "the session sends again and the backlog drains."
+                                  "the session can send between batches; while the pool stays full its sends find no free "
+                                  "packet either, so if this does not end within a few minutes, restart the server."
                                 : "Kiln's receive budget is not on here: if it does not end by itself, restart the server.");
         out.emplace_back(b);
     } else if (stalled_ && now_ms - stall_said_ >= kRepeatMs) {
@@ -201,7 +202,8 @@ std::vector<std::string> Watch::due(uint64_t now_ms, bool budget_on) {
                       "'acknowledge not stored' and %llu 'packet pool empty' lines since it began%s",
                       static_cast<unsigned long long>(secs(now_ms - stall_since_)), last_.used, last_.capacity,
                       static_cast<unsigned long long>(stall_ack_lines_), static_cast<unsigned long long>(stall_pool_lines_),
-                      budget_on ? "; the receive budget keeps ending the game's receive step" : "; restart the server");
+                      budget_on ? "; the receive budget keeps ending the game's receive step, restart the server if it does not end"
+                                : "; restart the server");
         out.emplace_back(b);
     } else if (!stalled_ && !said_end_) {
         said_end_ = true;

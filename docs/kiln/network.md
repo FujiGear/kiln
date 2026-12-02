@@ -700,6 +700,12 @@ Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive liv
   it handled 64, at the top of a turn and along the loop's own exit; the next call goes on where it stopped. A normal
   call handles a few packets and never meets either bound. `"receiveBudget": false` in network.json (or the environment's
   `KILN_NET_RECEIVE_BUDGET=0`) leaves the game's step as it is; read when kiln.net loads (restart to change it).
+  - It frees the loop, not the pool: it lets the session send while the pool still has free packets, which keeps the
+    clients from resending it full. Once the pool is full, the game's receive thread takes back every packet the loop
+    frees before the session sends, so those sends fail as before and the watch below says to restart.
+  - Only on the server builds it was measured on (its sigdb qualification, `qualified/net.receive_budget`). It changes
+    the game's control flow on its network thread, so on a new game build kiln.log says `receive budget off: not
+    measured on this game build` and the game's own step runs until Kiln re-reads the loop on that build.
 - **The watch** (sigdb feature `net.packet_pool`): the packet pool read once per server frame, the game's own trouble
   lines counted from its log, and kiln.log lines when the session looks stuck (the pool at 98% or more for 3 s, or 100
   "acknowledge not stored" lines in 10 s): `net: the game's network session looks stuck (the receive livelock): ...`,

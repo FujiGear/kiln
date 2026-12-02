@@ -163,7 +163,21 @@ Read for the owner's server stall of 2026-12-01 (dev32 out/server-stall/REPORT.m
   (`net/SessionReceiveEntry` `0xa232d2`, `net/SessionReceiveNext` `0xa232f8`, feature `net.receive_budget`): a call
   ends at the top of a turn after 512 packets, or after 25 ms once it handled 64, along the loop's own way out (rip =
   `net/SessionReceiveExit`); no packet is held there (the turn before freed its own). Below either bound nothing
-  changes. The session then sends (its acks too), the clients stop resending and the backlog drains. And the **watch**
+  changes. Re-read for the review on d6037fd6: the take (`0xa05fb0`) and the free (`0x9e3680`) each take and drop
+  their own lock (`lock add [+0x10], 0x10000` ... `0x7fff0000`; the pool lock at online + 8 inside the free), so none is
+  held at the turn's top; the exit is the same epilogue the mode-0 test (`0xa232ea`) takes two instructions earlier,
+  with the same rsp; the caller (`0xa22a20`) ignores the step's return value and calls the send step right after it;
+  the session thread (`0xa1b830`) steps at most every 2 ms (`0xa249f0`: 0x1e8480 ns) and waits at most 5 ms
+  (0x4c4b40 ns, the clock `0x560ac0` is QPC in ns), and yields instead when a step overran, so after a cut the next
+  call starts at once and the rest of the queue waits only for the send step. The session can then send (its acks
+  too) while the pool still has free packets, so the clients have no reason to resend and the pool does not fill. It
+  frees the loop, **not the pool**: the receive thread takes a packet for every Steam message and drops a message only
+  when the pool is empty, so once incoming messages fill the pool every packet the loop frees is taken again before
+  the send step allocates (`0xa1ba80`), and those sends fail as before ("[session] allocateNetworkPacket in online
+  provider failed!"); the watch then says to restart. Keeping packets back for sends (a cap on the receive thread's
+  allocations) would be a hook on the receive thread, not part of the budget. kiln.net installs the budget only on the
+  builds its sigdb qualification names (`qualified/net.receive_budget`: f0d824be and d6037fd6); another build keeps
+  the game's own step until this is re-read on it. And the **watch**
   (`net.packet_pool`): the pool read once per server frame, the game's trouble lines counted, a kiln.log warning when
   the pool stays full or the ack lines stream, and the `net` section of tick-stats.jsonl. Host tests:
   `native/services/net/tests/health_test.cpp`; definitions and the exact-build check:
