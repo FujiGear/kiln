@@ -1001,6 +1001,25 @@ Kiln.Items.Fuel
 Kiln.Items.PlayerStorages
 Kiln.Items.Transfers
 Kiln.ItemsGivenEvent
+Kiln.ItemsReceivedEvent
+Kiln.ItemsReceivedEvent.Count.get -> int
+Kiln.ItemsReceivedEvent.DisplayName.get -> string!
+Kiln.ItemsReceivedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ItemsReceivedEvent.Info.get -> Kiln.ItemInfo?
+Kiln.ItemsReceivedEvent.Item.get -> Kiln.ItemId
+Kiln.ItemsReceivedEvent.ItemEntity.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Kind.get -> Kiln.ReceivedKind
+Kiln.ItemsReceivedEvent.Level.get -> int?
+Kiln.ItemsReceivedEvent.Mod.get -> string?
+Kiln.ItemsReceivedEvent.Pickup.get -> bool
+Kiln.ItemsReceivedEvent.Player.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Rarity.get -> Kiln.ItemRarity?
+Kiln.ItemsReceivedEvent.Ref.get -> Kiln.ItemInstanceRef
+Kiln.ItemsReceivedEvent.Replaces.get -> Kiln.ItemInstanceRef
+Kiln.ItemsReceivedEvent.ReplacesDisplayName.get -> string!
+Kiln.ItemsReceivedEvent.Slot.get -> Kiln.SlotId
+Kiln.ItemsReceivedEvent.Source.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Step.get -> ulong
 Kiln.ItemsResult
 Kiln.ItemsResult.<Clone>$() -> Kiln.ItemsResult!
 Kiln.ItemsResult.Changes.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemChange>!
@@ -1058,6 +1077,7 @@ Kiln.ItemsStatus
 Kiln.ItemsStatus.Done = 0 -> Kiln.ItemsStatus
 Kiln.ItemsStatus.Dropped = 9 -> Kiln.ItemsStatus
 Kiln.ItemsStatus.Filtered = 10 -> Kiln.ItemsStatus
+Kiln.ItemsStatus.GemSocketed = 11 -> Kiln.ItemsStatus
 Kiln.ItemsStatus.Invalid = 100 -> Kiln.ItemsStatus
 Kiln.ItemsStatus.NoInventory = 4 -> Kiln.ItemsStatus
 Kiln.ItemsStatus.NoRoom = 2 -> Kiln.ItemsStatus
@@ -1127,6 +1147,7 @@ Kiln.MoveKind.QuickStack = 1 -> Kiln.MoveKind
 Kiln.MoveKind.Stack = 0 -> Kiln.MoveKind
 Kiln.MoveOptions
 Kiln.MoveOptions.ActionBar = 4 -> Kiln.MoveOptions
+Kiln.MoveOptions.AsPickup = 16 -> Kiln.MoveOptions
 Kiln.MoveOptions.DryRun = 1 -> Kiln.MoveOptions
 Kiln.MoveOptions.Equipped = 2 -> Kiln.MoveOptions
 Kiln.MoveOptions.None = 0 -> Kiln.MoveOptions
@@ -1350,6 +1371,11 @@ Kiln.RarityUpgradeRule.Socket.get -> Kiln.SocketRule
 Kiln.RarityUpgradeRule.Socket.init -> void
 Kiln.RarityUpgradeRule.Steps.get -> System.Collections.Generic.IDictionary<Kiln.ItemRarity, Kiln.UpgradeStep!>!
 Kiln.RarityUpgradeRule.Steps.init -> void
+Kiln.ReceivedKind
+Kiln.ReceivedKind.Created = 3 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.Inventory = 1 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.Unknown = 0 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.World = 2 -> Kiln.ReceivedKind
 Kiln.Replaced
 Kiln.Replaced.Backpack = 0 -> Kiln.Replaced
 Kiln.Replaced.Take = 1 -> Kiln.Replaced
@@ -1713,6 +1739,7 @@ override Kiln.ItemSelection.GetHashCode() -> int
 override Kiln.ItemSelection.ToString() -> string!
 override Kiln.ItemTextTags.GetHashCode() -> int
 override Kiln.ItemsGivenEvent.ToString() -> string!
+override Kiln.ItemsReceivedEvent.ToString() -> string!
 override Kiln.ItemsResult.Equals(object? obj) -> bool
 override Kiln.ItemsResult.GetHashCode() -> int
 override Kiln.ItemsResult.ToString() -> string!
@@ -1906,6 +1933,7 @@ static Kiln.Items.Available.get -> bool
 static Kiln.Items.CanTransact.get -> bool
 static Kiln.Items.CaptureSet(Kiln.EntityId player) -> Kiln.EquipmentSetCaptureResult!
 static Kiln.Items.CheckedMovesAvailable.get -> bool
+static Kiln.Items.CheckedTakesAvailable.get -> bool
 static Kiln.Items.ContainerName(Kiln.EntityId entity) -> string?
 static Kiln.Items.ContainerNamesAvailable.get -> bool
 static Kiln.Items.ContainerRenameAvailable.get -> bool
@@ -1945,7 +1973,10 @@ static Kiln.Items.Lookup(string! nameOrId) -> Kiln.ItemInfo?
 static Kiln.Items.Move(Kiln.EntityId from, Kiln.SlotId slot, Kiln.EntityId to, int count = 0, Kiln.MoveOptions options = Kiln.MoveOptions.None, Kiln.SlotId? toSlot = null) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MoveAll(Kiln.EntityId from, Kiln.EntityId to, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MoveChecked(Kiln.EntityId from, Kiln.InventorySlot! expected, Kiln.EntityId to, int count, Kiln.InventorySlot? destination = null) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+static Kiln.Items.MoveWithin(Kiln.EntityId owner, Kiln.InventorySlot! expected, Kiln.InventorySlot! destination, int count, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MovesAvailable.get -> bool
+static Kiln.Items.MovesWithinAvailable.get -> bool
+static Kiln.Items.PickupMovesAvailable.get -> bool
 static Kiln.Items.PlanSet(Kiln.EntityId player, Kiln.EquipmentSet! set) -> Kiln.EquipmentSetPlanResult!
 static Kiln.Items.PlayerStorages.Of(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerStorageInfo!>!
 static Kiln.Items.PlayerStorages.ReturnOrphans(Kiln.EntityId player, string! fullKey, Kiln.OrphanTarget target) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
@@ -1953,7 +1984,10 @@ static Kiln.Items.PowerAvailable.get -> bool
 static Kiln.Items.QuickStack(Kiln.EntityId from, Kiln.EntityId to, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.RarityOf(Kiln.ItemInstanceRef item) -> Kiln.ItemRarity?
 static Kiln.Items.Read(Kiln.EntityId entity) -> Kiln.InventoryContents?
+static Kiln.Items.ReceivedEventsAvailable.get -> bool
 static Kiln.Items.RegisterPlayerStorage(string! key, int slots, Kiln.StorageFilter filter, Kiln.StorageDeath death = Kiln.StorageDeath.Keep) -> Kiln.PlayerStorage!
+static Kiln.Items.Replace(Kiln.EntityId owner, Kiln.ItemInstanceRef old, Kiln.ItemId item, int count = 1, Kiln.Gear? gear = null, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
+static Kiln.Items.ReplacesAvailable.get -> bool
 static Kiln.Items.ResultPeekAvailable.get -> bool
 static Kiln.Items.ScopeOf(Kiln.EntityId player) -> Kiln.EquipmentSetScope?
 static Kiln.Items.Search(string! text, int max = 25) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemInfo!>!
@@ -1969,6 +2003,7 @@ static Kiln.Items.ShownAs(Kiln.ItemId item) -> Kiln.ItemId
 static Kiln.Items.Status() -> Kiln.ItemsServiceStatus?
 static Kiln.Items.Status3() -> Kiln.ItemsV3Status?
 static Kiln.Items.Take(Kiln.EntityId target, Kiln.ItemId item, int count = 1, Kiln.SlotId? from = null, bool exactSlot = false, Kiln.EntityId? itemEntity = null, bool dryRun = false) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
+static Kiln.Items.TakeChecked(Kiln.EntityId target, Kiln.InventorySlot! slot, bool dryRun = false) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
 static Kiln.Items.TakeSlot(Kiln.EntityId target, Kiln.InventorySlot! slot, bool dryRun = false) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
 static Kiln.Items.TextTags(Kiln.ItemId item) -> Kiln.ItemTextTags?
 static Kiln.Items.ToolWearStatus(Kiln.ItemId tool) -> Kiln.ToolWearState!

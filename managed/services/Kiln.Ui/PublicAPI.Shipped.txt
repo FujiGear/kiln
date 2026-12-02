@@ -136,6 +136,7 @@ Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Busy = 9 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.HudHidden = 3 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Locked = 14 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoCraftingMenu = 18 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoInventory = 10 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoPermission = 13 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoUpdate = 4 -> Kiln.EntityScreenRefusal

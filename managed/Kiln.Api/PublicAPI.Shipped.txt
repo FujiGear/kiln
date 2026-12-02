@@ -1623,6 +1623,8 @@ static Kiln.Events.Subscriptions.get -> System.Collections.Generic.IReadOnlyList
 static Kiln.Events.Unregister(object! target) -> int
 static Kiln.Game.AssertTickThread() -> void
 static Kiln.Game.HasFeature(string! name) -> bool
+static Kiln.Game.IsHost.get -> bool
+static Kiln.Game.IsHostPlayer(Kiln.EntityId player) -> bool
 static Kiln.Game.IsTickThread.get -> bool
 static Kiln.Game.KilnVersion.get -> string!
 static Kiln.Game.Language.get -> string!
