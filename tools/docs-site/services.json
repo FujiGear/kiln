@@ -480,6 +480,7 @@
         "TransformScale",
         "UiBlocks",
         "VillagerRoutine",
+        "WeaponSpeeds",
         "equipment-sets"
       ]
     },
@@ -545,7 +546,8 @@
         "CritMultiplies",
         "Decisions",
         "EliteVukah",
-        "RuleVukah"
+        "RuleVukah",
+        "WeaponSpeeds"
       ]
     },
     {

@@ -1,0 +1,8 @@
+{
+  "id": "atkspeed-test",
+  "name": "action speed weapon categories lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AtkSpeedTest.dll",
+  "side": "server"
+}

@@ -345,13 +345,16 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])AiTargetLab\.(dll|pdb)$"), "the aitarget-lab mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])damage-lab/"), "the damage-lab mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])DamageLab\.(dll|pdb)$"), "the damage-lab mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])atkspeed-test/"), "the atkspeed-test mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])AtkSpeedTest\.(dll|pdb)$"), "the atkspeed-test mod's assembly (lab servers only)"),
 ]
 # The release's corresponding source (source/kiln-<version>-src.tar.gz, git archive of the commit) holds lab-only mod
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
 # parts (kiln-labbot.dll/.pdb, LabBotTest.dll/.pdb, ToolsTest.dll/.pdb) are refused there too.
 SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
 SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
-                  "the damage-lab mod (lab servers only)"}
+                  "the damage-lab mod (lab servers only)",
+                  "the atkspeed-test mod (lab servers only)"}
 BAD_BYTES = [
     # the build machine's home folder (from the environment, so this file does not match itself)
     (re.compile(re.escape(os.path.expanduser("~").encode()) + rb"(?![\w.-])"), "a home path"),

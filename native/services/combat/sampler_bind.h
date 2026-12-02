@@ -287,9 +287,10 @@ private:
     ImpactRec impacts_[kImpactSlots];
 };
 
-// Whether this player's swing is sampled now: its effective melee rate is above kAbove.
+// Whether this player's swing may be sampled now: its effective melee rate is above kAbove (with a weapon class layer,
+// since 0.2.0-dev.32.9, the highest of its classes: the clock's record of the step, record_step, has the exact rate).
 inline bool sampled(const kc::speed::RateTable& rates, uint32_t entity) {
-    return kc::speed::is_player(entity) && rates.rate(entity, KILN_ACTION_MELEE) > kAbove;
+    return kc::speed::is_player(entity) && rates.melee_max(entity) > kAbove;
 }
 
 // ---- 01/02: the clock's record (speed_core.h's seq_clock reports what it classified) ----

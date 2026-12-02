@@ -88,3 +88,53 @@ static Kiln.DamageCalculation.HealthChangeOf(Kiln.DamageVector values) -> int
 static Kiln.DamageTypes.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.DamageType>!
 static Kiln.DamageTypes.DisplayNameOf(Kiln.DamageType type) -> string!
 virtual Kiln.DamageCalculationHandler.Invoke(ref Kiln.DamageCalculation hit) -> void
+Kiln.ActionSpeedStatus.WeaponCategories.get -> bool
+Kiln.ActionSpeedStatus.WeaponCategories.init -> void
+Kiln.WeaponCategory
+Kiln.WeaponCategory.Id.get -> uint
+Kiln.WeaponCategory.DisplayName.get -> string!
+Kiln.WeaponCategory.Equals(Kiln.WeaponCategory other) -> bool
+Kiln.WeaponCategory.IsKnown.get -> bool
+Kiln.WeaponCategory.Name.get -> string!
+Kiln.WeaponCategory.Name.init -> void
+Kiln.WeaponCategory.WeaponCategory() -> void
+Kiln.WeaponCategory.WeaponCategory(string! name) -> void
+override Kiln.WeaponCategory.GetHashCode() -> int
+override Kiln.WeaponCategory.ToString() -> string!
+static Kiln.ActionSpeed.ClearCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> void
+static Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory category) -> void
+static Kiln.ActionSpeed.GetEffective(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.GetCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.SetCategory(Kiln.EntityId player, Kiln.WeaponCategory category, double multiplier) -> void
+static Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory category, double multiplier) -> void
+static Kiln.ActionSpeed.WeaponCategoryOf(Kiln.ItemId item) -> Kiln.WeaponCategory?
+static Kiln.ActionSpeed.WeaponCategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeaponCategory>!
+static Kiln.WeaponCategory.operator !=(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
+static Kiln.WeaponCategory.operator ==(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
+~override Kiln.WeaponCategory.Equals(object obj) -> bool
+Kiln.GameComboSpeed
+Kiln.GameComboSpeed.<Clone>$() -> Kiln.GameComboSpeed!
+Kiln.GameComboSpeed.Combo.get -> System.TimeSpan
+Kiln.GameComboSpeed.Combo.init -> void
+Kiln.GameComboSpeed.Deconstruct(out double Factor, out int Links, out int DefaultLinks, out System.TimeSpan DefaultCombo, out System.TimeSpan Combo, out System.Collections.Generic.IReadOnlyList<uint>! SkillNodes) -> void
+Kiln.GameComboSpeed.DefaultCombo.get -> System.TimeSpan
+Kiln.GameComboSpeed.DefaultCombo.init -> void
+Kiln.GameComboSpeed.DefaultLinks.get -> int
+Kiln.GameComboSpeed.DefaultLinks.init -> void
+Kiln.GameComboSpeed.DisplayName.get -> string!
+Kiln.GameComboSpeed.Equals(Kiln.GameComboSpeed? other) -> bool
+Kiln.GameComboSpeed.Factor.get -> double
+Kiln.GameComboSpeed.Factor.init -> void
+Kiln.GameComboSpeed.GameComboSpeed(double Factor, int Links, int DefaultLinks, System.TimeSpan DefaultCombo, System.TimeSpan Combo, System.Collections.Generic.IReadOnlyList<uint>! SkillNodes) -> void
+Kiln.GameComboSpeed.Links.get -> int
+Kiln.GameComboSpeed.Links.init -> void
+Kiln.GameComboSpeed.SkillNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.GameComboSpeed.SkillNodes.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.GameComboSpeed.SkillNodes.init -> void
+override Kiln.GameComboSpeed.Equals(object? obj) -> bool
+override Kiln.GameComboSpeed.GetHashCode() -> int
+override Kiln.GameComboSpeed.ToString() -> string!
+static Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId player, Kiln.ItemId weapon) -> Kiln.GameComboSpeed?
+static Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId weapon, System.Collections.Generic.IEnumerable<uint>! skillNodes) -> Kiln.GameComboSpeed?
+static Kiln.GameComboSpeed.operator !=(Kiln.GameComboSpeed? left, Kiln.GameComboSpeed? right) -> bool
+static Kiln.GameComboSpeed.operator ==(Kiln.GameComboSpeed? left, Kiln.GameComboSpeed? right) -> bool

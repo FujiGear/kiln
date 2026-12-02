@@ -3,6 +3,9 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_ACTION_BOW: i32 = 1;
+pub const KILN_ACTION_CLASSES: u32 = 32;
+pub const KILN_ACTION_CLASS_RATES_MAX: u32 = 2080;
+pub const KILN_ACTION_COMBO_SKILLS: u32 = 8;
 pub const KILN_ACTION_KINDS: i32 = 3;
 pub const KILN_ACTION_MELEE: i32 = 0;
 pub const KILN_ACTION_SPEED_MAX: f32 = 10.0;
@@ -11,6 +14,7 @@ pub const KILN_ACTION_SPEED_SERVICE: &[u8] = b"kiln.combat.speed\0";
 pub const KILN_ACTION_SPEED_VERSION: u32 = 1;
 pub const KILN_ACTION_TOOL: i32 = 2;
 pub const KILN_SPEED_BOW: i32 = 4;
+pub const KILN_SPEED_CLASSES: i32 = 256;
 pub const KILN_SPEED_GRAPH: i32 = 2;
 pub const KILN_SPEED_ITEMS: i32 = 128;
 pub const KILN_SPEED_PREDICTION: i32 = 16;
@@ -31,7 +35,40 @@ pub struct KilnActionRate {
 pub struct KilnActionItemKind {
     pub item: u32,
     pub kind: u8,
+    pub weapon_class: u8,
+    pub reserved: [u8; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnActionWeaponClass {
+    pub id: u8,
     pub reserved: [u8; 3],
+    pub category: u32,
+    pub items: u32,
+    pub name: [core::ffi::c_char; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnActionComboSpeed {
+    pub size: u32,
+    pub links: u32,
+    pub default_links: u32,
+    pub skill_count: u32,
+    pub default_ns: i64,
+    pub chain_ns: i64,
+    pub factor: f64,
+    pub skills: [u32; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnActionClassRate {
+    pub entity: KilnEntity,
+    pub weapon_class: u8,
+    pub reserved: [u8; 3],
+    pub rate: f32,
 }
 
 #[repr(C)]
@@ -61,4 +98,8 @@ pub struct KilnActionSpeedApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnActionSpeedStatus) -> KilnResult>,
     pub item_kinds: Option<unsafe extern "C" fn(*mut KilnActionItemKind, u32, *mut u32) -> KilnResult>,
     pub set_item_kinds: Option<unsafe extern "C" fn(*const KilnActionItemKind, u32) -> KilnResult>,
+    pub set_class_rates: Option<unsafe extern "C" fn(*const KilnActionClassRate, u32) -> KilnResult>,
+    pub weapon_classes: Option<unsafe extern "C" fn(*mut KilnActionWeaponClass, u32, *mut u32) -> KilnResult>,
+    pub set_weapon_classes: Option<unsafe extern "C" fn(*const KilnActionWeaponClass, u32) -> KilnResult>,
+    pub combo_speed: Option<unsafe extern "C" fn(u32, *const u32, u32, *mut KilnActionComboSpeed) -> KilnResult>,
 }

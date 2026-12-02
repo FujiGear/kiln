@@ -95,6 +95,61 @@ otherwise (counted as "out of step" in kiln.log). This order is static evidence,
 - **Budget:** at most 10 casts per impact and step, 64 per step in all; 32 contacts per cast (no grow callback), 16
   kept per impact, merged only within the stream's capacity.
 
+## Skill speed nodes and the greatsword gap (kiln#172; static, server 27054986 + its data, server 26430253, client 26430625)
+
+cykel-far measured (client 26430625, 60 steps a second, 120 s runs): greatsword combo 3.033 s without a node, 2.733 s
+with the Warrior's Heavy Hitter, 2.783 s with `ActionSpeed` 1.10 (every combo identical within a run); a one-handed
+sword 0.633 s per attack without a node and 0.554 s both with Swift Blades and with 1.15. All of it follows from the
+game's data; there is no rounding difference in Kiln and no phase the clock misses. Scripts and the full table:
+`dev32/out/atkspeed/evidence/gap.md` (wave folder).
+
+- **The nodes are not uniform rates.** Heavy Hitter is skill node `0xC9513401` (GUID 568efd0b-…, ActiveSkill, Warrior),
+  Swift Blades `0x958028F4`: no impact program, one FloatImpactConfig (Percentage) of 0.10 / 0.15, the tooltip's "+10%" /
+  "+15%". The skill-gated hand-overs below account for the measured timing, rather than a uniform multiplier. Neither the
+  config id `0x63D242A0` nor the node ids were found in `.text`; that bounded search does not prove no generic reader ever
+  reads the config value. **[data] [dis]**
+- **What they do: earlier combo hand-overs in the weapons' own sequences.** A light attack's sequence carries
+  `SetActionOportunity` events (`keen::actor::SetActionOportunity`, type `0xF6C3E0B8`: `triggeredBy` +0x60,
+  `requiredSkill` +0x64, `forbiddenSkill` +0x74, `followUpTime` +0x88, `override` +0xA0, `followUp` +0xA8). Next to each
+  default one there is one gated by the node with an earlier `followUpTime`: the greatsword chain (9121c278 → 50813e0e →
+  cdbf252e) 816 / 900 / 1316 ms, with Heavy Hitter 716 / 816 / 1116; the one-handed chain (23542042 → b28fd813 →
+  e9fdb3a1) 550 / 550 / 800, with Swift Blades 450 / 450 / 760. The hit windows (SpawnImpact) do not move. **[data]**
+- **Which opportunity wins** (the event switch's SetActionOportunity comparison: S27 `0x77ED9`, S26 `0x76F69`, C26
+  `0x263E29`; the same selection): `requiredSkill` not unlocked or `forbiddenSkill` unlocked → skipped (IsUnlocked
+  `skills/IsUnlocked` after FNV-1a of the GUID); `override == 0` → the first free follow-up slot of the six (`0x35050(seq, 0)`); `override != 0` → the
+  slot of that trigger unless it was triggered (`+0x1A4`). The slot gets `localExecutionTime` = `followUpTime` (`+0x188`).
+  The input takes the first slot of its trigger (S27 `0x360AB`, S26 `0x3527B`, C26 `0x2182DB`: `cmp di, [rax]` from
+  slot 0). So of two registered opportunities the one listed first wins. On the greatsword's second link the default
+  (900 ms) is listed before Heavy Hitter's (816 ms) and shadows it. **[dis]**
+- **Steps.** The hand-over happens on the first step whose sequence time reaches `followUpTime`, and the next link starts
+  at 0. Kiln scales each step's elapsed time (`scale_elapsed`). At 60 steps a second: greatsword 49 + 54 + 79 = 182
+  steps, Heavy Hitter 43 + 54 + 67 = 164 (2.733 s), `ActionSpeed` 1.10 45 + 50 + 72 = 167 (2.783 s), 1.12 44 + 49 + 71 =
+  164; one-handed 33 + 33 + 48 = 114, Swift Blades 27 + 27 + 46 = 100, 1.15 29 + 29 + 42 = 100. Every measured number,
+  to the step (`speed_test` `combo_timing`). The one-handed match is a coincidence of totals.
+- **So:** a uniform multiplier cannot equal a node link by link. On the greatsword chain 1.12 gives Heavy Hitter's 164
+  steps; on the one-handed chain 1.15 gives Swift Blades' 100. Not verified in a game beyond cykel-far's runs.
+- **Kiln's read of it** (since 0.2.0-dev.32.9, `combo_core.h`, `combo_speed`): the item's opener is its first
+  `ItemInfo.sequences` entry triggered by Primary with no requirement and no skill gate; each link's events are read from
+  the ActorSequenceResource (sub-sequence 0, `BlobArray<BlobVariant<SequenceEvent>>`, a variant `{u32 type hash, s32
+  offset from the offset field, u32 size}`), the SetActionOportunity variants picked by the type's hash; the selection
+  above with the input held; the chain ends when a sequence repeats. Factor = the default time per attack over the
+  player's. On the real data: greatsword + Heavy Hitter 3.032 / 2.732 s = 1.1098, one-handed sword + Swift Blades 1.900 /
+  1.660 s = 1.1446 (`speed_test` `combo_read`, the bytes extracted with tools/kfc). The greatsword's opportunities are the
+  same in server 26430253's data. **[data] [dis]**
+
+## Weapon classes (since 0.2.0-dev.32.9; static + data, server 27054986 and 26430253 / client 26430625 reflection)
+
+- `keen::ItemRegistryResource.weaponCategories` (+0x10 on 27054986) = `BlobArray<keen::WeaponCategoryResource>` (88
+  bytes: `guid` +0, `weaponCategory` +0x10 = `keen::WeaponCategory` {locaTag, damageMod (an attribute), camera trauma,
+  durabilityMod, `categoryType` +0x44, `classType` +0x45}). 16 entries on this build, one per `keen::WeaponCategoryType`
+  value (OneHandAxe 0 … Gem 15); the category's id is FNV-1a-32 of its GUID (`keen::WeaponCategoryId`, what a HitEvent
+  carries: GreatSword `0x1573FFB0`, OneHandSword `0x53B27F39`). **[data] [refl]**
+- `keen::ItemInfo.weaponCategoryReference` (+0xD0 on 27054986) is the category's GUID (16 bytes; zero: none). **[refl]
+  [data]**
+- kiln.combat.speed reads both with the item catalog (kiln.assets resources, kiln.types offsets, sizes and the enum's
+  names; `weapon_class.h`): class id = 1 + `categoryType`, name = the enum value's name. Nothing about the classes is
+  compiled in; a build that changes the shape turns only the classes off, with the reason in the status.
+
 ## Programs, worlds and how Kiln tells the runs apart
 
 | Program | C update | S update | Flags (C) | Runs in |

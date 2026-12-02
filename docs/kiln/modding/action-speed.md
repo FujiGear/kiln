@@ -43,6 +43,51 @@ That is all: no config sync, no hooks, no clean-up. When the mod unloads, its va
 - **Players only:** a creature or NPC entity throws `ArgumentException`. When a player leaves, every mod's values for
   that player go.
 
+## By weapon category (since 0.2.0-dev.32.9)
+A multiplier can also apply to one weapon class only: one-handed swords, greatswords, daggers and the others the game
+has. They are the game's own weapon categories, read from the game's data, so Kiln has no list of its own; name one by
+the game's name of it:
+```csharp
+using Kiln;
+
+public sealed class OneHandedSpeed : Mod
+{
+    static readonly WeaponCategory OneHandSword = new("OneHandSword");
+
+    public override void OnLoad()
+    {
+        if (Client.IsRemote) return;
+        ActionSpeed.SetCategoryDefault(OneHandSword, 1.15);   // one-handed swords 15% faster for everyone; greatswords unchanged
+    }
+}
+```
+| Call | What |
+|---|---|
+| `ActionSpeed.SetCategoryDefault(category, m)` / `ClearCategoryDefault(category)` | your mod's value for that category, every player |
+| `ActionSpeed.SetCategory(player, category, m)` / `ClearCategory(player, category)` | your mod's value for one player and category |
+| `ActionSpeed.GetCategory(player, category)` | the effective category value (every mod's multiplied) |
+| `ActionSpeed.GetEffective(player, kind, category)` | what an action of that kind with a weapon of that category runs at |
+| `ActionSpeed.WeaponCategories` | the game's categories (`Name`, `DisplayName`, `Id`), once the item catalog was read |
+| `ActionSpeed.WeaponCategoryOf(item)` | an item's category, or null |
+
+- **It multiplies the kind.** A greatsword swing runs at the Melee multiplier times the GreatSword one (clamped to 0.5 to
+  10). Items without a category (tools) take the kind's value alone.
+- **Names:** the game's (`OneHandSword`, `OneHandAxe`, `OneHandClub`, `TwoHandAxe`, `TwoHandClub`, `TwoHandHammer`,
+  `GreatSword`, `Dagger`, `RangedBow`, `RangedStaff`, `RangedWand`, ... on the current game builds; list them with
+  `ActionSpeed.WeaponCategories`). Case does not matter. A name the game does not have changes nothing and kiln.log says
+  so once. You can set one in `OnLoad`, before a world loaded; it applies once the game's categories are known.
+- **Multiplayer and unload** work as for the kinds; a joined client gets the server's categories and values.
+
+## The game's speed skills
+Heavy Hitter and Swift Blades are not speed multipliers in the game. The weapons' own combo data has an earlier hand-over
+to the next swing for each of them (the swing and its hit keep their time), so a mod that copies one with `ActionSpeed`
+gets close, not equal: on a greatsword, `ActionSpeed` 1.10 makes a three-swing combo 2.783 s where Heavy Hitter makes it
+2.733 s (1.12 gives 2.733 s); on a one-handed sword 1.15 and Swift Blades both give 1.667 s.
+`ActionSpeed.GameComboSpeedOf(player, weapon).Factor` reads what the player's own nodes do to that weapon's combo in the
+game's data (1.1098 for Heavy Hitter on a greatsword, 1 without a speed node), so a mod can leave its copy off where the
+player has the original. Details:
+[../services/combat.md](../services/combat.md#the-games-own-speed-skills-heavy-hitter-swift-blades).
+
 ## What happens in the game
 For a player's melee attack, tool swing or bow shot, Kiln scales the action's clock (when its hits, combos and recovery
 happen) and the animation's speed together, so the swing you see and the hit you get stay in step. For a bow, the
@@ -79,7 +124,8 @@ and feels right there. Other players look as the server sends them. A client wit
 older Kiln, sees the server's results at the server's timing. The server stays in charge either way.
 
 ## Detecting it
-A mod that also loads on an older Kiln asks for `"kiln": ">=0.2.0-dev.31.30"` in its manifest. Without that, Kiln
+A mod that also loads on an older Kiln asks for `"kiln": ">=0.2.0-dev.31.30"` in its manifest (`">=0.2.0-dev.32.9"` for
+the weapon categories). Without that, Kiln
 refuses the mod at load on an older Kiln and names the missing member. In a game where a part does not work (another
 game build, another tool that hooks the same places), `ActionSpeed.Available` or the matching `Status` field is false
 and `Status.Reason` says why. Capabilities: `combat.action_speed`, `combat.bow_timing`, `combat.melee_sampling`,

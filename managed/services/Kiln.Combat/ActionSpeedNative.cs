@@ -13,7 +13,10 @@ internal static unsafe class SpeedNative
 
     // KILN_SPEED_*
     public const uint Sequence = 1, Graph = 2, Bow = 4, Sampling = 8, Prediction = 0x10, Presentation = 0x20, Wraps = 0x40,
-        Items = 0x80;
+        Items = 0x80, Classes = 0x100;
+
+    // KILN_ACTION_CLASSES, KILN_ACTION_CLASS_RATES_MAX (since 0.2.0-dev.32.9)
+    public const int MaxClasses = 32, MaxClassRates = 65 * MaxClasses;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rate
@@ -26,7 +29,26 @@ internal static unsafe class SpeedNative
     public struct ItemKind
     {
         public uint Item;
-        public byte Kind, R0, R1, R2;
+        public byte Kind, WeaponClass, R1, R2;  // WeaponClass: since 0.2.0-dev.32.9 (was reserved, 0)
+    }
+
+    /// <summary>KilnActionWeaponClass.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WeaponClassInfo
+    {
+        public byte Id, R0, R1, R2;
+        public uint Category;
+        public uint Items;
+        public fixed byte Name[32];
+    }
+
+    /// <summary>KilnActionClassRate.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClassRate
+    {
+        public uint Entity;
+        public byte WeaponClass, R0, R1, R2;
+        public float Rate;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -51,6 +73,36 @@ internal static unsafe class SpeedNative
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
         public delegate* unmanaged[Cdecl]<ItemKind*, uint, uint*, int> ItemKinds;
         public delegate* unmanaged[Cdecl]<ItemKind*, uint, int> SetItemKinds;
+        // ---- weapon classes: appended since 0.2.0-dev.32.9 (check Header.Size: HasClasses) ----
+        public delegate* unmanaged[Cdecl]<ClassRate*, uint, int> SetClassRates;
+        public delegate* unmanaged[Cdecl]<WeaponClassInfo*, uint, uint*, int> WeaponClasses;
+        public delegate* unmanaged[Cdecl]<WeaponClassInfo*, uint, int> SetWeaponClasses;
+        // ---- the game's own combo speed: appended since 0.2.0-dev.32.9 (check Header.Size: HasCombo) ----
+        public delegate* unmanaged[Cdecl]<uint, uint*, uint, ComboSpeed*, int> ComboSpeed;
+    }
+
+    /// <summary>KilnActionComboSpeed.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ComboSpeed
+    {
+        public uint Size, Links, DefaultLinks, SkillCount;
+        public long DefaultNs, ChainNs;
+        public double Factor;
+        public fixed uint Skills[8];
+    }
+
+    /// <summary>The table has combo_speed (a kiln-combat.dll of 0.2.0-dev.32.9 or later).</summary>
+    public static bool HasCombo(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table);
+
+    /// <summary>The table has the weapon class members (a kiln-combat.dll of 0.2.0-dev.32.9 or later).</summary>
+    public static bool HasClasses(Table* t) => t != null && t->Header.Size >= (uint)(sizeof(Table) - sizeof(nint));
+
+    public static string NameOf(WeaponClassInfo* c)
+    {
+        var p = c->Name;
+        var n = 0;
+        while (n < 32 && p[n] != 0) n++;
+        return System.Text.Encoding.UTF8.GetString(p, n);
     }
 
     private static Table* _t;
