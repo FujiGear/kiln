@@ -91,6 +91,7 @@ test("links go into the menu Catalog first and Check for updates last: at 1024 i
     // the window narrowed to 1024 with both shown (the bar fits itself when its width changes): Load order went too,
     // Check for updates stays
     await page.setViewportSize({ width: 1100, height });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.setViewportSize({ width: 1024, height });
     await expect(acts.getByRole("button", { name: "Check for updates" }), `1024x${height}`).toBeVisible();
     expect(await shown(), `1024x${height}`).toEqual(["updates"]);
@@ -140,6 +141,24 @@ test("the More button names the links in its menu, shows a dot, and pulses only 
   await expect(dot).toHaveCount(1);
   await page.waitForTimeout(300);
   await expect(pulse).toHaveCount(0);
+});
+
+test("reduced motion turned on while the More button pulses ends the pulse: turned off again, nothing plays again", async ({ page }) => {
+  // Sol 12-02: the CSS stopped the animation but the pulse stayed on, and came back with motion
+  const dot = bar(page).locator(".k-more-dot"), pulse = bar(page).locator(".k-more-pulse");
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await desktop(page);
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  await page.setViewportSize({ width: 1024, height: 860 });
+  await expect(pulse).toHaveCount(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pulse).toHaveCount(0);
+  // past the pulse's own time (2 x 0.75 s), then motion back
+  await page.waitForTimeout(1800);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForTimeout(400);
+  await expect(pulse).toHaveCount(0);
+  await expect(dot).toHaveCount(1);
 });
 
 test("All off's Undo shows at once under the bar (no toast), waits for the switch's own save, and puts every mod back", async ({ page }) => {

@@ -54,6 +54,15 @@ export function useMorePulse(links: readonly string[], inMenu: readonly string[]
     return () => cancelAnimationFrame(frame);
   }, [all, key]);
   const done = useCallback(() => setPulse((p) => (p.on ? { ...p, on: false } : p)), []);
+  // reduced motion turned on while a pulse plays: the CSS stops it (no end event comes), so it ends here, or turning
+  // motion back on would play it again
+  useEffect(() => {
+    const q = typeof window === "undefined" ? undefined : window.matchMedia?.(MOTION);
+    if (!q?.addEventListener) return;
+    const changed = () => { if (q.matches) done(); };
+    q.addEventListener("change", changed);
+    return () => q.removeEventListener("change", changed);
+  }, [done]);
   return { pulse, done };
 }
 
