@@ -209,6 +209,12 @@ public sealed unsafe class MoveWithinTests : IDisposable
         Assert.Contains("items.instances", source.Message);
         var destination = Items.MoveWithin(Player, Plain(BagA, Wood, 7), Gear(BagB, 3078, ItemInstanceRef.None), 7).Result;
         Assert.Equal(ItemsStatus.Unavailable, destination.Status);
+
+        // A view may still carry a stamp from before items.instances went off. It is unavailable, not a stale view.
+        source = Items.MoveWithin(Player, Gear(BagA, 3077, RefOf(3077, 41)), Plain(BagB, ItemId.None, 0), 1).Result;
+        Assert.Equal(ItemsStatus.Unavailable, source.Status);
+        destination = Items.MoveWithin(Player, Plain(BagA, Wood, 7), Gear(BagB, 3078, RefOf(3078, 42)), 7).Result;
+        Assert.Equal(ItemsStatus.Unavailable, destination.Status);
         Assert.Equal(0, _calls);
     }
 

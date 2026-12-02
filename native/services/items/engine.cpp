@@ -1539,6 +1539,8 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     const Stack* s = within::cell(v[0].p, v[0].n, r.slot);
     const Stack* d = within::cell(v[0].p, v[0].n, r.to_slot);
     if (!s || !d) return move_fail(res, KILN_ITEMS_SLOT_CHANGED, "a slot is not one of entity %u's (read again)", owner);
+    if ((job.source.pide || job.destination.pide) && !instances_on())
+        return within_fail(res, KILN_ITEMS_UNAVAILABLE, "gear is checked by its stamp, and item instances are unavailable");
     // the witnesses, in this transaction's step: nothing changes between this check and the transfer
     if (!matches_witness(s, job.source) || !matches_witness(d, job.destination))
         return within_fail(res, KILN_ITEMS_SLOT_CHANGED, "the selected source or destination stack changed (read again)");

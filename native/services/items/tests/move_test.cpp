@@ -2691,6 +2691,25 @@ void within_move_test() {
     j.destination = {SWORD, 1, 3078, s78};
     check(rerun(j).status == KILN_ITEMS_DONE && pide_at(A, 1) == 3077, "within: both witnesses hold: the swap runs");
 
+    // A request may carry stamps from before items.instances went off (including stamp exhaustion).
+    reset_world();
+    put(A, 0, SWORD, 1, 3077);
+    j.source = {SWORD, 1, 3077, s77};
+    j.destination = {};
+    E.instances_ok = false;
+    before = g_comps;
+    check(rerun(j).status == KILN_ITEMS_UNAVAILABLE && g_comps == before && g_game_calls == 0,
+          "within: stamped source gear while item instances are off: Unavailable, no transfer");
+    put(A, 0, WOOD, 10);
+    put(A, 1, SWORD, 1, 3078);
+    j.source = {WOOD, 10, 0, 0};
+    j.destination = {SWORD, 1, 3078, s78};
+    j.r.count = 10;
+    before = g_comps;
+    check(rerun(j).status == KILN_ITEMS_UNAVAILABLE && g_comps == before && g_game_calls == 0,
+          "within: stamped destination gear while item instances are off: Unavailable, no transfer");
+    E.instances_ok = true;
+
     // ---- dry run, Silent ----
     reset_world();
     put(A, 0, WOOD, 10);

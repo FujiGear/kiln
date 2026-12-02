@@ -116,6 +116,9 @@ public static unsafe partial class Items
             return MoveInvalid(MoveKind.Stack, owner, owner, "Items.MoveWithin: count must be 1 to the slot's count");
         if ((options & ~WithinOptions) != 0)
             return MoveInvalid(MoveKind.Stack, owner, owner, "Items.MoveWithin: only DryRun, ActionBar and Silent apply");
+        if ((!expected.ItemEntity.IsNone || !destination.ItemEntity.IsNone) && !Can(Caps.Instances))
+            return Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, owner, owner,
+                "Items.MoveWithin: gear is checked by its stamp, and capability items.instances is off"));
         var r = NewMove(MoveKind.Stack, owner, owner, options);
         r.Flags |= ItemsNative.MoveChecked | MoveWithinFlag;  // an older kiln.items refuses it (MovesWithinAvailable is false there)
         r.Slot = expected.Slot.Value;
