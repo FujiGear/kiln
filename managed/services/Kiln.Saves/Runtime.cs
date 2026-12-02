@@ -443,6 +443,12 @@ internal static unsafe class SavesRuntime
                 if (id != null) Store.AdoptWorld(id);
                 Store.Commit(ev.Revision, ev.WorldUnix, reason);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
+                if (reason == SaveReason.Shutdown)
+                {
+                    // Commit publishes storage, whose final sidecar is queued above. One bounded drain, after BOTH jobs.
+                    Store.Writer.Drain("the shutdown save and character sidecars");
+                    Store.Writer.Release();
+                }
                 var dur = TimeSpan.FromMilliseconds(ev.DurationMs);
                 CompleteRequests(ev, true, null);
                 if (Events.HasSubscribers<WorldSavedEvent>())

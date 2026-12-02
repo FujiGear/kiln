@@ -75,6 +75,14 @@ public sealed partial class PlayerStorageStoreTests
             InstanceHarness.Written();
             CharacterSync.OnWorldSaving(SaveReason.Shutdown);
             Assert.Equal("final", hosted.SidecarWitness());
+            // The final carried update was merged AFTER OnWorldClosing. Closing the store must forget that one too.
+            InstanceHarness.Store.CloseWorld();
+            var path = CharacterSidecar.PathOf(hosted.Character.Id);
+            var restored = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+            restored["revision"] = 1234;
+            File.WriteAllText(path, restored.ToJsonString());
+            Assert.True(CharacterSidecar.Load(hosted.Character.Id).Revision == 1234,
+                "error the post-close final update stayed cached into the next world");
         }
         finally { store.Native = null; }
     }
@@ -127,6 +135,92 @@ public sealed partial class PlayerStorageStoreTests
         {
             WorldStore.IoHook = hook;
             disk.Set();
+            store.Native = null;
+        }
+    }
+
+    [Fact]
+    public void An_unchanged_hosted_save_retries_a_failed_sidecar_write()
+    {
+        using var h = new InstanceHarness();
+        using var hosted = new HostedSession();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        store.Native = persist;
+        var hook = WorldStore.IoHook;
+        try
+        {
+            store.Join(hosted.Character, new EntityId(1), "join", null, true, local: true);
+            h.Save(1);
+            CharacterSync.OnWorldSaving(SaveReason.Request);
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            persist.Frozen = new("second", PlayerStorageDocumentTests.Storages(2));
+            h.Save(2);
+            WorldStore.IoHook = op => { if (op == "rename") throw new IOException("temporarily locked sidecar"); };
+            CharacterSync.OnWorldSaving(SaveReason.Request);
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            WorldStore.IoHook = hook;
+            CharacterSync.OnWorldSaving(SaveReason.Request); // no new changes: Acked already equals the snapshot
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            var file = JsonNode.Parse(File.ReadAllBytes(CharacterSidecar.PathOf(hosted.Character.Id)))!;
+            var witness = file["mods"]!["kiln-items"]!["storage"]!["current"]!["witness"]!.GetValue<string>();
+            Assert.True(witness == "second", "error the unchanged save never retried the failed sidecar write");
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            store.Native = null;
+        }
+    }
+
+    [Fact]
+    public void The_shutdown_written_event_waits_for_the_final_sidecar_not_only_the_world_manifest()
+    {
+        using var h = new InstanceHarness();
+        using var hosted = new HostedSession();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        store.Native = persist;
+        var hook = WorldStore.IoHook;
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        Task? unblock = null;
+        try
+        {
+            store.Join(hosted.Character, new EntityId(1), "join", null, true, local: true);
+            h.Save(1);
+            CharacterSync.OnWorldSaving(SaveReason.Request);
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            using var native = new FakeSavesTable();
+            persist.Frozen = new("final", PlayerStorageDocumentTests.Storages(2));
+            h.StageOnly(2);
+            InstanceHarness.Written();
+            // Confirmation 2 does no pruning; this read is the sidecar's Readable check.
+            WorldStore.IoHook = op =>
+            {
+                if (op != "read") return;
+                reached.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
+            unblock = Task.Run(() =>
+            {
+                reached.Wait(TimeSpan.FromSeconds(10));
+                Thread.Sleep(200);
+                release.Set();
+            });
+            typeof(SavesRuntime).GetMethod("Dispatch", Hidden)!.Invoke(null,
+                [new SavesNative.Event { Kind = SavesNative.EvWritten, Revision = 2, WorldUnix = 1002, Reason = (uint)SaveReason.Shutdown }]);
+            Assert.True(reached.Wait(TimeSpan.FromSeconds(10)), "error the final sidecar was never queued");
+            Assert.True(SaveWriter.Shared.Idle, "error shutdown returned with the final sidecar still writing");
+            var file = JsonNode.Parse(File.ReadAllBytes(CharacterSidecar.PathOf(hosted.Character.Id)))!;
+            Assert.Equal("final", file["mods"]!["kiln-items"]!["storage"]!["current"]!["witness"]!.GetValue<string>());
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            release.Set();
+            unblock?.Wait();
+            SaveWriter.Shared.Drain("test");
             store.Native = null;
         }
     }

@@ -294,6 +294,9 @@ internal static class CharacterSync
                 SavesRuntime.Log(LogLevel.Warn, $"characters: sending {s}'s leave save storage: {e.Message}");
             }
         }
+        // Local sessions acknowledge the in-memory merge, not its disk write. An unchanged snapshot must still retry
+        // pending bytes after a failed write (also on the final save, when no later change can rescue them).
+        CharacterSidecar.RetryPending();
     }
 
     /// <summary>A hosted world closed: its save has run. The next world starts over.</summary>
@@ -303,7 +306,8 @@ internal static class CharacterSync
         foreach (var s in Sessions.Values.Concat(LabSessions.Values)) Close(s);
         Sessions.Clear();
         LabSessions.Clear();
-        CharacterSidecar.Forget();
+        CharacterSidecar.RetryPending();
+        // The store forgets the cache after draining the world's last events, which may still merge a final update.
     }
 
     private static Dictionary<(string Mod, string Key), string> Flat(IReadOnlyDictionary<string, Dictionary<string, string>> mods)
@@ -696,7 +700,9 @@ internal static class CharacterSync
 /// The client's copy from a server (<see cref="Apply"/>) is still written before its ack. Sidecars are written through
 /// (<see cref="WorldStore.Durability.Through"/>), not forced: a crash keeps the old file or the new one, as before.</para>
 /// <para>What is in memory is Kiln's own: nothing else writes this folder while the game runs (the launcher refuses to
-/// edit or restore it then). A world that closes forgets what it read, so the next one starts from the files.</para>
+/// edit or restore it then). A world that closes forgets what it read, including an entry whose pending write finishes
+/// after the close. Failed writes are retried at every save/close even without new changes, with bounded retries per job.
+/// The shutdown event drains after queuing the final carried update, not only its world confirmation.</para>
 /// </remarks>
 internal static class CharacterSidecar
 {
@@ -707,6 +713,7 @@ internal static class CharacterSidecar
     {
         public required Contents Now;
         public byte[]? Pending;  // the newest contents, not written yet (the writer's job takes them)
+        public bool ForgetAfterWrite;  // a world closed while these bytes were pending
     }
 
     /// <summary>By path, under its own lock (never held across a file operation).</summary>
@@ -770,8 +777,10 @@ internal static class CharacterSidecar
     internal static void Forget()
     {
         lock (Known)
-            foreach (var path in Known.Where(kv => kv.Value.Pending is null).Select(kv => kv.Key).ToArray())
-                Known.Remove(path);
+            foreach (var (path, known) in Known.ToArray())
+                if (known.Pending is null) Known.Remove(path);
+                else known.ForgetAfterWrite = true;  // keep unpersisted data, but not a closed world's clean cache
+
     }
 
     private static bool Readable(string path)
@@ -809,12 +818,23 @@ internal static class CharacterSidecar
     /// own player, at each save); <see cref="Load"/> returns the new contents at once.</summary>
     public static void ApplyLater(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
     {
-        var path = Merge(id, revision, changes, world);
+        Queue(Merge(id, revision, changes, world), world);
+    }
+
+    /// <summary>A failed background write must be retried even when no character data changed since its in-memory ack.
+    /// Called at every save and close; duplicate queued jobs are harmless (Flush takes only the newest pending bytes).</summary>
+    internal static void RetryPending()
+    {
+        string[] paths;
+        lock (Known) paths = Known.Where(kv => kv.Value.Pending is not null).Select(kv => kv.Key).ToArray();
+        foreach (var path in paths) Queue(path, null);
+    }
+
+    private static void Queue(string path, string? world) =>
         SaveWriter.Shared.Background(new SaveWriter.FileJob
         {
             Epoch = 0, Root = "", WorldId = world, What = $"character sidecar {Path.GetFileName(path)}", Work = () => Flush(path),
         });
-    }
 
     /// <summary>The merge, in memory: the contents become the newest (<see cref="Load"/> sees them); their bytes wait for
     /// <see cref="Flush"/>. Returns the file's path.</summary>
@@ -883,8 +903,11 @@ internal static class CharacterSidecar
             }
             WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
             lock (Known)
-                if (ReferenceEquals(known.Pending, bytes))
+                if (Known.TryGetValue(path, out var latest) && ReferenceEquals(latest, known) && ReferenceEquals(known.Pending, bytes))
+                {
                     known.Pending = null;  // else a newer merge came meanwhile: its own job writes it
+                    if (known.ForgetAfterWrite) Known.Remove(path);
+                }
         }
         return disk;
     }

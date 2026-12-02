@@ -227,6 +227,9 @@ internal sealed unsafe class WorldStore
         // The closed world's last files (its shutdown save's confirmation) are written before anything else can open a
         // world, the same one included, and before a process that quits after the close ends (bounded, logged).
         Writer.Drain("closing the world");
+        // Closing events may publish a final carried update AFTER CharacterSync.OnWorldClosing. Invalidate only now;
+        // a write still pending after a timed-out drain stays until written, then evicts its closed-world cache entry.
+        CharacterSidecar.Forget();
         Writer.Release();  // the writer's pool task need not wait for the next world's jobs
         DetachAll();
         WorldId = null;
@@ -711,7 +714,7 @@ internal sealed unsafe class WorldStore
 
     /// <summary>The world file of generation <paramref name="rev"/> is complete: the <see cref="Writer"/> confirms the
     /// staged manifest (and prunes, at the 1st, 11th, 21st... confirmation of the process) off this thread. Tick thread.
-    /// The shutdown save's confirmation waits for the writer (bounded): the process ends soon after it.</summary>
+    /// The shutdown event drains the writer after it also queues the final character sidecars (SavesRuntime.Dispatch).</summary>
     public void Commit(uint rev, uint unix, SaveReason reason)
     {
         EnsureOpen();
@@ -736,11 +739,6 @@ internal sealed unsafe class WorldStore
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
-        if (reason == SaveReason.Shutdown)
-        {
-            Writer.Drain("the shutdown save");
-            Writer.Release();  // the process exits soon: its pool task gives its thread back now, not after its idle wait
-        }
     }
 
     // ---- files ----

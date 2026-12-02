@@ -810,15 +810,25 @@ internal sealed unsafe class SaveWriter
         var queued = Stopwatch.GetElapsedTime(job.Queued).TotalMilliseconds;
         var t = Stopwatch.GetTimestamp();
         DiskTime disk;
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            disk = job.Work();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: writing {job.What} failed: {e.Message}; its newest contents are written with its next write");
-            SavesIoNative.Report(SavesIoNative.Sidecar, default, queued, Stopwatch.GetElapsedTime(t).TotalMilliseconds, job.Inline, failed: true);
-            return;
+            try
+            {
+                disk = job.Work();
+                break;
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < SidecarFiles.WriteAttempts)
+            {
+                // A transient lock must not lose the final sidecar when there is no next save.
+                Thread.Sleep(SidecarFiles.RetryMs * attempt);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: writing {job.What} failed {attempt} times: {e.Message}; its newest contents remain " +
+                                                "pending for the next save or world close (exiting before a successful retry loses this update)");
+                SavesIoNative.Report(SavesIoNative.Sidecar, default, queued, Stopwatch.GetElapsedTime(t).TotalMilliseconds, job.Inline, failed: true);
+                return;
+            }
         }
         var ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         if (disk.Files > 0) SavesIoNative.Report(SavesIoNative.Sidecar, disk, queued, ms, job.Inline, failed: false);  // tick-stats "saves"
