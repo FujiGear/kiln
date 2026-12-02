@@ -10243,7 +10243,7 @@
           "size": 24
         }
       },
-      "sha256": "ab8d62607525a9ef895ad1b50b4d219111ab47ccb0c48cdd4d1bfa10380c161a"
+      "sha256": "54b87e7917a2007a7cc92dcc57df64da5b78d3a126287eace5b63ead3a2b11fc"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -12770,7 +12770,7 @@
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "9300a9156b3f741ccfe9dd710dd557b1344665ff845fc2af5a286e9d1dfa6c2b",
+    "src/services/kiln_ui.rs": "b5e26e4d74d4934f08ff4094d19dcb5ac6cf1e96da5e0d8b967ba50d150e1704",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",

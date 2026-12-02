@@ -18,11 +18,12 @@
 //  - Underline and strikethrough have no tag in the game: plain (the scrollback panel of phase 4 shows them).
 //  - At most kMaxMarkupBytes; over it, or any other failure: no markup (the game's escaped plain line stays).
 //
-// Phase 5 (owner OK 12-02, a follow-up lane): the 10 further keen::FbUiCharacterStyles colours (redText, orangeText,
-// greenText, hyperlink, the five chat message styles, secondaryText) become Style rows with `extension` set, added by
-// add_extension() once Kiln's alias-miss hook resolves `<name>` to `namedStyles/<name>/<name>`; nearest() then picks among
-// them too (Vocabulary::extensions). Player-name colours need nothing here: the server re-sends such a line as a Kiln rich
-// line, whose name component carries its colour like any other.
+// Phase 5 (owner OK 12-02, lane chat-colors; chat_colors.h): the 10 further keen::FbUiCharacterStyles colours (redText,
+// orangeText, greenText, hyperlink, the five chat message styles, secondaryText) become Style rows with `extension` set,
+// added by add_extension() when Kiln's alias-miss hook resolves `<name>` to the style's identifier
+// (`namedStyles/<name>/<name>`); nearest() then picks among them too (Vocabulary::extensions). An extension span closes
+// with `</style>`, the parser's generic close, so it does not need the closing tag's miss hook. Player-name colours are
+// chat_colors.h's own hook in the name's alias (nearest() with the extensions only while both markup hooks are in).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -63,6 +64,7 @@ inline bool colour_rgb(uint32_t colour, uint32_t* rgb) {
 struct Style {
     std::string tag;          // the alias the parser accepts
     std::string field;        // its style below keen::FbUiBundle ("namedStyles.warning")
+    std::string path;         // what the alias resolves to ("namedStyles/warning/warning": the style's identifier)
     bool colour = false;      // the style sets a colour (read through kiln.types)
     uint32_t rgb = 0;
     bool bold = false;        // drawn bold
@@ -114,13 +116,14 @@ inline bool add_tag(Vocabulary& v, std::string_view name, std::string_view path,
     s.field = std::string(path.substr(0, last));
     for (char& c : s.field)
         if (c == '/') c = '.';
+    s.path = std::string(path);
     s.extension = extension;
     v.styles.push_back(std::move(s));
     return true;
 }
 
-// Phase 5 hook point (not used yet): `name` resolving to the bundle path `path` ("namedStyles/redText/redText") once
-// Kiln's alias-miss hook is in; nearest() picks it only while Vocabulary::extensions is set.
+// Phase 5: `name` resolving to the bundle path `path` ("namedStyles/redText/redText") through Kiln's alias-miss hook
+// (chat_colors.h extend(), which checks the build first); nearest() picks it only while Vocabulary::extensions is set.
 inline bool add_extension(Vocabulary& v, std::string_view name, std::string_view path) { return add_tag(v, name, path, true); }
 
 // One legacy image name of the build's table (the names <img name> takes; the table maps them to the image).
@@ -160,7 +163,8 @@ inline float hue_gap(float a, float b) {
 }
 
 // The reachable style for a span colour (index into v.styles), or -1: none close enough (the caller uses bold).
-inline int nearest(const Vocabulary& v, uint32_t rgb) {
+// `extensions`: may the extension styles be picked (nearest(v, rgb) uses v.extensions).
+inline int nearest(const Vocabulary& v, uint32_t rgb, bool extensions) {
     if (!v.colours) return -1;
     const Hsl c = hsl(rgb);
     const bool grey = c.chroma < kGreyChroma;
@@ -168,7 +172,7 @@ inline int nearest(const Vocabulary& v, uint32_t rgb) {
     float best_gap = grey ? kGreySpan : kHueSpan;
     for (size_t i = 0; i < v.styles.size(); ++i) {
         const Style& s = v.styles[i];
-        if (!s.colour || s.sized || s.upper || (s.extension && !v.extensions)) continue;
+        if (!s.colour || s.sized || s.upper || (s.extension && !extensions)) continue;
         const Hsl t = hsl(s.rgb);
         if ((t.chroma < kGreyChroma) != grey) continue;
         const float gap = grey ? (c.light > t.light ? c.light - t.light : t.light - c.light) : hue_gap(c.hue, t.hue);
@@ -176,6 +180,7 @@ inline int nearest(const Vocabulary& v, uint32_t rgb) {
     }
     return best;
 }
+inline int nearest(const Vocabulary& v, uint32_t rgb) { return nearest(v, rgb, v.extensions); }
 
 inline void escape_into(std::string& out, std::string_view text) {
     for (char c : text) {
@@ -189,10 +194,12 @@ struct BuildOptions {
     bool images = true;         // chat.ui.images
     size_t cap = kMaxMarkupBytes;
     const KeyLabels* key_labels = nullptr;  // immutable reader-local snapshot, held for the build
+    bool extensions = true;     // the extra styles' parser hooks are still live (fault -> off for this process)
 };
 
 struct Built {
     std::string markup;
+    bool extensions = false;    // the markup actually uses an extension tag
     bool line_colour = false;   // the root component has a colour: rgb is the line's
     uint32_t rgb = 0;
 };
@@ -216,6 +223,7 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         std::string tag;
         std::string text;   // escaped
         bool image = false;
+        bool extension = false;  // closed with </style> (the parser's generic close: no closing-tag hook needed)
     };
     std::vector<Piece> pieces;
     for (size_t i = 0; i < line.nodes.size(); ++i) {
@@ -232,9 +240,11 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         }
         if (n.text.empty()) continue;
         std::string tag;
+        bool extension = false;
         if (e.has && !(o.line_colour && b.line_colour && e.rgb == root)) {
-            const int s = nearest(v, e.rgb);
+            const int s = nearest(v, e.rgb, v.extensions && o.extensions);
             tag = s >= 0 ? v.styles[static_cast<size_t>(s)].tag : v.bold_tag;
+            extension = s >= 0 && v.styles[static_cast<size_t>(s)].extension;
         } else if (e.flags & kBold) {
             tag = v.bold_tag;
         } else if (e.flags & kItalic) {
@@ -246,7 +256,7 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         else
             escape_into(text, n.text);
         if (!pieces.empty() && !pieces.back().image && pieces.back().tag == tag) pieces.back().text += text;
-        else pieces.push_back(Piece{std::move(tag), std::move(text), false});
+        else pieces.push_back(Piece{std::move(tag), std::move(text), false, extension});
     }
     for (const Piece& p : pieces) {
         if (p.image) {
@@ -256,12 +266,13 @@ inline bool build(const RichLine& line, const Vocabulary& v, const BuildOptions&
         } else if (p.tag.empty()) {
             b.markup += p.text;
         } else {
+            b.extensions |= p.extension;
             b.markup += '<';
             b.markup += p.tag;
             b.markup += '>';
             b.markup += p.text;
             b.markup += "</";
-            b.markup += p.tag;
+            b.markup += p.extension ? std::string_view("style") : std::string_view(p.tag);
             b.markup += '>';
         }
         if (b.markup.size() > o.cap) return false;

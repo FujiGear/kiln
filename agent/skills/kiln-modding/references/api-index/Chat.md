@@ -55,6 +55,8 @@
 - `static LastLine() -> ChatLine?` — The newest line in the server's chat inbox, or null when it is empty.
 
 ## Chat.Styles `upcoming` — How the calling mod's rich lines look.
+- `static NameColor(PlayerRef player, TextColor color) -> void` — Draws `player`'s name in `color` in the game's chat, for every player whose Kiln client draws name colours...
+- `static NameColorOf(PlayerRef player) -> TextColor` — The colour `player`'s name is drawn in (`Styles.NameColor`, by any mod); `TextColor.Inherit` when none.
 - `static Prefix(ChatText? prefix) -> void` — Puts `prefix` in front of every rich line the calling mod sends (`Chat.TellRich`, `Chat.BroadcastRich`...
 
 ## ChatClick `upcoming` — A player clicked a `ClickAction.Callback`: handed to the callback on the tick thread, in the context of the mod that made it.
@@ -64,7 +66,7 @@
 - `UsesLeft { get; } -> int` — How many more times this player may click this button (0: this was the last).
 
 ## ChatClientFeatures `upcoming` — What a client's chat can do, as it tells the server (`kiln:chatlines` Caps).
-enum: None, Rich, LineColor, Click, Log
+enum: None, Rich, LineColor, Click, Log, NameColor
 
 ## ChatLine — The newest line in the server's chat inbox (diagnostics).
 - `ChatLine()`

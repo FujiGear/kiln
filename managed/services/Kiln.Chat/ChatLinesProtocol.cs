@@ -3,7 +3,7 @@
 // message bodies and their strict codec, plus a source-generated JSON form of a line's text (tests, the Admin API).
 // Little-endian Kiln codec; strings are a varint byte count + UTF-8, checked strictly (valid UTF-8, no control characters).
 //
-//   1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log)
+//   1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log, 16 name colours)
 //   2 RichLine S->C  u32 id, u8 category, str owner (<= 64 B), Component root, u8 action count (<= 16), Action[count]
 //   3 Click    C->S  u32 id (bit 31), u8 action index (< 16): the player clicked a run or callback action of that line
 //                    (#44 phase 3, WIRE-DECISIONS.md "Phase 3"; the server runs only what it issued to that connection)
@@ -19,6 +19,7 @@
 // message on any cap, malformed UTF-8, a control character, an unknown kind or flag, a bad colour, an action index past the
 // list, an id without bit 31, an unknown category, or trailing bytes (up to 3 zero bytes of the game transport's frame
 // padding excepted). A Caps of a later version (> 1) is read for its flags and the rest is ignored.
+//   5 NameColors S->C  the name colour table (phase 5, ChatNameColors.cs): u16 count (<= 256), count x {u64 account, u32 colour}
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -39,6 +40,8 @@ public enum ChatClientFeatures
     Click = 4,
     /// <summary>Kiln's chat log (scrollback with search).</summary>
     Log = 8,
+    /// <summary>Players' names in the colours mods give them (<see cref="Chat.Styles.NameColor"/>).</summary>
+    NameColor = 16,
 }
 
 /// <summary>What kind of line a RichLine is (the reader may file or filter by it).</summary>
@@ -55,7 +58,8 @@ internal enum ChatLineCategory : byte
 internal sealed record ChatLinesCaps(byte Version, ChatClientFeatures Features)
 {
     internal const ushort MessageId = 1;
-    internal const ChatClientFeatures Known = ChatClientFeatures.Rich | ChatClientFeatures.LineColor | ChatClientFeatures.Click | ChatClientFeatures.Log;
+    internal const ChatClientFeatures Known = ChatClientFeatures.Rich | ChatClientFeatures.LineColor | ChatClientFeatures.Click | ChatClientFeatures.Log |
+                                              ChatClientFeatures.NameColor;
 
     internal static void Encode(ChatLinesCaps m, NetWriter w) => w.Byte(m.Version).UInt32((uint)m.Features);
 

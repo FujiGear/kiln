@@ -1560,6 +1560,22 @@ typedef struct KilnUiApi {
     KilnResult(KILN_CALL* chat_lines)(KilnUiChatLines* io);
 } KilnUiApi;
 
+/* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name
+ * colour table (kiln:chatlines message 5 NameColors: the bytes after the channel's message id, as received; at most 3077
+ * bytes): u16 count (0..256), then count x {u64 account hash, u32 colour: 0x01RRGGBB exact or 0x02000000 | palette index
+ * 0..15}; accounts non-zero and unique; up to 3 zero padding bytes. It replaces the table; data_len 0 clears it. kiln.ui
+ * draws the name of a player's typed line whose speaker is listed in the game's style of the nearest colour (the build's
+ * markup aliases and, with the extra styles in, those). KILN_ERR_INVALID_ARGUMENT: a table that breaks a rule (reason =
+ * which, native/services/ui/chat_colors.h NamesError; the old table stays); KILN_ERR_UNAVAILABLE: kept, but name colours
+ * are off (the player's switch, the build, the crash guard, a fault). KILN_UI_CHAT_FEATURE_NAMECOLOR in the features op's
+ * flags: names are drawn in their colours now. */
+enum {
+    KILN_UI_CHAT_LINES_NAMES = 8u,
+};
+enum {
+    KILN_UI_CHAT_FEATURE_NAMECOLOR = 1u << 4, /* players' names in the colours the server gives them */
+};
+
 /* ====================================================================================================================
  * kiln.ui.tick v1: the game's UI frame as a tick, for Kiln.Host (loads the client's mods in the main menu, where no
  * world steps). fn(frame, user) on the game's UI thread after each UI frame. Registered by kiln-ui.dll when feature

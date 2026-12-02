@@ -29,6 +29,7 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
     {
         ChatLinesClient.Sink = Instance;
         ChatKeyLabels.Start();  // reader-local labels, on the service tick; RichLine bodies remain untouched
+        ChatNameColorsBridge.Start();  // phase 5: name colour tables to kiln.ui
         if (!Network.Available) return;
         Network.ServerReady += static _ => Instance.Forget();
         Network.Disconnected += static _ => Instance.Forget();
@@ -65,7 +66,7 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
         }
         var flags = UiNativeChatLines.Features(out changes);
         return (ChatClientFeatures)(flags & (uint)(ChatClientFeatures.Rich | ChatClientFeatures.LineColor |
-                                                   ChatClientFeatures.Click | ChatClientFeatures.Log));
+                                                   ChatClientFeatures.Click | ChatClientFeatures.Log | ChatClientFeatures.NameColor));
     }
 
     /// <summary>Forgets every line (a connect or disconnect): the next line starts a new link.</summary>

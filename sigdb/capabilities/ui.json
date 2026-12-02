@@ -39,6 +39,48 @@
       "confidence": "guess",
       "note": "clickable Kiln lines in the game's chat (GitHub #44 phase 3): the mid hook records each drawn line's text node, Kiln id and chat (LineRender's return address); after the UI frame the nodes' rectangles (ui/UiNodeRect) are checked and handed to the overlay. Nothing of the game is written. Open: that the node rectangles at the end of the UI frame match the lines on screen (CLIENT-TEST)"
     },
+    "chat.ui.colors": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "chat.ui.colors"
+        ],
+        "capabilities": [
+          "chat.ui.rich"
+        ],
+        "constants": [
+          "chatui/markup.tag_name",
+          "chatui/markup.close_name",
+          "chatui/bundle.styles_count",
+          "chatui/style.size"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/MarkupTagMiss",
+          "mode": "steer",
+          "at": "native/services/ui/chat_colors.cpp:234"
+        },
+        {
+          "symbol": "chatui/MarkupCloseMiss",
+          "mode": "steer",
+          "at": "native/services/ui/chat_colors.cpp:232"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_colors.cpp:174",
+        "native/services/ui/chat_colors.cpp:191",
+        "native/services/ui/chat_colors.cpp:314",
+        "native/services/ui/chat_rich.cpp:284"
+      ],
+      "confidence": "guess",
+      "note": "ten more of the game's own coloured styles in Kiln's chat markup (GitHub #44 phase 5): the tag parser's alias misses answered with a registered style's identifier (registers only), after checking the bundle's registered style list"
+    },
     "chat.ui.completion": {
       "kind": "sigdb-feature",
       "sides": [
@@ -88,7 +130,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/chat_rich.cpp:383"
+        "native/services/ui/chat_rich.cpp:401"
       ],
       "confidence": "guess",
       "note": "the game's legacy image names a rich chat line may show (<img name>), read from the markup's image table"
@@ -148,7 +190,7 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:446"
+          "at": "native/services/ui/chat_rich.cpp:469"
         }
       ],
       "writes": [
@@ -164,12 +206,12 @@
             "ui/footer.text_flags",
             "ui/footer.text_bits"
           ],
-          "at": "native/services/ui/chat_rich.cpp:348"
+          "at": "native/services/ui/chat_rich.cpp:366"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:446",
-        "native/services/ui/chat_rich.cpp:348"
+        "native/services/ui/chat_rich.cpp:469",
+        "native/services/ui/chat_rich.cpp:366"
       ],
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
@@ -240,6 +282,53 @@
       "confidence": "guess",
       "note": "the chat log's speakers' names, own lines and drawn notices, read from each line the game draws while the log has lines waiting for them. Open: that the UI's line text equals ChatLogAdd's (a drawn notice is matched by it)"
     },
+    "chat.ui.namecolor": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "chat.ui.namecolor"
+        ],
+        "capabilities": [
+          "chat.ui.rich"
+        ],
+        "constants": [
+          "chatui/line.account",
+          "chatui/lr.name_style",
+          "chatui/lr.name_style_len"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/NameStyleReturn",
+          "mode": "steer",
+          "at": "native/services/ui/chat_colors.cpp:250"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a player's typed line: the speaker name's style alias view (chatNameSelf / chatNameOther) replaced by another alias of the build, for a speaker the server gave a colour",
+          "via": [
+            "chatui/NameStyleReturn"
+          ],
+          "constants": [
+            "chatui/lr.name_style"
+          ],
+          "at": "native/services/ui/chat_colors.cpp:212"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_colors.cpp:250",
+        "native/services/ui/chat_colors.cpp:212",
+        "native/services/ui/chat_rich.cpp:570"
+      ],
+      "confidence": "guess",
+      "note": "players' names in the colours the server gives them (GitHub #44 phase 5): the nearest of the game's named styles"
+    },
     "chat.ui.rich": {
       "kind": "sigdb-feature",
       "sides": [
@@ -263,7 +352,7 @@
         {
           "symbol": "chatui/LineTextEscapeReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:439"
+          "at": "native/services/ui/chat_rich.cpp:462"
         }
       ],
       "writes": [
@@ -276,14 +365,14 @@
             "chatui/lr.text_result",
             "chatui/lr.text_result_text"
           ],
-          "at": "native/services/ui/chat_rich.cpp:334"
+          "at": "native/services/ui/chat_rich.cpp:352"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:439",
-        "native/services/ui/chat_rich.cpp:334",
-        "native/services/ui/chat_rich.cpp:378",
-        "native/services/ui/chat_rich.cpp:523"
+        "native/services/ui/chat_rich.cpp:462",
+        "native/services/ui/chat_rich.cpp:352",
+        "native/services/ui/chat_rich.cpp:396",
+        "native/services/ui/chat_rich.cpp:538"
       ],
       "confidence": "guess",
       "note": "Kiln's rich lines in the game's chat (GitHub #44 phase 2): the game's own markup tags, read from its alias table"
