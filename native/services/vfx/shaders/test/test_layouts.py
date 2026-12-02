@@ -34,6 +34,7 @@ TOOL = os.environ.get("KILN_VFXCOOK")
 
 # The harness's (set, binding) constants by the game's name of the binding: (module attribute, key in a dict attribute or None)
 HARNESS = {
+    "g_counterBuffer": ("COUNTERS", None),
     "g_update": ("UPDATE", None),
     "g_transparentInstanceUnlitUnshadedList": ("TRANSPARENT", 1),
     "g_transparentInstanceLitUnshadedList": ("TRANSPARENT", 2),
@@ -54,6 +55,10 @@ def layout(data, h):
     return next(L for L in data["layouts"] if L["hash"] == h)
 
 
+def slots(L):
+    return {b["name"]: (s["set"], b["binding"]) for s in L["sets"] for b in s["bindings"]}
+
+
 @contextlib.contextmanager
 def harness_at(L):
     """The harness's buffers at layout L's numbers for the duration."""
@@ -61,7 +66,7 @@ def harness_at(L):
     saved["TRANSPARENT"] = dict(harness.TRANSPARENT)
     try:
         for name, (attr, key) in HARNESS.items():
-            sb = (1, L["bindings"][name])
+            sb = slots(L)[name]
             if key is None:
                 setattr(harness, attr, sb)
             else:
@@ -109,10 +114,10 @@ class Layouts(unittest.TestCase):
         assert len(cls.baseline[0]) == 12, "the burst draws"
 
     def test_the_harness_is_the_layout_the_modules_were_built_for(self):
-        self.assertEqual(LIGHTS, (1, self.made_for["bindings"]["g_pointLightList"]))
+        self.assertEqual(LIGHTS, slots(self.made_for)["g_pointLightList"])
         for name, (attr, key) in HARNESS.items():
             v = getattr(harness, attr)
-            self.assertEqual(v[key] if key is not None else v, (1, self.made_for["bindings"][name]), name)
+            self.assertEqual(v[key] if key is not None else v, slots(self.made_for)[name], name)
 
     def test_every_known_layout(self):
         # e69e178e (client 26430625) and f4783aed (27054636, 27063612): the committed modules, unchanged, run the same
@@ -128,7 +133,11 @@ class Layouts(unittest.TestCase):
         # made up: one binding more at 5, so every slot from 9 on is one higher
         data = json.loads(DATA_FILE.read_text())
         moved = {"hash": "0badc0de", "count": data["layouts"][-1]["count"] + 1, "seen": "made up",
-                 "bindings": {n: b + (1 if b >= 5 else 0) for n, b in self.made_for["bindings"].items()}}
+                 "sets": json.loads(json.dumps(self.made_for["sets"]))}
+        for s in moved["sets"]:
+            if s["set"] == 1:
+                for b in s["bindings"]:
+                    b["binding"] += 1 if b["binding"] >= 5 else 0
         data["layouts"].append(moved)
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "bindings.json"

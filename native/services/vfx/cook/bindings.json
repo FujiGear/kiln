@@ -1,58 +1,239 @@
 {
   "format": 1,
   "about": [
-    "The particle update layout (VfxUpdateDescriptorSetLayout in vfx/vfx.gpc, set 1 of VfxUpdatePipelineLayout) per game build, and where",
-    "each binding Kiln's particle modules use sits on it. Read by cook/bindings.cpp (embedded in kiln-vfx.dll and kiln-vfxcook) and",
-    "explained in docs/kiln/services/vfx-cook.md (Binding layouts). Measured from each build's own vfx/vfx.gpc, never typed:",
-    "native/services/vfx/tests/fixtures/ holds the lists and tests/test_bindings.cpp checks every number here against them.",
-    "slots: each binding the committed modules (shaders/build/*.spv) use, by the game's name, with its descriptor type",
-    "(keen::GraphicsDescriptorType: 7 UniformBuffer, 8 ByteAddressBuffer, 9 StructuredBuffer, 10 RWByteAddressBuffer,",
-    "11 RWStructuredBuffer) and stride, as the list holds them. madeFor: the layout the modules were compiled against.",
-    "layouts: oldest first; hash = FNV-1a over the whole list (kvb::binding_hash), count = its bindings, bindings = each slot's",
-    "number on it. builds: the layout of each client exe (sha256) measured so far; a build not listed gets the last layout.",
-    "Kiln builds its modules for that layout at boot (moving each slot to its number there) and checks the game's own list",
-    "once vfx/vfx.gpc is loaded: a list with a hash not listed here turns Kiln's particles off for that session."
+    "Per-build contracts for every descriptor set the committed particle modules reference; read by cook/bindings.cpp.",
+    "Generated from tests/fixtures/vfx-<hash>.gpc and shaders/build/*.spv by tests/fixtures/gpc_fixtures.py contracts.",
+    "Each layout's sets list the used bindings: number, game name, GraphicsDescriptorType and arraySizeOrBufferStride.",
+    "The layout key remains FNV-1a over VfxUpdateDescriptorSetLayout (set 1); count is that list's size.",
+    "The old e69e178e fixture is reconstructed by removing g_cellData from the new resource. Its set 0 is assumed, not captured.",
+    "madeFor is the committed modules' layout; builds maps each measured client exe SHA-256 to its layout; unknown exes use the newest.",
+    "Only set-1 binding numbers can be remapped. A changed binding in another set, or a changed type/stride, is refused.",
+    "At the late check every used binding in every set must match; an unknown set-1 hash is still refused."
   ],
-  "set": "VfxUpdateDescriptorSetLayout",
   "madeFor": "e69e178e",
-  "slots": {
-    "g_update": {"type": 7, "stride": 1392},
-    "g_transparentInstanceUnlitUnshadedList": {"type": 11, "stride": 176},
-    "g_transparentInstanceLitUnshadedList": {"type": 11, "stride": 176},
-    "g_transparentInstanceLitShadedList": {"type": 11, "stride": 176},
-    "g_transparentInstanceSortData": {"type": 11, "stride": 8},
-    "g_pointLightList": {"type": 11, "stride": 52},
-    "g_pointLightSortData": {"type": 11, "stride": 8},
-    "g_emitterStates": {"type": 11, "stride": 32},
-    "g_vfxMeshes": {"type": 9, "stride": 32},
-    "g_chunkUpdate": {"type": 9, "stride": 68},
-    "g_instanceParameters": {"type": 9, "stride": 128},
-    "g_resourceDataBuffer": {"type": 8, "stride": 0},
-    "g_chunkStateDataBuffer": {"type": 10, "stride": 0}
-  },
   "layouts": [
     {
       "hash": "e69e178e",
       "count": 83,
       "seen": "client 26430625 (svn 1287369): breadcrumbs at 81 and 82, static samplers 83-90",
-      "bindings": {"g_update": 0, "g_transparentInstanceUnlitUnshadedList": 1, "g_transparentInstanceLitUnshadedList": 2,
-                   "g_transparentInstanceLitShadedList": 3, "g_transparentInstanceSortData": 4, "g_pointLightList": 9,
-                   "g_pointLightSortData": 10, "g_emitterStates": 13, "g_vfxMeshes": 17, "g_chunkUpdate": 39,
-                   "g_instanceParameters": 40, "g_resourceDataBuffer": 41, "g_chunkStateDataBuffer": 42}
+      "sets": [
+        {
+          "set": 0,
+          "layout": "GlobalDescriptorSetLayout",
+          "bindings": [
+            {
+              "binding": 2,
+              "name": "g_counterBuffer",
+              "type": 10,
+              "stride": 0
+            }
+          ]
+        },
+        {
+          "set": 1,
+          "layout": "VfxUpdateDescriptorSetLayout",
+          "bindings": [
+            {
+              "binding": 0,
+              "name": "g_update",
+              "type": 7,
+              "stride": 1392
+            },
+            {
+              "binding": 1,
+              "name": "g_transparentInstanceUnlitUnshadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 2,
+              "name": "g_transparentInstanceLitUnshadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 3,
+              "name": "g_transparentInstanceLitShadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 4,
+              "name": "g_transparentInstanceSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 9,
+              "name": "g_pointLightList",
+              "type": 11,
+              "stride": 52
+            },
+            {
+              "binding": 10,
+              "name": "g_pointLightSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 13,
+              "name": "g_emitterStates",
+              "type": 11,
+              "stride": 32
+            },
+            {
+              "binding": 17,
+              "name": "g_vfxMeshes",
+              "type": 9,
+              "stride": 32
+            },
+            {
+              "binding": 39,
+              "name": "g_chunkUpdate",
+              "type": 9,
+              "stride": 68
+            },
+            {
+              "binding": 40,
+              "name": "g_instanceParameters",
+              "type": 9,
+              "stride": 128
+            },
+            {
+              "binding": 41,
+              "name": "g_resourceDataBuffer",
+              "type": 8,
+              "stride": 0
+            },
+            {
+              "binding": 42,
+              "name": "g_chunkStateDataBuffer",
+              "type": 10,
+              "stride": 0
+            }
+          ]
+        }
+      ]
     },
     {
       "hash": "f4783aed",
       "count": 84,
       "seen": "clients 27054636 and 27063612 (game update 2026-12-01): g_cellData added at 81, breadcrumbs moved to 82 and 83, static samplers 84-91; every slot unchanged",
-      "bindings": {"g_update": 0, "g_transparentInstanceUnlitUnshadedList": 1, "g_transparentInstanceLitUnshadedList": 2,
-                   "g_transparentInstanceLitShadedList": 3, "g_transparentInstanceSortData": 4, "g_pointLightList": 9,
-                   "g_pointLightSortData": 10, "g_emitterStates": 13, "g_vfxMeshes": 17, "g_chunkUpdate": 39,
-                   "g_instanceParameters": 40, "g_resourceDataBuffer": 41, "g_chunkStateDataBuffer": 42}
+      "sets": [
+        {
+          "set": 0,
+          "layout": "GlobalDescriptorSetLayout",
+          "bindings": [
+            {
+              "binding": 2,
+              "name": "g_counterBuffer",
+              "type": 10,
+              "stride": 0
+            }
+          ]
+        },
+        {
+          "set": 1,
+          "layout": "VfxUpdateDescriptorSetLayout",
+          "bindings": [
+            {
+              "binding": 0,
+              "name": "g_update",
+              "type": 7,
+              "stride": 1392
+            },
+            {
+              "binding": 1,
+              "name": "g_transparentInstanceUnlitUnshadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 2,
+              "name": "g_transparentInstanceLitUnshadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 3,
+              "name": "g_transparentInstanceLitShadedList",
+              "type": 11,
+              "stride": 176
+            },
+            {
+              "binding": 4,
+              "name": "g_transparentInstanceSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 9,
+              "name": "g_pointLightList",
+              "type": 11,
+              "stride": 52
+            },
+            {
+              "binding": 10,
+              "name": "g_pointLightSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 13,
+              "name": "g_emitterStates",
+              "type": 11,
+              "stride": 32
+            },
+            {
+              "binding": 17,
+              "name": "g_vfxMeshes",
+              "type": 9,
+              "stride": 32
+            },
+            {
+              "binding": 39,
+              "name": "g_chunkUpdate",
+              "type": 9,
+              "stride": 68
+            },
+            {
+              "binding": 40,
+              "name": "g_instanceParameters",
+              "type": 9,
+              "stride": 128
+            },
+            {
+              "binding": 41,
+              "name": "g_resourceDataBuffer",
+              "type": 8,
+              "stride": 0
+            },
+            {
+              "binding": 42,
+              "name": "g_chunkStateDataBuffer",
+              "type": 10,
+              "stride": 0
+            }
+          ]
+        }
+      ]
     }
   ],
   "builds": [
-    {"exe": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", "steamBuild": 26430625, "layout": "e69e178e"},
-    {"exe": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c", "steamBuild": 27054636, "layout": "f4783aed"},
-    {"exe": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", "steamBuild": 27063612, "layout": "f4783aed"}
+    {
+      "exe": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+      "steamBuild": 26430625,
+      "layout": "e69e178e"
+    },
+    {
+      "exe": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+      "steamBuild": 27054636,
+      "layout": "f4783aed"
+    },
+    {
+      "exe": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+      "steamBuild": 27063612,
+      "layout": "f4783aed"
+    }
   ]
 }

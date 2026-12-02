@@ -272,6 +272,13 @@ bindings 72–80; the breadcrumbs move to 82 and 83 and the static samplers to 8
 build has, and where Kiln's modules' bindings sit on it: `native/services/vfx/cook/bindings.json`
 ([vfx-cook.md](../kiln/services/vfx-cook.md#binding-layouts)). **[data]**
 
+Kiln's contract covers every descriptor its modules reference: the 13 used set-1 bindings and set 0 binding 2, `g_counterBuffer`
+(`RWByteAddressBuffer`, type 10, stride 0). `gpc_fixtures.py contracts` generates each layout's per-set facts from its GPC fixture and the
+committed SPIR-V decorations. The layout key remains the set-1 list hash. The late check reads both the global and VFX-update lists and
+refuses any used binding whose number, game name, type or stride differs; only set-1 binding numbers can be remapped. The old
+`e69e178e` fixture is reconstructed from the new resource without `g_cellData`: its **set 0 is assumed unchanged and was not captured**
+from client 26430625. **[data] [spv]**
+
 Capabilities used by all 2,921: `Shader`, `SignedZeroInfNanPreserve`, `GroupNonUniform`, `GroupNonUniformArithmetic`;
 extension `SPV_KHR_float_controls`. Scalar block layout (`spirv-val` needs `--scalar-block-layout`). All have push constants
 and no `OpName`s.

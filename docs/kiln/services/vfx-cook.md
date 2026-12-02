@@ -113,8 +113,8 @@ The game enumerates VFX resources once, so everything is served in `on_ready`, b
 2. **Budget.** Counts come from the KFC directory (`enshrouded.kfc`) on whatever build this is, except what would need decompressing: mesh memory, sounds and streamed textures are measured per build.
 3. **Mods**, in load order, from `blocks/*.json` and `kiln/data/vfx/pending/<id>/`. `kiln/config/vfx.json` can list `"skipMods"`.
 4. **Serve** through `kiln.assets`: blobs first, each read back and re-hashed, then meshes and textures, then VFX.
-5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding list of `VfxUpdateDescriptorSetLayout` is read and
-   checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
+5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding lists of every descriptor set the modules use
+   (`GlobalDescriptorSetLayout` and `VfxUpdateDescriptorSetLayout` today) are read and checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
    f4783aed, 84 bindings`. A list Kiln does not know, or one where the modules' bindings sit elsewhere, makes the guard treat Kiln's VFX as unknown:
    `vfx: this game build changed the particle bindings (<why>): mod particles are off until Kiln is updated; game VFX still work`.
    If the resource is unavailable or the check throws, mod particles are also off for that session, with the reason in kiln.log; the one-shot
@@ -129,29 +129,35 @@ list (`vfx/vfx.gpc`), so a game update that adds a binding moves the ones after 
 transparent lists and their sort data, the point lights and their sort data, `g_emitterStates`, `g_vfxMeshes`, `g_chunkUpdate`,
 `g_instanceParameters`, `g_resourceDataBuffer`, `g_chunkStateDataBuffer`), plus `g_counterBuffer` (set 0, binding 2); mods' hooks bind nothing.
 
-`native/services/vfx/cook/bindings.json` is the per-build data, measured from each build's own `vfx/vfx.gpc` and embedded in kiln-vfx.dll and
-kiln-vfxcook:
+`native/services/vfx/cook/bindings.json` is the per-build data, embedded in kiln-vfx.dll and kiln-vfxcook. Each layout's per-set contracts are
+**generated**, not hand-typed, by `python3 -I native/services/vfx/tests/fixtures/gpc_fixtures.py contracts`: the committed modules provide the used
+(set, binding) pairs, and that layout's GPC fixture provides the game names, types and strides. The old `e69e178e` fixture is reconstructed by
+removing `g_cellData` from the new resource. Its set 0 is **assumed unchanged, not captured from the old client**; the old set-1 name/type/stride
+sequence reproduces the shipped hash.
 
 | Field | What |
 |---|---|
-| `slots` | each slot by the game's name, with its descriptor type (`keen::GraphicsDescriptorType`) and stride |
 | `madeFor` | the layout the committed modules (`shaders/build/*.spv`) were compiled against |
-| `layouts` | each layout seen, oldest first: `hash` (FNV-1a over every binding's name, a NUL, its type byte and stride, in order), `count`, and each slot's number on it |
-| `builds` | the layout of each client exe (sha256) measured so far |
+| `layouts` | each layout seen, oldest first: `hash` (FNV-1a over the whole **set-1** list's names, NULs, type bytes and strides), `count` of that list, and `sets` |
+| `layouts[].sets` | every descriptor set the committed modules reference, with its set number, game layout name, and used `bindings`: number, game name, descriptor type (`keen::GraphicsDescriptorType`) and stride |
+| `builds` | the layout of each client exe (sha256) measured so far; the layout keys and these rows remain unchanged |
 
 | Layout | Bindings | Builds | What changed |
 |---|---|---|---|
 | `e69e178e` | 83 + 8 static samplers | client 26430625 | (the modules were built against it) |
 | `f4783aed` | 84 + 8 | clients 27054636, 27063612 | `g_cellData` added at 81; the breadcrumbs moved from 81, 82 to 82, 83, the samplers to 84–91. No slot moved |
 
-At boot Kiln takes the running exe's layout from `builds` (an exe not listed gets the last layout) and builds its modules for it: each slot's
+At boot Kiln takes the running exe's layout from `builds` (an exe not listed gets the last layout) and builds its modules for it: each **set-1** slot's
 `Binding` decoration is moved to the slot's number on that layout (`kvb::module_set_for`); with nothing to move, as on both layouts so far, they are
-the committed modules, byte for byte. Kiln's own sprite with a mod's hooks linked in gets the same moves. kiln.log on a client:
+the committed modules, byte for byte. A binding number that differs in another set, or a type/stride that differs in any set, is refused rather than
+remapped. Kiln's own sprite with a mod's hooks linked in gets the same set-1 moves. kiln.log on a client:
 `vfx: particle modules for binding layout f4783aed (this game build's; 0 binding(s) moved)`. Definitions from code use the same modules.
 
-The late check reads the game's list and passes only when its hash is a listed layout, the modules' slots sit on it where they were built for, and each
-slot's name, type and stride is where `bindings.json` says. Anything else turns Kiln's particles off for that session (the guard treats them as
-unknown); game VFX are not affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
+The late check keeps the set-1 hash as the layout key, but reads **every used set's** list from the GPC. It passes only when the key is listed and
+every used binding's number, name, type and stride matches both that layout's per-set contract and the served modules' contract. Today that includes
+set 0 binding 2, `g_counterBuffer` (`RWByteAddressBuffer`, type 10, stride 0), as well as all 13 set-1 slots. A missing list or a changed binding turns
+Kiln's particles off for that session, with a log line naming the set and binding (for example, `set 0 binding 2 (g_counterBuffer)`); game VFX are not
+affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
 added a binding no Kiln module uses, turned every mod particle off on clients 27054636 and 27063612 (`hash f4783aed, made for e69e178e`).
 
 ## Definitions from code
@@ -257,9 +263,9 @@ layouts match its reflection, and the fingerprint and budget match its files.
 
 ## After a game update
 1. `kiln-vfxcook fingerprint --exe <exe> --gpc <vfx/vfx.gpc from tools/kfc> --kfc <kfc>`: what moved, by name.
-2. If the binding list changed (`"bindings": {"ok": false}`): add its layout to `cook/bindings.json` (its hash, count and each slot's number, read from
-   the list) and the exe to `builds`, add the gpc to `tests/fixtures` (`gpc_fixtures.py`), and run `tests/bindings_test.sh`. The modules are moved to
-   it at boot; nothing is recompiled. Only a slot whose type or stride changed needs the modules changed.
+2. If the binding lists changed (`"bindings": {"ok": false}`): add the layout's set-1 hash/count and exe row, add its GPC to `tests/fixtures`, generate
+   its per-set contracts with `gpc_fixtures.py contracts`, and run `tests/bindings_test.sh`. Only set-1 binding numbers are moved at boot. A changed
+   binding number in another set, or a changed type/stride, stays refused until the modules and their contract are updated.
 3. If a reflection layout moved, rebuild the modules and the builder against it and update `expected_layouts`. Mods' JSON and C# need no change.
 4. Run the tests with the game installed. They fail if the game's mesh memory, sound count or streamed textures moved. Those can't be read at boot without decompressing resources, so `GameCounts` holds them as measured.
 

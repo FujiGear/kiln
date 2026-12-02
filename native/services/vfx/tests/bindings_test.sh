@@ -9,6 +9,8 @@ root=$(cd "$here/../../../.." && pwd)
 export KILN_OUT
 out=$KILN_OUT/vfx-bindings-test
 mkdir -p "$out"
+# The fingerprint suite is fixture-only: never probe the installed game, including on a runner.
+export KILN_TEST_GAME="$out/no-installed-game"
 failed=()
 step() { local n=$1; shift; echo "== $n"; if "$@"; then echo "== $n: ok"; else echo "== $n: FAILED"; failed+=("$n"); return 1; fi; }
 

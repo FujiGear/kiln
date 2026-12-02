@@ -76,7 +76,7 @@ std::string known_list(const BindingLayouts& all) {
 
 // ---- the game's list ---------------------------------------------------------------------------------------------------------------
 
-bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* out) {
+bool read_gpc_bindings(const uint8_t* gpc, size_t len, const std::string& layout, std::vector<GpcBinding>* out) {
     // GpcResource: descriptorSetLayouts BlobArray at +0x28. GpcDescriptorSetLayoutResource (28 B): debugName at +0, bindings at +0x0c.
     // GpcDescriptorSetBindingResource (24 B): debugName at +0, type u8 at +8, arraySizeOrBufferStride u32 at +0x10.
     // A BlobArray (and a string) is {i32 offset from the field itself, u32 count}.
@@ -95,7 +95,6 @@ bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* 
         *at = static_cast<size_t>(a);
         return true;
     };
-    static constexpr char kName[] = "VfxUpdateDescriptorSetLayout";
     size_t layouts = 0;
     uint32_t nl = 0;
     if (!arr(0x28, 28, &layouts, &nl)) return false;
@@ -104,7 +103,7 @@ bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* 
         size_t name = 0;
         uint32_t name_len = 0;
         if (!arr(l, 1, &name, &name_len)) return false;
-        if (name_len != sizeof kName - 1 || std::memcmp(gpc + name, kName, name_len) != 0) continue;
+        if (name_len != layout.size() || std::memcmp(gpc + name, layout.data(), name_len) != 0) continue;
         size_t b = 0;
         uint32_t nb = 0;
         if (!arr(l + 0x0c, 24, &b, &nb)) return false;
@@ -121,6 +120,10 @@ bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* 
         return true;
     }
     return false;
+}
+
+bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* out) {
+    return read_gpc_bindings(gpc, len, "VfxUpdateDescriptorSetLayout", out);
 }
 
 uint32_t binding_hash(const std::vector<GpcBinding>& list) {
@@ -181,13 +184,6 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
     }
     if (!doc.is_object() || !doc.contains("format") || doc["format"] != 1) return fail("format is not 1");
     if (!doc.contains("madeFor") || !parse_hex8(doc["madeFor"], &r.made_for)) return fail("madeFor is not a hash of 8 hex digits");
-    if (!doc.contains("slots") || !doc["slots"].is_object() || doc["slots"].empty()) return fail("no slots");
-    for (const auto& [name, s] : doc["slots"].items()) {
-        if (name.empty() || !s.is_object() || !s.contains("type") || !s["type"].is_number_unsigned() || s["type"].get<uint64_t>() > 255 ||
-            !s.contains("stride") || !s["stride"].is_number_unsigned() || s["stride"].get<uint64_t>() > UINT32_MAX)
-            return fail("slot " + name + ": needs a type (0..255) and a stride");
-        r.slots.push_back(BindingSlot{name, static_cast<uint8_t>(s["type"].get<uint64_t>()), static_cast<uint32_t>(s["stride"].get<uint64_t>())});
-    }
     if (!doc.contains("layouts") || !doc["layouts"].is_array() || doc["layouts"].empty()) return fail("no layouts");
     for (const ojson& l : doc["layouts"]) {
         BindingLayout L;
@@ -198,21 +194,56 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
             return fail("layout " + h + ": count is not 1..4096");
         L.count = static_cast<uint32_t>(l["count"].get<uint64_t>());
         if (l.contains("seen") && l["seen"].is_string()) L.seen = l["seen"].get<std::string>();
-        if (!l.contains("bindings") || !l["bindings"].is_object()) return fail("layout " + h + ": no bindings");
-        std::set<uint32_t> taken;
-        for (const BindingSlot& s : r.slots) {
-            if (!l["bindings"].contains(s.name)) return fail("layout " + h + " does not say where slot " + s.name + " is");
-            const ojson& v = l["bindings"][s.name];
-            if (!v.is_number_unsigned() || v.get<uint64_t>() >= L.count)
-                return fail("layout " + h + ": " + s.name + " is not a binding below its count " + std::to_string(L.count));
-            const uint32_t at = static_cast<uint32_t>(v.get<uint64_t>());
-            if (!taken.insert(at).second) return fail("layout " + h + ": two slots at binding " + std::to_string(at));
-            L.bindings[s.name] = at;
+        if (!l.contains("sets") || !l["sets"].is_array() || l["sets"].empty()) return fail("layout " + h + ": no sets");
+        for (const ojson& set : l["sets"]) {
+            if (!set.is_object() || !set.contains("set") || !set["set"].is_number_unsigned() || set["set"].get<uint64_t>() > UINT32_MAX)
+                return fail("layout " + h + ": a set without its number");
+            const uint32_t number = static_cast<uint32_t>(set["set"].get<uint64_t>());
+            const std::string where = "layout " + h + " set " + std::to_string(number);
+            if (L.sets.count(number)) return fail(where + " is listed twice");
+            if (!set.contains("layout") || !set["layout"].is_string() || set["layout"].get<std::string>().empty())
+                return fail(where + ": no descriptor-set layout name");
+            BindingSet S;
+            S.layout = set["layout"].get<std::string>();
+            if (number == 1 && S.layout != "VfxUpdateDescriptorSetLayout") return fail(where + ": not the list the hash keys");
+            if (!set.contains("bindings") || !set["bindings"].is_array() || set["bindings"].empty()) return fail(where + ": no bindings");
+            std::set<uint32_t> taken;
+            for (const ojson& slot : set["bindings"]) {
+                if (!slot.is_object() || !slot.contains("name") || !slot["name"].is_string() || slot["name"].get<std::string>().empty() ||
+                    !slot.contains("binding") || !slot["binding"].is_number_unsigned() || slot["binding"].get<uint64_t>() > UINT32_MAX ||
+                    !slot.contains("type") || !slot["type"].is_number_unsigned() || slot["type"].get<uint64_t>() > 255 ||
+                    !slot.contains("stride") || !slot["stride"].is_number_unsigned() || slot["stride"].get<uint64_t>() > UINT32_MAX)
+                    return fail(where + ": each binding needs a number, name, type (0..255) and stride");
+                BindingSlot s{slot["name"].get<std::string>(), static_cast<uint8_t>(slot["type"].get<uint64_t>()),
+                              static_cast<uint32_t>(slot["stride"].get<uint64_t>()), static_cast<uint32_t>(slot["binding"].get<uint64_t>())};
+                if (number == 1 && s.binding >= L.count) return fail(where + " binding " + std::to_string(s.binding) + " is above its count");
+                if (!taken.insert(s.binding).second) return fail(where + " binding " + std::to_string(s.binding) + " is listed twice");
+                if (!S.slots.emplace(s.name, s).second) return fail(where + ": " + s.name + " is listed twice");
+            }
+            L.sets.emplace(number, std::move(S));
         }
-        if (l["bindings"].size() != r.slots.size()) return fail("layout " + h + " names a binding that is no slot");
+        if (!L.sets.count(1)) return fail("layout " + h + ": no set 1");
         r.layouts.push_back(std::move(L));
     }
-    if (!r.find(r.made_for)) return fail("madeFor " + hex8(r.made_for) + " is no listed layout");
+    const BindingLayout* made = r.find(r.made_for);
+    if (!made) return fail("madeFor " + hex8(r.made_for) + " is no listed layout");
+    std::set<std::pair<uint32_t, uint32_t>> used, declared;
+    const ModuleInfo& hooked = linkable_sprite();
+    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked})
+        for (const auto& sb : module_bindings(m->data, m->size)) used.insert(sb);
+    for (const auto& [number, set] : made->sets)
+        for (const auto& [name, slot] : set.slots) declared.emplace(number, slot.binding);
+    if (declared != used) return fail("madeFor's per-set contract does not cover exactly the committed modules' bindings");
+    for (const BindingLayout& L : r.layouts) {
+        if (L.sets.size() != made->sets.size()) return fail("layout " + hex8(L.hash) + ": used sets differ from madeFor");
+        for (const auto& [number, set] : made->sets) {
+            const auto it = L.sets.find(number);
+            const std::string where = "layout " + hex8(L.hash) + " set " + std::to_string(number);
+            if (it == L.sets.end() || it->second.slots.size() != set.slots.size()) return fail(where + ": used bindings differ from madeFor");
+            for (const auto& [name, slot] : set.slots)
+                if (!it->second.slots.count(name)) return fail(where + ": no " + name);
+        }
+    }
     if (doc.contains("builds")) {
         if (!doc["builds"].is_array()) return fail("builds is not a list");
         for (const ojson& b : doc["builds"]) {
@@ -321,21 +352,33 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
     }
     ModuleSet s;
     s.layout = layout.hash;
-    for (const auto& [name, from] : made->bindings) {
-        s.slots.insert(from);
-        const auto it = layout.bindings.find(name);
-        if (it == layout.bindings.end()) {
-            *why = "layout " + hex8(layout.hash) + " does not say where " + name + " is";
-            return false;
+    std::set<std::pair<uint32_t, uint32_t>> declared;
+    for (const auto& [number, set] : made->sets) {
+        const auto target = layout.sets.find(number);
+        for (const auto& [name, from] : set.slots) {
+            const std::string where = "set " + std::to_string(number) + " binding " + std::to_string(from.binding) + " (" + name + ")";
+            if (target == layout.sets.end() || target->second.layout != set.layout || !target->second.slots.count(name)) {
+                *why = "layout " + hex8(layout.hash) + " does not hold " + where + " on the same descriptor-set layout";
+                return false;
+            }
+            const BindingSlot& to = target->second.slots.at(name);
+            if (to.type != from.type || to.stride != from.stride || (number != 1 && to.binding != from.binding)) {
+                *why = "layout " + hex8(layout.hash) + " changed " + where + ": only set-1 binding numbers can be remapped";
+                return false;
+            }
+            declared.emplace(number, from.binding);
+            if (number == 1) {
+                s.slots.insert(from.binding);
+                if (to.binding != from.binding) s.moves[from.binding] = to.binding;
+            }
         }
-        if (it->second != from) s.moves[from] = it->second;
     }
-    // every set-1 binding of every module Kiln serves must be a slot, or it could not be placed on another layout
+    // Every descriptor of every module served must have a contract, not just the set-1 bindings that can be moved.
     const ModuleInfo& hooked = linkable_sprite();
     for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked})
         for (const auto& [set, binding] : module_bindings(m->data, m->size))
-            if (set == 1 && !s.slots.count(binding)) {
-                *why = std::string(m->name) + " binds set 1 binding " + std::to_string(binding) + ", which is no slot of bindings.json";
+            if (!declared.count({set, binding})) {
+                *why = std::string(m->name) + " binds set " + std::to_string(set) + " binding " + std::to_string(binding) + ", which is no slot of bindings.json";
                 return false;
             }
     if (!s.moves.empty())
@@ -356,11 +399,16 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
 
 // ---- the late check ----------------------------------------------------------------------------------------------------------------
 
-BindingCheck check_binding_list(const BindingLayouts& all, uint32_t built_for, const std::vector<GpcBinding>& list) {
+BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, const std::map<uint32_t, std::vector<GpcBinding>>& lists) {
     BindingCheck c;
+    const auto update = lists.find(1);
+    if (update == lists.end()) {
+        c.why = "set 1 VfxUpdateDescriptorSetLayout's binding list could not be read from vfx/vfx.gpc";
+        return c;
+    }
     c.found = true;
-    c.hash = binding_hash(list);
-    c.count = static_cast<uint32_t>(list.size());
+    c.hash = binding_hash(update->second);
+    c.count = static_cast<uint32_t>(update->second.size());
     c.layout = all.find(c.hash);
     const std::string h = hex8(c.hash);
     if (all.layouts.empty()) {
@@ -376,20 +424,29 @@ BindingCheck check_binding_list(const BindingLayouts& all, uint32_t built_for, c
         c.why = "Kiln's modules were built for " + hex8(built_for) + ", which its list does not hold";
         return c;
     }
-    if (built->bindings != c.layout->bindings) {
-        c.why = "this game's layout is " + h + ", and Kiln built its particle modules for " + hex8(built->hash) +
-                " at start: their bindings sit elsewhere on it (this game build is not in Kiln's list)";
-        return c;
-    }
     if (c.count != c.layout->count) {
         c.why = "layout " + h + " has " + std::to_string(c.count) + " bindings, Kiln's list says " + std::to_string(c.layout->count);
         return c;
     }
-    for (const BindingSlot& s : all.slots) {
-        const uint32_t at = c.layout->bindings.at(s.name);
-        if (at >= list.size() || list[at].name != s.name || list[at].type != s.type || list[at].stride != s.stride) {
-            c.why = "binding " + std::to_string(at) + " of layout " + h + " is not " + s.name + " as Kiln's list says";
-            return c;
+    for (const auto& [number, set] : c.layout->sets) {
+        const auto served = built->sets.find(number);
+        const auto actual = lists.find(number);
+        for (const auto& [name, s] : set.slots) {
+            const std::string where = "set " + std::to_string(number) + " binding " + std::to_string(s.binding) + " (" + name + ")";
+            if (served == built->sets.end() || served->second.layout != set.layout || !served->second.slots.count(name) ||
+                !(served->second.slots.at(name) == s)) {
+                c.why = where + " of this game's layout " + h + " differs from the modules built for " + hex8(built->hash) + " at start";
+                return c;
+            }
+            if (actual == lists.end()) {
+                c.why = where + ": " + set.layout + "'s binding list could not be read from vfx/vfx.gpc";
+                return c;
+            }
+            const auto& list = actual->second;
+            if (s.binding >= list.size() || list[s.binding].name != name || list[s.binding].type != s.type || list[s.binding].stride != s.stride) {
+                c.why = where + " of layout " + h + " does not match the number, name, type and stride in bindings.json";
+                return c;
+            }
         }
     }
     c.ok = true;
@@ -397,13 +454,18 @@ BindingCheck check_binding_list(const BindingLayouts& all, uint32_t built_for, c
 }
 
 BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len) {
-    std::vector<GpcBinding> list;
-    if (!read_gpc_bindings(gpc, len, &list)) {
-        BindingCheck c;
-        c.why = "VfxUpdateDescriptorSetLayout's binding list could not be read from vfx/vfx.gpc";
-        return c;
-    }
-    return check_binding_list(all, built_for, list);
+    std::map<uint32_t, std::vector<GpcBinding>> lists;
+    std::vector<GpcBinding> update;
+    if (!read_gpc_bindings(gpc, len, &update)) return check_binding_lists(all, built_for, lists);
+    const BindingLayout* layout = all.find(binding_hash(update));
+    lists.emplace(1, std::move(update));
+    if (layout)
+        for (const auto& [number, set] : layout->sets) {
+            if (number == 1) continue;
+            std::vector<GpcBinding> list;
+            if (read_gpc_bindings(gpc, len, set.layout, &list)) lists.emplace(number, std::move(list));
+        }
+    return check_binding_lists(all, built_for, lists);
 }
 
 }  // namespace kvb

@@ -153,10 +153,9 @@ std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* in
 bool stamp_module(Bytes* spv, std::string* why);
 
 // ---- the modules' descriptor bindings per game build (cook/bindings.cpp, cook/bindings.json; vfx-cook.md "Binding layouts") ------------
-// The particle modules bind set 1 of the game's VfxUpdatePipelineLayout, VfxUpdateDescriptorSetLayout, whose list vfx/vfx.gpc holds: a
-// binding's number is its place in that list, so a game update that adds one can move the others. bindings.json lists each layout
-// measured so far (by a hash of the list), where each binding the modules use (a "slot", by the game's name) sits on it, and the layout
-// of each client build. Kiln builds its modules for the layout of the running build at boot and checks the game's own list late.
+// The particle modules bind descriptor sets of VfxUpdatePipelineLayout, whose lists vfx/vfx.gpc holds. bindings.json records every used
+// binding's number, game name, type and stride per set and per layout. The key remains the hash of the whole set-1 list. Kiln can remap
+// set 1; any change to another set or a binding's type/stride refuses the modules. The late check reads every used set's list.
 struct GpcBinding {
     std::string name;
     uint8_t type = 0;     // keen::GraphicsDescriptorType
@@ -164,6 +163,8 @@ struct GpcBinding {
 };
 // VfxUpdateDescriptorSetLayout's bindings in order out of a GpcResource's bytes. false: not there or malformed (nothing past `len` is read).
 bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* out);
+// The same for any descriptor-set layout named by the per-set contract.
+bool read_gpc_bindings(const uint8_t* gpc, size_t len, const std::string& layout, std::vector<GpcBinding>* out);
 // FNV-1a over each binding's name, a NUL, its type byte and its stride, in order: what bindings.json keys a layout by.
 uint32_t binding_hash(const std::vector<GpcBinding>& list);
 // Both at once. false: as read_gpc_bindings.
@@ -172,24 +173,29 @@ bool binding_hash_of_gpc(const uint8_t* gpc, size_t len, uint32_t* out, uint32_t
 struct BindingSlot {
     std::string name;
     uint8_t type = 0;
-    uint32_t stride = 0;
+    uint32_t stride = 0, binding = 0;
+    bool operator==(const BindingSlot&) const = default;
+};
+struct BindingSet {
+    std::string layout;                         // the game's descriptor-set layout name
+    std::map<std::string, BindingSlot> slots;    // only the bindings Kiln's modules use, by game name
+    bool operator==(const BindingSet&) const = default;
 };
 struct BindingLayout {
-    uint32_t hash = 0, count = 0;
-    std::string seen;                          // where it was measured, for people
-    std::map<std::string, uint32_t> bindings;  // each slot's binding number on this layout
+    uint32_t hash = 0, count = 0;                // the whole set-1 list's hash and count
+    std::string seen;                           // where it was measured, for people
+    std::map<uint32_t, BindingSet> sets;          // every descriptor set the committed modules reference
 };
 struct BindingLayouts {
     uint32_t made_for = 0;                     // the layout the committed modules (shaders/build/*.spv) were compiled against
-    std::vector<BindingSlot> slots;
     std::vector<BindingLayout> layouts;        // oldest first
     std::map<std::string, uint32_t> builds;    // a client exe's sha256 (lower case) -> its layout's hash
     const BindingLayout* find(uint32_t hash) const;
     // The layout Kiln builds its modules for on this exe: its row's, else the newest (*listed says which). null: no layouts.
     const BindingLayout* for_build(const std::string& exe_sha256, bool* listed = nullptr) const;
 };
-// A bindings.json document, checked: each layout gives every slot a distinct number below its count, hashes are unique, madeFor and every
-// build's layout are listed. false + why otherwise (and *out stays empty).
+// A bindings.json document, checked: every layout covers the same used sets and names; the madeFor contract covers every committed
+// module binding exactly, with distinct numbers per set. Hashes are unique, madeFor and each build's layout are listed. false + why otherwise.
 bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::string* why);
 // The committed cook/bindings.json, embedded. If it doesn't parse (the tests prevent it) it has no layouts and the error says why.
 const BindingLayouts& binding_layouts();
@@ -207,7 +213,7 @@ struct ModuleSet {
     // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
     bool apply(Bytes* linked, std::string* why) const;
 };
-// false + why: `layout` lacks a slot, or a committed module binds a set-1 binding that is no slot.
+// false + why: `layout` lacks a used binding, changes a type/stride or a non-set-1 binding number, or a module binds an undeclared slot.
 bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, ModuleSet* out, std::string* why);
 // Rewrites the Binding decorations of a module's set-1 variables by `moves`; each must be in `slots`. false + why otherwise.
 bool move_bindings(Bytes* spv, const std::map<uint32_t, uint32_t>& moves, const std::set<uint32_t>& slots, std::string* why);
@@ -223,7 +229,7 @@ struct BindingCheck {
     std::string why;                        // one line when not ok
 };
 BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len);
-BindingCheck check_binding_list(const BindingLayouts& all, uint32_t built_for, const std::vector<GpcBinding>& list);
+BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, const std::map<uint32_t, std::vector<GpcBinding>>& lists);
 
 // ---- per-play parameters (KX_* in kiln_vfx_params.h): the same on every Kiln VFX ---------------------------------------------------
 constexpr uint32_t kParamFloat = 0x90b5085du;  // DsTypeId VfxEffectParameterFloat

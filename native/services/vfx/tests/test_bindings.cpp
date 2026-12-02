@@ -27,9 +27,9 @@ static Bytes slurp(const fs::path& p) {
     return Bytes(std::istreambuf_iterator<char>(f), {});
 }
 
-static std::vector<GpcBinding> list_of(const Bytes& gpc) {
+static std::vector<GpcBinding> list_of(const Bytes& gpc, const std::string& layout = "VfxUpdateDescriptorSetLayout") {
     std::vector<GpcBinding> l;
-    require(read_gpc_bindings(gpc.data(), gpc.size(), &l), "the fixture's list reads");
+    require(read_gpc_bindings(gpc.data(), gpc.size(), layout, &l), "the fixture's list reads: " + layout);
     return l;
 }
 
@@ -85,29 +85,38 @@ int main(int argc, char** argv) {
     // 2. The committed data, against those lists.
     const BindingLayouts& all = binding_layouts();
     require(binding_layouts_error().empty(), "cook/bindings.json parses: " + binding_layouts_error());
-    require(all.made_for == 0xe69e178eu && all.slots.size() == 13 && all.layouts.size() == 2, "made for e69e178e, 13 slots, 2 layouts");
+    require(all.made_for == 0xe69e178eu && all.layouts.size() == 2, "made for e69e178e, 2 layouts");
     for (const BindingLayout& L : all.layouts) {
         char name[32];
         std::snprintf(name, sizeof name, "vfx-%08x.gpc", L.hash);
-        const std::vector<GpcBinding> l = list_of(slurp(fixtures / name));
+        const Bytes gpc = slurp(fixtures / name);
+        const std::vector<GpcBinding> l = list_of(gpc);
         require(binding_hash(l) == L.hash && l.size() == L.count, std::string(name) + ": the hash and count bindings.json says");
-        for (const BindingSlot& s : all.slots) {
-            const uint32_t at = L.bindings.at(s.name);
-            require(at < l.size() && l[at].name == s.name && l[at].type == s.type && l[at].stride == s.stride,
-                    std::string(name) + ": " + s.name + " is at " + std::to_string(at) + " with its type and stride");
+        require(L.sets.size() == 2 && L.sets.at(0).slots.size() == 1 && L.sets.at(1).slots.size() == 13, "sets 0 and 1 cover all 14 used bindings");
+        for (const auto& [number, set] : L.sets) {
+            const auto actual = list_of(gpc, set.layout);
+            for (const auto& [game_name, s] : set.slots) {
+                require(s.binding < actual.size() && actual[s.binding].name == game_name && actual[s.binding].type == s.type && actual[s.binding].stride == s.stride,
+                        std::string(name) + ": set " + std::to_string(number) + " binding " + std::to_string(s.binding) + " matches its contract");
+            }
         }
+        const BindingSlot& counter = L.sets.at(0).slots.at("g_counterBuffer");
+        require(counter.binding == 2 && counter.type == 10 && counter.stride == 0, "the global counter is binding 2, RWByteAddressBuffer, stride 0");
     }
-    // every committed module binds set 1 only at slots, as numbered on the layout it was built against
+    // Every descriptor of every committed module, in every set, is exactly covered by madeFor's contract.
     {
-        std::set<uint32_t> slots;
-        for (const auto& [n, at] : all.find(all.made_for)->bindings) slots.insert(at);
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
-            const ModuleInfo& i = starter_module(m);
-            for (uint32_t b : set1(i.data, i.size)) require(slots.count(b), std::string(i.name) + " binds set 1 binding " + std::to_string(b) + ", a slot");
-            require(!set1(i.data, i.size).empty(), std::string(i.name) + " has set-1 bindings");
+        std::set<std::pair<uint32_t, uint32_t>> slots, used;
+        for (const auto& [number, set] : all.find(all.made_for)->sets)
+            for (const auto& [name, s] : set.slots) slots.emplace(number, s.binding);
+        const ModuleInfo& hooked = linkable_sprite();
+        for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &hooked}) {
+            for (const auto& sb : module_bindings(m->data, m->size)) {
+                require(slots.count(sb), std::string(m->name) + " binds only declared slots");
+                used.insert(sb);
+            }
+            require(!set1(m->data, m->size).empty(), std::string(m->name) + " has set-1 bindings");
         }
-        const ModuleInfo& h = linkable_sprite();
-        for (uint32_t b : set1(h.data, h.size)) require(slots.count(b), "kiln_sprite_hooked binds only slots");
+        require(slots == used, "the contracts include every used descriptor and no unused ones");
     }
 
     // 3. Which layout a build gets at boot: its row, else the newest.
@@ -178,6 +187,22 @@ int main(int argc, char** argv) {
         BindingLayouts none;
         c = check_bindings(none, 0, now.data(), now.size());
         require(c.found && !c.ok, "without Kiln's list nothing passes");
+        c = check_binding_lists(all, 0xf4783aedu, {{1, ln}});
+        require(c.found && !c.ok && c.why.find("set 0 binding 2") != std::string::npos, "a missing global list refuses the used binding: " + c.why);
+        for (int field = 0; field < 3; ++field) {
+            BindingLayouts changed = all;
+            BindingLayout& target = changed.layouts.back();
+            BindingSlot& counter = target.sets.at(0).slots.at("g_counterBuffer");
+            if (field == 0) ++counter.binding;
+            else if (field == 1) ++counter.type;
+            else ++counter.stride;
+            ModuleSet set;
+            std::string why;
+            require(!module_set_for(changed, target, &set, &why) && why.find("set 0 binding 2") != std::string::npos,
+                    "a changed global binding is refused, never remapped: " + why);
+            c = check_bindings(changed, 0, now.data(), now.size());
+            require(!c.ok && c.why.find("set 0 binding") != std::string::npos, "the committed-module fallback cannot admit that layout: " + c.why);
+        }
     }
 
     // 5. A layout that moves slots (made up: one binding more at 5 shifts 9..42 by one). Its modules are rebuilt for it.
@@ -187,15 +212,17 @@ int main(int argc, char** argv) {
         const uint32_t mh = binding_hash(moved);
         std::ifstream jf(repo / "native/services/vfx/cook/bindings.json", std::ios::binary);
         ojson doc = ojson::parse(std::string(std::istreambuf_iterator<char>(jf), {}));
-        ojson L = ojson::object();
+        ojson L = doc["layouts"].back();
         char hx[16];
         std::snprintf(hx, sizeof hx, "%08x", mh);
         L["hash"] = hx;
         L["count"] = moved.size();
         L["seen"] = "made up";
-        L["bindings"] = ojson::object();
-        for (size_t i = 0; i < moved.size(); ++i)
-            if (doc["slots"].contains(moved[i].name)) L["bindings"][moved[i].name] = i;
+        for (ojson& set : L["sets"])
+            if (set["set"] == 1)
+                for (ojson& slot : set["bindings"])
+                    for (size_t i = 0; i < moved.size(); ++i)
+                        if (slot["name"] == moved[i].name) slot["binding"] = i;
         doc["layouts"].push_back(L);
         doc["builds"].push_back({{"exe", std::string(64, 'b')}, {"steamBuild", 1}, {"layout", hx}});
         BindingLayouts with;
@@ -230,17 +257,18 @@ int main(int argc, char** argv) {
         std::sort(expect.begin(), expect.end());
         require(set1(linked.data(), linked.size()) == expect, "the linked module's bindings moved");
         // the late check: the moved list passes only with modules built for it
-        BindingCheck c = check_binding_list(with, mh, moved);
+        const auto global = list_of(now, "GlobalDescriptorSetLayout");
+        BindingCheck c = check_binding_lists(with, mh, {{0, global}, {1, moved}});
         require(c.ok && c.layout == ml, "the moved list passes with modules built for it");
-        c = check_binding_list(with, with.made_for, moved);
+        c = check_binding_lists(with, with.made_for, {{0, global}, {1, moved}});
         require(!c.ok && c.layout == ml && c.why.find("built") != std::string::npos, "and not with the committed ones: " + c.why);
-        c = check_binding_list(with, mh, ln);
+        c = check_binding_lists(with, mh, {{0, global}, {1, ln}});
         require(!c.ok && c.layout && c.layout->hash == 0xf4783aedu, "nor modules built for it on f4783aed");
         // a list whose hash is listed but whose slot isn't where the data says is refused (the data is checked, not trusted)
         BindingLayouts lying = with;
         for (BindingLayout& x : lying.layouts)
-            if (x.hash == 0xf4783aedu) x.bindings["g_emitterStates"] = 14;
-        c = check_binding_list(lying, 0xf4783aedu, ln);
+            if (x.hash == 0xf4783aedu) x.sets.at(1).slots.at("g_emitterStates").binding = 14;
+        c = check_binding_lists(lying, 0xf4783aedu, {{0, global}, {1, ln}});
         require(!c.ok && c.why.find("g_emitterStates") != std::string::npos, "a slot not where Kiln's list says is refused: " + c.why);
 
         // the cook serves the rebuilt modules and its VFX name them
@@ -284,20 +312,34 @@ int main(int argc, char** argv) {
         Bytes m(starter_module(Module::Sprite).data, starter_module(Module::Sprite).data + starter_module(Module::Sprite).size);
         require(!move_bindings(&m, {{13, 14}}, {0, 1, 2, 3, 4, 9, 10, 17, 39, 40, 41, 42}, &why) && why.find("13") != std::string::npos,
                 "a module binding a set-1 binding that is no slot is refused: " + why);
+        std::ifstream jf(repo / "native/services/vfx/cook/bindings.json", std::ios::binary);
+        const ojson valid = ojson::parse(std::string(std::istreambuf_iterator<char>(jf), {}));
         BindingLayouts out;
-        for (const std::string& bad : std::vector<std::string>{
-                 R"({"format": 2})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {}, "layouts": []})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {}}]})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {"a": 1}}]})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}, "b": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 2, "bindings": {"a": 0, "b": 0}}]})",
-                 R"({"format": 1, "madeFor": "00000001", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {"a": 0}}]})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {"a": 0}}], "builds": [{"exe": "x", "layout": "e69e178e"}]})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {"a": 0}}], "builds": [{"exe": ")" + std::string(64, 'c') + R"(", "layout": "12345678"}]})",
-                 R"({"format": 1, "madeFor": "e69e178e", "slots": {"a": {"type": 7, "stride": 4}}, "layouts": [{"hash": "e69e178e", "count": 1, "bindings": {"a": 0}}, {"hash": "e69e178e", "count": 1, "bindings": {"a": 0}}]})",
-                 "not json"}) {
-            require(!parse_binding_layouts(bad, &out, &why) && !why.empty() && out.layouts.empty(), "refused: " + bad);
+        for (const auto& mutate : std::vector<std::function<void(ojson&)>>{
+                 [](ojson& d) { d["format"] = 2; },
+                 [](ojson& d) { d["madeFor"] = "00000001"; },
+                 [](ojson& d) { d["layouts"].clear(); },
+                 [](ojson& d) { d["layouts"][0]["count"] = 0; },
+                 [](ojson& d) { d["layouts"][0]["sets"].clear(); },
+                 [](ojson& d) { d["layouts"][0]["sets"][1]["bindings"][0]["binding"] = d["layouts"][0]["count"]; },
+                 [](ojson& d) { auto& b = d["layouts"][0]["sets"][1]["bindings"]; b.push_back(b[0]); },
+                 [](ojson& d) { auto& b = d["layouts"][0]["sets"][1]["bindings"]; b[1]["name"] = b[0]["name"]; },
+                 [](ojson& d) { d["layouts"][0]["sets"][0]["bindings"][0]["type"] = 256; },
+                 [](ojson& d) { d["layouts"][0]["sets"][0]["bindings"][0]["stride"] = -1; },
+                 [](ojson& d) { d["layouts"][0]["sets"][0]["bindings"][0].erase("binding"); },
+                 [](ojson& d) { d["layouts"][0]["sets"][0].erase("layout"); },
+                 [](ojson& d) { auto& sets = d["layouts"][0]["sets"]; sets.push_back(sets[0]); },
+                 [](ojson& d) { d["layouts"][1]["sets"].erase(0); },
+                 [](ojson& d) { for (auto& l : d["layouts"]) l["sets"].erase(0); },  // cannot omit set 0 everywhere
+                 [](ojson& d) { for (auto& l : d["layouts"]) l["sets"][1]["bindings"].erase(0); },
+                 [](ojson& d) { d["builds"][0]["exe"] = "x"; },
+                 [](ojson& d) { d["builds"][0]["layout"] = "12345678"; },
+                 [](ojson& d) { d["layouts"].push_back(d["layouts"][0]); }}) {
+            ojson bad = valid;
+            mutate(bad);
+            require(!parse_binding_layouts(bad.dump(), &out, &why) && !why.empty() && out.layouts.empty(), "bad per-set data is refused: " + bad.dump());
         }
+        require(!parse_binding_layouts("not json", &out, &why) && !why.empty(), "non-JSON is refused");
     }
     std::printf("bindings: %d checks passed\n", g_checks);
     return 0;
