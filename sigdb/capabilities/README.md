@@ -47,11 +47,16 @@ The class follows the data flow, not the call. Unknown means 3.
    writes game memory after the original (markers.client_map_steps) is no observer.
 3. **Write or steering hook**, or a read that chooses a write path (ShroudLink's `plain()` deciding which `give()` runs is
    a write; ui.entity_screens.view_item's item-used byte deciding whether a locked screen opens). A read whose value a
-   write row also uses stays a read when that write row lists it as an input (chat.players under chat.send).
+   write row also uses stays a read when that write row lists it as an input (chat.players under chat.send;
+   players.admin, the game's admin bit, under the zones and protected objects that let admins in: kiln.gameplay and
+   kiln.gameplay.protect name it, with the decision as one of their writes).
 4. **Layout-dependent write**: a write through a struct offset or size (ItemInfo +4, DynamicAggro's size).
 
 A service row (`kiln.<service>`) carries the highest class of what its table does: an available table lets every caller
-in. A family carries the highest class of its rows.
+in. The exception is a table member that checks its own row in code and refuses while that row is off: that row carries
+the member's class and the table carries the rest, so rows that only read through the table rest on a read (kiln.types
+is class 1, the reflection by name: its system switches and hooks need types.systems, class 3, and its event posts
+types.events, class 4). A family carries the highest class of its rows.
 
 ## What a port can then prove (the owner's rule, 12-01)
 

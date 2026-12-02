@@ -971,6 +971,9 @@
         ],
         "literals": [
           "native/services/gameplay/internal.h:104 pending-event record sizes CraftRecipeEvent 0x38, AcceptOffered 0x18, Loot 0x80, Pickup 0x30 (which records are read)"
+        ],
+        "features": [
+          "players.admin"
         ]
       },
       "hooks": [
@@ -1144,6 +1147,16 @@
             "native/services/gameplay/intercept.cpp:457 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
           ],
           "at": "native/services/gameplay/intercept.cpp:484"
+        },
+        {
+          "what": "zones that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the zone's allowed mask, so the refusals above let that player build, break, terraform and spawn there: a read that chooses a write path",
+          "constants": [
+            "players/info.admin",
+            "players/info.stride",
+            "players/info.handle",
+            "players/info.max_index"
+          ],
+          "at": "native/services/gameplay/zones.cpp:38"
         }
       ],
       "api": [
@@ -1172,10 +1185,11 @@
       "class": 4,
       "inputs": {
         "features": [
-          "gameplay.transfer",
-          "gameplay.container_ops",
           "gameplay.altar_actions",
-          "gameplay.kinds"
+          "gameplay.container_ops",
+          "gameplay.kinds",
+          "gameplay.transfer",
+          "players.admin"
         ],
         "symbols": [
           "GetComponent"
@@ -1215,6 +1229,16 @@
         {
           "what": "refuses the game's area deposit into a protected container through kiln.items' transfer handler (host->cancel inside the game's quick stack)",
           "at": "native/services/gameplay/protect.cpp:151"
+        },
+        {
+          "what": "protected objects that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the object's allowed mask, so the refusals above let that player move items, use the container or the altar: a read that chooses a write path",
+          "constants": [
+            "players/info.admin",
+            "players/info.stride",
+            "players/info.handle",
+            "players/info.max_index"
+          ],
+          "at": "native/services/gameplay/protect_core.h:85"
         }
       ],
       "api": [

@@ -247,14 +247,15 @@
         ]
       },
       "api": [
-        "Players.IsAdmin"
+        "Players.IsAdmin",
+        "Player.IsAdmin"
       ],
       "evidence": [
         "native/services/players/players.cpp:889-892",
         "native/services/players/players.cpp:345"
       ],
       "confidence": "checked",
-      "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check)"
+      "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check); players/IsAdmin is only the pattern its constants are captured from (never called or hooked). The row only reports the bit (12-01 split): the writes the bit steers are the rows that do them and list players.admin as an input, so the read runs where they wait (README: a read a write row lists stays a read): zones and protected objects that allow admins (kiln.gameplay, kiln.gameplay.protect). Kick and ban are players.kick and players.bans (class 3). Kiln.Skills' /talents grant and EMF's admin commands trust the bit too; they have no rows of their own here."
     },
     "players.aim": {
       "kind": "managed-row",
