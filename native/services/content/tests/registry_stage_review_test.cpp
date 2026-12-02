@@ -518,7 +518,185 @@ void unused_live_base_is_lazy(const std::string& dir) {
           "concurrent first-use requests share one serialized archive preparation");
     check(a.decoded.count("items.maxStack") && a.base.registries.at("items").size() == 2,
           "the lazy copied model includes stable fields and ids for native/manual users");
-    check(!a.base.raw, "the detached stable live snapshot retains no raw resolver into a destroyed model");
+    // stage-raw-uaf: the snapshot points into no destroyed model; its raw resolver owns what it reads (ASan: no use after free)
+    std::string why;
+    check(a.base.raw && !a.base.raw("items", "game:plank", "damagesetup.dmgmod", &why) && why == "not read in this start",
+          "the stable live snapshot's raw resolver answers after its model is gone: " + why);
+}
+// stage-raw-uaf: an eager start's base keeps the raw resolver its model gave it (fill: BaseModel::raw). That model is run()'s own
+// and is gone when the stage returns, and the live back-end composes the stage's raw edits again over the handed-over base: an
+// older front-end's entry adopted at a world's start (registry_entries_adopt: an add batch, then compose over in.base, a copy of
+// the handoff's), a live change. A raw path that is no Kiln field's member resolves through that resolver then, so it must own
+// what it reads (it read the destroyed model: ASan heap-use-after-free) and give what the stage's composition gave.
+std::vector<stage::Env::DataFile> raw_sections(const Schema& schema) {
+    return stage::read_sections("late", "1.0.0", {{"content/x.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:plank"}, "raw": {"kilnTestOnly.unmapped": 9}}]}})"}}, schema);
+}
+void eager_base_raw_outlives_the_model(const std::string& dir) {
+    TreeView view = world();
+    for (int n : {1, 2}) view.values[g(n)]["kilnTestOnly"] = {{"unmapped", 7}};  // a member no regmap row names
+    Files files;
+    auto env = env_of(&view, &files, dir, &raw_sections);
+    env.prepare_live = true;  // as kiln-content.dll: a start with registry content decodes the whole base at the stage
+    stage::LiveHandoff live;
+    BaseModel base;  // as the live back-end takes it (stage_service.cpp set_live: in.base = *h.base)
+    std::vector<ModInput> mods;
+    Result staged;
+    {
+        stage::Runner runner(std::move(env));
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; base = *h.base; mods = *h.inputs; staged = *h.result; });
+        runner.run({});
+        runner.finish({});
+        check(live.base && !live.prepare && base.raw, "an eager start hands over its whole base with the raw resolver its model gave it");
+        const FieldRef ref{"items", "game:plank", raw_field("kilntestonly.unmapped")};
+        const auto it = staged.fields.find(ref);
+        check(it != staged.fields.end() && it->second.result == Value::integer(9) && staged.refused.empty(),
+              "the stage composed the raw edit of a member no Kiln field names: " + files.report.substr(0, 400));
+        // an older front-end's entry adopted at the world's start, and a raw edit of it, resolved through its like entry
+        std::vector<Batch> front;
+        std::vector<Refusal> refused;
+        std::string err;
+        check(lower_section(json::parse(R"({"add": [{"registry": "items", "entry": "add", "id": "front:blade", "like": "game:plank"}],
+            "alter": [{"registry": "items", "select": {"id": "front:blade"}, "raw": {"kilnTestOnly.unmapped": {"add": 4}}}]})"),
+                            "front", "1.0.0", "front-end:test", *live.schema, &front, &refused, &err) && refused.empty(),
+              "the adopted entry's batches: " + err);
+        ModInput adopted;
+        adopted.id = "front", adopted.batches = std::move(front);
+        mods.push_back(std::move(adopted));
+        const Result again = compose(*live.schema, base, *live.old, mods);
+        std::string refusals;
+        for (const Refusal& x : again.refused) refusals += x.reason + "; ";
+        const auto plank = again.fields.find(ref);
+        check(plank != again.fields.end() && plank->second.result == Value::integer(9) && plank->second.chain.size() == it->second.chain.size() &&
+                  plank->second.chain.back().mod == "late" && plank->second.raw == it->second.raw,
+              "the recompose gives the stage's raw edit as the stage composed it");
+        const auto blade = again.fields.find({"items", "front:blade", raw_field("kilntestonly.unmapped")});
+        check(again.refused.empty() && blade != again.fields.end() && blade->second.result == Value::integer(11),
+              "the adopted entry's raw edit resolves through its like entry (7 + 4): " + refusals);
+    }
+    // the runner is gone too: the copy still resolves on its own
+    std::string why;
+    const auto member = base.raw("items", "game:material_t1_wood_logs", "kilntestonly.unmapped", &why);
+    check(member && member->value == Value::integer(7), "the base's resolver outlives the runner: " + why);
+    check(!base.raw("items", "game:nothing", "kilntestonly.unmapped", &why) && why == "no game entry game:nothing", "a missing entry: " + why);
+    check(!base.raw("items", "game:plank", "rarity", &why) && why == "not read in this start", "a member the start did not read: " + why);
+    check(!base.raw("nosuch", "game:plank", "rarity", &why) && why == "no game data was read for nosuch", "a registry not read: " + why);
+}
+// stage-raw-uaf (coordinator 12-02): a boot document of a mod built for the Gate that sets a member no Kiln field names is its
+// mod's raw edit (boot_bridge.cpp gate_edits), taken in after the stage's base read (take_document_edits -> top_up). A start
+// whose base came from the base cache had no raw resolver on it (top_up's read gave one to its own part only), so the edit was
+// refused there ("this Kiln resolves no raw paths here") while the start that decoded the base applied it: both compose it alike.
+void gate_document_raw_edit_over_the_base_cache(const std::string& dir) {
+    const std::string order = R"([{"mod":"late","version":"1.0.0","registry":true},{"mod":"gatemod","version":"1.0.0"}])";
+    boothook::OldDoc doc;
+    doc.mod = "gatemod", doc.key = "tuning", doc.res = key_of(kBalance, "keen::BalancingTable"), doc.type = "keen::BalancingTable";
+    doc.sets = {{"kilnTestOnly.unmapped", {{"add", 4}}}};
+    doc.generation = 1;
+    struct Run {
+        Result result;
+        bool hit = false;
+    };
+    auto start = [&](Files& files) {
+        TreeView view = world();
+        view.values[kBalance]["kilnTestOnly"] = {{"unmapped", 7}};  // a member no regmap row names
+        auto env = env_of(&view, &files, dir, &items_only);
+        env.prepare_live = true;
+        Run out;
+        stage::Runner runner(std::move(env));
+        check(runner.set_order(order) == KILN_OK, "the order");
+        runner.set_live([&](const stage::LiveHandoff& h) { out.result = *h.result; });
+        runner.run([doc](model::Model& m) { return boothook::old_writes({doc}, m); });
+        runner.finish({});
+        for (const std::string& line : files.log) out.hit = out.hit || line.find("the cache holds") != std::string::npos;
+        return out;
+    };
+    Files first;
+    const Run decoded = start(first);
+    Files second;
+    second.data = first.data;
+    const Run cached = start(second);
+    check(!decoded.hit && cached.hit, "the first start decodes the base, the second reads the base cache");
+    const FieldRef ref{"balance", "game:balance", raw_field("kilntestonly.unmapped")};
+    auto applied = [&](const Run& r, const std::string& what) {
+        std::string refusals;
+        for (const Refusal& x : r.result.refused) refusals += x.reason + "; ";
+        const auto it = r.result.fields.find(ref);
+        check(it != r.result.fields.end() && it->second.result == Value::integer(11) && r.result.refused.empty(),
+              what + ": the Gate document's raw edit applies (7 + 4): " + refusals);
+        return it->second;
+    };
+    const FieldOutcome a = applied(decoded, "a decoded base"), b = applied(cached, "the base cache");
+    check(a.raw == b.raw && a.chain.size() == b.chain.size() && b.chain.back().mod == "gatemod" && b.chain.back().source == a.chain.back().source,
+          "both starts compose it alike");
+}
+// stage-raw-uaf (coordinator 12-02, part 3): the same Gate document's raw edit applies on every start kind (a decoded base, the
+// base cache, a data-only start whose whole base waits for a first use), at that first use (prepare_live composes the start's
+// edits again over a model of its own), and at a live recomposition after it, when no model that read anything is left.
+void gate_document_raw_edit_on_every_start_kind(const std::string& dir) {
+    boothook::OldDoc doc;
+    doc.mod = "gatemod", doc.key = "tuning", doc.res = key_of(kBalance, "keen::BalancingTable"), doc.type = "keen::BalancingTable";
+    doc.sets = {{"kilnTestOnly.unmapped", {{"add", 4}}}};
+    doc.generation = 1;
+    const FieldRef ref{"balance", "game:balance", raw_field("kilntestonly.unmapped")};
+    auto applied = [&](const Result& r, const std::string& what) {
+        std::string refusals;
+        for (const Refusal& x : r.refused) refusals += x.reason + "; ";
+        const auto it = r.fields.find(ref);
+        check(it != r.fields.end() && it->second.result == Value::integer(11) && r.refused.empty() && it->second.chain.back().mod == "gatemod",
+              what + ": the Gate document's raw edit applies (7 + 4): " + refusals);
+    };
+    // what the live back-end keeps (stage_service.cpp set_live copies it), to compose again once the runner and its models are gone
+    struct Kept {
+        Schema schema;
+        BaseModel base;
+        std::vector<OldWrite> old;
+        std::vector<ModInput> inputs;
+    };
+    auto start = [&](Files& files, bool user, const std::string& kind) {
+        TreeView view = world();
+        view.values[kBalance]["kilnTestOnly"] = {{"unmapped", 7}};  // a member no regmap row names
+        auto env = env_of(&view, &files, dir, &items_only);
+        env.prepare_live = true;
+        Kept kept;
+        stage::Runner runner(std::move(env));
+        check(runner.set_order(user ? R"([{"mod":"late","version":"1.0.0","registry":true},{"mod":"gatemod","version":"1.0.0"}])"
+                                    : R"([{"mod":"late","version":"1.0.0"},{"mod":"gatemod","version":"1.0.0"}])") == KILN_OK, "the order");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) {
+            live = h;
+            kept = {*h.schema, *h.base, *h.old, *h.inputs};
+            applied(*h.result, kind + ", the stage");
+        });
+        runner.run([doc](model::Model& m) { return boothook::old_writes({doc}, m); });
+        runner.finish({});
+        bool hit = false, data_only = false;
+        for (const std::string& line : files.log) {
+            hit = hit || line.find("the cache holds") != std::string::npos;
+            data_only = data_only || line.find("a data-only start") != std::string::npos;
+        }
+        if (kind == "a decoded base") check(user && !hit && !live.partial_base, kind + ": the start decodes its whole base");
+        if (kind == "the base cache") check(user && hit && !live.partial_base, kind + ": the start reads the base cache");
+        if (kind == "a data-only start") {
+            check(!user && data_only && live.partial_base && bool(live.prepare), kind + ": its whole base waits for a first use");
+            stage::LiveData data;
+            std::string why;
+            check(live.prepare(&data, &why), kind + ": the first use prepares the whole base: " + why);
+            applied(data.result, kind + ", its first use");
+            kept.base = data.base, kept.old = data.old;
+        }
+        return kept;
+    };
+    Files first;
+    Files second;
+    std::vector<Kept> all;
+    all.push_back(start(first, true, "a decoded base"));
+    second.data = first.data;
+    all.push_back(start(second, true, "the base cache"));
+    Files third = warm_id_table(dir);  // the build's id table is there: a start without a registry user is data-only
+    all.push_back(start(third, false, "a data-only start"));
+    // a live recomposition (an older front-end's entry adopted at a world's start, a live change): over the kept base, every model gone
+    const char* kinds[] = {"a decoded base", "the base cache", "a data-only start"};
+    for (size_t i = 0; i < all.size(); ++i) applied(compose(all[i].schema, all[i].base, all[i].old, all[i].inputs), std::string(kinds[i]) + ", a live recompose");
 }
 // review4 NS1: when Kiln.Host names a mod whose code uses the registry API, the stage decodes the stable base at
 // resources-ready (before kiln.content writes packs into resident resource pages), even with no stage edits.
@@ -1363,6 +1541,9 @@ int main(int argc, char** argv) {
         {"Q1r live_report_bad_utf8", [&] { live_report_bad_utf8(dir); }},
         {"Q1r report_writer_flush", [&] { report_writer_flush(); }},
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
+        {"stage-raw-uaf eager_base_raw_outlives_the_model", [&] { eager_base_raw_outlives_the_model(dir); }},
+        {"stage-raw-uaf gate_document_raw_edit_over_the_base_cache", [&] { gate_document_raw_edit_over_the_base_cache(dir); }},
+        {"stage-raw-uaf gate_document_raw_edit_on_every_start_kind", [&] { gate_document_raw_edit_on_every_start_kind(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
         {"review-j1d view_readers_warm_the_view_catalog", [&] { view_readers_warm_the_view_catalog(dir); }},

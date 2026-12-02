@@ -400,6 +400,9 @@ void top_up(model::Model& m, const model::Need& need, BaseModel* base) {
         }
     }
     for (auto& [reg, covers] : more.raw_cover) base->raw_cover[reg].insert(covers.begin(), covers.end());
+    // stage-raw-uaf: a base from the base cache has no raw resolver; the model's (it shares what every read of it resolved, this
+    // one's raw members too) resolves the raw edits this read names (a Gate document's), as on a start that decoded its base
+    if (!base->raw) base->raw = std::move(more.raw);
 }
 
 // One document's batch in its mod's input: after the mod's earlier documents (*placed counts them per mod), before its data files
@@ -2875,13 +2878,17 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             }
             // review of jace-b1 (EMBER #10): a template's component traits ("component:<kind>") are read only for the kinds
             // selectors name, and the whole base (its cache too) holds none: the kinds the inputs name are read here as the start
-            // read them, or the same edits would select otherwise over it (a hasNot every template, a has none)
-            if (const model::Need named = model::needs_of(d.schema, inputs); !named.components.empty()) {
-                model::Need comps;
-                comps.components = named.components;
-                for (const auto& [reg, kinds] : named.components) comps.traits.insert(reg), comps.registries.insert(reg);
-                top_up(model, comps, &data.base);
-            }
+            // read them, or the same edits would select otherwise over it (a hasNot every template, a has none).
+            // stage-raw-uaf: so are the raw members they name (a Gate document's raw edit, which the start resolved at the
+            // stage), or its first use would refuse what the start applied. The whole base gets a raw resolver either way (a
+            // cache-read base has none of its own), so a later raw edit is answered alike after a decode and after the cache.
+            const model::Need named = model::needs_of(d.schema, inputs);
+            model::Need more;
+            more.components = named.components;
+            for (const auto& [reg, kinds] : named.components) more.traits.insert(reg), more.registries.insert(reg);
+            more.raw = named.raw;
+            for (const auto& [reg, keys] : named.raw) more.registries.insert(reg);
+            if (!more.registries.empty() || !data.base.raw) top_up(model, more, &data.base);
             {
                 std::lock_guard lock(d.mu);  // the archive journal and registry.json's base meta are the runner's
                 d.name_archive(&data.base, data.ids, &model);
@@ -2891,8 +2898,9 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             d.decl().base_into(&data.base);  // G13: the declared registries' entries
             data.result = compose(d.schema, data.base, data.old, inputs);
             data.result.refused.insert(data.result.refused.begin(), outside.begin(), outside.end());
-            // Stable live data must not carry the model's raw resolver beyond this owned read session.
-            data.base.raw = {};
+            // Stable live data keeps nothing that points into this model, which is gone at the end of this block: its raw
+            // resolver owns what it reads (model.cpp Model::Impl::Raws, shared with it), so the live back-end's recompositions
+            // resolve the inputs' raw edits as this composition did.
             d.log_notes(model);
             model.release();
         }
