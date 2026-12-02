@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Moves within one owner's inventories: Items.MoveWithin and Items.MovesWithinAvailable (since 0.2.0-dev.32.11, asked for
 // by Flamebound Ledger), kiln.items' KILN_ITEMS_MOVE_WITHIN (native/core/abi/services/kiln_items.h, the rules in
-// native/services/items/slotmove_logic.h). Evidence: docs/re/items.md section 25.
+// native/services/items/slotmove_logic.h). Evidence: docs/re/items.md section 26.
 namespace Kiln;
 
 public static unsafe partial class Items
 {
     // native/core/abi/services/kiln_items.h
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_MOVE_WITHIN (kiln_items.h)
     internal const uint MoveWithinFlag = 0x40;       // KILN_ITEMS_MOVE_WITHIN on a STACK + CHECKED request
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_MOVE_WITHIN (kiln_items.h)
     internal const uint HasMoveWithinBit = 0x08;     // KILN_ITEMS_HAS_MOVE_WITHIN in Status2.Reserved
     private const MoveOptions WithinOptions = MoveOptions.DryRun | MoveOptions.ActionBar | MoveOptions.Silent;
 
@@ -57,7 +59,8 @@ public static unsafe partial class Items
     /// <param name="options"><see cref="MoveOptions.DryRun"/> (run and roll back: the result says what would happen),
     /// <see cref="MoveOptions.ActionBar"/> (a player's action bar may give and take, as in the game's inventory) and
     /// <see cref="MoveOptions.Silent"/> (taken; a move within one owner runs no transfer rules and posts no
-    /// <see cref="InventoryTransferEvent"/> either way). Any other option is <see cref="ItemsStatus.Invalid"/>.</param>
+    /// <see cref="InventoryTransferEvent"/> either way). Any other option (<see cref="MoveOptions.AsPickup"/> too) is
+    /// <see cref="ItemsStatus.Invalid"/>.</param>
     /// <returns>A task that completes on the tick thread, one sim step after the move ran, with what moved. Its
     /// <see cref="MoveResult.Kind"/> is <see cref="MoveKind.Stack"/>, <see cref="MoveResult.From"/> and
     /// <see cref="MoveResult.To"/> are <paramref name="owner"/>.</returns>
@@ -83,8 +86,8 @@ public static unsafe partial class Items
     /// spells or bait selected where they lie (an empty slot a spent stack left too), and the item in hand: use
     /// <see cref="Equip"/> and <see cref="Unequip"/> for those. A chest, a station or a player-storage holder: every page
     /// (a player storage's filter and slot limits apply: <see cref="ItemsStatus.Filtered"/>).</para>
-    /// <para>Not a pickup: no game pickup notice and no item knowledge, and nothing is received by the owner; the item
-    /// tracker re-reads the gear it moved, as after <see cref="Move"/>. <see cref="ItemsStatus.Unavailable"/> (why in
+    /// <para>Not a pickup: no game pickup notice and no item knowledge, and nothing is received by the owner (no
+    /// <see cref="ItemsReceivedEvent"/>); the item tracker re-reads the gear it moved, as after <see cref="Move"/>. <see cref="ItemsStatus.Unavailable"/> (why in
     /// <see cref="MoveResult.Message"/>) when <see cref="MovesWithinAvailable"/> is false (an older Kiln: update it), or for
     /// gear while <c>items.instances</c> is off; <see cref="ItemsStatus.Invalid"/> for a count outside 1 to the slot's, an
     /// empty <paramref name="expected"/>, the same slot twice, an option other than the three above, or gear whose slot

@@ -105,8 +105,8 @@ void request_tests() {
     q.base.flags |= KILN_ITEMS_MOVE_EQUIPPED;
     CHECK(!request_ok(q, 100000));  // equipped and held cells never move within an owner
     q = good();
-    q.base.flags |= 0x20u;
-    CHECK(!request_ok(q, 100000));  // an unknown bit (lane items-received's AS_PICKUP is no pickup here)
+    q.base.flags |= KILN_ITEMS_MOVE_AS_PICKUP;
+    CHECK(!request_ok(q, 100000));  // a move within one owner is never like a pickup (KILN_ITEMS_MOVE_AS_PICKUP refused)
     q = good();
     q.base.to = 4;
     CHECK(!request_ok(q, 100000));  // within one owner only

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mirrors of native/core/abi/services/kiln_map.h (kiln.map v1, the core) and kiln_markers_map.h (kiln.markers.map v1,
-// kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests) against the headers' v1 layouts.
+// Mirrors of native/core/abi/services/kiln_map.h (kiln.map v1 and v2, the core) and kiln_markers_map.h (kiln.markers.map
+// v1, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -32,7 +32,93 @@ internal static unsafe class MapNative
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<View*, int> ReadView;
+        // v2 (0.2.0-dev.32.11, GitHub issue 178): check Header.Size first (V2Size)
+        public delegate* unmanaged[Cdecl]<State*, int> ReadState;
+        public delegate* unmanaged[Cdecl]<ulong, Request*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Ask;
     }
+
+    // ---- v2 ----
+    public const int WrongThread = 4, BufferTooSmall = 5, Revoked = 6;
+    public const int ReasonBytes = 160;
+    public const uint OpClose = 1, OpOpen = 2, OpSwitchTab = 3, OpCenter = 4;
+    public const uint ScreenNone = 0, ScreenStandalone = 1, ScreenMenuTab = 2;
+    public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16;
+    public const uint Done = 1, Refused = 2;
+
+    /// <summary>The table's size with its v2 members.</summary>
+    public static readonly int V2Size = sizeof(Table);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct State
+    {
+        public uint Size, Flags;
+        public ulong Frame, Session, Generation;
+        public uint Screen, Tab, Ops, Pending;
+        public fixed byte Reason[ReasonBytes];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Request
+    {
+        public uint Size, Op;
+        public ulong Session, Generation;
+        public uint Screen, Tab;
+        public double X, Z;
+        public int ZoomStep;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Result
+    {
+        public uint Size, Op;
+        public ulong Id;
+        public uint Status, Why;
+        public ulong Frame;
+        public fixed byte Reason[ReasonBytes];
+    }
+
+    /// <summary>kiln.map's table when it has v2 (a kiln-core of 0.2.0-dev.32.11 or newer), else null.</summary>
+    public static Table* T2
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= V2Size && t->ReadState != null && t->Ask != null
+                ? t : null;
+        }
+    }
+
+    /// <summary>Tests: the state to answer with instead of the native table (null = native; the delegate returning null =
+    /// unavailable).</summary>
+    internal static Func<MapStateData?>? StateOverride;
+
+    /// <summary>The native screen state of the last completed UI frame; null when kiln.map v2 is not here or answers
+    /// unavailable (then <paramref name="reason"/> says why).</summary>
+    public static MapStateData? ReadState(out string reason)
+    {
+        reason = "";
+        if (StateOverride is { } o)
+        {
+            var d = o();
+            if (d is null) reason = "kiln.map is not available (test)";
+            return d;
+        }
+        var t = T2;
+        if (t == null)
+        {
+            reason = T == null ? "kiln.map is not here (a dedicated server, or no kiln-core)" : "this kiln-core's kiln.map is older than v2 (0.2.0-dev.32.11)";
+            return null;
+        }
+        State s = default;
+        s.Size = (uint)sizeof(State);
+        var rc = t->ReadState(&s);
+        reason = TextOf(s.Reason, ReasonBytes);
+        if (rc != Ok) return null;
+        return new MapStateData(s.Flags, s.Frame, s.Session, s.Generation, s.Screen, s.Tab, s.Ops, s.Pending, reason);
+    }
+
+    internal static string TextOf(byte* p, int max) => Text(p, max);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MarkerRow
@@ -129,6 +215,20 @@ internal sealed record MapViewData(uint Flags, ulong Frame, ulong Session, ulong
     public bool HasClip => (Flags & MapNative.FlagClip) != 0;
     public bool HasPixels => (Flags & MapNative.FlagPixels) != 0;
     public bool HasCursor => (Flags & MapNative.FlagCursor) != 0;
+
+    /// <summary>The screen this frame showed (kiln.map v2's generation of the same frame; 0 = not known).</summary>
+    public ulong Generation { get; init; }
+}
+
+/// <summary>kiln.map v2's screen state of one UI frame (KilnMapState).</summary>
+internal sealed record MapStateData(uint Flags, ulong Frame, ulong Session, ulong Generation, uint Screen, uint Tab,
+    uint Ops, uint Pending, string Reason)
+{
+    public bool Open => (Flags & MapNative.StateOpen) != 0;
+    public bool Menu => (Flags & MapNative.StateMenu) != 0;
+    public bool Closing => (Flags & MapNative.StateClosing) != 0;
+    public bool KilnClosing => (Flags & MapNative.StateKilnClosing) != 0;
+    public bool Has(uint op) => (Ops & (1u << (int)op)) != 0;
 }
 
 /// <summary>One Kiln marker on the map at the last client step (kiln.markers.map).</summary>

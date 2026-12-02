@@ -28,6 +28,7 @@
 #include "../sigdb.h"
 #include "../tick.h"
 #include "hooks_internal.h"
+#include "kiln_game_enum.hpp"
 #include "service.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
@@ -444,6 +445,31 @@ bool call_screen_setter(uintptr_t fn, uintptr_t play, uint8_t screen) {
         return false;
     }
 }
+// kiln.map v2 (ui_map.cpp, GitHub issue 178): the game's toggleHudScreen(UiApp, type) from GameUiFrame's insertion point,
+// and a map request's done callback. No C++ objects with destructors here (__try).
+using MapToggleFn = uint64_t(__fastcall*)(uintptr_t ctx, uint8_t type);
+bool call_map_toggle(uintptr_t fn, uintptr_t ctx, uint8_t type) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<MapToggleFn>(fn)(ctx, type);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: the game's toggleHudScreen", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool call_map_done(KilnMapDoneFn fn, const KilnMapResult* r, void* user) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        fn(r, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: a map request's done callback", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
 bool call_entity_screen_done(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScreenResult* r, void* user) {
     crash::Capture cap{};
     unsigned long code = 0;
@@ -695,6 +721,12 @@ void wire() {
         e.call_permissions = &call_permissions;
     }
     e.subscribe_ui_tick = &subscribe_ui_tick;
+    // kiln.map v2: keen::HudScreenType by name (kiln.types; -1 while it is not loaded: asked again later)
+    e.hud_value = [](const char* name) -> int64_t {
+        return kiln::game_enum::value(kiln::game_enum::types(api()), "keen::HudScreenType", name);
+    };
+    e.call_map_toggle = &call_map_toggle;
+    e.call_map_done = &call_map_done;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };

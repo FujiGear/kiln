@@ -42,6 +42,7 @@ pub mod kiln_item_costs;
 pub mod kiln_items;
 pub mod kiln_items_inventory_kinds;
 pub mod kiln_items_layout;
+pub mod kiln_items_received;
 pub mod kiln_items_storage;
 pub mod kiln_jump;
 pub mod kiln_labbot;

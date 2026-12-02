@@ -17,7 +17,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 fail=0
-for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe give-equip"; do
+for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe give-equip" "items-move-test.exe received"; do
   echo "== $run"
   # shellcheck disable=SC2086
   wine "$bin/"$run || fail=1
@@ -25,6 +25,19 @@ done
 # the transfer hooks' world check and the sort's kept slots (xfer_logic.h, EMBER #1) on the host (no Wine, no game)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
+# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11): which items of a committed transaction players
+# received, and from where, on fake transactions (no Wine, no game)
+echo "== received_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
+  "$here/received_test.cpp" -o "$KILN_OUT/received_test" && "$KILN_OUT/received_test" || fail=1
+# the items received / move like a pickup sigdb rows on read-only exe copies (never run); every copy given is checked
+echo "== received_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} ]]; then
+  python3 -I "$here/received_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_SERVER_NEW_EXE:+--exe "$KILN_SERVER_NEW_EXE"} \
+    ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"} || fail=1
+else
+  echo "SKIP items received signatures: supply KILN_SERVER_EXE and/or KILN_CLIENT_EXE static copies"
+fi
 # kiln.items.inventory_kinds' pure part (inventory_kinds_logic.h, GitHub issue #138) on the host (no Wine, no game)
 echo "== inventory_kinds_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_test.cpp" -o "$KILN_OUT/inventory_kinds_test" &&

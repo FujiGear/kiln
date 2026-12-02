@@ -15,7 +15,7 @@ namespace DocSnippets.docs_modding_inventory_2
     {
         public async Task Run()
         {
-#line 86 "docs/kiln/modding/inventory.md"
+#line 95 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
 var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
 var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
@@ -38,7 +38,7 @@ namespace DocSnippets.docs_modding_inventory_3
     {
         public async Task Run()
         {
-#line 121 "docs/kiln/modding/inventory.md"
+#line 130 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid

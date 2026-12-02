@@ -75,6 +75,33 @@ public static unsafe partial class Items
         return api + "this Kiln runtime's kiln.items has no checked moves (update Kiln)";
     }
 
+    /// <summary>True when <see cref="MoveOptions.AsPickup"/> works right now: moves work (<see cref="MovesAvailable"/>) and
+    /// this runtime's kiln.items arms the game's pickup notice on this build (capability <c>items.move.pickup</c>, the sigdb
+    /// feature of the same name; since 0.2.0-dev.32.11, an older Kiln answers false). Read live.</summary>
+    public static bool PickupMovesAvailable => Can(Caps.MovePickup) && PickupMovesReported();
+
+    // kiln.items' own answer (status2): its moves run, and it sets KILN_ITEMS_HAS_PICKUP_MOVE (an older runtime leaves the
+    // bit clear and refuses KILN_ITEMS_MOVE_AS_PICKUP)
+    private static bool PickupMovesReported()
+    {
+        var t = V3;
+        if (t == null) return false;
+        ItemsNative.Status2 status = default;
+        status.Size = (uint)sizeof(ItemsNative.Status2);
+        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & ItemsNative.HasPickupMove) != 0;
+    }
+
+    // Why a move like a pickup cannot run now, in words (its status is Unavailable either way).
+    private static string PickupMovesMissing(string api)
+    {
+        var s = Status3();
+        if (s == null) return api + ": this Kiln runtime's kiln.items has no moves (update Kiln)";
+        if (!s.Moves) return api + ": moves are not available: " + (s.Detail.Length > 0 ? s.Detail : "the kiln_items program is not running");
+        if (Capabilities.Get(Caps.MovePickup) is { State: CapabilityState.Unavailable } row && row.ReasonText.Length > 0)
+            return api + ": moves like a pickup are off: " + row.ReasonText;
+        return api + ": this Kiln runtime's kiln.items has no moves like a pickup (update Kiln)";
+    }
+
     /// <summary>True when <see cref="ContainerName"/> can read names on this game build (capability
     /// <c>items.names</c>).</summary>
     public static bool ContainerNamesAvailable => Can(Caps.Names);
@@ -309,6 +336,7 @@ public static unsafe partial class Items
         if (options.HasFlag(MoveOptions.Equipped)) r.Flags |= ItemsNative.MoveEquipped;
         if (options.HasFlag(MoveOptions.ActionBar)) r.Flags |= ItemsNative.MoveActionBar;
         if (options.HasFlag(MoveOptions.Silent)) r.Flags |= ItemsNative.MoveSilent;
+        if (options.HasFlag(MoveOptions.AsPickup)) r.Flags |= ItemsNative.MoveAsPickup;
         return r;
     }
 
@@ -336,6 +364,9 @@ public static unsafe partial class Items
         var to = new EntityId(r.To);
         if (r.From == 0 || r.To == 0) return MoveInvalid(kind, from, to, "no entity");
         if (r.From == r.To && (r.Flags & MoveWithinFlag) == 0) return MoveInvalid(kind, from, to, "from and to are the same entity");
+        // 0.2.0-dev.32.11: an older kiln.items refuses the flag; say why instead of sending it
+        if ((r.Flags & ItemsNative.MoveAsPickup) != 0 && !PickupMovesAvailable)
+            return Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, kind, from, to, PickupMovesMissing(api)));
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var tcs = new TaskCompletionSource<MoveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -662,6 +693,15 @@ public enum MoveOptions
     ActionBar = 4,
     /// <summary>A quick stack or move all raises no transfer rules or events: the caller is itself a handler.</summary>
     Silent = 8,
+    /// <summary>A move that commits does so the way the game's own loot-all does, with its pickup notice: the game sends its
+    /// PickupEvent (receiver <c>to</c>, source <c>from</c>; Kiln.Gameplay's <c>ItemPickupEvent</c>, and what other mods
+    /// and loaders read from it), the player's game shows the "+N" popup, and a player gets the game's item-obtained
+    /// knowledge, as for a pickup. Only a move into a player carries the notice; into anything else (a chest) it is a
+    /// plain move. Everything else is the plain move's: the same slots, rules, ledger and statuses, so a
+    /// move that does not commit (refused, no room, a slot changed, a dry run) sends nothing. Only where
+    /// <see cref="Items.PickupMovesAvailable"/>; otherwise the move is <see cref="ItemsStatus.Unavailable"/> and nothing
+    /// moves. Since 0.2.0-dev.32.11.</summary>
+    AsPickup = 16,
 }
 
 /// <summary>One piece of a move's ledger: <see cref="Amount"/> of <see cref="Item"/> left <see cref="From"/> and arrived

@@ -164,7 +164,8 @@ public sealed unsafe class MoveWithinTests : IDisposable
         Assert.Equal(ItemsNative.MoveChecked | Items.MoveWithinFlag | ItemsNative.MoveDryRun | ItemsNative.MoveActionBar | ItemsNative.MoveSilent,
             _last.Flags);
         Assert.Equal(1, _calls);
-        foreach (var refused in new[] { MoveOptions.Equipped, MoveOptions.Equipped | MoveOptions.DryRun, (MoveOptions)32, (MoveOptions)64 })
+        foreach (var refused in new[] { MoveOptions.Equipped, MoveOptions.Equipped | MoveOptions.DryRun, MoveOptions.AsPickup,
+                     MoveOptions.AsPickup | MoveOptions.DryRun, (MoveOptions)32, (MoveOptions)64 })
         {
             var r = Items.MoveWithin(Player, Plain(BagA, Wood, 7), Plain(BagB, ItemId.None, 0), 7, refused).Result;
             Assert.Equal(ItemsStatus.Invalid, r.Status);

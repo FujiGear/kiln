@@ -8,7 +8,7 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 | Layer | Where |
 |---|---|
 | Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.transfer.sort`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.gear`, `items.gear.rolls`); `sigdb/symbols/server.d/dev29-10-equipment-sets.json` (`items.equip_sets`, used by the client unchanged) |
-| C table | `native/core/abi/services/kiln_items.h` (`kiln.items` v6: v1 + water + moves, container names, transfer rules and events + item instances + equip and unequip + equipment sets) |
+| C table | `native/core/abi/services/kiln_items.h` (`kiln.items` v6: v1 + water + moves, container names, transfer rules and events + item instances + equip and unequip + equipment sets); `kiln_items_received.h` (`kiln.items.received` v1, items received, since 0.2.0-dev.32.11) |
 | Native | `native/services/items/` → `kiln/services/kiln-items.dll` |
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
 | Test | `mods/tests/items-test/` (PASS / FAIL lines in kiln.log; v3: `MovesTest.cs`; v5: `EquipTest.cs`); `mods/tests/equipment-sets-test/` (v6); `managed/tests/Kiln.Items.Tests` (offline); `mods/tests/craftmatch-test/` (rarity, level, perks of made items); `mods/tests/fuel-test/` (water, three boots); `native/services/items/tests/run.sh` (host tests under Wine); `mods/tests/instances-test/` (entity refs, item instances, following items) |
@@ -300,7 +300,7 @@ take off what a player wears: `Items.Unequip(player, EquipmentSlot.ArmourHead)` 
 inventories (a player's backpack, a chest, a station) to another slot of the same owner, as a player's drag inside an
 inventory does, only while both slots still hold what a read saw (`expected` and `destination` from `Items.Read(owner)`; gear
 by its item entity and stamp, as `MoveChecked`). The game's own slot transfer decides, the call the player's drag makes
-(docs/re/items.md section 25):
+(docs/re/items.md section 26):
 
 | destination | what happens | status |
 |---|---|---|
@@ -323,10 +323,10 @@ by its item entity and stamp, as `MoveChecked`). The game's own slot transfer de
   player-storage holder: every page, as `Items.Move`; a player storage's filter and slot limits apply to each landing
   (`Filtered`).
 - Options: `DryRun`, `ActionBar`, `Silent` (taken: a one-stack move runs no transfer rules and posts no
-  `InventoryTransferEvent` either way). `Equipped` and any other option are `Invalid`.
+  `InventoryTransferEvent` either way). `Equipped`, `AsPickup` and any other option are `Invalid`.
 - Host authority and events as `Items.Move` of one stack: kiln.items' program in the server world's next step, the task
   completes on the tick thread one step later; operator 0, so no pickup notice and no item knowledge; the item tracker
-  re-reads the gear it moved. Not an item received (the owner's items do not change).
+  re-reads the gear it moved. Not an item received (the owner's items do not change): no `ItemsReceivedEvent`.
 - `Items.MovesWithinAvailable` is how a mod detects it: capability `items.move`, the kiln_items program running, and a
   kiln.items that sets `KILN_ITEMS_HAS_MOVE_WITHIN` (an older runtime: false, and `MoveWithin` is `Unavailable`, saying to
   update Kiln). Gear also needs `items.instances`. No new game function or sigdb name: the slot transfer is `items.move`'s.
@@ -399,6 +399,101 @@ handlers and reports too.
 
 Lab switches: `kiln/data/kiln.items/selftest` (a marker file) makes the service name a container through the game's own rename path and
 run a native handler scenario when the test mod asks; `KILN_ITEMS_HOOKS=early` installs the transfer hooks at load.
+
+## Items received (since 0.2.0-dev.32.11)
+`ItemsReceivedEvent` says that items entered a player's inventories, whatever put them there, and where they came from: a
+pickup, a container take (the player's own drag, the game's loot-all or move all, `Items.Move` of any mod), crafting
+output, a reward or a refund, `Items.Give`. Asked for by the owner for Loot Leveler and Auto Loot (2026-12-02).
+
+```csharp
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.ItemEntity.IsNone) return;                          // gear only: one event per piece
+    Log.Info($"{e.Player} got {e.DisplayName} lvl {e.Level} ({e.Kind} from {e.Source}, pickup {e.Pickup}, mod {e.Mod ?? "-"})");
+});
+```
+
+- **One event per player and item for each of the game's inventory transactions** (one per piece of gear), posted on the
+  tick thread in the Pre after the step the transaction committed in, after the results of Kiln's own requests of that step.
+  Not cancelable: it already happened. A handler that gives or moves items queues them for the next step; their own event
+  comes one step later, never inside the dispatch.
+- **What counts:** per player and item, what arrived in the player's inventories (the worn backpack's pages included) minus
+  what left them in the same transaction; a piece of gear that arrives with its own item entity (a swap of two swords
+  with a chest) is an event whatever else left. A split, merge or sort inside one player's inventories, equip and unequip, a
+  backpack swap and Kiln re-creating gear in place (`KILN_ITEMS_REPLACE`, sockets) are **no** event. A chest, a villager, a
+  tamed animal or a player storage holder is no player. A character's inventory loaded at join is no event (no transaction).
+- **Payload:** `Player`, `Item`, `DisplayName` (never null, as `ItemInfo.DisplayName`), `Count`, `Slot` (the first slot it
+  arrived in), `ItemEntity` and `Ref` (gear: the item entity, the one the commit created for new gear), `Level` and
+  `Rarity` (gear, read when posting; null for a stack or when `items.gear.read` is off), `Kind`, `Source`, `Pickup`, `Mod`,
+  `Step`.
+- **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
+  corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
+  named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
+  reward, a refund, `Items.Give`), `Unknown` (moved in, nothing says from where).
+- **`Pickup`** is true when the game sent its own pickup notice for them, as for any pickup: its PickupEvent (Kiln.Gameplay's
+  `ItemPickupEvent`), the "+N" popup on the player's game, item-obtained knowledge. The game's pickups and loot-all, crafting
+  output, `GiveOptions.Notify`, and a move with `MoveOptions.AsPickup` (below).
+- **`Mod`** is the id of the mod whose Kiln call put them there (`Items.Give`, `Move`, `GiveEquip`, ...), `"kiln"` for Kiln's
+  own work, null when the game did it (a player, a villager, a station).
+- **Where:** the server world: a dedicated server, or the game of the player who hosts (every player of its world). A joined
+  player's game posts none.
+- **Cost:** Kiln hooks the game's inventory commit (the one function every inventory change commits through) at the first
+  subscriber and never removes the hook; while nobody subscribes it costs one atomic load per commit. With a subscriber a
+  transaction without an arriving item costs one pass over its op kinds; one with an arrival a few reads per inventory it
+  touches. No allocation inside the game's transaction; rows wait in a bounded queue (4096) for the next Pre.
+- `Items.ReceivedEventsAvailable`, capability `items.received` (the sigdb feature of the same name, on both approved servers
+  and the three approved clients; off on an older Kiln). The first subscriber registers a listener of the native table;
+  `Capabilities.Why("items.received")` says why it is off.
+- **Not covered:** items that change hands without an inventory transaction (none known); trading and quest rewards are
+  covered as far as they pay through the game's inventory transaction, as the code read does (not seen in a lab yet).
+- C: `kiln.items.received` v1 (`kiln_items_received.h`): `listen(owner, fn, user, &handle)` (one batch of 72-byte
+  `KilnItemsReceived` rows per Pre), `end`, `status` (commits read, rows, dropped, truncated, faults, why it is off). Evidence:
+  `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions),
+  `move_test.cpp` mode `received` (the hook against the fake inventory world), `received_sigdb_test.py` (the five builds),
+  `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`.
+
+## Moves like a pickup (since 0.2.0-dev.32.11)
+`MoveOptions.AsPickup` makes a move commit the way the game's own loot-all does: with the game's pickup notice. The game then
+sends its PickupEvent with `to` as the receiver and `from` as the source (what Kiln.Gameplay's `ItemPickupEvent`, other mods
+and other loaders read), the player's game shows the "+N" popup, and a player gets item-obtained knowledge, as for a pickup.
+
+```csharp
+if (Items.PickupMovesAvailable)
+    await Items.Move(chest, slot.Slot, player, 0, MoveOptions.AsPickup);   // gear arrives as if the player had looted it
+```
+
+- Everything else is the plain move's: the same destination rules, ledger, statuses and rollback. Kiln arms the notice only
+  after it decided to commit, right before the commit: a move that does not commit (`Refused`, `NoRoom`, `SlotChanged`, a dry
+  run) sends nothing. `Partial`: the notice for what moved. Items never move differently, so nothing is duplicated or lost.
+- Works for `Move`, `QuickStack` and `MoveAll` (not `MoveChecked`) into a player; a move into anything else (a chest) commits
+  as a plain move, as `GiveOptions.Notify` does (the game never names a chest as a PickupEvent's receiver). The default
+  `Move` is unchanged: no notice.
+- `Items.PickupMovesAvailable`: moves work and this kiln.items arms the notice on this build (capability `items.move.pickup`,
+  the sigdb feature; status2 bit `KILN_ITEMS_HAS_PICKUP_MOVE`). Otherwise the move is `Unavailable` and nothing moves (an older
+  Kiln: "update Kiln"). C: `KILN_ITEMS_MOVE_AS_PICKUP` (0x20) on a move request.
+- Not seen in a real game yet: the popup on a player's screen (no game client in a lab); the PickupEvent itself and
+  Kiln.Gameplay's `ItemPickupEvent` are (the lab below).
+
+### Lab results: items received and moves like a pickup (lab `dev32-itemsreceived-s1`, server 27054986 `d6037fd6…`, a lab bot)
+The published 0.2.0-dev.32.10 server pack with this lane's kiln.items, `mods/tests/items-received-test` and one lab bot
+player (tools/labbot); 34 PASS, 0 FAIL (`/mnt/Dongus/kiln-wave/dev32/out/items-received/lab/s1/lines.txt`):
+```
+PASS A: one ItemsReceivedEvent per item the loot-all moved, with its count (1 event(s))
+PASS A: each from the container (Inventory), with the game's pickup notice, not a mod's
+PASS A: the game's PickupEvent (ItemPickupEvent) for the wood, source = the container
+PASS B: one ItemsReceivedEvent of 5 from the container (... Inventory from 2372141516, by items-received-test)
+PASS B: a default move sends no pickup notice
+PASS B: no ItemPickupEvent for a default move (0)
+PASS C: the event says the game's pickup notice was sent
+PASS C: the game's PickupEvent: 1 ItemPickupEvent(s), source the container, 5 in all
+PASS C gear: one event with the same item entity 4967, Pickup, from the container
+PASS C gear: level 5, rarity Rare
+PASS D: Items.Give with Notify: Pickup (16 received 2 x Wood Logs (0x2b0cf1d5) Created, pickup, by items-received-test)
+PASS E: neither sent an event or a pickup notice
+PASS E: a move out of the player into another container: no event for the player
+```
+Not seen there: the game's walk-over pickup of a loose item (`Spawn.Item` at the bot's feet; the game did not collect it
+within 250 steps: a bot only moves when moved), crafting output and trades into a player, a hosted world.
 
 ## Renaming a container (v9, since 0.2.0-dev.30.3)
 `Items.SetContainerName(entity, name)` renames a chest or other container the way a player's Rename button does: on the

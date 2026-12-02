@@ -57,9 +57,11 @@
 #include "services/kiln_items.h"
 #include "services/kiln_items_inventory_kinds.h"
 #include "services/kiln_items_layout.h"
+#include "services/kiln_items_received.h"
 #include "services/kiln_world.h"
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
+#include "received.h"
 
 using namespace kitems;
 
@@ -486,6 +488,7 @@ void run_move_jobs(const Access& a) {
             continue;
         }
         unsigned long code = 0;
+        ReceivedTag request(batch[i].owner, batch[i].ticket);  // items received: whose move this commit is
         NoteLease note;  // 07 S7
         if (note_wanted()) {
             const KilnEntity holders[2] = {batch[i].job.r.from, batch[i].job.r.to};
@@ -600,6 +603,7 @@ void program_body(void* ctx, const uint64_t* it) {
             if (a.acc[i] != g_access.acc[i] || a.items != g_access.items) return broken("the program's accessors changed");
     }
 
+    ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): this program's commits are kiln.items'
     storage_program(a);
     run_fuel_jobs(a);
     run_move_jobs(a);
@@ -636,6 +640,7 @@ void program_body(void* ctx, const uint64_t* it) {
             a.recipes = reinterpret_cast<void*>(g_api->singleton(g_api->server_world(), KilnStr{"g38_items::RecipeRegistry", 25}));
         const bool lab = notes_lab();
         const uint64_t t0 = lab ? lab_now_ns() : 0;
+        ReceivedTag request(batch[i].owner, batch[i].ticket);  // items received: whose give/take this commit is
         NoteLease note;  // 07 S7
         const bool wanted = note_wanted();
         if (wanted) note.begin(a, &batch[i].job.r.entity, 1);
@@ -1124,6 +1129,7 @@ void poll_world_program() {
 // next server world's program run verifies its accessors and registry again (kiln.world, or the RegisterAllPrograms
 // hook, registers kiln_items into each new server world).
 void drop_world(const char* why) {
+    received_world_closed();  // 0.2.0-dev.32.11: rows of the closed world are not delivered
     {
         std::lock_guard lock(g_mu);
         const uint64_t step = g_step.load();
@@ -1202,6 +1208,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
     storage_pre(tick->step);
     xfer_set_step(tick->step);
+    received_set_step(tick->step);
     instances_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v4: the id counter check, prune
     poll_world_program();
     if (E.wear_ok) toolwear::tick();
@@ -1209,6 +1216,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         toolwear::verify_programs(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     expire();
     deliver();
+    received_deliver();  // 0.2.0-dev.32.11: the rows of the last step's commits, after kiln.items' own results
     sets_pre(tick->step);  // v6: snapshot expiry and stamp resets, before equip_pre hands requests to the program
     equip_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v5
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
@@ -1403,7 +1411,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
 KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
                        uint64_t* out_ticket, bool* caller_pending) {
     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
-                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED;
+                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP;
     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
         r->kind > KILN_MOVE_ALL || (r->flags & ~kAllowed))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1418,6 +1426,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     }
     if (r->kind != KILN_MOVE_STACK && (r->flags & KILN_ITEMS_MOVE_EQUIPPED)) return KILN_ERR_INVALID_ARGUMENT;
     if (!E.move_ok || !E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
+    if ((r->flags & KILN_ITEMS_MOVE_AS_PICKUP) && !E.pickup_move_ok) return KILN_ERR_UNAVAILABLE;  // items.move.pickup off
     const int state = g_program.load();
     if (state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN) return KILN_ERR_UNAVAILABLE;
     MoveRequest q{};
@@ -1531,6 +1540,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_MOVE_WITHIN;  // moves within one owner (0.2.0-dev.32.11); xfer_status ORs its own bits
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
+    if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {
@@ -1550,6 +1560,7 @@ KilnResult KILN_CALL t_cancel(uint64_t ticket) {
 }
 
 void KILN_CALL t_cancel_owner(KilnOwner owner) {
+    received_cancel_owner(owner);  // 0.2.0-dev.32.11
     {
         std::lock_guard lock(g_mu);
         callbacks::cancel_owner(g_callbacks, owner);
@@ -2260,6 +2271,34 @@ void resolve() {
         E.area_deposit = area;
         E.move_ok = E.tx_ok && feat("items.move") && qs && mv;
         E.transfer_ok = E.tx_ok && feat("items.transfer") && qs && area != 0;
+        // 0.2.0-dev.32.11 (docs/re/items.md section 25): items received (a hook on the commit reads the op list) and moves
+        // like a pickup (a committing move arms the commit's pickup notice). Every offset must lie inside its record.
+        {
+            int64_t put_moved = 0, take_moved = 0, take = 0, pickup = 0;
+            const bool op = cst("items/op.type", &E.op_type) && cst("items/op.item", &E.op_item) &&
+                            cst("items/op.amount", &E.op_amount) && cst("items/op.pide", &E.op_pide) &&
+                            cst("items/op.stride", &E.op_stride) && cst("items/op.put_moved", &put_moved) &&
+                            cst("items/op.take_moved", &take_moved) && cst("items/op.take", &take) && E.op_stride > 0 &&
+                            E.op_type < E.op_stride && E.op_item + 4 <= E.op_stride && E.op_amount + 2 <= E.op_stride &&
+                            E.op_pide + 4 <= E.op_stride && put_moved > 0 && put_moved < 256 && take_moved > 0 &&
+                            take_moved < 256 && take > 0 && take < 256;
+            E.op_put_moved = static_cast<uint8_t>(put_moved);
+            E.op_take_moved = static_cast<uint8_t>(take_moved);
+            E.op_take = static_cast<uint8_t>(take);
+            const bool words = cst("items/tx.flags", &E.tx_flags) && cst("items/tx.source", &E.tx_source) &&
+                               cst("items/tx.pickup", &pickup) && pickup > 0 && pickup < 256 && E.tx_flags > 0 &&
+                               E.tx_flags < E.tx_size && E.tx_source > 0 && E.tx_source + 4 <= E.tx_size &&
+                               E.tx_operator + 4 <= E.tx_size;
+            E.tx_pickup = static_cast<uint8_t>(pickup);
+            const bool guards = cst("items/tx.guard_flags", &E.tx_guard_flags) && cst("items/tx.empty_state", &E.tx_empty_state) &&
+                                cst("items/tx.touched_count", &E.tx_touched_count) && E.tx_guard_flags == E.tx_flags &&
+                                E.tx_empty_state > 0 && E.tx_touched_count > 0 && E.tx_touched_count + 8 <= E.tx_size;
+            E.received_ok = E.tx_ok && feat("items.received") && op && words && guards && E.component_map_find;
+            E.pickup_move_ok = E.move_ok && feat("items.move.pickup") && words && cst("items/tx.knowledge", &E.tx_knowledge) &&
+                               E.tx_knowledge > 0 && E.tx_knowledge + 8 <= E.tx_size;
+            LOGI("items received (kiln.items.received): %s; moves like a pickup (KILN_ITEMS_MOVE_AS_PICKUP): %s",
+                 E.received_ok ? "on" : "OFF (items.received)", E.pickup_move_ok ? "on" : "OFF (items.move.pickup)");
+        }
         // EMBER #1 (feature items.transfer.sort): three sites in the game's sort where a keep rule's stack stays in its
         // slot; the frame offsets must look like the sort handler's (the page array below rbp, the transaction above it)
         {
@@ -2497,6 +2536,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);
+    // kiln.items.received (0.2.0-dev.32.11): published also where the feature is off (listen says UNAVAILABLE, status why)
+    api->register_service(owner, KilnStr{KILN_ITEMS_RECEIVED_SERVICE, std::strlen(KILN_ITEMS_RECEIVED_SERVICE)}, &kReceivedTable);
     // kiln.items.layout (0.2.0-dev.32.1, issue 168): published also where layouts are off (status says why)
     api->register_service(owner, KilnStr{KILN_ITEMS_LAYOUT_SERVICE, std::strlen(KILN_ITEMS_LAYOUT_SERVICE)}, &kLayoutTable);
     return api->register_service(owner, KilnStr{KILN_ITEMS_SERVICE, std::strlen(KILN_ITEMS_SERVICE)}, &kTable);

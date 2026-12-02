@@ -175,12 +175,20 @@ struct Env {
     uintptr_t (*template_component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
     uintptr_t (*singleton)(uintptr_t world, const char* name) = nullptr;
     bool (*call_permissions)(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) = nullptr;
+    // ---- kiln.map v2 (ui_map.cpp, 0.2.0-dev.32.11, GitHub issue 178) ----
+    // keen::HudScreenType's value of `name` on the running build (kiln.types by name); -1 = not there (no kiln.types).
+    int64_t (*hud_value)(const char* name) = nullptr;
+    // The game's toggleHudScreen fn(ctx, type) under a structured-exception guard; false = it faulted.
+    bool (*call_map_toggle)(uintptr_t fn, uintptr_t ctx, uint8_t type) = nullptr;
+    // A map request's done callback under a structured-exception guard: false = it faulted.
+    bool (*call_map_done)(KilnMapDoneFn fn, const KilnMapResult* result, void* user) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
 // kiln.map v1 (ui_map.cpp): the world map's view of each UI frame (list kListMap: its installer, row map.view)
 const KilnMapApi* map_table();
 void map_reset_for_tests();  // reset_for_tests() and the map's own state (host tests only)
+void map_owner_retired(KilnOwner owner);  // kiln.map v2: its requests go without a call
 const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();

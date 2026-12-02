@@ -77,7 +77,8 @@
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
       "2": { "wrap": "method" },
-      "3": { "wrap": "method" }
+      "3": { "wrap": "method" },
+      "4": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }

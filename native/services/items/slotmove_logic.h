@@ -4,7 +4,7 @@
 // swap), the check of the owner's pages after it, and the ledger. engine.cpp (run_move_within_impl) feeds it the pages
 // read through the program's accessors; tests/slotmove_logic_test.cpp runs it on the host (no Wine, no game).
 //
-// The game's side (docs/re/items.md section 25): a player's drag inside an inventory is the slot transfer
+// The game's side (docs/re/items.md section 26): a player's drag inside an inventory is the slot transfer
 // (items/SlotTransfer) between two cells. Two plain stacks of one item merge up to the max stack (the rest stays); an empty
 // cell takes the stack (or part of it); anything else swaps when the whole stack moves (mode 0) and is refused for part of
 // a stack. Gear moves with its item entity, never destroyed.
@@ -17,7 +17,7 @@
 
 static_assert(KILN_ITEMS_MOVE_WITHIN == 0x40u && KILN_ITEMS_HAS_MOVE_WITHIN == 0x08u, "kiln_items.h: moves within one owner");
 static_assert((KILN_ITEMS_MOVE_WITHIN & (KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
-                                         KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED)) == 0,
+                                         KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP)) == 0,
               "KILN_ITEMS_MOVE_WITHIN is a bit of its own");
 
 namespace kitems::within {

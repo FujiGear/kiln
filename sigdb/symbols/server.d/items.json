@@ -244,6 +244,50 @@
         { "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 56 48 8D AC 24 A8 FC FF FF" }
       ]
     },
+    "@items/InventoryCommit.events": {
+      "comment": "items received (0.2.0-dev.32.11): the commit's one call of the function that sends its events (postCommitEvents, items/CommitEvents) at its end; its only other caller is InventoryRollback, after clearing the pickup bit. Server 26430253 0x1b0947 (+0x10e7) -> 0x1b8820; the same offset on server 27054986 and clients 26430625, 27054636, 27063612 (docs/re/items.md section 25)",
+      "find": [
+        { "scope": { "symbol": "items/InventoryCommit", "size": 4608 }, "pattern": "49 8B CD E8 {items/CommitEvents:rel32} 33 C0 48 8D 4D ?? 45 33 C0 49 89 45 00" }
+      ]
+    },
+    "@items/CommitEvents.arrivals": {
+      "comment": "items received: what the game itself counts as an item arriving. CommitEvents' first loop over the op list (tx + items/tx.ops, stride items/op.stride): an op whose kind byte (+items/op.type) is items/op.put_moved (putItems, the second half of a slot transfer) or 0 (test al,al: putStack, a created item) is an arrival (item-obtained knowledge, then PickupEvent). Server 26430253 0x1b8860 / 0x1b8992",
+      "find": [
+        { "scope": { "symbol": "items/CommitEvents", "size": 1408 }, "pattern": "48 8B 9F {items/tx.ops:d32} 49 03 DE 0F B6 43 {items/op.type:d8} 3C {items/op.put_moved:d8} 74 08 84 C0 0F 85" },
+        { "scope": { "symbol": "items/CommitEvents", "size": 1408 }, "pattern": "48 FF C6 49 83 C6 {items/op.stride:d8} 48 3B B7 ?? ?? 00 00 0F 82" }
+      ]
+    },
+    "@items/CommitEvents.pickup": {
+      "comment": "items received / move like a pickup: CommitEvents sends PickupEvent only while the transaction's flags (tx + items/tx.flags) have the pickup bit items/tx.pickup, and only for an arrival (the same kind test). Server 26430253 0x1b8b24",
+      "find": [
+        { "scope": { "symbol": "items/CommitEvents", "size": 1408 }, "pattern": "F6 87 {items/tx.flags:d32} {items/tx.pickup:d8} 0F 84 ?? ?? ?? ?? 41 0F B6 46 {items/op.type:d8} 3C {items/op.put_moved:d8} 74 08 84 C0" }
+      ]
+    },
+    "@items/CommitEvents.fields": {
+      "comment": "items received: the PickupEvent CommitEvents fills: item = op + items/op.item, count = u16 op + items/op.amount, receiver = tx + items/tx.operator, source = tx + items/tx.source. Server 26430253 0x1b8cc4",
+      "find": [
+        { "scope": { "symbol": "items/CommitEvents", "size": 1408 }, "pattern": "41 8B 4E {items/op.item:d8} 89 48 14 41 0F B7 46 {items/op.amount:d8} 89 42 18 8B 87 {items/tx.operator:d32} 89 42 1C 8B 87 {items/tx.source:d32} 89 42 20" }
+      ]
+    },
+    "@items/TakeItems.op": {
+      "comment": "items received: takeItems (the first half of a slot transfer, quick stack, move all and the sort; it follows InventoryTxInit in the image on every approved build, +0x224..+0x234) queues op kind items/op.take_moved with the item, the amount and, for gear, the item entity (+items/op.pide). Server 26430253 0x1b9534 / 0x1b9586",
+      "find": [
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 1024 }, "pattern": "48 89 18 8B 0E 89 48 {items/op.item:d8} 66 44 89 60 {items/op.amount:d8} C6 40 {items/op.type:d8} {items/op.take_moved:d8} 41 F6 85" },
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 1024 }, "pattern": "8B 46 08 41 89 47 {items/op.pide:d8} 8B 46 08 89 44 24" }
+      ]
+    },
+    "@items/InventoryRemoveItems.take": {
+      "comment": "items received: removeItems' take (takeFromSlotById, +0x3ad on every approved build) queues op kind items/op.take. Server 26430253 0x1b113d",
+      "find": [
+        { "scope": { "symbol": "items/InventoryRemoveItems", "size": 1536 }, "pattern": "66 44 89 78 {items/op.amount:d8} C6 40 {items/op.type:d8} {items/op.take:d8} 44 3B BC 24" }
+      ]
+    },
+    "@items/InventoryTxInit.pickup": {
+      "comment": "move like a pickup: InventoryTxInit copies the setup's knowledge queue (setup + items/setup.knowledge -> tx + items/tx.knowledge) and its source entity (setup + items/setup.source -> tx + items/tx.source) last, after the operator. Server 26430253 0x1b9436",
+      "find": [
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 82 {items/setup.knowledge:d32} 48 89 81 {items/tx.knowledge:d32} 8B 82 ?? ?? 00 00 89 81 ?? ?? 00 00 8B 82 {items/setup.source:d32} 89 81 {items/tx.source:d32} C3" }
+      ]
+    },
     "items/SortTxReady": {
       "comment": "the game's sort (gameplay/InventorySort, the SortInventoryAction handler): the instruction after its own transaction's init (items/InventoryTxInit), r14 the program context, the transaction at rbp + items/sort.tx. kiln.items reads the sorted inventory there and which of its slots transfer rules keep (EMBER #1; docs/re/items.md section 13). Server 26430253 0x19f632, client 26430625 0x3fe352",
       "find": [
@@ -429,7 +473,20 @@
     "items/attr.fuel": { "min_votes": 1 },
     "items/attr.fuel_max": { "min_votes": 1 },
     "items/attr.level": { "min_votes": 1 },
-    "items/attr.level_max": { "min_votes": 1 }
+    "items/attr.level_max": { "min_votes": 1 },
+    "items/op.type": { "min_votes": 4 },
+    "items/op.put_moved": { "min_votes": 2 },
+    "items/op.take_moved": { "min_votes": 1 },
+    "items/op.take": { "min_votes": 1 },
+    "items/op.item": { "min_votes": 2 },
+    "items/op.amount": { "min_votes": 3 },
+    "items/op.pide": { "min_votes": 1 },
+    "items/op.stride": { "min_votes": 1 },
+    "items/tx.pickup": { "min_votes": 1 },
+    "items/tx.source": { "min_votes": 2 },
+    "items/setup.source": { "min_votes": 1 },
+    "items/tx.knowledge": { "min_votes": 1 },
+    "items/setup.knowledge": { "min_votes": 1 }
   },
   "features": {
     "items.give_equip": {
@@ -477,6 +534,23 @@
     },
     "items.transfer": {
       "symbols": ["items/QuickStack", "items/MoveAll", "items/AreaDeposit"]
+    },
+    "items.received": {
+      "comment": "items received (0.2.0-dev.32.11): a hook on the game's inventory commit reads each committed transaction's op list (arrivals the way CommitEvents counts them, takes) and the commit's own rollback guards (@items/CommitGuards)",
+      "symbols": ["items/InventoryCommit", "@items/InventoryCommit.events", "items/CommitEvents", "@items/CommitEvents.arrivals",
+                  "@items/CommitEvents.pickup", "@items/CommitEvents.fields", "@items/TakeItems.op", "@items/InventoryRemoveItems.take",
+                  "@items/CommitGuards", "items/ReadOther", "items/JobStorage"],
+      "constants": ["items/tx.ops", "items/tx.flags", "items/tx.operator", "items/tx.source", "items/tx.pickup", "items/op.type",
+                    "items/op.put_moved", "items/op.take_moved", "items/op.take", "items/op.item", "items/op.amount", "items/op.pide",
+                    "items/op.stride", "items/tx.guard_flags", "items/tx.empty_state", "items/tx.touched_count"]
+    },
+    "items.move.pickup": {
+      "comment": "move like a pickup (0.2.0-dev.32.11, MoveOptions.AsPickup): a committing move arms the commit's pickup notice (the pickup bit, operator, source, knowledge queue), so CommitEvents sends the game's PickupEvent",
+      "requires": ["items.move"],
+      "symbols": ["@items/InventoryTxInit.fields", "@items/InventoryTxInit.pickup", "@items/InventoryCommit.events", "items/CommitEvents",
+                  "@items/CommitEvents.pickup", "@items/CommitEvents.fields"],
+      "constants": ["items/tx.flags", "items/tx.pickup", "items/tx.operator", "items/tx.source", "items/tx.knowledge", "items/setup.source",
+                    "items/setup.knowledge"]
     },
     "items.transfer.sort": {
       "comment": "the game's sort leaves the stacks of transfer keep rules in place (EMBER #1): three mid hooks in its handler, installed with the transfer hooks",

@@ -104,6 +104,12 @@ public sealed record MapView
     /// <summary>The map is the in-game menu's map tab (true) or the map screen M opens (false).</summary>
     public bool InMenuTab => Data.HudScreen == 4;
 
+    /// <summary>The map's screen this view is of: a handle that <see cref="Map.Close(MapScreen)"/> and the other map
+    /// controls check, so they do nothing once the player closed this map or opened another (a <see cref="MapClick"/>'s
+    /// view carries the screen it was made on). <see cref="MapScreen.None"/> where this Kiln cannot tell (a kiln-core
+    /// without kiln.map v2). Since 0.2.0-dev.32.11.</summary>
+    public MapScreen Screen => Data.Generation != 0 ? new MapScreen(Data.Session, Data.Generation) : MapScreen.None;
+
     /// <summary>The world position under the game's own mouse cursor as the game kept it that frame, or null (a
     /// controller drives the map, or the build gave Kiln no cursor).</summary>
     public WorldPosition? GameCursor => Data.HasCursor ? new WorldPosition(Data.CursorX, 0, Data.CursorZ) : null;
