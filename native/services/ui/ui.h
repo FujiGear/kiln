@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string_view>
 
 #include "kiln_api.h"
 #include "overlay_mode.h"
@@ -110,10 +111,12 @@ extern std::atomic<uint32_t> g_render_demand;  // kiln.render acquire_frames han
 extern std::atomic<uint32_t> g_footer_demand;  // Kiln's mark next to its line in the main menu's footer (menu_footer.cpp)
 extern std::atomic<uint32_t> g_graphics_demand;  // the graphics readout (graphics.cpp)
 extern std::atomic<uint32_t> g_chat_completion_demand; // focused native slash-command suggestions (issue #44)
+extern std::atomic<uint32_t> g_chat_click_demand;      // clickable Kiln lines in a chat that frees the mouse (chat_click.cpp)
 inline bool want_draw() {
     return overlay_draws() && (capturing() || g_demand.load(std::memory_order_relaxed) > 0 || g_render_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_footer_demand.load(std::memory_order_relaxed) > 0 || g_graphics_demand.load(std::memory_order_relaxed) > 0 ||
-                                    g_chat_completion_demand.load(std::memory_order_relaxed) > 0);
+                                    g_chat_completion_demand.load(std::memory_order_relaxed) > 0 ||
+                                    g_chat_click_demand.load(std::memory_order_relaxed) > 0);
 }
 bool in_frame();  // the calling thread is inside the overlay frame's callbacks (drawing calls work)
 
@@ -129,6 +132,11 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io);  // internal managed sn
 KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snapshot/mouse selection, NOT a game call
 int chat_env_switch(const char* name);            // an environment switch: 1 or 0, else -1 (chat_input_probe.cpp)
 bool chat_kiln_json_option(const char* key, bool fallback);  // kiln.json "ui": {key: bool}, read now (chat_setting.h)
+long long chat_kiln_json_number(const char* key, long long fallback);  // kiln.json "ui": {key: integer}, read now
+// The chat field with typing focus after this UI frame (1 HUD, 2 Social) and its rectangle in overlay pixels; false: none.
+// Game's UI thread, after chat_input_frame_end (chat_click.cpp).
+bool chat_field_focus(uint32_t* field, float px[4]);
+bool chat_field_geometry();  // the chat field's rectangle is followed at all (Tab completion or the history's search on)
 // ---- chat_offline.cpp (lane chat-offline: the game's own chat in an offline world) ----
 bool chat_offline_install();                       // game_install: feature chat.ui.offline, its three mid hooks
 KilnResult chat_offline_io(KilnUiChatSearch* io);  // Kiln.Ui's private ops 4 and 5 on the chat_search slot
@@ -140,6 +148,35 @@ void chat_rich_after_frame();    // game's UI thread, after each UI frame: pins,
 void chat_rich_exit();           // on_unload: the crash guard's marker goes
 KilnResult chat_lines_io(KilnUiChatLines* io);  // internal Kiln.Ui RichLine feed and Caps flags, NOT a game call
 
+// ---- chat_click.cpp (GitHub issue 44 phase 3: clickable Kiln lines in the game's chat; S3.1 geometry and hover) ----
+bool chat_click_install();                     // game_install, after chat_rich_install and chat_log_install
+void chat_click_after_frame(uintptr_t sys10);  // game's UI thread, after chat_input_frame_end: rectangles, checks, publish
+KilnResult chat_click_io(KilnUiChatLines* io); // chat_lines op 5 (rects)
+uint32_t chat_click_features();                // KILN_UI_CHAT_FEATURE_CLICK while clickable lines are on
+uint32_t chat_click_changes();                 // moves whenever chat_click_features() changes
+
+// ---- chat_log.cpp (GitHub issue 44 phase 4: the chat log's store, S4.1; memory only) ----
+bool chat_log_install();                       // game_install: its ChatLogAdd link, unless switched off
+bool chat_log_on();
+size_t chat_log_pending();                     // lines that may still learn a name or drawn text (any thread, cheap)
+// A line the game drew (UI thread, chat_click.cpp's LineRender hook): its fields, raw text and name, the drawn markup.
+void chat_log_drawn(uint8_t type, uint32_t tag1, uint32_t tag2, uint64_t account, bool own, std::string_view text,
+                    std::string_view name, std::string_view markup);
+void chat_log_session(uint32_t link);          // chat_lines reset: the server link changed (a separator)
+void chat_log_rich(uint32_t link, const uint8_t* body, size_t len);  // chat_lines put, a RichLine body that decoded
+KilnResult chat_log_io(KilnUiChatLines* io);   // chat_lines ops 6 (read) and 7 (clear)
+uint32_t chat_log_features();                  // KILN_UI_CHAT_FEATURE_LOG while the log is on
+uint32_t chat_log_changes();
+// While one lives on a thread, a line Kiln adds to the client's chat itself (ChatLogAdd from any caller) goes into the
+// chat log as a local line (DESIGN 3.1 seam 1, for a future local-line adder; the chat log takes only the client's
+// server-line handler's lines otherwise).
+struct ChatLogLocalLine {
+    ChatLogLocalLine();
+    ~ChatLogLocalLine();
+    ChatLogLocalLine(const ChatLogLocalLine&) = delete;
+    ChatLogLocalLine& operator=(const ChatLogLocalLine&) = delete;
+};
+
 // The window procedure's one hook point for the game's chat field (input.cpp calls it on the window thread, before
 // Kiln's own key handling). Set by chat_input_probe_install while chat history or its diagnostic runs; null otherwise,
 // and in the input.cpp host harnesses, which do not link chat_input_probe.cpp.
@@ -150,6 +187,11 @@ struct ChatInputSink {
     void (*blur)();                                                      // the window lost focus / the game was deactivated
 };
 void input_set_chat_sink(const ChatInputSink* sink);  // input.cpp; the sink must live for the process
+// The chat field's controller buttons (lane chat-pad): a pad press or release (kiln.ui's pad codes, pad_keys.h; `mods`:
+// the shoulders and triggers held) while Kiln does not have the input; true keeps a press from the game until its
+// release. Called on the game's pad polling threads. input.cpp; null turns it off.
+using ChatPadFn = bool (*)(uint32_t vk, uint32_t mods, bool down);
+void input_set_chat_pad(ChatPadFn fn);
 
 // ---- input.cpp ----
 void input_install_iat();       // SetCursorPos / ClipCursor slots of the game exe (plugin main)
@@ -180,7 +222,8 @@ bool keys_mouse_wanted();                  // a subscriber gets mouse presses (a
 // 0.2.0-dev.30.5: to the subscribers whose flags hold `need` (0 = every one: a keyboard key); true = one of them took it.
 // Since 0.2.0-dev.31.13 a new press goes to the owning subscribers first (input_own.cpp): one that takes it owns it, and
 // none of the subscribers gets it. `controller`: a pad's XInput user (KILN_UI_KEYS_PAD), 0 otherwise.
-bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller = 0);
+// Optional chat pad sink: after a new owner's offer, before ordinary key subscribers (never during capture).
+bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller = 0, ChatPadFn chat = nullptr);
 bool keys_pad_wanted();                    // a subscriber gets pad presses (KILN_UI_KEYS_PAD; any thread)
 // A key Kiln makes itself is dispatched on this thread while on (input_synth_escape): keys_dispatch_to never offers it to
 // the owning subscribers (kiln.ui.input). Returns the previous value (to restore).

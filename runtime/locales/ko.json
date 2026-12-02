@@ -37,13 +37,31 @@
   "chat": {
     "completion": {
       "title": "명령어 추천",
-      "hint": "Tab: 자동 완성 · Esc: 닫기"
+      "hint": "Tab: 자동 완성 · Esc: 닫기",
+      "hint_pad": "{next}: 자동 완성 · {back}: 닫기"
     },
     "search": {
       "title": "채팅 기록 검색",
       "hint": "Ctrl+R: 더 이전 · Ctrl+Shift+R: 더 최근 · Enter/Tab: 사용 · Esc: 취소",
       "query": "검색",
       "none": "일치하는 기록이 없습니다"
+    },
+    "click": {
+      "run": "클릭하여 {0} 실행",
+      "suggest": "클릭하여 {0}을(를) 채팅 입력란에 넣기",
+      "copy": "클릭하여 복사",
+      "url": "클릭하여 {0} 링크 열기",
+      "callback": "클릭: {0}",
+      "commands": "클릭하여 명령어 목록 열기",
+      "several": "클릭하여 {0}개 선택지 보기",
+      "label": {
+        "run": "실행",
+        "suggest": "채팅에 넣기",
+        "copy": "복사",
+        "url": "링크 열기",
+        "callback": "사용",
+        "commands": "명령어 목록"
+      }
     }
   },
   "language": {

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+// The chat's hints for a controller (lane chat-pad, GitHub #44 phase 5): with a controller used last, the completion
+// list's hint names the controller's buttons that do its keys' work in the game's chat field (native/services/ui/
+// chat_keys.h Router::pad: RB completes as Tab, B closes the list as Esc), in the glyph family's words. Render thread.
+#pragma warning disable KILNX033 // UiWidgetInput / UiGlyphFamily: Kiln's own experimental surface
+
+namespace Kiln;
+
+internal static class ChatPadHints
+{
+    /// <summary>The names of the buttons that complete (XInput's RB) and close the list (XInput's B, the east face
+    /// button: the Switch's A).</summary>
+    internal static (string Next, string Back) Buttons(UiGlyphFamily family) => family switch
+    {
+        UiGlyphFamily.PlayStation => ("R1", "Circle"),
+        UiGlyphFamily.Switch => ("R", "A"),
+        _ => ("RB", "B"),
+    };
+
+    /// <summary>The completion list's hint: the controller's buttons when it was used last, else the keys.</summary>
+    internal static string Completion(in UiWidgetInput input) =>
+        Completion(input, input.Device == UiInputDevice.Gamepad && UiNative.ChatPadEnabled());
+
+    // The native switch is authoritative (including environment overrides); older native code fails closed.
+    internal static string Completion(in UiWidgetInput input, bool padEnabled)
+    {
+        if (input.Device != UiInputDevice.Gamepad || !padEnabled) return KilnText.T("chat.completion.hint");
+        var (next, back) = Buttons(input.Glyphs);
+        return KilnText.T("chat.completion.hint_pad", ("next", next), ("back", back));
+    }
+}

@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "services/kiln_screen.h"
@@ -22,6 +23,33 @@ struct BackdropFrame {
     uint32_t mode = KILN_SCREEN_BACKDROP_NONE;  // what was asked for: BLUR or DIM (the pass may draw BLUR as DIM)
     float weight = 0;                          // fade level x strength, 0..1
     GpuLook look{};
+    double now = 0;    // the frame's time (compose's), for the blur's temporal smoothing and its exposure levelling's frame times
+    uint64_t run = 0;  // which showing this is: a new one each time it fades in from nothing (the menu opens), 0 before the first
+};
+
+// The blur's temporal smoothing (since 0.2.0-dev.32.11): chain.cpp keeps last frame's blurred eighth and blends each new one into it, so
+// that lightning or a flicker in the scene behind the menu becomes a slow drift. The default time constant, in seconds;
+// kiln/config/screen.json "backdropSmoothing" changes it (false or 0: off, every frame its own blur as before).
+constexpr float kBackdropSmoothSeconds = 0.6f;
+// The configured time constant made safe: NaN reads as the default, the rest into 0..5 s.
+float sanitize_smooth_seconds(float seconds);
+// "backdropSmoothing" in screen.json's text with its white space removed: absent or true the default, false 0, a number its seconds
+// (sanitized); anything else the default.
+float smooth_seconds_from_config(const std::string& compact_json);
+
+// The smoothing's blend factor, frame by frame: how much of this frame goes into the kept eighth. Frame-rate independent: 1 - exp(-dt /
+// seconds) with dt the time since the last frame went in, so what is left of an old picture after a time T is exp(-T / seconds) at any
+// frame rate. 1 (write over, nothing kept) for the first frame after reset, of a new showing (run), with the clock gone back, or with the
+// smoothing off. Only the render thread.
+class Settle {
+public:
+    float next(double now, uint64_t run, float seconds);
+    void reset() { kept_ = false; }  // the kept eighth is gone or stale: new images, a frame drawn without the blur
+
+private:
+    bool kept_ = false;
+    uint64_t run_ = 0;
+    double last_ = 0;
 };
 
 // The game's frosted glass: highlights soft-clipped from 0.6 with a 0.4 shoulder before the blur (data/frosted-glass.json of the
@@ -66,6 +94,7 @@ private:
     float shown_ = 0;      // level_ x strength at the last compose
     bool started_ = false;
     double last_ = 0;
+    uint64_t run_ = 0;  // BackdropFrame::run of the showing in progress
 };
 
 }  // namespace kscreen

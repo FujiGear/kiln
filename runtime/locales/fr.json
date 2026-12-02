@@ -38,13 +38,31 @@
   "chat": {
     "completion": {
       "title": "Suggestions de commandes",
-      "hint": "Tab : compléter · Échap : fermer"
+      "hint": "Tab : compléter · Échap : fermer",
+      "hint_pad": "{next} : compléter · {back} : fermer"
     },
     "search": {
       "title": "Recherche dans l'historique du chat",
       "hint": "Ctrl+R : plus ancien · Ctrl+Maj+R : plus récent · Entrée/Tab : utiliser · Échap : annuler",
       "query": "Recherche",
       "none": "Aucune correspondance dans l'historique"
+    },
+    "click": {
+      "run": "Cliquer pour exécuter {0}",
+      "suggest": "Cliquer pour mettre {0} dans le chat",
+      "copy": "Cliquer pour copier",
+      "url": "Cliquer pour ouvrir un lien vers {0}",
+      "callback": "Clic : {0}",
+      "commands": "Cliquer pour ouvrir la liste des commandes",
+      "several": "Cliquer pour {0} choix",
+      "label": {
+        "run": "Exécuter",
+        "suggest": "Mettre dans le chat",
+        "copy": "Copier",
+        "url": "Ouvrir le lien",
+        "callback": "Utiliser",
+        "commands": "Liste des commandes"
+      }
     }
   },
   "language": {

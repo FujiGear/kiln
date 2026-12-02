@@ -1225,6 +1225,12 @@ public static class Commands
     private static void HelpList(CommandContext ctx)
     {
         var list = List(ctx.Source);
+        // a Kiln client with clickable lines gets pages with prev/next/browse (#44 phase 3); everyone else today's lines
+        if (HelpPages.Paged(ctx.Source))
+        {
+            HelpPages.Reply(ctx, list, 1);
+            return;
+        }
         var sb = new StringBuilder("Commands:");
         var lines = new List<string>();
         foreach (var c in list)
@@ -1246,6 +1252,11 @@ public static class Commands
     {
         var name = ctx.Get<string>("command").TrimStart(Prefix.ToCharArray());
         var info = Find(name);
+        if (info is null && HelpPages.PageNumber(name) is { } page && !ctx.TryGet<string>("sub", out _) && HelpPages.Paged(ctx.Source))
+        {
+            HelpPages.Reply(ctx, List(ctx.Source), page);
+            return;
+        }
         if (info is null || !Allowed(ctx.Source, info)) ctx.Fail($"no command '{Prefix}{name}'");
         var head = $"{Prefix}{info!.Name}{(info.Description.Length > 0 ? " - " + info.Description : "")}" +
                    (info.Aliases.Count > 0 ? $" (also {string.Join(", ", info.Aliases.Select(a => Prefix + a))})" : "");

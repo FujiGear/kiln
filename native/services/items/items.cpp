@@ -146,6 +146,10 @@ static_assert(sizeof(KilnItemsReplaceRequest) == 72 && offsetof(KilnItemsReplace
               offsetof(KilnItemsReplaceRequest, reserved) == 68);
 static_assert(KILN_ITEMS_REPLACE_SOCKET_NONE == 0u && KILN_ITEMS_REPLACE_SOCKET_EMPTY == 1u);
 static_assert(KILN_ITEMS_REPLACE_LINKED == 0x4000u && KILN_ITEMS_HAS_REPLACE_LINKED == 0x10u);
+// 0.2.0-dev.32.11 (checked-take): a take that never destroys a socketed gem
+static_assert(sizeof(KilnItemsCheckedTakeRequest) == 48 && offsetof(KilnItemsCheckedTakeRequest, stamp) == 40 &&
+              offsetof(KilnItemsCheckedTakeRequest, reserved) == 44);
+static_assert(KILN_ITEMS_TAKE_CHECKED == 0x8000u && KILN_ITEMS_HAS_CHECKED_TAKE == 0x20u && KILN_ITEMS_GEM_SOCKETED == 11);
 static_assert(sizeof(KilnSetRequestV1) == 56 && offsetof(KilnSetRequestV1, entries) == 16 && offsetof(KilnSetRequestV1, process_session) == 40);
 static_assert(sizeof(KilnSetSlotValueV1) == 32 && sizeof(KilnSetChangeV1) == 72);
 static_assert(sizeof(KilnSetResultV1) == 1760 && offsetof(KilnSetResultV1, ticket) == 16 && offsetof(KilnSetResultV1, player) == 48 &&
@@ -1254,7 +1258,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if (!r || r->size < sizeof(KilnItemsRequest) || r->entity == 0 || r->item == 0 || r->count == 0 ||
         r->count > kMaxCount)
         return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t allowed = take ? (KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_DRY_RUN)
+    const uint32_t allowed = take ? (KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_DRY_RUN | KILN_ITEMS_TAKE_CHECKED)
                                   : (KILN_ITEMS_LEVEL | KILN_ITEMS_RARITY | KILN_ITEMS_ALL_OR_NOTHING |
                                      KILN_ITEMS_NOTIFY | KILN_ITEMS_NO_MERGE | KILN_ITEMS_DRY_RUN | KILN_ITEMS_RECIPE |
                                      KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT | KILN_ITEMS_GEM_SLOT_ANY |
@@ -1286,6 +1290,15 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if (r->slot && ((r->slot >> 40) != 0 || KILN_SLOT_INDEX(r->slot) > 7 || KILN_SLOT_INVENTORY(r->slot) == 0))
         return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_EXACT_SLOT) && !r->slot) return KILN_ERR_INVALID_ARGUMENT;
+    // checked-take (0.2.0-dev.32.11): exact slot only; a KilnItemsCheckedTakeRequest may name the item entity's stamp
+    const bool checked = take && (r->flags & KILN_ITEMS_TAKE_CHECKED) != 0;
+    uint32_t take_stamp = 0;
+    if (checked) {
+        if (!checked_take_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
+        if (r->size >= sizeof(KilnItemsCheckedTakeRequest))
+            take_stamp = reinterpret_cast<const KilnItemsCheckedTakeRequest*>(r)->stamp;
+        if (take_stamp && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the item is checked against
+    }
     if (!E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
     const int state = g_program.load();
     if (state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN) return KILN_ERR_UNAVAILABLE;
@@ -1304,6 +1317,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         q.job.old_stamp = rr->old_stamp;
         q.job.old_socket = rr->old_socket;
     }
+    if (checked) q.job.old_stamp = take_stamp;
     q.submitted = g_step.load();
     {
         std::lock_guard lock(g_mu);
@@ -1569,6 +1583,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.11: give takes the declared replacement
+    out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {

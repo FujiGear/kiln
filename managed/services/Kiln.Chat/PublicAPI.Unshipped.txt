@@ -112,3 +112,10 @@ static Kiln.ChatText.Player(Kiln.PlayerRef player) -> Kiln.ChatText!
 static Kiln.ChatTextStyle.operator !=(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
 static Kiln.ChatTextStyle.operator ==(Kiln.ChatTextStyle left, Kiln.ChatTextStyle right) -> bool
 static Kiln.ChatText.TryParse(string! markup, out Kiln.ChatText! text, out string? error) -> bool
+Kiln.ChatClick
+Kiln.ChatClick.Player.get -> Kiln.ChatPlayer!
+Kiln.ChatClick.PlayerName.get -> string!
+Kiln.ChatClick.PlayerRef.get -> Kiln.PlayerRef
+Kiln.ChatClick.UsesLeft.get -> int
+Kiln.ClickKind.Callback = 4 -> Kiln.ClickKind
+static Kiln.ClickAction.Callback(System.Action<Kiln.ChatClick!>! onClick, int uses = 1, System.TimeSpan? ttl = null) -> Kiln.ClickAction!

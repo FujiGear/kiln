@@ -12,6 +12,9 @@
 //   4 UP     a bilinear read of the level below at twice its size; the last one writes the swapchain image, alpha = weight for the fade
 // Dim only:
 //   5 DIM    the frame's copy, decoded, the look, mixed with the picture by weight, encoded: one full-size step
+// The blur's exposure levelling (exposure.h), between the last halving and the Gaussian:
+//   6 MEASURE the eighth (linear, soft-clipped) into a 16x16 grid: each texel the mean log2 luminance of its block of the eighth (r) and
+//            how many texels that block has (g), copied back to the host; the look's gain then carries the levelling (chain.cpp)
 //
 // decode and encode are screen.hlsl's (the same transfer values), with the transfer passed in, and one more: 3, scRGB read with HDR10's
 // SDR white (chain.cpp kTransferScrgb), so that the soft clip and the look are the same light on both HDR swapchains.
@@ -46,6 +49,9 @@ static const float3x3 FromRec2020 = float3x3(
     -0.0181508, -0.1005789, 1.1187297);
 // exp(-k*k / (2 * 1.2 * 1.2)) for k = 0..4, divided by their sum over -4..4: the game's frosted glass, sigma 1.2
 static const float Gauss[5] = { 0.33249028, 0.23495369, 0.08290719, 0.01460860, 0.00128538 };
+// the measure step's grid (exposure.h kExposureGrid) and the luminance it floors at before its log2 (kExposureLog2Min)
+static const int Grid = 16;
+static const float LumFloor = 1.0 / 4096.0;
 
 float3 srgb_decode(float3 v)
 {
@@ -147,6 +153,21 @@ float4 ps_main(float4 position : SV_Position) : SV_Target0
         // texel centres line up with the halvings: this texel's centre, in the level below's texels, is half its own
         float2 uv = position.xy * 0.5 / pc.source;
         return float4(src.SampleLevel(linearClamp, uv, 0.0).rgb, pc.weight);
+    }
+    if (pc.stage == 6)
+    {
+        // block p of the grid over the source: [p * n / Grid, (p + 1) * n / Grid). A source under 16 leaves some blocks empty:
+        // repeating texels there would give them unequal weights when a dimension does not divide Grid.
+        int2 n = int2(pc.source);
+        int2 lo = p * n / Grid;
+        int2 hi = (p + 1) * n / Grid;
+        float count = float((hi.x - lo.x) * (hi.y - lo.y));
+        if (count == 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+        float sum = 0.0;
+        for (int y = lo.y; y < hi.y; ++y)
+            for (int x = lo.x; x < hi.x; ++x)
+                sum += log2(max(dot(fetch(int2(x, y)).rgb, Luma), LumFloor));
+        return float4(sum / count, count, 0.0, 1.0);
     }
     // 5: dim only
     float4 s = src.Load(int3(p, 0));

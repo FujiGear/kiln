@@ -254,6 +254,9 @@ public enum ItemsStatus
     /// <summary>An add into a player's storage that the storage's filter does not take (<c>StorageFilter</c>);
     /// nothing changed. Since 0.2.0-dev.30.7 (mod API 0.2.16).</summary>
     Filtered = 10,
+    /// <summary>A checked take (<see cref="Items.TakeChecked"/>): the item has a gem in its gem slot, which the take would
+    /// destroy with it; nothing was taken. Since 0.2.0-dev.32.11.</summary>
+    GemSocketed = 11,
     /// <summary>Refused before it was queued (bad arguments); nothing happened.</summary>
     Invalid = 100,
 }
