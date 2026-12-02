@@ -7,10 +7,10 @@ in [kiln.content](../services/content.md#data-packs). Startup values use the fil
 
 In a mod built for the Gate (`"gate": 1`), most data pack rules become the mod's registry edits
 ([kiln.content](../services/content.md#mods-built-for-the-gate-their-data-is-their-registry-edits-020-dev32-round-3)).
-A rule that names an entry **the same mod adds** in an `add` list, in any of its `content/*.json` files, is the exception
-(since 0.2.0-dev.32.11). The registry knows such an item only from each world's begin, as `<mod>:<name>`, after the start's
-edits were composed, so the rule stays a data pack rule and applies to the item as it did before the Gate. Flamebound
-Ledger's placement collider is such a rule:
+A rule that names an entry **the same mod adds**, named `<modid>.<name>` in an `add` list in any of its valid
+`content/*.json` files, is the exception (since 0.2.0-dev.32.11). The registry knows such an item only from each world's
+begin, as `<mod>:<name>`, after the start's edits were composed, so the rule stays a data pack rule and applies to the item
+as it did before the Gate. Flamebound Ledger's placement collider is such a rule:
 
 ```json
 {
@@ -31,9 +31,13 @@ The pack's report and kiln.log name the rule. This is not an error:
 pack kiln-storage-terminal/content/ledger.json: itemdata kiln-storage-terminal.flamebound-ledger: stays a data pack rule of the old path (...): it names kiln-storage-terminal's own added item ("kiln-storage-terminal.flamebound-ledger"), ...
 ```
 
-- **Which selectors.** The name exactly as the `add` entry gives it, in any case. A glob counts only inside your mod's own
-  names (`kiln-storage-terminal.ledger-*`) and only when it matches one of your added entries. `*`, `Prop_*` and every
-  game name stay registry edits of the game's entries.
+- **Which selectors.** Name added entries `<modid>.<name>` (for example, `kiln-storage-terminal.ledger-page`). Exact
+  matches are case-insensitive. A glob counts only when its literal prefix starts with `<modid>.` and it matches one
+  of the same mod's added entries (`kiln-storage-terminal.ledger-*`). That whole rule stays on the old path: if the glob
+  also matches game entries, it applies to those too, in the old data-pack band below registry edits; it is not split.
+  `*`, `Prop_*`, Kiln-id selectors and unprefixed names are lowered exactly as before. In particular, an `add` named
+  `Material_T1_Wood_Logs` does not take that game selector off the registry path. For an added entry not named in your
+  namespace, use its Kiln id from `registry.json` instead (for fields that apply live; see below).
 - **Which sections.** `items`, `gear`, `itemdata` and `loot` rules on your added items, `recipes` rules on your added
   recipes, and `perks`, `arsenals`, `buffs` and `skills` rules on entries you add there. A recipe's `inputs` or
   `outputs` list that names one of your added items stays too.

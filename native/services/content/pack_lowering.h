@@ -57,8 +57,8 @@ Added added_names(const ojson& doc);
 void merge_added(Added* into, const Added& from);
 
 // One pack document of mod (version) from source ("content/<file>.json"). added: what the mod's other documents add (the
-// document's own adds are always read). A rule whose selector names one of the mod's own added entries exactly (as its add
-// list names it), and a recipe list naming one of its own added items, stay data pack rules of the old path, named: such an
+// document's own adds are always read). A rule whose selector names one of the mod's own added entries in its "<mod>."
+// namespace (exactly or by glob, any case), and a recipe list naming such an item, stay data pack rules of the old path: such an
 // entry becomes a registry entry only at a world's begin (registry_entries.h, adopted as <mod>:<name>), after the stage, and
 // the old path applies the rule to it as it did before the Gate (debug-name selectors, older definitions keep their path).
 Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source, const FieldOf& field_of = {},

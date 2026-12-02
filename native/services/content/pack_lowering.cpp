@@ -208,14 +208,14 @@ bool glob_match(const char* g, const char* s) {
     return !*s;
 }
 
-// pack-own-items: whether sel names the mod's own added entries of registry: one exactly (as its add list names it, any case), or
-// a glob inside the mod's own names ("<mod>." before its first wildcard) that matches one of them. Any other glob ("*",
-// "Prop_*") is a selector of the game's entries and is lowered as before. A loot entry is its item's: the loot registry's names
-// are the items the mod adds too.
+// pack-own-items: whether sel names the mod's own added entries of registry: exactly or by glob, in either case inside its
+// "<mod>." namespace (before any wildcard, any case). Unprefixed names (even in an add list), game globs ("*", "Prop_*") and
+// Kiln ids are lowered as before. A loot entry is its item's: the loot registry's names are the items the mod adds too.
 bool own_entry(const Added& own, const std::string& registry, const std::string& mod, const std::string& sel) {
     const std::string name = lower(sel);
+    const std::string prefix = lower(mod) + ".";
+    if (name.compare(0, prefix.size(), prefix) != 0 || name.find(':') != std::string::npos) return false;
     const size_t wild = name.find_first_of("*?");
-    if (wild != std::string::npos && (wild <= mod.size() || name.compare(0, mod.size() + 1, lower(mod) + ".") != 0)) return false;
     auto has = [&](const char* reg) {
         const auto it = own.find(reg);
         if (it == own.end()) return false;

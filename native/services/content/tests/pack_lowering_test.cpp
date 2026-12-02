@@ -390,6 +390,29 @@ static void own_added_entries() {
                   !L.rest.contains("itemdata"),
               ("a game entry, a game glob, \"*\" and a Kiln id selector are lowered as before: " + L.ir.dump()).c_str());
     }
+    // An add name outside the mod's namespace must not move an existing game selector to the old band.
+    {
+        const ojson d = ojson::parse(R"({"items": {"add": [{"name": "Material_T1_Wood_Logs"}, {"name": "gatemod.Thing"}],
+                                      "Material_T1_Wood_Logs": {"maxStackSize": 25}, "Gatemod.Thing": {"maxStackSize": 9},
+                                      "gatemod.Th?ng": {"maxStackSize": 8}},
+                                       "recipes": {"Game_Recipe": {"inputs": [{"item": "Material_T1_Wood_Logs", "count": 2}],
+                                                                      "outputs": [{"item": "Gatemod.Thing", "count": 1}]}}})");
+        const auto L = packlow::lower(d, "gatemod", "1.0.0", "content/names.json");
+        CHECK(L.edits == 2 && selects(L, "Material_T1_Wood_Logs") && selects(L, "Game_Recipe") &&
+                  !L.rest["items"].contains("Material_T1_Wood_Logs") && !L.rest["recipes"]["Game_Recipe"].contains("inputs"),
+              "an unprefixed add name leaves the game selector and recipe input lowered exactly as before");
+        CHECK(kept_has(L, "items Gatemod.Thing: stays") && kept_has(L, "items gatemod.Th?ng: stays") &&
+                  kept_has(L, "recipes Game_Recipe.outputs: stays"),
+              "a prefixed exact own name, own-name glob and recipe output stay (any case)");
+    }
+    // A prefixed glob is kept whole, not split: on the old path it can also match game entries in that namespace.
+    {
+        ojson d = doc;
+        d["itemdata"] = ojson::parse(R"({"kiln-storage-terminal.ledger-*": {"maxStackSize": 12}})");
+        const auto L = packlow::lower(d, mod, "0.8.1", "content/ledger.json");
+        CHECK(L.edits == 0 && L.rest["itemdata"] == d["itemdata"] && kept_has(L, "itemdata kiln-storage-terminal.ledger-*: stays"),
+              "an own-name glob is kept whole for old-path matching, including any matching game entries");
+    }
     // a mod's adds in another of its documents (packs.cpp merges every document of the mod): the same
     {
         const ojson rules = ojson::parse(R"({"itemdata": {"kiln-storage-terminal.flamebound-ledger": {"equipment.placementAABBmin.y": 0.006}}})");
