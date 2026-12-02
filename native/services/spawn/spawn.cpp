@@ -23,19 +23,22 @@
 #include "game.h"
 #include "kiln_api.h"
 #include "midstep.h"
+#include "origin.h"
 #include "pickup.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_saves.h"
 #include "services/kiln_spawn.h"
 #include "tracker.h"
 #include "../time/include/kiln_worldstate.h"
+#include "../../core/src/entity_stamp.h"
 
 using namespace kspawn;
 
 // The managed mirror (managed/services/Kiln.Spawn/Spawn.cs) relies on these sizes.
 static_assert(sizeof(KilnSpawnRequest) == 120 && sizeof(KilnSpawnComponent) == 24 &&
               offsetof(KilnSpawnRequest, components) == KILN_SPAWN_REQUEST_V1_SIZE && sizeof(KilnTemplateInfo) == 224 && sizeof(KilnTrackedEntity) == 352 &&
-              sizeof(KilnEntitySnapshot) == 96 && sizeof(KilnSpawnCleanup) == 16 && sizeof(KilnGuid) == 16);
+              sizeof(KilnEntitySnapshot) == 96 && sizeof(KilnSpawnCleanup) == 16 && sizeof(KilnGuid) == 16 &&
+              sizeof(KilnSpawnOrigin) == 96);
 
 namespace {
 
@@ -117,6 +120,28 @@ const KilnTypesApi* types_api() {
         if (p) t.store(p, std::memory_order_release);
     }
     return p;
+}
+
+// ---- who made an entity (kiln_spawn.h origin(), origin.h; since 0.2.0-dev.32.12) ----
+// do_spawn records every entity it makes; origin() checks a record against the entity under the id now through
+// kiln.world's verified reads (any thread). The records belong to one server world: g_origin_session (the core's
+// KilnWorldEvent.session of the running server world; 0 between worlds), and they are dropped when it stops or another
+// starts.
+origin::Registry g_origins;
+std::atomic<uint32_t> g_origin_session{0};
+std::atomic<uint64_t> g_untracked_marks{0};  // NO_TRACK spawns' own marker sequence (tracked ones use their serial)
+std::atomic<bool> g_origin_told{false};
+double g_last_origin_sweep = 0;
+
+// kiln.world's table when its ECS reads work here (KILN_WORLD_CAP_ECS_READ: entity_open and ecs_snapshot), else null.
+// world_api() is looked up on the tick thread before the first record exists (a create's structural_call), so a caller
+// on another thread only reads the cached pointer.
+const KilnWorldApi* world_reads() {
+    const KilnWorldApi* w = world_api();
+    if (!w || w->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(w->ecs_snapshot) || !w->capabilities ||
+        !w->entity_open || !w->ecs_snapshot)
+        return nullptr;
+    return (w->capabilities() & KILN_WORLD_CAP_ECS_READ) ? w : nullptr;
 }
 
 // Create and destroy (midstep.h): the tick thread in Pre or Post. Inside a wrap stage or a Kiln program refused; a
@@ -335,11 +360,17 @@ KilnResult resolve_template(const KilnGuid* gp, KilnStr name, uint32_t flags, Re
 // SpawnTime marker: ECS now (a multiple of the 16.67 ms tick period) plus 1..997 ns. Harmless to game logic and never
 // produced by the game itself: within a session it proves an id still names the entity Kiln spawned. The save does
 // not keep SpawnTime (docs/re/spawn.md), so after a restart records are matched by template and position instead.
-int64_t spawn_marker(uint64_t serial) { return game::ecs_now() + 1 + static_cast<int64_t>(serial % 997); }
+// Since 0.2.0-dev.32.12 every spawn gets one (NO_TRACK ones from a sequence of their own): it is what origin() checks.
+int64_t spawn_marker(uint64_t serial) { return origin::marker(game::ecs_now(), serial); }
 
+// The record origin() checks (origin.h), made right after the create: defined below, next to the Gate's owner_info.
+void remember(uint32_t id, int64_t spawn_time, bool own_marker, KilnOwner by, std::string_view mod, uint32_t flags,
+              uint64_t serial);
+
+// by: the owner the spawn is made for (spawn_by, the Gate's action); 0 when the call names none.
 KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t level, uint32_t flags,
                     std::string_view tag, std::string_view origin, const SpawnComponent* pickup, KilnEntity* out,
-                    const KilnSpawnComponent* extra = nullptr, uint32_t extra_count = 0) {
+                    const KilnSpawnComponent* extra = nullptr, uint32_t extra_count = 0, KilnOwner by = 0) {
     if (out) *out = 0;
     if (!g_ok) return KILN_ERR_UNAVAILABLE;
     if (const KilnResult gate = structural_call(pickup ? "spawn_item" : "spawn", pickup ? kKindSpawnItem : kKindSpawn); gate != KILN_OK) return gate;
@@ -368,7 +399,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
 
     const bool track = !(flags & KILN_SPAWN_NO_TRACK);
     const uint64_t serial = track ? tracker::next_serial() : 0;
-    int64_t spawn_time = track ? spawn_marker(serial) : game::ecs_now();
+    int64_t spawn_time = spawn_marker(track ? serial : g_untracked_marks.fetch_add(1, std::memory_order_relaxed));
     uint32_t lvl = static_cast<uint32_t>(level);
     uint8_t dns = 0;
 
@@ -388,6 +419,16 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
         if (k == n) ++n;
     }
 
+    // the SpawnTime the entity gets: Kiln's marker, or the caller's own (SpawnOptions.Components, NO_TRACK only)
+    int64_t made_time = spawn_time;
+    bool own_marker = true;
+    for (size_t k = 0; k < n; ++k) {
+        if (comps[k].hash != kSpawnTime || comps[k].data == &spawn_time) continue;
+        own_marker = false;
+        made_time = 0;
+        if (comps[k].size == sizeof made_time) std::memcpy(&made_time, comps[k].data, sizeof made_time);
+    }
+
     unsigned long fault = 0;
     const uint32_t id = game::create(t.guid, comps, n, &fault);
     if (fault) {
@@ -399,6 +440,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
              t.guid.text().c_str());
         return KILN_ERR_INTERNAL;
     }
+    remember(id, made_time, own_marker, by, origin, flags, track ? serial : 0);
     if (track) {
         tracker::Record r;
         r.serial = serial;
@@ -735,6 +777,7 @@ void pre_impl() {
 void attach_world_state();  // the Gate's worldState hub (below the table)
 void gate_spawn_pump();     // the Gate's spawns waiting for the engine's template list (below the table)
 void gate_spawn_drop(const char* why);
+void sweep_origins();       // origin records of entities gone (below the table)
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (tick && (tick->step & 63) == 0) attach_world_state();
@@ -742,6 +785,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_nparts = 0;
     guarded("tick", [] { return pre_impl(), KILN_OK; });
     guarded("the Gate's waiting spawns", [] { return gate_spawn_pump(), KILN_OK; });
+    guarded("origin records", [] { return sweep_origins(), KILN_OK; });
     report_slow_pre();
 }
 
@@ -792,6 +836,11 @@ void KILN_CALL on_ready(void*) {
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
+    // origin records belong to one server world: ids start again in the next one (origin.h)
+    if (ev->event == KILN_WORLD_STOPPING || ev->event == KILN_WORLD_STARTED) {
+        g_origin_session.store(ev->event == KILN_WORLD_STARTED ? (ev->session ? ev->session : 1) : 0, std::memory_order_release);
+        g_origins.clear();
+    }
     if (ev->event == KILN_WORLD_STOPPING) {
         gate_spawn_drop("the server world closed before the spawn ran");
         drop_world("the game is closing it");
@@ -806,7 +855,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 }
 
 // ---- table ----
-KilnResult i_spawn(const KilnSpawnRequest* req, KilnEntity* out, bool may_refresh = true) {
+KilnResult i_spawn(const KilnSpawnRequest* req, KilnEntity* out, bool may_refresh = true, KilnOwner by = 0) {
     if (out) *out = 0;
     if (!req || req->size < KILN_SPAWN_REQUEST_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     const bool has_extra = req->size >= offsetof(KilnSpawnRequest, reserved) + sizeof(req->reserved);
@@ -824,7 +873,7 @@ KilnResult i_spawn(const KilnSpawnRequest* req, KilnEntity* out, bool may_refres
         return rc;
     }
     return do_spawn(t, req->position, req->yaw_degrees, req->level, req->flags, sv(req->tag), sv(req->origin), nullptr,
-                    out, extra, extra_count);
+                    out, extra, extra_count, by);
 }
 
 KilnResult i_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 position, int32_t level, uint32_t flags,
@@ -869,6 +918,7 @@ KilnResult i_destroy(KilnEntity entity) {
         return KILN_ERR_INTERNAL;
     }
     if (!ok) return KILN_ERR_NOT_FOUND;
+    g_origins.drop(entity);
     const bool tracked = tracker::remove_entity(entity);
     logi("kiln.spawn: destroyed entity %u%s", entity, tracked ? " (tracked record dropped)" : "");
     return KILN_OK;
@@ -1041,6 +1091,7 @@ KilnResult i_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
         }
         unsigned long fault = 0;
         if (game::destroy(r.entity, &fault)) {
+            g_origins.drop(r.entity);
             ++destroyed;
         } else if (fault) {
             logw("kiln.spawn: cleanup: destroying entity %u faulted (0x%08lx); record kept", r.entity, fault);
@@ -1093,6 +1144,140 @@ const KilnGateInternalApi* g_gate = nullptr;  // kiln.internal.gate: owner_info 
 
 std::string entity_key(KilnEntity e) { return "e:" + std::to_string(e); }
 
+// ---- origin records (origin.h; kiln_spawn.h origin()) ----
+void remember(uint32_t id, int64_t spawn_time, bool own_marker, KilnOwner by, std::string_view mod, uint32_t flags,
+              uint64_t serial) {
+    try {
+        origin::Record r;
+        r.entity = id;
+        uint32_t session = g_origin_session.load(std::memory_order_acquire);
+        if (!session) {  // no world event seen yet (an older core): this world is the first
+            session = 1;
+            g_origin_session.store(session, std::memory_order_release);
+        }
+        r.session = session;
+        r.spawn_time = spawn_time;
+        r.own_marker = own_marker;
+        r.owner = by;
+        r.flags = flags;
+        r.stamp = kiln::entitystamp::spawn(true, spawn_time, serial);
+        r.made_at = now_s();
+        std::string m(mod);
+        if (m.empty() && by) {  // a spawn_by / Gate call that named no mod: its owner's (the tick thread: a lookup is fine)
+            const KilnGateInternalApi* gate = g_gate ? g_gate : static_cast<const KilnGateInternalApi*>(g_api->service(
+                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            if (gate && gate->owner_info && gate->owner_info(by, &info) == KILN_OK) m.assign(info.mod, strnlen(info.mod, sizeof info.mod));
+        }
+        origin::set_mod(&r, m.data(), m.size());
+        const KilnWorldApi* w = world_reads();
+        if (w) {  // the engine's generation of the id now, while it is surely this entity
+            KilnObjectRef ref{};
+            ref.size = sizeof ref;
+            if (w->entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, id, &ref) == KILN_OK) {
+                r.has_ref = true;
+                r.generation = ref.generation;
+                r.world_session = ref.session;
+            }
+        }
+        g_origins.add(r);
+        if (!g_origin_told.exchange(true))
+            logi("kiln.spawn: every entity it makes is recorded with its mod for origin() (Items received's source origin); "
+                 "entity checks %s",
+                 w ? "on (kiln.world's entity reads)" : "OFF: kiln.world's entity reads are off on this build, origin() answers unchecked");
+    } catch (...) {
+        // the spawn happened; only its record is missing (origin() answers none for it)
+    }
+}
+
+// What kiln.world says about the record's entity now (any thread). Unreadable twice: unreadable.
+origin::Now read_now(const origin::Record& r) {
+    origin::Now n;
+    const KilnWorldApi* w = world_reads();
+    if (!w) return n;  // Unavailable
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        KilnResult rc = w->entity_open(g_owner, 0, KILN_WORLD_SERVER, r.has_ref ? r.world_session : 0, r.entity, &ref);
+        if (rc == KILN_ERR_NOT_FOUND) return n.status = origin::Now::Absent, n;
+        if (rc == KILN_ECS_ERR_STALE) return n.status = origin::Now::Stale, n;
+        if (rc == KILN_ERR_UNAVAILABLE) return n.status = origin::Now::Unavailable, n;
+        if (rc != KILN_OK) {
+            n.status = origin::Now::Unreadable;
+            continue;
+        }
+        int64_t st = 0;
+        uint32_t required = 0;
+        rc = w->ecs_snapshot(g_owner, &ref, kSpawnTime, &st, sizeof st, &required);
+        if (rc == KILN_OK && required == sizeof st) {
+            n.status = origin::Now::Alive;
+            n.generation = ref.generation;
+            n.has_spawn_time = true;
+            n.spawn_time = st;
+            return n;
+        }
+        if (rc == KILN_ERR_NOT_FOUND) {  // no SpawnTime (a save-loaded entity), or the entity went: not the record's
+            n.status = origin::Now::Alive;
+            n.generation = ref.generation;
+            return n;
+        }
+        if (rc == KILN_ECS_ERR_STALE) return n.status = origin::Now::Stale, n;
+        if (rc == KILN_ERR_UNAVAILABLE) return n.status = origin::Now::Unavailable, n;
+        n.status = origin::Now::Unreadable;
+    }
+    return n;
+}
+
+KilnResult i_origin(KilnEntity entity, KilnSpawnOrigin* out) {
+    if (!out || out->size < sizeof(KilnSpawnOrigin)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->state = KILN_SPAWN_ORIGIN_NONE;
+    origin::Record r;
+    if (!g_origins.find(entity, g_origin_session.load(std::memory_order_acquire), &r)) return KILN_ERR_NOT_FOUND;
+    switch (origin::check(r, read_now(r))) {
+        case origin::Verdict::Spawned:
+            out->state = KILN_SPAWN_ORIGIN_SPAWNED;
+            out->owner = r.owner;
+            out->stamp = r.stamp;
+            out->flags = r.flags;
+            std::memcpy(out->mod, r.mod, sizeof out->mod);
+            out->mod[sizeof out->mod - 1] = 0;
+            return KILN_OK;
+        case origin::Verdict::Gone:
+            g_origins.drop_if(entity, r.seq);  // a record made since it was copied out stays
+            out->state = KILN_SPAWN_ORIGIN_GONE;
+            return KILN_ERR_NOT_FOUND;
+        case origin::Verdict::Unchecked:
+            break;
+    }
+    out->state = KILN_SPAWN_ORIGIN_UNCHECKED;
+    return KILN_ERR_UNAVAILABLE;
+}
+
+KilnResult KILN_CALL t_origin(KilnEntity entity, KilnSpawnOrigin* out) {
+    return guarded("origin", [&] { return i_origin(entity, out); });
+}
+
+// kiln.spawn's Pre, every 5 s: records whose entity is gone are dropped (512 a time, round robin; records younger than
+// 10 s are left alone), so the bound only ever drops records of entities long gone. Nothing without kiln.world's reads.
+void sweep_origins() {
+    const double t = now_s();
+    if (t - g_last_origin_sweep < 5 || g_origins.size() == 0) return;
+    g_last_origin_sweep = t;
+    const KilnWorldApi* w = world_reads();
+    if (!w) return;
+    for (const origin::Record& r : g_origins.next_for_sweep(512, t - 10)) {
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        const KilnResult rc = w->entity_open(g_owner, 0, KILN_WORLD_SERVER, r.has_ref ? r.world_session : 0, r.entity, &ref);
+        if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE || (rc == KILN_OK && r.has_ref && ref.generation != r.generation))
+            g_origins.drop_if(r.entity, r.seq);
+    }
+}
+
 void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::json& args, const nlohmann::json& receipt,
            const char* source) {
     const KilnWorldStateApi* ws = g_ws.load();
@@ -1111,7 +1296,7 @@ std::string request_template(const KilnSpawnRequest* req) {
 
 KilnResult spawn_for(KilnOwner owner, const KilnSpawnRequest* req, KilnEntity* out, const char* source) {
     KilnEntity e = 0;
-    const KilnResult rc = guarded("spawn", [&] { return i_spawn(req, &e); });
+    const KilnResult rc = guarded("spawn", [&] { return i_spawn(req, &e, true, owner); });
     if (out) *out = e;
     if (rc == KILN_OK && req)
         noted(owner, g_ws_spawn,
@@ -1214,7 +1399,7 @@ void gate_spawn(const nlohmann::json& a, KilnOwner owner, uint64_t ticket, bool 
     req.tag = KilnStr{tag.data(), tag.size()};
     req.origin = KilnStr{origin.data(), origin.size()};
     KilnEntity e = 0;
-    const KilnResult rc = guarded("spawn", [&] { return i_spawn(&req, &e, /*may_refresh=*/false); });
+    const KilnResult rc = guarded("spawn", [&] { return i_spawn(&req, &e, /*may_refresh=*/false, owner); });
     if (rc != KILN_OK) return part_refuse(out, rc, rc == KILN_ERR_NOT_FOUND ? "no such template" : "the spawn failed");
     std::snprintf(receipt, cap, "{\"entity\":\"%s\"}", entity_key(e).c_str());
     out->outcome = KILN_GATE_APPLIED;
@@ -1323,7 +1508,9 @@ KilnResult KILN_CALL t_refresh(uint32_t* live) {
 }
 
 uint32_t KILN_CALL t_world_state() { return world_state(); }
-uint32_t KILN_CALL t_capabilities() { return KILN_SPAWN_CAP_COMPONENTS; }
+uint32_t KILN_CALL t_capabilities() {
+    return static_cast<uint32_t>(KILN_SPAWN_CAP_COMPONENTS) | (world_reads() ? static_cast<uint32_t>(KILN_SPAWN_CAP_ORIGIN) : 0u);
+}
 
 const KilnSpawnApi kTable = {
     {sizeof(KilnSpawnApi), KILN_SPAWN_VERSION},
@@ -1345,6 +1532,7 @@ const KilnSpawnApi kTable = {
     &t_capabilities,
     &t_spawn_by,
     &t_destroy_by,
+    &t_origin,  // since 0.2.0-dev.32.12
 };
 
 }  // namespace
