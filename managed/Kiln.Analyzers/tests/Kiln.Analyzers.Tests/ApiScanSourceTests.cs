@@ -25,6 +25,35 @@ public sealed class ApiScanSourceTests
         Assert.Equal(error, ApiScanCompilationErrors.Read(compilation).Count != 0);
     }
 
+    // Kiln.Chat's ChatLinesJsonContext (merge-chat-rich): ApiScan does not run the System.Text.Json generator either, so a
+    // [JsonSerializable] context misses its generated constructor, overrides and type-info properties. Only those are exempt.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("static string Use() => JsonSerializer.Serialize(new Dto(), Ctx.Default.Dto) + JsonSerializer.Serialize(new Dto(), new Ctx(new JsonSerializerOptions()).Dto);", false)]
+    [InlineData("static object Use() => new Ctx().Missing;", true)]                  // not a type the context lists
+    [InlineData("static object Use() => new Ctx(1, 2);", true)]                      // no generated constructor takes two
+    [InlineData("static object Use() => Other.Default;", true)]                      // not a [JsonSerializable] context
+    public void A_json_source_generated_context_is_exempt_only_for_what_its_generator_writes(string use, bool error)
+    {
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var source = """
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            public sealed class Dto { public string? Name { get; set; } }
+            [JsonSerializable(typeof(Dto))]
+            public sealed partial class Ctx : JsonSerializerContext { }
+            public sealed partial class Other { }
+            public static class Uses {
+            """ + use + "}";
+        var compilation = CSharpCompilation.Create("ApiScanFixture",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        Assert.Contains(compilation.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Id == "CS0534");
+        var errors = ApiScanCompilationErrors.Read(compilation);
+        Assert.True(error == (errors.Count != 0), string.Join("\n", errors));
+    }
+
     [Fact]
     public void Capability_guards_come_from_the_getter_or_the_summary()
     {

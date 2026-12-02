@@ -179,10 +179,13 @@ internal static partial class KilnApis
         "M:Kiln.CharacterData.get_Characters", // CharacterData.Characters.get: via CharacterStore.Characters(string, string)
         "M:Kiln.CharacterProgress.get_Quests", // CharacterProgress.Quests.get: via Quests.Of(EntityId)
         "M:Kiln.Chat.Broadcast(System.String)", // Chat.Broadcast(string): Services.RequireTickThread
+        "M:Kiln.Chat.BroadcastRich(Kiln.ChatText)", // Chat.BroadcastRich(ChatText): Services.RequireTickThread
         "M:Kiln.Chat.Diagnostics.LastLine", // Chat.Diagnostics.LastLine(): Services.RequireTickThread
         "M:Kiln.Chat.Say(Kiln.EntityId,System.String,Kiln.EntityId)", // Chat.Say(EntityId, string, EntityId): Services.RequireTickThread
         "M:Kiln.Chat.Tell(Kiln.EntityId,System.String)", // Chat.Tell(EntityId, string): Services.RequireTickThread
         "M:Kiln.Chat.TellIfOnline(Kiln.PlayerRef,System.String)", // Chat.TellIfOnline(PlayerRef, string): Services.RequireTickThread
+        "M:Kiln.Chat.TellRich(Kiln.EntityId,Kiln.ChatText)", // Chat.TellRich(EntityId, ChatText): Services.RequireTickThread
+        "M:Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef,Kiln.ChatText)", // Chat.TellRichIfOnline(PlayerRef, ChatText): Services.RequireTickThread
         "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
         "M:Kiln.Combat.Heal(Kiln.EntityId,System.Int32)", // Combat.Heal(EntityId, int): Services.RequireTickThread
@@ -195,6 +198,7 @@ internal static partial class KilnApis
         "M:Kiln.CombatPreview.Context(Kiln.EntityId)", // CombatPreview.Context(EntityId): Services.RequireTickThread
         "M:Kiln.CombatPreview.PreviewSpell(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.ItemId,System.Int32,Kiln.SpellTargetProfile,System.UInt64)", // CombatPreview.PreviewSpell(EntityId, ItemInstanceRef, ItemId, int, SpellTargetProfile, ulong): Services.RequireTickThread
         "M:Kiln.CommandContext.Reply(System.String)", // CommandContext.Reply(string): via Chat.Tell(EntityId, string)
+        "M:Kiln.CommandContext.ReplyRich(Kiln.ChatText)", // CommandContext.ReplyRich(ChatText): via Chat.TellReply(EntityId, ChatText)
         "M:Kiln.Commands.Execute(Kiln.CommandSource,System.String)", // Commands.Execute(CommandSource, string): Services.RequireTickThread
         "M:Kiln.ComponentChanges.Resume(Kiln.ComponentWatch)", // ComponentChanges.Resume(ComponentWatch): Services.RequireTickThread
         "M:Kiln.ComponentChanges.Watch(Kiln.ComponentWatchRequest)", // ComponentChanges.Watch(ComponentWatchRequest): Services.RequireTickThread

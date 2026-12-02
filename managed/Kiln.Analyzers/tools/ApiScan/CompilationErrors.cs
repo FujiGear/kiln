@@ -8,7 +8,57 @@ namespace Kiln.Analyzers.Tools;
 internal static class ApiScanCompilationErrors
 {
     internal static IReadOnlyList<Diagnostic> Read(Compilation compilation) => compilation.GetDiagnostics()
-        .Where(d => d.Severity == DiagnosticSeverity.Error && !GeneratedRegexImplementation(compilation, d)).ToArray();
+        .Where(d => d.Severity == DiagnosticSeverity.Error && !GeneratedRegexImplementation(compilation, d) &&
+                    !GeneratedJsonContextMember(compilation, d)).ToArray();
+
+    // ApiScan does not run the System.Text.Json generator either (Kiln.Chat's ChatLinesJsonContext, 0.2.0-dev.32.11). A
+    // partial [JsonSerializable] JsonSerializerContext then lacks what that generator writes: its two overrides and its
+    // constructors (CS0534, CS7036 on the declaration), the (options) constructor (CS1729, at most one argument), Default and
+    // one JsonTypeInfo property per listed type (CS0117 / CS1061). Exempt only those.
+    private static bool GeneratedJsonContextMember(Compilation compilation, Diagnostic diagnostic)
+    {
+        if (diagnostic.Id is not ("CS0534" or "CS7036" or "CS1729" or "CS0117" or "CS1061") ||
+            diagnostic.Location.SourceTree is not { } tree) return false;
+        var node = tree.GetRoot().FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
+        var model = compilation.GetSemanticModel(tree);
+        switch (diagnostic.Id)
+        {
+            case "CS0534" or "CS7036":
+                return node.FirstAncestorOrSelf<ClassDeclarationSyntax>() is { } declaration &&
+                       model.GetDeclaredSymbol(declaration) is INamedTypeSymbol declared && JsonContextTypes(compilation, declared) is not null;
+            case "CS1729":
+                return node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is { } creation &&
+                       (creation.ArgumentList?.Arguments.Count ?? 0) <= 1 &&
+                       (model.GetTypeInfo(creation).Type ?? model.GetTypeInfo(creation).ConvertedType) is INamedTypeSymbol created &&
+                       JsonContextTypes(compilation, created) is not null;
+            default:
+                if (node.FirstAncestorOrSelf<MemberAccessExpressionSyntax>() is not { } access ||
+                    (model.GetTypeInfo(access.Expression).Type ?? model.GetSymbolInfo(access.Expression).Symbol as ITypeSymbol) is not INamedTypeSymbol owner ||
+                    JsonContextTypes(compilation, owner) is not { } names) return false;
+                var name = access.Name.Identifier.ValueText;
+                return name == "Default" || names.Contains(name);
+        }
+    }
+
+    // The JsonTypeInfo property names a partial [JsonSerializable] JsonSerializerContext's generator writes for its listed
+    // types (TypeInfoPropertyName, else a plain named type's name), or null when the type is no such context.
+    private static HashSet<string>? JsonContextTypes(Compilation compilation, INamedTypeSymbol type)
+    {
+        var context = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext");
+        var serializable = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute");
+        if (context == null || serializable == null) return null;
+        var derived = false;
+        for (var b = type.BaseType; b != null && !derived; b = b.BaseType) derived = SymbolEqualityComparer.Default.Equals(b, context);
+        if (!derived || !type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax c &&
+                c.Modifiers.Any(m => m.ValueText == "partial"))) return null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in type.GetAttributes().Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, serializable)))
+        {
+            if (a.NamedArguments.FirstOrDefault(n => n.Key == "TypeInfoPropertyName").Value.Value is string named) names.Add(named);
+            else if (a.ConstructorArguments is [{ Value: INamedTypeSymbol { IsGenericType: false } listed }]) names.Add(listed.Name);
+        }
+        return names.Count == 0 ? null : names;
+    }
 
     private static bool GeneratedRegexImplementation(Compilation compilation, Diagnostic diagnostic)
     {
