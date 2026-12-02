@@ -120,7 +120,9 @@ fn main() {
 /// package links: the launcher and its test binaries. tauri-build links it into the launcher only (`rustc-link-arg-bins`),
 /// so the lib's test exe had none, loaded the system's Common Controls v5 and stopped before main with
 /// STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139; TaskDialogIndirect and friends are v6 only). The launcher's own manifest is
-/// unchanged: the same file as resource 1 of type 24 (RT_MANIFEST), now from this .rc instead of tauri-build's.
+/// unchanged: resource 1 of type 24 (RT_MANIFEST), now from this .rc instead of tauri-build's. app.manifest stores the
+/// resource bytes, including Tauri's space-padded, concatenated XML lines (no newline), not the pretty-printed source;
+/// launcher/unit/windows-manifest.test.ts guards that byte-for-byte match.
 fn embed_app_manifest() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("windows").join("app.manifest");
     println!("cargo:rerun-if-changed={}", manifest.display());
