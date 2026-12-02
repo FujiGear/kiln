@@ -2515,6 +2515,7 @@ mod tests {
         assert_eq!(restart_target(None, None), None);
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn the_restart_keeps_the_arguments_and_starts_the_appimage_like_the_host_would() {
         let os = |s: &str| OsString::from(s);

@@ -891,17 +891,22 @@ pub(crate) mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    /// A scratch folder for one test (under TMPDIR), and an environment whose default root is `<it>/xdg/kiln` (nothing
-    /// of the real launcher data: no HOME, no KILN_DATA_DIR).
+    /// A scratch folder for one test (under TMPDIR), and an environment whose default root is `<it>/xdg/kiln`
+    /// (`<it>/local/Kiln` on Windows; nothing of the real launcher data: no HOME, no KILN_DATA_DIR).
     pub(crate) fn scratch(name: &str) -> (PathBuf, DataEnv) {
         let t = std::env::temp_dir().join(format!("kl-df-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(&t).unwrap();
+        // this system's path rules, as folder.rs's test env: on Windows the picked folders are C:\ paths
         let env = DataEnv {
+            windows: cfg!(windows),
             home: Some(t.join("home").into()),
             xdg_data_home: Some(t.join("xdg").into()),
             xdg_state_home: Some(t.join("state").into()),
             xdg_config_home: Some(t.join("config").into()),
+            local_app_data: Some(t.join("local").into()),
+            user_profile: Some(t.join("home").into()),
+            app_data: Some(t.join("roaming").into()),
             ..Default::default()
         };
         (t, env)
@@ -909,7 +914,7 @@ pub(crate) mod tests {
 
     /// A data folder the crate recognises by its layout (`library/<kind>/`, `settings.json`).
     pub(crate) fn data_folder(root: &Path) {
-        std::fs::create_dir_all(root.join("library/kiln")).unwrap();
+        std::fs::create_dir_all(root.join("library").join("kiln")).unwrap();
         std::fs::create_dir_all(root.join("profiles")).unwrap();
         std::fs::write(root.join("settings.json"), "{\"savesKeep\": 5}\n").unwrap();
     }
@@ -935,7 +940,7 @@ pub(crate) mod tests {
         let (t, env) = scratch("broken");
         let default = env.default_root().unwrap();
         std::fs::create_dir_all(&default).unwrap();
-        df::write_pointer(&default, &t.join("usb/Kiln")).unwrap();
+        df::write_pointer(&default, &t.join("usb").join("Kiln")).unwrap();
         let before = tree(&t);
         let f = Arc::new(Folder::open(env.clone()));
         folder::replace(f.clone());
@@ -954,7 +959,7 @@ pub(crate) mod tests {
         assert_eq!(OPEN_COUNT_BROKEN, folder::OPEN_WHEN_BROKEN.len());
         // what data_folder_get says, and every way the process reaches the folder
         let out = folder_out(&f);
-        assert_eq!(out.problem.as_ref().map(|p| p.path.clone()), Some(text(&t.join("usb/Kiln"))));
+        assert_eq!(out.problem.as_ref().map(|p| p.path.clone()), Some(text(&t.join("usb").join("Kiln"))));
         assert_eq!(out.path, text(&default));
         assert_eq!(crate::state::dirs().unwrap_err().code, ErrorCode::DataFolder);
         crate::commands::app::launcher_log("test", "a line that has nowhere to go");
@@ -996,13 +1001,13 @@ pub(crate) mod tests {
         assert!(f.command_refusal("task_cancel").is_none(), "the move's own Cancel answers");
         crate::commands::app::launcher_log("test", "held back during the move");
         // (other tests in this process may write the log of the folder in use: look for the line, not the file)
-        assert!(!std::fs::read_to_string(root.join("logs/launcher.log")).unwrap_or_default().contains("held back during the move"), "the log waits");
+        assert!(!std::fs::read_to_string(root.join("logs").join("launcher.log")).unwrap_or_default().contains("held back during the move"), "the log waits");
         assert_eq!(hold_for_move(&f).unwrap_err().code, ErrorCode::Busy, "one move at a time");
 
         // a failed or canceled move: everything runs again, the held line is written
         release_after_failure(&f);
         set(4).unwrap();
-        assert!(std::fs::read_to_string(root.join("logs/launcher.log")).unwrap().contains("held back during the move"));
+        assert!(std::fs::read_to_string(root.join("logs").join("launcher.log")).unwrap().contains("held back during the move"));
         assert!(f.command_refusal("app_settings_set").is_none());
 
         // a committed one: nothing runs again until the restart
@@ -1050,7 +1055,7 @@ pub(crate) mod tests {
         let (t, env) = scratch("use");
         let default = env.default_root().unwrap();
         data_folder(&default);
-        let other = t.join("disk/Kiln");
+        let other = t.join("disk").join("Kiln");
         data_folder(&other);
         let f = Arc::new(Folder::open(env.clone()));
         folder::replace(f.clone());
@@ -1123,7 +1128,7 @@ pub(crate) mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, format!("backup {i}").repeat(50)).unwrap();
         }
-        let to = t.join("disk/Kiln");
+        let to = t.join("disk").join("Kiln");
         (t, env, from, to)
     }
 
@@ -1179,7 +1184,7 @@ pub(crate) mod tests {
         for (i, bytes) in before.iter().enumerate() {
             assert_eq!(&std::fs::read(from.join(format!("backups/old/file-{i:03}.bin"))).unwrap(), bytes, "the old data stays complete");
         }
-        assert!(to.join("backups/old/file-000.bin").is_file());
+        assert!(to.join("backups").join("old").join("file-000.bin").is_file());
         assert!(f.command_refusal("app_settings_set").is_some());
         assert!(f.command_refusal("data_folder_restart").is_none());
         let _ = std::fs::remove_dir_all(&t);
@@ -1225,7 +1230,7 @@ pub(crate) mod tests {
         let f3 = Arc::new(Folder::open(env.clone()));
         assert_eq!(start_with(&f3), Next::Nothing);
         assert_eq!(folder_out(&f3).notice, None);
-        assert!(!from.join("backups/old/file-000.bin").exists(), "the old copy is gone");
+        assert!(!from.join("backups").join("old").join("file-000.bin").exists(), "the old copy is gone");
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -1244,7 +1249,7 @@ pub(crate) mod tests {
         let c = m.cleanup.clone().expect("the removal ran");
         assert!(c.interrupted && !c.done, "a cancel there interrupts the removal only: {c:?}");
         assert_eq!(f.hold(), Hold::Moved, "the move itself is done");
-        let left = |d: &Path| std::fs::read_dir(d.join("backups/old")).map(|r| r.count()).unwrap_or(0);
+        let left = |d: &Path| std::fs::read_dir(d.join("backups").join("old")).map(|r| r.count()).unwrap_or(0);
         let before = left(&from);
         assert!(before > 0 && before < 200, "halfway: {before} files left");
 
@@ -1263,7 +1268,7 @@ pub(crate) mod tests {
         let c = cleanup_work(&f3, &mut kiln_manage::task::NoProgress).unwrap();
         assert!(c.done, "{c:?}");
         assert_eq!(left(&from), 0);
-        assert_eq!(std::fs::read_dir(to.join("backups/old")).unwrap().count(), 200, "the new place has all of them");
+        assert_eq!(std::fs::read_dir(to.join("backups").join("old")).unwrap().count(), 200, "the new place has all of them");
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -1291,8 +1296,8 @@ pub(crate) mod tests {
         let (t, env) = scratch("repoint");
         let default = env.default_root().unwrap();
         std::fs::create_dir_all(&default).unwrap();
-        df::write_pointer(&default, &t.join("gone/Kiln")).unwrap();
-        let mine = t.join("disk/Kiln");
+        df::write_pointer(&default, &t.join("gone").join("Kiln")).unwrap();
+        let mine = t.join("disk").join("Kiln");
         data_folder(&mine);
         let f = Arc::new(Folder::open(env.clone()));
         folder::replace(f.clone());
@@ -1316,7 +1321,7 @@ pub(crate) mod tests {
         let here = env.default_root().unwrap();
         data_folder(&here);
         // the other data folder (the default root a dev.24 launcher used after a move) and its profile in the game
-        let theirs = DataDirs::at(t.join("old-default/kiln"));
+        let theirs = DataDirs::at(t.join("old-default").join("kiln"));
         data_folder(&theirs.root);
         let p = profile::create(&theirs, "Old launcher", None).unwrap();
         let path = t.join("game");
@@ -1548,7 +1553,7 @@ pub(crate) mod tests {
         let opts = dfm::MoveOptions { force_copy: true, inject: Some(dfm::Inject::StopAfter(dfm::Step::Copy)) };
         let _ = move_with(&f, &l, &to, &opts, &mut kiln_manage::task::NoProgress);
         assert!(matches!(dfm::pending(&env).unwrap(), Pending::Uncommitted { .. }), "an unfinished move");
-        let added = to.join("backups/added-after-crash.bin");
+        let added = to.join("backups").join("added-after-crash.bin");
         std::fs::create_dir_all(added.parent().unwrap()).unwrap();
         std::fs::write(&added, b"not the move's").unwrap();
         f.release_lock(); // the interrupted process exited
@@ -1679,7 +1684,7 @@ pub(crate) mod tests {
         assert_eq!(set(6).unwrap_err().code, ErrorCode::Busy, "a writer is refused");
         assert!(f.command_refusal("library_import").is_some() && f.command_refusal("task_cancel").is_none());
         crate::commands::app::launcher_log("test", "held back during the recovery");
-        assert!(!std::fs::read_to_string(from.join("logs/launcher.log")).unwrap_or_default().contains("held back during the recovery"), "the log waits");
+        assert!(!std::fs::read_to_string(from.join("logs").join("launcher.log")).unwrap_or_default().contains("held back during the recovery"), "the log waits");
         let out = folder_out(&f);
         assert!(out.undoing.as_ref().is_some_and(|u| u.task.is_none() && !u.folder.is_empty()), "{out:?}");
         assert!(out.notice.is_none());
@@ -1689,7 +1694,7 @@ pub(crate) mod tests {
         assert!(c.done, "{c:?}");
         assert_eq!(f.hold(), Hold::Free);
         assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1, "the start-up steps ran once, after it");
-        assert!(std::fs::read_to_string(from.join("logs/launcher.log")).unwrap().contains("held back during the recovery"));
+        assert!(std::fs::read_to_string(from.join("logs").join("launcher.log")).unwrap().contains("held back during the recovery"));
         set(6).unwrap();
         let out = folder_out(&f);
         assert_eq!(out.undoing, None);

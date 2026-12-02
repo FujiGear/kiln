@@ -82,6 +82,17 @@ fn dead_source(name: &str) -> Source {
     }
 }
 
+/// The update file's builds: the shipped systems (Linux, Windows) and the Macs the test runners use (macOS is not a
+/// product platform; without its key the updater finds no build for the system the tests run on).
+fn platforms(entry: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "linux-x86_64": entry.clone(),
+        "windows-x86_64": entry.clone(),
+        "darwin-aarch64": entry.clone(),
+        "darwin-x86_64": entry,
+    })
+}
+
 fn manifest(version: &str, file_url: &str, sha256: Option<&str>) -> Vec<u8> {
     let mut entry = serde_json::json!({ "url": file_url, "signature": SIG.trim() });
     if let Some(s) = sha256 {
@@ -91,7 +102,7 @@ fn manifest(version: &str, file_url: &str, sha256: Option<&str>) -> Vec<u8> {
         "version": version,
         "notes": "Test release.",
         "pub_date": "2026-11-06T12:00:00Z",
-        "platforms": { "linux-x86_64": entry.clone(), "windows-x86_64": entry },
+        "platforms": platforms(entry),
         "kiln": { "format": 1, "channel": "dev" },
     }))
     .unwrap()
@@ -332,7 +343,7 @@ fn channel_feed(entries: &[(&str, &str, &str, Option<&str>)]) -> Server {
             "version": announced,
             "notes": "Test build.",
             "pub_date": "2026-11-15T12:00:00Z",
-            "platforms": { "linux-x86_64": entry.clone(), "windows-x86_64": entry },
+            "platforms": platforms(entry),
             "kiln": { "format": 1, "channel": channel, "beta": beta },
         }))
         .unwrap();

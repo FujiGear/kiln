@@ -723,6 +723,7 @@ mod tests {
         assert_eq!(absolute(Some("Enshrouded"), "kiln", true), None);
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn unix_absolute_paths() {
         let game = "/home/p/.local/share/Steam/steamapps/common/Enshrouded";
