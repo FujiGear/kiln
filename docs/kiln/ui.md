@@ -2482,7 +2482,8 @@ catch (KilnUnavailableException e)
   27054636 (since 0.2.0-dev.32.6) and 27063612 (since 0.2.0-dev.32.8). The builds and each one's values are the sigdb
   qualification, checked by `sigdb::qualified`. Since 0.2.0-dev.32.11, both crafting kinds also need kiln.ui's view of
   the game's crafting menu (`ui.crafting`). `NpcCrafting` also needs its own row, `ui.entity_screens.npc`. If either is
-  missing, `Ui.CanOpenEntityScreen` is false for that kind only, and `kiln.log` says why. On 27054636 and 27063612 a chest, factory or altar whose lock
+  missing, `Ui.CanOpenEntityScreen` is false only for the kinds that need it (other kinds still open), and `kiln.log`
+  says why. On 27054636 and 27063612 a chest, factory or altar whose lock
   needs an item stays closed (`Locked`): Kiln has no measured client copy of the lock's item state there and does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
