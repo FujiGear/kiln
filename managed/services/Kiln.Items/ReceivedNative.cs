@@ -10,6 +10,7 @@ internal static unsafe class ReceivedNative
     public const string Service = "kiln.items.received";
     public const uint Version = 1;
     public const uint KindUnknown = 0, KindInventory = 1, KindWorld = 2, KindCreated = 3;
+    // kiln-game-value: not a game value: Kiln's own ABI flags KILN_RECEIVED_* (kiln_items_received.h)
     public const uint FlagPickup = 0x1, FlagByKiln = 0x2, FlagGear = 0x4, FlagLevel = 0x8;
 
     [StructLayout(LayoutKind.Sequential)]

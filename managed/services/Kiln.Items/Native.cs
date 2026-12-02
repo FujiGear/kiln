@@ -222,9 +222,11 @@ internal static unsafe class ItemsNative
     // ---- v3: moves, container names, transfer rules and reports ----
     public const uint MoveStack = 0, MoveQuickStack = 1, MoveAllKind = 2;
     public const uint MoveDryRun = 0x01, MoveEquipped = 0x02, MoveActionBar = 0x04, MoveSilent = 0x08, MoveChecked = 0x10;
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_MOVE_AS_PICKUP (kiln_items.h)
     public const uint MoveAsPickup = 0x20;    // KILN_ITEMS_MOVE_AS_PICKUP (0.2.0-dev.32.11; an older kiln.items refuses it)
     public const uint HasCheckedMove = 0x01;  // KILN_ITEMS_HAS_CHECKED_MOVE in Status2.Reserved (0.2.0-dev.31.30)
     public const uint HasSortKeep = 0x02;     // KILN_ITEMS_HAS_SORT_KEEP in Status2.Reserved (0.2.0-dev.32.1, EMBER #1)
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_PICKUP_MOVE (kiln_items.h)
     public const uint HasPickupMove = 0x04;   // KILN_ITEMS_HAS_PICKUP_MOVE in Status2.Reserved (0.2.0-dev.32.11)
     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3, TransferSort = 4;
     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
