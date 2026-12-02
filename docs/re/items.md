@@ -1170,3 +1170,55 @@ holds after the commit (the terminal check failed on it: `Indeterminate`). Read 
 (out/next-enhok/scratch/equip_1b4e70.asm of the dev.32 wave); not run.
 
 **Not shown:** a run in the game (no lab); the second commit loop (`0x1afd1c..`) was not read in full; the client's view.
+
+## 25. Items arriving, the pickup notice, and moves like a pickup (0.2.0-dev.32.11, lane items-received) **[dis] [cap]**
+
+Static reading with capstone of read-only copies (server 26430253 `f0d824be…` RVAs below; every pattern was checked to match
+once on servers 26430253 and 27054986 and clients 26430625, 27054636 and 27063612; no game ran). What
+`kiln.items.received` (native/services/items/received.cpp) and `KILN_ITEMS_MOVE_AS_PICKUP` rest on. Pinned by
+`native/services/items/tests/received_sigdb_test.py` (15 checks per exe, mutations included).
+
+**The commit's event step** (`items/CommitEvents`, postCommitEvents `0x1b8820`). InventoryCommit calls it once at its end
+(`0x1b094a`, +0x10e7 on every approved build); its only other caller is InventoryRollback (`0x1b870b`), right after
+`and byte [tx+0xb0], 0xfe` (the pickup bit cleared). It walks the op list (`tx+0xF0`, count `+0xF8`, stride 0x34) twice:
+- loop 1 (`0x1b8860`), only with the knowledge queue (`tx+0xD8`): an op of kind 0 or 5 (`movzx eax,[op+0x26]; cmp al,5;
+  je; test al,al; jne skip`) whose slot's owner (`0x941a60`: `OwnerRelationship` walked up from the slot's inventory, with
+  the tx's accessor `tx+0x90`) is a player 1..1023 sends item-obtained knowledge (`0x9a3b90`). **Rollback runs it too**,
+  with the knowledge queue still set, so a transaction set up with a knowledge queue and rolled back can still report
+  "obtained" for items that did not stay;
+- the InventoryFull event when flag 0x04 and the result flags are set (`tx+0xC0` the sender);
+- loop 2 (`0x1b8a90`): op 7 sends the equipment event (`tx+0xC8`); then, when the PickupEvent sender (`tx+0xB8`) is set and
+  `tx.flags & 0x01` (`0x1b8b24`), an op of kind 0 or 5 whose slot (`0x944c40`: the slot id's inventory) is the operator
+  (`tx+0xE0`) or one of the operator's inventories (`0x92f470` over its InventorySetup, `tx+0x18`) sends **PickupEvent**
+  (0x30 bytes, `0x1b8c89`): time, a fixed position, item `op+8`, count `u16 op+0x24`, receiver `tx+0xE0`, source `tx+0xE4`,
+  slot `op+0` (8 bytes), hideInUi = flags bit 1. Nothing else reads the pickup bit, the operator, the source or the
+  knowledge queue in the inventory code (`0x1ae000..0x1bc000`; createPide reads source / operator as the spawner of new gear).
+
+**Op kinds** (the commit's jump table `0x1b09c0`; the writers): 0 putStack (`0x1b2688`, addItems: a created stack), 1
+takeFromSlotById (`0x1b1142`, removeItems), 4 takeItems (`0x1b9541`: the first half of the slot transfer, quick stack, move
+all, the sort; the item entity at `op+0x20` for gear), 5 putItems (`0x1b71f7` / `0x1b72ac`: the second half, item entity
+kept), 6 destroyItemStack (`0x1b2891`), 7 SelectEquipment, 2 and 3 water (`0x1b97e0` / `0x1b97fb`). The slot transfer
+(`0x1b4550`) calls takeFromSlot `0x1b9620` → takeItems and putItems: a move is a kind-4 take and a kind-5 put.
+
+**The game's own pickups.** PickupToInventory (`0x19d050`, the loose-item pickup both loot programs use) builds its setup
+with flags 0x01 (`mov word [rbp-0x80], 1`; 0x20 and 0x04 by a player setting and feedback), operator = the receiver
+(`[rbp+0x48]`), source = the picked-up entity (the program's current entity, `[rbp+0x4c]`), then addItems + commit. The
+loot-all of a container (LootInteractionEvent) moves stacks with operator = guest, source = host (lab of 0.2.0-dev.28,
+docs/re/gameplay.md section 4: 8 PickupEvents, receiver 1126, source 1127). Kiln's moves set operator 0 and flags 0: no
+PickupEvent, no "+N", no knowledge.
+
+**Holders.** `0x941a60` walks `OwnerRelationship` from the slot's inventory until an entity has none; the page builder
+gives pages an OwnerRelationship (docs/re/player-storage.md). OwnerRelationship is also a session owner of a placed
+container or a tamed animal (docs/re/admin-protect.md), so kiln.items stops its own walk at the first entity with an
+InventorySetup that is not an item entity (an item entity such as a worn backpack continues up).
+
+**Captures** (`sigdb/symbols/server.d/items.json`, features `items.received` and `items.move.pickup`): `items/CommitEvents`
+(from its call in the commit), the arrival test (op kind offset 0x26, put-moved 5, stride 0x34), the pickup test (bit 0x01),
+the PickupEvent fill (op item 0x08, amount 0x24, tx operator 0xE0, source 0xE4), takeItems (take-for-move 4, item entity
+0x20), removeItems' take (1), InventoryTxInit's last copies (setup knowledge 0xC0 → tx 0xD8, setup source 0xCC → tx 0xE4).
+
+**Run [rt]:** lab `dev32-itemsreceived-s1` (server 27054986, one lab bot; docs/kiln/services/items.md "Lab results: items
+received"): the game's loot-all of a chest into the bot, a plain `Items.Move`, a move armed as a pickup (plain and gear) and
+gives, 34 PASS: an armed move's commit sent "ItemPickupEvent receiver 16 source 2372141516 item 2b0cf1d5 x5 slot 2026:0", a
+plain one none. **Not shown:** the client side of the popup (a joined player's game shows "+N" for a PickupEvent its server
+sent, as for any pickup: not seen without a client); a walk-over pickup by a bot (it does not move).

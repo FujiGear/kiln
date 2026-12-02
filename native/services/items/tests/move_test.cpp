@@ -24,6 +24,7 @@
 #include "../xfer.cpp"
 #include "../stamps.cpp"
 #include "../instances.cpp"
+#include "../received.cpp"
 
 namespace kitems {
 void items_log(int level, const char* fmt, ...) {
@@ -35,6 +36,17 @@ void items_log(int level, const char* fmt, ...) {
     std::printf("  log[%d] %s\n", level, b);
 }
 const KilnApi* items_api() { return hooks_shim::api(); }  // the hooks go through the kiln.hooks stand-in
+// received.cpp reads a delivered piece of gear's level and rarity through gear.cpp (not in this test): item entity 9001 is
+// a level 20 Epic sword, anything else has no gear to read
+KilnResult gear_read(KilnEntity entity, uint32_t, KilnItemsGearState* out) {
+    *out = KilnItemsGearState{};
+    if (entity != 9001) return KILN_ERR_NOT_FOUND;
+    out->item = 7;
+    out->flags = KILN_ITEMS_GEAR_HAS_LEVEL;
+    out->level = 20;
+    out->rarity = 3;
+    return KILN_OK;
+}
 KilnOwner items_owner() { return 7; }
 uint64_t g_test_step = 1;
 uint64_t current_step() { return g_test_step; }  // v4: an entry's age (instances.cpp)
@@ -2455,12 +2467,451 @@ void checked_move_test() {
     check(pide_at(A, 0) == 3077 && item_at(B, 5) == IRON, "checked moves: the sword and the iron are where they were");
 }
 
+// ---------------------------------------------------------------------------------------------- items received ----
+// kiln.items.received (0.2.0-dev.32.11) and KILN_ITEMS_MOVE_AS_PICKUP against the fake world: the real hook (hooks_shim:
+// a safetyhook detour on a fake commit) around transactions whose op list the fake transfer writes as the game's does
+// (a kind-4 take, a kind-5 put). Its own process: the hook is never removed.
+struct BigTx {
+    alignas(16) uint8_t b[0x7200];  // InventoryTx: the guards read up to tx.touched_count (0x7148)
+};
+std::vector<uint8_t> g_rx_ops;  // the transaction's op records (stride 0x34)
+uint8_t* g_rx_tx_now = nullptr;  // the transaction the ops belong to
+struct RxCommitSeen {
+    int calls = 0;
+    uint8_t flags = 0;
+    uint32_t op = 0, source = 0;
+    void* knowledge = nullptr;
+};
+RxCommitSeen g_rx_seen;
+std::vector<std::pair<uint64_t, uint32_t>> g_rx_create;  // the fake commit writes these item entities into these slots
+int g_rx_nest = 0;  // the fake commit commits another transaction inside itself this many times
+std::vector<KilnItemsReceived> g_rx_got, g_rx_got2;
+int g_rx_calls1 = 0, g_rx_calls2 = 0;
+uint64_t g_rx_listener1 = 0;
+bool g_rx_end_self = false;
+
+void ops_publish() {
+    if (!g_rx_tx_now) return;
+    uint8_t* p = g_rx_ops.data();
+    const uint64_t n = g_rx_ops.size() / 0x34;
+    std::memcpy(g_rx_tx_now + 0xF0, &p, 8);
+    std::memcpy(g_rx_tx_now + 0xF8, &n, 8);
+}
+void op_add(uint8_t kind, uint64_t slot, uint32_t item, uint32_t amount, uint32_t pide) {
+    uint8_t r[0x34] = {};
+    std::memcpy(r, &slot, 8);
+    std::memcpy(r + 8, &item, 4);
+    std::memcpy(r + 0x20, &pide, 4);
+    const uint16_t a = static_cast<uint16_t>(amount);
+    std::memcpy(r + 0x24, &a, 2);
+    r[0x26] = kind;
+    g_rx_ops.insert(g_rx_ops.end(), r, r + sizeof r);
+    ops_publish();
+}
+void* __fastcall rx_tx_ctor(void* p) {
+    std::memset(p, 0, sizeof(BigTx));
+    fake_tx_ctor(p);
+    g_rx_tx_now = static_cast<uint8_t*>(p);
+    g_rx_ops.clear();
+    ops_publish();
+    return p;
+}
+// the game's slot transfer, and the two ops it queues
+Result12* __fastcall rx_transfer(Result12* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) {
+    const uint32_t item = item_at(static_cast<uint32_t>(src), static_cast<uint32_t>(src >> 32));
+    const uint32_t pide = pide_at(static_cast<uint32_t>(src), static_cast<uint32_t>(src >> 32));
+    fake_transfer(out, tx, dst, src, mode);
+    if (out->error == 0 && out->value) {
+        op_add(4, src, item, out->value, pide);
+        op_add(5, dst, item, out->value, pide);
+    }
+    return out;
+}
+__declspec(noinline) void __fastcall fake_commit_target(void* tx) {
+    auto* t = static_cast<uint8_t*>(tx);
+    ++g_rx_seen.calls;
+    g_rx_seen.flags = t[0xB0];
+    std::memcpy(&g_rx_seen.op, t + 0xE0, 4);
+    std::memcpy(&g_rx_seen.source, t + 0xE4, 4);
+    std::memcpy(&g_rx_seen.knowledge, t + 0xD8, 8);
+    for (const auto& c : g_rx_create) std::memcpy(stack(static_cast<uint32_t>(c.first), static_cast<uint32_t>(c.first >> 32)) + 8, &c.second, 4);
+    if (g_rx_nest > 0) {
+        --g_rx_nest;
+        auto* inner = new BigTx;
+        uint8_t* keep = g_rx_tx_now;
+        std::vector<uint8_t> ops = g_rx_ops;
+        rx_tx_ctor(inner);
+        op_add(0, KILN_SLOT_ID(P, 6), IRON, 1, 0);
+        E.commit(inner->b);  // through the hook again
+        delete inner;
+        g_rx_tx_now = keep;
+        g_rx_ops = ops;
+        ops_publish();
+    }
+}
+uint32_t g_rx_fault_owner_once = 0;  // the next OwnerRelationship read of this entity faults
+PtrSize* __fastcall rx_read_other(PtrSize* out, void* storage, uint64_t accessor, uint32_t entity) {
+    if (*reinterpret_cast<const uint16_t*>(accessor) == T_OWNER && entity == g_rx_fault_owner_once && entity) {
+        g_rx_fault_owner_once = 0;
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+    }
+    return fake_read_other(out, storage, accessor, entity);
+}
+// row i of what a listener got, or an empty one (a failed check, never a crash)
+const KilnItemsReceived& rx_at(const std::vector<KilnItemsReceived>& v, size_t i) {
+    static const KilnItemsReceived none{};
+    return i < v.size() ? v[i] : none;
+}
+void KILN_CALL rx_listener(const KilnItemsReceived* rows, uint32_t n, void*) {
+    ++g_rx_calls1;
+    g_rx_got.insert(g_rx_got.end(), rows, rows + n);
+    if (g_rx_end_self) kReceivedTable.end(g_rx_listener1);
+}
+void KILN_CALL rx_listener2(const KilnItemsReceived* rows, uint32_t n, void*) {
+    ++g_rx_calls2;
+    g_rx_got2.insert(g_rx_got2.end(), rows, rows + n);
+}
+
+void received_setup() {
+    setup_engine();
+    E.tx_ok = true;
+    E.received_ok = true;
+    E.pickup_move_ok = true;
+    E.tx_ops = 0xF0;
+    E.tx_operator = 0xE0;
+    E.tx_source = 0xE4;
+    E.tx_flags = 0xB0;
+    E.tx_knowledge = 0xD8;
+    E.tx_pickup = 1;
+    E.tx_guard_flags = 0xB0;
+    E.tx_empty_state = 0xA0;
+    E.tx_touched_count = 0x7148;
+    E.op_type = 0x26;
+    E.op_item = 8;
+    E.op_amount = 0x24;
+    E.op_pide = 0x20;
+    E.op_stride = 0x34;
+    E.op_put_moved = 5;
+    E.op_take_moved = 4;
+    E.op_take = 1;
+    E.tx_ctor = &rx_tx_ctor;
+    E.tx_init = &fake_tx_init;
+    E.rollback = &fake_tx_rollback;
+    E.free_arrays = &fake_tx_noop;
+    E.slot_transfer = &rx_transfer;
+    E.commit = &fake_commit_target;
+}
+void received_world() {
+    reset_world();
+    comp(T_SETUP, P, kSetupSize)[kSetupFlags] = 1;  // IsPlayer
+    for (auto [page, holder] : {std::pair{A2, A}, {B2, B}, {PBAR, P}}) std::memcpy(comp(T_OWNER, page, 4).data(), &holder, 4);
+}
+void put_inventory_empty_state(BigTx& t) {  // what every game transaction has: an InventoryEmptyState accessor
+    void* acc = &g_type[T_EMPTY];
+    std::memcpy(t.b + 0xA0, &acc, 8);
+}
+
+void received_test() {
+    received_setup();
+    received_world();
+    auto* big = new BigTx;
+    FakeTx ftx;
+    Access access;
+    check(access_from_tx(&ftx, &access), "received: the fake transaction's accessors check out");
+    access.knowledge = reinterpret_cast<void*>(0x5150);
+    auto move = [&](uint32_t from, uint64_t slot, uint32_t to, uint32_t count, uint32_t flags) {
+        MoveJob job;
+        job.r.size = sizeof(KilnItemsMoveRequest);
+        job.r.kind = KILN_MOVE_STACK;
+        job.r.from = from;
+        job.r.to = to;
+        job.r.slot = slot;
+        job.r.count = count;
+        job.r.flags = flags;
+        KilnItemsMoveResult res{};
+        unsigned long code = 0;
+        g_rx_seen = RxCommitSeen{};
+        run_move(access, job, big->b, &res, &code);
+        return res;
+    };
+
+    // 1. nobody listens: the commit is not hooked, nothing is read or queued
+    put(A, 0, WOOD, 9);
+    KilnItemsMoveResult r0 = move(A, KILN_SLOT_ID(A, 0), P, 0, 0);
+    received_deliver();
+    check(r0.status == KILN_ITEMS_DONE && g_rx_seen.calls == 1 && g_rx_got.empty(), "received: no listener, a move commits once and no row");
+    KilnItemsReceivedStatus st{};
+    st.size = sizeof st;
+    check(kReceivedTable.status(&st) == KILN_OK && st.available == 1 && st.hooked == 0 && st.listeners == 0,
+          "received: status says available, not hooked, no listener");
+
+    // 2. a listener installs the hook; a Kiln move from a chest into the player, tagged as a request's
+    check(kReceivedTable.listen(42, &rx_listener, nullptr, &g_rx_listener1) == KILN_OK && g_rx_listener1 != 0, "received: listen");
+    received_world();
+    put(A2, 3, WOOD, 12);
+    received_set_step(77);
+    {
+        ReceivedTag request(42, 9);
+        KilnItemsMoveResult r = move(A, KILN_SLOT_ID(A2, 3), P, 0, 0);
+        check(r.status == KILN_ITEMS_DONE && r.done == 12 && g_rx_seen.calls == 1, "received: the move commits once through the hook");
+    }
+    check(g_rx_got.empty(), "received: nothing is delivered inside the step (only in the next Pre)");
+    received_deliver();
+    check(g_rx_calls1 == 1 && g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).item == WOOD && rx_at(g_rx_got, 0).count == 12 &&
+              rx_at(g_rx_got, 0).kind == KILN_RECEIVED_INVENTORY && rx_at(g_rx_got, 0).source == A && rx_at(g_rx_got, 0).step == 77,
+          "received: one row: the player, 12 wood, from the chest (its holder, by the page's OwnerRelationship), the step");
+    check(rx_at(g_rx_got, 0).flags == KILN_RECEIVED_BY_KILN && rx_at(g_rx_got, 0).owner == 42 && rx_at(g_rx_got, 0).ticket == 9,
+          "received: BY_KILN with the request's owner and ticket; a plain move sends no pickup notice");
+    check(g_rx_seen.flags == 0 && g_rx_seen.op == 0 && g_rx_seen.source == 0 && g_rx_seen.knowledge == nullptr,
+          "received: a plain move's commit is not armed (flags 0, operator 0, source 0, no knowledge queue)");
+
+    // 3. the same move like a pickup: armed right before the commit; the row carries PICKUP
+    g_rx_got.clear();
+    received_world();
+    put(A2, 3, WOOD, 12);
+    KilnItemsMoveResult rp = move(A, KILN_SLOT_ID(A2, 3), P, 5, KILN_ITEMS_MOVE_AS_PICKUP);
+    received_deliver();
+    check(rp.status == KILN_ITEMS_DONE && rp.done == 5 && count_at(A2, 3) == 7 && total(WOOD, {P}) == 5,
+          "as pickup: the move itself is a plain move (5 of 12 moved, 7 stay)");
+    check(g_rx_seen.calls == 1 && (g_rx_seen.flags & 1) && g_rx_seen.op == P && g_rx_seen.source == A && g_rx_seen.knowledge == reinterpret_cast<void*>(0x5150),
+          "as pickup: the commit sees the pickup bit, operator = the player, source = the chest, the knowledge queue");
+    check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).count == 5 && (rx_at(g_rx_got, 0).flags & KILN_RECEIVED_PICKUP) && rx_at(g_rx_got, 0).source == A,
+          "as pickup: one row of 5 with PICKUP, from the chest");
+
+    // 4. like a pickup, but a dry run, and into no room: never armed, nothing committed, no row
+    g_rx_got.clear();
+    received_world();
+    put(A2, 3, WOOD, 12);
+    KilnItemsMoveResult rd = move(A, KILN_SLOT_ID(A2, 3), P, 0, KILN_ITEMS_MOVE_AS_PICKUP | KILN_ITEMS_MOVE_DRY_RUN);
+    check(rd.status == KILN_ITEMS_DONE && rd.done == 12 && g_rx_seen.calls == 0 && count_at(A2, 3) == 12,
+          "as pickup, dry run: says what would move, no commit, nothing moved");
+    for (uint32_t k = 0; k < 8; ++k) {
+        put(P, k, IRON, 100);
+        put(PBAR, k, IRON, 100);
+    }
+    KilnItemsMoveResult rn = move(A, KILN_SLOT_ID(A2, 3), P, 0, KILN_ITEMS_MOVE_AS_PICKUP);
+    received_deliver();
+    check(rn.status == KILN_ITEMS_NO_ROOM && g_rx_seen.calls == 0 && count_at(A2, 3) == 12 && g_rx_got.empty(),
+          "as pickup into a full backpack: NoRoom, no commit, nothing armed, no row");
+    check(total(IRON, {P}) == 800, "as pickup into a full backpack: the player's stacks are untouched");
+
+    // 4b. (review-items-received) like a pickup out of the player into a chest: the move commits as a plain move; the
+    // notice is only armed for a player (as GiveOptions.Notify): the game itself never names a chest as a PickupEvent's
+    // receiver
+    g_rx_got.clear();
+    received_world();
+    put(P, 0, WOOD, 5);
+    KilnItemsMoveResult rc = move(P, KILN_SLOT_ID(P, 0), A, 0, KILN_ITEMS_MOVE_AS_PICKUP);
+    received_deliver();
+    check(rc.status == KILN_ITEMS_DONE && rc.done == 5 && g_rx_seen.calls == 1 && total(WOOD, {A, A2}) == 5,
+          "as pickup into a chest: the move itself commits (5 wood into the chest)");
+    check(g_rx_seen.flags == 0 && g_rx_seen.op == 0 && g_rx_seen.source == 0 && g_rx_seen.knowledge == nullptr,
+          "as pickup into a chest: not armed (flags 0, operator 0, source 0, no knowledge queue)");
+
+    // 5. a transaction the commit rolls back by itself (its rollback bit): no row, the commit still runs once
+    g_rx_got.clear();
+    received_world();
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 0), WOOD, 3, 0);
+    big->b[0xB0] |= 0x40;
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_seen.calls == 1 && g_rx_got.empty(), "received: a commit that rolls itself back: called once, no row");
+
+    // 6. another world's transaction (a hosting player's prediction): untouched, no row
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 0), WOOD, 3, 0);
+    g_storage_bytes[8] = 1;
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    g_storage_bytes[8] = 0;
+    received_deliver();
+    check(g_rx_seen.calls == 1 && g_rx_got.empty(), "received: another world's commit: called once, no row");
+
+    // 7. the game's pickup of a loose item: created gear (its item entity written by the commit), with the drop as source
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 4), SWORD, 1, 0);
+    put(P, 4, SWORD, 1, 0);
+    big->b[0xB0] = 1;
+    const uint32_t drop = 3456;
+    std::memcpy(big->b + 0xE0, &P, 4);
+    std::memcpy(big->b + 0xE4, &drop, 4);
+    g_rx_create = {{KILN_SLOT_ID(P, 4), 9001}};
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    g_rx_create.clear();
+    received_deliver();
+    check(g_rx_seen.calls == 1 && g_rx_got.size() == 1 && rx_at(g_rx_got, 0).pide == 9001 && rx_at(g_rx_got, 0).kind == KILN_RECEIVED_WORLD &&
+              rx_at(g_rx_got, 0).source == drop && rx_at(g_rx_got, 0).flags == (KILN_RECEIVED_PICKUP | KILN_RECEIVED_GEAR | KILN_RECEIVED_LEVEL),
+          "received: the game's pickup of gear: its new item entity, World from the drop, PICKUP, GEAR, LEVEL; not Kiln's");
+    check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).level == 20 && rx_at(g_rx_got, 0).rarity == 3, "received: the gear's level and rarity, read at delivery");
+
+    // 7b. a transaction without an ItemState accessor (the walk then ends at the first InventorySetup): still read, the
+    // player's own page is the player
+    g_rx_got.clear();
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 3), IRON, 6, 0);
+    std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));  // tx[5]: no ItemState accessor
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).count == 6,
+          "received: a transaction without an ItemState accessor is still read (the player's page is the player)");
+
+    // 7c. (review-items-received) the same without ItemState, into a worn backpack: the backpack is an item entity with an
+    // InventorySetup of its own, lying in a slot of the player's (its owner's) inventory; its page's arrivals are the
+    // player's, and a move between the backpack and the player's own page is inside the player (no row)
+    {
+        constexpr uint32_t BAGE = 310, BAGP = 311, BAGITEM = 9;
+        received_world();
+        make_setup(BAGE, {BAGP});  // flags 0: not a player
+        comp(T_ITEMSTATE, BAGE, kItemStateSize);
+        std::memcpy(comp(T_OWNER, BAGP, 4).data(), &BAGE, 4);  // the backpack's page: owned by the backpack
+        std::memcpy(comp(T_OWNER, BAGE, 4).data(), &P, 4);     // the backpack: owned by the page it lies in
+        put(P, 2, BAGITEM, 1, BAGE);                           // ... slot 2 of the player's own page
+        put(BAGP, 0, IRON, 4);
+        g_rx_got.clear();
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(0, KILN_SLOT_ID(BAGP, 1), WOOD, 3, 0);
+        std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));  // tx[5]: no ItemState accessor
+        E.commit(big->b);
+        received_deliver();
+        check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).player == P && rx_at(g_rx_got, 0).item == WOOD && rx_at(g_rx_got, 0).count == 3,
+              "received without ItemState: 3 wood created in the worn backpack's page are the player's");
+        g_rx_got.clear();
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(4, KILN_SLOT_ID(BAGP, 0), IRON, 4, 0);
+        op_add(5, KILN_SLOT_ID(P, 3), IRON, 4, 0);
+        std::memset(big->b + 5 * sizeof(void*), 0, sizeof(void*));
+        E.commit(big->b);
+        received_deliver();
+        check(g_rx_got.empty(), "received without ItemState: iron moved from the worn backpack to the player's own page: no row");
+        received_world();
+    }
+
+    // 8. a commit inside a commit (not seen in the game): the inner one passes through unread, the outer one is read
+    g_rx_got.clear();
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 5), WOOD, 2, 0);
+    g_rx_nest = 1;
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_seen.calls == 2 && g_rx_got.size() == 1 && rx_at(g_rx_got, 0).item == WOOD, "received: nested commit: both ran, the outer one's row only");
+
+    // 9. two listeners; one ends itself inside its call: the other still gets the batch, the ended one no later batch
+    g_rx_got.clear();
+    g_rx_got2.clear();
+    uint64_t second = 0;
+    check(kReceivedTable.listen(43, &rx_listener2, nullptr, &second) == KILN_OK, "received: a second listener");
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 6), IRON, 4, 0);
+    E.commit(big->b);
+    g_rx_end_self = true;
+    const int before1 = g_rx_calls1;
+    received_deliver();
+    g_rx_end_self = false;
+    check(g_rx_calls1 == before1 + 1 && g_rx_got2.size() == 1, "received: both listeners get the batch; the first ends itself in its call");
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 6), IRON, 4, 0);
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_calls1 == before1 + 1 && g_rx_got2.size() == 2, "received: the ended listener is not called again; the other is");
+    check(kReceivedTable.end(g_rx_listener1) == KILN_ERR_NOT_FOUND, "received: ending it again: not found");
+
+    // 10. a read that faults inside the hook (the chest page's OwnerRelationship): the commit still ran once, no row, the fault
+    // is counted
+    g_rx_got2.clear();
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(4, KILN_SLOT_ID(A2, 0), WOOD, 3, 0);
+    op_add(5, KILN_SLOT_ID(P, 7), WOOD, 3, 0);
+    g_rx_fault_owner_once = A2;
+    E.read_other = &rx_read_other;
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    E.read_other = &fake_read_other;
+    received_deliver();
+    check(g_rx_fault_owner_once == 0 && g_rx_got2.empty(), "received: the faulting read happened; the transaction made no row");
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(g_rx_seen.calls == 1 && kReceivedTable.status(&st) == KILN_OK && st.faults >= 1 && st.hooked == 1 && st.listeners == 1,
+          "received: a faulting read: the commit still ran once, the fault counted, still on");
+    received_deliver();
+
+    // 11. owners going away end their listeners; with none left nothing is queued
+    received_cancel_owner(43);
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(kReceivedTable.status(&st) == KILN_OK && st.listeners == 0, "received: cancel_owner ends the owner's listeners");
+    const int calls2 = g_rx_calls2;
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 0), IRON, 1, 0);
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    received_deliver();
+    check(g_rx_seen.calls == 1 && g_rx_calls2 == calls2, "received: no listener left: the hook passes the commit through");
+
+    // 12. (review-items-received) the off switch: faulted reads up to eight turn the event off until a restart; every
+    // commit still runs once, status says why, new listeners are refused, and the hook reads nothing more
+    uint64_t third = 0;
+    check(kReceivedTable.listen(44, &rx_listener2, nullptr, &third) == KILN_OK, "received: a listener before the faults");
+    int ran = 0;
+    for (int i = 0; i < 8; ++i) {
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(4, KILN_SLOT_ID(A2, 0), WOOD, 3, 0);
+        op_add(5, KILN_SLOT_ID(P, 7), WOOD, 3, 0);
+        g_rx_fault_owner_once = A2;
+        E.read_other = &rx_read_other;
+        g_rx_seen = RxCommitSeen{};
+        E.commit(big->b);
+        E.read_other = &fake_read_other;
+        ran += g_rx_seen.calls;
+    }
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(ran == 8 && kReceivedTable.status(&st) == KILN_OK && st.available == 0 && st.faults >= 8 &&
+              std::strstr(st.detail, "turned off") != nullptr,
+          "received: eight faulted reads: every commit ran once; status says off and why");
+    uint64_t refused = 0;
+    check(kReceivedTable.listen(45, &rx_listener2, nullptr, &refused) == KILN_ERR_UNAVAILABLE, "received: off: listen refused");
+    g_rx_got2.clear();
+    const uint64_t commits_before = st.commits;
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 0), IRON, 1, 0);
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    received_deliver();
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(g_rx_seen.calls == 1 && g_rx_got2.empty() && kReceivedTable.status(&st) == KILN_OK && st.commits == commits_before,
+          "received: off: the hook passes the commit through unread, no row");
+    delete big;
+}
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
     if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "give-equip") { give_equip_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "received") {
+        received_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "review") {
         review_tests();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);

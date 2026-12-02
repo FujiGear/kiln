@@ -349,6 +349,13 @@ enum {
                                           (default: it stays) */
     KILN_ITEMS_MOVE_CHECKED = 0x10u,   /* STACK: requires KilnItemsCheckedMoveRequest and exact slot witnesses */
     KILN_ITEMS_MOVE_SILENT = 0x08u,    /* QUICK_STACK / MOVE_ALL: no transfer rules or events (the caller is a handler) */
+    KILN_ITEMS_MOVE_AS_PICKUP = 0x20u, /* since 0.2.0-dev.32.11 (KILN_ITEMS_HAS_PICKUP_MOVE; an older kiln.items refuses it):
+                                          a move that commits does so the way the game's loot-all does, with its pickup
+                                          notice: the game's PickupEvent (receiver `to`, source `from`), the "+N" popup on
+                                          the player's game, item-obtained knowledge for a player. Only into a player: a
+                                          move into anything else commits as a plain move. Everything else is the
+                                          plain move's: the same slots, rules, ledger and statuses; a move that does not
+                                          commit (refused, no room, slot changed, dry run) sends nothing */
 };
 
 typedef struct KilnItemsMoveRequest {
@@ -392,6 +399,8 @@ typedef struct KilnItemsCheckedMoveRequest {
 /* Since 0.2.0-dev.32.1 (EMBER #1): the game's sort (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM rules in
  * place on this build (feature items.transfer.sort; its hooks go in with the transfer hooks). Unset: a sort ignores them. */
 #define KILN_ITEMS_HAS_SORT_KEEP 0x02u
+/* Since 0.2.0-dev.32.11: KILN_ITEMS_MOVE_AS_PICKUP works on this build (feature items.move.pickup, with moves). */
+#define KILN_ITEMS_HAS_PICKUP_MOVE 0x04u
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */

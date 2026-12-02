@@ -1,1 +1,27 @@
 #nullable enable
+Kiln.ItemsReceivedEvent
+Kiln.ItemsReceivedEvent.Count.get -> int
+Kiln.ItemsReceivedEvent.DisplayName.get -> string!
+Kiln.ItemsReceivedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ItemsReceivedEvent.Info.get -> Kiln.ItemInfo?
+Kiln.ItemsReceivedEvent.Item.get -> Kiln.ItemId
+Kiln.ItemsReceivedEvent.ItemEntity.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Kind.get -> Kiln.ReceivedKind
+Kiln.ItemsReceivedEvent.Level.get -> int?
+Kiln.ItemsReceivedEvent.Mod.get -> string?
+Kiln.ItemsReceivedEvent.Pickup.get -> bool
+Kiln.ItemsReceivedEvent.Player.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Rarity.get -> Kiln.ItemRarity?
+Kiln.ItemsReceivedEvent.Ref.get -> Kiln.ItemInstanceRef
+Kiln.ItemsReceivedEvent.Slot.get -> Kiln.SlotId
+Kiln.ItemsReceivedEvent.Source.get -> Kiln.EntityId
+Kiln.ItemsReceivedEvent.Step.get -> ulong
+Kiln.MoveOptions.AsPickup = 16 -> Kiln.MoveOptions
+Kiln.ReceivedKind
+Kiln.ReceivedKind.Created = 3 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.Inventory = 1 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.Unknown = 0 -> Kiln.ReceivedKind
+Kiln.ReceivedKind.World = 2 -> Kiln.ReceivedKind
+override Kiln.ItemsReceivedEvent.ToString() -> string!
+static Kiln.Items.PickupMovesAvailable.get -> bool
+static Kiln.Items.ReceivedEventsAvailable.get -> bool

@@ -24,6 +24,12 @@ dev.31.30+ (mod API 0.2.28): `await Items.MoveChecked(from, expected, to, count,
 listed them and moves only while they still hold that (gear: the same item entity and stamp); with a destination, the whole
 count lands in exactly that slot or nothing moves. `SlotChanged` / `NoRoom` move nothing, a request sent twice moves once.
 Check `Items.CheckedMovesAvailable` first. Guide: `docs/kiln/modding/inventory.md` (Checked moves).
+dev.32.11+: `MoveOptions.AsPickup` makes a committing `Move` / `QuickStack` / `MoveAll` carry the game's pickup notice (its
+PickupEvent with the container as source, the "+N" popup, item-obtained knowledge), as the game's loot-all does; check
+`Items.PickupMovesAvailable`. `ItemsReceivedEvent` (capability `items.received`, `Items.ReceivedEventsAvailable`): items that
+entered a player's inventories, whatever put them there, one per player and item per transaction (gear: one per piece), with
+`Kind` (`Inventory` / `World` / `Created`), `Source`, `Pickup`, `Mod` (null: the game), gear `Level` / `Rarity`; moves inside
+one player's inventories are none. Guide: `docs/kiln/services/items.md` (Items received).
 
 `MoveOptions.DryRun` rolls back and emits no transfer event; `Equipped` and `ActionBar` opt into those slots; `Silent` skips
 transfer rules/events. `Items.ContainerName(chest)` reads a player's name; check `ContainerNamesAvailable`. `await Items.SetContainerName(chest, "Ores")` (since 0.2.0-dev.30.3, mod API 0.2.13, capability `items.rename`) renames through the game's own rename on the server (replicates, saves; "" clears; at most 48 characters / 64 bytes, no control characters; throws `ArgumentException` for a bad name or a non-container, `InvalidOperationException` on a joined client); check `ContainerRenameAvailable`.

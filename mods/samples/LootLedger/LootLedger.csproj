@@ -1,0 +1,24 @@
+<Project>
+  <!-- Loot ledger (docs/kiln/services/items.md "Items received"): every item that enters a player's inventories, whoever put
+       it there, goes into a short ledger per player with where it came from; /ledger shows the player theirs. /grab moves
+       the first stack of a chest within reach into the player like a pickup (MoveOptions.AsPickup): the game's own pickup
+       notice, so the player sees "+N" and mods that react to pickups see it.
+       Build: dotnet build mods/samples/LootLedger -c Release -o $KILN_OUT/mods/loot-ledger -artifacts-path $KILN_OUT/dotnet -->
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>loot-ledger</KilnModId>
+    <KilnModName>Loot ledger</KilnModName>
+    <Version>0.1.0</Version>
+    <Description>/ledger: the last items that entered your inventory and where they came from. /grab: the first stack of the nearest chest, taken like a pickup.</Description>
+    <KilnSide>server</KilnSide>
+    <KilnServices>Items;World;Chat</KilnServices>
+    <KilnGameIds>None</KilnGameIds>
+  </PropertyGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+  <!-- In repository mode the services' own project references land in the output; kiln/host has them -->
+  <Target Name="_LootLedgerSharedOut" AfterTargets="_KilnModFiles">
+    <ItemGroup>
+      <_KilnModFile Remove="$(OutDir)Kiln.*" />
+    </ItemGroup>
+  </Target>
+</Project>
