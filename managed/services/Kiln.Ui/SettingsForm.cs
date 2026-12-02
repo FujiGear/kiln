@@ -498,6 +498,12 @@ internal static class SettingsText
     public static string Number(SettingField f, double v) =>
         v.ToString("F" + Math.Clamp(f.Digits, 0, 6), CultureInfo.InvariantCulture) + f.Unit;
 
+    /// <summary>A slider's value as the inspector's exact-value box starts with: the number with its decimals, without its unit
+    /// ("180", never "180 m"); "" without a number. A field without a unit has Unit "" (String.Replace("") throws: the
+    /// Settings page of 0.2.0-dev.32.10 went to the old page for the session on such a slider).</summary>
+    public static string Exact(SettingField f, object? v) =>
+        v is double d ? d.ToString("F" + Math.Clamp(f.Digits, 0, 6), CultureInfo.InvariantCulture) : "";
+
     /// <summary>A value in words: On / Off, a number, a choice's words, a text.</summary>
     public static string Value(SettingField f, object? v) => f.Kind switch
     {

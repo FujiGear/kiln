@@ -206,7 +206,7 @@ internal sealed class SettingsInspector
         if (_exactKey != owner.Id + "/" + f.Key)
         {
             _exactKey = owner.Id + "/" + f.Key;
-            _exact = SettingsText.Value(f, shown).Replace(f.Unit, "", StringComparison.Ordinal);
+            _exact = SettingsText.Exact(f, shown);
             _exactError = null;
         }
         y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.exact"), GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, w, s);
