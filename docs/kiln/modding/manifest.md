@@ -279,9 +279,9 @@ member of the previous release was removed (`tools/release/api-gate.sh`, and `pa
 it is published.
 
 **Mod API 0.2.37** (Kiln 0.2.0-dev.32.9). The 0.2.0-dev.32.9 SDK writes `"apiVersion": "0.2.37"` by default. A mod that
-uses `UiKit`, `Combat.OnDamageCalculated`, `ActionSpeed.SetCategory` and the other category calls, `ClientSkills`,
-`NoClip.SetQuietly`, `ModIcons.Image` or `UiGameArt.Image` needs it: a Kiln before 0.2.0-dev.32.9 refuses the mod at
-load. Also put `"kiln": ">=0.2.0-dev.32.9"` under `dependencies`, so players see the floor in plain words (see
+uses `UiKit`, `UiDraw.MeasureHintBar`, `Combat.OnDamageCalculated`, `ActionSpeed.SetCategory` and the other category
+calls, `ClientSkills.Unlock` / `Unlearn` / `ResetAll`, `NoClip.SetQuietly`, `ModIcons.Image` or `UiGameArt.Image` needs it:
+a Kiln before 0.2.0-dev.32.9 refuses the mod at load. Also put `"kiln": ">=0.2.0-dev.32.9"` under `dependencies`, so players see the floor in plain words (see
 [action-speed.md](action-speed.md#detecting-it)).
 
 ### Requiring a particular Kiln dev release

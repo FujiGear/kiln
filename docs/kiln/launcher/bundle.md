@@ -77,6 +77,8 @@ not install EMF's own loader or any script mod.
 2. Refuse while the game runs (`proc::find_game`: Wine comm + argv[0]/cwd, Windows image path) with `game_running`,
    and while Steam updates or validates it (`appmanifest_<app>.acf` StateFlags in the recorded library, in
    `<lib>/steamapps/common/<dir>/../../`, or in the folder for SteamCMD installs) with `steam_updating`.
+   An update Steam has only queued does not count; it holds while Steam downloads, checks or applies one
+   (`steam::is_updating`).
 3. `bundle::verify`: every entry's size and sha256, no entry outside `files[]`, no `..`/absolute/backslash/drive
    names, no symlink entries (a folder: no link, FIFO or other special file either).
 4. Components (`install::resolve_components`), plus what they `require`; the selection must include `dinput8.dll`:

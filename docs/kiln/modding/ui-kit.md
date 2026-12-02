@@ -3,8 +3,9 @@
 Kiln's own menu pages (Keys, Server, Conflicts, Tools, Commands) are drawn with one small kit: a list "book" beside a
 framed inspector, a head with the screen title and a counter, captions with the diamond-tipped rule, key and value
 pairs, wrapped and cut text in the game's type, the game's icons, badges, a thin scroll rail, rows drawn by hand with
-the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 that kit is public: `UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
-when Kiln's look changes.
+the game's hover and focus sounds, and an empty state. The public `UiKit` class (mod API 0.2.37) supplies that kit.
+Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them when
+Kiln's look changes.
 
 This page shows how to put a window together with it. The pieces it builds on are in
 [game-look-ui.md](game-look-ui.md): the window frame, UI units and the scale, the tokens, the text styles, the game's
@@ -28,7 +29,7 @@ in your project ([analyzers.md](analyzers.md#kilnx033)):
 
 ## Which Kiln you need
 
-A mod built with the 0.2.0-dev.32.9 dev kit (or later) declares `"apiVersion": "0.2.37"`, so an older Kiln, which has no
+A mod built with the 0.2.0-dev.32.9 dev kit declares `"apiVersion": "0.2.37"`, so an older Kiln, which has no
 `UiKit`, refuses to load it instead of failing at the first call. Add `"kiln": ">=0.2.0-dev.32.9"` to the manifest's
 `dependencies` too, so players see the floor in plain words ([manifest.md](manifest.md#versions-and-ranges)).
 

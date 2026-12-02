@@ -325,7 +325,8 @@ villager), or where the kind has none a drawing of the creature's type, ours: `b
 `humanoid` (Scavenger, Cyclops, Drak, the players' side; kind villager), else the plain creature glyph (Ancients'
 constructs, HitAll and factions the game adds later). The tile carries the type as `data-glyph`. The portraits themselves are kiln-eml's rendered stills
 ([../emf-portraits.md](../emf-portraits.md)) from the client's render models, which a dedicated server's archives do not
-have: a game client renders a pack of them per game build, and the asset API serves it to every host.
+have. A shared portrait pack must be rendered from a client archive for that game build and served at the configured
+root. Where a portrait is absent, the tile keeps its glyph fallback.
 
 Checks: `unit/admin-pick-logic.test.ts` (search, groups, keys, raw ids, steppers), `admin-entity-picker.test.tsx` (the
 combobox as drawn, the raw-id box, the fallback), `admin-creature-picker.test.tsx`, `admin-item-picker.test.tsx`,

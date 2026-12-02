@@ -1297,14 +1297,15 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   `bun test unit/settings-model.test.ts` covers the Settings line.
 
 ## Tray and desktop notifications
-(0.2.0-dev.32.9.) A launcher that is hidden, minimised or closed to the background while the game runs still offers its
-updates. Settings > General > Tray and notifications has two switches. **Keep running in the tray when closed** (off by
-default) hides the launcher to the tray when you close its window, so it keeps supervising servers and checking for
-updates while you play. **Desktop notifications** (on by default) tell you, only while the launcher is out of sight, about
-a Kiln update, mod updates, mods that did not start and a game version Kiln has not verified. Neither works on Steam
-Deck Game Mode, on macOS or on a Linux desktop without a tray host.
+Since 0.2.0-dev.32.9, **Settings > General > Tray and notifications** has two switches.
+**Keep running in the tray when closed** (off by default) hides the launcher when you close its window, so it keeps
+supervising servers and checking for updates. **Desktop notifications** (on by default) tell you while the launcher is
+out of sight about a Kiln update, mod updates, mods that did not start and a game version Kiln has not verified.
 
-### The tray and notifications in code
+Neither works in Steam Deck Game Mode or on macOS. On Linux the tray needs a tray host (on GNOME, the AppIndicator
+extension); notifications need `notify-send` or `gdbus`, not a tray.
+
+### Developer notes
 `launcher/src-tauri/src/tray.rs`, `notify.rs`; the page's side `launcher/src/shell/TrayHost.tsx`, `trayNotify.ts`.
 - **Keep running in the tray when closed** (`trayOnClose`, off by default). Closing the window has always quit the
   launcher, and one that stays after its window is closed (holding the data folder, so the next start says it is already
