@@ -22,9 +22,19 @@ struct Seen {
     /// progress.json (what the start is doing): a change while the game runs is looked at, so a start that reached
     /// `ready` is kept in the start times even when no window asks (commands::launch::progress_round).
     progress: Option<SystemTime>,
-    /// (0.2.0-dev.32.9) The game's exe: a game update replaces it, and the status (Kiln's check of the build) is sent at
-    /// once, also to a window that is hidden or in the tray and polls nothing (its notification: crate::notify).
+    /// (0.2.0-dev.32.9) The game's exe: a game update replaces it, and the status (Kiln's check of the build) is sent,
+    /// also to a window that is hidden or in the tray and polls nothing (its notification: crate::notify), once the exe
+    /// has settled ([`EXE_SETTLE`]) and Steam no longer changes the game's files.
     exe: Option<SystemTime>,
+}
+
+/// (review, 0.2.0-dev.32.9) How long the game's exe stays as it is before its build is looked at: a Steam update or a
+/// copy writes it for a while, and a half-written exe is no build (its hash would be an "unverified version").
+const EXE_SETTLE: Duration = Duration::from_secs(10);
+
+/// Steam changes the game's files now (an update, a verify: its app manifest's StateFlags).
+fn steam_updating(g: &kiln_manage::game::GameInstall) -> bool {
+    g.library.as_deref().and_then(|l| kiln_manage::steam::app_manifest(l, g.app_id).ok().flatten()).is_some_and(|m| m.updating)
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -249,6 +259,8 @@ pub fn start(app: AppHandle) {
             let mut profiles: HashMap<String, Followed> = HashMap::new();
             let mut games: Vec<kiln_manage::game::GameInstall> = Vec::new();
             let mut games_at = Instant::now() - Duration::from_secs(60);
+            // a changed exe per game, since when (its status goes out once it settled: EXE_SETTLE)
+            let mut exe_changed: HashMap<String, Instant> = HashMap::new();
             loop {
                 if LEAVING.load(Ordering::SeqCst) {
                     return;
@@ -289,6 +301,15 @@ pub fn start(app: AppHandle) {
                     // a start this launcher tracks keeps to its deadlines whatever a window does
                     crate::commands::launch::prune(&g.id, now.pid.is_some());
                     let Some(before) = seen.insert(g.id.clone(), now.clone()) else { continue };
+                    // the exe changed: its build is looked at once it has settled and Steam is done (a verify that
+                    // rewrites the same exe gives the same hash: the same build, nothing new to say)
+                    if before.exe != now.exe && now.exe.is_some() {
+                        exe_changed.insert(g.id.clone(), Instant::now());
+                    }
+                    if exe_changed.get(&g.id).is_some_and(|t| t.elapsed() >= EXE_SETTLE) && !steam_updating(g) {
+                        exe_changed.remove(&g.id);
+                        emit_game(&app, &g.id, GameEventKind::Status, now.pid);
+                    }
                     if before == now {
                         continue;
                     }
@@ -308,9 +329,6 @@ pub fn start(app: AppHandle) {
                     }
                     if before.native != now.native && now.native.is_some() {
                         emit_game(&app, &g.id, GameEventKind::Native, now.pid);
-                    }
-                    if before.exe != now.exe && now.exe.is_some() {
-                        emit_game(&app, &g.id, GameEventKind::Status, now.pid);
                     }
                     let progressed = (before.progress != now.progress && now.pid.is_some()) || (before.pid.is_some() && now.pid.is_none());
                     if progressed && let Ok(d) = crate::state::dirs() {

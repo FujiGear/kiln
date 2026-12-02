@@ -82,10 +82,15 @@ export function startEvent(key: string | null, failed: StartFailure[]): NotifyEv
 }
 
 /** A game version Kiln has not verified (the exe as it is now: GameStatus.build), not while Steam still changes the
- *  game's files. One per game and exe. */
-export function buildEvent(gameId: string | null | undefined, status: { build?: BuildCheck; steamUpdating?: boolean } | null | undefined): NotifyEvent | null {
+ *  game's files. One per game and exe.
+ *  (review) Only after the game was updated while this page ran ("Enshrouded was updated"): the exe's build differs from
+ *  the one this page first saw for the game (`first`, NotifyMemory.firstBuild). A build first seen unverified is the
+ *  Play page's banner (in sight at the start), and a moment where Kiln's own install leaves the game's build records
+ *  half written, or a Steam verify that rewrites the same exe, is the same build: no game update. */
+export function buildEvent(gameId: string | null | undefined, status: { build?: BuildCheck; steamUpdating?: boolean } | null | undefined,
+  first: string | undefined): NotifyEvent | null {
   const b = status?.build;
-  if (!gameId || !b || b.known || status?.steamUpdating) return null;
+  if (!gameId || !b || b.known || status?.steamUpdating || !first || first === b.sha256) return null;
   return { key: `game-build:${gameId}:${b.sha256}`, target: "build", title: t("shell.tray.notify.buildTitle"), body: t("shell.tray.notify.buildBody") };
 }
 
@@ -94,6 +99,15 @@ export function buildEvent(gameId: string | null | undefined, status: { build?: 
 export class NotifyMemory {
   readonly sent = new Set<string>();
   readonly modItems = new Set<string>();
+  /** The exe build this page first saw, per game (buildEvent's `first`). */
+  readonly builds = new Map<string, string>();
+
+  /** The build this page first saw for `gameId`; `sha` (the status's now) is it when none was seen before. */
+  firstBuild(gameId: string | null | undefined, sha: string | null | undefined): string | undefined {
+    if (!gameId) return undefined;
+    if (sha && !this.builds.has(gameId)) this.builds.set(gameId, sha);
+    return this.builds.get(gameId);
+  }
 
   /** The events to send now (each key once); `items`: the mod updates the result has now, told from here on. */
   take(events: (NotifyEvent | null)[], items: { item: string }[] = []): NotifyEvent[] {

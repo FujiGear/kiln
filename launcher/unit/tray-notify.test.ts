@@ -96,17 +96,31 @@ describe("mods that did not start", () => {
 
 describe("a game version Kiln has not verified", () => {
   const unknown = { sha256: "ab".repeat(32), short: "abababababab", known: false, from: "game" as const };
-  test("one per game and exe", () => {
-    const e = buildEvent("client-steam", { build: unknown });
+  const before = "cd".repeat(32);
+  test("one per game and exe, after the exe changed", () => {
+    const e = buildEvent("client-steam", { build: unknown }, before);
     expect(e?.key).toBe(`game-build:client-steam:${unknown.sha256}`);
     expect(e?.target).toBe("build");
     expect(e?.title).toBe("Enshrouded was updated");
   });
   test("none for a verified build, while Steam still changes the files, without a check or a game", () => {
-    expect(buildEvent("client-steam", { build: { ...unknown, known: true } })).toBeNull();
-    expect(buildEvent("client-steam", { build: unknown, steamUpdating: true })).toBeNull();
-    expect(buildEvent("client-steam", {})).toBeNull();
-    expect(buildEvent(null, { build: unknown })).toBeNull();
+    expect(buildEvent("client-steam", { build: { ...unknown, known: true } }, before)).toBeNull();
+    expect(buildEvent("client-steam", { build: unknown, steamUpdating: true }, before)).toBeNull();
+    expect(buildEvent("client-steam", {}, before)).toBeNull();
+    expect(buildEvent(null, { build: unknown }, before)).toBeNull();
+  });
+  test("(review) never for the build first seen: no game update (Kiln's own install, a Steam verify of the same exe)", () => {
+    const m = new NotifyMemory();
+    // the first status: its build is the one before
+    expect(m.firstBuild("client-steam", before)).toBe(before);
+    expect(buildEvent("client-steam", { build: { ...unknown, sha256: before } }, m.firstBuild("client-steam", before))).toBeNull();
+    // the same build said unverified for a moment: still no update
+    expect(buildEvent("client-steam", { build: { ...unknown, sha256: before, known: false } }, m.firstBuild("client-steam", before))).toBeNull();
+    // Steam replaced the exe: now it is one
+    expect(buildEvent("client-steam", { build: unknown }, m.firstBuild("client-steam", unknown.sha256))?.key).toBe(`game-build:client-steam:${unknown.sha256}`);
+    // nothing seen yet for a game: nothing to compare with
+    expect(m.firstBuild("other", undefined)).toBeUndefined();
+    expect(buildEvent("other", { build: unknown }, undefined)).toBeNull();
   });
 });
 

@@ -93,7 +93,7 @@ export function TrayHost({ ctl }: { ctl: PlayControl }) {
       kilnUpdateEvent(direct ? update : null),
       modUpdatesEvent(items, memory.current.modItems),
       startEvent(key, failed),
-      buildEvent(game?.id, status),
+      buildEvent(game?.id, status, memory.current.firstBuild(game?.id, status?.build?.sha256)),
     ], items);
     for (const e of send) void api.trayNotify(toNote(e, { pageVisible: !hidden, gameRunning: running })).catch(() => {});
     // the words are the language's at the moment the event comes; `t` is not a reason to send again
