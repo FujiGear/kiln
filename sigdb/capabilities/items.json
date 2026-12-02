@@ -4342,6 +4342,130 @@
       ],
       "confidence": "checked",
       "note": "the WorldDestroy detour waits for the world's jobs, then calls on with the same argument (it reads the world's kind byte only)"
+    },
+    "items.received": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ],
+        "constants": [
+          "items/tx.ops",
+          "items/tx.flags",
+          "items/tx.operator",
+          "items/tx.source",
+          "items/tx.pickup",
+          "items/op.type",
+          "items/op.put_moved",
+          "items/op.take_moved",
+          "items/op.take",
+          "items/op.item",
+          "items/op.amount",
+          "items/op.pide",
+          "items/op.stride",
+          "items/tx.guard_flags",
+          "items/tx.empty_state",
+          "items/tx.touched_count"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/InventoryCommit",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp:312"
+        }
+      ],
+      "api": [
+        "ItemsReceivedEvent",
+        "Items.ReceivedEventsAvailable"
+      ],
+      "evidence": [
+        "native/services/items/received.cpp:1",
+        "docs/re/items.md:1174"
+      ],
+      "confidence": "checked",
+      "note": "reads each committed server-world transaction's op list inside the game's commit; nothing written, the commit runs unchanged"
+    },
+    "items.move.pickup": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.move"
+        ],
+        "constants": [
+          "items/tx.flags",
+          "items/tx.pickup",
+          "items/tx.operator",
+          "items/tx.source",
+          "items/tx.knowledge"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a committing kiln.items move's pickup notice: the pickup bit, operator, source and knowledge-queue words of its own transaction, right before InventoryCommit",
+          "via": [
+            "items/InventoryCommit"
+          ],
+          "at": "native/services/items/engine.cpp:1049",
+          "constants": [
+            "items/tx.flags",
+            "items/tx.pickup",
+            "items/tx.operator",
+            "items/tx.source",
+            "items/tx.knowledge"
+          ]
+        }
+      ],
+      "api": [
+        "MoveOptions.AsPickup",
+        "Items.PickupMovesAvailable"
+      ],
+      "evidence": [
+        "native/services/items/engine.cpp:1049",
+        "native/services/items/items.cpp:2257"
+      ],
+      "confidence": "checked"
+    },
+    "kiln.items.received": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "items.received"
+        ]
+      },
+      "api": [
+        "ReceivedNative",
+        "ItemsReceived"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_items_received.h:32"
+      ],
+      "confidence": "checked",
+      "note": "listen / end / status of the commit hook's rows",
+      "hooks": [
+        {
+          "symbol": "items/InventoryCommit",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp:312"
+        }
+      ]
     }
   }
 }
