@@ -121,6 +121,13 @@ Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back
 - Server: dedicated, and a game that hosts its world. No Kiln client needed; joined vanilla players see the new maximum
   on the creature's health bar.
 
+**Lab** (`mods/tests/maxhealth-test`, dedicated server 27054986 with the 32.10 pack and this kiln.combat, one lab bot; 36
+PASS / 0 FAIL): a Vukah 119/119 raised to 400 reads 400/400 in `Combat.GetHealth` and in its replicated `NetworkHealth`
+(also read through the lab channel before and while the bot player stood next to it); a level-12 Vukah (511) "raised" to 400
+stays 511/511; one at half health raised to 600 reads 297/600, released 58/119 (the game rounds the share down); a level
+change made the game re-base it (`base 119 -> 417: current 417 -> 1000 of 1000`, then back to level 1 at half health:
+`current 59 -> 496 of 1000`); refusals: a player id, 0, over 1,000,000,000, a missing entity.
+
 **Recipe: a guarding companion as strong as its owner.**
 
 ```csharp
