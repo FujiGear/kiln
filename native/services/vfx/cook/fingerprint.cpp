@@ -180,57 +180,6 @@ std::string compare_layouts(const std::vector<LayoutFound>& found) {
     return s;
 }
 
-bool binding_hash_of_gpc(const uint8_t* gpc, size_t len, uint32_t* out, uint32_t* count) {
-    // GpcResource: descriptorSetLayouts BlobArray at +0x28. GpcDescriptorSetLayoutResource (28 B): debugName at +0, bindings at +0x0c.
-    // GpcDescriptorSetBindingResource (24 B): debugName at +0, type u8 at +8, arraySizeOrBufferStride u32 at +0x10.
-    auto arr = [&](size_t field, size_t stride, size_t* at, uint32_t* n) {
-        if (field + 8 > len) return false;
-        const int32_t rel = rd<int32_t>(gpc + field);
-        *n = rd<uint32_t>(gpc + field + 4);
-        if (*n == 0) {
-            *at = 0;
-            return true;
-        }
-        const int64_t a = static_cast<int64_t>(field) + rel;
-        if (a < 0 || static_cast<uint64_t>(a) + uint64_t{*n} * stride > len) return false;
-        *at = static_cast<size_t>(a);
-        return true;
-    };
-    const char kName[] = "VfxUpdateDescriptorSetLayout";
-    size_t layouts = 0;
-    uint32_t nl = 0;
-    if (!arr(0x28, 28, &layouts, &nl)) return false;
-    for (uint32_t i = 0; i < nl; ++i) {
-        const size_t l = layouts + size_t{i} * 28;
-        size_t name = 0;
-        uint32_t name_len = 0;
-        if (!arr(l, 1, &name, &name_len)) return false;
-        if (name_len != sizeof kName - 1 || std::memcmp(gpc + name, kName, name_len) != 0) continue;
-        size_t b = 0;
-        uint32_t nb = 0;
-        if (!arr(l + 0x0c, 24, &b, &nb)) return false;
-        uint32_t h = 0x811c9dc5u;
-        auto mix = [&](const void* p, size_t n) {
-            const uint8_t* c = static_cast<const uint8_t*>(p);
-            for (size_t k = 0; k < n; ++k) h = (h ^ c[k]) * 0x01000193u;
-        };
-        for (uint32_t k = 0; k < nb; ++k) {
-            const size_t e = b + size_t{k} * 24;
-            size_t en = 0;
-            uint32_t el = 0;
-            if (!arr(e, 1, &en, &el)) return false;
-            mix(gpc + en, el);
-            mix("\0", 1);
-            mix(gpc + e + 8, 1);
-            mix(gpc + e + 0x10, 4);
-        }
-        *out = h;
-        *count = nb;
-        return true;
-    }
-    return false;
-}
-
 bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* out, std::string* why) {
     std::ifstream f(to_path(path), std::ios::binary);
     if (!f) {

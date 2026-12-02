@@ -196,7 +196,7 @@ Bytes play_defaults() {
 }
 
 bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Guid(const ParticleDef&)>& mesh_of,
-               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why) {
+               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules) {
     Bytes data;
     std::vector<Entry> entries;
     struct MeshPatch {
@@ -310,7 +310,10 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     for (size_t i = 0; i < entries.size(); ++i) {
         const Entry& e = entries[i];
         const size_t o = pat + kParticleSize * i;
-        const ContentHash code = e.game_module ? kGameSpriteModule : e.mod_module.size ? e.mod_module : starter_module(e.module).hash;
+        const ContentHash code = e.game_module      ? kGameSpriteModule
+                                 : e.mod_module.size ? e.mod_module
+                                 : modules           ? modules->starter(e.module).hash
+                                                     : starter_module(e.module).hash;
         w.string(o + 0x00, guid_text(block_id(mod, "vfx-entry", def.id_name + ":" + std::to_string(i))));
         w.u16(o + 0x08, e.depth);
         w.u16(o + 0x0a, e.state);

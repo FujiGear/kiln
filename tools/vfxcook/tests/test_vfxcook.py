@@ -1053,6 +1053,27 @@ class Fingerprint(Base):
         f.write_bytes(b)
         self.assertFalse(json.loads(run("fingerprint", "--gpc", f, ok=(1,)).stdout)["bindings"]["found"])
 
+    GPC = REPO / "native" / "services" / "vfx" / "tests" / "fixtures"
+
+    def test_both_measured_binding_layouts_pass(self):
+        # vfx/vfx.gpc of clients 27054636 / 27063612 (f4783aed: g_cellData added at 81) and of 26430625 (e69e178e). Kiln 32.10
+        # knew only e69e178e and turned every mod particle off on the updated clients; both are Kiln's layouts now.
+        for h, count in (("f4783aed", 84), ("e69e178e", 83)):
+            b = json.loads(run("fingerprint", "--gpc", self.GPC / f"vfx-{h}.gpc").stdout)["bindings"]
+            self.assertEqual((b["found"], b["count"], b["hash"], b["layout"], b["ok"]), (True, count, h, h, True), h)
+            self.assertEqual(b["madeFor"], "e69e178e")
+
+    def test_an_unknown_binding_layout_is_refused(self):
+        g = bytearray((self.GPC / "vfx-f4783aed.gpc").read_bytes())
+        i = g.find(b"g_cellData")   # a binding Kiln's modules don't use: the list is still read, but it is no layout Kiln knows
+        g[i:i + 10] = b"g_cellDatb"
+        f = self.tmp / "odd.gpc"
+        f.write_bytes(g)
+        b = json.loads(run("fingerprint", "--gpc", f, ok=(1,)).stdout)["bindings"]
+        self.assertEqual((b["found"], b["count"], b["layout"], b["ok"]), (True, 84, None, False))
+        self.assertIn("e69e178e", b["why"])
+        self.assertIn("f4783aed", b["why"])
+
     def test_a_bad_exe_is_refused(self):
         f = self.tmp / "no.exe"
         f.write_bytes(b"not a pe")
@@ -1315,8 +1336,8 @@ class WithTheGame(Base):
         gpc.write_bytes(self.kfc.read(k))
         r = json.loads(run("fingerprint", "--exe", GAME / "enshrouded.exe", "--gpc", gpc, "--kfc", GAME / "enshrouded.kfc").stdout)
         self.assertTrue(r["layoutsOk"])
-        self.assertTrue(r["bindings"]["ok"])
-        self.assertEqual(r["bindings"]["count"], 83)
+        self.assertTrue(r["bindings"]["ok"], r["bindings"])   # a layout of cook/bindings.json, the modules valid on it
+        self.assertIn(r["bindings"]["layout"], ("e69e178e", "f4783aed"))
         self.assertEqual(r["kfc"], {"vfx": 1575, "meshes": 638, "curves": 8})
         for x in r["layouts"]:
             self.assertEqual(int(x["expected"], 16), self.types.get(x["name"])["layout"], x["name"])

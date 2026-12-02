@@ -18,6 +18,7 @@
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
+#define KV_D(...) ((void)0)
 static unsigned refusals = 0;
 static const char* fingerprint = "ok";
 static void set_status(const char*, const std::string&, const kvb::CookResult*) {}

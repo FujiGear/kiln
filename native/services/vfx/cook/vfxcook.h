@@ -152,6 +152,79 @@ std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* in
 // Writes this hook ABI's stamp into a hook module (replacing an older one).
 bool stamp_module(Bytes* spv, std::string* why);
 
+// ---- the modules' descriptor bindings per game build (cook/bindings.cpp, cook/bindings.json; vfx-cook.md "Binding layouts") ------------
+// The particle modules bind set 1 of the game's VfxUpdatePipelineLayout, VfxUpdateDescriptorSetLayout, whose list vfx/vfx.gpc holds: a
+// binding's number is its place in that list, so a game update that adds one can move the others. bindings.json lists each layout
+// measured so far (by a hash of the list), where each binding the modules use (a "slot", by the game's name) sits on it, and the layout
+// of each client build. Kiln builds its modules for the layout of the running build at boot and checks the game's own list late.
+struct GpcBinding {
+    std::string name;
+    uint8_t type = 0;     // keen::GraphicsDescriptorType
+    uint32_t stride = 0;  // arraySizeOrBufferStride
+};
+// VfxUpdateDescriptorSetLayout's bindings in order out of a GpcResource's bytes. false: not there or malformed (nothing past `len` is read).
+bool read_gpc_bindings(const uint8_t* gpc, size_t len, std::vector<GpcBinding>* out);
+// FNV-1a over each binding's name, a NUL, its type byte and its stride, in order: what bindings.json keys a layout by.
+uint32_t binding_hash(const std::vector<GpcBinding>& list);
+// Both at once. false: as read_gpc_bindings.
+bool binding_hash_of_gpc(const uint8_t* gpc, size_t len, uint32_t* out, uint32_t* count);
+
+struct BindingSlot {
+    std::string name;
+    uint8_t type = 0;
+    uint32_t stride = 0;
+};
+struct BindingLayout {
+    uint32_t hash = 0, count = 0;
+    std::string seen;                          // where it was measured, for people
+    std::map<std::string, uint32_t> bindings;  // each slot's binding number on this layout
+};
+struct BindingLayouts {
+    uint32_t made_for = 0;                     // the layout the committed modules (shaders/build/*.spv) were compiled against
+    std::vector<BindingSlot> slots;
+    std::vector<BindingLayout> layouts;        // oldest first
+    std::map<std::string, uint32_t> builds;    // a client exe's sha256 (lower case) -> its layout's hash
+    const BindingLayout* find(uint32_t hash) const;
+    // The layout Kiln builds its modules for on this exe: its row's, else the newest (*listed says which). null: no layouts.
+    const BindingLayout* for_build(const std::string& exe_sha256, bool* listed = nullptr) const;
+};
+// A bindings.json document, checked: each layout gives every slot a distinct number below its count, hashes are unique, madeFor and every
+// build's layout are listed. false + why otherwise (and *out stays empty).
+bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::string* why);
+// The committed cook/bindings.json, embedded. If it doesn't parse (the tests prevent it) it has no layouts and the error says why.
+const BindingLayouts& binding_layouts();
+const std::string& binding_layouts_error();
+
+// Kiln's particle modules for one layout: the committed modules with each slot's set-1 binding moved to its number on that layout. With
+// nothing to move (every layout so far) they are the committed modules themselves, the same bytes and hashes.
+struct ModuleSet {
+    uint32_t layout = 0;                  // the layout they are for; 0: the committed modules, for the layout they were compiled against
+    std::map<uint32_t, uint32_t> moves;   // set-1 binding in the committed modules -> on `layout`, for the slots whose number differs
+    std::set<uint32_t> slots;             // every slot's binding in the committed modules
+    Bytes code[3];                        // the starter modules with the moves (empty without moves), by Module
+    ContentHash hash[3];
+    ModuleInfo starter(Module m) const;   // the module to serve: the committed one, or its moved copy
+    // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
+    bool apply(Bytes* linked, std::string* why) const;
+};
+// false + why: `layout` lacks a slot, or a committed module binds a set-1 binding that is no slot.
+bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, ModuleSet* out, std::string* why);
+// Rewrites the Binding decorations of a module's set-1 variables by `moves`; each must be in `slots`. false + why otherwise.
+bool move_bindings(Bytes* spv, const std::map<uint32_t, uint32_t>& moves, const std::set<uint32_t>& slots, std::string* why);
+// Each (set, binding) a module decorates a variable with.
+std::vector<std::pair<uint32_t, uint32_t>> module_bindings(const uint8_t* spv, size_t size);
+
+// The late check: the game's list against the layout the served modules were built for (`built_for`, 0: the committed modules).
+struct BindingCheck {
+    bool found = false;                     // the list could be read
+    uint32_t hash = 0, count = 0;
+    const BindingLayout* layout = nullptr;  // the list's layout, when bindings.json lists its hash
+    bool ok = false;                        // the served modules are valid on this list
+    std::string why;                        // one line when not ok
+};
+BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len);
+BindingCheck check_binding_list(const BindingLayouts& all, uint32_t built_for, const std::vector<GpcBinding>& list);
+
 // ---- per-play parameters (KX_* in kiln_vfx_params.h): the same on every Kiln VFX ---------------------------------------------------
 constexpr uint32_t kParamFloat = 0x90b5085du;  // DsTypeId VfxEffectParameterFloat
 constexpr uint32_t kParamColor = 0x53039620u;  // DsTypeId VfxEffectParameterColor: RGBA8, sRGB
@@ -451,8 +524,9 @@ struct BuiltVfx {
     float stop_after = -1;   // seconds until Kiln should stop a one-shot play. < 0: it runs until stopped
     bool loops = false;
 };
+// `modules`: the module set its particles name (null: the committed modules).
 bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Guid(const ParticleDef&)>& mesh_of,
-               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why);
+               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules = nullptr);
 
 // The manifest's Native-tier opt-in (hooks, raw memory, a mod's own GPU code; docs/kiln/modding/tiers.md): "native": true, or
 // "advanced": true, its older name. "native" decides when both are there (Kiln.Host refuses a manifest where they differ).
@@ -543,6 +617,8 @@ struct CookOptions {
     std::function<bool(const Guid&)> game_has_material;  // boot: authoritative game keys, not the assets override map; empty: offline/unknown
     bool skip_vfx = false, skip_materials = false;          // what the fingerprint turned off
     bool skip_shaders = false;                              // kiln/config/vfx.json "shaders": false: mods' own modules fall back to Kiln's sprite
+    // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
+    const ModuleSet* modules = nullptr;
     std::set<std::string> skip_shader_mods;                 // "skipShaderMods": the same for these mods only
     // Called before each mod's VFX block or material is built (kiln-vfx's boot: progress.json's detail). mod: its id,
     // nth/mods: which of the mods, kind: "VFX" or "material", done/total: the blocks of that mod. Empty: nothing.
@@ -593,8 +669,7 @@ struct LayoutExpect {
 const std::vector<LayoutExpect>& expected_layouts();
 // The same for what materials are written against. A change here turns off new materials, and particles stay on.
 const std::vector<LayoutExpect>& material_layouts();
-constexpr uint32_t kBindingHash = 0xe69e178eu;  // FNV-1a over VfxUpdateDescriptorSetLayout's bindings: see binding_hash_of_gpc
-// GUID of vfx/vfx.gpc
+// GUID of vfx/vfx.gpc (its binding list: binding_layouts above)
 Guid vfx_gpc_guid();
 
 struct LayoutFound {
@@ -615,9 +690,6 @@ std::vector<LayoutFound> read_layouts(const ImageView& img, const std::vector<La
 bool load_pe_file(const std::string& path, Bytes* image, uint64_t* base, std::string* why);
 // "" when every layout matches, else one line naming each difference.
 std::string compare_layouts(const std::vector<LayoutFound>& found);
-
-// The binding list of VfxUpdateDescriptorSetLayout out of a GpcResource's bytes (vfx/vfx.gpc). false: not found or malformed.
-bool binding_hash_of_gpc(const uint8_t* gpc, size_t len, uint32_t* out, uint32_t* count);
 
 // Type bundles of a KFC4 directory (<game>/enshrouded.kfc): the count and layout hash per resource type, read from the tables, no
 // decompression. Gives the budget the real number of game VFX, meshes and curves on whatever build this is.

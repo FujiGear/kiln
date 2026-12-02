@@ -6,10 +6,13 @@
 //   kiln-vfxcook check --mod DIR [--mod DIR ...] [--kfc FILE]
 //        The same without writing anything: the report on stdout.
 //   kiln-vfxcook hash FILE ...          128-bit hash and ContentHash of files
-//   kiln-vfxcook modules                the starter modules: name, size, hash, shape check
+//   kiln-vfxcook modules [--layout HASH] [--bindings FILE] [--out DIR]
+//        The starter modules (name, size, hash, shape check) for a binding layout of cook/bindings.json (default: the one they were
+//        compiled against; --bindings: another such file): "moved" counts the bindings placed elsewhere. --out writes DIR/<name>.spv.
 //   kiln-vfxcook id MOD KIND NAME       a block's GUID
 //   kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE]
-//        Layouts and bindings of this game against what the modules were made for (JSON). 0 = match.
+//        Layouts and bindings of this game against what the modules were made for (JSON). 0 = match. "bindings": the gpc's list is a
+//        layout of cook/bindings.json ("layout"), and Kiln's modules are valid on it ("ok"); --bindings FILE checks against another file.
 //   kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N]
 //   kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]
 //        Compiles DIR/shaders/*.hlsl against the hook kit into hook modules DIR/shaders/build/*.spv (glslangValidator -Od), stamps the hook ABI,
@@ -22,6 +25,7 @@
 //        FILE holds {u32 size, bytes} records of RenderMaterialResources: reads and rewrites each with the builder's own code. JSON; 0 = all byte-identical.
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -62,7 +66,7 @@ std::string u8(const fs::path& p) {
 
 struct Args {
     std::vector<std::string> mods;
-    std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang;
+    std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang, layout, bindings;
     bool linked = false;
     std::vector<std::string> rest;
 };
@@ -84,6 +88,8 @@ Args parse(int argc, char** argv, int from) {
         else if (s == "--pending") a.pending = next();
         else if (s == "--exe") a.exe = next();
         else if (s == "--gpc") a.gpc = next();
+        else if (s == "--layout") a.layout = next();
+        else if (s == "--bindings") a.bindings = next();
         else if (s == "--counts") a.counts = next();
         else if (s == "--glslc") a.glslc = next();
         else if (s == "--glslang") a.glslang = next();
@@ -273,14 +279,62 @@ int cmd_hash(const Args& a) {
     return 0;
 }
 
-int cmd_modules() {
+// cook/bindings.json, or --bindings FILE. Null (and a line on stderr) when it can't be read.
+const BindingLayouts* binding_layouts_of(const Args& a, BindingLayouts* storage) {
+    if (a.bindings.empty()) {
+        if (!binding_layouts_error().empty()) {
+            std::fprintf(stderr, "%s\n", binding_layouts_error().c_str());
+            return nullptr;
+        }
+        return &binding_layouts();
+    }
+    std::string why;
+    if (!parse_binding_layouts(slurp(a.bindings), storage, &why)) {
+        std::fprintf(stderr, "%s: %s\n", a.bindings.c_str(), why.c_str());
+        return nullptr;
+    }
+    return storage;
+}
+
+std::string hex8(uint32_t v) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%08x", v);
+    return b;
+}
+
+int cmd_modules(const Args& a) {
+    BindingLayouts storage;
+    const BindingLayouts* layouts = binding_layouts_of(a, &storage);
+    if (!layouts) return 2;
+    uint32_t want = layouts->made_for;
+    if (!a.layout.empty()) want = static_cast<uint32_t>(std::strtoul(a.layout.c_str(), nullptr, 16));
+    const BindingLayout* layout = layouts->find(want);
+    if (!layout) {
+        std::fprintf(stderr, "layout %s is not in the list\n", a.layout.c_str());
+        return 2;
+    }
+    ModuleSet set;
+    std::string why;
+    if (!module_set_for(*layouts, *layout, &set, &why)) {
+        std::fprintf(stderr, "%s\n", why.c_str());
+        return 1;
+    }
     ojson out = ojson::array();
     int rc = 0;
     for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
-        const ModuleInfo& i = starter_module(m);
+        const ModuleInfo i = set.starter(m);
         const std::string bad = check_module(i.data, i.size);
         rc |= bad.empty() ? 0 : 1;
-        out.push_back({{"name", i.name}, {"size", i.size}, {"hash", content_hash_text(i.hash)}, {"check", bad.empty() ? "ok" : bad}});
+        uint32_t moved = 0;
+        for (const auto& [s, b] : module_bindings(starter_module(m).data, starter_module(m).size)) moved += s == 1 && set.moves.count(b);
+        out.push_back({{"name", i.name}, {"size", i.size}, {"hash", content_hash_text(i.hash)}, {"check", bad.empty() ? "ok" : bad},
+                       {"layout", hex8(layout->hash)}, {"moved", moved}});
+        if (!a.out.empty()) {
+            fs::create_directories(a.out);
+            std::ofstream f(fs::path(a.out) / (std::string(i.name) + ".spv"), std::ios::binary);
+            f.write(reinterpret_cast<const char*>(i.data), static_cast<std::streamsize>(i.size));
+            if (!f) rc = 2;
+        }
     }
     std::cout << out.dump(1) << "\n";
     return rc;
@@ -330,13 +384,15 @@ int cmd_fingerprint(const Args& a) {
     }
     if (!a.gpc.empty()) {
         const std::string g = slurp(a.gpc);
-        uint32_t h = 0, n = 0;
-        const bool ok = binding_hash_of_gpc(reinterpret_cast<const uint8_t*>(g.data()), g.size(), &h, &n);
-        char hs[16], es[16];
-        std::snprintf(hs, sizeof hs, "%08x", h);
-        std::snprintf(es, sizeof es, "%08x", kBindingHash);
-        out["bindings"] = {{"found", ok}, {"count", n}, {"hash", hs}, {"expected", es}, {"ok", ok && h == kBindingHash}};
-        if (!ok || h != kBindingHash) rc = 1;
+        BindingLayouts storage;
+        const BindingLayouts* layouts = binding_layouts_of(a, &storage);
+        if (!layouts) return 2;
+        const BindingCheck c = check_bindings(*layouts, 0, reinterpret_cast<const uint8_t*>(g.data()), g.size());
+        ojson b = {{"found", c.found}, {"count", c.count}, {"hash", hex8(c.hash)}, {"layout", nullptr}, {"madeFor", hex8(layouts->made_for)}, {"ok", c.ok}};
+        if (c.layout) b["layout"] = hex8(c.layout->hash);
+        if (!c.ok) b["why"] = c.why;
+        out["bindings"] = b;
+        if (!c.ok) rc = 1;
     }
     if (!a.kfc.empty()) {
         std::map<uint32_t, KfcBundle> b;
@@ -624,7 +680,7 @@ int main(int argc, char** argv) {
     }
     if (cmd == "check") return cmd_cook(a, false);
     if (cmd == "hash") return cmd_hash(a);
-    if (cmd == "modules") return cmd_modules();
+    if (cmd == "modules") return cmd_modules(a);
     if (cmd == "fingerprint") return cmd_fingerprint(a);
     if (cmd == "budget") return cmd_budget(a);
     if (cmd == "material-roundtrip") return cmd_material_roundtrip(a);
