@@ -6,6 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
+export KILN_OUT
 out=$KILN_OUT/ui-chat-pad-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -13,5 +14,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefine
 "$out/chat_pad_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=thread "$here/chat_pad_test.cpp" -o "$out/chat_pad_tsan_test"
 "$out/chat_pad_tsan_test"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/chat_pad_dispatch_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_pad_sigdb_test.py"
 echo "chat_pad: all checks passed"

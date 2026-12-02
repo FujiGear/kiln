@@ -51,7 +51,12 @@ assert body.index('editing(game_state(widget))') < body.index('g_keys.take_keybo
 
 assert hook.index('pad_keyboard(widget, label, hud)') < hook.index('g_input.call<'), 'asked before the game processes the field'
 input_cpp = (root / 'native/services/ui/input.cpp').read_text()
-assert 'if (!captured)' in input_cpp and 'chat(vk, mods, down)' in input_cpp, 'the chat gets pad buttons only without capture'
+assert 'captured ? nullptr : g_chat_pad.load(' in input_cpp and \
+    'keys_dispatch_to(k, KILN_UI_KEYS_PAD, controller, chat)' in input_cpp, \
+    'the chat gets pad buttons only without capture, after the owner offer in keys_dispatch_to'
+keys_cpp = (root / 'native/services/ui/keys.cpp').read_text()
+assert keys_cpp.index('own_offer(e)') < keys_cpp.index('chat(key.vk, key.mods, key.down != 0)') < \
+    keys_cpp.index('subs = g_subs'), 'owners, then chat, then ordinary key subscribers'
 
 exes = [p for p in os.environ.get('KILN_CLIENT_EXES', '').split(':') if p] or \
     ([os.environ['KILN_CLIENT_EXE']] if os.environ.get('KILN_CLIENT_EXE') else [])
@@ -75,11 +80,15 @@ for exe in exes:
     path = Path(exe)
     assert path.is_file(), exe
     image = Image(path)
-    syms, _, feats = Resolver(image, copy.deepcopy(doc)).run()
+    syms, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
     for f in ('chat.ui.input', 'chat.ui.completion', 'chat.ui.padkeyboard'):
         assert feats[f], f'{f} does not resolve on {exe}'
     focus = syms['chatui/TextInputFocus']['rva']
     state = syms['chatui/TextInputState']['rva']
+    # The game's opener and our scoped focus check must refer to the same widget state, not just the same lookup fn.
+    state_hash = (consts['chatui/state.hash.hi']['value'] << 32) | consts['chatui/state.hash.lo']['value']
+    assert struct.unpack_from('<Q', image.img, focus + 0x1c)[0] == state_hash, \
+        f'{exe}: TextInputFocus uses a different text-field state key'
     call = bytes(image.img[focus + 0x2d:focus + 0x32])
     assert call[0] == 0xE8 and focus + 0x32 + struct.unpack_from('<i', call, 1)[0] == state
     callers = direct_calls(image, focus)

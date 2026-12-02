@@ -98,7 +98,7 @@ bool keys_synthetic(bool on) {
 
 bool keys_dispatch(const KilnUiKey& key, bool mouse) { return keys_dispatch_to(key, mouse ? KILN_UI_KEYS_MOUSE : 0u); }
 
-bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller) {
+bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller, ChatPadFn chat) {
     // A new press goes to the owning subscribers (kiln.ui.input, 0.2.0-dev.31.13) first: one that takes it owns it, and
     // no key subscriber gets it, nor its repeats or release (input.cpp routes those to the owner). The wheel's notches
     // cannot be owned (input_own.h source_of), nor a key Kiln makes itself (a pad's B as Escape: the owners had their
@@ -114,6 +114,8 @@ bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller) 
         e.captured = key.captured != 0;
         if (own_offer(e)) return true;
     }
+    // The game's focused chat can take a pad press only after owners passed it. Releases still reach key subscribers.
+    if (chat && chat(key.vk, key.mods, key.down != 0) && key.down) return true;
     std::vector<std::shared_ptr<KeySub>> subs;
     {
         std::lock_guard lk(g_mu);

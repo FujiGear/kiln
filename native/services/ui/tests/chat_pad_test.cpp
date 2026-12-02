@@ -115,6 +115,52 @@ int main() {
         while (next(r) != Action{}) ++n;
         assert(n == 32);
     }
+    // The real edge tracker hides a taken press through focus loss/capture, never repeats it, then forwards release.
+    {
+        Router r;
+        r.focus(true);
+        kui::pad::Controllers pads;
+        bool captured = false;
+        unsigned presses = 0, releases = 0;
+        auto deliver = [&](uint32_t vk, bool down, uint32_t mods) {
+            if (down) ++presses;
+            else ++releases;
+            return !captured && r.pad(vk, mods, down);
+        };
+        assert(pads.step(0, 1, deliver) == 1);
+        assert(next(r) == Action::Older);
+        assert(pads.step(0, 1, deliver) == 1 && presses == 1 && next(r) == Action{});
+        r.focus(false);
+        captured = true;
+        assert(pads.step(0, 1, deliver) == 1);  // focus loss/menu capture cannot leak the held press to the game
+        assert(pads.step(0, 0, deliver) == 0 && releases == 1);
+        r.focus(true);
+        assert(pads.step(0, 1, deliver) == 0 && next(r) == Action{});  // menu gets this new press
+        assert(pads.step(0, 0, deliver) == 0 && releases == 2);
+        captured = false;
+        assert(pads.step(0, 1, deliver) == 1);
+        assert(pads.disconnect(0, deliver) == 0 && releases == 3);  // unplugging is a release too
+        assert(next(r) == Action::Older);
+    }
+    // A shoulder or trigger already held is a modifier for every other button (the pressed shoulder itself excluded).
+    {
+        Router r;
+        r.focus(true);
+        r.pad_keyboard(true);
+        r.completion(true, true, true);
+        for (uint32_t modifier : {kui::pad::kBitLB, kui::pad::kBitRB, kui::pad::kBitLT, kui::pad::kBitRT}) {
+            for (uint32_t vk : {kUp, kDown, kLB, kRB, kB, kY}) {
+                const uint32_t bit = 1u << (vk - kui::pad::kVkFirst);
+                if (bit == modifier) continue;  // a shoulder alone completes, it is not a chord
+                kui::pad::Tracker tracker;
+                tracker.prev = modifier;
+                auto deliver = [&](uint32_t key, bool down, uint32_t mods) { return r.pad(key, mods, down); };
+                assert(tracker.step(modifier | bit, deliver) == 0);
+                assert(next(r) == Action{} && !r.take_keyboard());
+                assert(tracker.step(0, deliver) == 0);
+            }
+        }
+    }
     std::puts("chat_pad_test: ok");
     return 0;
 }

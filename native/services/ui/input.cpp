@@ -1229,11 +1229,10 @@ bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool ca
         bool keep = false;
         if (own_route(e, down, false, &keep)) return down && keep;
     }
-    // The game's chat field with typing focus takes its few buttons next (chat_keys.h Router::pad; never a release), as it
-    // takes Up/Down/Tab before the key subscribers on the keyboard. Never while Kiln has the input.
-    if (!captured)
-        if (const ChatPadFn chat = g_chat_pad.load(std::memory_order_acquire); chat && chat(vk, mods, down)) return down;
-    const bool keep = keys_dispatch_to(k, KILN_UI_KEYS_PAD, controller);  // owners first, then the key subscribers
+    // A new owner gets its offer inside keys_dispatch_to, not own_route above (which handles existing claims only).
+    // The focused chat gets its buttons after that offer, before the ordinary key subscribers; never during capture.
+    const ChatPadFn chat = captured ? nullptr : g_chat_pad.load(std::memory_order_acquire);
+    const bool keep = keys_dispatch_to(k, KILN_UI_KEYS_PAD, controller, chat);
     return down && keep;
 }
 

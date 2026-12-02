@@ -185,7 +185,8 @@ bool keys_mouse_wanted();                  // a subscriber gets mouse presses (a
 // 0.2.0-dev.30.5: to the subscribers whose flags hold `need` (0 = every one: a keyboard key); true = one of them took it.
 // Since 0.2.0-dev.31.13 a new press goes to the owning subscribers first (input_own.cpp): one that takes it owns it, and
 // none of the subscribers gets it. `controller`: a pad's XInput user (KILN_UI_KEYS_PAD), 0 otherwise.
-bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller = 0);
+// Optional chat pad sink: after a new owner's offer, before ordinary key subscribers (never during capture).
+bool keys_dispatch_to(const KilnUiKey& key, uint32_t need, uint32_t controller = 0, ChatPadFn chat = nullptr);
 bool keys_pad_wanted();                    // a subscriber gets pad presses (KILN_UI_KEYS_PAD; any thread)
 // A key Kiln makes itself is dispatched on this thread while on (input_synth_escape): keys_dispatch_to never offers it to
 // the owning subscribers (kiln.ui.input). Returns the previous value (to restore).
