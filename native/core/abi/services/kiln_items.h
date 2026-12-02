@@ -104,6 +104,19 @@ enum {
                                             slot old_socket does not name, or none where it names one: SLOT_CHANGED.
                                             Not with RECIPE or REPLACE; ALL_OR_NOTHING and NO_MERGE always hold.
                                             KILN_ERR_UNAVAILABLE while item instances (the stamps) are off */
+    /* since 0.2.0-dev.32.11 (KILN_ITEMS_HAS_CHECKED_TAKE in KilnItemsStatus2.reserved; an older kiln.items refuses the
+       flag with KILN_ERR_INVALID_ARGUMENT) */
+    KILN_ITEMS_TAKE_CHECKED = 0x8000u,   /* take with EXACT_SLOT: a take that never destroys a socketed gem. In the
+                                            take's own transaction, right before the removal, the slot's item entity
+                                            (gear) has its gem slot read (keen::ecs::WeaponGemSlot, through kiln.items'
+                                            own program's verified accessor): no gem slot or an empty one: taken; a gem
+                                            in it: KILN_ITEMS_GEM_SOCKETED; a gem slot Kiln cannot read, or no verified
+                                            gem slot access on this server: REFUSED (gear is never taken blindly). With
+                                            a KilnItemsCheckedTakeRequest whose stamp is not 0, the item entity's stamp
+                                            must still be that (SLOT_CHANGED otherwise; needs `pide`, and
+                                            KILN_ERR_UNAVAILABLE while item instances are off). A plain stack (no item
+                                            entity) has no gem slot and is taken as any exact-slot take. Nothing is
+                                            taken unless every check passes */
 };
 
 typedef struct KilnItemsRequest {
@@ -152,6 +165,15 @@ typedef struct KilnItemsReplaceRequest {
 #define KILN_ITEMS_REPLACE_SOCKET_EMPTY 1u /* the old item has an empty gem slot: replace it all the same (the socket goes
                                               with the old item entity; nothing is in it) */
 
+/* Since 0.2.0-dev.32.11: a take with KILN_ITEMS_TAKE_CHECKED may pass this, base.size = sizeof(KilnItemsCheckedTakeRequest)
+ * (48), to check the item entity is still the one a read saw (a plain KilnItemsRequest checks the gem slot only). */
+typedef struct KilnItemsCheckedTakeRequest {
+    KilnItemsRequest base; /* flags KILN_ITEMS_TAKE_CHECKED | KILN_ITEMS_EXACT_SLOT (DRY_RUN allowed), `slot` required */
+    uint32_t stamp;        /* 0: no stamp check; else the stamp `base.pide` must have when the take runs (kiln.items' item
+                              instances: a read's, a result's or an event's); needs base.pide */
+    uint32_t reserved;     /* 0 */
+} KilnItemsCheckedTakeRequest;
+
 /* KilnItemsResult.status */
 enum {
     KILN_ITEMS_DONE = 0,         /* everything requested was given / taken (dry run: would be) */
@@ -164,6 +186,9 @@ enum {
     KILN_ITEMS_REFUSED = 7,      /* the game's transaction returned an error (game_error); nothing changed */
     KILN_ITEMS_UNAVAILABLE = 8,  /* give/take switched off since the request was accepted; nothing changed */
     KILN_ITEMS_DROPPED = 9,      /* not run: the server world went away or did not step for 10 s */
+    /* 10 is KILN_ITEMS_FILTERED (kiln_items_storage.h) */
+    KILN_ITEMS_GEM_SOCKETED = 11, /* take with KILN_ITEMS_TAKE_CHECKED (0.2.0-dev.32.11): the item has a gem in its gem
+                                     slot (it would be destroyed with it); nothing taken */
 };
 
 /* One slot the transaction touched. */
@@ -464,6 +489,9 @@ typedef struct KilnItemsCheckedMoveRequest {
 #define KILN_ITEMS_HAS_PICKUP_MOVE 0x04u
 /* Since 0.2.0-dev.32.11: give takes KILN_ITEMS_REPLACE_LINKED with a KilnItemsReplaceRequest (item instances are on). */
 #define KILN_ITEMS_HAS_REPLACE_LINKED 0x10u
+/* Since 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (and a KilnItemsCheckedTakeRequest). Gear is taken only while
+ * kiln.items' program has a verified WeaponGemSlot accessor; otherwise it is REFUSED (plain stacks are taken). */
+#define KILN_ITEMS_HAS_CHECKED_TAKE 0x20u
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */

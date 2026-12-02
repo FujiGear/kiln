@@ -1577,6 +1577,192 @@ void replace_test() {
           "replace linked: item instances off (no stamps to check): Unavailable, nothing changes");
 }
 
+// checked-take (0.2.0-dev.32.11): KILN_ITEMS_TAKE_CHECKED, a take that never destroys a socketed gem (Items.TakeChecked).
+// A plain take checks slot, item and item entity when it runs, not the gem slot: a gem socketed between the request and
+// the step it runs in was destroyed with its carrier. The checked take reads the slot's item entity again in the take's own
+// transaction, right before removeItems, through the same WeaponGemSlot accessor as gem-slot-replace (Access::socket).
+void checked_take_test() {
+    E.tx_ctor = &fake_tx_ctor;
+    E.tx_init = +[](void*, const void*) { g_trace += 'i'; };
+    E.commit = &fake_tx_noop;
+    E.rollback = &fake_tx_rollback;
+    E.free_arrays = &fake_tx_noop;
+    E.remove_items = &fake_remove;
+    E.add_items = &fake_add;
+    E.tx_ops = 0x100;
+    E.instances_ok = true;
+    stamps().reset();
+    reset_world();
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "checked take: transaction accessors check out");
+    a.socket = socket_accessor(a, reinterpret_cast<uint64_t>(&g_type[T_GEM]));
+    check(a.socket != 0, "checked take: the program's WeaponGemSlot accessor is verified");
+    auto item_state = [](uint32_t pide, uint16_t bits) {
+        auto& is = comp(T_ITEMSTATE, pide, kItemStateSize);
+        std::memcpy(is.data() + 0x0E, &bits, 2);
+    };
+    auto socket = [](uint32_t pide, uint32_t gem, uint32_t count, uint32_t gem_pide) {
+        auto& c = comp(T_GEM, pide, 12);
+        std::memcpy(c.data(), &gem, 4);
+        std::memcpy(c.data() + 4, &count, 4);
+        std::memcpy(c.data() + 8, &gem_pide, 4);
+    };
+    auto gear = [&](uint32_t k, uint32_t pide, bool gem_slot) {
+        put(A, k, SWORD, 1, pide);
+        item_state(pide, static_cast<uint16_t>((1u << 4) | (gem_slot ? 1u << 8 : 0u)));  // HasLevel (+ HasWeaponGemSlot)
+        return stamp_for(pide, SWORD);
+    };
+    auto take = [&](uint32_t k, uint32_t item, uint32_t count, uint32_t pide, uint32_t flags, uint32_t stamp = 0) {
+        g_ops.clear();
+        g_trace.clear();
+        new (&tx) FakeTx();
+        g_oplist = reinterpret_cast<OpList*>(reinterpret_cast<uint8_t*>(&tx) + 0x100);
+        *g_oplist = {};
+        Job job;
+        job.take = true;
+        job.r.size = sizeof(KilnItemsRequest);
+        job.r.flags = flags;
+        job.r.entity = A;
+        job.r.item = item;
+        job.r.count = count;
+        job.r.slot = KILN_SLOT_ID(A, k);
+        job.r.pide = pide;
+        job.old_stamp = stamp;
+        KilnItemsResult res{};
+        unsigned long code = 0;
+        check(run_job(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code), "checked take: the job runs without a fault");
+        return res;
+    };
+    constexpr uint32_t CHECKED = KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_CHECKED;
+
+    // the bug: the request saw an empty gem slot, a gem went in before the step it ran in
+    uint32_t st = gear(1, 5100, true);
+    socket(5100, 0x77, 1, 5199);
+    auto r = take(1, SWORD, 1, 5100, CHECKED, st);
+    check(r.status == KILN_ITEMS_GEM_SOCKETED && item_at(A, 1) == SWORD && pide_at(A, 1) == 5100 && !stamps().gone(5100) &&
+              g_ops.empty() && r.change_count == 0 && r.done == 0,
+          "checked take: a gem socketed after the request is GemSocketed, nothing removed (the gem lives)");
+    check(g_trace == "is" && std::strstr(r.message, "gem"), "checked take: the gem slot is read inside the take's transaction, "
+                                                            "and the removal never runs");
+    r = take(1, SWORD, 1, 5100, CHECKED);  // no stamp named: the gem slot alone
+    check(r.status == KILN_ITEMS_GEM_SOCKETED && pide_at(A, 1) == 5100, "checked take: without a stamp the gem is still checked");
+    // an empty gem slot (the game's empty stack, or its "no entity" word): taken
+    st = gear(2, 5101, true);
+    socket(5101, 0, 0, 0);
+    r = take(2, SWORD, 1, 5101, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && r.done == 1 && item_at(A, 2) == 0 && stamps().gone(5101) && r.change_count == 1 &&
+              r.changes[0].pide == 5101 && g_trace == "isr",
+          "checked take: gear with an EMPTY gem slot is taken; the slot is read right before the removal");
+    st = gear(3, 5102, true);
+    socket(5102, 0, 0, 0xFFFFFFFFu);
+    r = take(3, SWORD, 1, 5102, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 3) == 0, "checked take: an empty slot with the 'no entity' word is empty");
+    // no gem slot at all: taken
+    st = gear(4, 5103, false);
+    r = take(4, SWORD, 1, 5103, CHECKED, st);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == 0 && stamps().gone(5103), "checked take: gear without a gem slot is taken");
+    // the stamp: the item entity must still be the one the read saw
+    st = gear(5, 5104, false);
+    r = take(5, SWORD, 1, 5104, CHECKED, st + 1);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104 && !stamps().gone(5104) && g_ops.empty(),
+          "checked take: a stamp that is not the item entity's now is SlotChanged, nothing removed");
+    // Item instances may switch off after submission but before this queued take runs.
+    E.instances_ok = false;
+    r = take(5, SWORD, 1, 5104, CHECKED, st);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 5) == 5104 && g_ops.empty() && g_trace.empty(),
+          "checked take: instances switched off after submission is Unavailable, not SlotChanged; nothing removed");
+    E.instances_ok = true;
+    // a plain stack has no gem slot: taken as any exact-slot take; it has no stamp either
+    put(A, 0, WOOD, 9);
+    r = take(0, WOOD, 4, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 5, "checked take: a plain stack is taken as any exact-slot take");
+    r = take(0, WOOD, 1, 0, CHECKED, 33);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && count_at(A, 0) == 5 && g_ops.empty(),
+          "checked take: a stamp on a plain stack (no item entity) is SlotChanged");
+    // The game's other no-item-entity representation is a plain stack too, not gear.
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 2, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 3 && g_trace == "ir",
+          "checked take: a plain stack with the no-entity sentinel supports a multi-item take");
+    r = take(0, WOOD, 1, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2 && g_trace == "ir",
+          "checked take: the no-entity sentinel never reads a gear gem slot");
+    put(A, 0, WOOD, 5);
+    // the exact-slot checks are unchanged
+    r = take(5, SWORD, 1, 5999, CHECKED);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 5) == 5104, "checked take: another item entity in the slot is SlotChanged");
+    // a dry run says it would take and changes nothing
+    st = gear(6, 5105, true);
+    socket(5105, 0, 0, 0);
+    r = take(6, SWORD, 1, 5105, CHECKED | KILN_ITEMS_DRY_RUN, st);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A, 6) == 5105 && !stamps().gone(5105), "checked take: a dry run changes nothing");
+    // unreadable: refused, nothing removed
+    st = gear(7, 5106, true);  // HasWeaponGemSlot, no WeaponGemSlot to read
+    r = take(7, SWORD, 1, 5106, CHECKED, st);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 7) == 5106 && g_ops.empty(),
+          "checked take: a gem slot by ItemState without a WeaponGemSlot to read is Refused (unreadable)");
+    comp(T_ITEMSTATE, 5106, 0).clear();  // no ItemState either: fail closed, a WeaponGemSlot must be read
+    r = take(7, SWORD, 1, 5106, CHECKED, st);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 7) == 5106 && g_ops.empty(),
+          "checked take: an item entity with no readable ItemState and no WeaponGemSlot is Refused");
+    item_state(5106, 1u << 8);
+    socket(5106, 0, 0, 0);
+    for (bool* fault : {&g_fault_gem_once, &g_unreadable_gem_once}) {
+        *fault = true;
+        r = take(7, SWORD, 1, 5106, CHECKED, st);
+        check(r.status == KILN_ITEMS_REFUSED && std::strstr(r.message, "faulted") && pide_at(A, 7) == 5106 && g_ops.empty() &&
+                  g_trace == "is",
+              "checked take: a fault reading the gem slot is guarded and refuses without a removal");
+    }
+    // without a verified gem accessor gear is never taken blindly; plain stacks are
+    a.socket = 0;
+    r = take(6, SWORD, 1, 5105, CHECKED, st = stamp_for(5105, SWORD));
+    check(r.status == KILN_ITEMS_REFUSED && std::strstr(r.message, "cannot be read") && pide_at(A, 6) == 5105 && g_ops.empty(),
+          "checked take: without the WeaponGemSlot accessor gear is Refused (unreadable), even an empty gem slot");
+    put(A, 4, SWORD, 1, 5107);
+    item_state(5107, 1u << 4);  // no gem slot by ItemState: still not known without the accessor
+    r = take(4, SWORD, 1, 5107, CHECKED);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 4) == 5107, "checked take: without the accessor gear without a gem flag is Refused too");
+    r = take(0, WOOD, 1, 0, CHECKED);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 4, "checked take: without the accessor a plain stack is taken");
+    // the default take is unchanged: no gem slot read, the gem goes with its carrier (what TAKE_CHECKED exists for)
+    a.socket = reinterpret_cast<uint64_t>(&g_type[T_GEM]);
+    r = take(1, SWORD, 1, 5100, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 1) == 0 && stamps().gone(5100) && g_trace == "ir",
+          "plain take: unchanged (no gem slot read; the socketed sword is taken)");
+    // submit's check of the request
+    {
+        KilnItemsCheckedTakeRequest q{};
+        q.base.size = sizeof(KilnItemsRequest);
+        q.base.flags = CHECKED;
+        q.base.entity = A;
+        q.base.item = SWORD;
+        q.base.count = 1;
+        q.base.slot = KILN_SLOT_ID(A, 4);
+        q.base.pide = 5107;
+        check(checked_take_request_valid(&q.base), "checked take request: a plain request (no stamp) is valid");
+        q.base.size = sizeof q;
+        q.stamp = 9;
+        check(checked_take_request_valid(&q.base), "checked take request: a whole request with a stamp is valid");
+        auto refused = [&](auto change, const char* text) {
+            KilnItemsCheckedTakeRequest b = q;
+            change(b);
+            check(!checked_take_request_valid(&b.base), text);
+        };
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.flags = KILN_ITEMS_TAKE_CHECKED; }, "checked take request: without EXACT_SLOT: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.slot = 0; }, "checked take request: no slot: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.pide = 0; }, "checked take request: a stamp without an item entity: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.reserved = 1; }, "checked take request: a reserved word: refused");
+        refused([](KilnItemsCheckedTakeRequest& b) { b.base.size = sizeof(KilnItemsRequest) + 4; }, "checked take request: a torn size: refused");
+        KilnItemsCheckedTakeRequest plain = q;
+        plain.stamp = 0;
+        plain.base.pide = 0;
+        check(checked_take_request_valid(&plain.base), "checked take request: no stamp and no item entity (a plain stack) is valid");
+    }
+    E.tx_init = &fake_tx_init;
+}
+
 // ---------------------------------------------------------------------------------------------- issue #109 ----
 // Items.Move into a player with no toSlot took the first empty slot of every page but the action bars, and a player's
 // InventorySetup links its Equipment pages first: 4 Active Mycelium went into an equipment slot and the move said Done.
@@ -3724,6 +3910,11 @@ int main(int argc, char** argv) {
     }
     if (mode == "replace") {
         replace_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "checked-take") {
+        checked_take_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }

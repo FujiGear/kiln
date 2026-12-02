@@ -7,6 +7,7 @@
 - `static CanTransact { get; } -> bool` — True when give/take can run (the service's program runs and its checks passed).
 - `static CaptureSet(EntityId player) -> EquipmentSetCaptureResult` `0.2.4` — Reads all 20 equipment slots of `player` as an `EquipmentSet`: the item worn in each (`InstanceEquipment` for an...
 - `static CheckedMovesAvailable { get; } -> bool` `0.2.28` — True when `Items.MoveChecked` works right now: moves work (capability `items.move`, and the kiln_items program runs...
+- `static CheckedTakesAvailable { get; } -> bool` `upcoming` — True when `Items.TakeChecked` works here: kiln.items (capability `kiln.items`), and this runtime's kiln.items takes...
 - `static ContainerName(EntityId entity) -> string?` — The name a player gave an object with the Rename button (a chest, a station), or null when it has none.
 - `const ContainerNameMaxBytes = 64 -> int` `0.2.13` — The most bytes of UTF-8 `Items.SetContainerName` takes: what the game's Rename field holds (64).
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
@@ -69,6 +70,7 @@
 - `static Status() -> ItemsServiceStatus?` — The service's state, or null when it is not loaded.
 - `static Status3() -> ItemsV3Status?` — The v3 parts' state (moves, names, transfer hooks, counters), or null on an older runtime.
 - `static Take(EntityId target, ItemId item, int count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) -> Task<ItemsResult>` — Takes `count` x `item` out of `target`'s inventory, all or nothing.
+- `static TakeChecked(EntityId target, InventorySlot slot, bool dryRun = false) -> Task<ItemsResult>` `upcoming` — Takes everything in one slot as read, as `Items.TakeSlot` does, but never destroys a socketed gem: kiln.items reads...
 - `static TakeSlot(EntityId target, InventorySlot slot, bool dryRun = false) -> Task<ItemsResult>` — Takes everything in one slot as read (exact slot, the same item entity for gear).
 - `static TextTags(ItemId item) -> ItemTextTags?` `0.2.22` — The loca tag ids of a game item type's texts (name, caption, description, lore), read from its `ItemInfo`: look them...
 - `static ToolWearStatus(ItemId tool) -> ToolWearState` `0.2.3` — What one debit of `tool` costs now, whose rule that is, and whether a rule can be set here.
@@ -167,7 +169,7 @@
 - `Transactions { get; init; } -> bool` — True when give and take can run.
 
 ## ItemsStatus — How a give, take, move or water write ended.
-enum: Done, Partial, NoRoom, NotEnough, NoInventory, UnknownItem, SlotChanged, Refused, Unavailable, Dropped, Filtered `0.2.16`, Invalid
+enum: Done, Partial, NoRoom, NotEnough, NoInventory, UnknownItem, SlotChanged, Refused, Unavailable, Dropped, Filtered `0.2.16`, GemSocketed `upcoming`, Invalid
 
 ## ItemsTakenEvent — Kiln.Items took items (see `ItemsTransactionEvent`).
 

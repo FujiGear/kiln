@@ -246,7 +246,8 @@ struct Job {
     uint32_t dye = 0;          // v7 KILN_ITEMS_DYE (from KilnItemsRequestEx)
     float durability = 1.0f;   // v7 KILN_ITEMS_DURABILITY
     uint32_t old_item = 0;     // KILN_ITEMS_REPLACE_LINKED (KilnItemsReplaceRequest, 0.2.0-dev.32.11): the item replaced
-    uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have
+    uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have; a take with KILN_ITEMS_TAKE_CHECKED
+                               //   (KilnItemsCheckedTakeRequest.stamp, checked-take): the same for the item it takes
     uint32_t old_socket = 0;   //   and the gem slot the caller saw on it (KILN_ITEMS_REPLACE_SOCKET_*)
 };
 
@@ -270,6 +271,10 @@ bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t
 // item entity, item, a stamp, the gem slot seen: KILN_ITEMS_REPLACE_SOCKET_NONE or _EMPTY), with no RECIPE or REPLACE and
 // its reserved words 0. submit's check; tested on the host.
 bool replace_linked_request_valid(const KilnItemsRequest* r);
+// KILN_ITEMS_TAKE_CHECKED (0.2.0-dev.32.11, checked-take): with EXACT_SLOT and a slot; the request is a plain
+// KilnItemsRequest or a whole KilnItemsCheckedTakeRequest (reserved 0; a stamp only with a pide). submit's check; tested on
+// the host.
+bool checked_take_request_valid(const KilnItemsRequest* r);
 // gem-slot-replace: `accessor` (kiln.items' program's other-read slot of WeaponGemSlot) when its component type index is
 // the world's WeaponGemSlot (the registry of a.storage), else 0 (a declared replacement of gear with a gem slot is then
 // refused as unreadable). Not guarded: call inside the program update's guard.
