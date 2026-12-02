@@ -483,7 +483,7 @@ def cases(client, server):
             self.assertEqual(re.findall(r'\{"(ui/entity_(?:chest|factory|altar)\.[a-z_]+)", (0x[0-9a-f]+)\}', source), [])
             self.assertIn("env().qualified(row, &q)", source)
             self.assertEqual(set(re.findall(r'"(ui\.entity_screens\.[a-z_]+)"', source)),
-                             set(FEATURES) | {"ui.entity_screens.view_item"})
+                             set(FEATURES) | {"ui.entity_screens.view_item", "ui.entity_screens.npc"})
             screens = dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source))
             for k, v in (("kHudStorageChest", HUD_CHEST), ("kHudFactory", HUD_FACTORY), ("kHudFlameAltar", HUD_ALTAR),
                          ("kHudInGame", HUD_INGAME)):

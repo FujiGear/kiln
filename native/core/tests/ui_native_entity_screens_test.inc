@@ -11,20 +11,38 @@
 // kiln.ui.confirm after its review (d1a246f5): the hook goes in on the post-frame UI tick, never on the caller's thread
 // (a refused install ends queued requests UNAVAILABLE); an update racing the install is harmless; the merge point is
 // not re-entered and its thread flag survives an exception; a fault stays off under a concurrent status.
+// kiln#179 (0.2.0-dev.32.11): the UI frame is PlayStateUi's as on clients 26430625/27054636/27063612: the UI's HUD
+// tracker (the previous HUD screen, recorded only on a change), the NPC window (Kiln's mid hook at its gate, then HUD 27
+// drawn only after NpcDialog: the dispatcher's mode 2), the dispatcher's mode-3 call (HUD 25 always), the crafting
+// cases (no target or no workshop: back to the HUD; else the crafting-menu builder), then kiln.ui's screen of the frame
+// (its crafting view with its 3-frame debounce). The crafting kinds answer OPENED only with that crafting menu; a screen
+// left up undrawn is put back; NPC crafting is its own feature with its own hook.
 namespace estest {
 
 constexpr const char* kMeasured = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";     // 26430625
 constexpr const char* kMeasuredNew = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";  // 27054636
 constexpr const char* kRow = "ui.entity_screens";
 constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
+constexpr const char* kNpcGateLabel = "ui.entity_screens/NpcWindowGate";
+constexpr const char* kNpcRow = "ui.entity_screens.npc";
 constexpr uint32_t kTargetAt = 0x2c50, kWorkshopAt = 0x2e48, kHudAt = 0x1cd8;
 uint32_t kEntityAt = 0x18;  // play.entity: +0x18 on client 26430625, +0x20 on 27054636 (es_builds sets it)
-constexpr uint8_t kInGame = 1, kStation = 25, kNpc = 27, kNoUi = 51;
+constexpr uint8_t kInGame = 1, kStation = 25, kNpc = 27, kNoUi = 51, kDialog = 26;
 constexpr uint32_t kLocal = 77, kOther = 901;
 constexpr uint32_t kNpcWorkshop = 0x4da88f73, kStationWorkshop = 0x11;
 constexpr uint32_t NPC = KILN_UI_ENTITY_SCREEN_NPC_CRAFTING, STATION = KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
 
 alignas(16) uint8_t merge_code[16], setter_code[16];  // the hook site's and the setter's stand-ins
+alignas(16) uint8_t npc_gate_code[16], dispatch_code[16];  // the NPC window's gate and the HUD dispatcher
+// the UI's HUD tracker (GameUiData): the last HUD screen it saw and the one before it (the NPC window's gate reads it)
+uint8_t ui_last = 1, ui_prev = 0;
+// kiln.ui's view (fake::screen): its frame counter, the last frame the crafting-menu builder ran and its workshop
+uint64_t craft_frame = 0;
+uint32_t craft_station = 0;
+bool builder_seen = true;     // kiln.ui's hook on the builder (ui.crafting) sees it run
+bool npc_window = true;       // the NPC window runs (PlayStateUi calls it every UI frame)
+std::string refuse_label;     // kiln.hooks refuses the hook with this label
+uint32_t npc_draws = 0, station_draws = 0;  // the crafting menu built for HUD 27 / 25
 alignas(16) uint8_t play_mem[0x4000], other_mem[0x4000];  // the local player's play data, another entity's
 // v2 (0.2.0-dev.32.3): the play data's model list, the player's base byte and factory row, the altar bytes; the game's
 // update rebuilds them from these sets (only with v2_world on: the v1 tests keep their world)
@@ -63,6 +81,7 @@ struct Write {
 std::vector<Write> writes;
 std::map<uint32_t, uint32_t> world;  // the client world's entities: id -> the workshop of its crafting interaction (0: none)
 bool (*write_before)(uintptr_t, const void*, size_t) = nullptr;
+KilnResult (*hook_mid_before)(uintptr_t, const char*, KilnMidFn) = nullptr;
 
 struct Got {
     KilnUiEntityScreenResult r;
@@ -126,10 +145,39 @@ bool model_of(uint32_t id) {
 void tick() {
     if (tick_fn) tick_fn(++ui_frames, tick_user);
 }
-// One UI frame: the HUD dispatcher's crafting cases (no target or no workshop: back to the HUD), then the UI tick.
+// One UI frame (PlayStateUi): the HUD tracker, the NPC window (Kiln's gate hook, then HUD 27 only after NpcDialog), the
+// dispatcher's mode-3 call (HUD 25), their crafting cases (no target or no workshop: back to the HUD, else the builder),
+// the v2 screens, kiln.ui's screen of the frame, then the UI tick.
 void ui_frame() {
     uint8_t& hud = play_mem[kHudAt];
-    if ((hud == kNpc || hud == kStation) && (!get32(play_mem, kTargetAt) || !get32(play_mem, kWorkshopAt))) hud = kInGame;
+    if (hud != ui_last) {  // the tracker records the previous screen only on a change
+        ui_prev = ui_last;
+        ui_last = hud;
+    }
+    bool npc_drawn = false;
+    if (npc_window) {
+        if (KilnMidFn m = mid_at(kNpcGateLabel)) {
+            KilnRegisters r{};
+            r.r15 = addr(play_mem);
+            r.rcx = addr(&ui_prev);
+            r.rip = 0xBEEF;
+            const KilnRegisters before = r;
+            m(&r, nullptr);
+            regs_kept &= std::memcmp(&r, &before, sizeof r) == 0;
+        }
+        npc_drawn = hud == kNpc && ui_prev == kDialog;  // the window's flag; HUD 27 drawn with mode 2
+    }
+    bool built = false;
+    uint32_t built_ws = 0;
+    if (npc_drawn || hud == kStation) {  // NpcCase / StationCase
+        if (!get32(play_mem, kTargetAt) || !get32(play_mem, kWorkshopAt)) {
+            hud = kInGame;  // toggleHudScreen(1)
+        } else {
+            built = true;
+            built_ws = get32(play_mem, kWorkshopAt);
+            ++(npc_drawn ? npc_draws : station_draws);
+        }
+    }
     if (v2_world) {
         const uint32_t t = get32(play_mem, kTargetAt);
         // ChestWindow: either model missing -> toggleHudScreen(1); mode 2 without a row draws nothing and stays up
@@ -138,6 +186,17 @@ void ui_frame() {
         // the altar UI: no level or no base data -> toggleHudScreen(1)
         if (hud == kAltarHud && (!play_mem[kLevelAt] || !play_mem[kAltarBaseAt])) hud = kInGame;
     }
+    // kiln.ui after the frame: its screen, with the crafting menu for 3 frames after the builder ran
+    ++fake::screen.frame;
+    if (built && builder_seen) {
+        craft_frame = fake::screen.frame;
+        craft_station = built_ws;
+    }
+    fake::screen.ui_state = KILN_UI_STATE_PLAY;
+    fake::screen.hud_screen = hud;
+    const bool menu = craft_frame && craft_frame + 3 > fake::screen.frame;
+    fake::screen.crafting = menu ? KILN_UI_CRAFTING_MENU : KILN_UI_CRAFTING_NONE;
+    fake::screen.station = menu ? craft_station : 0;
     tick();
 }
 void step() {  // a game frame: the client world's update, then the UI frame
@@ -209,6 +268,9 @@ bool fake_qualified(const char* f, std::string* why) {
                 {"ui/entity_altar.base", 0x2c68}};
     else if (feature == "ui.entity_screens.view_item")
         builds = {kMeasured};
+    else if (feature == kNpcRow)
+        want = {{"ui/entity_npc.hud", 0x1cd8}, {"ui/entity_npc.npc", 27}, {"ui/entity_npc.dialog", 26},
+                {"ui/entity_npc.prev", now ? 0x31f90 : 0x31a40}, {"ui/entity_npc.tracked_prev", now ? 0x31f80 : 0x31a30}};
     else if (feature != "ui.entity_screens.view")
         return *why = feature + " names no build it was measured on", false;
     if (std::find(builds.begin(), builds.end(), image_sha) == builds.end())
@@ -243,11 +305,28 @@ void setup() {
     put32(other_mem, kEntityAt, kOther);
     world = {{500, kNpcWorkshop}, {600, kStationWorkshop}, {700, 0}, {kLocal, 0}, {kOther, 0}};
     fake::client = ClientNow{kLocal, 3, 9000};
-    fake::symbols = {{"ui/EntityScreenMerge", addr(merge_code)}, {"ui/EntityScreenSetter", addr(setter_code)}};
+    fake::symbols = {{"ui/EntityScreenMerge", addr(merge_code)}, {"ui/EntityScreenSetter", addr(setter_code)},
+                     {"ui/EntityScreenDispatch", addr(dispatch_code)}, {"ui/EntityNpcWindowCallee", addr(dispatch_code)},
+                     {"ui/EntityNpcGate", addr(npc_gate_code)}};
     fake::constants = {{"ui/entity_screens.target", kTargetAt}, {"ui/entity_screens.workshop", kWorkshopAt},
-                       {"ui/entity_screens.hud", kHudAt}, {"ui/entity_screens.entity", kEntityAt}};
+                       {"ui/entity_screens.hud", kHudAt}, {"ui/entity_screens.entity", kEntityAt},
+                       {"ui/entity_npc.hud", kHudAt}, {"ui/entity_npc.npc", kNpc}, {"ui/entity_npc.dialog", kDialog},
+                       {"ui/entity_npc.prev", 0x31a40}, {"ui/entity_npc.tracked_prev", 0x31a30}};
     fake::rows.insert(kRow);
-    open = {kRow};
+    open = {kRow, kNpcRow, "ui.crafting"};
+    ui_last = kInGame;
+    ui_prev = 0;
+    fake::screen = KilnUiScreen{};
+    fake::screen.size = sizeof fake::screen;
+    fake::screen.frame = 1000;
+    fake::screen.ui_state = KILN_UI_STATE_PLAY;
+    fake::screen.hud_screen = kInGame;
+    fake::have_screen = true;
+    craft_frame = 0;
+    craft_station = 0;
+    builder_seen = npc_window = true;
+    refuse_label.clear();
+    npc_draws = station_draws = 0;
     image_sha = kMeasured;
     ticks_ok = true;
     tick_subscriptions = 0;
@@ -262,9 +341,16 @@ void setup() {
     on_got = nullptr;
     Env& e = env();
     if (!write_before) write_before = e.write;
+    if (!hook_mid_before) hook_mid_before = e.hook_mid;
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
     e.image_is = [](const char* sha) { return sha && image_sha == sha; };
     e.qualified = [](const char* f, std::string* why) { return fake_qualified(f, why); };
+    e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
+        if (fake::hook_result != KILN_OK) return fake::hook_result;
+        if (!refuse_label.empty() && refuse_label == label) return KILN_ERR_UNAVAILABLE;
+        fake::mids.push_back({t, label, fn});
+        return KILN_OK;
+    };
     e.subscribe_ui_tick = [](void (*fn)(uint64_t, void*), void* user) {
         ++tick_subscriptions;
         if (!ticks_ok) return false;
@@ -298,11 +384,31 @@ void setup() {
     };
 }
 
+// The hooks kiln-core puts in: the merge point and (NPC crafting, kiln#179) the NPC window's gate, once each.
+bool installed() {
+    size_t merge = 0, gate = 0;
+    for (const auto& m : fake::mids) {
+        merge += m.target == addr(merge_code) && m.label == kMergeLabel;
+        gate += m.target == addr(npc_gate_code) && m.label == kNpcGateLabel;
+    }
+    return merge == 1 && gate == 1 && fake::mids.size() == 2;
+}
+
 // First use schedules; the post-frame UI tick installs the hook.
 bool prepared() {
     const bool available = status_now().available == 1;
     tick();
     return available && entscreens::g_on.load();
+}
+
+// A crafting kind's look waits until kiln.ui can show the request's own menu: kMenuFrames UI frames after the ask when
+// kiln.ui still showed a menu of the same workshop then (review-npc-craft-179). UI frames and updates until no request
+// is open (decided; delivered at the next UI frame).
+void settle(int n = 4) {
+    for (int i = 0; i < n && status_now().pending; ++i) {
+        ui_frame();
+        update();
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -331,14 +437,13 @@ void es_table_and_install() {
     CHECK(fake::mids.empty() && tick_subscriptions == 1,
           "entity screens: the first status schedules the hook without patching on the caller's thread");
     tick();
-    size_t mid_on = 0;
-    for (const auto& m : fake::mids) mid_on += m.target == addr(merge_code) && m.label == kMergeLabel;
-    CHECK(mid_on == 1 && fake::mids.size() == 1 && fake::raws.empty() && tick_subscriptions == 1,
-          "entity screens: one mid hook at the player-UI update's merge point, one UI tick (%zu mids, %zu raws, %d ticks)",
+    CHECK(installed() && fake::raws.empty() && tick_subscriptions == 1,
+          "entity screens: one mid hook at the player-UI update's merge point and one at the NPC window's gate, one UI "
+          "tick (%zu mids, %zu raws, %d ticks)",
           fake::mids.size(), fake::raws.size(), tick_subscriptions);
     status_now();
     ask(fake::owner("mod:install"), 500);
-    CHECK(fake::mids.size() == 1 && tick_subscriptions == 1 && writes.empty() && setter_calls.empty(),
+    CHECK(installed() && tick_subscriptions == 1 && writes.empty() && setter_calls.empty(),
           "entity screens: later calls install nothing again; a request alone writes nothing");
     CHECK(status_now().pending == 1, "entity screens: status counts the open request");
 }
@@ -424,7 +529,7 @@ void es_unavailable() {
     ticks_ok = true;
     s = status_now();
     tick();
-    CHECK(before && s.available == 1 && tick_subscriptions == 2 && fake::mids.size() == 1,
+    CHECK(before && s.available == 1 && tick_subscriptions == 2 && installed(),
           "entity screens unavailable: without kiln.ui's UI tick nothing is hooked; once it is there the next tick "
           "installs");
     // kiln.hooks refuses the deferred install: requests queued before it end UNAVAILABLE once, later ones are refused
@@ -463,7 +568,7 @@ void es_install_on_ui_tick() {
     update();
     CHECK(setter_calls.empty() && writes.empty(), "entity screens lazy install: no hook, nothing asked before the tick");
     tick();
-    CHECK(fake::mids.size() == 1 && got.empty(),
+    CHECK(installed() && got.empty(),
           "entity screens lazy install: the post-frame UI tick installs once without ending the queued request");
     step();
     update();
@@ -486,12 +591,13 @@ void es_install_publication() {
     };
     tick();
     env().hook_mid = saved;
-    CHECK(fake::mids.size() == 1 && setter_calls.empty() && writes.empty() && regs_kept,
+    CHECK(installed() && setter_calls.empty() && writes.empty() && regs_kept,
           "entity screens install: an update racing the install is harmless (nothing asked, registers kept)");
     step();
     update();
     ui_frame();
-    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && writes.size() == 2,
+    // the ask's two play-data writes, then the NPC window's gate marks the record (kiln#179)
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && writes.size() == 3,
           "entity screens install: the next update asks once with the published layout");
 }
 
@@ -565,6 +671,13 @@ void es_open_npc() {
     CHECK(got.empty() && status_now().pending == 1, "entity screens open: not decided inside the update that asked");
     ui_frame();
     CHECK(got.empty(), "entity screens open: the UI frame alone decides nothing (the next update looks)");
+    CHECK(writes.size() == 3 && writes[2].at == addr(&ui_prev) && writes[2].value == kDialog && ui_prev == kDialog &&
+              ui_last == kNpc && npc_draws == 1 && fake::screen.crafting == KILN_UI_CRAFTING_MENU &&
+              fake::screen.station == kNpcWorkshop,
+          "entity screens open (kiln#179): in the UI frame the NPC window's gate marked the screen as come from the "
+          "dialog (the UI's previous screen %u), so the game drew the NPC's crafting menu (%u draws, kiln.ui station "
+          "%#x)",
+          ui_prev, npc_draws, fake::screen.station);
     update();
     CHECK(got.empty(), "entity screens open: decided in the update, delivered after the next UI frame");
     ui_frame();
@@ -573,8 +686,9 @@ void es_open_npc() {
               !r->in_mid && r->user == &user,
           "entity screens open: OPENED with target, screen and user, no reason, outside the update");
     for (int i = 0; i < 5; ++i) step();
-    CHECK(setter_calls.size() == 1 && writes.size() == 2 && got.size() == 1 && status_now().pending == 0,
-          "entity screens open: one ask, one done; nothing more written after it");
+    CHECK(setter_calls.size() == 1 && writes.size() == 3 && got.size() == 1 && status_now().pending == 0 &&
+              npc_draws == 7 && play_mem[kHudAt] == kNpc,
+          "entity screens open: one ask, one mark, one done; nothing more written after it, the screen keeps drawing");
     CHECK(regs_kept, "entity screens open: the mid hook leaves every register as it found it");
 }
 
@@ -593,6 +707,7 @@ void es_open_station() {
     const uint64_t b = ask(o, 600, STATION);
     step();
     update();
+    settle();  // its menu was showing at the ask
     ui_frame();
     CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 2, "entity screens station: asked again, OPENED");
 }
@@ -712,6 +827,7 @@ void es_waits() {
     const bool undecided = !result_of(e);
     ui_frame();
     update();
+    settle();  // the NPC's menu of the request before was still showing at the ask
     ui_frame();
     CHECK(undecided && ended(e, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens waits: the look needs a UI frame first");
 }
@@ -819,15 +935,17 @@ void es_cancel() {
     const size_t written = writes.size();
     CHECK(T()->cancel(o, a) == KILN_OK, "entity screens cancel: an asked request -> OK");
     for (int i = 0; i < 3; ++i) step();
-    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_CANCELLED) && writes.size() == written && setter_calls.size() == 1 &&
-              play_mem[kHudAt] == kNpc,
-          "entity screens cancel: ends CANCELLED once; nothing more written, the game's screen stays as it is");
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_CANCELLED) && writes.size() == written + 1 &&
+              writes.back().at == addr(&ui_prev) && setter_calls.size() == 1 && play_mem[kHudAt] == kNpc && npc_draws == 3,
+          "entity screens cancel: ends CANCELLED once; the game's screen stays as it is, drawn (only the NPC window's "
+          "gate marked it, once)");
     CHECK(T()->cancel(o, a) == KILN_ERR_NOT_FOUND, "entity screens cancel: a second cancel -> NOT_FOUND");
     // decided, its done not delivered yet: too late to cancel
     play_mem[kHudAt] = kInGame;
     const uint64_t c = ask(o, 500);
     step();
     update();
+    settle();  // the NPC's menu was still showing at the ask
     CHECK(T()->cancel(o, c) == KILN_ERR_NOT_FOUND, "entity screens cancel: after the look (done on its way) -> NOT_FOUND");
     tick();
     CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens cancel: ... and the result is delivered once");
@@ -847,6 +965,7 @@ void es_revoked() {
     fake::revoke(x);
     for (int i = 0; i < 2; ++i) step();
     update();
+    settle();  // the same NPC's menu was still showing at its ask
     ui_frame();
     CHECK(!result_of(decided) && !result_of(asked) && !result_of(waiting),
           "entity screens revoke: the owner's requests (decided, asked, waiting) go without a call");
@@ -918,7 +1037,7 @@ void es_fault_status_race() {
         if (fault.joinable()) fault.join();
         fault_thread = nullptr;
         tick();
-        stayed_off = status_now().available == 0 && fake::mids.size() == 1;
+        stayed_off = status_now().available == 0 && installed();
         env().row_available = saved_row;
     }
     CHECK(stayed_off, "entity screens fault race: a concurrent status never installs again after a fault");
@@ -1546,6 +1665,8 @@ void es_builds() {
     fake::constants["ui/entity_chest.entity"] = 0x20;
     fake::constants["ui/entity_factory.base_valid"] = 0x844;
     fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    fake::constants["ui/entity_npc.prev"] = 0x31f90;  // the UI's previous-screen record moved on 27054636 (kiln#179)
+    fake::constants["ui/entity_npc.tracked_prev"] = 0x31f80;
     prepared();
     CHECK(status_now().available == 1 &&
               status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR)),
@@ -1562,6 +1683,7 @@ void es_builds() {
         {"27054636 with 26430625's chest entity field", "ui/entity_chest.entity", 0x18, all & ~((1u << CHEST) | (1u << FACTORY))},
         {"27054636 with 26430625's base byte", "ui/entity_factory.base_valid", 0x83c, all & ~(1u << FACTORY)},
         {"27054636 with 26430625's altar level", "ui/entity_altar.level", 0x2cac, all & ~(1u << ALTAR)},
+        {"27054636 with 26430625's NPC window record", "ui/entity_npc.prev", 0x31a40, all & ~(1u << NPC)},
     };
     for (const auto& c : cases) {
         setup2();
@@ -1570,6 +1692,8 @@ void es_builds() {
         fake::constants["ui/entity_chest.entity"] = 0x20;
         fake::constants["ui/entity_factory.base_valid"] = 0x844;
         fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    fake::constants["ui/entity_npc.prev"] = 0x31f90;  // the UI's previous-screen record moved on 27054636 (kiln#179)
+    fake::constants["ui/entity_npc.tracked_prev"] = 0x31f80;
         fake::constants[c.constant] = c.other;
         prepared();
         CHECK(status_now().screens == c.want, "entity screens builds: %s -> only that kind off (%#x)", c.name,
@@ -1597,6 +1721,8 @@ void es_builds() {
     fake::constants["ui/entity_chest.entity"] = 0x20;
     fake::constants["ui/entity_factory.base_valid"] = 0x844;
     fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    fake::constants["ui/entity_npc.prev"] = 0x31f90;  // the UI's previous-screen record moved on 27054636 (kiln#179)
+    fake::constants["ui/entity_npc.tracked_prev"] = 0x31f80;
     prepared();
     uint32_t item = 77;
     std::memcpy(view_lock(kChest) + 0x10, &item, 4);
@@ -1633,12 +1759,429 @@ void es_builds() {
     fake::constants["ui/entity_chest.entity"] = 0x20;
     fake::constants["ui/entity_factory.base_valid"] = 0x844;
     fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    fake::constants["ui/entity_npc.prev"] = 0x31f90;  // the UI's previous-screen record moved on 27054636 (kiln#179)
+    fake::constants["ui/entity_npc.tracked_prev"] = 0x31f80;
     prepared();
     const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
     yes_and_open();
     CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && setter_calls[0].screen == kChestHud &&
               play_mem[kHudAt] == kChestHud,
           "entity screens builds: on 27054636 a chest without an item lock opens after the yes (OPENED)");
+}
+
+
+// ---- kiln#179: NPC crafting through the game's NPC window, and the crafting model ----
+
+// The NPC window's gate hook is in, but (as before 0.2.0-dev.32.11) never runs: the window sees the UI's previous
+// screen as it is.
+void drop_npc_gate() {
+    std::erase_if(fake::mids, [](const fake::Mid& m) { return m.label == kNpcGateLabel; });
+}
+
+void es_npc_window() {
+    setup();
+    prepared();
+    KilnOwner o = fake::owner("mod:npc179");
+    // kiln#179's report: InGame -> NpcCrafting about the Carpenter. The game draws HUD 27 only from its NPC window, and
+    // the window only after NpcDialog: Kiln's gate hook marks the open as one from the dialog.
+    const uint64_t a = ask(o, 500);
+    step();  // asked; then the UI frame: the tracker (previous = InGame), Kiln's mark, the window draws
+    update();
+    ui_frame();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && npc_draws >= 1 && ui_prev == kDialog && play_mem[kHudAt] == kNpc &&
+              fake::screen.crafting == KILN_UI_CRAFTING_MENU && fake::screen.station == kNpcWorkshop,
+          "entity screens npc (kiln#179): an NPC's crafting screen from InGame is drawn by the game's NPC window (its "
+          "crafting menu for the NPC's workshop, %u draws, previous screen %u) and only then OPENED",
+          npc_draws, ui_prev);
+    // the reporter's case: the window never draws it (no mark): HUD 27, the target and the workshop are all there, the
+    // crafting menu is not. Never OPENED: NOT_OPENED NO_CRAFTING_MENU, and the HUD put back (the game's own back).
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    drop_npc_gate();
+    const uint64_t b = ask(o, 500);
+    step();
+    const bool half_open = play_mem[kHudAt] == kNpc && get32(play_mem, kTargetAt) == 500 &&
+                           get32(play_mem, kWorkshopAt) == kNpcWorkshop && npc_draws == 0 &&
+                           fake::screen.crafting == KILN_UI_CRAFTING_NONE;
+    update();
+    ui_frame();
+    const Got* r = result_of(b);
+    CHECK(half_open && ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU) &&
+              setter_calls.size() == 2 && setter_calls[1].screen == kInGame && play_mem[kHudAt] == kInGame &&
+              std::strstr(r->reason.c_str(), "crafting menu"),
+          "entity screens npc (kiln#179): HUD 27 with target and workshop but no crafting menu -> NOT_OPENED "
+          "NO_CRAFTING_MENU ('%s'), the HUD put back with the setter's InGame (%zu setter calls)",
+          r ? r->reason.c_str() : "", setter_calls.size());
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(get32(play_mem, kTargetAt) == 0 && play_mem[kHudAt] == kInGame && got.size() == 1,
+          "entity screens npc (kiln#179): after the put-back the game cleared the target itself; nothing more");
+    // the player's own dialog first (HUD NpcDialog): the window draws without Kiln's mark, nothing extra written
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    play_mem[kHudAt] = kDialog;
+    put32(play_mem, kTargetAt, 500);
+    ui_frame();  // the dialog showed (the tracker saw it)
+    const uint64_t c = ask(o, 500);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED) && writes.size() == 2 && ui_prev == kDialog && npc_draws >= 1,
+          "entity screens npc (kiln#179): from the NPC's own dialog the game's path is as it is: OPENED, no mark "
+          "(%zu writes)", writes.size());
+    // another NPC's crafting screen up (the record already NpcDialog): asked again, drawn, no mark
+    const size_t before = writes.size();
+    world[510] = kNpcWorkshop + 1;
+    const uint64_t d = ask(o, 510);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_OPENED) && writes.size() == before + 2 && fake::screen.station == kNpcWorkshop + 1,
+          "entity screens npc (kiln#179): from another NPC's crafting screen: the new NPC's menu, no mark needed");
+    CHECK(regs_kept, "entity screens npc (kiln#179): the NPC window's gate hook leaves every register as it found it");
+}
+
+void es_crafting_model() {
+    // a station's screen the game drew, but kiln.ui did not see its crafting menu: not counted as shown, put back
+    setup();
+    prepared();
+    KilnOwner o = fake::owner("mod:model");
+    builder_seen = false;
+    const uint64_t a = ask(o, 600, STATION);
+    step();
+    update();
+    ui_frame();
+    CHECK(station_draws >= 1 && ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU) &&
+              setter_calls.size() == 2 && setter_calls[1].screen == kInGame,
+          "entity screens model: no crafting menu in kiln.ui's view -> NOT_OPENED NO_CRAFTING_MENU, put back");
+    // kiln.ui's view of an older frame (its frame does not move): the look waits, bounded, then the same answer
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t b = ask(o, 600, STATION);
+    update();
+    uint32_t waited = 0;
+    while (!result_of(b) && waited < KILN_UI_ENTITY_SCREENS_FRAMES) {
+        tick();  // UI ticks without kiln.ui's screen moving
+        update();
+        ++waited;
+        tick();
+    }
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU) && waited >= 4 &&
+              waited < KILN_UI_ENTITY_SCREENS_FRAMES / 2 && setter_calls.back().screen == kInGame,
+          "entity screens model: no kiln.ui frame after the ask -> waits (%u updates), then NO_CRAFTING_MENU and put "
+          "back, well before the step's wait ends", waited);
+    // kiln.ui without a screen at the look: the same
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t c = ask(o, 600, STATION);
+    step();
+    fake::have_screen = false;
+    for (int i = 0; i < 12 && !result_of(c); ++i) step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU),
+          "entity screens model: kiln.ui shows no screen -> NO_CRAFTING_MENU (never OPENED unseen)");
+    // another station's menu of an older frame: its workshop is not this entity's: not this screen's menu
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    npc_window = false;  // only the station draws
+    world[610] = kStationWorkshop;
+    const uint64_t d = ask(o, 600, STATION);
+    step();
+    update();
+    ui_frame();
+    builder_seen = false;  // from now on kiln.ui misses the builder: only the old frame's menu (station 0x11) remains
+    world[620] = kStationWorkshop + 5;
+    const uint64_t e = ask(o, 620, STATION);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_OPENED) &&
+              ended(e, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU),
+          "entity screens model: another workshop's crafting menu from an older frame is not this screen's (%u)",
+          result_of(e) ? result_of(e)->r.why : 0);
+    // a screen left up without a workshop that nobody closed (the window did not run): NO_WORKSHOP and put back
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    npc_window = false;
+    const uint64_t f = ask(o, 700);
+    step();
+    const bool up = play_mem[kHudAt] == kNpc && get32(play_mem, kTargetAt) == 700;
+    update();
+    ui_frame();
+    CHECK(up && ended(f, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_WORKSHOP) &&
+              setter_calls.back().screen == kInGame && play_mem[kHudAt] == kInGame,
+          "entity screens model: the screen left up about an entity without a workshop -> NO_WORKSHOP, put back");
+    // the game closed it itself (its crafting case without a workshop): no put-back of Kiln's
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t g2 = ask(o, 700);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(g2, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_WORKSHOP) && setter_calls.size() == 1,
+          "entity screens model: the game went back to its HUD itself -> NO_WORKSHOP, no setter call of Kiln's");
+    // a faulting put-back: FAILED, off for the session
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    builder_seen = false;
+    const uint64_t h = ask(o, 600, STATION);
+    step();
+    setter_faults = true;
+    update();
+    ui_frame();
+    CHECK(ended(h, KILN_UI_ENTITY_SCREEN_FAILED) && status_now().available == 0,
+          "entity screens model: a faulting put-back -> FAILED, off for the session");
+}
+
+void es_npc_kind() {
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t want;
+        const char* logged;
+    };
+    const Case cases[] = {
+        {"the NPC window's feature did not resolve", [] { open.erase(kNpcRow); }, 1u << STATION,
+         "an NPC's crafting screen is not available"},
+        {"another build's NPC window record", [] { fake::constants["ui/entity_npc.prev"] = 0x31f90; }, 1u << STATION,
+         "ui/entity_npc.prev"},
+        {"the window's dispatcher call is not the dispatcher", [] { fake::symbols["ui/EntityNpcWindowCallee"] = 0x7777; },
+         1u << STATION, "do not agree"},
+        {"no NpcDialog number", [] { fake::constants.erase("ui/entity_npc.dialog"); }, 1u << STATION,
+         "ui/entity_npc.dialog"},
+        {"no gate site", [] { fake::symbols.erase("ui/EntityNpcGate"); }, 1u << STATION, "does not agree"},
+        {"kiln.ui's crafting view off", [] { open.erase("ui.crafting"); }, 0u, "kiln.ui's view of the game's crafting menu"},
+        {"kiln.ui has no screen reader", [] { env().screen = nullptr; }, 0u, "kiln.ui's view of the game's crafting menu"},
+    };
+    const auto screen_before = env().screen;
+    for (const auto& c : cases) {
+        setup();
+        c.make();
+        const KilnUiEntityScreenStatus st = status_now();
+        uint64_t id = 9;
+        const KilnResult npc_rc = ask_rc(fake::owner("mod:kind"), 500, NPC, &id);
+        const bool npc_refused = npc_rc == KILN_ERR_UNAVAILABLE && id == 0;
+        tick();
+        const bool gate_hooked = std::any_of(fake::mids.begin(), fake::mids.end(),
+                                             [](const fake::Mid& m) { return m.label == kNpcGateLabel; });
+        CHECK(st.available == 1 && st.screens == c.want && npc_refused && !gate_hooked && fake::logged(c.logged) >= 1,
+              "entity screens npc kind: %s -> only the crafting kinds it needs off (%#x), no NPC hook, kiln.log says "
+              "why ('%s' %zu)",
+              c.name, st.screens, c.logged, fake::logged(c.logged));
+        env().screen = screen_before;
+        if (c.want & (1u << STATION)) {
+            const uint64_t s2 = ask(fake::owner("mod:kind"), 600, STATION);
+            step();
+            update();
+            ui_frame();
+            CHECK(ended(s2, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens npc kind: %s -> a station still opens", c.name);
+        }
+    }
+    // kiln.hooks refuses the NPC window's hook: NPC crafting off, a queued NPC request ends UNAVAILABLE, the rest goes on
+    setup();
+    refuse_label = kNpcGateLabel;
+    const KilnOwner o = fake::owner("mod:gate-refused");
+    const bool listed = (status_now().screens & (1u << NPC)) != 0;
+    const uint64_t a = ask(o, 500);
+    tick();
+    tick();
+    const Got* r = result_of(a);
+    uint64_t id = 9;
+    CHECK(listed && ended(a, KILN_UI_ENTITY_SCREEN_UNAVAILABLE) && std::strstr(r->reason.c_str(), "NPC window") &&
+              status_now().available == 1 && status_now().screens == (1u << STATION) &&
+              ask_rc(o, 500, NPC, &id) == KILN_ERR_UNAVAILABLE && id == 0 && fake::logged("refused the hook in the") >= 1,
+          "entity screens npc kind: the NPC window's hook refused -> the queued NPC request UNAVAILABLE ('%s'), NPC "
+          "crafting off (%#x), the rest on",
+          r ? r->reason.c_str() : "", status_now().screens);
+    const uint64_t b = ask(o, 600, STATION);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens npc kind: with the NPC hook refused a station opens");
+}
+
+void es_npc_gate_rules() {
+    setup();
+    prepared();
+    KilnOwner o = fake::owner("mod:gate");
+    // nobody asked: HUD 27 set by someone else (another loader) is left as the game has it
+    play_mem[kHudAt] = kNpc;
+    put32(play_mem, kTargetAt, 500);
+    ui_frame();
+    ui_frame();
+    CHECK(writes.empty() && ui_prev == kInGame && npc_draws == 0,
+          "entity screens gate: without Kiln's asked NPC request the gate changes nothing");
+    // asked, but before the UI frame another entity took the screen: no mark (the game's look says REPLACED)
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t a = ask(o, 500);
+    update();
+    put32(play_mem, kTargetAt, 600);
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(writes.size() == 2 && ui_prev == kInGame && ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED),
+          "entity screens gate: another target on the screen -> no mark, REPLACED");
+    // asked, then the HUD went elsewhere before the UI frame: no mark; the arm ends with the look
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t b = ask(o, 500);
+    update();
+    play_mem[kHudAt] = kInGame;
+    ui_frame();
+    update();
+    ui_frame();
+    play_mem[kHudAt] = kNpc;  // later the screen comes back without Kiln: not Kiln's to mark any more
+    put32(play_mem, kTargetAt, 500);
+    ui_frame();
+    CHECK(writes.size() == 2 && ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED) &&
+              ui_prev != kDialog,
+          "entity screens gate: the screen gone before the frame -> no mark; the arm ends with the request");
+    // the world changed between the ask and the UI frame: no mark
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    ask(o, 500);
+    update();
+    fake::client.session += 1;
+    ui_frame();
+    CHECK(writes.size() == 2 && ui_prev != kDialog, "entity screens gate: another world's screen is never marked");
+    // the mark faults: FAILED, off for the session, never written again
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t c = ask(o, 500);
+    update();
+    write_fault_at = addr(&ui_prev);
+    ui_frame();
+    tick();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_FAILED) && status_now().available == 0 &&
+              std::strstr(result_of(c)->reason.c_str(), "previous HUD screen"),
+          "entity screens gate: a faulting mark -> FAILED ('%s'), off for the session",
+          result_of(c) ? result_of(c)->reason.c_str() : "");
+}
+
+// review-npc-craft-179: kiln.ui shows a crafting menu for 3 UI frames after its builder last ran. A menu of the same
+// workshop it still showed when Kiln asked (the player just left that screen) is not this request's.
+void es_review_menu_debounce() {
+    setup();
+    prepared();
+    KilnOwner o = fake::owner("mod:debounce");
+    const uint64_t a = ask(o, 500);
+    step();
+    update();
+    ui_frame();
+    const bool first = ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && npc_draws == 2;
+    play_mem[kHudAt] = kInGame;  // the player's back (InGame)
+    step();
+    const bool lingering = fake::screen.hud_screen == kInGame && fake::screen.crafting == KILN_UI_CRAFTING_MENU &&
+                           fake::screen.station == kNpcWorkshop;
+    // asked again at once, and the NPC window does not draw it this time (its gate never runs)
+    drop_npc_gate();
+    const uint64_t b = ask(o, 500);
+    for (int i = 0; i < 10 && !result_of(b); ++i) step();
+    const Got* r = result_of(b);
+    CHECK(first && lingering && npc_draws == 2 &&
+              ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU) &&
+              setter_calls.back().screen == kInGame && play_mem[kHudAt] == kInGame,
+          "entity screens review (kiln#179): the same NPC's menu kiln.ui still showed at the ask (the player just left "
+          "it) does not count: undrawn -> NOT_OPENED NO_CRAFTING_MENU, put back (status %u why %u)",
+          r ? r->r.status : 0, r ? r->r.why : 0);
+    // the same quick reopen that the NPC window draws: OPENED once kiln.ui's older menu cannot be the one it shows
+    setup();
+    prepared();
+    o = fake::owner("mod:again");
+    const uint64_t c = ask(o, 500);
+    step();
+    update();
+    ui_frame();
+    play_mem[kHudAt] = kInGame;
+    step();
+    const uint64_t d = ask(o, 500);
+    for (int i = 0; i < 10 && !result_of(d); ++i) step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED) && ended(d, KILN_UI_ENTITY_SCREEN_OPENED) && play_mem[kHudAt] == kNpc,
+          "entity screens review (kiln#179): the same quick reopen drawn by the game -> OPENED");
+}
+
+// review-npc-craft-179: the NPC window's gate marks only the screen Kiln asked for, the first time the window runs after
+// the ask. A request that ended without a look (here cancelled) does not leave the gate armed for a later HUD 27 about the
+// same NPC that someone else sets up.
+void es_review_gate_once() {
+    setup();
+    prepared();
+    const KilnOwner o = fake::owner("mod:once");
+    const uint64_t a = ask(o, 500);
+    update();  // asked: HUD 27 about the NPC
+    const bool cancelled = T()->cancel(o, a) == KILN_OK;
+    play_mem[kHudAt] = kInGame;  // the player left before the UI frame
+    ui_frame();
+    ui_frame();
+    play_mem[kHudAt] = kNpc;  // later something else (another loader) sets HUD 27 about the NPC
+    put32(play_mem, kTargetAt, 500);
+    ui_frame();
+    ui_frame();
+    CHECK(cancelled && ended(a, KILN_UI_ENTITY_SCREEN_CANCELLED) && writes.size() == 2 && ui_prev != kDialog &&
+              npc_draws == 0,
+          "entity screens review (kiln#179): the gate's mark ends with the window's first run after the ask: a later "
+          "HUD 27 about the NPC is not marked (%zu writes, previous screen %u)",
+          writes.size(), ui_prev);
+}
+
+// review-npc-craft-179: Kiln's put-back closes only a screen its own request left up. The same screen about the same
+// entity that was already up before the ask (the player's own) is left as it is.
+void es_review_no_put_back_of_own() {
+    setup();
+    prepared();
+    const KilnOwner o = fake::owner("mod:own");
+    play_mem[kHudAt] = kDialog;  // the player's own path: the NPC's dialog, then its crafting screen
+    put32(play_mem, kTargetAt, 500);
+    step();
+    play_mem[kHudAt] = kNpc;
+    step();
+    const bool own = npc_draws >= 1 && ui_prev == kDialog;
+    builder_seen = false;  // kiln.ui stops seeing the crafting menu (a crafting sub-screen, or its hook gone)
+    for (int i = 0; i < 3; ++i) step();
+    const uint64_t a = ask(o, 500);
+    for (int i = 0; i < 12 && !result_of(a); ++i) step();
+    CHECK(own && ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU) &&
+              setter_calls.size() == 1 && play_mem[kHudAt] == kNpc && get32(play_mem, kTargetAt) == 500,
+          "entity screens review (kiln#179): the player's own NPC crafting screen, already up at the ask -> "
+          "NO_CRAFTING_MENU without Kiln's put-back (%zu setter calls, HUD %u)",
+          setter_calls.size(), play_mem[kHudAt]);
+}
+
+// review-npc-craft-179: a cancel on another thread while Kiln's ask runs the game's setter (after the screen is set, before
+// the request is marked asked) still leaves the screen drawn by the NPC window, as a cancel after the ask does.
+uint64_t g_race_id = 0;
+KilnOwner g_race_owner = 0;
+void es_review_cancel_during_ask() {
+    setup();
+    prepared();
+    g_race_owner = fake::owner("mod:race");
+    g_race_id = ask(g_race_owner, 500);
+    const auto saved = env().call_screen_setter;
+    env().call_screen_setter = [](uintptr_t fn, uintptr_t play, uint8_t screen) {
+        setter_calls.push_back({play, screen});
+        reinterpret_cast<uint8_t*>(play)[kHudAt] = screen;
+        T()->cancel(g_race_owner, g_race_id);  // the mod's cancel, racing the ask
+        return fn == addr(setter_code);
+    };
+    update();
+    env().call_screen_setter = saved;
+    for (int i = 0; i < 3; ++i) ui_frame();
+    CHECK(ended(g_race_id, KILN_UI_ENTITY_SCREEN_CANCELLED) && play_mem[kHudAt] == kNpc && ui_prev == kDialog &&
+              npc_draws == 3,
+          "entity screens review (kiln#179): cancelled while the ask set the screen -> CANCELLED, and the screen is drawn "
+          "(previous screen %u, %u draws), never left up undrawn",
+          ui_prev, npc_draws);
 }
 
 }  // namespace estest
@@ -1673,6 +2216,15 @@ static void native_entity_screens_tests() {
     estest::es2_yes_fresh();
     estest::es2_client_view();
     estest::es_builds();
+    estest::es_npc_window();
+    estest::es_crafting_model();
+    estest::es_npc_kind();
+    estest::es_npc_gate_rules();
+    estest::es_review_menu_debounce();
+    estest::es_review_gate_once();
+    estest::es_review_no_put_back_of_own();
+    estest::es_review_cancel_during_ask();
     estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
+    if (estest::hook_mid_before) env().hook_mid = estest::hook_mid_before;
 }

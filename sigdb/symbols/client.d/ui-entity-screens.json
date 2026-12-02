@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Since 0.2.0-dev.32.3 the chest (22), factory (28) and Flame Altar (12) screens have their own features below (ui.entity_screens.chest, .factory, .altar): what proves each opened, read by Kiln's look; they open only after the server's yes (server.d/ui-entity-check.json). Review es2 (0.2.0-dev.32.3): ui.entity_screens.view is the client's own view of the press rules, checked again at the open of every v2 kind (the entity offered now, the lock's requiredPermission in the local player's permission bits, a required item used on the lock): the game's PlayerPermissions, which the player-UI update itself calls for the local player; without it no v2 kind opens.",
+  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Since 0.2.0-dev.32.3 the chest (22), factory (28) and Flame Altar (12) screens have their own features below (ui.entity_screens.chest, .factory, .altar): what proves each opened, read by Kiln's look; they open only after the server's yes (server.d/ui-entity-check.json). Review es2 (0.2.0-dev.32.3): ui.entity_screens.view is the client's own view of the press rules, checked again at the open of every v2 kind (the entity offered now, the lock's requiredPermission in the local player's permission bits, a required item used on the lock): the game's PlayerPermissions, which the player-UI update itself calls for the local player; without it no v2 kind opens. kiln#179 (0.2.0-dev.32.11): ui.entity_screens.npc is NPC crafting's own feature: the HUD dispatcher draws NpcCrafting (27) only for mode 2, which only the game's NPC window passes, and that window draws 27 only when the UI's record of the previous HUD screen is NpcDialog (the game's path is dialog first); kiln.ui.entityscreens' mid hook at the window's gate (ui/EntityNpcGate) makes the record NpcDialog for its asked NPC screen. Both crafting kinds are answered from kiln.ui's view of the crafting menu (ui.crafting). Python qualification: native/services/ui/tests/ui_entity_screens_npc_sigdb_test.py.",
   "symbols": {
     "ui/EntityScreenUpdate": {
       "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
@@ -442,6 +442,79 @@
           "pattern": "48 8B BD 00 D6 02 00 48 8D 95 5C 06 00 00 48 8B 9D 60 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D 10 D6 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32}"
         }
       ]
+    },
+    "ui/EntityNpcWindow": {
+      "comment": "kiln#179 (0.2.0-dev.32.11): the game's NPC window (client 26430625 0xc48d70, 27054636 0xc565e0, 27063612 0xc56570; chained chunks contiguous to +0xe1b / +0xe3d), called by PlayStateUi every UI frame (+0xb22, after the HUD tracker at +0x333 / +0x330). It draws NpcDialog (26) and, only when the UI's previous HUD screen is NpcDialog, NpcCrafting (27): the HUD dispatcher with mode 2, the only call that draws 27. Independent anchor of ui.entity_screens.npc. Not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 33 F6 48 8B 88 D0 00 00 00 4C 8B 39 4D 85 FF 75 0F 44 8B FE BB ?? ?? ?? ?? B9 ?? ?? ?? ?? EB 12 4D 8B 7F 38 48 8D 99 ?? ?? ?? ?? 48 81 C1 ?? ?? ?? ?? 41 0F B6 BF"
+        }
+      ]
+    },
+    "ui/EntityNpcGate": {
+      "comment": "NPC window +0x57 (C 0xc48dc7; 27054636 0xc56637; 27063612 0xc565c7): rcx = GameUiData + prev (the UI's record of the previous HUD screen; the null-state path loads a constant instead), then movzx edi, play.hud (r15 = the UI's play data) and the window's draw flag: hud == NpcCrafting and [rcx] == NpcDialog, or hud == NpcDialog. kiln.ui.entityscreens' mid hook site (8-byte position-independent movzx, then 4/5- and 7-byte position-independent stores: a 5- or 14-byte jump; the only branch to it is the null-state path's jmp to its first byte). Kiln writes NpcDialog into [rcx] for its asked NPC request's screen. Captures play.hud, NpcCrafting (27) and NpcDialog (26) as the gate compares them, and prev.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNpcWindow",
+            "size": 256
+          },
+          "offset": 7,
+          "pattern": "48 81 C1 {ui/entity_npc.prev:d32} 41 0F B6 BF {ui/entity_npc.hud:d32} 48 89 5D C0 40 88 BD ?? ?? 00 00 40 80 FF {ui/entity_npc.npc:d8} 75 05 80 39 {ui/entity_npc.dialog:d8} 74 0D 40 88 B5 ?? ?? 00 00 40 80 FF ?? 75 07 C6 85 ?? ?? 00 00 01"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityNpcWindow",
+            "size": 256
+          },
+          "offset": 7,
+          "pattern": "48 81 C1 {ui/entity_npc.prev:d32} 41 0F B6 BF {ui/entity_npc.hud:d32} 48 89 5C 24 70 40 88 BD ?? ?? 00 00 40 80 FF {ui/entity_npc.npc:d8} 75 05 80 39 {ui/entity_npc.dialog:d8} 74 0D 40 88 B5 ?? ?? 00 00 40 80 FF ?? 75 07 C6 85 ?? ?? 00 00 01"
+        }
+      ]
+    },
+    "ui/EntityNpcSkip": {
+      "comment": "NPC window +0xc18 (C 0xc49988; 27054636/27063612 +0xc3a): the draw flag 0 marks the dialog state (+0x15) and jumps to the window's end: no window, no dispatcher call, no close. Why HUD 27 set without the record stays up undrawn (kiln#179). Guard.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNpcWindow",
+            "size": 3648
+          },
+          "pattern": "80 BD ?? ?? 00 00 00 75 0A 41 C6 45 15 01 E9"
+        }
+      ]
+    },
+    "ui/EntityNpcDraw": {
+      "comment": "NPC window +0xd35 (C 0xc49aa5; 27054636/27063612 +0xd4f): HUD 27 (or 46): the HUD dispatcher (type = play.hud, mode 2). Its callee is captured as ui/EntityNpcWindowCallee, which kiln.ui.entityscreens requires to be ui/EntityScreenDispatch.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityNpcWindow",
+            "size": 3648
+          },
+          "pattern": "41 0F B6 8F {ui/entity_npc.hud:d32} 80 F9 1B 74 05 80 F9 2E 75 ?? BA 02 00 00 00 E8 {ui/EntityNpcWindowCallee:rel32}"
+        }
+      ]
+    },
+    "ui/EntityNpcModeGate": {
+      "comment": "HUD dispatcher +0x8e (C 0xbe885e; 27054636 0xbf2fed, 27063612 0xbf2f8d): its draw decision: types 18, 19, 20, 25 and 46 always, 3 and f(type) (4..10, 44), and 27 or 46 only when mode == 2. PlayStateUi calls it with mode 3 (so it draws 25 but never 27); the NPC window is the only mode-2 caller. Guard of why NPC crafting needs the NPC window.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 512
+          },
+          "pattern": "41 80 ?? 1B 74 06 41 80 ?? 2E 75 0A 83 FF 02 0F B6 DB 41 0F 44 DC 33 FF"
+        }
+      ]
+    },
+    "ui/EntityNpcTracker": {
+      "comment": "The UI's HUD tracker (C 0xb34ce0 +0x79; 27054636 0xb3b630, 27063612 0xb3b5d0; called by PlayStateUi before the NPC window), base = GameUiData + 0x10: when play.hud differs from its last-seen byte it records the time, last-seen = play.hud and previous = the old last-seen (tracked_prev; the window's prev is the same byte, GameUiData + 0x10 + tracked_prev). It writes only on a change, so a record Kiln makes NpcDialog stays while the screen does. Guard.",
+      "find": [
+        {
+          "pattern": "44 0F B6 B7 {ui/entity_npc.hud:d32} 44 0F B6 BB ?? ?? ?? ?? 40 38 B3 ?? ?? ?? ?? 74 09 45 84 F6 0F 84 ?? ?? ?? ?? 45 3A F7 8B D6 0F 95 C0 40 38 B3 ?? ?? ?? ?? 0F B6 C8 0F 44 D1 84 D2 0F 84 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 49 8B C9 E8 ?? ?? ?? ?? 4C 8B 0D ?? ?? ?? ?? 48 8B 08 41 0F B6 C7 48 89 8B ?? ?? ?? ?? 44 88 B3 ?? ?? ?? ?? 40 88 B3 ?? ?? ?? ?? 44 88 BB {ui/entity_npc.tracked_prev:d32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -504,6 +577,26 @@
     "ui/entity_altar.base": {
       "min_votes": 1,
       "comment": "play's altar base data byte (0x2c68). Capture: AltarGate."
+    },
+    "ui/entity_npc.hud": {
+      "min_votes": 3,
+      "comment": "play.hud (0x1cd8) as the NPC window and the HUD tracker read it; must be ui/entity_screens.hud. Captures: NpcGate, NpcDraw, NpcTracker."
+    },
+    "ui/entity_npc.npc": {
+      "min_votes": 1,
+      "comment": "HudScreenType NpcCrafting (27) as the NPC window's gate compares it; must be Kiln's. Capture: NpcGate."
+    },
+    "ui/entity_npc.dialog": {
+      "min_votes": 1,
+      "comment": "HudScreenType NpcDialog (26) as the NPC window's gate compares the UI's previous HUD screen with it: what Kiln writes there. Capture: NpcGate."
+    },
+    "ui/entity_npc.prev": {
+      "min_votes": 1,
+      "comment": "GameUiData's record of the previous HUD screen as the NPC window addresses it (0x31a40 on 26430625, 0x31f90 on 27054636 and 27063612). Evidence: Kiln writes through the window's own rcx. Capture: NpcGate."
+    },
+    "ui/entity_npc.tracked_prev": {
+      "min_votes": 1,
+      "comment": "the same byte as the HUD tracker stores it, from GameUiData + 0x10 (0x31a30 / 0x31f80). Evidence. Capture: NpcTracker."
     }
   },
   "features": {
@@ -578,6 +671,64 @@
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
+      }
+    },
+    "ui.entity_screens.npc": {
+      "symbols": [
+        "ui/EntityNpcWindow",
+        "ui/EntityNpcGate",
+        "ui/EntityNpcSkip",
+        "ui/EntityNpcDraw",
+        "ui/EntityNpcModeGate",
+        "ui/EntityNpcTracker",
+        "ui/EntityNpcWindowCallee"
+      ],
+      "constants": [
+        "ui/entity_npc.hud",
+        "ui/entity_npc.npc",
+        "ui/entity_npc.dialog",
+        "ui/entity_npc.prev",
+        "ui/entity_npc.tracked_prev"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_npc.hud": 7384,
+              "ui/entity_npc.npc": 27,
+              "ui/entity_npc.dialog": 26,
+              "ui/entity_npc.prev": 203328,
+              "ui/entity_npc.tracked_prev": 203312
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_npc.hud": 7384,
+              "ui/entity_npc.npc": 27,
+              "ui/entity_npc.dialog": 26,
+              "ui/entity_npc.prev": 204688,
+              "ui/entity_npc.tracked_prev": 204672
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/entity_npc.hud": 7384,
+              "ui/entity_npc.npc": 27,
+              "ui/entity_npc.dialog": 26,
+              "ui/entity_npc.prev": 204688,
+              "ui/entity_npc.tracked_prev": 204672
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified) opens an NPC's crafting screen only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/EntityNpcWindowCallee equal to ui/EntityScreenDispatch, ui/entity_npc.hud equal to ui/entity_screens.hud and ui/entity_npc.npc equal to its NpcCrafting, kiln.ui's crafting view (ui.crafting), and its mid hook at ui/EntityNpcGate; ui_entity_screens_npc_sigdb_test.py checks each entry against its exe. Elsewhere only NPC_CRAFTING is off (kiln.log says why). kiln#179: static analysis of clients 26430625, 27054636 and 27063612 (out/npc-craft-179/ROOT-CAUSE.md); no runtime behaviour is claimed by it."
       }
     },
     "ui.entity_screens.chest": {

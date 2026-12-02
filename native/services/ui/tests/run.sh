@@ -271,8 +271,9 @@ else
     echo "SKIP entity screen signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
 # 0.2.0-dev.32.3: what proves a chest, factory or altar screen opened (client), and the server's check before it
-# (ui.entity_check, both exes): static PE copies only, read, never launched.
-for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py; do
+# (ui.entity_check, both exes); 0.2.0-dev.32.11 (kiln#179): NPC crafting through the game's NPC window. Static PE copies
+# only, read, never launched.
+for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py ui_entity_screens_npc_sigdb_test.py; do
     echo "== $t"
     if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
         PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/$t" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"

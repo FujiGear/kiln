@@ -179,8 +179,9 @@ public sealed class EntityScreenTests : IDisposable
         // the kinds and the refusals are the header's numbers
         Assert.Equal((1, 2, 3, 4, 5), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting,
             (int)EntityScreenKind.StorageChest, (int)EntityScreenKind.Factory, (int)EntityScreenKind.FlameAltar));
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 },
             Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
+        Assert.Equal(18, (int)EntityScreenRefusal.NoCraftingMenu);  // kiln#179 (0.2.0-dev.32.11)
         Assert.Equal((10, 11, 12, 13, 14, 15, 16, 17), ((int)EntityScreenRefusal.NoInventory, (int)EntityScreenRefusal.NotInStationBase,
             (int)EntityScreenRefusal.NotAnAltar, (int)EntityScreenRefusal.NoPermission, (int)EntityScreenRefusal.Locked,
             (int)EntityScreenRefusal.NotOffered, (int)EntityScreenRefusal.ServerMissing, (int)EntityScreenRefusal.NotConfirmed));
@@ -226,7 +227,7 @@ public sealed class EntityScreenTests : IDisposable
                      {
                          (1, EntityScreenRefusal.NotInWorld), (2, EntityScreenRefusal.WorldChanged), (3, EntityScreenRefusal.HudHidden),
                          (4, EntityScreenRefusal.NoUpdate), (5, EntityScreenRefusal.TargetGone), (7, EntityScreenRefusal.Replaced),
-                         (8, EntityScreenRefusal.NotSeen), (42, EntityScreenRefusal.NotSeen),
+                         (8, EntityScreenRefusal.NotSeen), (18, EntityScreenRefusal.NoCraftingMenu), (42, EntityScreenRefusal.NotSeen),
                      })
             {
                 var task = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
@@ -472,7 +473,8 @@ public sealed class EntityScreenTests : IDisposable
             {
                 (16, EntityScreenRefusal.ServerMissing), (17, EntityScreenRefusal.NotConfirmed), (14, EntityScreenRefusal.Locked),
                 (13, EntityScreenRefusal.NoPermission), (15, EntityScreenRefusal.NotOffered), (12, EntityScreenRefusal.NotAnAltar),
-                (11, EntityScreenRefusal.NotInStationBase), (10, EntityScreenRefusal.NoInventory), (18, EntityScreenRefusal.NotSeen),
+                (11, EntityScreenRefusal.NotInStationBase), (10, EntityScreenRefusal.NoInventory),
+                (18, EntityScreenRefusal.NoCraftingMenu), (19, EntityScreenRefusal.NotSeen),
             };
             foreach (var (why, refusal) in cases)
             {
