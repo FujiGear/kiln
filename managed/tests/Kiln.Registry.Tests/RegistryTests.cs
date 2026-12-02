@@ -547,7 +547,7 @@ public class RegistryTests
         Assert.Same(RegistrySchema.Find("balance.fogResistance.base"), RegistrySchema.Find("balance.shroudTime.base"));
         Assert.Same(RegistrySchema.Find("balance.fogResistance.perFlameLevel"), RegistrySchema.Find("balance.shroudTime.perFlameLevel"));
         Assert.Null(RegistrySchema.Find("balance.shroudTime"));  // a struct is no field, under either name
-        Assert.Equal("0.1.4", RegistrySchema.Versions["balance"]);  // 0.1.4: EMBER Q1a (gemSalvage, fishing)
+        Assert.Equal("0.1.5", RegistrySchema.Versions["balance"]);  // 0.1.5: knowledge reward family controls
         // one property per field carries its [RegistryField]: the other name's property does not
         Assert.Null(typeof(BalanceEntry).GetProperty(nameof(BalanceEntry.PlayerLevelMax))!.GetCustomAttribute<RegistryFieldAttribute>());
     }

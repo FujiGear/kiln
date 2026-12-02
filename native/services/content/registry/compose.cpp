@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: composition and conflicts (compose.h).
 #include "compose.h"
+#include "knowledge_rewards.h"
 
 #include "archive_journal.h"
 
@@ -485,6 +486,8 @@ struct Ctx {
     bool preserve_removals = false; // later field-only turns cannot invalidate established drop-group exclusions
     std::set<std::string> protected_items;
     uint8_t generation = 0;  // the pass's generation (ModInput::generation): every Registry row of the pass carries it
+    bool pending_reward_family = false;
+    uint64_t reward_order = 0;
 };
 std::map<EntryRef, std::string> unsafe_item_removals(const Ctx& c, const State& s, const std::string& table_id = {});
 
@@ -739,6 +742,11 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         c.failed_id = t.ref.id;
         return false;
     };
+    auto is_reward = [](const FieldRef& f) {
+        return (f.registry == "knowledge" && f.field == "skillPoints") ||
+               (f.registry == "balance" && !knowledge_rewards::family(f.field).empty());
+    };
+    const uint64_t reward_order = std::any_of(ts.begin(), ts.end(), [&](const auto& t) { return is_reward(t.ref); }) ? ++c.reward_order : 0;
     std::vector<Step> steps;
     size_t refused_targets = 0;
     for (const Target& t : ts) {
@@ -797,7 +805,16 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
             return true;
         }
         if (t.op().base_game) st.game = game_value(fo, s.base_of(t.ref));  // "base": "game": the op on the game's value
-        if (!next_value(t, t.op().base_game ? st.game : cur, &st.next, why)) return c.failed_id = t.ref.id, *why = t.ref.id + ": " + *why, false;
+        if (!next_value(t, t.op().base_game ? st.game : cur, &st.next, why)) {
+            // Reward families expand only once the complete startup chain and the served copy are known. Keep a
+            // provisional row: a later family pack (even another generation's) can make this relative op valid.
+            // Explicit game-base entry operations are not relative to that family layer.
+            const bool family = t.ref.registry == "balance" && !knowledge_rewards::family(t.ref.field).empty();
+            const bool entry = c.pending_reward_family && t.ref.registry == "knowledge" && t.ref.field == "skillPoints" && !t.op().base_game;
+            if (!t.op().relative() || (!family && !entry)) return c.failed_id = t.ref.id, *why = t.ref.id + ": " + *why, false;
+            st.next = cur;
+            why->clear();
+        }
         if (last_other && (e.exclusive || excl)) {
             const bool agreed = absolute(t) && absolute(*last_other) && st.next == cur;
             const ChainRow& named = e.exclusive ? *last_other : *excl;  // the conflict is with the exclusive edit
@@ -878,6 +895,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         r.exclusive = e.exclusive;
         r.stand_in = e.stand_in;
         r.generation = c.generation;
+        if (is_reward(t.ref)) r.reward_order = reward_order;
         if (r.op.base_game) r.game_base = st.game;
         r.after = st.next;
         fo.chain.push_back(std::move(r));
@@ -1828,6 +1846,13 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             entry->removed_by = removal == previous->removals.end() ? "the reference check" : removal->second.mod;
         }
     }
+    c.pending_reward_family = std::any_of(mods.begin(), mods.end(), [](const auto& mod) {
+        return mod.code || std::any_of(mod.batches.begin(), mod.batches.end(), [](const auto& batch) {
+            return std::any_of(batch.edits.begin(), batch.edits.end(), [](const auto& e) {
+                return e.registry == "balance" && !knowledge_rewards::family(e.field).empty();
+            });
+        });
+    });
     std::map<EntryRef, std::map<std::string, Value>> constructors;
     // Adds first: every mod's, in load order, whatever its generation (review of G2). An added entry is a definition, not a layer:
     // like the game's own entries it is there for every mod's alter and final (an old addon that depends on a library rebuilt for
@@ -1890,6 +1915,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             ignored.removed = out.removed;
             Ctx sc{schema, ignored, base, c.converted, {}, {}, c.cover, {}};
             sc.preserve_removals = c.preserve_removals;
+            sc.pending_reward_family = c.pending_reward_family;
             sc.protected_items = c.protected_items;
             auto take = [&](const Who& w, const Edit& e, const std::string& batch_mod) {
                 if (batch_mod != m.id) return refuse(c, w, e, "a batch of mod " + batch_mod + " in " + m.id + "'s place");

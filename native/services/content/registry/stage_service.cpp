@@ -1220,7 +1220,7 @@ void bind_service() {
             look_for_other_hooks(true);  // a hook placed before the stage (a plugin's, an early mod's)
             return n;
         },
-        [](const std::vector<FrontEnd>& f) { applied_fronts() = f; }};
+        [](const std::vector<FrontEnd>& f) { applied_fronts() = f; }, &boothook::reward_copy_refusal};
     // the limits registry: the game's own values from its code (sigdb), Kiln's hooks only where a value is not the game's
     limits::Env lenv;
     lenv.symbol = [](const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out != 0; };

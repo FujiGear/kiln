@@ -1125,6 +1125,8 @@
             "fishing.veryHard.rodStrength",
             "fishing.veryHard.rodEndurance",
             "fishing.veryHard.quickTimeEvents",
+            "skillPoints.shroudRoot",
+            "skillPoints.elixirWell",
             "playerLevelMax",
             "shroudTime.base",
             "shroudTime.perFlameLevel"
@@ -6980,6 +6982,46 @@
         }
       }
     },
+    "knowledge": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "skillPoints"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the knowledge registry (docs/kiln/modding/registries/knowledge.md).",
+          "properties": {
+            "registry": {
+              "const": "knowledge"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/knowledge/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -7116,6 +7158,9 @@
         },
         {
           "$ref": "#/$defs/mapMarkerLooks/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/knowledge/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

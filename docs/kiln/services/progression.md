@@ -41,7 +41,7 @@ async Task Reward(Player p)
     Log.Info($"{p.Name}: {prog.Read()}");        // level 12/50, experience 3000/7437, skill points 4 of 30 (11 nodes)
     var r = await prog.AddExperience(5000, ExperienceSource.Quest);   // the game levels them up
     if (!r.Ok) Log.Warn(r.Reason);               // e.g. "level 50 is the level cap: the game discards new experience"
-    await prog.GiveSkillPoints(2);               // two +1 skill-point knowledge flags
+    await prog.GiveSkillPoints(2);               // unlocks whole reward flags, up to two points
     await prog.Unlock(0xffd5f940);               // the double jump node, if linked and affordable
 }
 ```
@@ -54,7 +54,7 @@ async Task Reward(Player p)
 | `SetLevel(level)` | any (completes on the tick thread) | 1..cap (clamped, `Reason` says so). As the game's admin command: experience 0, granted 0; needed as for a level reached by playing |
 | `AddExperience(amount, source)` | any | granted += amount like a quest reward, `XPGainedEvent` to the client (source shown there). One level-up per step: big amounts settle over several steps |
 | `SetExperience(n)` | any | experience into the level; at or above what is needed the game levels up next step |
-| `GiveSkillPoints(n)` | any | unowned +1 skill-point knowledge, up to `GivableSkillPoints` (≤ 60); more points: raise the level |
+| `GiveSkillPoints(n)` | any | unlocks whole, unowned knowledge rewards, applying the greatest fitting amount up to `n` and `GivableSkillPoints`; more points: raise the level |
 | `Unlock(node, force)` / `Lock(node, force)` | any | one node, or one level of a node with levels, also a shadow node. Without force as in the game's tree: linked and affordable / the rest stays connected. Lock is free (no cost item). A force that breaks the game's rules still applies and says so in `Reason`: "forced: this tree is not linked to a root, so the game resets it at this character's next join", or its cost |
 | `Respec()` | any | every node back, free (the game's own reset), and the shadow table: kiln.log `(respec)` per node |
 | `Progression.Tree`, `FindNode(id)`, `ParseNode("0x…")` | any (after the world's first step) | `SkillNode`: `Id`, `Type`, `Cost`, `MaxLevel`, `ClassAlignment` (0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `ActiveSkillItem`, links, UI position. Since 0.2.0-dev.32 `Cost` is the skills registry's value where a mod changed it (`skills.cost` of `game:skill_<id>`: registry edits, data packs), and the tree is read again when the registry's values change (before: kept from the first read for the whole process) |

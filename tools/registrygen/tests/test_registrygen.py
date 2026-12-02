@@ -1009,7 +1009,7 @@ class Repository(unittest.TestCase):
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.5", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.3", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -1246,7 +1246,7 @@ class Repository(unittest.TestCase):
         items fields apply now; the balance ones go through the boot back-end (restart) with their read time traced."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
-        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.9", "0.1.4"))  # items 0.1.9: EMBER #10
+        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.9", "0.1.5"))  # balance 0.1.5: reward families
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         glider = ("acceleration", "dragForward", "dragSideways", "dragVertical", "yawSpeed", "pitchSpeed", "rollSpeed")
         for k in glider:

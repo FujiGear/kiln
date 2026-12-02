@@ -14,6 +14,7 @@
 #include "formulas.h"
 #include "live_conv.h"
 #include "model_bytes.h"
+#include "knowledge_rewards.h"
 
 namespace kc {  // content.h's, declared here: content.h cannot share a unit with the registry's headers
 std::string guid_text(const uint8_t g[16]);
@@ -860,6 +861,9 @@ struct Model::Impl {
         std::map<uint32_t, size_t> by_num;
     };
     std::map<std::string, Reg> regs;
+    bool reward_names_ready = false;
+    knowledge_rewards::Names reward_names;
+    std::string reward_names_error;
     // dev.32 R3c (a nodeLinks row, skills.links): per "<registry>.<field>", each entry's linked entries (index order), built once
     std::map<std::string, std::vector<std::vector<size_t>>> links;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<Value>> values;
@@ -1117,6 +1121,62 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     const auto row = R.map->rows.find(field);
     if (row == R.map->rows.end()) return done(std::nullopt, registry + "." + field + " has no regmap row");
     const Place place = (*es)[i].place;
+    if (row->second.conv == "knowledgeKind") {
+        if (!d_->reward_names_ready) {
+            d_->reward_names_ready = true;
+            constexpr const char* query_type = "keen::GameKnowledgeQueryResourceDb";
+            std::vector<KilnAssetKey> keys;
+            std::string error;
+            if (!src_.list(query_type, &keys, &error) || keys.empty()) d_->reward_names_error = "the game's named knowledge queries are not available";
+            for (const auto& key : keys) {
+                size_t count = 0;
+                if (!src_.count({key, query_type, "queries", -1}, &count, &error)) { d_->reward_names_error = error; break; }
+                for (size_t q = 0; q < count; ++q) {
+                    json actions;
+                    if (!src_.member({key, query_type, "queries", static_cast<int32_t>(q)}, "actions", &actions, &error) || !actions.is_array()) {
+                        d_->reward_names_error = "the game's named knowledge actions did not read"; break;
+                    }
+                    for (const auto& action : actions) {
+                        const auto type = action.find("type");
+                        if (type == action.end() || !type->is_string()) {
+                            d_->reward_names_error = "a knowledge query action has no readable type";
+                            break;
+                        }
+                        if (*type != "Knowledge") continue;
+                        const auto name = action.find("name"), query = action.find("query");
+                        double id = 0;
+                        if (name == action.end() || !name->is_string() || query == action.end() || !query->contains("knowledgeOrQueryId") ||
+                            !id_of((*query)["knowledgeOrQueryId"], &id) || id < 0 || id > UINT32_MAX) {
+                            d_->reward_names_error = "a named knowledge action has no readable name or flag id";
+                            break;
+                        }
+                        knowledge_rewards::add_name(d_->reward_names, static_cast<uint32_t>(id), name->get<std::string>());
+                    }
+                    if (!d_->reward_names_error.empty()) break;
+                }
+                if (!d_->reward_names_error.empty()) break;
+            }
+            if (d_->reward_names_error.empty() && d_->reward_names.empty())
+                d_->reward_names_error = "the knowledge queries hold no readable flag names";
+        }
+        if (!d_->reward_names_error.empty()) return done(std::nullopt, d_->reward_names_error);
+        return done(Value::text(knowledge_rewards::kind(d_->reward_names, (*es)[i].num)), "");
+    }
+    if (row->second.conv == "knowledgeRewards") {
+        std::string error;
+        const auto* rewards = entries("knowledge", &error);
+        if (!rewards) return done(std::nullopt, error);
+        for (size_t n = 0; n < rewards->size(); ++n) {
+            const auto kind = value("knowledge", n, "kind", &error);
+            if (!kind) return done(std::nullopt, error);
+            if (kind->kind == Value::Text && kind->t == row->second.config) {
+                const auto amount = value("knowledge", n, "skillPoints", &error);
+                return done(amount, error);
+            }
+        }
+        return done(std::nullopt, "no " + row->second.config + " rewards could be classified from the game data");
+    }
+
     // dev.32 R3c, skills.links: the entries that share a link id with this one, one in its first list (the links into it) and
     // the other in its second (the links out of it), either way: every link is in its source's outgoing and its target's
     // incoming list, so the nodes linked with a node are found from the nodes' own lists (docs/re/abilities.md)
@@ -1286,7 +1346,20 @@ void Model::map_covers(const map::RegistryMap& rm, const Place& place, const std
     }
 }
 
-void Model::fill(const Need& need, BaseModel* out) {
+void reward_dependencies(Need& n) {
+    bool wanted = n.all;
+    if (const auto b = n.fields.find("balance"); b != n.fields.end())
+        for (const auto& f : b->second) wanted = wanted || !knowledge_rewards::family(f).empty();
+    if (wanted) {
+        n.registries.insert("knowledge");
+        n.fields["knowledge"].insert("kind");
+        n.fields["knowledge"].insert("skillPoints");
+    }
+}
+
+void Model::fill(const Need& requested, BaseModel* out) {
+    Need need = requested;
+    reward_dependencies(need);
     std::set<std::string> regs = need.registries;
     if (need.all)
         for (const auto& [n, r] : d_->schema.registries) regs.insert(n);
@@ -1532,6 +1605,7 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
                         if (const std::string kind = component_trait_kind(t); !kind.empty()) n.components[e.registry].insert(kind);
             }
     }
+    reward_dependencies(n);
     if (refs || n.all)
         for (const auto& [name, reg] : schema.registries)
             for (const auto& [fname, f] : reg.fields) {

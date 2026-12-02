@@ -82,6 +82,9 @@ public sealed partial class BalanceEntry : IRegistryEntry
     /// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
     public BalanceFishing Fishing => new(_c, _i);
 
+    /// <summary>Startup skill-point rewards for roots and wells. Per-entry knowledge reward edits take precedence.</summary>
+    public BalanceSkillPoints SkillPoints => new(_c, _i);
+
     /// <summary>The level the game's balance formulas count to, by a name that says so: xpCurve.levelMax is not the experience curve's alone, the enemy damage formulas (hits to kill, a player's expected health at a level) divide a player's level by it too. The same field as xpCurve.levelMax: an edit through either name is the one edit. Since schema 0.1.3.</summary>
     public int PlayerLevelMax { get => RegistryCells.Int(_c, BalanceFields.XpCurveLevelMax, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveLevelMax, _i, value); }
 
@@ -486,6 +489,23 @@ public sealed partial class BalanceFishing
     public BalanceFishingVeryHard VeryHard => new(_c, _i);
 }
 
+/// <summary>Startup skill-point rewards for roots and wells. Per-entry knowledge reward edits take precedence.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceSkillPoints
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceSkillPoints(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Skill points from every Shroud Root. Classified from the game data, never the current point amount. Per-entry knowledge.skillPoints edits win over this family setting. Relative operations apply to each reward independently.</summary>
+    [RegistryField("balance.skillPoints.shroudRoot", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int ShroudRoot { get => RegistryCells.Int(_c, BalanceFields.SkillPointsShroudRoot, _i); set => RegistryCells.Set(_c, BalanceFields.SkillPointsShroudRoot, _i, value); }
+
+    /// <summary>Skill points from every Elixir Well. Classified from the game data, never the current point amount. Per-entry knowledge.skillPoints edits win over this family setting. Relative operations apply to each reward independently.</summary>
+    [RegistryField("balance.skillPoints.elixirWell", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int ElixirWell { get => RegistryCells.Int(_c, BalanceFields.SkillPointsElixirWell, _i); set => RegistryCells.Set(_c, BalanceFields.SkillPointsElixirWell, _i, value); }
+}
+
 internal static class BalanceFields
 {
     internal const int XpPerLevel = 0x00050001;
@@ -557,5 +577,7 @@ internal static class BalanceFields
     internal const int FishingVeryHardRodStrength = 0x00050043;
     internal const int FishingVeryHardRodEndurance = 0x00050044;
     internal const int FishingVeryHardQuickTimeEvents = 0x00050045;
+    internal const int SkillPointsShroudRoot = 0x00050046;
+    internal const int SkillPointsElixirWell = 0x00050047;
     internal static readonly (string Field, int Id)[] BuildzoneSizesPerAltarLevelElement = { ("x", BuildzoneSizesPerAltarLevelX), ("y", BuildzoneSizesPerAltarLevelY), ("z", BuildzoneSizesPerAltarLevelZ) };
 }

@@ -27,6 +27,7 @@ namespace kc {
 std::string guid_text(const uint8_t g[16]);
 bool guid_parse(const std::string& s, uint8_t out[16]);
 namespace rbtest {
+void knowledge_type();
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
 void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
@@ -1404,7 +1405,192 @@ void id_table_without_content(const std::string& dir) {
     check(view3.served.empty(), "without data_exists the read decides, as before");
 }
 
+void bridge_knowledge_rewards() {
+    kc::rbtest::knowledge_type();
+    std::vector<uint8_t> bytes(24, 0);
+    const int32_t relative = 8; const uint32_t count = 2, root = 42, well = 99;
+    std::memcpy(bytes.data(), &relative, 4); std::memcpy(bytes.data() + 4, &count, 4);
+    std::memcpy(bytes.data() + 8, &root, 4); bytes[12] = 1;
+    std::memcpy(bytes.data() + 16, &well, 4); bytes[20] = 3;
+    const auto original = bytes;
+    const auto schema = generated_schema();
+    map::RegistryMap reg; reg.registry = "knowledge"; reg.entries.kind = map::EntryKind::Array; reg.entries.array = "skillPoints";
+    map::Row row; row.field = "skillPoints"; row.paths = {"amount"}; row.conv = "int"; row.backend = map::Backend::Boot;
+    reg.rows[row.field] = row;
+    stage::BootResource rb; rb.key = key_of(g(777), "keen::GameKnowledgeResource"); rb.type = "keen::GameKnowledgeResource";
+    for (int i = 0; i < 2; ++i) {
+        ChainRow edit; edit.kind = WriterKind::Registry; edit.mod = "rewards"; edit.op.set = true;
+        edit.op.value = Value::integer(i == 0 ? 2 : 5);
+        rb.fields.push_back({{"knowledge", i == 0 ? "game:knowledge_0000002a" : "game:knowledge_00000063", "skillPoints"},
+            &reg, &reg.rows.at("skillPoints"), *schema.registry("knowledge")->field("skillPoints"), {edit}, i});
+    }
+    std::vector<stage::BootOutcome> outcomes; std::vector<std::string> notes;
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 2, "root and well written into served resource copy");
+    auto expected = original; expected[12] = 2; expected[20] = 5;
+    check(bytes == expected && outcomes.size() == 2 && outcomes[0].ok && outcomes[1].ok, "only the two reward bytes change");
+    check(boothook::reward_copy_refusal(rb.type, original.data(), original.size(), bytes, false).empty(),
+          "safe root/well edits do not require the wide hook");
+    bytes[12] = 127; bytes[20] = 128;
+    check(boothook::reward_copy_refusal(rb.type, original.data(), original.size(), bytes, false).empty(), "an exact byte total is safe");
+    bytes[20] = 129;
+    check(boothook::reward_copy_refusal(rb.type, original.data(), original.size(), bytes, false).find("total 256") != std::string::npos,
+          "the combined table is refused before publication without a wide hook");
+    check(boothook::reward_copy_refusal(rb.type, original.data(), original.size(), bytes, true).empty(), "an installed hook permits the wider sum");
+    check(boothook::reward_copy_refusal(rb.type, bytes.data(), bytes.size(), bytes, false).empty(), "unrelated edits do not replace a pre-existing reward table");
+}
+
+void bridge_reward_families_atomic() {
+    kc::rbtest::knowledge_type();
+    std::vector<uint8_t> bytes(32, 0);
+    auto put = [&](size_t at, auto value) { std::memcpy(bytes.data() + at, &value, sizeof value); };
+    put(0, int32_t{8}); put(4, uint32_t{3});
+    put(8, uint32_t{42}); bytes[12] = 10;
+    put(16, uint32_t{43}); bytes[20] = 200;
+    put(24, uint32_t{99}); bytes[28] = 1;
+    const auto original = bytes;
+    const auto schema = generated_schema();
+    map::RegistryMap reg; reg.registry = "knowledge"; reg.entries.kind = map::EntryKind::Array; reg.entries.array = "skillPoints";
+    map::Row row; row.field = "skillPoints"; row.paths = {"amount"}; row.conv = "int"; row.backend = map::Backend::Boot;
+    reg.rows[row.field] = row;
+    stage::BootResource rb; rb.key = key_of(g(778), "keen::GameKnowledgeResource"); rb.type = "keen::GameKnowledgeResource";
+    ChainRow set; set.kind = WriterKind::Registry; set.mod = "family"; set.op.set = true; set.op.value = Value::integer(2);
+    ChainRow add = set; add.mod = "later-family"; add.op.set = false; add.op.add = 1;
+    ChainRow override = set; override.mod = "earlier-override"; override.op.value = Value::integer(9);
+    rb.fields.push_back({{"knowledge", "game:knowledge_0000002a", "skillPoints"}, &reg, &reg.rows.at("skillPoints"),
+        *schema.registry("knowledge")->field("skillPoints"), {override}, 0});
+    for (int i = 0; i < 2; ++i) rb.fields.push_back({{"balance", "game:balance", "skillPoints.shroudRoot"}, &reg, &reg.rows.at("skillPoints"),
+        *schema.registry("balance")->field("skillPoints.shroudRoot"), {set, add}, i, true});
+    auto well = set; well.op.value = Value::integer(4);
+    rb.fields.push_back({{"balance", "game:balance", "skillPoints.elixirWell"}, &reg, &reg.rows.at("skillPoints"),
+        *schema.registry("balance")->field("skillPoints.elixirWell"), {well}, 2, true});
+    std::vector<stage::BootOutcome> outcomes; std::vector<std::string> notes;
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 4, "family chains then per-entry override write four leaves");
+    check(bytes[12] == 9 && bytes[20] == 3 && bytes[28] == 4, "per-entry wins even when its pack and field precede a later family; family packs layer normally");
+    rb.fields[0].rows[0].op.set = false; rb.fields[0].rows[0].op.add = 5;
+    bytes = original; outcomes.clear(); notes.clear();
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 4 && bytes[12] == 8 && bytes[20] == 3,
+          "an earlier relative per-entry edit reads the later family result");
+    rb.fields.erase(rb.fields.begin()); rb.fields.pop_back();
+    for (auto& f : rb.fields) { f.rows = {set}; f.rows[0].op.set = false; f.rows[0].op.mul = 2; }
+    bytes = original; outcomes.clear(); notes.clear();
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 0 && bytes == original, "one overflowing member rolls back the entire family, not just that member");
+    check(outcomes.size() == 1 && !outcomes[0].ok, "one failure outcome names the family field");
+    auto later = rb.fields.front().rows.front(); later.mod = "invalid-later";
+    auto earlier = later; earlier.mod = "valid-earlier"; earlier.op.mul.reset(); earlier.op.add = 5;
+    auto last = earlier; last.mod = "valid-last"; last.op.add = -1;
+    for (auto& f : rb.fields) f.rows = {earlier, later, last};
+    outcomes.clear(); notes.clear();
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 2 && bytes[12] == 14 && bytes[20] == 204,
+          "one invalid intermediate must not remove an earlier valid family writer or become the base of a later one");
+    check(outcomes.size() == 2 && outcomes.front().rejected_writer && outcomes.front().rejected_writer->mod == "invalid-later" &&
+              outcomes.back().writer_values == std::vector<Value>{Value::integer(15), Value::integer(14)},
+          "the refused writer is named and the accepted representative history is kept");
+}
+
+void balance_reward_family_stage(const std::string& dir) {
+    kc::rbtest::knowledge_type();
+    Files files;
+    for (int run = 0; run < 2; ++run) {
+        TreeView view = world();
+        view.add("keen::GameKnowledgeResource", g(778), {{"skillPoints", json::array({
+            {{"knowledgeId", {{"id", {{"value", 42}}}}}, {"amount", 250}},
+            {{"knowledgeId", {{"id", {{"value", 43}}}}}, {"amount", 7}},
+            {{"knowledgeId", {{"id", {{"value", 99}}}}}, {"amount", 1}}})}});
+        view.add("keen::GameKnowledgeQueryResourceDb", g(779), {{"queries", json::array({{{"actions", json::array({
+            {{"type", "Knowledge"}, {"name", "additional_skillpoint_01"}, {"query", {{"knowledgeOrQueryId", {{"value", 42}}}}}},
+            {{"type", "Knowledge"}, {"name", "plant_2"}, {"query", {{"knowledgeOrQueryId", {{"value", 43}}}}}},
+            {{"type", "Knowledge"}, {"name", "well_03"}, {"query", {{"knowledgeOrQueryId", {{"value", 99}}}}}}})}}})}});
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [](const Schema& schema) {
+            auto out = stage::read_sections("early", "1", {{"content/a.json", R"({"registry":{"alter":[
+                {"registry":"knowledge","select":"game:knowledge_0000002a","field":"skillPoints","op":{"add":10}},
+                {"registry":"knowledge","select":"game:knowledge_0000002b","field":"skillPoints","op":{"base":"game","add":3}}]}})"}}, schema);
+            auto later = stage::read_sections("late", "1", {{"content/b.json", R"({"registry":{"alter":[
+                {"registry":"balance","select":"game:balance","field":"skillPoints.shroudRoot","op":2},
+                {"registry":"balance","select":"game:balance","field":"skillPoints.elixirWell","op":4},
+                {"registry":"knowledge","select":"game:knowledge_0000002b","field":"skillPoints","op":250},
+                {"registry":"knowledge","select":"*","field":"skillPoints","op":{"add":10}}]}})"}}, schema);
+            out.insert(out.end(), later.begin(), later.end()); return out;
+        };
+        e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"early", "1"}, {"late", "1"}}; };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"early","version":"1","registry":true,"gate":1},{"mod":"late","version":"1","gate":0}])");
+        const auto boot = runner.run({});
+        const auto found = std::find_if(boot.begin(), boot.end(), [](const auto& b) { return b.type == "keen::GameKnowledgeResource"; });
+        check(found != boot.end() && found->fields.size() == 6, "cold/cached stage expands both families and entry chains to the knowledge resource");
+        std::vector<uint8_t> bytes(32, 0); const int32_t relative = 8; const uint32_t count = 3;
+        const uint32_t root = 42, sibling = 43, well = 99;
+        std::memcpy(bytes.data(), &relative, 4); std::memcpy(bytes.data()+4, &count, 4); bytes[12]=250; bytes[20]=7; bytes[28]=1;
+        std::memcpy(bytes.data()+8, &root, 4); std::memcpy(bytes.data()+16, &sibling, 4); std::memcpy(bytes.data()+24, &well, 4);
+        std::vector<stage::BootOutcome> outcomes; std::vector<std::string> notes;
+        auto changed = bytes;
+        std::memcpy(changed.data()+8, &well, 4); std::memcpy(changed.data()+16, &root, 4); std::memcpy(changed.data()+24, &sibling, 4);
+        const auto before = changed;
+        check(boothook::write(found->key, found->type, &changed, *found, &outcomes, &notes) == 0 && changed == before,
+              "a served table reordered after planning is refused rather than writing rewards to the wrong flag ids");
+        outcomes.clear(); notes.clear();
+        boothook::write(found->key, found->type, &bytes, *found, &outcomes, &notes);
+        check(bytes[12] == 12 && bytes[20] == 10 && bytes[28] == 4,
+              "relative edits read the family; explicit game base and Gate generation still win; overflowing wildcard changes nothing");
+        runner.finish(outcomes);
+        std::string resolved;
+        check(runner.read(2, "knowledge", "game:knowledge_00000063", "skillPoints", &resolved) == KILN_OK && resolved == "4",
+              "the resolved knowledge view reports an implicit family reward, not its original amount");
+        check(runner.read(0, "knowledge", "game:knowledge_00000063", "skillPoints", &resolved) == KILN_OK && resolved == "1",
+              "family readback leaves the original knowledge base view unchanged");
+        check(runner.read(2, "knowledge", "game:knowledge_0000002a", "skillPoints", &resolved) == KILN_OK && resolved == "12",
+              "family readback preserves the explicit per-entry result");
+    }
+}
+
+void reward_family_join_and_refusal(const std::string& dir) {
+    kc::rbtest::knowledge_type();
+    auto run = [&](const json& other_amount) {
+        TreeView view = world();
+        Files files;
+        files.data["ids-server-" + kExe + ".json"] = "{}";  // an existing install can defer the full registry view
+        view.add("keen::GameKnowledgeResource", g(778), {{"skillPoints", json::array({
+            {{"knowledgeId", {{"id", {{"value", 42}}}}}, {"amount", 1}},
+            {{"knowledgeId", {{"id", {{"value", 43}}}}}, {"amount", other_amount}}})}});
+        view.add("keen::GameKnowledgeQueryResourceDb", g(779), {{"queries", json::array({{{"actions", json::array({
+            {{"type", "Knowledge"}, {"name", "plant_1"}, {"query", {{"knowledgeOrQueryId", {{"value", 42}}}}}},
+            {{"type", "Knowledge"}, {"name", "plant_2"}, {"query", {{"knowledgeOrQueryId", {{"value", 43}}}}}}})}}})}});
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.prepare_live = true;
+        e.data = [](const Schema& schema) {
+            return stage::read_sections("shared", "1", {{"content/a.json", R"({"registry":{"alter":[
+                {"registry":"balance","select":"game:balance","field":"skillPoints.shroudRoot","op":{"add":1}}]}})"}}, schema);
+        };
+        e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"shared", "1"}}; };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"shared","version":"1"}])");
+        const auto boot = runner.run({});
+        std::vector<uint8_t> bytes(24, 0);
+        const int32_t relative = 8; const uint32_t count = 2, first = 42, second = 43;
+        std::memcpy(bytes.data(), &relative, 4); std::memcpy(bytes.data()+4, &count, 4);
+        std::memcpy(bytes.data()+8, &first, 4); std::memcpy(bytes.data()+16, &second, 4);
+        bytes[12] = 1; bytes[20] = other_amount.is_number_unsigned() || other_amount.is_number_integer() ? other_amount.get<uint8_t>() : 1;
+        std::vector<stage::BootOutcome> outcomes; std::vector<std::string> notes;
+        for (const auto& b : boot)
+            if (b.type == "keen::GameKnowledgeResource") boothook::write(b.key, b.type, &bytes, b, &outcomes, &notes);
+        runner.finish(outcomes);
+        std::string resolved;
+        check(runner.read(2, "balance", "game:balance", "skillPoints.shroudRoot", &resolved) == KILN_OK &&
+                  resolved == (other_amount.is_null() ? "1" : "2"),
+              "preparing the full view preserves the reward family's boot decision and actual value");
+        return std::pair{json::parse(files.report), bytes[12]};
+    };
+    const auto one = run(1).first, two = run(2).first;
+    const auto first_join = one.value("bootSync", json()), second_join = two.value("bootSync", json());
+    check(first_join.is_object() && second_join.is_object() && first_join != second_join,
+          "join fingerprint changes when a non-representative member of a shared reward family differs");
+    const auto [invalid, first] = run(nullptr);
+    check(first == 1 && !invalid["refused"].empty(), "an unreadable family member refuses the family, rather than writing its readable siblings");
+}
+
 void bridge_write() {
+    bridge_knowledge_rewards();
+    bridge_reward_families_atomic();
     kc::rbtest::balance_type();
     std::vector<uint8_t> bytes(8, 0);
     const uint32_t cap = 55, sp = 4;
@@ -4573,7 +4759,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

@@ -1,0 +1,10 @@
+{
+  "id": "skill-point-rewards",
+  "name": "Skill Point Rewards (registry example)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Code-free skill-point rewards: Shroud Roots 2, Elixir Wells 4, level-ups 3 (game defaults 1/3/2). Restart server and clients."
+}

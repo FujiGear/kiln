@@ -1,0 +1,32 @@
+{
+  "regmap": 1,
+  "registry": "knowledge",
+  "entries": {
+    "kind": "array",
+    "resourceType": "keen::GameKnowledgeResource",
+    "array": "skillPoints",
+    "id": "knowledgeId.id.value",
+    "unnamed": "knowledge_%08x"
+  },
+  "rows": {
+    "skillPoints": {
+      "paths": [
+        "amount"
+      ],
+      "conv": "int",
+      "read": "worldLoad",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/progression.md: players/KnowledgePoints sums the amount of each set skillPoints flag from the knowledge-system resource captured at world setup; skills/LoginCheck calls SkillPointsTotal on each spawn. Registry boot writes precede kiln-quests recipe composition and the world load."
+    },
+    "kind": {
+      "paths": [
+        "knowledgeId.id.value"
+      ],
+      "conv": "knowledgeKind",
+      "read": "worldLoad",
+      "backend": "none",
+      "evidence": "GameKnowledgeQueryResourceDb.queries[].actions[] links Knowledge actions' names to query.knowledgeOrQueryId. Whole well_NN names identify well rewards; additional_skillpoint_NN and plant_N identify roots. Remaining unnamed legacy SkillPointUnlock entries are roots. No reward amounts are consulted."
+    }
+  }
+}

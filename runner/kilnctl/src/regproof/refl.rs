@@ -807,7 +807,34 @@ fn diff_one(name: &str, f: &RegFile, old: &TypeDb, new: &TypeDb) -> ReflDiff {
                 out.rows.insert(format!("{name}.{field}"), RowDiff::of(vec![], vec![], vec![]));
                 continue;
             }
-            let mut d = row_diff(old, new, f, field, row, &oroot, &nroot);
+            let mut d = if row.conv == "knowledgeRewards" {
+                // The balance field is virtual: amounts are the knowledge resource's reward bytes.
+                let ty = "keen::GameKnowledgeResource";
+                let root = |db: &TypeDb| db.get(ty).map(|_| ty.to_string()).ok_or_else(|| Miss::Root(ty.to_string()));
+                row_diff(old, new, f, field, row, &root(old), &root(new))
+            } else {
+                row_diff(old, new, f, field, row, &oroot, &nroot)
+            };
+            if matches!(row.conv.as_str(), "knowledgeKind" | "knowledgeRewards") {
+                let ty = "keen::GameKnowledgeQueryResourceDb";
+                for p in ["queries[0].actions[0].name", "queries[0].actions[0].type", "queries[0].actions[0].query.knowledgeOrQueryId.value"] {
+                    let path = format!("{ty}.{p}");
+                    match (walk(old, ty, p), walk(new, ty, p)) {
+                        (Ok(a), Ok(b)) => {
+                            moved(&a, &b, &mut d.notes);
+                            let (was, now) = (leaf(&a), leaf(&b));
+                            if retyped(old, new, &was, &now) {
+                                d.changes.push(Change::Retyped { path, was, now });
+                            }
+                        }
+                        (_, Err(s)) => d.changes.push(Change::Unresolved { path, owner: s.owner, member: s.member }),
+                        (Err(_), Ok(_)) => (),
+                    }
+                }
+                if d.status != Status::New || !d.changes.is_empty() {
+                    d = RowDiff::of(d.changes, d.notes, d.proposals);
+                }
+            }
             if ent_changed {
                 d.changes.push(Change::Entries { what: format!("the registry's entries changed (see {name}.(entries))") });
                 d = RowDiff::of(d.changes, d.notes, d.proposals);

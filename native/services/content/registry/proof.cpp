@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "../../../core/src/services/boot_gamedata.h"
 #include "boot_hooks.h"
@@ -45,7 +46,7 @@ void read_only(model::Model& m, model::Source& src, const Env& e, const map::Reg
     if (!es) return;
     for (const auto& [f, row] : reg.rows) {
         if (!mapped(row) || row.backend != map::Backend::None || !rs.field(f)) continue;
-        if (refs_only && row.conv != "ref" && row.conv != "refList") continue;
+        if (refs_only && row.conv != "ref" && row.conv != "refList" && row.conv != "knowledgeKind") continue;
         if (!not_applicable(reg, rs, f, e.side).empty()) continue;  // run() names it in notApplicable
         const auto [list, leaf] = element_of(f);
         const std::string field = list.empty() ? f : list;
@@ -175,6 +176,79 @@ std::string not_applicable(const map::RegistryMap& reg, const RegistrySpec& rs, 
 bool disagreement(const std::string& why) {
     return why.find("is not a scalar member") != std::string::npos || why.find("no such member") != std::string::npos ||
            why.find("has no member") != std::string::npos;
+}
+
+// A balance family is virtual: its read classifies flags via the knowledge query DB and its writes are on the
+// knowledge resource. Probe all matching members (and ensure non-members did not change), on scratch bytes only.
+json reward_family_sample(model::Model& m, const Env& e, const map::RegMap& rm, const RegistrySpec& rs,
+                          const std::string& field, const map::Row& family, std::string* why) {
+    const auto km = rm.registries.find("knowledge");
+    const auto* spec = rs.field(field);
+    const auto* rewards = m.entries("knowledge", why);
+    if (km == rm.registries.end() || !spec || !rewards || rewards->empty() || !e.bytes) return nullptr;
+    const auto amount = km->second.rows.find("skillPoints");
+    if (amount == km->second.rows.end() || amount->second.paths.size() != 1) return nullptr;
+    const auto& first = rewards->front().place;
+    std::vector<uint8_t> before;
+    if (!e.bytes(first.key, &before, why)) return nullptr;
+    const auto base = m.value("balance", 0, field, why);
+    if (!base) return nullptr;
+    const auto probe = probe_for(*spec, *base);
+    if (!probe) return nullptr;
+    stage::BootResource rb;
+    rb.key = first.key; rb.type = first.type; rb.side = e.side;
+    const FieldRef control{"balance", "game:balance", field};
+    ChainRow row;
+    row.kind = WriterKind::Registry;
+    row.op.set = true; row.op.value = *probe;
+    struct Member { std::string path; json original; bool wanted; };
+    std::vector<Member> trace;
+    for (size_t i = 0; i < rewards->size(); ++i) {
+        const auto& en = (*rewards)[i];
+        if (en.place.element < 0 || static_cast<size_t>(en.place.element) != i || std::memcmp(&en.place.key, &first.key, sizeof first.key)) return nullptr;
+        const auto kind = m.value("knowledge", i, "kind", why);
+        if (!kind || kind->kind != Value::Text) return nullptr;
+        const std::string path = km->second.entries.array + "[" + std::to_string(i) + "]." + amount->second.paths.front();
+        json raw;
+        if (!model::bytes_member(before.data(), before.size(), first.type, path, &raw, why)) return nullptr;
+        const bool want = kind->t == family.config;
+        trace.push_back({path, std::move(raw), want});
+        rb.reward_roster.push_back(en.num);
+        if (want) rb.fields.push_back({control, &km->second, &amount->second, *spec, {row}, en.place.element, true,
+                                      {"knowledge", en.id, "skillPoints"}, en.num});
+    }
+    const auto representative = std::find_if(trace.begin(), trace.end(), [](const auto& x) { return x.wanted; });
+    if (representative == trace.end() || representative->original != base->to_json()) return nullptr;
+    const std::string hashes = sha_of(before);
+    json sample = {{"field", control.registry + "." + control.field}, {"entry", control.id}, {"element", nullptr},
+                   {"read", base->to_json()}, {"rawBefore", json::array({representative->original})}, {"probe", probe->to_json()},
+                   {"bytesBefore", hashes}, {"virtualCoverage", {{"classification", "knowledge query action name/flag ID"},
+                    {"resource", first.type}, {"rewardMembers", rb.fields.size()}, {"untouchedMembers", trace.size() - rb.fields.size()}}}};
+    auto copy = before;
+    std::vector<stage::BootOutcome> outcomes;
+    std::vector<std::string> notes;
+    boothook::write(rb.key, rb.type, &copy, rb, &outcomes, &notes);
+    if (outcomes.size() != rb.fields.size() + 1 || !std::all_of(outcomes.begin(), outcomes.end(), [](const auto& o) { return o.ok; })) {
+        sample["error"] = "the virtual family write did not reach every member";
+        return sample;
+    }
+    for (const auto& member : trace) {
+        json raw;
+        if (!model::bytes_member(copy.data(), copy.size(), first.type, member.path, &raw, why) ||
+            raw != (member.wanted ? probe->to_json() : member.original)) {
+            sample["error"] = "the virtual family probe changed the wrong amount at " + member.path;
+            return sample;
+        }
+        if (&member == &*representative) sample["rawAfter"] = json::array({raw});
+    }
+    sample["readBack"] = outcomes.front().written.to_json();
+    // Boot reverts by removing the edit and composing a new unmodified copy, as boot_sample does.
+    copy = before;
+    for (auto& f : rb.fields) f.rows.clear();
+    outcomes.clear();
+    sample["reverted"] = boothook::write(rb.key, rb.type, &copy, rb, &outcomes, &notes) == 0 && copy == before;
+    sample["bytesAfter"] = sha_of(copy);
+    return sample;
 }
 
 json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
@@ -617,7 +691,7 @@ std::vector<std::string> run(const Env& e) {
         else log(2, "could not write " + rel);
     };
     // the boot generation, in memory
-    json samples = json::array(), not_here = json::object();
+    json samples = json::array(), not_here = json::object(), unsampled = json::object();
     // client-only step 3: a row of the other process (its source or its field) is named, never sampled (kilnctl judges each
     // side's applicable rows); the rest of its registry is sampled as before
     auto here = [&](const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& f) {
@@ -630,8 +704,14 @@ std::vector<std::string> run(const Env& e) {
     for (const auto& [name, reg] : rm.registries) {
         const RegistrySpec* rs = e.schema->registry(name);
         if (!rs) continue;
-        for (const auto& [f, row] : reg.rows)
-            if (mapped(row)) here(reg, *rs, f);
+        for (const auto& [f, row] : reg.rows) {
+            if (!mapped(row) || !here(reg, *rs, f) || row.conv != "knowledgeRewards") continue;
+            std::string why;
+            json s = reward_family_sample(m, e, rm, *rs, f, row, &why);
+            if (s.is_null()) unsampled[name + "." + f] = "no complete knowledge family could be read for a scratch write" +
+                                                         (why.empty() ? std::string() : ": " + why);
+            else samples.push_back(std::move(s));
+        }
         const bool boot = std::any_of(reg.rows.begin(), reg.rows.end(), [&](const auto& r) {
             return mapped(r.second) && r.second.backend == map::Backend::Boot && !not_here.contains(name + "." + r.first);
         });
@@ -655,7 +735,7 @@ std::vector<std::string> run(const Env& e) {
         read_only(m, *src, e, reg, *rs, &samples, true);
         auto each = [&](auto fn) {
             for (const auto& [f, row] : reg.rows)
-                if (mapped(row) && !not_here.contains(name + "." + f) &&
+                if (mapped(row) && !not_here.contains(name + "." + f) && row.conv != "knowledgeRewards" && row.conv != "knowledgeKind" &&
                     (row.backend == map::Backend::Boot || (row.backend == map::Backend::None && row.conv != "ref" && row.conv != "refList")))
                     fn(f);
         };
@@ -692,7 +772,9 @@ std::vector<std::string> run(const Env& e) {
             else samples.push_back(std::move(sample));
         });
     }
-    put("proof/roundtrip-" + e.side + "-boot.json", roundtrip_doc(e, "boot", digest, std::move(samples), std::move(not_here)));
+    json boot_doc = roundtrip_doc(e, "boot", digest, std::move(samples), std::move(not_here));
+    if (!unsampled.empty()) boot_doc["unsampled"] = std::move(unsampled);
+    put("proof/roundtrip-" + e.side + "-boot.json", boot_doc);
     // every entry of every registry through the schema, from the base
     json regs = json::object();
     for (const auto& [name, reg] : rm.registries) {

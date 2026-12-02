@@ -23,7 +23,7 @@
  *    re-run, XPGainedEvent), so the game's player_level does the level-ups. A level is set like the game's admin
  *    command AdminSetCharacterLevel (level, experience 0, granted 0) with the needed experience of natural leveling.
  *    Nodes are unlocked / locked with the game's unlock function and the tree re-derived by player_skilltree. Skill
- *    points are given as unowned +1 skill-point knowledge (KnowledgeTriggerQueue, the game's knowledge path).
+ *    points are given by unlocking whole, unowned skill-point rewards (KnowledgeTriggerQueue, the game's knowledge path).
  *  - Results come back on the tick thread in Pre of the step after the change (callback), and stay readable for a
  *    while with result().
  *
@@ -68,7 +68,7 @@ typedef struct KilnProgression {
     int32_t points_available;    /* total - spent (negative: over budget) */
     uint32_t points_per_level;
     uint32_t nodes;              /* unlocked nodes (a node with levels counts once) */
-    uint32_t points_givable;     /* what KILN_PROG_OP_GIVE_POINTS can still add (unowned +1 skill-point knowledge) */
+    uint32_t points_givable;     /* what KILN_PROG_OP_GIVE_POINTS can still add (sum of unowned skill-point rewards) */
     uint64_t step;               /* server-world step of the read */
     uint32_t reserved[4];
 } KilnProgression;
@@ -100,7 +100,7 @@ enum {
     KILN_PROG_OP_SET_LEVEL = 1,        /* value = level (1..cap): level, experience 0, granted 0, needed for the level */
     KILN_PROG_OP_ADD_EXPERIENCE = 2,   /* value = amount: granted += amount (player_level counts it next step) */
     KILN_PROG_OP_SET_EXPERIENCE = 3,   /* value = experience into the level (>= needed: the game levels up) */
-    KILN_PROG_OP_GIVE_POINTS = 4,      /* value = points: unowned +1 skill-point knowledge, as many as there are */
+    KILN_PROG_OP_GIVE_POINTS = 4,      /* value = points: greatest fitting sum of whole unowned rewards */
     KILN_PROG_OP_UNLOCK = 5,           /* node: unlock it, or one more level of a node with levels */
     KILN_PROG_OP_LOCK = 6,             /* node: lock it, or one level less */
     KILN_PROG_OP_RESPEC = 7,           /* every node back (free, like the game's own reset at login) */
@@ -165,8 +165,8 @@ typedef struct KilnProgressionStatus {
     uint8_t world;           /* 1: the server world's singletons were found */
     uint8_t reserved8[2];
     uint32_t tree_nodes;     /* nodes of the skill tree */
-    uint32_t knowledge_entries; /* skill-point knowledge entries (+1 and +3) */
-    uint32_t knowledge_plus1;   /* of them +1 (what GIVE_POINTS uses) */
+    uint32_t knowledge_entries; /* skill-point knowledge reward entries */
+    uint32_t knowledge_plus1;   /* of them +1 (diagnostic count) */
     uint32_t level_cap;
     uint32_t points_per_level;
     uint32_t pending;        /* requests not applied yet */

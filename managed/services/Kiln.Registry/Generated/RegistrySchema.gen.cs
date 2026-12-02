@@ -177,6 +177,8 @@ public static partial class RegistrySchema
         new(0x00050043, "balance.fishing.veryHard.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
         new(0x00050044, "balance.fishing.veryHard.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
         new(0x00050045, "balance.fishing.veryHard.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050046, "balance.skillPoints.shroudRoot", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.5") { JoinedClient = "restart" },
+        new(0x00050047, "balance.skillPoints.elixirWell", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.5") { JoinedClient = "restart" },
         new(0x00060001, "arsenals.attacks", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 256, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00060002, "arsenals.attacks[].chance", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00060003, "arsenals.attacks[].threat", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
@@ -537,6 +539,8 @@ public static partial class RegistrySchema
         new(0x00320003, "intro.afterLogos", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00320004, "intro.menuFade", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00330001, "mapMarkerLooks.fastTravelAction", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00350001, "knowledge.skillPoints", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x00350002, "knowledge.kind", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, new[] { "shroudRoot", "elixirWell" }, null, null, null, true, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
@@ -548,7 +552,7 @@ public static partial class RegistrySchema
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",
-        ["balance"] = "0.1.4",
+        ["balance"] = "0.1.5",
         ["arsenals"] = "0.1.0",
         ["creatures"] = "0.1.2",
         ["perks"] = "0.1.1",
@@ -573,6 +577,7 @@ public static partial class RegistrySchema
         ["mapZoom"] = "0.1.0",
         ["intro"] = "0.1.0",
         ["mapMarkerLooks"] = "0.1.0",
+        ["knowledge"] = "0.1.1",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -606,6 +611,7 @@ public static partial class RegistrySchema
         ["mapZoom"] = 4096,
         ["intro"] = 4096,
         ["mapMarkerLooks"] = 4096,
+        ["knowledge"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

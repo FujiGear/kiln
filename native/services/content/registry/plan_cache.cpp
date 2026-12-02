@@ -266,6 +266,7 @@ json chain_row_json(const ChainRow& c) {
     put_val(j, "a", c.after);
     if (c.element_spec) j["es"] = c.element_spec->name;
     put_num(j, "g", c.generation);
+    put_num(j, "rewardOrder", c.reward_order);
     put_val(j, "gb", c.game_base);
     put(j, "rm", c.raw_map);  // dev.32 R2d: this named field written as a raw map key ("configs.0x765574f2")
     return j;
@@ -286,6 +287,7 @@ ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& 
     c.generation = static_cast<uint8_t>(onum(j, "g"));
     if (c.generation > 1) bad("g is not a generation");
     c.game_base = oval(j, "gb");
+    c.reward_order = onum(j, "rewardOrder");
     c.raw_map = ostr(j, "rm");
     const std::string es = ostr(j, "es");
     if (!es.empty()) {

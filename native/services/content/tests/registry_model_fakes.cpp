@@ -86,7 +86,14 @@ const KilnApi* g_api = nullptr;
 bool path_exists(const std::string&) { return false; }
 std::string data_dir() { return {}; }
 double as_double(const KilnContentValue& v) { return v.type == KILN_CV_INT ? static_cast<double>(v.i) : v.f; }
-bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string*) {
+bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string* why) {
+    // Match refl.cpp's narrow integer checks: a reward amount is a byte, not a truncating memcpy.
+    if (f.vt == KILN_CV_INT && f.bytes > 0 && f.bytes < 8) {
+        const double n = as_double(v);
+        const double hi = std::ldexp(1.0, static_cast<int>(f.bytes * 8 - (f.is_signed ? 1 : 0)));
+        const double lo = f.is_signed ? -hi : 0;
+        if (!std::isfinite(n) || n < lo || n >= hi) return *why = "integer does not fit the reflected storage", false;
+    }
     if (f.vt == KILN_CV_TIME) {  // as refl.cpp: a time value's nanoseconds, else seconds as given
         const int64_t ns = v.type == KILN_CV_TIME && v.f == 0 ? v.i : static_cast<int64_t>(std::llround(as_double(v) * 1e9));
         std::memcpy(bytes, &ns, 8);
@@ -172,6 +179,23 @@ void balance_type() {
 }
 // keen::ByteTable {altarsPerFlameLevel u8[21] +0, playerLevelCap u32 +24}: the real balance table's per-level counts are byte
 // arrays of more than 16 elements, which the gamedata dumps show as "(21 bytes)"
+void knowledge_type() {
+    using namespace kc::gd;
+    static TType u32, u8, id, knowledge_id, reward, list, root;
+    u32.name = u32.brief = "uint32"; u32.kind = K_U32; u32.size = 4;
+    u8.name = u8.brief = "uint8"; u8.kind = K_U8; u8.size = 1;
+    id.name = id.brief = "TestKnowledgeFlagValue"; id.kind = K_STRUCT; id.size = 4;
+    id.fields = {{"value", reinterpret_cast<uintptr_t>(&u32), 0}};
+    knowledge_id.name = knowledge_id.brief = "TestKnowledgeFlagId"; knowledge_id.kind = K_STRUCT; knowledge_id.size = 4;
+    knowledge_id.fields = {{"id", reinterpret_cast<uintptr_t>(&id), 0}};
+    reward.name = reward.brief = "TestKnowledgeReward"; reward.kind = K_STRUCT; reward.size = 8;
+    reward.fields = {{"knowledgeId", reinterpret_cast<uintptr_t>(&knowledge_id), 0}, {"amount", reinterpret_cast<uintptr_t>(&u8), 4}};
+    list.name = list.brief = "TestKnowledgeRewards"; list.kind = K_BLOBARRAY; list.size = 8;
+    list.inner_rec = reinterpret_cast<uintptr_t>(&reward);
+    root.name = "keen::GameKnowledgeResource"; root.brief = "GameKnowledgeResource"; root.kind = K_STRUCT; root.size = 8;
+    root.fields = {{"skillPoints", reinterpret_cast<uintptr_t>(&list), 0}};
+    named()[root.name] = &root;
+}
 void byte_blob_type(uintptr_t unreadable) {
     using namespace kc::gd;
     unreadable_test_address = unreadable;

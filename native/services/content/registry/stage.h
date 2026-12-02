@@ -148,6 +148,9 @@ struct BootField {
     // G4: the entry's element in its resource's list (entries kind array: model::Place::element), whose rows' paths are the
     // element's; -1 for a single or resource entry (the paths are the resource's own)
     int32_t element = -1;
+    bool family = false;  // an expanded balance reward family: atomic as a group, before per-entry overrides
+    FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
+    std::optional<uint32_t> reward_id;  // verify a knowledge entry still occupies its planned slot
 };
 struct BootResource {
     KilnAssetKey key{};
@@ -160,6 +163,7 @@ struct BootResource {
     // (compose.h OldWrite::edits): the resource patch writer leaves them out (the registry writes what of them composes).
     std::vector<std::string> edits;
     std::string side;  // the planning process; the boot writer independently checks every field against it
+    std::vector<uint32_t> reward_roster;  // the ordered flag ids of the table a reward family was planned against
 };
 // One front-end document of this start (compose.h OldWrite::front): a data pack's "gearRules" (gear.h) that the registry's boot
 // back-end writes itself. registry.json "frontEnds".
@@ -176,6 +180,9 @@ struct BootOutcome {
     bool ok = false;
     Value written;     // the value now in the resource
     std::string why;   // not written: why (each of its registry rows is refused with it)
+    FieldRef family;   // the control field, for an expanded family target outcome
+    std::optional<ChainRow> rejected_writer;  // a single failed family writer, not a failure of the remaining chain
+    std::vector<Value> writer_values;  // values produced by accepted family writers on the representative target
 };
 
 // Owned stable data returned by a deferred first-use preparation, with the initial writer composition.

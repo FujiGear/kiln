@@ -681,6 +681,28 @@
       "backend": "boot",
       "clientNeeds": true,
       "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "skillPoints.shroudRoot": {
+      "paths": [
+        "skillPoints[0].amount"
+      ],
+      "conv": "knowledgeRewards",
+      "config": "shroudRoot",
+      "read": "worldLoad",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "GameKnowledgeResource.skillPoints owns these values, not BalancingTable. The registry stage expands this family field to the classified reward entries; query-action name/id links identify whole wells, while plant/legacy SkillPointUnlock entries are roots. Family writes precede all per-entry knowledge.skillPoints writes."
+    },
+    "skillPoints.elixirWell": {
+      "paths": [
+        "skillPoints[0].amount"
+      ],
+      "conv": "knowledgeRewards",
+      "config": "elixirWell",
+      "read": "worldLoad",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "GameKnowledgeResource.skillPoints owns these values, not BalancingTable. The registry stage expands this family field to the classified reward entries; query-action name/id links identify whole wells, while plant/legacy SkillPointUnlock entries are roots. Family writes precede all per-entry knowledge.skillPoints writes."
     }
   }
 }

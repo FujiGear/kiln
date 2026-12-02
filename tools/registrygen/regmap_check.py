@@ -57,7 +57,7 @@ def row_live(registry, field, row):
     return registered
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks",
-         "toolWear")
+         "toolWear", "knowledgeKind", "knowledgeRewards")
 # Kiln-valued rows (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items' per-use
 # debit, kiln.internal.toolwear); the conv names the one registry and the schema type it serves; the row has no paths, backend live
 KILN_VALUED = {"toolWear": ("items", "int")}
@@ -952,9 +952,25 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")
             base = entry_root
+            if conv == "knowledgeRewards":
+                if name != "balance" or path not in ("skillPoints.shroudRoot", "skillPoints.elixirWell") or row.get("config") != path.split(".")[1]:
+                    errs.append(f"{q}: knowledgeRewards maps a balance skill-point family")
+                target = db.resolve(db.get("keen::GameKnowledgeResource"))
+                base = target["name"] if target else None
+                if target is not None:
+                    res.layouts[target["name"]] = target.get("layout")
+            if conv in ("knowledgeKind", "knowledgeRewards"):
+                query = db.resolve(db.get("keen::GameKnowledgeQueryResourceDb"))
+                if query is None:
+                    base = None
+                else:
+                    res.layouts[query["name"]] = query.get("layout")
+                    for member in ("queries[0].actions[0].name", "queries[0].actions[0].type", "queries[0].actions[0].query.knowledgeOrQueryId.value"):
+                        _, error = db.path(query["name"], member)
+                        if error: errs.append(f"{q}: named-knowledge classification: {error}")
             if spec_row.list_path:
                 base = list_element_root(db, entry_root, rows, spec_row.list_path) if entry_root else None
-            if root_known and base is None:
+            if root_known and base is None and conv not in ("knowledgeKind", "knowledgeRewards"):
                 errs.append(f"{q}: its list's element type is not found")
             if base is not None:
                 types = []
@@ -964,7 +980,12 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                         errs.append(f"{q}: {err}")
                     types.append(t)
                 if not any("has no member" in x or "not in the type source" in x for x in errs) and types:
-                    errs += check_conv(db, q, conv, types, row, rg.scalar_spec(spec_row) if spec_row.kind == "list" and spec_row.element != "struct" and conv != "list" else spec_row.spec)
+                    if conv == "knowledgeRewards":
+                        errs += check_conv(db, q, "int", types, row, spec_row.spec)
+                    elif conv == "knowledgeKind":
+                        errs += check_conv(db, q, "int", types, row, {"type": "int", "min": 0, "max": 4294967295})
+                    else:
+                        errs += check_conv(db, q, conv, types, row, rg.scalar_spec(spec_row) if spec_row.kind == "list" and spec_row.element != "struct" and conv != "list" else spec_row.spec)
                 if not errs:
                     res.resolved += 1
             res.errors += errs

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      {
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPoints.shroudRoot",
+        "op": 2
+      },
+      {
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPoints.elixirWell",
+        "op": 4
+      },
+      {
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPointsPerLevel",
+        "op": 3
+      }
+    ]
+  }
+}

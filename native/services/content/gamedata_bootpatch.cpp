@@ -50,6 +50,7 @@
 // start keeps vanilla villagers (fail closed; a body that can die is deleted by the game) and row villagers.combat.body
 // says why.
 // Nothing here waits, and no lock is held across a call into kiln.boot or kiln.assets.
+#include "../players/progression_internal.h"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -1753,6 +1754,12 @@ void KILN_CALL apply(void*) {
     // the registry stage: the base as kiln.assets serves it now, before any patch of this start is written, composed over
     // the old documents and the base rules (they lie below it); its boot fields are written below, after them, in the same copy
     const registry::boothook::Hooks* H = registry::boothook::get();
+    const bool knowledge_wide = kiln::progression::knowledge_points_wide(g_api);
+    const auto reward_refusal = [&](const std::string& type, const void* before, size_t len, const std::vector<uint8_t>& copy) {
+        if (H && H->reward_copy_refusal) return H->reward_copy_refusal(type, before, len, copy, knowledge_wide);
+        return !knowledge_wide && type == "keen::GameKnowledgeResource"
+            ? std::string("32-bit knowledge-point hook is not installed and the reward table cannot be checked") : std::string();
+    };
     std::vector<registry::stage::BootResource> reg;
     if (H && H->run) {
         std::vector<registry::boothook::OldDoc> below = old_docs(plan);
@@ -1922,6 +1929,7 @@ void KILN_CALL apply(void*) {
             std::string e;
             record.have_after = baserules::read(type->resolved(), reinterpret_cast<uintptr_t>(copy.data()), &record.after_rules, &e);
         }
+        const size_t before_registry = outcomes.size();
         if (any_front) {
             // Both ways, compared byte for byte (the front-end's promise: the same bytes, or the old path). The old way: the
             // documents as above, then the registry's own rows. The front-end's: the copy built without the front-end
@@ -1980,22 +1988,24 @@ void KILN_CALL apply(void*) {
         } else if (rb && H && H->write) {
             here += H->write(rp.res, rp.type, &copy, *rb, &outcomes, &notes);
         }
-        for (const std::string& n : notes) LOGI("%s", n.c_str());
         if (!here) {
+            for (const std::string& n : notes) LOGI("%s", n.c_str());
             // nothing to serve: the table already holds what the rules ask for (or nothing changed at all)
             if (rules) record.applied = true, std::fill(record.rule_applied.begin(), record.rule_applied.end(), 1);
             return;
         }
-        const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
-        if (rc != KILN_OK) {
-            const std::string why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
+        std::string why = reward_refusal(rp.type, data, len, copy);
+        if (why.empty()) {
+            const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
+            if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
+        }
+        if (!why.empty()) {
             for (size_t i = 0; i < rp.docs.size(); ++i)
                 if (!left_out[i]) fault(rp.docs[i], why);
             if (rules) fault_rules(why), record.have_after = false;
             if (rb) {
-                std::erase_if(outcomes, [&](const registry::stage::BootOutcome& o) {
-                    return std::any_of(rb->fields.begin(), rb->fields.end(), [&](const auto& f) { return f.field == o.field; });
-                });
+                // A family emits outcomes for its targets as well as its control field. None reached the game.
+                outcomes.resize(before_registry);
                 reg_fail(*rb, why);
             }
             for (auto& x : fronts)  // neither way reached the game
@@ -2003,6 +2013,7 @@ void KILN_CALL apply(void*) {
                     if (front[i] && x.mod == rp.docs[i].mod && x.key == rp.docs[i].key) x.state = "resourcePatch", x.why = why;
             return;
         }
+        for (const std::string& n : notes) LOGI("%s", n.c_str());
         written += here;
         if (rp.type == baserules::kTable) {
             for (size_t i = 0; i < rp.docs.size(); ++i)
@@ -2052,13 +2063,19 @@ void KILN_CALL apply(void*) {
         std::vector<std::string> notes;
         const size_t before = outcomes.size();
         const size_t here = H && H->write ? H->write(rp.res, rp.type, &copy, rb, &outcomes, &notes) : 0;
-        for (const std::string& n : notes) LOGI("%s", n.c_str());
-        if (!here) continue;
-        const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
-        if (rc != KILN_OK) {
-            outcomes.resize(before);
-            reg_fail(rb, "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")");
+        if (here) {
+            std::string why = reward_refusal(rp.type, data, len, copy);
+            if (why.empty()) {
+                const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
+                if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
+            }
+            if (!why.empty()) {
+                outcomes.resize(before);
+                reg_fail(rb, why);
+                continue;
+            }
         }
+        for (const std::string& n : notes) LOGI("%s", n.c_str());
     }
     if (H && H->fronts) H->fronts(fronts);
     if (H && H->finish) H->finish(outcomes);
@@ -2148,6 +2165,13 @@ void gd_boot_patches_bind() {
     if (!A) g_off = "kiln.assets' resources are off on this build";
     else if (kiln_caps_held(caps, KilnStr{kRow, sizeof(kRow) - 1})) g_off = "mods.boot.resource_patches is held until the client checks pass";
     g_bound = kiln::boot::collect(g_api, g_owner, "patches", &prepare_boot, nullptr);
+}
+
+void gd_boot_patches_ready() {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    const KilnAssetsApi* A = assets();
+    // Registration immediately calls apply if assets already notified, or queues it for the first publication.
+    // The registry bridge and the progression hook's actual installation have both been established in module main.
     // resources-ready runs the registry stage in every start with kiln.assets' resources (the patches only with a boot phase)
     if (A) g_ready_asked = A->when_resources_ready(&apply, nullptr) == KILN_OK;
     if (g_bound && !g_off && !g_ready_asked) g_off = "kiln.assets' resources are off on this build";

@@ -1462,6 +1462,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 // Kiln's own exit step (KilnPluginInfo.on_unload): a live registry report its writer thread has not written yet reaches
 // state/registry.json before the process ends (the thread is never joined; Windows ends it at exit).
 void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
+void KILN_CALL registry_ready(void*) {
+    gd_boot_patches_ready();
+    gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
+}
 #endif
 }  // namespace
 
@@ -1491,8 +1495,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         LOGI("boot profile: the boot generation's content definitions are prepared before the game's entry point");
 #if KC_GAMEDATA
     gd_boot_patches_bind();  // the seventh collector: fields of game resources, written when the resource service is up
-    gd_impactlife_bind();    // kiln#116: a LifeTime for the four stamina impact templates (kiln.json impacts.staminaLifeTime)
     registry::stage::bind_service();  // kiln.registry and kiln.internal.registry; the stage runs in the patches' resources-ready apply
+    info->on_ready = &registry_ready;
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &registry_exit_step;
 #endif
     if (!E.items || !E.reflection) {
