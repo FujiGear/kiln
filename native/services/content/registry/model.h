@@ -122,7 +122,8 @@ class Model {
     std::optional<RawMember> raw(const std::string& registry, size_t i, const std::string& key, std::string* why);
 
     // The base for compose: every registry need names (with its removed-by-ledger ids), the fields need names decoded, the
-    // raw members need names resolved (BaseModel::raw answers from them after release()), raw_cover from the regmap rows.
+    // raw members need names resolved (BaseModel::raw answers from them after release(), and after the model is gone: it
+    // shares them, with the members a later fill reads), raw_cover from the regmap rows.
     void fill(const Need& need, BaseModel* out);
 
     // The id table of every registry listed so far: "<registry>|<kiln id>" -> GUID text / 32-bit id (lane D's live back-end).

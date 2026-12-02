@@ -76,7 +76,8 @@ struct BaseModel {
 
     // The Advanced tier: the member at raw path key (raw_key) of entry id, on this game build. nullopt + *why: it does not
     // resolve there (the game's names or layout changed, or the entry has no game data): every raw edit naming it there is
-    // refused. Unset: no raw path resolves. An entry a mod added resolves through its "like" entry.
+    // refused. Unset: no raw path resolves. An entry a mod added resolves through its "like" entry. It owns what it reads: a
+    // base outlives the model that filled it (the stage's, handed to the live back-end, which composes the raw edits again).
     std::function<std::optional<RawMember>(const std::string& registry, const std::string& id, const std::string& key, std::string* why)> raw;
     // Raw paths (keys) that are a Kiln field's member on this build, per registry (S2's regmap rows):
     // raw_cover["items"]["maxstacksize"] = {"maxStack", false}. converted: Kiln converts the value (units, a formula).

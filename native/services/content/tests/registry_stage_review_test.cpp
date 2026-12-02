@@ -520,6 +520,65 @@ void unused_live_base_is_lazy(const std::string& dir) {
           "the lazy copied model includes stable fields and ids for native/manual users");
     check(!a.base.raw, "the detached stable live snapshot retains no raw resolver into a destroyed model");
 }
+// stage-raw-uaf: an eager start's base keeps the raw resolver its model gave it (fill: BaseModel::raw). That model is run()'s own
+// and is gone when the stage returns, and the live back-end composes the stage's raw edits again over the handed-over base: an
+// older front-end's entry adopted at a world's start (registry_entries_adopt: an add batch, then compose over in.base, a copy of
+// the handoff's), a live change. A raw path that is no Kiln field's member resolves through that resolver then, so it must own
+// what it reads (it read the destroyed model: ASan heap-use-after-free) and give what the stage's composition gave.
+std::vector<stage::Env::DataFile> raw_sections(const Schema& schema) {
+    return stage::read_sections("late", "1.0.0", {{"content/x.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:plank"}, "raw": {"kilnTestOnly.unmapped": 9}}]}})"}}, schema);
+}
+void eager_base_raw_outlives_the_model(const std::string& dir) {
+    TreeView view = world();
+    for (int n : {1, 2}) view.values[g(n)]["kilnTestOnly"] = {{"unmapped", 7}};  // a member no regmap row names
+    Files files;
+    auto env = env_of(&view, &files, dir, &raw_sections);
+    env.prepare_live = true;  // as kiln-content.dll: a start with registry content decodes the whole base at the stage
+    stage::LiveHandoff live;
+    BaseModel base;  // as the live back-end takes it (stage_service.cpp set_live: in.base = *h.base)
+    std::vector<ModInput> mods;
+    Result staged;
+    {
+        stage::Runner runner(std::move(env));
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; base = *h.base; mods = *h.inputs; staged = *h.result; });
+        runner.run({});
+        runner.finish({});
+        check(live.base && !live.prepare && base.raw, "an eager start hands over its whole base with the raw resolver its model gave it");
+        const FieldRef ref{"items", "game:plank", raw_field("kilntestonly.unmapped")};
+        const auto it = staged.fields.find(ref);
+        check(it != staged.fields.end() && it->second.result == Value::integer(9) && staged.refused.empty(),
+              "the stage composed the raw edit of a member no Kiln field names: " + files.report.substr(0, 400));
+        // an older front-end's entry adopted at the world's start, and a raw edit of it, resolved through its like entry
+        std::vector<Batch> front;
+        std::vector<Refusal> refused;
+        std::string err;
+        check(lower_section(json::parse(R"({"add": [{"registry": "items", "entry": "add", "id": "front:blade", "like": "game:plank"}],
+            "alter": [{"registry": "items", "select": {"id": "front:blade"}, "raw": {"kilnTestOnly.unmapped": {"add": 4}}}]})"),
+                            "front", "1.0.0", "front-end:test", *live.schema, &front, &refused, &err) && refused.empty(),
+              "the adopted entry's batches: " + err);
+        ModInput adopted;
+        adopted.id = "front", adopted.batches = std::move(front);
+        mods.push_back(std::move(adopted));
+        const Result again = compose(*live.schema, base, *live.old, mods);
+        std::string refusals;
+        for (const Refusal& x : again.refused) refusals += x.reason + "; ";
+        const auto plank = again.fields.find(ref);
+        check(plank != again.fields.end() && plank->second.result == Value::integer(9) && plank->second.chain.size() == it->second.chain.size() &&
+                  plank->second.chain.back().mod == "late" && plank->second.raw == it->second.raw,
+              "the recompose gives the stage's raw edit as the stage composed it");
+        const auto blade = again.fields.find({"items", "front:blade", raw_field("kilntestonly.unmapped")});
+        check(again.refused.empty() && blade != again.fields.end() && blade->second.result == Value::integer(11),
+              "the adopted entry's raw edit resolves through its like entry (7 + 4): " + refusals);
+    }
+    // the runner is gone too: the copy still resolves on its own
+    std::string why;
+    const auto member = base.raw("items", "game:material_t1_wood_logs", "kilntestonly.unmapped", &why);
+    check(member && member->value == Value::integer(7), "the base's resolver outlives the runner: " + why);
+    check(!base.raw("items", "game:nothing", "kilntestonly.unmapped", &why) && why == "no game entry game:nothing", "a missing entry: " + why);
+    check(!base.raw("items", "game:plank", "rarity", &why) && why == "not read in this start", "a member the start did not read: " + why);
+    check(!base.raw("nosuch", "game:plank", "rarity", &why) && why == "no game data was read for nosuch", "a registry not read: " + why);
+}
 // review4 NS1: when Kiln.Host names a mod whose code uses the registry API, the stage decodes the stable base at
 // resources-ready (before kiln.content writes packs into resident resource pages), even with no stage edits.
 void registry_users_decode_at_the_stage(const std::string& dir) {
@@ -1363,6 +1422,7 @@ int main(int argc, char** argv) {
         {"Q1r live_report_bad_utf8", [&] { live_report_bad_utf8(dir); }},
         {"Q1r report_writer_flush", [&] { report_writer_flush(); }},
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
+        {"stage-raw-uaf eager_base_raw_outlives_the_model", [&] { eager_base_raw_outlives_the_model(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
         {"review-j1d view_readers_warm_the_view_catalog", [&] { view_readers_warm_the_view_catalog(dir); }},

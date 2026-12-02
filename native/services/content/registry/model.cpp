@@ -856,7 +856,7 @@ struct Model::Impl {
         const map::EntrySource* src = nullptr;
         const map::RegistryMap* map = nullptr;
         std::vector<Entry> entries;
-        std::unordered_map<std::string, size_t> by_id;
+        std::unordered_map<std::string, size_t>* by_id = nullptr;  // the registry's ids in raws->ids (entries() sets it first)
         std::map<std::string, size_t> by_guid;
         std::map<uint32_t, size_t> by_num;
     };
@@ -868,12 +868,21 @@ struct Model::Impl {
     std::map<std::string, std::vector<std::vector<size_t>>> links;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<Value>> values;
     std::map<std::tuple<std::string, size_t, std::string>, std::string> failed;
-    std::map<std::tuple<std::string, size_t, std::string>, std::optional<RawMember>> raws;
     std::vector<std::string> notes;
     std::set<std::string> noted;
     std::set<std::string> decoded;
     std::optional<std::map<std::string, double>> constants;
     std::vector<std::string> details;  // take_details()
+    // The Advanced tier's raw members as read (raw()), and the ids that find them (every registry read: its entries' ids, one
+    // key per registry in regs). Owned apart from the model: fill's BaseModel::raw shares it, and that base outlives the model
+    // (stage-raw-uaf: the stage hands its base to the live back-end, whose recomposes resolve the stage's raw edits again after
+    // run()'s model is gone). Only the model writes it, while it lives; read-only after.
+    struct Raws {
+        std::map<std::string, std::unordered_map<std::string, size_t>> ids;
+        std::map<std::tuple<std::string, size_t, std::string>, std::optional<RawMember>> members;
+        std::map<std::tuple<std::string, size_t, std::string>, std::string> failed;
+    };
+    std::shared_ptr<Raws> raws = std::make_shared<Raws>();
     void note(const std::string& n) {
         if (noted.insert(n).second) notes.push_back(n);
     }
@@ -884,6 +893,7 @@ Model::~Model() = default;
 
 const std::vector<Entry>* Model::entries(const std::string& registry, std::string* why) {
     auto& R = d_->regs[registry];
+    if (!R.by_id) R.by_id = &d_->raws->ids[registry];
     if (R.built) {
         if (R.failed || R.unavailable) *why = R.why;
         return R.failed ? nullptr : &R.entries;
@@ -973,7 +983,7 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         for (size_t i = 0; i < R.entries.size() && i < ids.size(); ++i) {
             const std::string id = lc(ids[i]);
             R.entries[i].id = id;
-            R.by_id.emplace(id, i);
+            R.by_id->emplace(id, i);
             if (!R.by_num.emplace(R.entries[i].num, i).second) d_->note(registry + ": " + id + " has the 32-bit number of an earlier entry; live edits reach the first");
         }
         return &R.entries;
@@ -1070,7 +1080,7 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
             id = lc(id);
         }
         R.entries[i].id = id;
-        R.by_id.emplace(id, i);
+        R.by_id->emplace(id, i);
         if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
         // an array's elements by their id member: 0 is an id there too (building material 0, EMBER Q1a's placedMaterial)
         if (R.entries[i].num || (s.kind == map::EntryKind::Array && !s.id.empty())) R.by_num.emplace(R.entries[i].num, i);
@@ -1082,8 +1092,8 @@ const Entry* Model::find(const std::string& registry, const std::string& kiln_id
     std::string why;
     if (!entries(registry, &why)) return nullptr;
     const auto& R = d_->regs[registry];
-    const auto it = R.by_id.find(lc(kiln_id));
-    return it == R.by_id.end() ? nullptr : &R.entries[it->second];
+    const auto it = R.by_id->find(lc(kiln_id));
+    return it == R.by_id->end() ? nullptr : &R.entries[it->second];
 }
 
 std::map<std::string, double> Model::balance_constants() {
@@ -1265,14 +1275,15 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
 }
 
 std::optional<RawMember> Model::raw(const std::string& registry, size_t i, const std::string& key, std::string* why) {
+    auto& kept = *d_->raws;
     const auto k = std::make_tuple(registry, i, key);
-    if (const auto it = d_->raws.find(k); it != d_->raws.end()) {
-        if (!it->second) *why = d_->failed[k];
+    if (const auto it = kept.members.find(k); it != kept.members.end()) {
+        if (!it->second) *why = kept.failed[k];
         return it->second;
     }
     auto done = [&](std::optional<RawMember> m, const std::string& w) {
-        if (!m) d_->failed[k] = w;
-        return d_->raws.emplace(k, std::move(m)).first->second;
+        if (!m) kept.failed[k] = w;
+        return kept.members.emplace(k, std::move(m)).first->second;
     };
     const std::vector<Entry>* es = entries(registry, why);
     if (!es || i >= es->size()) return done(std::nullopt, es ? "no such entry" : *why);
@@ -1509,7 +1520,7 @@ void Model::fill(const Need& requested, BaseModel* out) {
             BaseModel::Entry e;
             e.id = rid.substr(bar + 1);
             e.removed_in = build;
-            if (!d_->regs[reg].by_id.count(e.id)) dst.push_back(std::move(e));
+            if (!d_->regs[reg].by_id->count(e.id)) dst.push_back(std::move(e));
         }
         // the Advanced tier's raw members, resolved now (the source is released before compose asks)
         if (const auto rk = need.raw.find(reg); rk != need.raw.end())
@@ -1532,16 +1543,18 @@ void Model::fill(const Need& requested, BaseModel* out) {
                 out->raw_cover[reg][key] = {fn, converted};
             }
     }
-    Impl* d = d_.get();
-    out->raw = [d](const std::string& registry, const std::string& id, const std::string& key, std::string* why) -> std::optional<RawMember> {
-        const auto r = d->regs.find(registry);
-        if (r == d->regs.end()) return *why = "no game data was read for " + registry, std::nullopt;
-        const auto e = r->second.by_id.find(id);
-        if (e == r->second.by_id.end()) return *why = "no game entry " + id, std::nullopt;
+    // stage-raw-uaf: it shares what it reads (Impl::Raws), never the model: the base it is in outlives this model
+    out->raw = [kept = std::shared_ptr<const Impl::Raws>(d_->raws)](const std::string& registry, const std::string& id, const std::string& key,
+                                                                    std::string* why) -> std::optional<RawMember> {
+        const auto r = kept->ids.find(registry);
+        if (r == kept->ids.end()) return *why = "no game data was read for " + registry, std::nullopt;
+        const auto e = r->second.find(id);
+        if (e == r->second.end()) return *why = "no game entry " + id, std::nullopt;
         const auto k = std::make_tuple(registry, e->second, key);
-        const auto it = d->raws.find(k);
-        if (it == d->raws.end()) return *why = "not read in this start", std::nullopt;
-        if (!it->second) *why = d->failed[k];
+        const auto it = kept->members.find(k);
+        if (it == kept->members.end()) return *why = "not read in this start", std::nullopt;
+        if (!it->second)
+            if (const auto f = kept->failed.find(k); f != kept->failed.end()) *why = f->second;
         return it->second;
     };
 }
