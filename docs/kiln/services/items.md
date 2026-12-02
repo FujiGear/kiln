@@ -126,6 +126,7 @@ await Items.Take(chest, wood.Id, 7);                               // from anywh
 await Items.Take(chest, wood.Id, 7, from: slot, exactSlot: true);  // only from that slot
 await Items.TakeSlot(chest, inv.Slots[3]);                         // exactly what that slot holds (same gear entity)
 await Items.TakeChecked(chest, inv.Slots[3]);                      // the same, but never destroys a socketed gem (since 0.2.0-dev.32.11)
+                                                                   // nor takes gear moved since the read, even put back (since 0.2.0-dev.32.12)
 
 // Containers in the world (one pass over the entities; tick thread)
 IReadOnlyList<EntityId> chests = Items.FindInventories(InventoryKinds.Containers | InventoryKinds.NonEmpty);
@@ -177,14 +178,17 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   for mods that hand out what a recipe makes. `Notify`, `NoMerge`, `DryRun`. All outputs fit or nothing changes (`NoRoom`).
 - `Take(target, item, count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun
   = false)`, `TakeSlot(target, InventorySlot, dryRun)`. `TakeChecked(target, InventorySlot, dryRun)` (since
-  0.2.0-dev.32.11): `TakeSlot` that never destroys a socketed gem ([Taking gear without its gem](#taking-gear-without-its-gem-since-020-dev3211)).
+  0.2.0-dev.32.11): `TakeSlot` that never destroys a socketed gem ([Taking gear without its gem](#taking-gear-without-its-gem-since-020-dev3211)),
+  and since 0.2.0-dev.32.12 never takes gear that moved since the read, even back into the same slot
+  ([Move marks](#move-marks-taking-only-what-has-not-moved-since-020-dev3212)).
 - `ItemsResult`: `Status` (`Done`, `Partial`, `NoRoom`, `NotEnough`, `NoInventory`, `UnknownItem`, `SlotChanged`,
   `Refused`, `Unavailable`, `Dropped`, `Filtered`, `GemSocketed` (a checked take only, since 0.2.0-dev.32.11), `Invalid`), `Done`, `Requested`, `Changes` (slot, item, amount, item entity),
   `Message`, `GameError` (the game's code), `Steps`, `DryRun`. Game-side outcomes never throw. Since 0.2.0-dev.32 it is an
   `IKilnResult` like the others: `Ok` is `Status == Done` (all of it; the `ItemsStatus` enum has no `Ok` member), `Reason` the status and
   message when not, and `Succeeded` also counts a `Partial` give.
 - `Read(entity)` → `InventoryContents` (`Inventories` with their `InventoryCategory`, `Slots` with `Item`, `Count`,
-  `ItemEntity`, `Level`, `Rarity`, `Category`, `Link`, `IsGear`, `IsEquipped`, `IsBroken`), `GenericSlots`,
+  `ItemEntity`, `Level`, `Rarity`, `Category`, `Link`, `IsGear`, `IsEquipped`, `IsBroken`, `Ref`, and since
+  0.2.0-dev.32.12 `MoveMark`: [Move marks](#move-marks-taking-only-what-has-not-moved-since-020-dev3212)), `GenericSlots`,
   `AvailableSlots`, `IsPlayer`, `Count(item)`, `FreeSlots()`.
 - Catalog: `All`, `Get(id)`, `Lookup(nameOrId)`, `Search(text)`; `ItemInfo` = id, debug `Name`, `DisplayName` (the name
   players see, never null since 0.2.0-dev.31.35: [display names](../modding/display-names.md)), `DisplayNameSource`, `Label`
@@ -544,6 +548,8 @@ if (Items.CheckedTakesAvailable)
 - **A gem in the gem slot:** `GemSocketed`, nothing taken.
 - **Another item, or another item entity** in the slot (`InventorySlot.Ref`'s stamp, when the read had one: item instances
   on): `SlotChanged`, nothing taken. Without a stamp the slot, item and item entity are checked, as `TakeSlot` does.
+- **The same item, moved since the read** (since 0.2.0-dev.32.12, a slot read with a `MoveMark`): `SlotChanged`, nothing
+  taken, even when it is back in the same slot ([Move marks](#move-marks-taking-only-what-has-not-moved-since-020-dev3212)).
   If item instances switch off after a stamped request is queued, it reports `Unavailable`, nothing taken.
 - **A gem slot Kiln cannot read** (no verified `WeaponGemSlot` accessor in kiln.items' program on this server, a gem slot by
   the item's ItemState without the component, a component that is no item stack, a fault): `Refused`, nothing taken. A
@@ -562,6 +568,53 @@ if (Items.CheckedTakesAvailable)
   unreadable and faulting gem slots, no accessor, plain stacks with either no-entity word, the plain take unchanged, the
   request check), `Kiln.Items.Tests/TakeCheckedTests.cs`. Not seen in a real game yet (the game calls are those of a take
   and of the replacement's gem slot read).
+
+## Move marks: taking only what has not moved (since 0.2.0-dev.32.12)
+An item a player takes out of a chest and puts back into the same slot (A -> B -> A) keeps its item entity, its stamp and
+its slot, so in 0.2.0-dev.32.11 a `TakeChecked` of the slot as read before that round trip still took it. Since
+0.2.0-dev.32.12 kiln.items keeps a **move history**: every item entity has a move mark that changes whenever the item
+moves, and stays the same while it does not.
+
+- **What counts as a move:** every move the game's inventory commit makes (`items/InventoryCommit`, the hook of
+  [items received](#items-received-since-020-dev3211)): a player's drag (also to another slot of the same chest and back),
+  quick stack, move all, the sort, equip and unequip, loot-all, another mod's or another loader's move through the game's
+  transaction, and Kiln's own (`Move`, `MoveChecked`, `MoveWithin`, equipment sets, layouts). "Moved" means moved at all,
+  not only into another holder: a move inside one chest and back is a round trip too. Not seen: a loader that writes the
+  game's inventory memory directly, bypassing the game's transaction.
+- **`InventorySlot.MoveMark`** (`ulong`): the item's mark at this read (`Items.Read`). Gear only: 0 for an empty slot, a
+  plain stack, and whenever marks are not available. Only equality means anything: a later read of an item that has not
+  moved gives the same mark (so an unmoved slot read twice is still an equal record); a moved one, even back in the same
+  slot, gets another.
+- **`Items.TakeChecked`** sends the slot's mark when it has one: kiln.items checks, in the take's own transaction right
+  before the removal (with the stamp, before the gem slot), that the item's mark is still the read's. Moved since:
+  `SlotChanged`, nothing taken; read the slot again to take it. A slot without a mark is checked as in 0.2.0-dev.32.11. A
+  slot with a mark while kiln.items keeps no history any more: `Unavailable`, nothing sent.
+- **`Items.MoveMarksAvailable`**: kiln.items, and a kiln.items that keeps the history here (status2 bit
+  `KILN_ITEMS_HAS_MOVE_MARKS`). False on an older Kiln, a game build whose inventory commit Kiln does not know (feature
+  `items.received` off), or after the history turned itself off.
+- **It fails closed.** The history starts with the first read on the server (it places the commit hook then, if items
+  received has not). Whatever it cannot be sure of makes every mark handed out so far stale, never fresh: a commit whose
+  op list cannot be read whole, more than 65536 moved items remembered, a world that closes or starts, entity ids that
+  start again. A take naming a stale mark is `SlotChanged`; read again. A commit the game then rolls back may count as a
+  move. After 8 faults reading the commit the history turns off until a restart (kiln.log says why): reads give mark 0
+  and `MoveMarksAvailable` is false.
+- `Take`, `TakeSlot` and `Replace` are unchanged. `Replace` follows its item by `Ref` wherever it is when called (kiln.items
+  checks slot, item entity, stamp and gem slot in its transaction), so there is no "slot as read" for it to keep.
+- C: `read_marked(entity, info, slots, marks, capacity, out_count)` (appended to `KilnItemsApi` at 400; the table is 408
+  bytes) is `read` plus `marks[i]`, the move mark of slot i's item entity (0: empty, plain stack, history off). It is taken
+  as `min(mark, sequence before the read)`, so a move during the read can only make a mark stale. A take with
+  `KILN_ITEMS_TAKE_CHECKED | KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_UNMOVED` (0x10000) and a `KilnItemsUnmovedTakeRequest`
+  (56 bytes: the `KilnItemsCheckedTakeRequest`, then `mark`, not 0, for `pide`, which is required) is `KILN_ITEMS_SLOT_CHANGED`
+  when the item moved since, `KILN_ITEMS_UNAVAILABLE` when the history stopped after it was queued. At submit: the flag
+  without a checked take, without the whole request, without `pide` or with mark 0, or a mark without the flag:
+  `KILN_ERR_INVALID_ARGUMENT`; the history not running: `KILN_ERR_UNAVAILABLE`. An older kiln.items refuses the flag
+  (`KILN_ERR_INVALID_ARGUMENT`) and has no `read_marked` (check `header.size`). No new sigdb name: the op kinds, item entity
+  offset and commit are feature `items.received`'s.
+- Tests: `move_test.cpp` mode `take-unchanged` (the history's rules; Kiln's own round trip A -> B -> A refused; an
+  untouched item taken; the game's own transaction out and back, and inside one chest and back, refused; the stamp and gem
+  checks with a good mark; a faulting or too long op list, a world reset; the request check; the history off after 8
+  faults: `Unavailable`, marks 0, the plain checked take still works), `Kiln.Items.Tests/TakeUnchangedTests.cs`. Not seen
+  in a real game yet (the game calls are items received's commit hook, lab-checked in 0.2.0-dev.32.11, and a take).
 
 ## Moves like a pickup (since 0.2.0-dev.32.11)
 `MoveOptions.AsPickup` makes a move commit the way the game's own loot-all does: with the game's pickup notice. The game then
