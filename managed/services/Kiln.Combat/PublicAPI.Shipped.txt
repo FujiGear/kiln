@@ -32,6 +32,8 @@ Kiln.ActionSpeedStatus.Reason.get -> string?
 Kiln.ActionSpeedStatus.Reason.init -> void
 Kiln.ActionSpeedStatus.Sequence.get -> bool
 Kiln.ActionSpeedStatus.Sequence.init -> void
+Kiln.ActionSpeedStatus.WeaponCategories.get -> bool
+Kiln.ActionSpeedStatus.WeaponCategories.init -> void
 Kiln.AttributeIds
 Kiln.AttributeIds.AttributeIds() -> void
 Kiln.AttributeIds.AttributeIds(Kiln.GameAttribute Kind, uint CurrentId, uint MinId, uint MaxId, uint ComponentHash, bool GameClamp) -> void
@@ -157,6 +159,52 @@ Kiln.CombatStatus.Regeneration.get -> bool
 Kiln.CombatStatus.Regeneration.init -> void
 Kiln.CombatStatus.RepeatHits.get -> ulong
 Kiln.CombatStatus.RepeatHits.init -> void
+Kiln.DamageAmounts
+Kiln.DamageAmounts.DamageAmounts() -> void
+Kiln.DamageAmounts.Total.get -> int
+Kiln.DamageAmounts.Unattributed.get -> int
+Kiln.DamageAmounts.this[Kiln.DamageType type].get -> int
+Kiln.DamageCalculation
+Kiln.DamageCalculation.Amount.get -> int
+Kiln.DamageCalculation.Amount.set -> void
+Kiln.DamageCalculation.AttackCategoryMask.get -> uint
+Kiln.DamageCalculation.AttackMod.get -> float
+Kiln.DamageCalculation.Attacker.get -> Kiln.EntityId
+Kiln.DamageCalculation.BackstabBonus(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.Base.get -> Kiln.DamageVector
+Kiln.DamageCalculation.Bonus(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.Crit.get -> bool
+Kiln.DamageCalculation.Crit.set -> void
+Kiln.DamageCalculation.CritChance.get -> float
+Kiln.DamageCalculation.CritFactor.get -> float
+Kiln.DamageCalculation.DamageByType.get -> Kiln.DamageAmounts
+Kiln.DamageCalculation.DamageCalculation() -> void
+Kiln.DamageCalculation.Final.get -> Kiln.DamageVector
+Kiln.DamageCalculation.GameAmount.get -> int
+Kiln.DamageCalculation.GameCrit.get -> bool
+Kiln.DamageCalculation.HasPreTarget.get -> bool
+Kiln.DamageCalculation.HasRaw.get -> bool
+Kiln.DamageCalculation.HealthChange.get -> int
+Kiln.DamageCalculation.HealthChange.set -> void
+Kiln.DamageCalculation.Hit.get -> Kiln.DamageVector
+Kiln.DamageCalculation.HitAmount.get -> int
+Kiln.DamageCalculation.ImpactId.get -> uint
+Kiln.DamageCalculation.IsBackstab.get -> bool
+Kiln.DamageCalculation.IsBlocked.get -> bool
+Kiln.DamageCalculation.IsHealing.get -> bool
+Kiln.DamageCalculation.IsPlayerAttacker.get -> bool
+Kiln.DamageCalculation.IsVisceral.get -> bool
+Kiln.DamageCalculation.PreTarget.get -> Kiln.DamageVector
+Kiln.DamageCalculation.ProgramId.get -> uint
+Kiln.DamageCalculation.Raw.get -> Kiln.DamageVector
+Kiln.DamageCalculation.RawAmount.get -> int
+Kiln.DamageCalculation.StatScale.get -> float
+Kiln.DamageCalculation.Susceptible.get -> Kiln.DamageVector
+Kiln.DamageCalculation.Target.get -> Kiln.EntityId
+Kiln.DamageCalculation.TargetFactor(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.TargetImmune.get -> bool
+Kiln.DamageCalculation.WeaponScale.get -> float
+Kiln.DamageCalculationHandler
 Kiln.DamageOptions
 Kiln.DamageOptions.<Clone>$() -> Kiln.DamageOptions!
 Kiln.DamageOptions.Aggro.get -> float
@@ -177,6 +225,39 @@ Kiln.DamageOptions.Silent.get -> bool
 Kiln.DamageOptions.Silent.init -> void
 Kiln.DamageOptions.Source.get -> Kiln.EntityId
 Kiln.DamageOptions.Source.init -> void
+Kiln.DamageType
+Kiln.DamageType.Blunt = 2 -> Kiln.DamageType
+Kiln.DamageType.Cut = 0 -> Kiln.DamageType
+Kiln.DamageType.Explosion = 12 -> Kiln.DamageType
+Kiln.DamageType.Fire = 3 -> Kiln.DamageType
+Kiln.DamageType.Fog = 5 -> Kiln.DamageType
+Kiln.DamageType.Healing = 7 -> Kiln.DamageType
+Kiln.DamageType.Ice = 4 -> Kiln.DamageType
+Kiln.DamageType.Lightning = 6 -> Kiln.DamageType
+Kiln.DamageType.Metal = 11 -> Kiln.DamageType
+Kiln.DamageType.Pierce = 1 -> Kiln.DamageType
+Kiln.DamageType.Poison = 8 -> Kiln.DamageType
+Kiln.DamageType.Stone = 10 -> Kiln.DamageType
+Kiln.DamageType.Wood = 9 -> Kiln.DamageType
+Kiln.DamageTypes
+Kiln.DamageVector
+Kiln.DamageVector.Blunt.get -> float
+Kiln.DamageVector.Cut.get -> float
+Kiln.DamageVector.Damage.get -> float
+Kiln.DamageVector.DamageVector() -> void
+Kiln.DamageVector.DamageVector(System.ReadOnlySpan<float> values) -> void
+Kiln.DamageVector.Explosion.get -> float
+Kiln.DamageVector.Fire.get -> float
+Kiln.DamageVector.Fog.get -> float
+Kiln.DamageVector.Healing.get -> float
+Kiln.DamageVector.Ice.get -> float
+Kiln.DamageVector.Lightning.get -> float
+Kiln.DamageVector.Metal.get -> float
+Kiln.DamageVector.Pierce.get -> float
+Kiln.DamageVector.Poison.get -> float
+Kiln.DamageVector.Stone.get -> float
+Kiln.DamageVector.Wood.get -> float
+Kiln.DamageVector.this[Kiln.DamageType type].get -> float
 Kiln.EntityDamagedEvent
 Kiln.EntityDamagedEvent.Amount.get -> int
 Kiln.EntityDamagedEvent.Attacker.get -> Kiln.EntityId
@@ -239,6 +320,7 @@ Kiln.EntityFallEvent.Step.get -> ulong
 Kiln.EntityHealEvent
 Kiln.EntityHealEvent.Cause.get -> Kiln.HealCause
 Kiln.EntityHurtEvent
+Kiln.EntityHurtEvent.DamageByType.get -> Kiln.DamageAmounts
 Kiln.EntityHurtEvent.Lethal.get -> bool
 Kiln.EntityKnockbackEvent
 Kiln.EntityKnockbackEvent.Attacker.get -> Kiln.EntityId
@@ -267,6 +349,15 @@ Kiln.GameAttribute.Health = 1 -> Kiln.GameAttribute
 Kiln.GameAttribute.Mana = 3 -> Kiln.GameAttribute
 Kiln.GameAttribute.Oxygen = 5 -> Kiln.GameAttribute
 Kiln.GameAttribute.Stamina = 2 -> Kiln.GameAttribute
+Kiln.GameComboSpeed
+Kiln.GameComboSpeed.Combo.get -> System.TimeSpan
+Kiln.GameComboSpeed.DefaultCombo.get -> System.TimeSpan
+Kiln.GameComboSpeed.DefaultLinks.get -> int
+Kiln.GameComboSpeed.DisplayName.get -> string!
+Kiln.GameComboSpeed.Factor.get -> double
+Kiln.GameComboSpeed.Links.get -> int
+Kiln.GameComboSpeed.SkillNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.GameComboSpeed.SkillNodes.get -> System.Collections.Generic.IReadOnlyList<uint>!
 Kiln.HealCause
 Kiln.HealCause.Attribute = 3 -> Kiln.HealCause
 Kiln.HealCause.Hit = 0 -> Kiln.HealCause
@@ -388,9 +479,19 @@ Kiln.PlayerRespawnEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PlayerRespawnEvent.Player.get -> Kiln.EntityId
 Kiln.PlayerRespawnEvent.Position.get -> Kiln.WorldPosition
 Kiln.PlayerRespawnEvent.Step.get -> ulong
+Kiln.WeaponCategory
+Kiln.WeaponCategory.DisplayName.get -> string!
+Kiln.WeaponCategory.Equals(Kiln.WeaponCategory other) -> bool
+Kiln.WeaponCategory.Id.get -> uint
+Kiln.WeaponCategory.IsKnown.get -> bool
+Kiln.WeaponCategory.Name.get -> string!
+Kiln.WeaponCategory.Name.init -> void
+Kiln.WeaponCategory.WeaponCategory() -> void
+Kiln.WeaponCategory.WeaponCategory(string! name) -> void
 const Kiln.ActionSpeed.Max = 10 -> double
 const Kiln.ActionSpeed.MeleeSamplingAbove = 2 -> double
 const Kiln.ActionSpeed.Min = 0.5 -> double
+const Kiln.DamageTypes.Count = 13 -> int
 const Kiln.PlayerHostility.MaxGroup = 4095 -> int
 override Kiln.ActionSpeedChanged.GetHashCode() -> int
 override Kiln.ActionSpeedStatus.Equals(object? obj) -> bool
@@ -403,9 +504,12 @@ override Kiln.CombatChangedEvent.ToString() -> string!
 override Kiln.CombatStatus.Equals(object? obj) -> bool
 override Kiln.CombatStatus.GetHashCode() -> int
 override Kiln.CombatStatus.ToString() -> string!
+override Kiln.DamageAmounts.ToString() -> string!
+override Kiln.DamageCalculation.ToString() -> string!
 override Kiln.DamageOptions.Equals(object? obj) -> bool
 override Kiln.DamageOptions.GetHashCode() -> int
 override Kiln.DamageOptions.ToString() -> string!
+override Kiln.DamageVector.ToString() -> string!
 override Kiln.Health.GetHashCode() -> int
 override Kiln.Health.ToString() -> string!
 override Kiln.HitResult.Equals(object? obj) -> bool
@@ -414,15 +518,27 @@ override Kiln.HitResult.ToString() -> string!
 override Kiln.PlayerHostilityStatus.Equals(object? obj) -> bool
 override Kiln.PlayerHostilityStatus.GetHashCode() -> int
 override Kiln.PlayerHostilityStatus.ToString() -> string!
+override Kiln.WeaponCategory.GetHashCode() -> int
+override Kiln.WeaponCategory.ToString() -> string!
 static Kiln.ActionSpeed.Available.get -> bool
 static Kiln.ActionSpeed.Changed -> System.Action<Kiln.ActionSpeedChanged>?
 static Kiln.ActionSpeed.Clear(Kiln.EntityId player) -> void
 static Kiln.ActionSpeed.Clear(Kiln.EntityId player, Kiln.ActionKind kind) -> void
+static Kiln.ActionSpeed.ClearCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> void
+static Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory category) -> void
 static Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind kind) -> void
+static Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId player, Kiln.ItemId weapon) -> Kiln.GameComboSpeed?
+static Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId weapon, System.Collections.Generic.IEnumerable<uint>! skillNodes) -> Kiln.GameComboSpeed?
 static Kiln.ActionSpeed.Get(Kiln.EntityId player, Kiln.ActionKind kind) -> double
+static Kiln.ActionSpeed.GetCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.GetEffective(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.WeaponCategory category) -> double
 static Kiln.ActionSpeed.Set(Kiln.EntityId player, Kiln.ActionKind kind, double multiplier) -> void
+static Kiln.ActionSpeed.SetCategory(Kiln.EntityId player, Kiln.WeaponCategory category, double multiplier) -> void
+static Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory category, double multiplier) -> void
 static Kiln.ActionSpeed.SetDefault(Kiln.ActionKind kind, double multiplier) -> void
 static Kiln.ActionSpeed.Status.get -> Kiln.ActionSpeedStatus!
+static Kiln.ActionSpeed.WeaponCategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeaponCategory>!
+static Kiln.ActionSpeed.WeaponCategoryOf(Kiln.ItemId item) -> Kiln.WeaponCategory?
 static Kiln.ActionSpeedChanged.operator !=(Kiln.ActionSpeedChanged left, Kiln.ActionSpeedChanged right) -> bool
 static Kiln.ActionSpeedChanged.operator ==(Kiln.ActionSpeedChanged left, Kiln.ActionSpeedChanged right) -> bool
 static Kiln.ActionSpeedStatus.operator !=(Kiln.ActionSpeedStatus? left, Kiln.ActionSpeedStatus? right) -> bool
@@ -449,6 +565,7 @@ static Kiln.Combat.HitsAvailable.get -> bool
 static Kiln.Combat.IsInvulnerable(Kiln.EntityId entity) -> bool
 static Kiln.Combat.IsSheltered(Kiln.EntityId entity) -> bool
 static Kiln.Combat.Kill(Kiln.EntityId target, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
+static Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler! handler, int priority = 0) -> System.IDisposable!
 static Kiln.Combat.SetHealth(Kiln.EntityId entity, int value) -> int
 static Kiln.Combat.SetInvulnerable(Kiln.EntityId entity, bool on = true) -> void
 static Kiln.Combat.Shelter(Kiln.EntityId player) -> System.IDisposable!
@@ -456,8 +573,11 @@ static Kiln.Combat.Status.get -> Kiln.CombatStatus?
 static Kiln.Combat.TryGetHealth(Kiln.EntityId entity, out Kiln.Health health) -> bool
 static Kiln.CombatStatus.operator !=(Kiln.CombatStatus? left, Kiln.CombatStatus? right) -> bool
 static Kiln.CombatStatus.operator ==(Kiln.CombatStatus? left, Kiln.CombatStatus? right) -> bool
+static Kiln.DamageCalculation.HealthChangeOf(Kiln.DamageVector values) -> int
 static Kiln.DamageOptions.operator !=(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool
 static Kiln.DamageOptions.operator ==(Kiln.DamageOptions? left, Kiln.DamageOptions? right) -> bool
+static Kiln.DamageTypes.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.DamageType>!
+static Kiln.DamageTypes.DisplayNameOf(Kiln.DamageType type) -> string!
 static Kiln.Health.operator !=(Kiln.Health left, Kiln.Health right) -> bool
 static Kiln.Health.operator ==(Kiln.Health left, Kiln.Health right) -> bool
 static Kiln.HitResult.operator !=(Kiln.HitResult? left, Kiln.HitResult? right) -> bool
@@ -472,10 +592,14 @@ static Kiln.PlayerHostility.SetHostile(int groupA, int groupB, bool hostile = tr
 static Kiln.PlayerHostility.Status.get -> Kiln.PlayerHostilityStatus!
 static Kiln.PlayerHostilityStatus.operator !=(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool
 static Kiln.PlayerHostilityStatus.operator ==(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool
+static Kiln.WeaponCategory.operator !=(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
+static Kiln.WeaponCategory.operator ==(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
 static readonly Kiln.DamageOptions.Default -> Kiln.DamageOptions!
+virtual Kiln.DamageCalculationHandler.Invoke(ref Kiln.DamageCalculation hit) -> void
 ~override Kiln.ActionSpeedChanged.Equals(object obj) -> bool
 ~override Kiln.ActionSpeedChanged.ToString() -> string
 ~override Kiln.AttributeIds.Equals(object obj) -> bool
 ~override Kiln.AttributeIds.ToString() -> string
 ~override Kiln.AttributeReading.Equals(object obj) -> bool
 ~override Kiln.Health.Equals(object obj) -> bool
+~override Kiln.WeaponCategory.Equals(object obj) -> bool
