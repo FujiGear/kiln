@@ -3,7 +3,8 @@
 Kiln's own menu pages (Keys, Server, Conflicts, Tools, Commands) are drawn with one small kit: a list "book" beside a
 framed inspector, a head with the screen title and a counter, captions with the diamond-tipped rule, key and value
 pairs, wrapped and cut text in the game's type, the game's icons, badges, a thin scroll rail, rows drawn by hand with
-the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 that kit is public: `UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
+the game's hover and focus sounds, and an empty state. `UiKit` exposes that kit to mods (mod API 0.2.37). Kiln's
+pages draw through the same class, so a window made with it looks like them and keeps looking like them
 when Kiln's look changes.
 
 This page shows how to put a window together with it. The pieces it builds on are in
@@ -26,7 +27,7 @@ in your project ([analyzers.md](analyzers.md#kilnx033)):
 </PropertyGroup>
 ```
 
-A mod built with the 0.2.0-dev.32.9 dev kit (or later) asks for that release's mod API, so an older Kiln, which has no
+A mod built with the 0.2.0-dev.32.9 dev kit asks for mod API 0.2.37, so an older Kiln, which has no
 `UiKit`, refuses to load it instead of failing at the first call.
 
 ## The window
@@ -76,7 +77,7 @@ a screen sized for 1080p (1560 x 860, say) still fits at the player's largest Ki
 | A paragraph | `k.Paragraph(x, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines, 1.36f)` |
 | A caption with the diamond-tipped rule | `k.Divider(x0, x1, y, caption, trailing)` (at the cursor: `ui.SectionDivider`) |
 | A key and value over a hairline | `k.Pair(x0, x1, y, key, value)` (at the cursor: `ui.ValueRow`) |
-| The inspector's foot buttons | `k.InspectorFootBottom(info)`, then `ui.PlaceNextWidget` and `ui.ActionButton` |
+| The inspector's foot buttons | `k.InspectorFootBottom(info)` (`UiKit.InspectorFootUnits` is its distance from the inspector's bottom edge, in units), then `ui.PlaceNextWidget` and `ui.ActionButton` |
 | Nothing to list | `k.EmptyState(list, title, hint, action)` |
 
 The inspector's text starts 35 units in from its sides: `info.X + k.U(35)` to `info.X + info.Width - k.U(35)`. Leave
@@ -200,6 +201,7 @@ takes (1.2 em, so rows keep Kiln's rhythm with any font), `k.Fit(text, style, si
 `k.Tip(x, y, text, right)` shows the whole of a cut name while the row is hovered or focused. `k.Paragraph` wraps (and
 cuts at `maxLines`); `k.LinesIn(height, ...)` says how many lines fit above a foot. The player's text scale is in every
 size already; `k.TextGrow` is how much to grow the height of rows that hold text (Kiln's settings rows do).
+`k.TokenColor(token, alpha)` is a colour token's colour (its alpha times `alpha`), for your own `ui.*` calls.
 
 ## The game's art, your icon
 

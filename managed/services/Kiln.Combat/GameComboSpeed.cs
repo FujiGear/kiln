@@ -42,7 +42,8 @@ public sealed class GameComboSpeed
     /// <summary>The same with the nodes.</summary>
     public TimeSpan Combo { get; }
 
-    /// <summary>The nodes whose earlier hand-over the combo took, each once (skill node ids).</summary>
+    /// <summary>The nodes whose earlier hand-over the combo took, each once (skill node ids). At most 8 nodes are
+    /// listed.</summary>
     public IReadOnlyList<uint> SkillNodes { get; }
 
     /// <summary>A readable label for this result, never null.</summary>

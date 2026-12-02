@@ -51,8 +51,10 @@ public static class NoClip
     [RequiresCapability(Capability)]
     public static NoClipResult Set(EntityId player, bool on) => SetCore(player, on, notify: true);
 
-    /// <summary>Turns Kiln's NoClip switch on or off without routine activation and deactivation chat notices.
-    /// The result message and safety notifications when NoClip ends are always preserved.</summary>
+    /// <summary>Turns Kiln's NoClip switch on or off without the routine activation and deactivation chat notices
+    /// (<see cref="Set(EntityId, bool)"/> and <c>/noclip</c> keep theirs). It follows the same permission, policy,
+    /// rule-ownership and collision-restoration rules as <see cref="Set(EntityId, bool)"/>. Safety notices that come with
+    /// <see cref="PlayerNoClipEndedEvent"/> are still sent. Since 0.2.0-dev.32.9, mod API 0.2.37 (PR #170 by bisdat).</summary>
     /// <param name="player">The player whose switch is changed.</param>
     /// <param name="on">Whether to turn the switch on.</param>
     /// <returns>The same result as <see cref="Set(EntityId, bool)"/>, including refusal and restoration messages.</returns>

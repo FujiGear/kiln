@@ -58,7 +58,8 @@ public sealed partial record Player
     /// <summary>SteamID64, from the game log; 0 when unknown.</summary>
     public ulong SteamId { get; init; }
     /// <summary>The game's own admin bit (it gates the admin client's actions). False when unknown; see
-    /// <see cref="IsAdminKnown"/>. For server rights use <see cref="Permissions"/>.</summary>
+    /// <see cref="IsAdminKnown"/>. For server rights use <see cref="Permissions"/>. To let this bit choose a write (an
+    /// admin command, a grant), also check <c>Capabilities.Is("players.admin_rights")</c> (since 0.2.0-dev.32.9).</summary>
     public bool IsAdmin { get; init; }
     /// <summary>Where the player stands (metres), as of the last step; null when unknown.</summary>
     public WorldPosition? Position { get; init; }

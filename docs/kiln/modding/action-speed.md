@@ -44,9 +44,9 @@ That is all: no config sync, no hooks, no clean-up. When the mod unloads, its va
   that player go.
 
 ## By weapon category (since 0.2.0-dev.32.9)
-A multiplier can also apply to one weapon class only: one-handed swords, greatswords, daggers and the others the game
-has. They are the game's own weapon categories, read from the game's data, so Kiln has no list of its own; name one by
-the game's name of it:
+A multiplier can also apply to one weapon class only (mod API 0.2.37): one-handed swords, greatswords, daggers and the
+others the game has. They are the game's own weapon categories, read from the game's data, so Kiln has no list of its own;
+name one by the game's name of it:
 ```csharp
 using Kiln;
 
@@ -83,9 +83,9 @@ Heavy Hitter and Swift Blades are not speed multipliers in the game. The weapons
 to the next swing for each of them (the swing and its hit keep their time), so a mod that copies one with `ActionSpeed`
 gets close, not equal: on a greatsword, `ActionSpeed` 1.10 makes a three-swing combo 2.783 s where Heavy Hitter makes it
 2.733 s (1.12 gives 2.733 s); on a one-handed sword 1.15 and Swift Blades both give 1.667 s.
-`ActionSpeed.GameComboSpeedOf(player, weapon).Factor` reads what the player's own nodes do to that weapon's combo in the
-game's data (1.1098 for Heavy Hitter on a greatsword, 1 without a speed node), so a mod can leave its copy off where the
-player has the original. Details:
+`ActionSpeed.GameComboSpeedOf(player, weapon).Factor` (since 0.2.0-dev.32.9, mod API 0.2.37) reads what the player's own
+nodes do to that weapon's combo in the game's data (1.1098 for Heavy Hitter on a greatsword, 1 without a speed node),
+so a mod can leave its copy off where the player has the original. Details:
 [../services/combat.md](../services/combat.md#the-games-own-speed-skills-heavy-hitter-swift-blades).
 
 ## What happens in the game
@@ -125,7 +125,7 @@ older Kiln, sees the server's results at the server's timing. The server stays i
 
 ## Detecting it
 A mod that also loads on an older Kiln asks for `"kiln": ">=0.2.0-dev.31.30"` in its manifest (`">=0.2.0-dev.32.9"` for
-the weapon categories). Without that, Kiln
+the weapon categories, `GameComboSpeedOf` and `Combat.OnDamageCalculated`). Without that, Kiln
 refuses the mod at load on an older Kiln and names the missing member. In a game where a part does not work (another
 game build, another tool that hooks the same places), `ActionSpeed.Available` or the matching `Status` field is false
 and `Status.Reason` says why. Capabilities: `combat.action_speed`, `combat.bow_timing`, `combat.melee_sampling`,

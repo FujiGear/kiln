@@ -43,13 +43,13 @@ public enum ClientSkillRequestState : uint
     /// <summary>On a host: the hosted world's server ran it (it consumed its version): paid and done, or refused.</summary>
     Consumed = 3,
 
-    /// <summary>On a joined client: the player's skill data the server sends back changed after it was sent: the server took
-    /// it (or something else changed the tree at the same moment).</summary>
+    /// <summary>Reserved for a joined client (the player's skill data the server sends back changed after it was sent). Not
+    /// reached today: joined requests are refused before anything is written.</summary>
     Applied = 4,
 
-    /// <summary>Unchanged for <see cref="ClientSkills.RequestHoldMessages"/> observation steps on a joined client (ten
-    /// times that on a host), without confirmation. Despite its name, delivery and execution are unknown. It does not
-    /// permit replacing the action with another request. Read the tree.</summary>
+    /// <summary>Unchanged for ten times <see cref="ClientSkills.RequestHoldMessages"/> observation steps on a host, without
+    /// confirmation. Despite its name, delivery and execution are unknown. It does not permit replacing the action with
+    /// another request. Read the tree.</summary>
     Delivered = 5,
 
     /// <summary>The player's own skill action replaced it in the input before it was confirmed (or the player respawned).
@@ -188,8 +188,9 @@ public static unsafe partial class ClientSkills
     /// observation and the build's reflection). Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     public const string RequestCapability = "client.skill_input";
 
-    /// <summary>Base observation grace (a host waits ten times this before ending unconfirmed). This is not an acknowledgement
-    /// and never permits overwriting an action. Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
+    /// <summary>Base observation grace in steps: a host waits ten times this before a request ends unconfirmed
+    /// (<see cref="ClientSkillRequestState.Delivered"/>). This is not an acknowledgement and never permits overwriting an
+    /// action. Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     public const int RequestHoldMessages = 60;
 
     /// <summary>A request still queued after this many milliseconds ends <see cref="ClientSkillRequestState.TimedOut"/>.
@@ -205,7 +206,7 @@ public static unsafe partial class ClientSkills
     /// does: through the player's own input, checked by the server (points, links). Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     /// <param name="node">The node's id (<see cref="ClientSkillNode.Id"/>); not 0.</param>
     /// <returns>Queued, or refused with the reason. Follow <see cref="ClientSkillRequest.State"/> until it is final, then
-    /// read the tree. Joined requests are currently unavailable: they lack a proven per-action acknowledgement path.
+    /// read the tree. Joined requests are unavailable: they lack a proven per-action acknowledgement path.
     /// Hosted worlds support chaining with exact consumed-version confirmation.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is 0.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="RequestCapability"/> is off here.</exception>

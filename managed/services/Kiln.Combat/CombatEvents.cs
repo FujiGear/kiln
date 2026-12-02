@@ -178,6 +178,7 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// seen: fall damage has its own <see cref="EntityFallEvent"/>; drowning and other direct losses only
 /// <see cref="EntityDeathEvent"/> / <see cref="Combat.SetInvulnerable"/>.
 /// Damage is "true damage" here: armour and resistances were already applied by the engine.
+/// Every landed tick of a zone spell raises it (since 0.2.0-dev.32.9; before, only the first tick did).
 /// </remarks>
 public sealed class EntityHurtEvent : PendingHitEvent
 {
