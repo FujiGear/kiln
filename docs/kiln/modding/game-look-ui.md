@@ -25,8 +25,8 @@ use until you opt in ([analyzers.md](analyzers.md#kilnx033)). Names and token se
 </PropertyGroup>
 ```
 
-A mod built with this release's dev kit asks for mod API 0.2.35, so older Kilns refuse to load it. Nothing you already
-call changed its name or its arguments.
+The 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35; the 0.2.0-dev.32.9 dev kit asks for 0.2.37. Older Kilns refuse
+to load a mod that asks for a newer API. These additions do not change existing calls' names or arguments.
 
 ## What your windows look like
 
@@ -664,8 +664,9 @@ caption only shows while a mod has a section; without one the rail is the six se
   sections), `Panel` (true: Kiln draws the page's surface with its padding; false: your page draws the whole work area,
   columns with `BeginGamePanel` of its own), `Back`, `Hints`, `Badge`, `Open` and `Hidden`.
 - **The page.** `Draw(ui, page)` runs every frame the section shows, in a scrolling region that starts at the page's top
-  left; draw with the widget set above. `page` (`UiMenuPageContext`) has the page's area (`Content`, screen pixels),
-  `Scale` and `U(units)`, the device (`Gamepad`, `NavVisible`), routes (`Route`, `Push`, `PopToRoot`: Back pops a pushed
+  left; draw with the widget set above. `page` (`UiMenuPageContext`) has `ModId` (your mod) and `SectionId` (which of
+  your sections this is), the page's area (`Content`, screen pixels), `Scale` and `U(units)`, the device (`Gamepad`,
+  `NavVisible`), routes (`Route`, `Push`, `PopToRoot`: Back pops a pushed
   route before it moves the focus to the rail), the focus memory (`Focused(key)` when a control has the focus,
   `WantsFocus(key)` / `WantsDefaultFocus()` to put it back), `HoldKeys()` while a text field or key capture of yours has the
   keyboard, `ModalUp` while a confirmation is over the page, `FirstShown`, and `Close()`. Choosing your section on the

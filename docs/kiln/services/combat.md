@@ -10,7 +10,7 @@ killing blow, hit reaction, damage number on clients, kill credit / XP for the a
 | C table | `native/core/abi/services/kiln_combat.h` (`kiln.combat` v2: v1 plus the attribute functions) |
 | Native | `native/services/combat/` → `kiln/services/kiln-combat.dll` |
 | Symbols | `sigdb/symbols/server.d/combat.json` (features `combat.health`, `combat.hits`, `combat.deaths`, `combat.actor_states`) |
-| Managed | `managed/services/Kiln.Combat/` → `kiln/host/Kiln.Combat.dll` (`Kiln.Combat`, `Kiln.Attributes`, the event classes) |
+| Managed | `managed/services/Kiln.Combat/` → `kiln/host/Kiln.Combat.dll` (`Kiln.Combat` with `Combat.OnDamageCalculated`, `Kiln.Attributes`, `ActionSpeed` with `WeaponCategory`, the event classes) |
 | Test mod | `mods/tests/combat-test/` (player-free) |
 | Evidence | `docs/re/combat.md` |
 | Action speed | `kiln.combat.speed` (`kiln_action_speed.h`), `native/services/combat/action_speed.cpp`, `sigdb/symbols/{server,client}.d/combat-speed.json`, `Kiln.ActionSpeed`; evidence `docs/re/action-speed.md` ([below](#action-speed)) |
@@ -370,7 +370,8 @@ if (!ActionSpeed.Available) Log.Warn(ActionSpeed.Status.Reason);
   and wraps (once); from then on a site whose rates are 1 returns at once.
 
 ### Weapon categories (since 0.2.0-dev.32.9)
-A second layer by weapon class: the game's own weapon categories (one-handed swords, greatswords, daggers, bows, ...).
+A second layer by weapon class (mod API 0.2.37): the game's own weapon categories (one-handed swords, greatswords,
+daggers, bows, ...).
 Kiln has no list of them: kiln.combat.speed reads them from the game's data with the item catalog (the item registry's
 weapon categories, one per `keen::WeaponCategoryType`, and each item's `weaponCategoryReference`; 16 on the current
 builds). Evidence: [../../re/action-speed.md](../../re/action-speed.md) ("Weapon classes").
@@ -418,7 +419,7 @@ default one wins. The swing itself and its hit stay at the game's time; `ActionS
 Heavy Hitter 2.733 s, `ActionSpeed` 1.10 2.783 s, 1.12 2.733 s; one-handed 1.900 s, Swift Blades and 1.15 both 1.667 s.
 Evidence: [../../re/action-speed.md](../../re/action-speed.md) ("Skill speed nodes and the greatsword gap").
 
-**Reading it (since 0.2.0-dev.32.9):** `ActionSpeed.GameComboSpeedOf(player, weapon)` follows the weapon's light-attack
+**Reading it (since 0.2.0-dev.32.9, mod API 0.2.37):** `ActionSpeed.GameComboSpeedOf(player, weapon)` follows the weapon's light-attack
 combo in the game's own data, once without any skill node and once with the player's unlocked ones, the way the game
 plays it with the attack held (the first registered opportunity wins), and answers a `GameComboSpeed`: `Factor` (the
 default time per attack over the player's: Heavy Hitter on a greatsword 1.1098, Swift Blades on a one-handed sword 1.1446,
@@ -734,7 +735,7 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
 
 ## Damage calculation
 
-Since 0.2.0-dev.32.9 (kiln#174). `Abilities.OnDamage` runs before the game computes a hit (it can scale `AttackMod` or the
+Since 0.2.0-dev.32.9, mod API 0.2.37 (kiln#174). `Abilities.OnDamage` runs before the game computes a hit (it can scale `AttackMod` or the
 damage config), `EntityHurtEvent` after (one finished number). `Combat.OnDamageCalculated` gives the parts the game's
 damage computation built the hit from, once for every hit that lands, with the final amount and crit flag writable. A
 mod applies its own formula there: change the order of the parts, make them add or multiply, cap them, add new ones.
@@ -775,7 +776,11 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded
   half away from zero (`DamageCalculation.HealthChangeOf`). `Bonus(type)` is a type's percent bonuses together
   ((Hit - Base) / Base), `CritChance` what the roll was compared with, `GameCrit` whether it landed on a type the target
-  does not negate, `TargetFactor(type)` Final / PreTarget for one type (1 when the type had no damage).
+  does not negate, `TargetFactor(type)` Final / PreTarget for one type (1 when the type had no damage). Also on
+  `DamageCalculation`: `IsPlayerAttacker`, `ProgramId`, `AttackCategoryMask` (bit n is the game's AttackCategory n),
+  `RawAmount`, and `HasRaw` / `HasPreTarget` (false only when Kiln's links went in during this very hit).
+  `DamageTypes.All`, `DamageTypes.Count` (13) and `DamageTypes.DisplayNameOf(type)` list the types; the handler type is
+  `DamageCalculationHandler(ref DamageCalculation)`.
 - **Once per hit that lands.** The game computes a hit in applyDamage, pushes it as a pending hit, and its hit conclusion
   applies the step's pending hits: one per target and impact (the largest), and none that repeats an impact that already
   hit the target (a zone spell such as Blizzard computes each target in it several times a step; only its ticks, about
@@ -816,11 +821,10 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   has the last word. Server worlds: a dedicated server, or a client that hosts its own game (single player and a hosted
   co-op world run the server world in the client: the hook works there too, statically qualified on clients 26430625,
   27054636 and 27063612); on a joined client the handler is kept and never called.
-- **Zone ticks in `EntityHurtEvent`** (fixed with it): until 0.2.0-dev.32.8 only a zone spell's first tick raised an
-  `EntityHurtEvent`; the later ones lowered health unreported. kiln.combat held each pending hit a step and judged the
-  game's repeat rule in the next Pre, then put the hit back; after the zone's timer cleared the impact's hits in between,
-  the conclusion applied it. Repeats are now judged in their own step (left to the game) and a held hit that a Pre finds
-  to be a repeat is dropped as the game would have, so every tick that lands is reported once.
+- **Zone ticks in `EntityHurtEvent`.** Every landed tick of a zone spell raises `EntityHurtEvent` once (since
+  0.2.0-dev.32.9; before, only the first tick did and the later ones lowered health unreported). Repeats are judged in
+  their own step (left to the game), and a held hit that a Pre finds to be a repeat is dropped as the game would have, so
+  every tick that lands is reported once.
 - **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
   them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
   here; per-type amounts are also available directly as `EntityHurtEvent.DamageByType`.

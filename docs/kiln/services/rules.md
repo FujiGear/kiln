@@ -134,9 +134,9 @@ not new grants for everyone using Creative.
 - **Creative mode** is this service's too: `Creative.Set(player, on)` → `CreativeResult(Ok, On, Message)`,
   `Creative.IsOn`, `Creative.Players`, `Creative.Status()`, and the `/creative` command (docs/kiln/commands.md). It is
   the `creative` preset as one Kiln-owned rule set per player; it ends with off, a leave, or the world closing.
-- **NoClip** has its own switch here: `NoClip.Set(player, on)` → `NoClipResult(Ok, On, Reason, Message)`,
-  `NoClip.Of(player)` → `NoClipState`, `NoClip.Available`, `PlayerNoClipEndedEvent`, and the `/noclip` command (see
-  "NoClip" below).
+- **NoClip** has its own switch here: `NoClip.Set(player, on)` and `NoClip.SetQuietly(player, on)` (no routine chat
+  notices; since 0.2.0-dev.32.9) → `NoClipResult(Ok, On, Reason, Message)`, `NoClip.Of(player)` → `NoClipState`,
+  `NoClip.Available`, `PlayerNoClipEndedEvent`, and the `/noclip` command (see "NoClip" below).
 - `PlayerRulesChangedEvent` (tick thread): `Before`, `After`. `PlayerRules.FromJson` / `ToJson`, `With`, `Problems()`.
 
 ### As data
@@ -461,7 +461,7 @@ the hooked function, turns that one hook off):
   level, comfort and progress requirements, the water, and room for the output. Nothing is taken (the menu rolls its dry
   run back); the server pays the real craft as above. `CraftButtons` is on when the client has `stations.craft_ui` and
   kiln-items.dll's dry-run bridge at the first world (a later stand-down of the dry run is in kiln.log, not in
-  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. An older hook
+  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. Until 0.2.0-dev.31.32 a hook
   on the menu's status cache raised its value to the amount asked: that cache holds statuses (1 ready, 2 to 5 refused),
   not counts, so a refused Craft stayed refused and a ready Craft x10 was switched off. Nothing of the menu is hooked
   any more.
@@ -724,12 +724,11 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
   hooks. `NoClip.Set(player, true)` throws `KilnUnavailableException` without it; `Capabilities.Why("rules.noclip")`
   says why (a build without the signatures, character flight's hooks off, or the Creative Mode mod running: it flies the
   character itself, and Kiln's flight steps aside for it).
-- `NoClip.SetQuietly(player, on)` suppresses only the routine activation and deactivation chat notices.
-  `NoClip.Set(player, on)` and `/noclip` retain their routine notices. Both public methods share the same private
-  implementation; `Set` remains a single method, preserving inferred assignments such as `var toggle = NoClip.Set`.
-  Both methods return the same `NoClipResult`, including its message, and follow the same permission, policy,
-  rule ownership and collision-restoration rules. Safety notices accompanying `PlayerNoClipEndedEvent` (death, teleport or being
-  returned to open space, including after rejoining) are still sent even after a silent toggle.
+- `NoClip.SetQuietly(player, on)` (since 0.2.0-dev.32.9, mod API 0.2.37; PR #170 by bisdat) turns Kiln's switch on or off
+  without the routine activation and deactivation chat notices. `NoClip.Set(player, on)` and `/noclip` keep their
+  notices. Both return the same `NoClipResult`, including its message, and follow the same permission, policy, rule
+  ownership and collision-restoration rules. Safety notices that come with `PlayerNoClipEndedEvent` (death, teleport or
+  being returned to open space, including after rejoining) are still sent after a silent toggle.
 - `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client` or `denied`) when the server's rules.json does not
   allow it, when the player's game has no Kiln or has not confirmed the hook, or when another rule set says
   `NoClip = false` for the player. Turning it off never throws.
@@ -996,7 +995,7 @@ Kiln.Rules follows [the API contract](../modding/contract.md). `Rules`, `Creativ
   faster), and their values are bounded natively as well (boost speed 120 m/s, accelerations 100 m/s², sink x10).
   Glider steering writes only a finite pitch step and never raises the nose past 85 degrees; it never writes the
   glider's item data (shared by every player with that glider).
-- Crafting costs, pouring costs (beyond refilling) and health/stamina/mana regeneration rates are not rules yet (hook
+- Crafting costs, pouring costs (beyond refilling) and health/stamina/mana regeneration rates are not rules (hook
   points: docs/re/rules.md).
 - A hit still ends a glide (the game's own check on the glide's hit events), as does landing or water.
 - NoClip judges open space from the voxels (terrain and building blocks) at the character's knees, waist and head.
@@ -1005,8 +1004,6 @@ Kiln.Rules follows [the API contract](../modding/contract.md). `Rules`, `Creativ
 - NoClip does not work while the Creative Mode mod runs (Kiln's flight steps aside for that mod's own).
 - A client predicts its own costs and stamina: it may show a short dip that the server's rules undo.
 - Building outside a base also depends on the game's undo record for that player (docs/re/rules.md 2.2).
-- The foundations work (program wraps, typed hooks, the shared marked-write path) will replace the four native hooks
-  with typed hooks and wraps; the `PlayerRules` API stays.
 
 Host regression checks (no game required): `bash native/services/rules/test-glide-math.sh` and
 `bash native/services/rules/test-rules.sh`; managed rules tests: `dotnet test managed/tests/Kiln.Rules.Tests`.

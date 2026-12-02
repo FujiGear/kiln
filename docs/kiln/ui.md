@@ -2493,9 +2493,9 @@ catch (KilnUnavailableException e)
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
   `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
-  since 0.2.0-dev.32.6, 27054636 and, since 0.2.0-dev.32.8, 27063612; the builds and each one's values are the sigdb qualification, data checked by
-  `sigdb::qualified`) only. On 27054636 and 27063612 a chest, factory or altar whose lock needs an item stays closed (`Locked`): those
-  builds have no measured client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
+  since 0.2.0-dev.32.6, 27054636; since 0.2.0-dev.32.8, 27063612; the builds and each one's values are the sigdb
+  qualification, data checked by `sigdb::qualified`) only. On 27054636 and 27063612 a chest, factory or altar whose lock
+  needs an item stays closed (`Locked`): Kiln has no measured client copy of the lock's item state there and does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
@@ -2554,6 +2554,11 @@ catch (KilnUnavailableException e)
   user group's permissions, and a required item was used on the lock (the game's own replicated data, the same the HUD
   reads). The client may lag the server by a moment, so a disagreement waits a few frames, then ends with the client's
   reason (`NotOffered`, `NoPermission`, `Locked`). Stricter than either alone, never weaker.
+- **Client capabilities.** Each kind has its own row: `ui.entity_screens.chest`, `ui.entity_screens.factory` or
+  `ui.entity_screens.altar`. All three also need `ui.entity_screens.view`, the client's own offered-interaction and
+  permission checks. `ui.entity_screens.view_item` says whether Kiln can read the client's replicated item-used state
+  of a lock (`ClientInteractionLock.itemUsed`). It is qualified only on client 26430625. Without it, a lock requiring
+  an item is refused (`Locked`) even after the server's yes; other locks still use the normal checks.
 - **Refusals** (results, as above): `NotOffered` (no interaction now, or it opens another screen or none),
   `NotAnAltar` (an altar asked for something else), `Locked`, `NoPermission`, `NotConfirmed` (the game's target selection
   refused it, with the server's words, no answer came in about 10 seconds, or its yes came later than 2 seconds after
@@ -2586,8 +2591,8 @@ catch (KilnUnavailableException e)
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
   `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
-  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 and 27063612 (hosting; 27054636 since 0.2.0-dev.32.6, 27063612 since
-  0.2.0-dev.32.8) only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 (since 0.2.0-dev.32.6) and 27063612
+  (since 0.2.0-dev.32.8), for hosting only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
   `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
 - **Client-side capability rows:** `ui.entity_screens.view` qualifies the client's own interaction offer and permission
   checks. `ui.entity_screens.view_item` qualifies its copy of whether a lock's required item was used. Only client
@@ -2595,8 +2600,8 @@ catch (KilnUnavailableException e)
   whose lock needs an item stays closed (`Locked`), even after the server's yes.
   Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
 
-Not verified in a real game yet (static analysis of clients 26430625 and 27054636 and servers 26430253 and 27054986,
-and host tests only):
+Not verified in a real game (static analysis of clients 26430625, 27054636 and 27063612 and servers 26430253 and
+27054986, and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
 - a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
   host, near and far; the server's answer time;

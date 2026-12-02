@@ -200,7 +200,7 @@ public sealed class Swords : Mod
 }
 ```
 
-**Status as of 0.2.0-dev.32.9:** the store, the matching and the API are proven by unit tests against a fake of the game's
+**Evidence:** the store, the matching and the API are proven by unit tests against a fake of the game's
 items (`managed/tests/Kiln.Saves.Tests`), and read the game through kiln.items' item instances (kiln.items v4:
 stamps, locations, save-record fields, the tracker; `InstanceGame.cs`). On a server whose kiln.items has no v4, or has
 the feature off, every call but `Key` throws `KilnUnavailableException("saves.instance_data")` naming `items.instances`

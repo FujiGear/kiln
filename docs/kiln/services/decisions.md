@@ -19,7 +19,7 @@ Events.On<PlayerEquippingEvent>(e => { if (e.Change is SingleEquipmentChange { S
 Events.On<DecisionCompletedEvent>(e => Log.Info($"{e.Result.Id}: {e.Result.Status} {e.Result.Reason}"));
 ```
 
-The sample `mods/samples/decisions` does all four.
+The sample `mods/samples/Decisions` does all four.
 
 ## When the events come
 
@@ -119,7 +119,8 @@ and `AppliedHealth`.
   `Contents` as read in Pre. This is the game's per-slot program, not an atomic set: on allow the game checks the
   inventory again and equips slot by slot.
 - `SetEquipmentChange` is the shape of a Kiln set request (kind 18, which kiln.items files through `enqueue_native`):
-  one decision for the whole set. 0.2.0-dev.32.9 declares its records only; no set operation of Kiln files one yet.
+  one decision for the whole set, filed by `Items.EquipSet` before its transaction runs. Canceling the event stops
+  the set.
 - Only these inputs wait the step; a player's other client actions do not, while only a typed listener holds.
 - A held input belongs to the player who sent it: if they leave (and another player gets the same entity id), or the
   world stops, before the answer is carried out, nothing is applied to anyone. An item that left the inventory while

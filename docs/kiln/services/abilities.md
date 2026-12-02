@@ -524,7 +524,7 @@ else if (p.Ok)
 | `CombatPreview.PreviewSpell(actor, staff, spell, spellRank, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | the preview; a refusal is a result: `StaleContext` (with the current revision), `StaleStaff` (the ref names no item or another one now), `NotOwned` (not in the caster's inventories or storages), `NotAStaff`, `NotASpell`, `NotAPlayer` |
 | `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`) |
 
-What the preview maps in 0.2.0-dev.32.9:
+What the preview maps:
 - **The hit's damage per kind**, as the game writes a cast's `Damage` config (docs/re/abilities.md section 2): the staff's
   power at the staff instance's level plus the spell's power at its level (`spellRank`, 0: the spell item's own), each
   `int(int(10 x 0.15 x level + 10) x dmgMod x speedMod)` (Kiln.Content's damage solver, `GearStats.PowerAt`), times the
@@ -537,8 +537,9 @@ What the preview maps in 0.2.0-dev.32.9:
 Not mapped yet (each a `NotMapped` gap with its reason): what the game's damage code (`ApplyDamage`) does after the config:
 the caster's attributes (magic damage, the attribute a spell scales with, from gear, talents and effects), critical hits
 (chance, factor, damage), armour and susceptibility; how many hits one cast makes (projectiles, areas, periodic and summoned
-damage) and so the damage per cycle; when the next cast can start (a sequence's length is not that interval). The preview does not map these in 0.2.0-dev.32.9. For an actual hit,
-[Combat.OnDamageCalculated](combat.md#damage-calculation) exposes the game's damage calculation; it does not predict a cast.
+damage) and so the damage per cycle; when the next cast can start (a sequence's length is not that interval). The preview
+does not compute those metrics. To read the parts of an actual hit, use
+[`Combat.OnDamageCalculated`](combat.md#damage-calculation) (since 0.2.0-dev.32.9, mod API 0.2.37); it is not a preview.
 
 Where this differs from the issue's sketch: the class is `CombatPreview` in Kiln.Abilities (Kiln.Combat sits below
 Kiln.Items and the registries it reads); `spellRank` is the spell's level; the target is `SpellTargetProfile.Neutral`

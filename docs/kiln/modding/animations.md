@@ -514,8 +514,8 @@ A copied client folder also holds the models; a server skips them by their type.
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
-- `Define(PlayerAnimState)`: a state from code. It can never change the running game, and in this release it is not
-  built: the result is `Refused`, "definitions from code are not available in this build; write the state in
+- `Define(PlayerAnimState)`: definitions from code are not supported and cannot change the running game. The result
+  is `Refused`, with the reason "definitions from code are not available in this build; write the state in
   assets/player-states.json". Put your states in the file.
 
 ### Limits

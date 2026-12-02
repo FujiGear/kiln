@@ -40,10 +40,13 @@ public sealed record ActionSpeedStatus(bool Sequence, bool Graph, bool BowTiming
 /// between frames above <see cref="MeleeSamplingAbove"/> (the game's own box colliders; contacts go into the original impact
 /// before damage, so block and repeat-hit rules apply), and sends the effective rates to joined clients itself.
 /// Each mod's values are its own; across mods they multiply, clamped to [<see cref="Min"/>, <see cref="Max"/>]; a mod's
-/// values go when it unloads. At 1.0 everywhere nothing is scaled. Players only in this version.</summary>
+/// values go when it unloads. At 1.0 everywhere nothing is scaled. Players only.</summary>
 /// <remarks>
 /// <para>Since Kiln 0.2.0-dev.31.30 (mod API 0.2.28). Kiln provides the mechanism; which multipliers to use is the mod's
 /// choice, and nothing changes in a game until a mod sets a value.</para>
+/// <para>Since 0.2.0-dev.32.9 (mod API 0.2.37) a mod can also set a multiplier per weapon category
+/// (<see cref="SetCategory"/>, <see cref="SetCategoryDefault"/>, <see cref="GetEffective"/>) and read what the game's own
+/// speed skills do to a weapon's combo (<see cref="GameComboSpeedOf"/>).</para>
 /// <para>What is classified: a player's light and heavy melee attacks and their combos (a melee weapon's Primary and
 /// Heavy triggers), tool swings (axes, pickaxes and the other tools, their skill swings included), and a bow's draw and
 /// shot (while the player's ranged weapon is a bow; staffs and wands keep their timing). Blocks, dodges, spells, a
@@ -202,13 +205,17 @@ public static class ActionSpeed
     /// own speed skills").</remarks>
     /// <param name="player">The player (its unlocked nodes: <c>Progression.UnlockedNodes</c>).</param>
     /// <param name="weapon">The weapon.</param>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     public static GameComboSpeed? GameComboSpeedOf(EntityId player, ItemId weapon) => ActionSpeedCombo.Of(player, weapon);
 
     /// <summary>The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the
-    /// weapon's combo. Tick thread.</summary>
+    /// weapon's combo. At most 1,024 distinct non-zero ids are used. Tick thread.</summary>
     /// <param name="weapon">The weapon.</param>
     /// <param name="skillNodes">Skill node ids taken as unlocked; none: the default combo (factor 1).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="skillNodes"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     public static GameComboSpeed? GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) =>
         ActionSpeedCombo.With(weapon, skillNodes);

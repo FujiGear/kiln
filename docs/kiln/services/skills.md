@@ -22,7 +22,7 @@ Evidence and layouts: `docs/re/abilities.md` §4 "Expanding the skill tree".
 | Native | `native/services/skills/` → `kiln/services/kiln-skills.dll` (`skills.cpp` service and hooks, `tree.cpp` the resource builder, `shadow.cpp` the shadow table) |
 | Managed | `managed/services/Kiln.Skills/` → `kiln/host/Kiln.Skills.dll` (`GameTree`, `Skills`, `TalentTree`, ...; started by Kiln: `Kiln.SkillsStartup`) |
 | Test | `mods/tests/skills-test/` (PASS / FAIL lines; fresh boot 55/0 with `shadownet.py`, the fake client for the client sync) |
-| Sample | `mods/samples/SkillTreeSample/` (two nodes in the game's tree, the Kiln tree "Ember Arts") |
+| Sample | `mods/samples/SkillTreeSample/` (two nodes in the game's tree, the Kiln tree "Ember Arts"); `mods/samples/TalentLoadout/` (`ClientSkills.Unlock` and `ResetAll`, hosted worlds only; since 0.2.0-dev.32.9, mod API 0.2.37) |
 
 The cost of the game's own nodes is also a registry field since 0.2.0-dev.32: `skills.cost` of `game:skill_<node id>`
 ([registries/skills.md](../modding/registries/skills.md)), with the nodes' levels, kind, class and unlocked ability
@@ -324,10 +324,9 @@ build, a fault), every member but `Available` throws `KilnUnavailableException` 
 `ClientSkills.Unlock(node)`, `ClientSkills.Unlearn(node)` and `ClientSkills.ResetAll()` (since 0.2.0-dev.32.9, mod API
 0.2.37, `Kiln.Skills`; native `kiln.client.skill_input` v1 in kiln-core, `native/core/abi/services/kiln_client_skill_input.h`)
 send one skill request for the local player **through the player's own input, exactly as the game's skill screens send
-it**. Hosted worlds support successive requests with exact consumed-version confirmation. Joined requests are unavailable
-(row `client.skill_input`, reason `session`): they lack the per-action acknowledgement required for safe writes.
-**Joined talent-loadout application is not supported** (a joined client has no proven per-action acknowledgement).
-The server, hosted or dedicated, handles a sent request as the player's own click: it checks the node, its
+it**, in a hosted world: successive requests work, each confirmed by the hosted world's consumed version. A joined client
+is refused (row `client.skill_input` is off there, reason `session`): Kiln has no per-action acknowledgement path for it.
+The hosted world's server handles the request as the player's own click: it checks the node, its
 links and the skill points, and pays the Runes an unlearn or a reset costs from the bag, the base's chests (and Kiln's
 respec sources), or refuses. Kiln adds no rule: what to unlock is the mod's choice (a talent loadout manager, kiln#175).
 This is the path for a real player; `GameTree.GameRequest` refuses a player with a client (the game's queued input replaces
@@ -336,8 +335,8 @@ a server-side write) and stays a clientless lab tool.
 | Member | What |
 |---|---|
 | `ClientSkills.CanRequest` | a game client whose build Kiln proved the path on (row `client.skill_input`); never throws |
-| `Unlock(node)`, `Unlearn(node)`, `ResetAll()` | queue one request: `ClientSkillRequestResult` `Ok`, `Reason`, `Refusal` (`Busy`, `Stale`, `ModUnloaded`, `Rejected`), `Request`; node 0 throws; the row off throws `KilnUnavailableException` |
-| `ClientSkillRequest` | `Id`, `Action`, `Node`, `State`, `IsFinal`, `Version` (what Kiln wrote), `Messages` (distinct observation steps since writing, not proof of delivery), `ConfirmedByHost` (only `Consumed`), `Cancel()` (queued only) |
+| `Unlock(node)`, `Unlearn(node)`, `ResetAll()` | queue one request: `ClientSkillRequestResult` (`Ok`, `Reason`, `Refusal`: `ClientSkillRefusal` `None`, `Busy`, `Stale`, `ModUnloaded` or `Rejected`; `Request`); node 0 throws; the row off throws `KilnUnavailableException` |
+| `ClientSkillRequest` | `Id`, `Action` (`ClientSkillAction`: `Unlock`, `Unlearn`, `ResetAll`), `Node`, `State` (`ClientSkillRequestState`, below), `IsFinal`, `Version` (what Kiln wrote), `Messages` (distinct observation steps since writing, not proof of delivery), `ConfirmedByHost` (only `Consumed`), `Cancel()` (queued only) |
 | `RequestHoldMessages` 60, `RequestQueueMilliseconds` 10000 | observation grace without confirmation (not an acknowledgement) and the queue's timeout |
 
 **One request at a time for the whole client** (every mod shares it): wait until `IsFinal`, then send the next one. A final
@@ -349,8 +348,8 @@ few steps late.
 | `Queued` | waiting: the player's own last skill action may not have reached the server yet, or the game's input is not running (a loading screen); `TimedOut` after 10 s |
 | `Sent` | in the local player's input; every input message carries it |
 | `Consumed` | a host: the hosted world's server ran it (its consumed version is the request's): paid and done, or refused |
-| `Applied` | reserved for a joined client; not reached while joined requests are refused: the skill data the server sends back (`PlayerSkillsUi`) changed after the request went out |
-| `Delivered` | on a host: unchanged for 600 observation steps, without confirmation; despite its name, delivery and execution remain unknown and it does not authorize replacing the action |
+| `Applied` | reserved for a joined client (the skill data the server sends back, `PlayerSkillsUi`, changed after the request went out); not reached while joined requests are refused |
+| `Delivered` | unchanged for 600 observation steps on a host, without confirmation; despite its name, delivery and execution remain unknown and it does not authorize replacing the action |
 | `Superseded` | the player's own skill action replaced it before confirmation (or the player respawned); it may or may not have run, including on a host if the consumed-version sample was missed |
 | `TimedOut`, `Cancelled` | queued too long; cancelled while queued, its mod unloaded, its client world stopped |
 
@@ -401,9 +400,9 @@ async Task Done(ClientSkillRequestResult r)
 
 The whole sample: `mods/samples/TalentLoadout` (Ctrl+Shift+7 saves the nodes you have, Ctrl+Shift+8 applies them).
 kiln.log names each request's states (`client.skill_input: request 4 sent: unlock node 0xc01ee111 in player 72's input,
-version 5321`, then `... consumed ...`, or `... delivered ...` when the hosted world's consumed version never confirmed it).
+version 5321`, then `... consumed ...` on a host, or `... delivered ...` after 600 observation steps without confirmation).
 Builds: game client 27054636 and 27063612 (the old client 26430625 has the same code, but kiln.client's input observation
-is off there in 0.2.0-dev.32.9). **Not checked in a real game yet**: host tests of the rules against a stand-in client and
+is off there). **Not checked in a real game yet**: host tests of the rules against a stand-in client and
 server with the game's rules, and static checks of the three clients; tell us what you see. C: `kiln.client.skill_input`
 v1 (`submit`, `status`, `cancel`; any thread; the first submit hooks the input observation if nothing did yet).
 

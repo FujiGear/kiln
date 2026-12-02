@@ -409,7 +409,7 @@ KilnResult rc = build->grid_for_session(owner, session, (KilnStr){ "voxel", 5 },
   running game matches one of Kiln's exact engine profiles (dedicated server 26430253, client 26430625) with its write
   gate, and kiln.world's `game_world_session` is there; its text names the profile. Otherwise it is unavailable,
   `symbol-missing`, with the check that failed, and the member answers `KILN_ERR_UNAVAILABLE`.
-- **Not yet.** Reading and writing cells from task threads are not available in 0.2.0-dev.32.9: use `read` and `write` on the
+- **Tick-thread cells.** Reading and writing cells from task threads are not supported: use `read` and `write` on the
   tick. Nothing here keeps Kiln save regions.
 
 ## Lab results (lab `build`, a copied world, no player)

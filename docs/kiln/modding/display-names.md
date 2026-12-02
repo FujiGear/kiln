@@ -18,7 +18,7 @@ Each name is the first of these that has one:
 1. **Game**: the game's own text. On a game client it is in the game's text language (German on a German client),
    read from the game's data; `DisplayNameIn(language)` asks for another language the game ships. A dedicated
    server's data has no texts (see [What a server can name](#what-a-server-can-name)).
-2. **Catalog**: the English names Kiln ships with itself: its item catalog (4,390 items since 0.2.0-dev.32.7: the game data of Enshrouded Patch #2 plus the items older builds
+2. **Catalog**: the English names Kiln ships with itself: its item catalog (4,390 items since 0.2.0-dev.32.8: the game data of Enshrouded Patch #2 plus the items older builds
    still have; 4,262 before) and its creature catalog.
 3. **Mod**: the name the mod that added the thing gives it in its definition (`displayName`, or its `texts` in the
    player's language): kiln.content's new items, gamedata perk and buff clones, Kiln quests.
@@ -143,7 +143,7 @@ other `DisplayName`:
   it as a `string` without a warning, and the record's constructor, `init` and `with { DisplayName = ... }` still take
   null. What they take is the name the record is made with (the catalog's), the start of the chain.
 - A check for null or "" no longer finds anything: test `DisplayNameSource != DisplayNameSource.Derived` to know whether
-  anything names the thing. A mod built before this release that falls back to its own names when the old member is
+  anything names the thing. A mod built before 0.2.0-dev.31.35 that falls back to its own names when the old member is
   null or "" now gets Kiln's name instead (a derived one when nothing names the thing).
 - `ItemInfo.Label` stays, as the same name as `ItemInfo.DisplayName`.
 - Kiln's own lookups by name (`Items.Lookup`, `Items.Search`, the creature and template lookups) still match the

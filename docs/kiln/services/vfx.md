@@ -113,7 +113,7 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   could not be read from its archive; `AccountingMismatch` when the counts do not add up or a Kiln resource cannot be verified. The record walk checks the
   map value against the resource-table capacity and rechecks the table descriptor before copying. A served-size above the
   fixed 1 MiB sanity bound is not copied; this bound is not a measurement of a game allocation's length.
-  Nothing here changes the game: a larger table (4,096) is not available in 0.2.0-dev.32.9.
+  This budget only reports the running game's table; it does not enlarge it.
 - **Defining with an answer.** The game lists its VFX once, before any mod loads. So a VFX is `Registered` in this process only
   when this start built that block with that content (from the mod's blocks files, its baked file, or a definition stored at an
   earlier start) and kiln.vfx found it in the game's table, by a read of the GUID map (never `vfx/Resolve`, which would acquire

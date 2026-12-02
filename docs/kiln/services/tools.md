@@ -208,8 +208,8 @@ No line at all on the server-world process while strokes are attempted (and `too
 means the tool's program never reached the game's terrain impact there: the action did not start (the building
 cursor refused the input), or its sequence spawned another program.
 
-Managed code reads this trace only through the capability text (0.2.0-dev.32.9). The native
-`KilnToolsStatus` carries the totals `dispatched` and `refused`; there is no typed managed access to them.
+Managed code reads this trace only through the capability text; it has no typed counter access. The native
+`KilnToolsStatus` carries the totals `dispatched` and `refused`.
 
 **Still unavailable:** the per-actor producer that separates backpack and magic-chest observations. Static qualification,
 filtering fixtures and native runner tests do not establish actual menu rendering, network behavior or the complete
