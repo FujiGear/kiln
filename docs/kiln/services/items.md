@@ -429,7 +429,28 @@ if (Items.PickupMovesAvailable)
   the sigdb feature; status2 bit `KILN_ITEMS_HAS_PICKUP_MOVE`). Otherwise the move is `Unavailable` and nothing moves (an older
   Kiln: "update Kiln"). C: `KILN_ITEMS_MOVE_AS_PICKUP` (0x20) on a move request.
 - Not seen in a real game yet: the popup on a player's screen (no game client in a lab); the PickupEvent itself and
-  Kiln.Gameplay's `ItemPickupEvent` are (lab `dev32-items-received`).
+  Kiln.Gameplay's `ItemPickupEvent` are (the lab below).
+
+### Lab results: items received and moves like a pickup (lab `dev32-itemsreceived-s1`, server 27054986 `d6037fd6…`, a lab bot)
+The published 0.2.0-dev.32.10 server pack with this lane's kiln.items, `mods/tests/items-received-test` and one lab bot
+player (tools/labbot); 34 PASS, 0 FAIL (`/mnt/Dongus/kiln-wave/dev32/out/items-received/lab/s1/lines.txt`):
+```
+PASS A: one ItemsReceivedEvent per item the loot-all moved, with its count (1 event(s))
+PASS A: each from the container (Inventory), with the game's pickup notice, not a mod's
+PASS A: the game's PickupEvent (ItemPickupEvent) for the wood, source = the container
+PASS B: one ItemsReceivedEvent of 5 from the container (... Inventory from 2372141516, by items-received-test)
+PASS B: a default move sends no pickup notice
+PASS B: no ItemPickupEvent for a default move (0)
+PASS C: the event says the game's pickup notice was sent
+PASS C: the game's PickupEvent: 1 ItemPickupEvent(s), source the container, 5 in all
+PASS C gear: one event with the same item entity 4967, Pickup, from the container
+PASS C gear: level 5, rarity Rare
+PASS D: Items.Give with Notify: Pickup (16 received 2 x Wood Logs (0x2b0cf1d5) Created, pickup, by items-received-test)
+PASS E: neither sent an event or a pickup notice
+PASS E: a move out of the player into another container: no event for the player
+```
+Not seen there: the game's walk-over pickup of a loose item (`Spawn.Item` at the bot's feet; the game did not collect it
+within 250 steps: a bot only moves when moved), crafting output and trades into a player, a hosted world.
 
 ## Renaming a container (v9, since 0.2.0-dev.30.3)
 `Items.SetContainerName(entity, name)` renames a chest or other container the way a player's Rename button does: on the

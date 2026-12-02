@@ -1217,5 +1217,8 @@ InventorySetup that is not an item entity (an item entity such as a worn backpac
 the PickupEvent fill (op item 0x08, amount 0x24, tx operator 0xE0, source 0xE4), takeItems (take-for-move 4, item entity
 0x20), removeItems' take (1), InventoryTxInit's last copies (setup knowledge 0xC0 → tx 0xD8, setup source 0xCC → tx 0xE4).
 
-**Not shown here:** a run (the lab for this lane: out/items-received/lab); the client side of the popup (a joined player's
-game shows "+N" for a PickupEvent its server sent, as for any pickup: not seen without a client).
+**Run [rt]:** lab `dev32-itemsreceived-s1` (server 27054986, one lab bot; docs/kiln/services/items.md "Lab results: items
+received"): the game's loot-all of a chest into the bot, a plain `Items.Move`, a move armed as a pickup (plain and gear) and
+gives, 34 PASS: an armed move's commit sent "ItemPickupEvent receiver 16 source 2372141516 item 2b0cf1d5 x5 slot 2026:0", a
+plain one none. **Not shown:** the client side of the popup (a joined player's game shows "+N" for a PickupEvent its server
+sent, as for any pickup: not seen without a client); a walk-over pickup by a bot (it does not move).
