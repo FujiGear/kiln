@@ -15,6 +15,7 @@ import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { AddReport, GameInstall, ModKind, ModSet } from "../../api/commands";
@@ -87,10 +88,12 @@ const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 
 /** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never
  *  wrapped one by one, and the rest go into the More menu. `acts`: the group (its children are what it shows); `measure`:
- *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render, when
- *  the bar's width changes, and when an action comes, goes or changes its width; a check that changes nothing renders
- *  nothing (only a changed count does). */
-function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[]): number {
+ *  every link, hidden, by name (data-link), for the width of the next one to come back; `moreOwn`: the More menu has
+ *  items of its own, so its button stays with every link on the bar (else the last link back takes the button's room).
+ *  Checked after every render, as the window is resized (before that frame is painted), when the bar's width changes,
+ *  and when an action comes, goes or changes its width; a check that changes nothing renders nothing (only a changed
+ *  count does). */
+function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[], moreOwn: boolean): number {
   const [fit, setFit] = useState(links.length);
   const n = Math.min(fit, links.length);
   // one step (a link fewer or one more) from the count this render shows; the next render takes the next step
@@ -107,8 +110,11 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     if (used > a.clientWidth + 0.5 && n > 0) setFit(n - 1);
     else if (n < links.length) {
       const next = m.querySelector<HTMLElement>(`[data-link="${links[n]}"]`);
+      // the last link back empties a menu that held only links: the More button goes, and its room is the link's
+      const more = n === links.length - 1 && !moreOwn ? a.querySelector(".k-mods-more")?.closest("[data-k-menu]") : null;
+      const freed = more && more.parentElement === a ? more.getBoundingClientRect().width + gap : 0;
       // the group on a line of its own when it has to: the whole bar's width is its room
-      if (next && used + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
+      if (next && used - freed + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
     }
   };
   useEffect(() => {
@@ -123,6 +129,10 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
       step.current();
     });
     watch.observe(el);
+    // the window resized: the fit is done before the frame is painted (the observers' steps come after it, so for one
+    // frame the actions would overflow the bar; Sol 12-02)
+    const resized = () => flushSync(() => step.current());
+    window.addEventListener("resize", resized);
     // the actions themselves: one that comes, goes or changes its width. Notes and Last adds show by their own state,
     // without a render of this list or a change of the bar's width (Sol 12-02: Notes (12) left Check for updates cut off)
     const widths = new WeakMap<Element, number>();
@@ -142,7 +152,7 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     track();
     const comings = new MutationObserver(() => { track(); step.current(); });
     comings.observe(group, { childList: true });
-    return () => { watch.disconnect(); sized.disconnect(); comings.disconnect(); };
+    return () => { watch.disconnect(); window.removeEventListener("resize", resized); sized.disconnect(); comings.disconnect(); };
   }, [bar, acts]);
   useLayoutEffect(() => step.current());
   return n;
@@ -379,7 +389,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const actsEl = useRef<HTMLDivElement>(null);
   const measureEl = useRef<HTMLDivElement>(null);
   const links = KEEP_ORDER.filter((l) => (l === "updates" ? mods.rows.length > 0 : l === "catalog" ? nexus : true));
-  const fit = useBarFit(barEl, actsEl, measureEl, links);
+  // the More menu's own items: the bulk switches (with mods listed) and the mod sets to restore
+  const bulkShown = mods.rows.length > 0 && !mods.error;
+  const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
+  const fit = useBarFit(barEl, actsEl, measureEl, links, bulkShown || sets.length > 0);
   const inline = links.slice(0, fit);
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
     : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
@@ -393,7 +406,6 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const barLink = (l: BarLink): ReactNode => l === "updates"
     ? <button type="button" className="k-link" disabled={checking} title={t("mods.list.checkUpdatesHint")} onClick={runUpdates}>{linkText(l)}</button>
     : <Link className="k-link" to={to[l]}>{linkText(l)}</Link>;
-  const sets = modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
   const setName = (s: ModSet): string => {
     const n = s.count ?? 0;
     if (s.action === "restore") return t("mods.list.setRestore");
@@ -417,7 +429,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       onSelect: () => restore(s),
     };
   };
-  const bulkItems: MenuItem[] = mods.rows.length > 0 && !mods.error ? [
+  const bulkItems: MenuItem[] = bulkShown ? [
     { label: filtered ? t("mods.list.shownOn", { count: planOn.change.length }) : t("mods.list.allOn", { count: planOn.change.length }), sep: true,
       disabled: !loaded || !planOn.change.length, title: bulkTitle(true), onSelect: () => setAll(true) },
     { label: filtered ? t("mods.list.shownOff", { count: planOff.change.length }) : t("mods.list.allOff", { count: planOff.change.length }),
@@ -428,7 +440,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ? { label: linkText(l), disabled: checking, title: t("mods.list.checkUpdatesHint"), onSelect: runUpdates }
       : { label: linkText(l), onSelect: () => navigate(to[l]) })),
     ...bulkItems,
-    ...(mods.error ? [] : sets.map((s, i) => restoreItem(s, i === 0))),
+    ...sets.map((s, i) => restoreItem(s, i === 0)),
   ];
 
   const foundStart = shown.findIndex((r) => r.found);

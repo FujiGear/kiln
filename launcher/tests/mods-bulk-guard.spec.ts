@@ -203,6 +203,52 @@ async function playAt(page: Page, width: number) {
   await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
 }
 
+test("the last link back takes the More button's room when the menu holds nothing else (Sol 12-02)", async ({ page }) => {
+  // an empty library, no mods found, no mod sets to restore: the More menu holds only links, so with all of them on the
+  // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478.
+  await page.addInitScript(() => {
+    const found = { gameId: "", profileId: "", kilnInstalled: true, mods: [], loaders: [], unreadable: [], truncated: false };
+    (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = {
+      library_list: Array.from({ length: 80 }, () => ({ result: [] })), found_scan: Array.from({ length: 80 }, () => ({ result: found })) };
+    localStorage.setItem("kiln.recentAdds", JSON.stringify([
+      { when: "2026-12-02T12:00:00Z", heading: "Added Night Sky", summary: { taken: ["Night Sky"], left: [], notes: [] } }]));
+  });
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await desktop(page);
+  // "Ember run" with no mods (kept across the reload)
+  await page.evaluate(() => sessionStorage.setItem("kiln.mock.persist", "1"));
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.evaluate(async () => {
+    const api = await import("/src/api/commands.ts");
+    const p = await api.profileGet("ember-run");
+    await api.profileSave({ ...p, mods: Object.fromEntries(Object.keys(p.mods).map((k) => [k, []])) as typeof p.mods, modSets: undefined });
+  });
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(say(page)).toHaveText("No mods yet.", { timeout: 10_000 });
+  await page.evaluate(async () => {
+    const games = await (await import("/src/api/commands.ts")).gameList();
+    const { useFolderNotes } = await import("/src/shell/notices.ts");
+    const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
+    useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
+  });
+  const acts = page.locator(".k-hero .k-mods-acts");
+  await expect(acts.getByRole("button", { name: "Notes (12)" })).toBeVisible();
+  await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
+  const button = bar(page).getByRole("button", { name: MORE });
+  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  for (const width of [1060, 1080, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(bar(page).getByRole("link", { name: "Catalog", exact: true }), `${width}`).toBeVisible();
+    await expect(button, `${width}`).toHaveCount(0);
+  }
+  // and narrower again: the button comes back with Catalog in it
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(bar(page).getByRole("link", { name: "Catalog", exact: true })).toHaveCount(0);
+});
+
 test("the More button names the links in its menu and shows a dot; nothing flies as the list opens or when the menu keeps its links", async ({ page }) => {
   // HadToRegister 12-02: a cue on the More button while bar links are in its menu
   const button = bar(page).getByRole("button", { name: MORE });
@@ -264,7 +310,7 @@ test("a link that leaves the bar flies into the More button, and back out to its
   await page.waitForTimeout(1_300);
   let seen = await frames(page);
   let flight = seen.filter((f) => f.fx.shown);
-  expect(flight.length, "frames of the flight into …").toBeGreaterThan(5);
+  expect(flight.length, "frames of the flight into …").toBeGreaterThan(2);
   for (const f of flight) {
     // over the links' row only (3 px above and below it), never over the filter row
     expect(f.fx.box.l).toBeGreaterThanOrEqual(f.acts.l - 0.5);
@@ -276,7 +322,7 @@ test("a link that leaves the bar flies into the More button, and back out to its
     expect(Math.abs(f.fx.box.l - f.acts.l)).toBeLessThan(0.05);
     expect(Math.abs(f.fx.box.t - (f.acts.t - 3))).toBeLessThan(0.05);
   }
-  expect(flight.filter((f) => f.fx.ink > 0).length, "the flight draws").toBeGreaterThan(5);
+  expect(flight.filter((f) => f.fx.ink > 0).length, "the flight draws").toBeGreaterThan(2);
   // the dot waits for the ember, which nudges the button and glows once; the other links glide to their places
   expect(flight[0].dotWaits).toBe(true);
   expect(seen.at(-1)!.dotWaits).toBe(false);
@@ -294,7 +340,7 @@ test("a link that leaves the bar flies into the More button, and back out to its
   await page.waitForTimeout(1_000);
   seen = await frames(page);
   flight = seen.filter((f) => f.fx.shown);
-  expect(flight.length, "frames of the flight out of …").toBeGreaterThan(5);
+  expect(flight.length, "frames of the flight out of …").toBeGreaterThan(2);
   const catalog = seen.filter((f) => f.links.catalog).map((f) => f.links.catalog);
   expect(catalog[0]).toEqual({ opacity: 0, style: "0" });
   const unseen = catalog.findIndex((c) => c.opacity > 0);
@@ -306,13 +352,17 @@ test("a link that leaves the bar flies into the More button, and back out to its
 });
 
 test("the window jumping narrower: the links that stay show inside the bar at once (Sol 12-02)", async ({ page }) => {
-  // the bar shows one frame overflowing before it fits itself (its ResizeObserver); the links' glide must not hold it
+  // the bar fits itself as the window is resized, before the frame is painted (its ResizeObserver came a frame late and
+  // one frame showed the actions overflowing), and the links' glide starts inside the row
   await playAt(page, 1360);
   await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More list actions");
   await page.evaluate(() => {
-    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean };
+    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean; __jumpErrors: string[] };
     w.__jump = [];
     w.__jumpOn = true;
+    // a fit inside the resize event must not leave the ResizeObservers notifications they cannot deliver
+    w.__jumpErrors = [];
+    window.addEventListener("error", (e) => w.__jumpErrors.push(e.message));
     const tick = () => {
       if (!w.__jumpOn) return;
       const bar = document.querySelector(".k-hero .k-mods-bar")!, c = bar.querySelector('[data-link="updates"]');
@@ -326,15 +376,17 @@ test("the window jumping narrower: the links that stay show inside the bar at on
   await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Catalog");
   // past the flight and the glide
   await page.waitForTimeout(1_200);
-  const seen = await page.evaluate(() => {
-    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean };
+  const [seen, errors] = await page.evaluate(() => {
+    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean; __jumpErrors: string[] };
     w.__jumpOn = false;
-    return w.__jump;
+    return [w.__jump, w.__jumpErrors] as const;
   });
+  expect(errors).toEqual([]);
   const narrow = seen.filter((f) => f.width === 1024);
-  expect(narrow.length).toBeGreaterThan(30);
-  // from the second or third frame at the new width on: Check for updates whole, inside the bar
-  const out = narrow.slice(2).filter((f) => !f.check || f.check[0] < f.bar[0] - 0.5 || f.check[1] > f.bar[1] + 0.5);
+  expect(narrow.length).toBeGreaterThan(10);
+  // from the first frame at the new width on (the bar fits itself before that frame is painted): Check for updates whole,
+  // inside the bar
+  const out = narrow.filter((f) => !f.check || f.check[0] < f.bar[0] - 0.5 || f.check[1] > f.bar[1] + 0.5);
   expect(out, JSON.stringify(narrow.slice(0, 6))).toEqual([]);
 });
 

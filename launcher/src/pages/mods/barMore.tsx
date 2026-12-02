@@ -42,7 +42,7 @@ export interface GenieRefs {
 const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
 
 /** The genie on one bar: what flies when (GenieWatch), the flights (GenieEngine), and the page side of both. Places are
- *  kept relative to the bar, as last seen (a link that leaves is drawn from where it was), and turned into page
+ *  kept relative to the actions row, as last seen (a link that leaves is drawn from where it was), and turned into page
  *  coordinates when drawn, so a list that scrolls or a bar that moves takes them along. */
 export class BarGenie implements GenieHost {
   readonly watch = new GenieWatch();
@@ -76,14 +76,16 @@ export class BarGenie implements GenieHost {
     this.record();
   }
 
-  /** Notes each bar link's place as seen now (a gliding link where it is drawn). */
+  /** Notes each bar link's place as seen now (a gliding link where it is drawn), from the actions row's right end and
+   *  top: the row is right-aligned, so a place kept from a wider window (the bar fits itself before a resized frame is
+   *  painted, before this sees it) is where the link would be now, had it stayed. */
   record(): void {
-    const bar = this.refs.bar.current, acts = this.refs.acts.current;
-    if (!bar || !acts) return;
-    const b = bar.getBoundingClientRect();
+    const acts = this.refs.acts.current;
+    if (!acts) return;
+    const a = acts.getBoundingClientRect();
     for (const el of acts.querySelectorAll<HTMLElement>("[data-link]")) {
       const id = el.dataset.link!, r = el.getBoundingClientRect();
-      this.places.set(id, { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height });
+      this.places.set(id, { left: r.left - a.right, top: r.top - a.top, width: r.width, height: r.height });
       if (!this.baselines.has(id)) this.baselines.set(id, baselineIn(el));
     }
   }
@@ -92,8 +94,8 @@ export class BarGenie implements GenieHost {
     const rel = this.places.get(id);
     if (!rel) return null;
     return () => {
-      const b = this.refs.bar.current?.getBoundingClientRect();
-      return b ? { ...rel, left: b.left + rel.left, top: b.top + rel.top } : null;
+      const a = this.refs.acts.current?.getBoundingClientRect();
+      return a ? { ...rel, left: a.right + rel.left, top: a.top + rel.top } : null;
     };
   }
 
