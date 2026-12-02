@@ -174,6 +174,11 @@ public:
         for (unsigned shift = 0; shift < 64; shift += 7) {
             uint8_t b = 0;
             if (!u8(&b)) return false;
+            // NetWriter emits canonical LEB128. Refuse overlong forms and bits beyond uint64_t before shifting.
+            if ((shift == 63 && (b & 0x7e)) || (shift && b == 0)) {
+                *bad = true;
+                return false;
+            }
             out |= static_cast<uint64_t>(b & 0x7f) << shift;
             if (!(b & 0x80)) {
                 *v = out;
@@ -299,7 +304,18 @@ inline Error decode(const uint8_t* data, size_t len, RichLine* out) {
         if (*p != 0) return fail(Error::trailing);
     for (const Node& n : line.nodes) {
         if (n.action != kNoAction && n.action >= line.actions.size()) return fail(Error::bad_action);
-        if ((n.flags & kHoverIndex) && n.hover_node >= line.nodes.size()) return fail(Error::bad_hover);
+        if (n.flags & kHoverIndex) {
+            if (n.hover_node >= line.nodes.size()) return fail(Error::bad_hover);
+            // An index denotes the referenced subtree's plain text, not a way around the string hover's byte cap.
+            size_t bytes = 0;
+            const uint8_t depth = line.nodes[n.hover_node].depth;
+            for (size_t i = n.hover_node; i < line.nodes.size(); ++i) {
+                const Node& h = line.nodes[i];
+                if (i != n.hover_node && h.depth <= depth) break;
+                if (h.kind != Kind::img) bytes += h.text.size() + (h.kind == Kind::key ? 2 : 0);  // [binding id]
+                if (bytes > kMaxHoverBytes) return fail(Error::bad_hover);
+            }
+        }
     }
     *out = std::move(line);
     return Error::none;

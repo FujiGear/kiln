@@ -181,7 +181,6 @@ internal static class ChatLinesCodec
             if (kind >= ActionCaps.Length) throw new NetFormatException("chatlines: unknown action kind");
             var value = ReadStr(ref r, ActionCaps[kind]);
             var ttl = r.UInt16();
-            if (value.Length == 0 && kind != ClickAction.WireCallback) throw new NetFormatException("chatlines: empty action");
             actions[i] = new ClickAction(kind, value, ttl);
         }
         if (maxAction >= count) throw new NetFormatException("chatlines: action index past the list");
@@ -218,10 +217,10 @@ internal static class ChatLinesCodec
         var hover = hoverIndex >= 0 ? "" : ReadStr(ref r, TextLimits.HoverBytes);
         var action = r.Byte();
         if (action != NoAction) maxAction = Math.Max(maxAction, action);
-        var children = r.VarUInt();
+        var children = ReadLength(ref r);
         if (children > TextLimits.Nodes) throw new NetFormatException("chatlines: too many components");
         var p = new Pending(kind, text, ChatTextStyle.FromFlags(new TextColor(color), (byte)(flags & 0x0F)), hover, hoverIndex, action);
-        for (var i = 0UL; i < children; i++) p.Children.Add(ReadComponent(ref r, depth + 1, ref nodes, ref textBytes, ref maxAction));
+        for (var i = 0; i < children; i++) p.Children.Add(ReadComponent(ref r, depth + 1, ref nodes, ref textBytes, ref maxAction));
         return p;
     }
 
@@ -256,8 +255,8 @@ internal static class ChatLinesCodec
         if (r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("chatlines: trailing bytes");
     }
 
-    // A strict string: canonical varint length (at most 3 bytes for these caps), valid UTF-8, no control characters.
-    internal static string ReadStr(ref NetReader r, int cap)
+    // Canonical varuint for this protocol's bounded lengths/counts; never let an overflowing count wrap to zero.
+    private static int ReadLength(ref NetReader r)
     {
         var n = 0;
         for (var shift = 0; ; shift += 7)
@@ -271,6 +270,13 @@ internal static class ChatLinesCodec
                 break;
             }
         }
+        return n;
+    }
+
+    // A strict string: canonical varint length (at most 3 bytes for these caps), valid UTF-8, no control characters.
+    internal static string ReadStr(ref NetReader r, int cap)
+    {
+        var n = ReadLength(ref r);
         if (n > cap) throw new NetFormatException($"chatlines: a string of {n} bytes (cap {cap})");
         string s;
         try { s = Strict.GetString(r.Raw(n)); }

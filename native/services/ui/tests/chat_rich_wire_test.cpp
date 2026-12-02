@@ -203,6 +203,21 @@ int main() {
         ok.node(0, "x", 0, 0, "", kNoAction, 0).u8(0);
         CHECK(dec(ok.b) == Error::none);
     }
+    // Canonical varuint lengths/counts only, as NetWriter writes them. An overflowing count must not wrap to zero.
+    {
+        auto p = one("x");
+        p[5] |= 0x80;  // owner length 3 written as 0x83 0x00
+        p.insert(p.begin() + 6, 0);
+        CHECK(dec(p) == Error::bad_varint);
+        p = one("x");
+        p.insert(p.end() - 2, 0x80);  // child count 0 written as 0x80 0x00
+        CHECK(dec(p) == Error::bad_varint);
+        p = one("x");
+        p.erase(p.end() - 2);  // child count 2^64, not zero
+        p.insert(p.end() - 1, 9, 0x80);
+        p.insert(p.end() - 1, 0x02);
+        CHECK(dec(p) == Error::bad_varint);
+    }
     // ---- component rules ----
     CHECK(dec(one(std::string(1024, 'a'))) == Error::none);
     CHECK(dec(one(std::string(1025, 'a'))) == Error::bad_string);
@@ -234,6 +249,10 @@ int main() {
         bad.u8(0).str("x").u8(kHoverIndex).u32(0).u16(2).u8(kNoAction).var(1);
         bad.node(0, "hover", 0, 0, "", kNoAction, 0).u8(0);
         CHECK(dec(bad.b) == Error::bad_hover);
+        W long_hover;
+        long_hover.u32(0x80000003u).u8(0).str("m");
+        long_hover.u8(0).str(std::string(513, 'x')).u8(kHoverIndex).u32(0).u16(0).u8(kNoAction).var(0).u8(0);
+        CHECK(dec(long_hover.b) == Error::bad_hover);  // index form cannot bypass the hover text cap
     }
     // ---- action rules ----
     auto with_action = [](uint8_t kind, size_t len) {
@@ -246,6 +265,7 @@ int main() {
     CHECK(dec(with_action(2, 4096)) == Error::none && dec(with_action(2, 4097)) == Error::bad_action);
     CHECK(dec(with_action(3, 2048)) == Error::none && dec(with_action(3, 2049)) == Error::bad_action);
     CHECK(dec(with_action(6, 1)) == Error::bad_action);
+    for (uint8_t kind = 0; kind < 6; ++kind) CHECK(dec(with_action(kind, 0)) == Error::none);
     CHECK(dec(one("x", 0, 0, "", kNoAction, 16)) == Error::none);
     CHECK(dec(one("x", 0, 0, "", kNoAction, 17)) == Error::too_many_actions);
 

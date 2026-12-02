@@ -277,6 +277,7 @@ internal static class TextLimits
 public sealed class ChatText
 {
     private static readonly IReadOnlyList<ChatText> NoChildren = Array.Empty<ChatText>();
+    private readonly HashSet<ClickAction> _actions = [];
 
     private ChatText(TextKind kind, string content, ChatTextStyle style, ClickAction? click, ChatText? hover, IReadOnlyList<ChatText> children)
     {
@@ -289,14 +290,15 @@ public sealed class ChatText
         var depth = 0;
         Nodes = 1;
         TextBytes = TextLimits.Utf8Length(content);
-        Actions = click is null ? 0 : 1;
+        if (click is not null) _actions.Add(click);
         foreach (var c in children)
         {
             depth = Math.Max(depth, c.Depth);
             Nodes += c.Nodes;
             TextBytes += c.TextBytes;
-            Actions += c.Actions;
+            _actions.UnionWith(c._actions);
         }
+        Actions = _actions.Count;  // the wire stores shared action objects once, not once per referring component
         Depth = depth + 1;
         if (Depth > TextLimits.Depth) throw new ArgumentException($"rich text is nested {Depth} deep; at most {TextLimits.Depth}");
         if (Nodes > TextLimits.Nodes) throw new ArgumentException($"rich text has {Nodes} pieces; at most {TextLimits.Nodes}");

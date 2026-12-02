@@ -163,6 +163,17 @@ public sealed class ChatLinesProtocolTests : KilnTest
     }
 
     [Fact]
+    public void Overlong_and_overflowing_child_counts_do_not_become_empty_trees()
+    {
+        var body = Encode(ChatText.Of("x"));
+        // final bytes: children 0, actions 0
+        Assert.Throws<NetFormatException>(() => Decode([.. body[..^2], 0x80, 0x00, 0x00]));
+        Assert.Throws<NetFormatException>(() => Decode([.. body[..^2], .. Enumerable.Repeat((byte)0x80, 9), 0x02, 0x00]));
+        // the native decoder tests this same overlong owner length in a complete, otherwise valid line
+        Assert.Throws<NetFormatException>(() => Decode([.. body[..5], 0x84, 0x00, .. body[6..]]));
+    }
+
+    [Fact]
     public void A_hover_given_as_a_component_index_reads_as_that_components_text()
     {
         // WIRE-DECISIONS 1: flag 0x10 = the hover is a u16 index into the pre-order component list
@@ -174,6 +185,42 @@ public sealed class ChatLinesProtocolTests : KilnTest
         var bad = new NetWriter();
         bad.Byte(0); Str(bad, "see"); bad.Byte(0x10).UInt32(0).UInt16(2).Byte(0xFF).VarUInt(0);
         Assert.Throws<NetFormatException>(() => Decode(Raw(bad.ToArray(), 0)));
+    }
+
+    [Fact]
+    public void Many_components_can_share_one_wire_action()
+    {
+        var children = Enumerable.Range(0, 17).Select(_ => Comp(0, "x", 0, [], action: 0)).ToArray();
+        var line = Decode(Raw(Comp(0, "", 0, children), 1));
+        Assert.Equal(17, line.Root.Children.Count);
+        Assert.All(line.Root.Children, c => Assert.Same(line.Root.Children[0].Click, c.Click));
+        Assert.Equal(1, line.Root.Actions);
+        _ = Encode(line.Root);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void Wire_action_values_have_a_byte_cap_not_a_minimum_length(byte kind)
+    {
+        var w = new NetWriter();
+        w.UInt32(0x80000001).Byte(0); Str(w, "kiln");
+        w.Raw(Comp(0, "x", 0, [], action: 0)).Byte(1).Byte(kind); Str(w, ""); w.UInt16(0);
+        var line = Decode(w.ToArray());
+        Assert.Equal("", line.Root.Click!.Value);
+        Assert.Equal(kind, line.Root.Click.WireKind);
+    }
+
+    [Fact]
+    public void An_index_hover_also_obeys_the_512_byte_plain_text_cap()
+    {
+        var w = new NetWriter();
+        w.Byte(0); Str(w, new string('x', 513)); w.Byte(0x10).UInt32(0).UInt16(0).Byte(0xFF).VarUInt(0);
+        Assert.Throws<NetFormatException>(() => Decode(Raw(w.ToArray(), 0)));
     }
 
     [Fact]
