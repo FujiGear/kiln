@@ -87,8 +87,9 @@ const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 
 /** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never
  *  wrapped one by one, and the rest go into the More menu. `acts`: the group (its children are what it shows); `measure`:
- *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render and
- *  when the bar's width changes; a resize that changes nothing renders nothing (only a changed count does). */
+ *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render, when
+ *  the bar's width changes, and when an action comes, goes or changes its width; a check that changes nothing renders
+ *  nothing (only a changed count does). */
 function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[]): number {
   const [fit, setFit] = useState(links.length);
   const n = Math.min(fit, links.length);
@@ -111,9 +112,9 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     }
   };
   useEffect(() => {
-    const el = bar.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    // the width only: the bar's own height changes when its groups wrap, which a step just did
+    const el = bar.current, group = acts.current;
+    if (!el || !group || typeof ResizeObserver === "undefined") return;
+    // the bar: its width only (its own height changes when its groups wrap, which a step just did)
     let width = -1;
     const watch = new ResizeObserver((seen) => {
       const w = seen[seen.length - 1]?.contentRect.width ?? -1;
@@ -122,8 +123,27 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
       step.current();
     });
     watch.observe(el);
-    return () => watch.disconnect();
-  }, [bar]);
+    // the actions themselves: one that comes, goes or changes its width. Notes and Last adds show by their own state,
+    // without a render of this list or a change of the bar's width (Sol 12-02: Notes (12) left Check for updates cut off)
+    const widths = new WeakMap<Element, number>();
+    const sized = new ResizeObserver((seen) => {
+      let changed = false;
+      for (const e of seen) {
+        if (widths.get(e.target) !== e.contentRect.width) changed = true;
+        widths.set(e.target, e.contentRect.width);
+      }
+      if (changed) step.current();
+    });
+    const kids = new Set<Element>();
+    const track = () => {
+      for (const k of kids) if (k.parentElement !== group) { kids.delete(k); sized.unobserve(k); }
+      for (const k of group.children) if (!kids.has(k)) { kids.add(k); sized.observe(k); }
+    };
+    track();
+    const comings = new MutationObserver(() => { track(); step.current(); });
+    comings.observe(group, { childList: true });
+    return () => { watch.disconnect(); sized.disconnect(); comings.disconnect(); };
+  }, [bar, acts]);
   useLayoutEffect(() => step.current());
   return n;
 }

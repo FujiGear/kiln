@@ -89,14 +89,16 @@ test("links go into the menu Catalog first and Check for updates last: at 1024 i
     });
     await expect(acts.getByRole("button", { name: "Notes (12)" })).toBeVisible();
     await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
-    // the window narrowed to 1024 with both shown (the bar fits itself when its width changes): Load order went too,
-    // Check for updates stays
-    await page.setViewportSize({ width: 1100, height });
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await page.setViewportSize({ width: 1024, height });
-    await expect(acts.getByRole("button", { name: "Check for updates" }), `1024x${height}`).toBeVisible();
-    expect(await shown(), `1024x${height}`).toEqual(["updates"]);
+    // Notes came without a resize (Sol 12-02: the bar fitted itself only when its width changed, and Check for updates
+    // stayed cut off): Load order went too, Check for updates stays, all of it inside the bar
     await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Load order, Engines, Catalog");
+    expect(await shown(), `1024x${height}`).toEqual(["updates"]);
+    const check = acts.getByRole("button", { name: "Check for updates" });
+    await expect(check, `1024x${height}`).toBeVisible();
+    await expect.poll(async () => {
+      const [c, b] = [await check.boundingBox(), await bar(page).boundingBox()];
+      return !!c && !!b && c.x >= b.x - 0.5 && c.x + c.width <= b.x + b.width + 0.5;
+    }, { message: `1024x${height}: Check for updates inside the bar` }).toBe(true);
   }
 });
 
