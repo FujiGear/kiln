@@ -37,6 +37,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     private static WidgetsNative.Card _card;
     private static WidgetsNative.State _state;
     private static WidgetsNative.Input _input;
+    private static WidgetsNative.SlotLook _slotLook;
     private static readonly List<float> Widths = [];
 
     private static void Log(FormattableString s) { lock (Calls) Calls.Add(FormattableString.Invariant(s)); }
@@ -259,6 +260,23 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ItemSlotLook(WidgetsNative.SlotLook* look)
+    {
+        _slotLook = *look;
+        Log($"slot_look {look->X0} {look->Y0} {look->X1} {look->Y1}|{look->Image}|{look->RarityRgba:x8}|{look->Look}|{look->Corner}");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void HintBarSize(WidgetsNative.Hint* hints, uint count, float* w, float* h)
+    {
+        var parts = new string[count];
+        for (var i = 0; i < count; i++) parts[i] = $"{hints[i].Action}:{hints[i].Label}";
+        Log($"hints_size {string.Join(",", parts)}");
+        *w = count * 100 + 0.5f;
+        *h = 30;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void NextWidth(float w) => Widths.Add(w);
 
     // quiet slots (no log): what a frame costs the wrappers themselves
@@ -296,7 +314,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     private static void QuietWidth(float w) { }
 
     private readonly IKilnBackend _previous;
-    private readonly WidgetsNative.Table* _table;
+    private readonly WidgetsNative.Table* _table;  // a Table2: v1 and the members added in 0.2.0-dev.32.9
     private readonly UiDraw _ui = new();
 
     public WidgetsTests()
@@ -304,8 +322,8 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _previous = Backend.Current;
         FakeUiTable.Install();
         FakeUiTable.Table->Base.SetNextItemWidth = &NextWidth;
-        _table = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
-        _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        _table = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table2));
+        _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table2), Version = 1 };
         _table->Place = &Place;
         _table->GetState = &GetState;
         _table->GetInput = &GetInput;
@@ -333,6 +351,8 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _table->ItemSlot = &ItemSlot;
         _table->Meter = &Meter;
         _table->HintBar = &HintBar;
+        ((WidgetsNative.Table2*)_table)->ItemSlotLook = &ItemSlotLook;
+        ((WidgetsNative.Table2*)_table)->HintBarSize = &HintBarSize;
         FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
@@ -353,6 +373,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _card = default;
         _state = default;
         _input = default;
+        _slotLook = default;
     }
 
     public void Dispose()
@@ -415,6 +436,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         ["KilnUiWidgetState"] = typeof(WidgetsNative.State), ["KilnUiWidgetsInput"] = typeof(WidgetsNative.Input),
         ["KilnUiListState"] = typeof(WidgetsNative.ListState), ["KilnUiRow"] = typeof(WidgetsNative.Row),
         ["KilnUiCard"] = typeof(WidgetsNative.Card), ["KilnUiHint"] = typeof(WidgetsNative.Hint),
+        ["KilnUiSlotLook"] = typeof(WidgetsNative.SlotLook),
     };
 
     private static Type CType(string decl)
@@ -430,12 +452,17 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     {
         var api = Code[Code.IndexOf("typedef struct KilnUiWidgetsApi", StringComparison.Ordinal)..];
         var slots = SlotRegex().Matches(api).Select(m => (Return: m.Groups[1].Value, Name: m.Groups[2].Value, Args: m.Groups[3].Value)).ToList();
-        Assert.Equal(27, slots.Count);
+        Assert.Equal(29, slots.Count);  // v1's 27 (Table), then the two added in 0.2.0-dev.32.9 (Table2 after its V1)
         var fields = typeof(WidgetsNative.Table).GetFields(BindingFlags.Public | BindingFlags.Instance)
             .Where(f => f.Name != nameof(WidgetsNative.Table.Header))
-            .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table>(f.Name)).ToList();
+            .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table>(f.Name))
+            .Concat(typeof(WidgetsNative.Table2).GetFields(BindingFlags.Public | BindingFlags.Instance)
+                .Where(f => f.Name != nameof(WidgetsNative.Table2.V1))
+                .OrderBy(f => (long)Marshal.OffsetOf<WidgetsNative.Table2>(f.Name))).ToList();
         Assert.Equal(slots.Select(s => SlotNames.GetValueOrDefault(s.Name, Pascal(s.Name))), fields.Select(f => f.Name));
-        Assert.Equal(sizeof(ServiceHeader) + slots.Count * sizeof(nint), sizeof(WidgetsNative.Table));
+        Assert.Equal(sizeof(ServiceHeader) + 27 * sizeof(nint), sizeof(WidgetsNative.Table));
+        Assert.Equal(sizeof(ServiceHeader) + slots.Count * sizeof(nint), sizeof(WidgetsNative.Table2));
+        Assert.Equal(sizeof(WidgetsNative.Table), (int)Marshal.OffsetOf<WidgetsNative.Table2>(nameof(WidgetsNative.Table2.ItemSlotLook)));
         for (var i = 0; i < slots.Count; i++)
         {
             var (ret, name, args) = slots[i];
@@ -456,7 +483,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     public void The_structs_have_the_headers_sizes_and_offsets()
     {
         var sizes = SizeRegex().Matches(Header).ToDictionary(m => m.Groups[1].Value, m => int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
-        Assert.Equal(6, sizes.Count);
+        Assert.Equal(7, sizes.Count);
         foreach (var (c, n) in sizes) Assert.True(Marshal.SizeOf(CTypes[c]) == n, $"{c}: {Marshal.SizeOf(CTypes[c])} bytes, header {n}");
         Assert.Equal(88, sizeof(WidgetsNative.Input));
         Assert.Equal(48, sizeof(WidgetsNative.State));
@@ -464,7 +491,13 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.Equal(120, sizeof(WidgetsNative.Row));
         Assert.Equal(104, sizeof(WidgetsNative.Card));
         Assert.Equal(40, sizeof(WidgetsNative.Hint));
+        Assert.Equal(72, sizeof(WidgetsNative.SlotLook));
         static int At<T>(string f) where T : struct => (int)Marshal.OffsetOf<T>(f);
+        Assert.Equal(8, At<WidgetsNative.SlotLook>(nameof(WidgetsNative.SlotLook.X0)));
+        Assert.Equal(24, At<WidgetsNative.SlotLook>(nameof(WidgetsNative.SlotLook.Image)));
+        Assert.Equal(32, At<WidgetsNative.SlotLook>(nameof(WidgetsNative.SlotLook.RarityRgba)));
+        Assert.Equal(40, At<WidgetsNative.SlotLook>(nameof(WidgetsNative.SlotLook.Corner)));
+        Assert.Equal(56, At<WidgetsNative.SlotLook>(nameof(WidgetsNative.SlotLook.Reserved)));
         Assert.Equal(36, At<WidgetsNative.Input>(nameof(WidgetsNative.Input.PadHeld)));
         Assert.Equal(40, At<WidgetsNative.Input>(nameof(WidgetsNative.Input.Frame)));
         Assert.Equal(48, At<WidgetsNative.Input>(nameof(WidgetsNative.Input.DeviceFrame)));
@@ -542,6 +575,8 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         SameConsts(c, "KILN_UI_LIST_REQ_", "Req", "TOP", "REVEAL");
         SameConsts(c, "KILN_UI_LIST_", "List", "SELECTION_MOVED", "SCROLLED", "AT_TOP", "AT_BOTTOM", "FITS", "FOCUSED");
         SameConsts(c, "KILN_UI_ROW_", "Row", "CHEVRON", "SMALL_ICON");
+        SameConsts(c, "KILN_UI_SLOT_", "Slot", "HOVERED", "PRESSED", "FOCUSED", "SELECTED", "DISABLED");
+        Assert.Equal(5, c.Keys.Count(k => k.StartsWith("KILN_UI_SLOT_", StringComparison.Ordinal)));
         SameConsts(c, "KILN_UI_INPUT_", "Input", "LIVE", "PAD_CONNECTED", "POINTER_MOVED", "TEXT_ACTIVE");
         SameConsts(c, "KILN_UI_PAD_", "Pad", "A", "B", "X", "Y", "LB=PadLB", "RB=PadRB", "LT=PadLT", "RT=PadRT", "UP", "DOWN", "LEFT", "RIGHT",
             "START", "BACK", "LSTICK=PadLStick", "RSTICK=PadRStick");
@@ -803,6 +838,45 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _hintIndex = 0;
         Assert.Equal(-1, _ui.HintBar([]));
         Assert.Equal("hints ", Last);  // still kiln.ui's call: it takes a PlaceNextWidget meant for the bar
+    }
+
+    [Fact]
+    public void MeasureHintBar_answers_the_size_kiln_ui_draws_the_hints_with()
+    {
+        Assert.Equal((200.5f, 30f), _ui.MeasureHintBar([new(UiHintAction.Previous, ""), new(UiHintAction.Next, "Tabs")]));
+        Assert.Equal("hints_size 4:,5:Tabs", Last);
+        Assert.Equal((0f, 0f), _ui.MeasureHintBar([]));  // nothing to measure: no call
+        Assert.Equal("hints_size 4:,5:Tabs", Last);
+        Assert.Throws<ArgumentNullException>(() => _ui.MeasureHintBar(null!));
+    }
+
+    [Fact]
+    public void UiKit_ItemSlot_draws_item_slot_look_with_the_areas_state()
+    {
+        var k = new UiKit().Begin(_ui);
+        var image = new UiImage { Handle = 0xBEEF, Width = 64, Height = 64 };
+        UiItem item = new(10, 20, 64, 74, Hovered: true, Active: true, Focused: true, false, true, false, false, false);
+        k.NavVisible = false;
+        Assert.True(k.ItemSlot(10, 20, 64, 74, image, true, item, new Color(0x9b, 0x59, 0xd0), "1.2k"));
+        Assert.Equal("slot_look 10 20 64 74|48879|9b59d0ff|11|1.2k", Last);  // hovered | pressed | selected: no focus outline
+        Assert.Equal((uint)sizeof(WidgetsNative.SlotLook), _slotLook.Size);
+        k.NavVisible = true;
+        Assert.True(k.ItemSlot(10, 20, 64, 74, null, false, item with { Active = false }, disabled: true));
+        Assert.Equal("slot_look 10 20 64 74|0|00000000|21|", Last);  // hovered | focused | disabled
+        Assert.True(k.ItemSlot(0, 0, 47, 47, null, false, default));
+        Assert.Equal("slot_look 0 0 47 47|0|00000000|0|", Last);
+        // no input of its own: nothing laid out, no widget behind it
+        Assert.DoesNotContain(Calls, c => c.StartsWith("place", StringComparison.Ordinal) || c.StartsWith("slot ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_older_kiln_ui_widgets_without_the_new_members_draws_and_measures_nothing()
+    {
+        _table->Header.Size = (uint)sizeof(WidgetsNative.Table);  // v1's 27 members (0.2.0-dev.32.2 to 32.8)
+        Assert.True(UiWidgets.Available);
+        Assert.Equal((0f, 0f), _ui.MeasureHintBar([new(UiHintAction.Confirm, "OK")]));
+        Assert.False(new UiKit().Begin(_ui).ItemSlot(0, 0, 54, 54, null, false, default));
+        Assert.Empty(Calls);
     }
 
     [Fact]

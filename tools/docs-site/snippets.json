@@ -197,7 +197,11 @@
       "2": { "wrap": "method", "stubs": ["UiDraw ui", "UiKit k", "UiRect book", "UiScrollList _rows", "List<Stack> shown"],
              "types": ["public sealed record Stack(ItemId Item, long Count);"], "before": ["string _term = \"\";"] },
       "3": { "wrap": "method", "stubs": ["UiKit k", "int i", "float x0", "float x1", "float y", "float h", "Chest chest"],
-             "types": ["public sealed record Chest(string Name);"], "before": ["int _chosen = -1;"] }
+             "types": ["public sealed record Chest(string Name);"], "before": ["int _chosen = -1;"] },
+      "4": { "wrap": "method", "stubs": ["UiKit k", "float x0", "float y", "float side", "List<Slot> slots", "bool _dragging",
+             "bool PointerOver(float x, float y, float side) => false"],
+             "types": ["public sealed record Slot(ItemId Item, long Count);"], "before": ["int _chosen = -1;"] },
+      "5": { "wrap": "method", "stubs": ["UiDraw ui", "UiKit k", "UiRect foot", "UiHint[] Foot", "string _message"] }
     } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }

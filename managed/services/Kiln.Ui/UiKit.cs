@@ -5,7 +5,9 @@
 // inspector split (style.css .system-split), the book's head, the inspector's motif, captions with the diamond-tipped rule,
 // key and value pairs, wrapped and cut styled text in any colour token, the cut-name tip, the game's icons with Kiln's own
 // emblem where the art is missing, a mod's icon, state badges at a place, the thin scroll rail, clickable hand-drawn areas
-// with the game's hover and focus sounds, the boxed record tile, the focus ring and fill rules, and the empty state.
+// with the game's hover and focus sounds, the boxed record tile, the game's item slot drawn only (kiln.ui.widgets'
+// item_slot_look, the code ItemSlotTile draws with) for pages that handle drag and drop, the focus ring and fill rules, and
+// the empty state.
 // Sizes are UI units (1920x1080 = 1 unit a pixel) times the scale Begin takes; colours are the tokens in effect (a window's
 // UiDraw.TokenOverride included). Where the game's art or font is not there (a build without it, the first frames) every
 // piece draws Kiln's flat fallback. Render thread only, inside a draw callback.
@@ -21,7 +23,8 @@ namespace Kiln;
 /// list "book" beside a framed inspector, the book's head, captions with the diamond-tipped rule, key and value pairs, wrapped
 /// and cut text in the game's type styles, the game's icons (with Kiln's emblem where the art is missing), your mod's icon,
 /// badges, the thin scroll rail, clickable rows drawn by hand (with the game's hover and focus sounds), boxed record tiles,
-/// the focus ring and the empty state. Kiln's Keys, Server, Conflicts, Tools and Commands pages draw through this same
+/// item slots drawn by hand (<see cref="ItemSlot"/>), the focus ring and the empty state. Kiln's Keys, Server, Conflicts,
+/// Tools and Commands pages draw through this same
 /// class. Keep one per window and start it every frame:
 /// <code>
 /// private readonly UiKit _kit = new();
@@ -290,10 +293,34 @@ public sealed class UiKit
     public void IconOr(string path, float x, float y, float size, Color tint)
     {
         if (Icon(path, x, y, size, tint)) return;
+        Emblem(x, y, size, tint);
+    }
+
+    // Kiln's emblem in a size-pixel square: a diamond in a diamond, tinted (where a picture is missing: never a blank)
+    private void Emblem(float x, float y, float size, Color tint)
+    {
         float cx = x + size / 2, cy = y + size / 2;
         Diamond(cx, cy, size * 0.62f, tint);
         Diamond(cx, cy, size * 0.62f - U(4), TokenColor(UiToken.Panel));
         Diamond(cx, cy, size * 0.26f, tint);
+    }
+
+    /// <summary>
+    /// A picture's art fitted in a <paramref name="size"/>-pixel square at (<paramref name="x"/>, <paramref name="y"/>)
+    /// (<see cref="UiDraw.ImageTrimmed(UiImage, float, float)"/>: its transparent margin left out, its shape kept, centred;
+    /// an item's icon shows its placeholder while it loads), or Kiln's emblem tinted <paramref name="tint"/> where there is
+    /// none (null, an item's icon where item icons are not drawn, a freed picture). Moves the cursor.
+    /// </summary>
+    private void PictureOr(UiImage? picture, float x, float y, float size, Color tint)
+    {
+        var drawn = picture is not null && UiNative.HasGameUi && (picture.Item is not null ? Ui.ItemIconsAvailable : picture.Handle != 0);
+        if (!drawn)
+        {
+            Emblem(x, y, size, tint);
+            return;
+        }
+        At(x, y);
+        Draw.ImageTrimmed(picture!, size, size);
     }
 
     /// <summary>The design's small diamond, <paramref name="size"/> pixels across (the game's art, or a square).</summary>
@@ -336,18 +363,35 @@ public sealed class UiKit
     }
 
     /// <summary>A state badge (<see cref="UiDraw.StateBadge"/>) whose right edge is at <paramref name="right"/>, centred on
-    /// <paramref name="cy"/>; answers its left edge (where the text before it must end).</summary>
-    public float Badge(float right, float cy, string text, UiTone tone)
+    /// <paramref name="cy"/>, sized to its words at the player's text scale; answers its left edge (where the text before it
+    /// must end). <paramref name="maxWidth"/> pixels at most (0: any width; since 0.2.0-dev.32.9): longer words are cut with
+    /// "…".</summary>
+    public float Badge(float right, float cy, string text, UiTone tone, float maxWidth = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
-        // kiln.ui.widgets' badge: 9-unit padding, an 11-unit glyph, a 7-unit gap, the words at 17 units (widgets_state.h)
-        var (tw, th) = Measure(text, GameTextStyle.UiSecondary, 17);
-        var w = U(2 * 9 + 11 + 7) + tw;
+        if (maxWidth > 0 && BadgeWidth(text) > maxWidth)
+            text = Fit(text, GameTextStyle.UiSecondary, BadgeTextSize, Math.Max(0, maxWidth - U(BadgeChrome)));
+        var (tw, th) = Measure(text, GameTextStyle.UiSecondary, BadgeTextSize);
+        var w = U(BadgeChrome) + tw;
         var h = U(8) + Math.Max(th * 1.12f, U(11));
         Draw.PlaceNextWidget(right - w, cy - h / 2, right, cy + h / 2);
         Draw.StateBadge(text, tone);
         return right - w;
     }
+
+    /// <summary>The width in pixels <see cref="Badge"/> gives a badge with <paramref name="text"/> (its glyph, padding and
+    /// words at the player's text scale): to lay out what goes before it (a message cut to fit) before you draw it. Since
+    /// 0.2.0-dev.32.9.</summary>
+    public float BadgeWidth(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return U(BadgeChrome) + Measure(text, GameTextStyle.UiSecondary, BadgeTextSize).Width;
+    }
+
+    // kiln.ui.widgets' badge (widgets_state.h): 9-unit padding twice, an 11-unit glyph and a 7-unit gap around the words at 17
+    // units, which it draws at the player's text scale (an explicit size reaches the theme's text unscaled: the kit scales it)
+    private const float BadgeChrome = 2 * 9 + 11 + 7;
+    private float BadgeTextSize => 17 * (Tokens.TextScale > 0 ? Tokens.TextScale : 1);
 
     /// <summary>The thin scroll rail with the game's gold thumb at <paramref name="x"/> (its left) beside a region you scroll
     /// yourself, from <paramref name="y0"/> to <paramref name="y1"/>; nothing when <paramref name="scrollMax"/> is 0. A
@@ -444,6 +488,56 @@ public sealed class UiKit
         return fill;
     }
 
+    /// <summary>
+    /// The game's item slot over (<paramref name="x0"/>, <paramref name="y0"/>)-(<paramref name="x1"/>, <paramref
+    /// name="y1"/>) screen pixels, drawn only: <see cref="UiDraw.ItemSlotTile"/>'s look, from the same code (the slot's shape
+    /// and outline tinted by <paramref name="rarity"/>, <paramref name="icon"/> in it, the hover glow, the pressed look, a
+    /// <paramref name="selected"/> slot's gold outline, the focus outline while <see cref="NavVisible"/>, dimmed when
+    /// <paramref name="disabled"/>), with no input of its own: for slots whose clicks, drags and drops your page handles.
+    /// Give it your area's state: a <see cref="Hit"/>'s, or <see cref="UiDraw.LastItem"/> after your own drag source
+    /// (<c>item with { Hovered = true }</c> for the slot a drag is over). <paramref name="corner"/> is a count or a short
+    /// word on a dark plate in the slot's bottom right corner (<see cref="CountText"/>; null: none). No sound: <see cref="Hit"/>
+    /// plays them. False without kiln.ui.widgets (an older Kiln, a server). Since 0.2.0-dev.32.9.
+    /// </summary>
+    /// <example><code>
+    /// var (clicked, item) = k.Hit("##bag" + i, x, y, x + side, y + side);
+    /// k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(slot.Item), i == _chosen, item, corner: UiKit.CountText(slot.Count));
+    /// </code></example>
+    public bool ItemSlot(float x0, float y0, float x1, float y1, UiImage? icon, bool selected, in UiItem item, Color? rarity = null,
+        string? corner = null, bool disabled = false) =>
+        Draw.ItemSlotLook(x0, y0, x1, y1, icon, rarity, corner, SlotLookOf(selected, item, disabled, NavVisible));
+
+    /// <summary>ItemSlot's states as kiln.ui.widgets' KILN_UI_SLOT_* bits: hovered, pressed (held while the pointer is on it),
+    /// the focus outline only while navigation shows, selected, disabled.</summary>
+    internal static uint SlotLookOf(bool selected, in UiItem item, bool disabled, bool navVisible) =>
+        (item.Hovered ? WidgetsNative.SlotHovered : 0) | (item.Hovered && item.Active ? WidgetsNative.SlotPressed : 0) |
+        (item.Focused && navVisible ? WidgetsNative.SlotFocused : 0) | (selected ? WidgetsNative.SlotSelected : 0) |
+        (disabled ? WidgetsNative.SlotDisabled : 0);
+
+    private static readonly (double Size, string Unit)[] CountUnits = [(1e3, "k"), (1e6, "M"), (1e9, "B"), (1e12, "T")];
+
+    /// <summary>A count for a slot's corner (<see cref="ItemSlot"/>), short enough for a slot (five characters below 1,000
+    /// trillion), in the player's culture: up to 9,999 as it is, then thousands, millions, billions and trillions, with one
+    /// decimal below 100 (12.4k, 386k, 3.1M, 2B). A new string each call: keep it while the count stays the same.</summary>
+    public static string CountText(long count)
+    {
+        var c = CultureInfo.CurrentCulture;
+        if (count is > -10_000 and < 10_000) return count.ToString("N0", c);
+        var sign = count < 0 ? c.NumberFormat.NegativeSign : "";
+        var n = Math.Abs((double)count);
+        for (var i = CountUnits.Length - 1; i >= 0; i--)
+        {
+            var (size, unit) = CountUnits[i];
+            if (n < size) continue;
+            var v = n / size;
+            var digits = v < 99.95 ? 1 : 0;
+            v = Math.Round(v, digits, MidpointRounding.AwayFromZero);
+            if (v >= 1000 && i + 1 < CountUnits.Length) (v, unit, digits) = (Math.Round(n / CountUnits[i + 1].Size, 1, MidpointRounding.AwayFromZero), CountUnits[i + 1].Unit, 1);
+            return sign + v.ToString(digits == 1 ? "0.#" : "0", c) + unit;
+        }
+        return count.ToString("N0", c);
+    }
+
     // ---- the page's layout: a book and an inspector ----
 
     /// <summary>The book's share and the inspector's of <see cref="Split"/> (style.css .system-split: 1.46fr : 0.87fr) and
@@ -487,12 +581,14 @@ public sealed class UiKit
     {
         ArgumentNullException.ThrowIfNull(title);
         float x = book.X + U(33), y = book.Y + U(26), right = book.X + book.Width - U(33);
-        Text(x, y, title.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiScreenTitle, 46);
+        var caps = title.ToUpper(CultureInfo.CurrentCulture);
+        Text(x, y, caps, GameTextStyle.UiScreenTitle, 46);
         var th = LineHeight(GameTextStyle.UiScreenTitle, 46);
         if (!string.IsNullOrEmpty(counter))
         {
             var cy = y + th / 2 + U(4);
-            if (counterTone is { } tone) Badge(right, cy, counter, tone);
+            // a badge never runs into the title (a large text scale, a long translation): cut with "…" where it would
+            if (counterTone is { } tone) Badge(right, cy, counter, tone, Math.Max(U(60), right - x - Measure(caps, GameTextStyle.UiScreenTitle, 46).Width - U(24)));
             else
             {
                 // style.css .counter: 19 units, #d3c7a9 (the warm caption's colour, not the frames' gold)
@@ -550,15 +646,47 @@ public sealed class UiKit
     public float InspectorFootBottom(UiRect inspector) => inspector.Y + inspector.Height - U(InspectorFoot);
 
     /// <summary>The inspector's head: the motif (the game icon at <paramref name="iconPath"/>, or Kiln's emblem, over a warm
-    /// rule), a gold caption in capitals and the heading (43 units, up to two lines). Answers where its body starts.</summary>
+    /// rule), a gold caption in capitals and the heading (43 units, up to two lines). Answers where its body starts. An item's
+    /// icon or your mod's in the motif instead: <see cref="InspectorTop(UiRect, UiImage, string, string)"/>.</summary>
     public float InspectorTop(UiRect inspector, string iconPath, string caption, string heading)
     {
         ArgumentNullException.ThrowIfNull(iconPath);
         ArgumentNullException.ThrowIfNull(caption);
         ArgumentNullException.ThrowIfNull(heading);
+        var (px, py, size) = MotifPicture(inspector);
+        IconOr(iconPath, px, py, size, TokenColor(UiToken.Trim));
+        return InspectorHead(inspector, caption, heading);
+    }
+
+    /// <summary>
+    /// <see cref="InspectorTop(UiRect, string, string, string)"/> with a picture of yours in the motif instead of a game icon:
+    /// an item's icon (<see cref="Ui.ItemImage"/>), your mod's (<see cref="ModIcons.Image"/>), the game's art
+    /// (<see cref="UiGameArt.Image"/>) or a PNG of yours (<see cref="Ui.LoadImage(string)"/>), in full colour, its art fitted
+    /// in the motif's 61-unit square (the transparent margin left out); Kiln's emblem where it is null or not drawn here.
+    /// Answers where the body starts. Since 0.2.0-dev.32.9.
+    /// </summary>
+    /// <example><c>var y = k.InspectorTop(info, Ui.ItemImage(stack.Item), "Stored stack", Items.DisplayName(stack.Item));</c></example>
+    public float InspectorTop(UiRect inspector, UiImage? picture, string caption, string heading)
+    {
+        ArgumentNullException.ThrowIfNull(caption);
+        ArgumentNullException.ThrowIfNull(heading);
+        var (px, py, size) = MotifPicture(inspector);
+        PictureOr(picture, px, py, size, TokenColor(UiToken.Trim));
+        return InspectorHead(inspector, caption, heading);
+    }
+
+    // The inspector motif's picture square: 61 units, 2 in from the text's left, in the middle of the 102-unit motif.
+    private (float X, float Y, float Size) MotifPicture(UiRect inspector)
+    {
+        float x0 = inspector.X + U(35), y = inspector.Y + U(30), motif = U(102);
+        return (x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61));
+    }
+
+    // The rest of InspectorTop after the motif's picture: the warm rule under the motif, the caption, the heading.
+    private float InspectorHead(UiRect inspector, string caption, string heading)
+    {
         float x0 = inspector.X + U(35), x1 = inspector.X + inspector.Width - U(35), y = inspector.Y + U(30);
         var motif = U(102);
-        IconOr(iconPath, x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61), TokenColor(UiToken.Trim));
         Rule(x0, x1, y - U(4) + motif, UiToken.Divider, 0.8f);
         y += motif + U(12);
         Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);

@@ -32,7 +32,12 @@ static void abi() {
     CHECK(offsetof(KilnUiWidgetsApi, panel_end) == sizeof(KilnServiceHeader) + 19 * sizeof(void*));
     CHECK(offsetof(KilnUiWidgetsApi, list_begin) == sizeof(KilnServiceHeader) + 20 * sizeof(void*));
     CHECK(offsetof(KilnUiWidgetsApi, hint_bar) == sizeof(KilnServiceHeader) + 26 * sizeof(void*));
-    CHECK(sizeof(KilnUiWidgetsApi) == sizeof(KilnServiceHeader) + 27 * sizeof(void*));
+    // added in 0.2.0-dev.32.9, after v1's 27 (a caller checks header.size first)
+    CHECK(offsetof(KilnUiWidgetsApi, item_slot_look) == sizeof(KilnServiceHeader) + 27 * sizeof(void*));
+    CHECK(offsetof(KilnUiWidgetsApi, hint_bar_size) == sizeof(KilnServiceHeader) + 28 * sizeof(void*));
+    CHECK(sizeof(KilnUiWidgetsApi) == sizeof(KilnServiceHeader) + 29 * sizeof(void*));
+    CHECK(sizeof(KilnUiSlotLook) == 72 && offsetof(KilnUiSlotLook, x0) == 8 && offsetof(KilnUiSlotLook, image) == 24 &&
+          offsetof(KilnUiSlotLook, rarity_rgba) == 32 && offsetof(KilnUiSlotLook, corner) == 40 && offsetof(KilnUiSlotLook, reserved) == 56);
     // the records other lanes fill or read (B2's lists, D1's input snapshot)
     CHECK(sizeof(KilnUiWidgetsInput) == 88 && offsetof(KilnUiWidgetsInput, frame) == 40);
     CHECK(sizeof(KilnUiListState) == 72 && offsetof(KilnUiListState, scroll) == 36);
@@ -67,6 +72,21 @@ static void states() {
     CHECK(!l.disabled && l.focused && near(l.hover, 0.5f) && near(l.press, 0.25f) && near(l.alpha, 0.5f));
     l = ws::look_of(2, -1, false, KILN_UI_W_SELECTED | KILN_UI_W_ERROR, 0, 3);
     CHECK(l.selected && l.error && l.hover == 1 && l.press == 0 && l.alpha == 1);
+    // item_slot_look's states: hover and press whole, the focus outline, the chosen slot, never the error state
+    l = ws::slot_look_of(0, 1);
+    CHECK(l.hover == 0 && l.press == 0 && !l.focused && !l.selected && !l.disabled && !l.error && l.alpha == 1);
+    l = ws::slot_look_of(KILN_UI_SLOT_HOVERED | KILN_UI_SLOT_PRESSED | KILN_UI_SLOT_FOCUSED | KILN_UI_SLOT_SELECTED, 0.5f);
+    CHECK(l.hover == 1 && l.press == 1 && l.focused && l.selected && !l.disabled && !l.error && near(l.alpha, 0.5f));
+    l = ws::slot_look_of(KILN_UI_SLOT_HOVERED | KILN_UI_SLOT_PRESSED | KILN_UI_SLOT_FOCUSED | KILN_UI_SLOT_DISABLED, 1);
+    CHECK(l.disabled && l.hover == 0 && l.press == 0 && !l.focused && !l.selected && near(l.alpha, 0.48f));
+    {
+        const uint32_t slot[] = {KILN_UI_SLOT_HOVERED, KILN_UI_SLOT_PRESSED, KILN_UI_SLOT_FOCUSED, KILN_UI_SLOT_SELECTED, KILN_UI_SLOT_DISABLED};
+        uint32_t seen = 0;
+        for (uint32_t f : slot) {
+            CHECK((seen & f) == 0);
+            seen |= f;
+        }
+    }
     // colours
     CHECK(ws::alpha_times(0x112233ffu, 0.5f) == 0x11223380u);
     CHECK(ws::mix(0x000000ffu, 0xffffffffu, 0.5f) == 0x808080ffu);

@@ -368,6 +368,8 @@ right-aligned in that rectangle.
   Next E, Move the arrow keys, Scroll the wheel, Menu Insert, View Tab (Alt has none).
 - `Disabled` dims a hint that is not available now.
 - Make the list once (a field), not in the call: a list written in the call is a new one every frame.
+- `ui.MeasureHintBar(hints)` (since 0.2.0-dev.32.9) answers the size the row takes with this frame's key caps or glyphs,
+  so a foot can share its room with a message: [ui-kit.md](ui-kit.md#the-windows-foot).
 
 ```csharp
 private static readonly UiHint[] Foot =
@@ -449,7 +451,9 @@ private void DrawList(UiDraw ui, IReadOnlyList<Lantern> lanterns)
 
 `Card` is a picture with a small capitals caption, a title and a second line (`UiCardContent`). `ItemSlotTile` is the
 game's item slot with an icon in it, its shape and outline tinted by a rarity colour (null: the plain slot). Both answer
-true when clicked or activated. `Meter` is the game's loading bar filled to a fraction (0 to 1), with a label after it.
+true when clicked or activated. A page that handles its slots' input itself (drag and drop) draws the same slot with
+`UiKit.ItemSlot` ([ui-kit.md](ui-kit.md#item-slots-you-handle-yourself)). `Meter` is the game's loading bar filled to a
+fraction (0 to 1), with a label after it.
 
 ```csharp
 if (ui.Card("world", new UiCardContent { Caption = "World", Title = "Springlands", Subtitle = "4 players" })) Open();

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The mod UI kit's sample (docs/kiln/modding/ui-kit.md, 0.2.0-dev.32.9): a mod's own Ui.Screen drawn only with public API
 // (UiKit, the game-look widgets, UiScrollList, ModIcons.Image, UiGameArt.Image) so it looks like Kiln's own pages: the list
-// book with its head, search line, rows and foot beside the framed inspector, and a hint bar. Shell scenes (preview.sh
+// book with its head, search line, rows and foot beside the framed inspector (the mod's icon in its motif when nothing is
+// picked), backpack slots drawn by hand (UiKit.ItemSlot: a page that handles its own drag and drop), and the window's foot
+// shared by a message and the hint bar (UiDraw.MeasureHintBar). Shell scenes (preview.sh
 // --shell-scene ui-kit...): the stock view, the empty state of a search without matches, a controller (the focus fill on a
 // row) and the player's Kiln size at 150 % with the largest text scale. Not scored: the design has no plate for it.
 #pragma warning disable KILNX033 // the experimental surface, as a mod opts in
@@ -59,6 +61,16 @@ internal static unsafe class KitSample
 
     private static readonly IReadOnlyList<string> Tabs = ["Stock", "Chests", "Relays"];
 
+    // the backpack's slots beside the ledger (a real mod: the player's slots, Ui.ItemImage(slot.Item) as each icon; the preview
+    // has no item icons) and their corners, made once (UiKit.CountText makes a new string each call)
+    private static readonly long[] Bag = [240, 12_400, 0, 3, 1_250_000, 0];
+    private static readonly string?[] BagCorners = Array.ConvertAll(Bag, n => n > 0 ? UiKit.CountText(n) : null);
+    private static readonly Color Rare = Color.FromRgba(0x78a1dbff);
+
+    // the window foot's message, and the badge before it
+    private const string Message = "Read 14 bound chests a minute ago. Drag a stack onto a backpack slot to take it.";
+    private const string Synced = "Synced";
+
     private sealed class StockPage
     {
         private readonly UiKit _kit = new();
@@ -66,6 +78,8 @@ internal static unsafe class KitSample
         private bool _focusRow = true;  // the selected row takes the focus when the screen opens (Kiln's lists do)
         private int _tab, _sort;
         private bool _keep = true;
+        private int _bagChosen = 1;
+        private readonly ModIcon _icon = ModIcons.Default("kiln");  // a real mod: ModIcons.Of(Context.Id), kept in a field
         public string Search = "";
 
         public void Draw(UiDraw ui)
@@ -78,7 +92,22 @@ internal static unsafe class KitSample
             var rows = Array.FindAll(All, s => Search.Length == 0 || s.Name.Contains(Search, StringComparison.OrdinalIgnoreCase));
             Book(ui, k, book, rows);
             Inspector(ui, k, info, _list.Selected >= 0 && _list.Selected < rows.Length ? rows[_list.Selected] : null);
-            ui.PlaceNextWidget(area.X, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
+            Foot(ui, k, new UiRect(area.X, area.Y + area.Height - hintH, area.Width, hintH));
+        }
+
+        // The window's foot: a badge and a message on the left, cut where the hint bar (right-aligned, its measured width) begins.
+        private static void Foot(UiDraw ui, UiKit k, UiRect foot)
+        {
+            float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
+            var (barW, _) = ui.MeasureHintBar(Hints);
+            var barX = Math.Max(foot.X, right - barW);
+            var badgeW = k.BadgeWidth(Synced);
+            k.Badge(x + badgeW, cy, Synced, UiTone.Ok);
+            x += badgeW + k.U(12);
+            var shown = k.Fit(Message, GameTextStyle.UiControl, 21, Math.Max(0, barX - k.U(24) - x));
+            var (_, th) = k.Measure(shown, GameTextStyle.UiControl, 21);
+            k.Text(x, cy - th / 2, shown, GameTextStyle.UiControl, 21, UiToken.Sub);
+            ui.PlaceNextWidget(barX, foot.Y, right, foot.Y + foot.Height);
             ui.HintBar(Hints);
         }
 
@@ -153,7 +182,7 @@ internal static unsafe class KitSample
                 float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
                 if (s is null)
                 {
-                    var y0 = k.InspectorTop(info, "icons.baseInfo.iconFlameAltar", "Altar Ledger", "Your stock");
+                    var y0 = k.InspectorTop(info, ModIcons.Image(_icon), "Altar Ledger", "Your stock");  // the mod's own icon
                     k.Paragraph(x0, y0, x1 - x0, "Pick a stack to see where it is stored.", GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f);
                     return;
                 }
@@ -170,6 +199,17 @@ internal static unsafe class KitSample
                     float bx0 = c.WindowX, bx1 = c.WindowX + c.WindowWidth - k.U(14), y = c.WindowY - c.ScrollY;
                     y += k.Paragraph(bx0, y, bx1 - bx0, "Kept across your bound chests. Take a stack to your backpack, or pin it to keep it in view.",
                         GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
+                    // the backpack's slots, drawn by hand: the page handles their clicks (and would handle drags and drops)
+                    y = k.Divider(bx0, bx1, y, "Your backpack", "Drag a stack here");
+                    float side = k.U(54), slotGap = k.U(10);
+                    for (var i = 0; i < Bag.Length && bx0 + (i + 1) * side + i * slotGap <= bx1; i++)
+                    {
+                        var sx = bx0 + i * (side + slotGap);
+                        var (picked, slot) = k.Hit("##ledger.bag" + i, sx, y + k.U(8), sx + side, y + k.U(8) + side);
+                        if (picked) _bagChosen = i;
+                        k.ItemSlot(sx, y + k.U(8), sx + side, y + k.U(8) + side, null, i == _bagChosen, slot, i == 4 ? Rare : null, BagCorners[i]);
+                    }
+                    y += k.U(8) + side + k.U(UiKit.SectionGapUnits);
                     y = k.Divider(bx0, bx1, y, "In your chests", s.Where.Contains('·') ? s.Where[(s.Where.IndexOf('·') + 2)..] : "1 chest");
                     y = k.Pair(bx0, bx1, y, "Total", s.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture));
                     y = k.Pair(bx0, bx1, y, "Nearest chest", s.Where.Split(" · ")[0] + " · 12 m");

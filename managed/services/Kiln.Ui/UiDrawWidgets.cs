@@ -43,10 +43,13 @@ public sealed unsafe partial class UiDraw
     }
 
     // A kiln.ui image handle for a picture drawn about `units` UI units across (an item's icon is read at that size).
-    private static ulong ImageHandle(UiImage? image, float units)
+    private static ulong ImageHandle(UiImage? image, float units) => ImagePixels(image, units * UiGameLook.Scale.Scale);
+
+    // ... about `pixels` across.
+    private static ulong ImagePixels(UiImage? image, float pixels)
     {
         if (image is null) return 0;
-        if (image.Item is { } item) return ItemIcons.Handle(item, units * UiGameLook.Scale.Scale, out _, out _);
+        if (image.Item is { } item) return ItemIcons.Handle(item, pixels, out _, out _);
         return image.Handle;
     }
 
@@ -364,6 +367,32 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>
+    /// The size in pixels <see cref="HintBar"/> draws <paramref name="hints"/> with at the cursor: every hint, with the key
+    /// caps or controller glyphs of the device the player used last and its words (measure it each frame: the device
+    /// changes). For a foot that holds more than the bar (a message, a badge): size the rest by it, then give the bar what
+    /// is left with <see cref="PlaceNextWidget"/> (placed narrower than this, the bar drops whole hints from its start).
+    /// (0, 0) for no hints, outside a draw callback or without kiln.ui.widgets. Since 0.2.0-dev.32.9. Experimental
+    /// (KILNX033).
+    /// </summary>
+    /// <example><code>
+    /// var (barW, _) = ui.MeasureHintBar(Foot);
+    /// var room = foot.Width - barW - k.U(24);   // what the message may take: k.Fit(message, ..., room)
+    /// ui.PlaceNextWidget(foot.X + foot.Width - barW, foot.Y, foot.X + foot.Width, foot.Y + foot.Height);
+    /// ui.HintBar(Foot);
+    /// </code></example>
+    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public (float Width, float Height) MeasureHintBar(IReadOnlyList<UiHint> hints)
+    {
+        ArgumentNullException.ThrowIfNull(hints);
+        var t = WidgetsNative.T2;
+        var n = hints.Count;
+        if (t == null || t->HintBarSize == null || n == 0) return (0, 0);
+        float w = 0, h = 0;
+        t->HintBarSize(WidgetsNative.Hints(hints), (uint)n, &w, &h);
+        return (float.IsFinite(w) ? Math.Max(0, w) : 0, float.IsFinite(h) ? Math.Max(0, h) : 0);
+    }
+
+    /// <summary>
     /// The design's tooltip (the pop-up surface with a gold-brown edge and a tail) with <paramref name="text"/>, over the
     /// widget drawn last while it is hovered or focused. Answers what it did (shown: hovered or focused). For a line in the
     /// layout instead use <see cref="InfoLine"/>. Experimental (KILNX033).
@@ -482,6 +511,26 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var r = Noted(w->ItemSlot(Utf8.Of(id), ImageHandle(icon, SlotImageUnits), rarity?.Rgba ?? 0, options.Flags, Utf8.Of(options.Error)));
         return Has(r, WidgetsNative.Clicked);
+    }
+
+    // The slot ItemSlotTile draws at the design's size (54 units) and the size its icon is read at (96).
+    private const float SlotUnits = 54;
+
+    /// <summary>kiln.ui.widgets' item_slot_look (<see cref="UiKit.ItemSlot"/>): <see cref="ItemSlotTile"/>'s look over the
+    /// rectangle, drawn only; <paramref name="look"/> is KILN_UI_SLOT_* bits. False without it (an older kiln.ui).</summary>
+    internal bool ItemSlotLook(float x0, float y0, float x1, float y1, UiImage? icon, Color? rarity, string? corner, uint look)
+    {
+        var t = WidgetsNative.T2;
+        if (t == null || t->ItemSlotLook == null) return false;
+        var side = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0));
+        var s = new WidgetsNative.SlotLook
+        {
+            Size = (uint)sizeof(WidgetsNative.SlotLook), Look = look, X0 = x0, Y0 = y0, X1 = x1, Y1 = y1,
+            Image = ImagePixels(icon, side * (SlotImageUnits / SlotUnits)),  // as sharp as ItemSlotTile's
+            RarityRgba = rarity?.Rgba ?? 0, Corner = Utf8.Of(corner),
+        };
+        t->ItemSlotLook(&s);
+        return true;
     }
 
     /// <summary>
