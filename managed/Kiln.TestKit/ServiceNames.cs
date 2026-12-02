@@ -51,6 +51,7 @@ internal static class ServiceNames
         "kiln.items",
         "kiln.items.inventory_kinds",
         "kiln.items.layout",
+        "kiln.items.received",
         "kiln.items.storage",
         "kiln.jump",
         "kiln.knowledge",
