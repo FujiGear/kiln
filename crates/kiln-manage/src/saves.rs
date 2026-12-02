@@ -577,8 +577,11 @@ fn backup_into(
         without_mods,
     };
     let m = BackupManifest { format: 1, game_id: store.game_id.to_string(), backup: backup.clone(), entries };
-    write_json(&partial.join(BACKUP_JSON), &m)?;
-    std::fs::rename(&partial, root.join(&id))?;
+    // a full disk can stop the manifest too: the copied files must not stay behind and take the room a later try needs
+    if let Err(e) = write_json(&partial.join(BACKUP_JSON), &m).and_then(|()| Ok(std::fs::rename(&partial, root.join(&id))?)) {
+        let _ = std::fs::remove_dir_all(&partial);
+        return Err(e);
+    }
     Ok(backup)
 }
 
@@ -841,12 +844,61 @@ fn server_lock(backup_dir: &Path, server_id: &str) -> Result<crate::state::HeldL
         "a backup or restore of this server's save is already in progress; wait for it to finish")
 }
 
+/// What [`backup_server_before_start`] did.
+#[derive(Debug)]
+pub struct ServerStartBackup {
+    /// The backup that holds the world as it is now: a new one, or the newest one when nothing changed since it.
+    pub backup: SaveBackup,
+    /// Its folder.
+    pub folder: PathBuf,
+    /// False: the save and Kiln's world records are byte for byte those of the newest start backup, so no copy was made
+    /// (a restart loop, a crash before the world saved: no new copy pushes an older one out).
+    pub made: bool,
+    /// Removing backups past KEEP failed (the start goes on: the world is backed up); why.
+    pub prune_error: Option<String>,
+}
+
+/// The newest start backup of a set when `saves` hold exactly its files now: the same folders, paths, sizes and sha256
+/// (sizes first, then every file read once). None when anything differs or cannot be read, and when that backup is from
+/// before the server last started with Kiln's mods: this run of starts without them makes its own first copy, the one
+/// [`prune_in`] pins.
+fn unchanged_since_last(store: &Store<'_>, saves: &[SaveDir]) -> Option<(PathBuf, BackupManifest)> {
+    let (dir, m) = backups_in(store).into_iter().find(|(_, m)| m.backup.reason == BackupReason::Launch)?;
+    if m.backup.created.as_str() < store.pin_since.as_deref().unwrap_or("") {
+        return None;
+    }
+    let mut now = Vec::new();
+    for d in saves {
+        for (rel, src) in files_of(d).ok()? {
+            now.push((d.label.clone(), rel, src));
+        }
+    }
+    let mut was: Vec<&BackupEntry> = m.entries.iter().collect();
+    if now.len() != was.len() {
+        return None;
+    }
+    now.sort();
+    was.sort_by(|a, b| (&a.dir, &a.rel).cmp(&(&b.dir, &b.rel)));
+    for ((label, rel, src), e) in now.iter().zip(&was) {
+        if *label != e.dir || *rel != e.rel || std::fs::metadata(src).ok()?.len() != e.size {
+            return None;
+        }
+    }
+    for ((_, _, src), e) in now.iter().zip(&was) {
+        if !hash::sha256_file(src).ok()?.0.eq_ignore_ascii_case(&e.sha256) {
+            return None;
+        }
+    }
+    Some((dir, m))
+}
+
 /// Before a start of the server whose world loads without Kiln's mods (`without` says why): copies `saves`
 /// ([`server_backup_dirs`]) into the server's set (reason launch, with why), then keeps KEEP automatic backups there with
-/// the first one of this run of starts without mods pinned ([`prune_in`]). Returns the backup and its folder; None when
-/// there is nothing to copy (no world yet).
+/// the first one of this run of starts without mods pinned ([`prune_in`]). A world byte for byte the one of the set's
+/// newest start backup is not copied again (restart loops). None when there is nothing to copy (no world yet). An error
+/// is a backup that could not be made; a failed pruning after it is not one ([`ServerStartBackup::prune_error`]).
 pub fn backup_server_before_start(backup_dir: &Path, server_id: &str, saves: &[SaveDir], without: WithoutMods)
-    -> Result<Option<(SaveBackup, PathBuf)>> {
+    -> Result<Option<ServerStartBackup>> {
     check_server_id(server_id)?;
     // a folder that cannot be read counts as one with files: the backup says why it failed
     if !saves.iter().any(|d| files_of(d).map_or(true, |f| !f.is_empty())) {
@@ -854,10 +906,13 @@ pub fn backup_server_before_start(backup_dir: &Path, server_id: &str, saves: &[S
     }
     let _lock = server_lock(backup_dir, server_id)?;
     let store = server_store(backup_dir, server_id);
-    let b = backup_into(&store, saves, BackupReason::Launch, None, None, Some(without))?;
-    prune_in(&store, None)?;
-    let folder = store.write.join(&b.id);
-    Ok(Some((b, folder)))
+    if let Some((folder, m)) = unchanged_since_last(&store, saves) {
+        return Ok(Some(ServerStartBackup { backup: m.backup, folder, made: false, prune_error: None }));
+    }
+    let backup = backup_into(&store, saves, BackupReason::Launch, None, None, Some(without))?;
+    let prune_error = prune_in(&store, None).err().map(|e| e.message);
+    let folder = store.write.join(&backup.id);
+    Ok(Some(ServerStartBackup { backup, folder, made: true, prune_error }))
 }
 
 /// A start of the server with Kiln's mods: remembered in its set (only when it has one), so the next start without
@@ -1850,7 +1905,9 @@ mod tests {
         let (root, server, backups, saves) = server_fixture("content");
         assert_eq!(saves.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
             ["savegame", "kiln-worlds", "kiln-worldtables", "kiln-build-regions", "kiln-terrain"]);
-        let (b, folder) = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+        let made = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+        let (b, folder) = (made.backup, made.folder);
+        assert!(made.made && made.prune_error.is_none());
         assert_eq!(folder, backups.join("lab-before-mods-off").join(&b.id));
         assert_eq!((b.reason, b.without_mods, b.files), (BackupReason::Launch, Some(WithoutMods::Unverified), 3));
         assert_eq!(std::fs::read(folder.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
@@ -1873,25 +1930,32 @@ mod tests {
     /// start with mods the next run's first one is pinned instead, and the earlier run's ages out.
     #[test]
     fn a_server_keeps_keep_backups_and_pins_the_first_of_each_run_without_mods() {
-        let (root, _server, backups, saves) = server_fixture("pin");
-        let first = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().0;
+        let (root, server, backups, saves) = server_fixture("pin");
+        // each start finds the world saved since the one before (an unchanged world is not copied again)
+        let mut saved = 0;
+        let mut start = || {
+            saved += 1;
+            std::fs::write(server.join("savegame/3ad85aea"), format!("world, save {saved}")).unwrap();
+            backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().backup
+        };
+        let first = start();
         set_created(&backups, &first.id, "2000-01-01T00:00:00Z");
         let mut run1 = Vec::new();
         for i in 0..KEEP + 3 {
-            let b = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().0;
+            let b = start();
             set_created(&backups, &b.id, &format!("2000-01-01T00:{:02}:00Z", i + 1));
             run1.push(b.id);
         }
         let ids = |b: &Path| server_backups(b, "lab").into_iter().map(|(_, s)| s.id).collect::<Vec<_>>();
         let kept = ids(&backups);
-        assert_eq!(kept.len(), KEEP);
+        assert_eq!(kept.len(), KEEP, "KEEP in all, the pinned one among them");
         assert!(kept.contains(&first.id), "the first backup before the damage is pinned: {kept:?}");
         assert!(!kept.contains(&run1[0]) && kept.contains(run1.last().unwrap()));
         // the server starts with mods again, then a game update makes it start without them: that run's first is pinned
         note_server_start_with_mods(&backups, "lab").unwrap();
-        let second = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().0;
+        let second = start();
         for _ in 0..KEEP {
-            backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap();
+            start();
         }
         let kept = ids(&backups);
         assert_eq!(kept.len(), KEEP);
@@ -1903,12 +1967,74 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// A restart loop (systemd's Restart=on-failure, the launcher's crash restarts) with a world that did not change since
+    /// the last start backup makes no new copy, so the loop pushes no older backup out; a world that changed, even only
+    /// in its bytes, is copied again; and after a start with Kiln's mods the next start without them makes its own first
+    /// copy (the pin) even when the world is the same.
+    #[test]
+    fn an_unchanged_world_is_not_copied_again_on_a_restart() {
+        let (root, server, backups, saves) = server_fixture("same");
+        let set = server_store_dir(&backups, "lab");
+        let copies = || std::fs::read_dir(&set).unwrap().flatten().filter(|e| e.path().join(BACKUP_JSON).is_file()).count();
+        let first = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+        assert!(first.made);
+        for _ in 0..3 {
+            let again = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+            assert!(!again.made && again.prune_error.is_none());
+            assert_eq!((again.backup.id.as_str(), again.folder.as_path()), (first.backup.id.as_str(), first.folder.as_path()));
+        }
+        assert_eq!(copies(), 1);
+        // the same size, other bytes: copied again
+        std::fs::write(server.join("savegame/3ad85aea"), b"world WITH mod blocks").unwrap();
+        assert!(backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().made);
+        // a file more (a rolling copy the game made): copied again
+        std::fs::write(server.join("savegame/3ad85aea-1"), b"rolling copy").unwrap();
+        assert!(backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().made);
+        assert_eq!(copies(), 3);
+        // a start with Kiln's mods since (one that did not save): this run's first copy is made and pinned
+        let newest = server_backups(&backups, "lab")[0].1.id.clone();
+        set_created(&backups, &newest, "2000-01-01T00:00:00Z");
+        note_server_start_with_mods(&backups, "lab").unwrap();
+        let run2 = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap();
+        assert!(run2.made, "this run's own first copy");
+        assert_eq!(copies(), 4);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A pruning that fails after the backup was made does not refuse the start: the world is backed up, and the start's
+    /// line says the old backups were not deleted.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_pruning_after_the_backup_does_not_refuse_the_start() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions. Root deletes from a read-only folder: nothing to show there.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (root, server, backups, saves) = server_fixture("prune");
+        let mut made = Vec::new();
+        for i in 0..KEEP {
+            std::fs::write(server.join("savegame/3ad85aea"), format!("world, save {i}")).unwrap();
+            made.push(backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap());
+        }
+        // the oldest unpinned backup cannot be deleted (a folder in it is read-only)
+        let stuck = made[1].folder.join("savegame");
+        std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o555)).unwrap();
+        std::fs::write(server.join("savegame/3ad85aea"), b"world, one more save").unwrap();
+        let r = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified);
+        std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let r = r.expect("a failed pruning is no failed backup").expect("a world to back up");
+        assert!(r.made && r.folder.join(BACKUP_JSON).is_file());
+        assert!(r.prune_error.is_some(), "{r:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// A server restore puts the backup's files back (a deleted Kiln folder too) after a backup of what it replaces, and a
     /// replacement that fails puts every file back as it was.
     #[test]
     fn a_server_restore_is_checked_backed_up_and_all_or_nothing() {
         let (root, server, backups, saves) = server_fixture("restore");
-        let b = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().0;
+        let b = backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap().unwrap().backup;
         // the world saved without its mods' blocks, Kiln's records went, the game made another file
         std::fs::write(server.join("savegame/3ad85aea"), b"world without mod blocks").unwrap();
         std::fs::write(server.join("savegame/3ad85aea-1"), b"rolling copy").unwrap();

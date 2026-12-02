@@ -391,11 +391,17 @@ journal:
 kilnctl: this start runs without Kiln's mods (a game version Kiln has not verified, with the policy verified-only: Kiln stays idle), and a world loaded so loses the blocks and items mods added to it at its next save: the save and Kiln's world records are backed up first, 42 files (18.2 MB) in /srv/enshrouded/myserver.backups/myserver-before-mods-off/20261201T221500Z
 ```
 
-- **How many:** the 10 newest of these per server, and one more is never deleted: the first backup since the server
-  last started with Kiln's mods. That one was made before the world was saved without them; the later ones already
-  hold the damage. Delete it yourself when you no longer need it.
-- **If the backup fails** (a full disk, a folder it cannot write), the server does not start, and the log says why.
-  `kilnctl run` then exits 1, which kilnctl's systemd unit does not restart. Fix the cause and start the server again.
+- **How many:** 10 per server. One of them is never deleted: the first backup since the server last started with
+  Kiln's mods. That one was made before the world was saved without them; the later ones already hold the damage.
+  Delete it yourself when you no longer need it. The other 9 are the newest. A start that finds the save and Kiln's
+  records byte for byte as in the newest of these (a restart loop, a crash before the world saved) makes no new copy and
+  says so, so a restart loop pushes no older backup out.
+- **If the backup fails** (a full disk, a folder it cannot write), the server does not start. The log line says why,
+  names the backup folder and the ways out. `kilnctl run` then exits 1, which kilnctl's systemd unit does not restart.
+  Then either make room on that disk (or set `backup_dir` in the kilnctl instance file to a folder on another disk), or
+  make the start load Kiln's mods: a Kiln update that knows the game version or the server's policy back to `ask`, or
+  install Kiln again when its files are missing. Then start the server again. A server whose disk is full could not
+  write its save either. If only deleting the old backups failed, the server starts and the line says so.
 - **Which starts:** a start from the Kiln Launcher, `kilnctl run` (so `kilnctl start` and the systemd unit),
   `kilnctl supervise`, and the restarts they make. A server started another way (a rented host's panel, the exe run
   directly) makes no backup.

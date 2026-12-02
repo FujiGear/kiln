@@ -439,5 +439,9 @@ fn a_failed_backup_before_a_start_without_mods_refuses_the_start() {
     }).unwrap_err();
     assert!(!ran, "the server was not started");
     assert!(e.message.contains("so the server was not started"), "{}", e.message);
+    // the line names the way out: room for the backup or a start with Kiln's mods, and where it is documented
+    let backups = root.join("not-a-folder").display().to_string();
+    assert!(e.message.contains(&format!("Make room on the disk of {backups}")), "{}", e.message);
+    assert!(e.message.contains("the server's policy back to ask") && e.message.contains("dedicated-servers.md"), "{}", e.message);
     std::fs::remove_dir_all(root).unwrap();
 }

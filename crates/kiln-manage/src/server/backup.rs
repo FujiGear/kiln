@@ -84,9 +84,10 @@ fn without_mods_text(why: WithoutMods) -> &'static str {
 /// (0.2.0-dev.32.9) Before a local start of the dedicated server in `dir` (server::run's start, `kilnctl run`, and so
 /// `kilnctl supervise` and the launcher's restarts): a start whose world loads without Kiln's mods ([`without_mods`])
 /// backs up the savegame folder `save_dir` and Kiln's world records first, into `<backup_dir>/<id>-before-mods-off/`
-/// (crate::saves::backup_server_before_start: KEEP kept, the first of a run of such starts pinned), and returns the line
-/// that says where; a start with Kiln's mods is only remembered for that pin. An error refuses the start: the world
-/// would lose its Kiln blocks and items at its next save with no copy.
+/// (crate::saves::backup_server_before_start: KEEP kept, the first of a run of such starts pinned, no new copy of a world
+/// unchanged since the newest one), and returns the line that says where; a start with Kiln's mods is only remembered
+/// for that pin. An error refuses the start (the world would lose its Kiln blocks and items at its next save with no
+/// copy); its line names the backup folder and the ways out. A failed pruning after the backup does not refuse it.
 pub fn before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) -> Result<Option<String>> {
     let Some(why) = without_mods(dir) else {
         let _ = crate::saves::note_server_start_with_mods(backup_dir, id);
@@ -94,14 +95,39 @@ pub fn before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) ->
     };
     let saves = crate::saves::server_backup_dirs(dir, save_dir);
     match crate::saves::backup_server_before_start(backup_dir, id, &saves, why) {
-        Ok(Some((b, folder))) => Ok(Some(format!(
-            "this start runs without Kiln's mods ({}), and a world loaded so loses the blocks and items mods added to it at \
-             its next save: the save and Kiln's world records are backed up first, {} files ({}) in {}",
-            without_mods_text(why), b.files, crate::util::human_size(b.bytes), folder.display()))),
+        Ok(Some(s)) => {
+            let mut line = if s.made {
+                format!("this start runs without Kiln's mods ({}), and a world loaded so loses the blocks and items mods added \
+                         to it at its next save: the save and Kiln's world records are backed up first, {} files ({}) in {}",
+                        without_mods_text(why), s.backup.files, crate::util::human_size(s.backup.bytes), s.folder.display())
+            } else {
+                format!("this start runs without Kiln's mods ({}): the save and Kiln's world records are unchanged since the \
+                         backup in {}, so no new copy is made", without_mods_text(why), s.folder.display())
+            };
+            if let Some(e) = s.prune_error {
+                line.push_str(&format!("; deleting the backups past the newest {} failed ({e}), so they take room until \
+                                        deleted by hand", crate::saves::KEEP));
+            }
+            Ok(Some(line))
+        }
         Ok(None) => Ok(Some(format!("this start runs without Kiln's mods ({}); no world to back up yet", without_mods_text(why)))),
         Err(e) => Err(Error::new(e.code, format!(
             "this start runs without Kiln's mods ({}), and the backup of the save before it failed, so the server was not \
-             started: {}", without_mods_text(why), e.message))),
+             started: {}. Make room on the disk of {} (or set another backup folder: kilnctl's backup_dir) or {}, then \
+             start it again (docs/kiln/dedicated-servers.md, \"A start without Kiln's mods backs up the world first\")",
+            without_mods_text(why), e.message, backup_dir.display(), with_mods_text(why)))),
+    }
+}
+
+/// The way to a start with Kiln's mods instead, for the line of a failed backup.
+fn with_mods_text(why: WithoutMods) -> &'static str {
+    match why {
+        WithoutMods::Unverified => "let the world load with Kiln's mods (a Kiln update that knows this game version, or the \
+                                    server's policy back to ask in kiln/kiln.json)",
+        WithoutMods::SafeIdle => "let the world load with Kiln's mods (install Kiln again, so kiln/sigdb/server.json is there)",
+        WithoutMods::Vanilla => "let the world load with Kiln's mods (install Kiln again, so dinput8.dll and kiln/kiln-core.dll \
+                                 are there)",
+        WithoutMods::NoMods | WithoutMods::Ask => "let the world load with Kiln's mods",
     }
 }
 
