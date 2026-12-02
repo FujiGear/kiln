@@ -4980,8 +4980,48 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.9",
       "status": "next",
+      "title": "Damage and attack-speed APIs, Kiln's UI kit for mods, and a launcher that tells you more",
+      "summary": "Mods can change the game's damage, set attack speed per weapon type and build windows that look like Kiln's own menus. The launcher gets a tray icon and desktop notices, says when a mod did not start, and guards All on / All off with Undo. Dedicated servers back up the world before a start without mods and keep sending while the network falls behind. Fixes a security problem in the launcher's support-reply notices on Windows. Mod API 0.2.37.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Damage and attack speed for mods",
+          "text": "Mods read every part of a hit and change the final damage, and set attack speed per weapon category; Kiln reads what the game's own speed skills do per weapon.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Kiln's UI kit for mods",
+          "text": "Mods can build windows from the same pieces as Kiln's own menus: tiles, item slots, the book-and-inspector layout, the controller focus and the game's sounds.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Launcher: tray, notices and safer bulk switches",
+          "text": "A tray icon and desktop notices while the launcher is hidden, a notice when mods did not start, and All on / All off in the menu with Undo and restore.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "Servers: backups and a steadier network",
+          "text": "A dedicated server backs up the world before a start without mods, and keeps sending while its network falls behind on the measured builds.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Security fix",
+          "text": "The launcher's support-reply notices on Windows no longer build a command from a reply's text.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
