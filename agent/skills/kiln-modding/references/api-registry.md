@@ -1,13 +1,13 @@
-# The mod API: registries (Kiln.Registry; the stage since dev.31, 12 more registries, views and Reauthor in dev.32)
+# The mod API: registries (Kiln.Registry; the stage since dev.31; more registries, views and Reauthor since dev.32)
 
-Part of the mod API guides ([api.md](api.md) is the index). Here: what a registry is, the 17 registries and what each one holds,
+Part of the mod API guides ([api.md](api.md) is the index). Here: what a registry is, the registries and what each one holds,
 the three ways to edit one (a data pack's `registry` section, `Mod.OnRegistry`, `Registries.Change`), when an edit takes effect,
 re-authoring a pass when settings change (`Registries.Reauthor`), the per-call edit cap, the read-only views over everything else,
 and what a joined player sees. **Experimental (`KILNX031`)**: the shape may change in any release until a registry is marked
-stable; at API 1.0.0 the stable ones are frozen (additive only). The API has no generated index file
-([api-index/INDEX.md](api-index/INDEX.md) leaves experimental API out): the entry types are generated from the schemas, so read
-`docs/kiln/modding/registries/<registry>.md` (one page per registry: every field, its type, range, when it applies and what a
-joined client sees) and `RegistrySchema` in code.
+stable; at API 1.0.0 the stable ones are frozen (additive only). [api-index/INDEX.md](api-index/INDEX.md) leaves experimental API
+out: registries, the Gate, UiKit and the widget set. For registries, read `docs/kiln/modding/registries/README.md` and the linked
+per-registry pages (every field, its type, range, when it applies and what a joined client sees), or `RegistrySchema` in code.
+The Gate and UI guides are in [docs-map.md](docs-map.md).
 
 - Assembly: `Registry` in `KilnServices`, plus `<NoWarn>$(NoWarn);KILNX031</NoWarn>`. `Mod.OnRegistry`, `RegistryContext` and
   `[RegistryEntryPoints]` are Kiln.Api (always there).
@@ -15,8 +15,9 @@ joined client sees) and `RegistrySchema` in code.
   https://frostdev.io/kiln/wiki/registries, `new-registries`, `loot-rules`. Samples: `RegistryEdits` (C# and a data pack),
   `SpellRegistry` (timing in data, a buff duration in C#).
 - Status: the dev.31 registries (`items`, `recipes`, `loot`, `drops`, `balance`) ran on dedicated servers and in offline tests;
-  the 12 dev.32 registries were proven by a lab re-proof of 262 of 277 fields on a dedicated server (the other 15, `fuel.burnTime`
-  and 14 `perks.damage.*`, are refused with a reason). **Nothing of the registries was seen in a real game client** (creature, arsenal and
+  the dev.32 registries ran in dedicated-server labs. Unproven fields stay refused: `items.fuel.burnTime`, five
+  `perks.damage.*` kinds (healing, wood, stone, metal, explosion), `movement.slope.steepFloor` and the five `movement.slide.*`
+  fields. The Mapping column on each registry page is the current list. **Nothing of the registries was seen in a real game client** (creature, arsenal and
   perk edits in play, the joined client's skill screen, buff and ability timing, altars above 16, gifting beyond 50 m, cleared
   no-build zones, real loot rolls). Say so.
 
@@ -38,16 +39,29 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `balance` | one, `game:balance` | experience, levels, flame altars, durability, sockets, perk costs, the 19 `gearRules` keys | no |
 | `creatures` (dev.32) | every creature (`game:<name>`) | level, faction, scale, xp, health and damage scaling, 14 resistances, speeds, loot slots, enemy sight, a wild animal's `tamingSteps`; `kind`, `arsenal`, `tameable`, `favoriteBait` read only | no |
 | `arsenals` (dev.32) | enemies' arsenals (`game:<first creature>`) | each attack's `chance`, `threat`, `minRange`, `maxRange`, `maxHeight` | no (values only) |
-| `perks` (dev.32) | every perk | `value`, `armor.*`, `damage.*` (the damage ones are refused: not traced yet) | no |
-| `skills` (dev.32) | skill tree nodes (`game:skill_<node id>`) | `cost`; `maxLevel`, `kind`, `class`, `unlocks` read only | no (mods add nodes through `skills/*.json`) |
+| `perks` (dev.32) | every perk | `value`, `armor.*`, `damage.*` (cut, pierce, blunt, fire, ice, shroud, lightning, poison; healing and the four whole-number kinds stay refused) | no |
+| `skills` (dev.32) | skill tree nodes (`game:skill_<node id>`) | `cost`, `amount`, `amountPerLevel`, `links`; `maxLevel`, `kind`, `class`, `unlocks` read only | no (mods add nodes through `skills/*.json`) |
 | `stations` (dev.32) | crafting stations (`game:<station's item>`) | read only; a recipe names its station | no |
-| `buffs` (dev.32) | every buff (`game:buff_<8 hex>`) | `duration`, `stacking`; `kind`, `saved` read only | no (a clone or a status block) |
-| `abilities` (dev.32) | every timed action | `timing.release`, `.hit`, `.cost`, `.buff` | no (an ability block) |
+| `storage` (dev.32) | what a base's containers give its crafting (its crafting stock, area deposits) | fields | no |
+| `materials`, `terrainMaterials` (dev.32) | the building and terrain materials: what digging takes and gives back | fields | no |
+| `spawns` (dev.32) | the natural spawners: how many, how far, how often, how many live at once | fields | no |
+| `movement` (dev.32.1) | the players' movement: step height, falls that hurt, map reveal, slides | fields | no |
+| `impacts` (dev.32) | the projectiles and areas an ability or creature spawns: lifetime, push-back, size, gravity | fields | no |
+| `buffs` (dev.32) | every buff (`game:buff_<8 hex>`) | `duration`, `stacking`, magnitude, tick interval, configs; `kind`, `saved` read only | no (a clone or a status block) |
+| `abilities` (dev.32) | every timed action | `timing.release`, `.hit`, `.cost`, `.buff`, length, later events and durations | no (an ability block) |
 | `world` (dev.32) | one, `game:world` | `noBuildZones`, `playableAreas` (lists of boxes) | no |
 | `difficulty` (dev.32) | one, `game:difficulty` | the lowest and highest value of each difficulty setting | no |
 | `limits` (dev.32) | one, `game:limits` | `maxAltars`, `giftingRange` (numbers the game's code holds) | no |
 | `lootRules` (dev.32) | one, `game:loot` | `rarityWeights.common` to `.legendary`: the world-wide rarity weights | no |
 | `randomLoot` (dev.32) | every random loot table (`game:labels_<8 hex>`, `game:world_<8 hex>_<8 hex>`) | `level`, `levelOffset`, `levelOffsetRange`, `rarity.<rarity>.mode` and `.weight` | no |
+| `difficultyPresets`, `difficultyUi`, `fog`, `mapZoom`, `intro`, `mapMarkerLooks` (dev.32.2) | the four world-setting presets; the settings menu's slider steps; the fog's look; the map's zoom levels; the start-up timing; how the map treats each marker kind. The last five are client-authored: each player's own game (restart) | fields, lists | no |
+| `assets` (dev.32, KILNX032) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
+| `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (`kiln:rarityRolls`, `kiln:lootTables`, ...) | as its declaration says | no |
+
+The client-owned kinds (`localCamera`, `localScreen`, `localAudio`, ...) and the instance registries (`creatureState`, `itemState`,
+...) belong to the Gate (KILNX032), not to this stage: you read them with `Gate.Read` and ask with `Gate.Act`. The table in
+`docs/kiln/modding/registries/README.md` ("Every registry") is the whole list with a page for each; it is the one to trust when a
+registry here is missing.
 
 `buffs` and `abilities` are kiln.gamedata's data under Kiln names: a data pack's `buffs` / `sequences` sections still work
 (game paths); a registry edit is the later layer and wins. A spell's costs are its item's (`items.manaCost`, `staminaCost`).
@@ -131,7 +145,9 @@ Entry points (`[RegistryEntryPoints]` is constant metadata Kiln reads without ru
 - **Refusals are per entry** at ModLoad, WorldLoad and HotReload (an exclusive claim, an entry missing in this world, a config
   the entry lacks, a value its storage cannot hold exactly: `not_exact: ...`). The result is `Applied` with `Refused > 0` and the
   first reason. `Registries.Change` is all or nothing.
-- **Several mods, one field:** the later mod in load order wins and relative edits compose (x4 then x2 is x8); `exclusive`
+- **Several mods, one field:** the later mod in load order wins and relative edits compose (x4 then x2 is x8); a mod's old data-pack
+  and `Content.*` relative ops compute on the game's value unless the mod is built for the Gate (`"gate": 1`, generation 1: they stack
+  on the value beneath, `{"mul": 4, "base": "game"}` asks for the game's value); `exclusive`
   refuses another mod's edit of that field; `yield` applies only where nobody set it. `kiln/state/registry.json` has the writer
   chain per field; the launcher's Conflicts page reads it.
 - **A field by name, without its typed property:** `stage.Entries("creatures")["game:enemy_vukah_melee"].Set("health.perPlayer", 1.2)`
@@ -144,8 +160,8 @@ Each field says so in its page, on its C# property and in `RegistrySchema.Find(.
 
 | Applies | Means | Typical fields |
 |---|---|---|
-| `now` | the next use (craft, roll, hit, payment); a creature edit reaches creatures that spawn after it, sight and health scaling at once | gear numbers, loot, drops, `lootRules`, `randomLoot`, `skills.cost`, `buffs`, `abilities`, `arsenals` |
-| `worldLoad` | when a world loads, before its save is read | `items.maxStack`, `perks.damage.*` |
+| `now` | the next use (craft, roll, hit, payment); a creature edit reaches creatures that spawn after it, sight and health scaling at once | gear numbers, loot, drops, `lootRules`, `randomLoot`, `skills.cost`, mapped `perks.damage.*`, `buffs`, `abilities`, `arsenals` |
+| `worldLoad` | when a world loads, before its save is read | `items.maxStack` |
 | `restart` | after a game restart: the game reads it once | `balance`, `world`, `difficulty`, `limits` |
 
 A later point never writes a `restart` field: it answers `RestartRequired`. Ask per field: `Capabilities.Is("registry.<registry>.<field>")`.

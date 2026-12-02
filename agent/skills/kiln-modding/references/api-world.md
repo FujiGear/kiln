@@ -81,8 +81,9 @@ thread; Kiln sends the values to joined Kiln clients. Ask `ActionSpeed.Available
 - **The game's speed skills** (Heavy Hitter, Swift Blades) are earlier combo hand-overs per weapon, not multipliers, so a copy made
   with `ActionSpeed` gets close, not equal. `ActionSpeed.GameComboSpeedOf(player, weapon)` returns a `GameComboSpeed?` (a sealed class:
   `Factor`, `Combo`, `DefaultCombo`, `Links`, `DefaultLinks`, `SkillNames`, `SkillNodes`) with what the player's own nodes do to that
-  weapon's combo; `GameComboSpeedWith(weapon, skillNodes)` asks about nodes you name. A mod can leave its copy off where the player has
-  the original. A mod that uses categories asks for `"apiVersion": "0.2.37"`. Sample `WeaponSpeeds`.
+  weapon's combo; `GameComboSpeedWith(weapon, skillNodes)` asks about nodes you name. Both need the tick thread; the player's nodes
+  are read on the server or host. A mod can leave its copy off where the player has the original. Categories and combo reads need
+  `"apiVersion": "0.2.37"`. Sample `WeaponSpeeds`.
 
 **Player against player and shelter.** `PlayerHostility` (dev.31.33, mod API 0.2.30, server only): `SetGroup(player, n)`,
 `SetHostile(a, b)`, `ClearGroup`, `IsHostile`; direct hits only, and the game's armour, reactions and `EntityHurtEvent` apply.

@@ -12,6 +12,7 @@ common ones; the XML docs and the generated API reference ([docs-map.md](docs-ma
 | `Ui.Menus` clicks | game UI thread (main thread), after the frame |
 | screen draw functions, crafting panels, `Ui.Frame`, `Hud.Show` text functions | render thread, every frame: draw only |
 | `EcsPrograms.Bind` callbacks (dev.20+), `Systems.Wrap` stages and `Systems.Define` handlers (dev.29+) | game worker thread; declared component/event access only |
+| `Combat.OnDamageCalculated` handlers (dev.32.9+, mod API 0.2.37) | the server world's hit-conclusion worker; touch only the hit, post tick-thread work |
 | `Abilities.Natives.Wrap`, `Abilities.OnDamage`, dev.29+ `RegisterSync` natives and `Attach` handlers | the thread that runs the Impact program, inside the sim step: touch only the call |
 | `Context.Tasks.Run` work (dev.29.18+) | Kiln's worker threads: `[AnyThread]` APIs and `WorldConcurrent` only ([tasks.md](tasks.md)) |
 | `OnBoot` (dev.28+) | the boot thread, before the game is entered: no tick, world or service calls ([boot.md](boot.md)) |
@@ -64,11 +65,14 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   simulated players only.
 - **Side and thread markers:** `[ServerOnly]`, `[ClientOnly]`, `[AnyThread]`, `[RenderThread]`, `[WorkerThread]`
   beside `[TickThreadOnly]`. Markers, read by the analyzers; dev.27+ the services' members carry them.
-- **API version:** `Mods.RuntimeApiVersion` is the running Kiln's mod API (0.2.15 on dev.30.6; the table in
+- **API version:** `Mods.RuntimeApiVersion` is the running Kiln's mod API (0.2.37 on dev.32.9; the table in
   [versions.md](versions.md)). `Mods.ApiVersion` is obsolete: a const, copied into your mod at build time. Release
-  builds carry their full version (`0.2.0-dev.30.6`).
+  builds carry their full version (`0.2.0-dev.32.9`). Declare the lowest mod API the mod needs in `apiVersion`: a bare
+  version admits that API or later. Anything new in dev.32.9 needs `"apiVersion": "0.2.37"` ([manifest.md](manifest.md)).
 - **`[Experimental]` ids:** `KILNX001` lab and test members (hidden; a build error unless the project adds it to
-  `NoWarn`), `KILNX002` API not yet proven in a real client. Neither is covered by the additive-API promise.
+  `NoWarn`), `KILNX002` API not yet proven in a real client; `KILNX031` registries, `KILNX032` the Gate, `KILNX033` the
+  game-look UI (UiKit, widget set, menu sections). Each needs its own opt-in, such as
+  `<NoWarn>$(NoWarn);KILNX033</NoWarn>`, and none is covered by the additive-API promise.
   The task-thread world reads and writes (`WorldConcurrent` and its types) first shipped in dev.29.18 under
   `KILNX003`. Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental). No opt-in is needed now.
   dev.28's `KILNX028` (capacity types) is not needed from dev.29 on.
@@ -114,7 +118,7 @@ dependents reference it with `Private="false"`. Reloading a provider reloads its
 Everything is in namespace `Kiln` (only the test helpers are in `Kiln.Testing`), so a `using` never tells you which assembly
 a type needs. A service is the assembly `Kiln.<Name>.dll`, and `KilnServices` lists it as `<Name>` (`Players;Chat`).
 `Kiln.Api` is always referenced. List what your code names: the SDK adds the assemblies those types need, and KILN108 warns
-about a service you use and did not list ([setup.md](setup.md)). The table is built from the `PublicAPI.*.txt` files (every service, dev.32);
+about a service you use and did not list ([setup.md](setup.md)). The table is built from the `PublicAPI.*.txt` files (every service, through dev.32.9 / mod API 0.2.37);
 look a type up here before you guess its entry.
 
 | `KilnServices` | Types and entry points (nested ones as `Ui.Inventory`) |
@@ -123,20 +127,22 @@ look a type up here before you guess its entry.
 | `Abilities` | `Abilities`, `Gems` |
 | `Assets` | `Assets` |
 | `Audio` | `Sound`, `Voiceover` |
-| `Blocks` | `Blocks` and every block type (`ItemBlock`, `RecipeBlock`, `PropBlock`, `NpcBlock`, `RarityRollBlock`, `RarityUpgradeBlock`, `KnowledgeBlock`, `BuildingToolBlock`, `TerrainBrushBlock`, `ToolMaterialPoolBlock`, ...), `PetBlock`, `TamingBlock` (dev.32), `Npcs`, `NpcSpeech`, `SpeechPick`, `NpcTopic` (NPC speech and dialogue), `Rarity`, `Stat`, `ItemRef`, `BlockIdentity`, `UpgradeAction`, `UpgradeStation`, `Affixes`, `WorldTables`; with the `Is` and `Act` rule extensions (below). **`Stations`, `Bases` and `Crafting` are here too** |
+| `Blocks` | `Blocks` and every block type (`ItemBlock`, `RecipeBlock`, `PropBlock`, `NpcBlock`, `RarityRollBlock`, `RarityUpgradeBlock`, `KnowledgeBlock`, `BuildingToolBlock`, `TerrainBrushBlock`, `ToolMaterialPoolBlock`, ...), `PetBlock`, `TamingBlock` (dev.32), `Npcs`, `NpcSpeech`, `SpeechPick`, `NpcTopic` (NPC speech and dialogue), `Notices`, `ServerUi`, `Places`, `Rarity`, `Stat`, `ItemRef`, `BlockIdentity`, `UpgradeAction`, `UpgradeStation`, `Affixes`, `WorldTables`; with the `Is` and `Act` rule extensions (below). **`Stations`, `Bases` and `Crafting` are here too** |
 | `Stations` | no assembly of its own: references Kiln.Blocks for `Stations`, `Bases` and `Crafting` without `Blocks`' side and clients defaults |
 | `Build` | `Build`, `Schematic`, `BuildShape`, `CellBox`, `BuildOptions`, `BlockInfo`, `BlockQueryResult`, `BlockBreakOptions`, `BlockBreakResult` |
 | `Camera` | `Camera`, `CameraLease`, `CameraBlend` (leases on the camera) |
 | `Chat` | `Chat`, `Commands`, `Arg`, `Selectors` |
-| `Client` | `Client`, `BuildingInput`, `SteamGuard` |
-| `Combat` | `Combat`, `Attributes` |
+| `Client` | `Client`, `BuildingInput`, `SteamGuard`, `GameInput`, `Crosshair` |
+| `Combat` | `Combat`, `Attributes`, `ActionSpeed`, `WeaponCategory`, `DamageCalculation`, `DamageVector`, `DamageAmounts`, `DamageType`, `GameComboSpeed`, `PlayerHostility` |
 | `Content` | `Content`, `Texts`, `ItemDefinition`, `RecipeDefinition`, `ContentEntry`, `GearStats`, `CraftingGroups`, `CraftingGroupRef` |
 | `CreatureControl` | `CreatureControl` |
 | `Creatures` | `Creatures`, `CreatureVariants`, `Arsenals`, `Villagers`; the plain members of `Is` and `Act` |
 | `Game` | `Ecs`: a typed struct for each game component and event (generated per game build; Kiln.Game) |
 | `Gameplay` | `Gameplay`, `Offers` |
+| `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions`; experimental (`KILNX032`) |
 | `Hooks` | `Hooks`, `Symbols`, `Memory`, `OriginalCode`, `Keep` |
 | `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt` |
+| `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu` |
 | `Markers` | `Markers`, `MarkerIcon`, `MarkerAnchor` (map markers, the compass, world labels) |
 | `ModValues` | `ModValues`, `ModValueDefinition`, `ModValueKey` (per-character counters and currencies) |
 | `Network` | `Network`, `SteamMessages`, `ConfigSync` |
@@ -146,19 +152,19 @@ look a type up here before you guess its entry.
 | `Players` | `Players`, `Player`, `PlayerStates`, `Bans`, `PlayerCharacters` |
 | `Queries` | `Queries` |
 | `Quests` | `Quests`, `WorldProgress`, `Knowledge`, `Dialogues`, `Journal`, `NativeQuests`, `QuestInput` |
-| `Registry` | `Registry`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types; experimental (`KILNX031`): [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
+| `Registry` | `Registries`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types; experimental (`KILNX031`): [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
 | `Rules` | `Rules`, `NoClip`, `Creative` |
 | `Saves` | `Saves`, `WorldData`, `PlayerData`, `EntityData`, `InstanceData`, `CharacterData` |
 | `Settings` | `Settings` |
 | `Sigs` | the generated typed-hook classes (needs `Hooks`) |
-| `Skills` | `Skills`, `GameTree`, `TalentHolder`, `TalentAttributes` |
+| `Skills` | `Skills`, `GameTree`, `TalentHolder`, `TalentAttributes`, `ClientSkills`, `ClientSkillRequest`, `ClientSkillRequestResult` |
 | `Spawn` | `Spawn` |
 | `Systems` | `Systems` |
 | `Taming` | dev.32: `Taming`, `NativeTaming`, `TamingDefinition`, the steps (`FeedStep`, `WeakenStep`, `UseToolStep`, `NativeStep`), `TamingProgress`, `TamingToken`, `TamedEvent` |
 | `Terrain` | `Terrain` |
 | `Time` | `Time` |
 | `Tools` | `TerrainToolAction`, `TerrainToolMode`, `ToolMaterials`, `ToolMaterialSnapshot` |
-| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`), `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark` |
+| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`), `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`; experimental (`KILNX033`): `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
 | `Vfx` | `Vfx`, `ScreenEffects` |
 | `World` | `World`, `WorldConcurrent`, `ComponentChanges`, `Teleport`, `Nearby` |
 | `Testing` | namespace `Kiln.Testing`: `KilnTestAttribute`, `Assert`, `Tests`, `ClientCheckAttribute`, `ClientChecks`; `Kiln.TestKit` (offline tests) is a package of its own ([testing.md](testing.md)) |

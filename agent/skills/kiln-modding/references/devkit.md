@@ -8,7 +8,7 @@ Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [kiln](https://frostdev.
 | Command | Does |
 |---|---|
 | `kiln new --list`, `kiln new <template> <Name> [--server S] [--feed F] [--set opt=value]` | a project; `tests=true`, `impact=true`, `target=<mod>` |
-| `kiln build [-c CONFIG] [--no-cook] [-- args]` | cooks if needed, builds; C# or native |
+| `kiln build [-c CONFIG] [--no-cook] [-- args]` | cooks a stale recipe first (writes cook receipts into the game folder), then builds C# or native; `--no-cook` builds without cooking |
 | `kiln cook [PATH] [--check] [--force] [--game DIR]` | every `cook.json`; `--check` exits 1 when one is needed; `--force` cooks every recipe (after a game update). dev.27+: writes cook receipts into the game it read; the tools ship with `kiln` (no `KILN_REPO` or checkout), Python 3.10+ needed. A server: `kiln cook <server>/kiln/mods/<mod> --game <server>` |
 | `kiln deploy [--server S] [--reload]` | copies into the server; hot reloads |
 | `kiln pack` | `<id>-<version>.zip`, no cooked files |
@@ -43,7 +43,7 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN104 | mod object in process-wide state | undo it in `OnUnload` |
 | KILN105 | blocking call on the game thread; dev.29.18+ also in `[Command]` methods, `Commands.Register`/`Executes` and `Chat.Received` handlers, and misuse of Kiln tasks (`Wait()`, an unawaited `ToTick()`, reads after `ConfigureAwait(false)`) | `await`; a Kiln task |
 | KILN106 | thread, timer, watcher, socket, subscription never released | dispose in `OnUnload` |
-| KILN107 (error) | advanced API without `KilnAdvanced` | opt in, or don't use it |
+| KILN107 (error) | Native-tier API without `KilnAdvanced` | opt in, or use a Stable-tier service |
 | KILN108 | service used but not in `KilnServices` | add it |
 | KILN109 (dev.29+) | client-world `EcsPrograms.TryBind` off the game's main thread | `OnLoad` or `Client.Post` |
 | KILN110 (error) | bad or duplicate block name | rename it |
@@ -53,6 +53,8 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN121 (dev.27+) | a `[RequiresCapability("row")]` member used with no `Capabilities.Is("row")`, no guard property of the service (`NoClip.Available`, `World.SupportsTrackedWrites`, `Time.WeatherChoiceAvailable`) and no `catch` of `KilnUnavailableException` in the same member | check or catch there, or mark the caller `[RequiresCapability]`; a check inside your own helper or a field is not followed |
 | KILN122 (dev.31+), KILN123 (dev.31+) | `[RegistryEntryPoints]` points declared without a real `OnRegistry` override; zero, `Manual` or unknown automatic points | declare only points you author, with an override |
 | KILN124 (info, dev.32+), KILN125 (info, dev.32+) | an old data path (a pack section, a resource patch, `ContentEntry` / `GameDataEntry`) a registry field covers; Native-tier code (a hook or memory write by address) a registry field covers | edit the registry field it names (the fix moves one-to-one pack values); the hint never refuses a mod |
+| KILN140 (info, dev.32+) | game memory accessed by address outside the Gate | prefer a registry or Gate field; a raw write belongs to `GateRaw.Write` |
+| KILN141 (info, dev.32+) | a relative op whose base moves in a Gate-generation-1 mod | keep stacking on the value beneath, or state `"base": "game"` in a registry op; `KilnGate=0` keeps generation 0 |
 | KILN194 (error), KILN195, KILN196, KILN197 (error) | a game path string that doesn't exist, a config name no program declares, a write to an identity field, a typed field of another section | the suggestion, or the typed field |
 | KILN034 (error, dev.28+) | `OnBoot` without `"boot"`, or the run-time `Blocks.Define` in boot code | `KilnBoot`, `BootDefinitions` |
 | KILN035 (dev.28+) | a tick, world or service API in boot code | move it to `OnLoad` |
@@ -60,7 +62,9 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN180 to KILN182 (dev.29+) | a typed-hook descriptor it cannot use, no `Hooks` service, a sigdb file that is not JSON | fix the descriptor |
 
 Experimental ids are errors until the project opts in with `NoWarn`: `KILNX001` lab members (never in a mod players
-install), `KILNX002` not proven in a client (`SteamGuard`). `KILNX003` for `WorldConcurrent` is retired:
+install), `KILNX002` not proven in a client (`SteamGuard`), `KILNX031` registries, `KILNX032` the Gate and `KILNX033`
+the game-look UI, widget set and UiKit. For each API you use, add its id: `<NoWarn>$(NoWarn);KILNX033</NoWarn>`, for example.
+Experimental APIs are outside the additive promise. `KILNX003` for `WorldConcurrent` is retired:
 Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental).
 
 KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Game`); dev.27+ KILN030 a warning of the

@@ -47,7 +47,7 @@ Find the area first, then the guide: each one has the API, a copyable example an
 | a price paid exactly once from a slot you name, with a receipt (dev.32+) | [references/api-items.md](references/api-items.md#exact-costs-and-receipts-dev32) |
 | gear numbers, rarity, upgrades, gear rules (dev.30+, rules on the registry in dev.32) | [references/api-gear.md](references/api-gear.md) |
 | ground: overlays; the game's baked terrain tiles are tools only in dev.32 | [references/api-world.md](references/api-world.md#terrain-overlays-and-the-baked-tiles-dev32-tooling) |
-| a hit's damage, attack and action speed per weapon class (`Combat.OnDamageCalculated`, `ActionSpeed`; dev.31.30+, categories and damage dev.32.9) | [references/api-world.md](references/api-world.md#damage-and-attack-speed-dev3130-dev329) |
+| attack and action speed (`ActionSpeed`, dev.31.30+); a hit's damage and speed per weapon class (`Combat.OnDamageCalculated`, categories; dev.32.9+) | [references/api-world.md](references/api-world.md#damage-and-attack-speed-dev3130-dev329) |
 | a window or page in the game's look, a section in Kiln's menu, a mod icon (dev.32.2+; `UiKit` dev.32.9+) | [references/api-ui.md](references/api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329) |
 | a talent change through the player's own input (`ClientSkills`, hosted worlds, dev.32.9) | [references/quests-talents-sounds.md](references/quests-talents-sounds.md#talents-skillsjson-service-skills) |
 | items, recipes, blocks, spells, props, NPCs, quests, UI, sounds | [references/docs-map.md](references/docs-map.md) (a question to a page) |

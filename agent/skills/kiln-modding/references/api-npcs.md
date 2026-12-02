@@ -1,9 +1,12 @@
 # The mod API: NPC speech and dialogue (Kiln.Npcs in Kiln.Blocks, dev.31.16+ and dev.32+)
 
 Part of the mod API guides ([api.md](api.md) is the index). Here: your own text in the game's speech bubble over a friendly
-NPC (dev.31.16+), and, new in dev.32, its greeting picks, farewells, the line it speaks when its menu opens, and topics on its
+NPC (dev.31.16+), and, since dev.32, its greeting picks, farewells, the line it speaks when its menu opens, and topics on its
 talk page. For NPCs of your own (`NpcBlock`, quests, conversations) see
 [quests-talents-sounds.md](quests-talents-sounds.md). Grep [api-index/Blocks-npc.md](api-index/Blocks-npc.md) for signatures.
+
+**Kiln provides the framework for NPC speech and dialogue mods; your mod decides what an NPC says.** Players see nothing new until
+they run a mod that uses it.
 
 - Assembly: `Blocks` (the `Npcs` class lives in Kiln.Blocks). Pages: `docs/kiln/modding/npc-dialogue.md` (a walkthrough), `docs/kiln/services/npc-speech.md` (the contract and
   every limit), wiki https://frostdev.io/kiln/wiki/npc-dialogue. Sample: `HungryCrafter` (`/hunger starve|feed [all]`).
