@@ -442,9 +442,15 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   `KILN_PROGRAM_SYSTEM` program has no entity query: one call per step, entity 0, with singletons, other-entity
   accessors and the command buffer. An entity query with no required list is refused (it would match every entity).
 - **Slots**: `program_slot(handle, kind, name)` gives the qword index into the iterator; it is computed from the
-  descriptor at registration (the engine orders TPL/READ/WRITE/OTHER by type index = name order; kiln.world verifies
-  this against the real type indices and refuses the program if they differ). `program_info.iter_size` is the
-  iterator size. kiln.world also compares the engine's group counts with its own on every update.
+  descriptor at registration, in name order. The engine orders TPL/READ/WRITE/OTHER slots by the world's type index,
+  and type-index order is **not** name order in general (the game numbers its component types in an order of its own;
+  `Durability` and `WeaponGemSlot` disagree with name order on both server builds). kiln.world checks your program's
+  name-order slots against the world's type indices when the world registers it and refuses the program if any differ,
+  because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
+  engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
+  WeaponGemSlot #30*`); list names whose indices follow name order, or split the program. `program_info.iter_size` is
+  the iterator size. kiln.world also compares the engine's group counts with its own on every update. (Kiln's own
+  tracked-write program is not held to name order: see "Tracked writes for native services".)
 - **Inside the update** (game worker thread, in parallel with every program you do not conflict with): only touch what
   you declared. `mark_written(ctx, &it[slot])` before writing through a WRITE slot; `read_other(ctx, it[slot], entity,
   &size)` for OTHER_READ; `queue_add` / `queue_remove` (kind 3 / 4 records, applied at the end of the step; an existing
@@ -996,6 +1002,19 @@ The program
 (`kiln_world_writes`, SYSTEM | HOST_ONLY, the listed types as `other_write`, `impact::AttributeRegistry` as an optional
 read singleton) exists only when something is listed: a server whose mods list nothing gets no extra program.
 kiln.items keeps its own program for water and moves; nothing was moved onto this one.
+**Its slots (since 0.2.0-dev.32.11).** The program never hands a slot number out before the world, so it is not held
+to name order as other programs are: each server world's registration lays it out by that world's type indices (the
+engine's own order) and kiln.log lists them (`program kiln_world_writes: laid out by this world's type indices:
+other_read SpawnTime #N @2, other_write ... #N @slot, ...`). At the program's first update in that world, before any
+write, every other-entity accessor the engine put in the iterator must hold the engine type index of the component that
+layout gives its slot, every listed type must have exactly one slot, and every index must still be the world's
+component map's. Anything else (a missing, ambiguous or mismatched slot) turns tracked writes off until the server
+restarts, with a kiln.log line that names the group, the component, its engine index and the slot. The layout belongs
+to one world: the next server world lays the program out again. Two listed names on one engine index refuse the
+program at registration. Until 0.2.0-dev.32.10 the program was held to name order and refused whenever the listed
+types' indices did not follow it (`program kiln_world_writes refused: the engine's type order differs from name order
+for these components`, then `tracked writes: program kiln_world_writes was not registered (state 2); World.Write is
+off`), so whether World.Write worked depended on which types all loaded mods and Kiln's own services listed together.
 
 ## The contract (dev.27)
 
