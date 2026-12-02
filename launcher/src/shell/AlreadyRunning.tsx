@@ -22,6 +22,14 @@ export const AUTO_RETRY_MS = 3000;
 /** Where the screen is: asking, waiting for the other launcher, or after its answer. */
 export type PeerStep = "ask" | "closing" | "ending" | "confirmEnd" | "cannotEnd" | "stillRunning" | "notShown";
 
+/** (0.2.0-dev.32.9) The other launcher runs in the tray with its window hidden ("Keep running in the tray when closed"):
+ *  starting Kiln again is the player asking for that window, so Show it goes by itself, once, while nothing else is
+ *  asked of it. If it does not come forward, the screen stays as it is. */
+export function showsByItself(holders: api.LauncherHolder[] | undefined, step: PeerStep, tried: boolean): boolean {
+  const target = holders?.[0];
+  return !tried && step === "ask" && !!target?.answers && !!target.tray;
+}
+
 /** The launcher the buttons act on (the first that holds the folder) and what may be offered for it. */
 export function peerChoices(holders: api.LauncherHolder[] | undefined) {
   const target = holders?.[0];
@@ -208,6 +216,16 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     back: () => setStep("ask"),
     retry: () => void goOn(),
   };
+  // a launcher in the tray comes forward by itself (showsByItself), once
+  const shown = useRef(false);
+  const auto = showsByItself(holders, step, shown.current);
+  useEffect(() => {
+    if (!auto) return;
+    shown.current = true;
+    void on.show();
+    // on.show is made anew at each render; `auto` turns true once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto]);
   // the controller: B is Back on the confirmation, nothing elsewhere (the screen cannot be dismissed)
   useGatePad(step === "confirmEnd" ? on.back : undefined);
   return <Modal open locked onClose={() => {}} title={peerTitle(t, holders)}

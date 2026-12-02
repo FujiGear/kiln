@@ -3452,7 +3452,25 @@
     "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
     "rows": {
       "steamcmd": "Installe et met à jour tes serveurs dédiés.",
-      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH."
+      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
+      "trayKeep": "Fermer la fenêtre cache Kiln dans la zone de notification. Quittez depuis son icône.",
+      "trayKeepMore": "Kiln continue de chercher des mises à jour et de surveiller vos serveurs. Relancer Kiln fait revenir la fenêtre.",
+      "trayNotify": "Seulement quand Kiln est caché, réduit ou derrière le jeu.",
+      "trayNotifyMore": "Pour une mise à jour de Kiln, des mises à jour de mods, des mods qui n'ont pas démarré et une version du jeu que Kiln n'a pas vérifiée. Une seule fois chacune. Cliquez sur l'une d'elles pour ouvrir Kiln à cet endroit."
+    },
+    "groups": {
+      "tray": "Zone de notification et notifications"
+    },
+    "tray": {
+      "keep": "Rester dans la zone de notification à la fermeture",
+      "notify": "Notifications du bureau",
+      "noTray": {
+        "gamescope": "Pas en mode Jeu du Steam Deck.",
+        "noHost": "Votre bureau n'affiche aucune icône de zone de notification. Sous GNOME, activez l'extension AppIndicator.",
+        "noLibrary": "Il manque à ce système libayatana-appindicator3, dont la zone de notification a besoin.",
+        "platform": "Pas sur ce système."
+      },
+      "noNotify": "Ce système n'a pas de notifications du bureau."
     }
   },
   "configEditor": {
@@ -4594,6 +4612,30 @@
     },
     "parts": {
       "unavailable": "le composant {name} est indisponible côté {side}"
+    },
+    "tray": {
+      "menu": {
+        "open": "Ouvrir Kiln Launcher",
+        "play": "Jouer",
+        "check": "Rechercher des mises à jour",
+        "quit": "Quitter"
+      },
+      "notify": {
+        "updateTitle": "Mise à jour de Kiln disponible",
+        "updateBody": "Kiln {build} est prêt à être installé.",
+        "readyTitle": "Mise à jour de Kiln prête",
+        "readyBody": "Kiln {build} est téléchargé. Redémarrez le launcher pour terminer.",
+        "modsTitle": {
+          "one": "Nouvelle version pour {count} mod",
+          "other": "Nouvelles versions pour {count} mods"
+        },
+        "more": {
+          "one": "{count} autre",
+          "other": "{count} autres"
+        },
+        "buildTitle": "Enshrouded a été mis à jour",
+        "buildBody": "Kiln n'a pas encore vérifié cette version du jeu. Ouvrez Kiln Launcher avant de jouer."
+      }
     }
   },
   "format": {

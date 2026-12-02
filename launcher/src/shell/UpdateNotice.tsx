@@ -4,7 +4,8 @@
 //   available     "Kiln <version>"        Skip, Update (or Download for a .deb or development build)
 //   downloading   "Updating…" and a bar
 //   ready         "Ready to restart"       Later, Restart. The launcher restarts by itself after a short countdown
-//                                          (closing the notice stops it), unless the game runs or Pack Studio or an editor
+//                                          (closing the notice stops it; a hidden window waits until it is shown, 32.9),
+//                                          unless the game runs or Pack Studio or an editor
 //                                          has unsaved work: then it says why it waited and the player restarts. A start of
 //                                          the game under way and a running task are waited for (shell/updateApply.ts);
 //                                          Restart is held while the game starts (the backend refuses it too); a running game does not hold it.
@@ -30,6 +31,7 @@ import { useLaunchMemo } from "./play";
 import { useStartWarnings } from "./sfiWarnings";
 import { applyKey, applyWait, autoTried, loadDecided, restartHold, runtimeToApply, saveDecided, sessionStore, type ApplyWait, type RestartDecision } from "./updateApply";
 import { useUnsavedKind } from "./unsaved";
+import { usePageHidden } from "./pageHidden";
 import { usePendingEdits } from "../editor/kiln/pending";
 import { t, useT } from "../i18n";
 import "./update.css";
@@ -126,6 +128,9 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
   const hold = restartHold({ running, launching, writing, unsaved, task: blocking?.title ?? null });
   // a game whose status is not known yet: no countdown until it is (never a restart under a game that may run)
   const unknown = !!game && !gs.data;
+  // (0.2.0-dev.32.9) no countdown out of sight: a window hidden in the tray (or minimised) never restarts by itself into
+  // the update and comes back up on its own; the countdown starts once the window is shown again
+  const away = usePageHidden();
   const version = s?.phase === "ready" && s.ready && !s.switching ? s.ready.version : null;
   // per ready version: held (the game or unsaved work held it: it stays with the player) or stopped (Later, a failure);
   // kept for this run of the launcher, so a page loaded again after its web process ended keeps them (updateApply.ts)
@@ -136,7 +141,7 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
   useEffect(() => {
     if (version && mode === "auto" && (holdKind === "game" || holdKind === "unsaved")) setDecided((d) => ({ ...d, [version]: "held" }));
   }, [version, mode, holdKind]);
-  const counting = !!version && mode === "auto" && !hold && !unknown;
+  const counting = !!version && mode === "auto" && !hold && !unknown && !away;
   const [deadline, setDeadline] = useState<number | null>(null);
   useEffect(() => { setDeadline(counting ? Date.now() + restartDelay() : null); }, [counting, version]);
   const [now, setNow] = useState(() => Date.now());

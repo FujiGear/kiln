@@ -1,5 +1,6 @@
-//! (0.2.0-dev.31.31) The launcher as the supervisor of the dedicated servers it starts, while it is open (it has no
-//! tray: closing the window quits it, and the servers keep running unsupervised). kiln_manage::server::supervise has the
+//! (0.2.0-dev.31.31) The launcher as the supervisor of the dedicated servers it starts, while it is open (closing the
+//! window quits it, and the servers keep running unsupervised; with "Keep running in the tray when closed" on, 0.2.0-dev.32.9,
+//! it keeps supervising from the tray: crate::tray). kiln_manage::server::supervise has the
 //! decisions; this is the wiring:
 //! - every local Start (and the start of a Restart) goes through [`start`]: a new run id and `KILN_RESTART=launcher` in
 //!   the server's environment, so Kiln.Admin can say "restart: supported" while this launcher's heartbeat is fresh;

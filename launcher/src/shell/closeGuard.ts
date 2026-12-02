@@ -5,7 +5,10 @@
 // page's web process has ended, the backend closes the window by itself (src-tauri/src/webproc.rs, 0.2.0-dev.31.13).
 // The backend also hears whenever closing would lose work (app_close_unsaved): a slow page with unsaved work then gets
 // longer to answer than the 5 s a page with nothing to lose gets.
-import { appCloseSeen, appCloseUnsaved, isTauri } from "../api/commands";
+// (0.2.0-dev.32.9) With "Keep running in the tray when closed" on, the backend turns the close into hiding the window
+// before the page hears it (src-tauri/src/tray.rs): the page asks first (tray_hidden) and leaves a hidden window alone;
+// nothing is lost, so nothing is asked.
+import { appCloseSeen, appCloseUnsaved, isTauri, trayHidden } from "../api/commands";
 import { usePendingEdits } from "../editor/kiln/pending";
 import { t } from "../i18n";
 import { unsavedKind, useUnsaved, type UnsavedKind } from "./unsaved";
@@ -37,12 +40,19 @@ export interface CloseDeps {
   seen: (asking: boolean) => Promise<unknown>;
   ask: (question: string) => Promise<boolean>;
   destroy: () => Promise<void>;
+  /** The window is hidden in the tray: this close was turned into that (tray_hidden). Absent: never. */
+  hidden?: () => Promise<boolean>;
 }
 
 /** One close request: the backend hears first that the page took it (without that answer, or when the page's web
  *  process has ended, the backend closes the window by itself: src-tauri/src/webproc.rs); nothing to lose closes;
  *  else the question, and its Close destroys the window. */
 export async function onCloseRequest(e: { preventDefault(): void }, d: CloseDeps): Promise<void> {
+  // kept running in the tray: the window is only hidden (a backend that cannot say: the close as before)
+  if (d.hidden && await d.hidden().catch(() => false)) {
+    e.preventDefault();
+    return;
+  }
   const loss = closeLoss(d.by, d.edits);
   void d.seen(loss != null).catch(() => {});
   if (!loss) return;
@@ -91,6 +101,7 @@ export function installCloseGuard(): void {
         okLabel: t("shell.closeGuard.close"), cancelLabel: t("shell.closeGuard.stay"),
       }),
       destroy: () => win.destroy(),
+      hidden: trayHidden,
     }));
   })().catch((err) => console.warn("close guard", err));
 }

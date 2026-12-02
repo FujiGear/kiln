@@ -3389,7 +3389,25 @@
     "typeToConfirmHint": "꺼짐: 제거를 한 번 누르면 모드가 제거됩니다. 제거(Kiln), 프로필, 서버, 백업은 항상 확인을 묻습니다.",
     "rows": {
       "steamcmd": "전용 서버를 설치하고 업데이트합니다.",
-      "steamcmdMore": "프로그램 또는 그 프로그램이 있는 폴더입니다. Windows에서는 steamcmd.exe, Linux에서는 steamcmd.sh 또는 steamcmd입니다. 저장할 때 런처가 확인하며 다른 것은 실행하지 않습니다. 런처에서만 설정할 수 있습니다. 서버의 웹 패널에는 표시되지만 바꿀 수는 없습니다. 비워 두면 PATH의 steamcmd를 씁니다."
+      "steamcmdMore": "프로그램 또는 그 프로그램이 있는 폴더입니다. Windows에서는 steamcmd.exe, Linux에서는 steamcmd.sh 또는 steamcmd입니다. 저장할 때 런처가 확인하며 다른 것은 실행하지 않습니다. 런처에서만 설정할 수 있습니다. 서버의 웹 패널에는 표시되지만 바꿀 수는 없습니다. 비워 두면 PATH의 steamcmd를 씁니다.",
+      "trayKeep": "창을 닫으면 Kiln이 트레이에 숨습니다. 종료는 아이콘에서 합니다.",
+      "trayKeepMore": "Kiln은 계속 업데이트를 확인하고 서버를 지켜봅니다. Kiln을 다시 시작하면 창이 돌아옵니다.",
+      "trayNotify": "Kiln이 숨겨졌거나 최소화되었거나 게임 뒤에 있을 때만.",
+      "trayNotifyMore": "Kiln 업데이트, 모드 업데이트, 시작되지 않은 모드, Kiln이 검증하지 않은 게임 버전에 대해. 각각 한 번만. 클릭하면 그 화면에서 Kiln이 열립니다."
+    },
+    "groups": {
+      "tray": "트레이와 알림"
+    },
+    "tray": {
+      "keep": "닫아도 트레이에서 계속 실행",
+      "notify": "데스크톱 알림",
+      "noTray": {
+        "gamescope": "Steam Deck 게임 모드에서는 쓸 수 없습니다.",
+        "noHost": "데스크톱에 트레이 아이콘이 표시되지 않습니다. GNOME에서는 AppIndicator 확장을 켜세요.",
+        "noLibrary": "트레이에 필요한 libayatana-appindicator3이 이 시스템에 없습니다.",
+        "platform": "이 시스템에서는 쓸 수 없습니다."
+      },
+      "noNotify": "이 시스템에는 데스크톱 알림이 없습니다."
     }
   },
   "configEditor": {
@@ -4499,6 +4517,28 @@
     },
     "parts": {
       "unavailable": "{name} 구성 요소는 {side} 쪽에서 쓸 수 없습니다"
+    },
+    "tray": {
+      "menu": {
+        "open": "Kiln Launcher 열기",
+        "play": "플레이",
+        "check": "업데이트 확인",
+        "quit": "종료"
+      },
+      "notify": {
+        "updateTitle": "Kiln 업데이트가 있습니다",
+        "updateBody": "Kiln {build}을(를) 설치할 수 있습니다.",
+        "readyTitle": "Kiln 업데이트 준비됨",
+        "readyBody": "Kiln {build}을(를) 내려받았습니다. 런처를 다시 시작하면 끝납니다.",
+        "modsTitle": {
+          "other": "모드 {count}개의 새 버전"
+        },
+        "more": {
+          "other": "외 {count}개"
+        },
+        "buildTitle": "Enshrouded가 업데이트되었습니다",
+        "buildBody": "Kiln이 아직 이 게임 버전을 검증하지 않았습니다. 플레이하기 전에 Kiln Launcher를 여세요."
+      }
     }
   },
   "format": {

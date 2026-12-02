@@ -3733,6 +3733,7 @@
     "groups": {
       "look": "外观",
       "computer": "本机设置",
+      "tray": "托盘和通知",
       "adding": "添加与移除模组",
       "kiln": "游戏内 Kiln 设置",
       "kilnHint": "游戏中也可按 Insert 打开 Kiln 菜单调整。",
@@ -3775,7 +3776,11 @@
       "updateState": "当前启动器",
       "noGpu": "启动器窗口持续黑屏时可使用此项。",
       "x11": "可让高分辨率屏幕上的界面渲染更快，但画面会变得不那么清晰。",
-      "sandbox": "建议保持开启，除非启动器窗口打不开。"
+      "sandbox": "建议保持开启，除非启动器窗口打不开。",
+      "trayKeep": "关闭窗口会把 Kiln 隐藏到托盘。从托盘图标退出。",
+      "trayKeepMore": "Kiln 会继续检查更新并照看你的服务器。再次启动 Kiln 会让窗口回来。",
+      "trayNotify": "仅在 Kiln 被隐藏、最小化或位于游戏后面时。",
+      "trayNotifyMore": "用于 Kiln 更新、模组更新、未能启动的模组，以及 Kiln 尚未验证的游戏版本。每项只提醒一次。点击即可在对应页面打开 Kiln。"
     },
     "tag": {
       "nextStart": "下次启动生效",
@@ -3843,6 +3848,17 @@
         "testTimeout": "模组测试时限",
         "crashReports": "崩溃报告"
       }
+    },
+    "tray": {
+      "keep": "关闭时保留在托盘中运行",
+      "notify": "桌面通知",
+      "noTray": {
+        "gamescope": "在 Steam Deck 游戏模式中不可用。",
+        "noHost": "你的桌面不显示托盘图标。在 GNOME 上请打开 AppIndicator 扩展。",
+        "noLibrary": "此系统缺少托盘所需的 libayatana-appindicator3。",
+        "platform": "在此系统上不可用。"
+      },
+      "noNotify": "此系统没有桌面通知。"
     }
   },
   "configEditor": {
@@ -4975,6 +4991,28 @@
       "saveEditorNamed": "你在存档编辑器中对 {name} 所做的更改尚未保存。现在关闭 Kiln 会丢失这些更改。",
       "close": "仍然关闭",
       "stay": "继续使用 Kiln"
+    },
+    "tray": {
+      "menu": {
+        "open": "打开 Kiln Launcher",
+        "play": "开始游戏",
+        "check": "检查更新",
+        "quit": "退出"
+      },
+      "notify": {
+        "updateTitle": "Kiln 有可用更新",
+        "updateBody": "Kiln {build} 可以安装了。",
+        "readyTitle": "Kiln 更新已就绪",
+        "readyBody": "Kiln {build} 已下载。重启启动器即可完成。",
+        "modsTitle": {
+          "other": "{count} 个模组有新版本"
+        },
+        "more": {
+          "other": "另外 {count} 个"
+        },
+        "buildTitle": "Enshrouded 已更新",
+        "buildBody": "Kiln 尚未验证此游戏版本。请在游戏前打开 Kiln Launcher。"
+      }
     }
   },
   "format": {

@@ -10,7 +10,9 @@
 //! - **always close**: a close while the page is dead quits at once; else the page has [`CLOSE_ANSWER_WITHIN`] to say it
 //!   took the close (`app_close_seen`), a second close before it answered quits at once, and a page that said it closes
 //!   the window but did not quits too ([`Life`]). A page asking about unsaved work keeps the window (the player's
-//!   choice). The launcher has no tray: closing the window quits it;
+//!   choice). Closing the window quits the launcher, unless "Keep running in the tray when closed" is on and a tray is
+//!   there (crate::tray, 0.2.0-dev.32.9): then the window only hides, before any of this, and the tray's Quit comes back
+//!   through here;
 //! - **diagnostics**: one line in launcher.log per end ([`says_end`]): the reason, the web process's last memory use
 //!   (sampled from /proc every [`SAMPLE_EVERY`]), uptimes, the system's load and free memory, what happens next;
 //! - **running state**: only the page is reloaded; the backend (its tasks, downloads, installs, a dedicated server it
@@ -34,7 +36,7 @@ pub const CLOSE_UNSAVED_WITHIN: Duration = Duration::from_secs(30);
 /// (`linux::watch`). On Windows and macOS Tauri and the page's close guard close the window exactly as before 31.13.
 pub const FORCES_CLOSE: bool = cfg!(target_os = "linux");
 /// Commands of the close path, open behind every gate of the data folder (lib.rs `gated`): closing never waits for it.
-pub const CLOSE_COMMANDS: &[&str] = &["app_close_seen", "app_close_unsaved"];
+pub const CLOSE_COMMANDS: &[&str] = &["app_close_seen", "app_close_unsaved", "tray_hidden"];
 /// How often the web process's memory is sampled (Linux).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(10);
@@ -275,6 +277,18 @@ pub fn page_unsaved(unsaved: bool) {
 /// The page answered a close request (`app_close_seen`).
 pub fn page_answered(asking: bool) {
     state().life.page_answered(asking);
+}
+
+/// The page's last word: closing now would lose work (`app_close_unsaved`). The tray's Quit asks in the window then
+/// (crate::tray).
+pub fn unsaved() -> bool {
+    state().life.unsaved
+}
+
+/// The page's web process ended, or the fallback screen is up: a close quits, never hides into the tray (crate::tray).
+pub fn page_gone() -> bool {
+    let s = state();
+    s.life.dead || s.recovery.fallback
 }
 
 /// The main window's `CloseRequested` (after Tauri's own handler, which holds the close for the page's listener).

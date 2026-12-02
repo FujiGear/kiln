@@ -3452,7 +3452,25 @@
     "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam.",
     "rows": {
       "steamcmd": "Instala e atualiza seus servidores dedicados.",
-      "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH."
+      "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH.",
+      "trayKeep": "Fechar a janela esconde o Kiln na bandeja. Saia pelo ícone.",
+      "trayKeepMore": "O Kiln continua procurando atualizações e cuidando dos seus servidores. Abrir o Kiln de novo traz a janela de volta.",
+      "trayNotify": "Só enquanto o Kiln está escondido, minimizado ou atrás do jogo.",
+      "trayNotifyMore": "Para uma atualização do Kiln, atualizações de mods, mods que não iniciaram e uma versão do jogo que o Kiln não verificou. Cada uma só uma vez. Clique em uma para abrir o Kiln ali."
+    },
+    "groups": {
+      "tray": "Bandeja e notificações"
+    },
+    "tray": {
+      "keep": "Continuar na bandeja ao fechar",
+      "notify": "Notificações da área de trabalho",
+      "noTray": {
+        "gamescope": "Não no Modo de Jogo do Steam Deck.",
+        "noHost": "Sua área de trabalho não mostra ícones na bandeja. No GNOME, ative a extensão AppIndicator.",
+        "noLibrary": "Falta neste sistema a libayatana-appindicator3, de que a bandeja precisa.",
+        "platform": "Não neste sistema."
+      },
+      "noNotify": "Este sistema não tem notificações da área de trabalho."
     }
   },
   "configEditor": {
@@ -4594,6 +4612,30 @@
     },
     "parts": {
       "unavailable": "o componente {name} está indisponível para o lado {side}"
+    },
+    "tray": {
+      "menu": {
+        "open": "Abrir o Kiln Launcher",
+        "play": "Jogar",
+        "check": "Procurar atualizações",
+        "quit": "Sair"
+      },
+      "notify": {
+        "updateTitle": "Atualização do Kiln disponível",
+        "updateBody": "O Kiln {build} está pronto para instalar.",
+        "readyTitle": "Atualização do Kiln pronta",
+        "readyBody": "O Kiln {build} foi baixado. Reinicie o launcher para concluir.",
+        "modsTitle": {
+          "one": "Nova versão para {count} mod",
+          "other": "Novas versões para {count} mods"
+        },
+        "more": {
+          "one": "mais {count}",
+          "other": "mais {count}"
+        },
+        "buildTitle": "O Enshrouded foi atualizado",
+        "buildBody": "O Kiln ainda não verificou esta versão do jogo. Abra o Kiln Launcher antes de jogar."
+      }
     }
   },
   "format": {

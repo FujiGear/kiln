@@ -22,6 +22,9 @@ struct Seen {
     /// progress.json (what the start is doing): a change while the game runs is looked at, so a start that reached
     /// `ready` is kept in the start times even when no window asks (commands::launch::progress_round).
     progress: Option<SystemTime>,
+    /// (0.2.0-dev.32.9) The game's exe: a game update replaces it, and the status (Kiln's check of the build) is sent at
+    /// once, also to a window that is hidden or in the tray and polls nothing (its notification: crate::notify).
+    exe: Option<SystemTime>,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -275,6 +278,7 @@ pub fn start(app: AppHandle) {
                         mods: mtime(&g.path.join(gp::MODS_JSON)),
                         native: mtime(&g.path.join(gp::NATIVE_JSON)),
                         progress: mtime(&g.path.join(kiln_manage::start_progress::PROGRESS_JSON)),
+                        exe: mtime(&g.path.join(&g.exe)),
                     };
                     crate::commands::launch::observe_stop(g, now.pid);
                     // Rich Presence follows the game from here (its own thread does the rest: never in this loop)
@@ -304,6 +308,9 @@ pub fn start(app: AppHandle) {
                     }
                     if before.native != now.native && now.native.is_some() {
                         emit_game(&app, &g.id, GameEventKind::Native, now.pid);
+                    }
+                    if before.exe != now.exe && now.exe.is_some() {
+                        emit_game(&app, &g.id, GameEventKind::Status, now.pid);
                     }
                     let progressed = (before.progress != now.progress && now.pid.is_some()) || (before.pid.is_some() && now.pid.is_none());
                     if progressed && let Ok(d) = crate::state::dirs() {
