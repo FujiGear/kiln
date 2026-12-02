@@ -3,8 +3,7 @@
 Kiln's own menu pages (Keys, Server, Conflicts, Tools, Commands) are drawn with one small kit: a list "book" beside a
 framed inspector, a head with the screen title and a counter, captions with the diamond-tipped rule, key and value
 pairs, wrapped and cut text in the game's type, the game's icons, badges, a thin scroll rail, rows drawn by hand with
-the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 (mod API 0.2.36) that kit is public:
-`UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
+the game's hover and focus sounds, and an empty state. Since 0.2.0-dev.32.9 that kit is public: `UiKit`. Kiln's pages draw through the same class, so a window made with it looks like them and keeps looking like them
 when Kiln's look changes.
 
 This page shows how to put a window together with it. The pieces it builds on are in
@@ -27,7 +26,8 @@ in your project ([analyzers.md](analyzers.md#kilnx033)):
 </PropertyGroup>
 ```
 
-A mod built with this dev kit asks for mod API 0.2.36; older Kilns refuse to load it.
+A mod built with the 0.2.0-dev.32.9 dev kit (or later) asks for that release's mod API, so an older Kiln, which has no
+`UiKit`, refuses to load it instead of failing at the first call.
 
 ## The window
 
@@ -52,7 +52,7 @@ void Draw(UiDraw ui)
 
 `Begin(ui)` takes the window's game-look scale (`k.Scale`, pixels per UI unit) and the tokens in effect (`k.Tokens`),
 and keeps `k.NavVisible`: whether keyboard or controller navigation shows, by the rule Kiln's menu uses (a controller
-button or a navigation key shows it; moving or clicking the mouse hides it). In your own section of Kiln's menu
+button or stick or a navigation key shows it; moving or clicking the mouse hides it). In your own section of Kiln's menu
 (`Ui.AddMenuSection`) start it with `Begin(ui, page)` instead: it takes the shell's scale and navigation state, so your
 page matches the pages around it.
 
@@ -114,9 +114,10 @@ ui.EndChild();
 k.BookFoot(foot, k.RangeText(_rows));
 ```
 
-A row's icon is any `UiImage`: an item's (`Ui.ItemImage(item)`), your mod's (`ModIcons.Image(ModIcons.Of(Context.Id))`),
-a picture of the game's UI art (`UiGameLook.ArtAt("icons.crafting.resources")?.Image`) or your own PNG
-(`Ui.LoadImage`). The images Kiln gives you are Kiln's: ask again each frame, and their `Dispose` does nothing.
+A row's icon is any `UiImage`: an item's (`Ui.ItemImage(item)`), your mod's (`ModIcons.Image(icon)`, with the
+`ModIcon` from `ModIcons.Of(Context.Id)` kept in a field: looking it up reads your mod's folder), a picture of the game's
+UI art (`UiGameLook.ArtAt("icons.crafting.resources")?.Image`) or your own PNG (`Ui.LoadImage`). The images Kiln gives
+you are Kiln's: ask for them again each frame (an image Kiln let go draws nothing), and their `Dispose` does nothing.
 
 For content of your own over a row (a column, a second badge), draw it after the row over `ui.LastWidget`'s rectangle and
 take its colours from `k.RowInk(ui.LastWidget, UiToken.Sub)`: on the cream focus fill the text turns dark
@@ -162,8 +163,8 @@ size already; `k.TextGrow` is how much to grow the height of rows that hold text
 - `k.Diamond`, `k.Rule`, `k.Rect`: the design's small diamond, a hairline in a token's colour, a square-cornered
   rectangle.
 - `k.ModPicture(Context.Id, x, y, size)` draws your mod's icon as Kiln's Mods and Settings pages show it (your
-  `mod-icon.png`, else the Kiln emblem: [mod-icons.md](mod-icons.md)); `ModIcons.Image(icon)` is the same picture as a
-  `UiImage`.
+  `mod-icon.png`, else the Kiln emblem: [mod-icons.md](mod-icons.md); the kit looks it up once);
+  `ModIcons.Image(icon)` is the same picture as a `UiImage`.
 - `k.Badge(right, cy, text, tone)` places a state badge by its right edge; `k.ScrollRail` is the thin rail for a region
   you scroll yourself.
 

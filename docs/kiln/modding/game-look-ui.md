@@ -10,8 +10,9 @@ runs. Kiln never ships them, and neither should your mod. Where a piece cannot b
 the system font, no sound.
 
 This page is the guide. To make a whole window look like Kiln's own pages (the list book beside a framed inspector, heads,
-dividers, hand-drawn rows), use the kit those pages are drawn with: [ui-kit.md](ui-kit.md). The reference is the API's XML docs; [ui.md](../ui.md) has the rest of Kiln.Ui (windows, screens,
-HUD lines, key bindings, the game's own menus). Players: [the Kiln menu](../kiln-menu.md).
+dividers, hand-drawn rows), use the kit those pages are drawn with: [ui-kit.md](ui-kit.md). The reference is the API's XML
+docs; [ui.md](../ui.md) has the rest of Kiln.Ui (windows, screens, HUD lines, key bindings, the game's own menus). Players:
+[the Kiln menu](../kiln-menu.md).
 
 ## Opting in
 

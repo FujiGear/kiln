@@ -192,6 +192,13 @@
       "21": { "wrap": "method", "stubs": ["bool _changed", "string _lightName", "void Relight() { }", "void Restore() { }"], "before": ["IDisposable? _actions;"] },
       "22": { "wrap": "file" }
     } },
+    "docs/kiln/modding/ui-kit.md": { "cover": "all", "fences": {
+      "1": { "wrap": "members" },
+      "2": { "wrap": "method", "stubs": ["UiDraw ui", "UiKit k", "UiRect book", "UiScrollList _rows", "List<Stack> shown"],
+             "types": ["public sealed record Stack(ItemId Item, long Count);"], "before": ["string _term = \"\";"] },
+      "3": { "wrap": "method", "stubs": ["UiKit k", "int i", "float x0", "float x1", "float y", "float h", "Chest chest"],
+             "types": ["public sealed record Chest(string Name);"], "before": ["int _chosen = -1;"] }
+    } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
   }
