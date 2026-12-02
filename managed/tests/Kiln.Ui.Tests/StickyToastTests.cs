@@ -45,6 +45,16 @@ public sealed class StickyToastTests : IDisposable
     }
 
     [Fact]
+    public void The_native_hold_cannot_expire_after_a_day_without_a_click()
+    {
+        var item = new ToastItem("Mods did not start", ToastKind.Warning, 12, HudAnchor.BottomRight, T0, dismiss: true);
+        foreach (var now in new[] { T0, T0.AddHours(25), T0.AddDays(7) })
+            Assert.True(item.HoldMs(now) > (now - item.Start).TotalMilliseconds, "the native phase would finish an undismissed toast");
+        Assert.Equal(DateTime.MaxValue, item.Until);
+        Assert.Null(item.DismissedAt);
+    }
+
+    [Fact]
     public void Opening_the_Kiln_menu_dismisses_it()
     {
         var (sticky, everyday) = Both();

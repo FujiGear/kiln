@@ -177,9 +177,9 @@ public sealed unsafe class WindowChromeTests : IDisposable
         return d ?? throw new InvalidOperationException("no repository above " + source);
     }
 
-    /// <summary>(0.2.0-dev.32.11, notice-dup) a toast the player clicks away goes to kiln.ui.chrome flagged, held a day (no
-    /// timer) while an everyday one keeps its seconds; a click kiln.ui.chrome saw on it dismisses it, and from then on it
-    /// is held only to the moment of the click (it leaves) and no longer flagged.</summary>
+    /// <summary>(0.2.0-dev.32.11, notice-dup) a toast the player clicks away goes to kiln.ui.chrome flagged, its hold rolling
+    /// a day ahead of its age (no timer) while an everyday one keeps its seconds; a click kiln.ui.chrome saw on it dismisses
+    /// it, and from then on it is held only to the moment of the click (it leaves) and no longer flagged.</summary>
     [Fact]
     public void A_toast_the_player_clicks_away_is_flagged_held_and_dismissed_by_a_click_on_it()
     {
@@ -191,7 +191,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
         };
         Assert.DoesNotContain(items[0], UiToastsLook.Draw(items, now.AddMinutes(5)));  // five minutes on: still there (no click yet)
         Assert.Equal(new[] { ChromeNative.ToastDismiss, 0u }, ToastFlags);
-        Assert.Equal(TimeSpan.FromDays(1).TotalMilliseconds, Seen[0].Hold, 1);
+        Assert.Equal((TimeSpan.FromDays(1) + TimeSpan.FromMinutes(5)).TotalMilliseconds, Seen[0].Hold, 1);
         Assert.Equal(3000f, Seen[1].Hold);
         Assert.Null(items[0].DismissedAt);
         _clickOnDismiss = true;

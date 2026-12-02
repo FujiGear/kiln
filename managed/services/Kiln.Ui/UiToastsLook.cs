@@ -52,9 +52,11 @@ internal sealed class ToastItem
     }
 
     /// <summary>How long kiln.ui.chrome holds it after it entered: its seconds, or (one the player clicks away) until it was
-    /// dismissed, a day while it is not (the native look leaves it from there).</summary>
+    /// dismissed, otherwise a rolling day ahead of its age (the native timer can never catch it, including on an older
+    /// kiln.ui that ignores the flags).</summary>
     internal double HoldMs(DateTime now) => !Dismiss ? Seconds * 1000
-        : DismissedAt is { } d ? Math.Max(0, (d - Start).TotalMilliseconds - Math.Max(0, DelayMs)) : TimeSpan.FromDays(1).TotalMilliseconds;
+        : DismissedAt is { } d ? Math.Max(0, (d - Start).TotalMilliseconds - Math.Max(0, DelayMs))
+        : Math.Max(0, (now - Start).TotalMilliseconds) + TimeSpan.FromDays(1).TotalMilliseconds;
     public long Id { get; }
     public string Title { get; }
     public string Body { get; }
