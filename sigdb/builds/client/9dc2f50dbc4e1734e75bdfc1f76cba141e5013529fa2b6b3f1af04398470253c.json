@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1581,
-    "constants": 1517,
-    "features": 360
+    "symbols": 1583,
+    "constants": 1520,
+    "features": 361
   },
   "features": {
     "abilities.attributes": true,
@@ -204,6 +204,7 @@
     "players.admin": true,
     "players.client_action_hold": true,
     "players.jump_type": true,
+    "players.knowledge_points_wide": true,
     "players.progression": true,
     "players.progression_events": true,
     "players.records": true,
@@ -1047,6 +1048,7 @@
     "skills/IsUnlocked": "0xec5080",
     "skills/LevelsValid": "0xee78b0",
     "skills/LoginCheck": "0x2f7390",
+    "skills/LoginResetCall": "0x2eba30",
     "skills/NodeById": "0xebd420",
     "skills/NodeSet": "0xe986f0",
     "skills/PointsSpent": "0xe9ab40",
@@ -2083,6 +2085,8 @@
     "players/know.blocks": "0x98",
     "players/know.data": "0x8",
     "players/know.data_resource": "0x10",
+    "players/know.reward_amount": "0x4",
+    "players/know.reward_stride": "0x8",
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
@@ -2428,6 +2432,7 @@
     "singleton.object": "0xa8",
     "singleton.stride": "0xe8",
     "skills/input.unlock": "0x180",
+    "skills/login.reset_span": "0xc",
     "skills/login.tree": "0xd0",
     "skills/login.ui": "0x20",
     "skills/login.unlocked": "0x80",
@@ -6016,6 +6021,7 @@
         "@players/KnowledgeInput.push": "static",
         "@players/KnowledgePoints.index": "static",
         "@players/KnowledgePoints.layout": "static",
+        "@players/KnowledgePoints.rewards": "static",
         "@players/KnowledgePointsOf.fields": "static",
         "@players/PlayerLevel.attr": "static",
         "@players/PlayerLevel.cap": "static",
@@ -6064,6 +6070,8 @@
         "players/know.blocks": "static",
         "players/know.data": "static",
         "players/know.data_resource": "static",
+        "players/know.reward_amount": "static",
+        "players/know.reward_stride": "static",
         "players/know.single": "static",
         "players/know.skill_points": "static",
         "players/know.system": "static",
@@ -6071,6 +6079,7 @@
         "players/skill.node_costs": "static"
       },
       "features": {
+        "players.knowledge_points_wide": "static",
         "players.progression": "static",
         "players.progression_events": "static",
         "players.skill_knowledge": "static",
@@ -6516,6 +6525,7 @@
         "skills/IsUnlocked": "static",
         "skills/LevelsValid": "static",
         "skills/LoginCheck": "static",
+        "skills/LoginResetCall": "static",
         "skills/NodeById": "static",
         "skills/NodeSet": "static",
         "skills/PointsSpent": "static",
@@ -6529,6 +6539,7 @@
       },
       "constants": {
         "skills/input.unlock": "static",
+        "skills/login.reset_span": "static",
         "skills/login.tree": "static",
         "skills/login.ui": "static",
         "skills/login.unlocked": "static",

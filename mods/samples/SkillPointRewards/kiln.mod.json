@@ -2,7 +2,7 @@
   "id": "skill-point-rewards",
   "name": "Skill Point Rewards (registry example)",
   "version": "0.1.0",
-  "apiVersion": "0.2",
+  "apiVersion": "0.2.38",
   "side": "both",
   "clients": "mod",
   "license": "MIT",

@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 953,
-    "constants": 995,
-    "features": 245
+    "symbols": 955,
+    "constants": 998,
+    "features": 246
   },
   "features": {
     "abilities.attributes": true,
@@ -156,6 +156,7 @@
     "players.admin": true,
     "players.client_action_hold": true,
     "players.jump_type": true,
+    "players.knowledge_points_wide": true,
     "players.progression": true,
     "players.progression_events": true,
     "players.records": true,
@@ -750,6 +751,7 @@
     "skills/IsUnlocked": "0x94c480",
     "skills/LevelsValid": "0x96f900",
     "skills/LoginCheck": "0xe00b0",
+    "skills/LoginResetCall": "0xd48a0",
     "skills/NodeById": "0x944b70",
     "skills/NodeSet": "0x91fe90",
     "skills/PointsSpent": "0x9222f0",
@@ -1403,6 +1405,8 @@
     "players/know.blocks": "0x98",
     "players/know.data": "0x8",
     "players/know.data_resource": "0x10",
+    "players/know.reward_amount": "0x4",
+    "players/know.reward_stride": "0x8",
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
@@ -1626,6 +1630,7 @@
     "singleton.object": "0xa8",
     "singleton.stride": "0xe8",
     "skills/input.unlock": "0x180",
+    "skills/login.reset_span": "0xc",
     "skills/login.tree": "0xd0",
     "skills/login.ui": "0x20",
     "skills/login.unlocked": "0x80",
@@ -3949,6 +3954,7 @@
         "@players/KnowledgeInput.push": "lab",
         "@players/KnowledgePoints.index": "lab",
         "@players/KnowledgePoints.layout": "lab",
+        "@players/KnowledgePoints.rewards": "static",
         "@players/KnowledgePointsOf.fields": "lab",
         "@players/PlayerLevel.attr": "lab",
         "@players/PlayerLevel.cap": "lab",
@@ -3997,6 +4003,8 @@
         "players/know.blocks": "lab",
         "players/know.data": "lab",
         "players/know.data_resource": "lab",
+        "players/know.reward_amount": "static",
+        "players/know.reward_stride": "static",
         "players/know.single": "lab",
         "players/know.skill_points": "lab",
         "players/know.system": "lab",
@@ -4004,6 +4012,7 @@
         "players/skill.node_costs": "lab"
       },
       "features": {
+        "players.knowledge_points_wide": "static",
         "players.progression": "lab",
         "players.progression_events": "lab",
         "players.skill_knowledge": "lab",
@@ -4322,6 +4331,7 @@
         "skills/IsUnlocked": "lab",
         "skills/LevelsValid": "lab",
         "skills/LoginCheck": "lab",
+        "skills/LoginResetCall": "static",
         "skills/NodeById": "lab",
         "skills/NodeSet": "lab",
         "skills/PointsSpent": "lab",
@@ -4334,6 +4344,7 @@
       },
       "constants": {
         "skills/input.unlock": "lab",
+        "skills/login.reset_span": "static",
         "skills/login.tree": "lab",
         "skills/login.ui": "lab",
         "skills/login.unlocked": "lab",
