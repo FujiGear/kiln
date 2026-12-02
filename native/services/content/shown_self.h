@@ -18,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -70,8 +71,8 @@ private:
     std::vector<std::unique_ptr<const Map>> maps_;  // every map ever published (under mu_)
 };
 
-// A definition's root base: the base's own id when the base is a game item; else the root of the new item it copies (0 while
-// that one has none: then the game's answer stands).
+// A definition's root base: the base id for a game item; else the accepted new base's root (0 when none is known). Merely
+// having a definition under that id proves nothing: a refused collision may still name a game item.
 inline uint32_t root_base(uint32_t base_id, bool base_is_new, uint32_t base_root) { return base_is_new ? base_root : base_id; }
 
 // True when the game's swap shows `item` (a new item) as `shown`, its root base: then the item is shown as itself.
@@ -87,7 +88,10 @@ struct Identity {
     uint32_t item, name, description;
     uint8_t present, reserved[3];
 };
-static_assert(sizeof(Identity) == 16, "the helper writes 16 bytes");
+// The representation is Kiln's; the helper's actual stores are captured per build and checked before its hook is armed.
+inline bool identity_layout(int64_t name, int64_t description, int64_t present) {
+    return name == offsetof(Identity, name) && description == offsetof(Identity, description) && present == offsetof(Identity, present);
+}
 
 // After the game's helper answered for `item`: a swap to the item's root base becomes no swap. True when it changed the answer.
 inline bool fix_identity(const Roots& roots, uint32_t item, Identity* out) {

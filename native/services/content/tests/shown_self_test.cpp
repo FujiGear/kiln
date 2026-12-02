@@ -47,6 +47,10 @@ static uint64_t at(const Info& i) { return reinterpret_cast<uint64_t>(&i); }
 
 int main() {
     shown::Roots roots;
+    CHECK(shown::identity_layout(4, 8, 12));
+    CHECK(!shown::identity_layout(8, 8, 12));
+    CHECK(!shown::identity_layout(4, 12, 12));
+    CHECK(!shown::identity_layout(4, 8, 16));
     // No new items: the game's answers stand.
     {
         shown::Identity a = answer(kHammer);

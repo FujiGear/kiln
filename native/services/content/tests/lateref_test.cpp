@@ -747,6 +747,67 @@ void case_shown_root() {
     check(r.rsi == client_base, "the game item's own tooltip is unchanged");
 }
 
+// A failed pack may restore an already-built clone: its shown-item root must roll back with that clone, not stay at the
+// replacement's base. Reusing a clone in sync_world must publish its saved root too.
+void case_shown_root_rollback() {
+    boot();
+    worlds(true, true);
+    constexpr uint32_t other_id = 0x0BA5E002;
+    const uintptr_t other = fake::make_item(other_id, 0x5C, "Other_Base");
+    fake::server_reg.put(other_id, other);
+    fake::client_reg.put(other_id, other);
+    check(define(), "the original copy is defined");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    const uintptr_t original = fake::client_reg.get(item_id());
+    kc::nc_pack_mark(7);
+    std::string rep;
+    const std::string replacement = std::string(R"({"guid":")") + kGuid +
+        R"(","name":"Test_Sword","base":"Other_Base"})";
+    check(kc::nc_define(7, KILN_CONTENT_ITEMS, replacement, true, "test", &rep) == KILN_OK, "a pack changes the copy's base");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    check(kc::g_shown_roots.root_of(item_id()) == other_id, "the replacement uses the new root");
+    check(kc::nc_pack_rollback(7) == 1, "the failed pack rolls back");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    check(fake::client_reg.get(item_id()) == original, "rollback reuses the original clone");
+    check(kc::g_shown_roots.root_of(item_id()) == fake::kBaseId, "rollback restores the original clone's shown-item root");
+    kc::shown::Identity a{fake::kBaseId, 0, 0, 1, {}};
+    kc::item_shown_after(&a, reinterpret_cast<const uint8_t*>(original));
+    check(a.present == 0, "the restored copy still shows as itself");
+}
+
+void case_shown_root_collision() {
+    boot();
+    worlds(true, true);
+    const uintptr_t foreign = fake::make_item(item_id(), 0x5D, "Foreign_Item");
+    fake::server_reg.put(item_id(), foreign);
+    fake::client_reg.put(item_id(), foreign);
+    check(define(), "a definition whose id is already occupied");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    check(fake::client_reg.get(item_id()) == foreign, "the registry refuses the colliding clone");
+    check(kc::g_shown_roots.root_of(item_id()) == 0, "a refused clone never changes a foreign item's shown identity");
+    kc::shown::Identity a{fake::kBaseId, 0, 0, 1, {}};
+    kc::item_shown_after(&a, reinterpret_cast<const uint8_t*>(foreign));
+    check(a.present == 1, "the foreign item's swap stays unchanged");
+
+    // A definition under the same id does not make the actual foreign base a Kiln clone. Its own copy must record the
+    // foreign item's id as its root, rather than inherit an absent root from the refused definition.
+    const char* guid = "6c0ffee0-5a44-4c1b-9e0f-1c2d3e4f5a6c";
+    std::string rep;
+    const std::string def = std::string(R"({"guid":")") + guid + R"(","name":"Foreign_Copy","base":"Foreign_Item"})";
+    check(kc::nc_define(7, KILN_CONTENT_ITEMS, def, false, "test", &rep) == KILN_OK, "the actual foreign item can be copied");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    const uint32_t id = kc::fnv1a(g, 16);
+    check(fake::client_reg.get(id) != 0, "the foreign item's copy is accepted");
+    check(kc::g_shown_roots.root_of(id) == item_id(), "the copy's root is the foreign item, not the refused definition");
+}
+
 #ifdef KITBASH_TSAN
 // ThreadSanitizer: the server world's clone is read on another thread (the GameServer thread's programs read their
 // ItemInfos) while the client world's retry runs on this one (the main thread). Any write to it from here is a race.
@@ -803,6 +864,8 @@ int main() {
         {"the worlds resolve differently, one clone", &case_resolves_differently_shared},
         {"the worlds resolve differently, a clone per world", &case_resolves_differently_distinct},
         {"a copy's root base for the game's shown-item swap", &case_shown_root},
+        {"the shown-item root follows a rolled-back clone", &case_shown_root_rollback},
+        {"a refused clone cannot change a foreign item's shown identity", &case_shown_root_collision},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

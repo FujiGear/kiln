@@ -25,6 +25,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image  # noqa: E402
+from defs import Tree  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools/sigport/tests"))
+from test_items_shownas import PATTERN as TABLE_PATTERN, managed_table  # noqa: E402
+
+CALLERS = {
+    "5d9ef2f1": [0xbfaa77, 0xc10287, 0xc235c4, 0xd1a85c],
+    "9dc2f50d": [0xc05517, 0xc1bc76, 0xc304f4, 0xd32658],
+    "20f1d447": [0xc054b7, 0xc1bc06, 0xc30484, 0xd32508],
+}
 
 DEFS = ROOT / "sigdb/symbols/client.d/content.json"
 FIND = "content/ItemRegistryFind"
@@ -105,6 +115,8 @@ class ShownSelf(unittest.TestCase):
             self.assertIn(b"\xc6\x41\x0c\x00", body, sha)
             callers = calls_to(image, h, image.text_va, image.text_va + len(image.text))
             self.assertGreaterEqual(len(callers), 4, sha)
+            if sha in CALLERS:
+                self.assertEqual(callers, CALLERS[sha], "review every helper caller, not just a sample")
             for c in callers:
                 # the caller passes out = lea rcx,[rsp+d8] (48 8D 4C 24 d8) or [rbp+d8] (48 8D 4D d8) and, as its next
                 # instruction, compares the answer's present byte, out+0xc (a cmp: REX 38 /r or 80 /7)
@@ -117,6 +129,37 @@ class ShownSelf(unittest.TestCase):
                                 f"{sha} caller {c:#x}: no cmp right after the call: {after.hex()}")
                 self.assertIn(present, after[2:6], f"{sha} caller {c:#x}: the cmp is not on out+0xc: {after.hex()}")
             print(f"client {sha}: IsBlueprint -> {tool:#x}; {len(callers)} callers read present", flush=True)
+
+    def test_managed_table_matches_all_five_native_branches_on_each_build(self):
+        for sha, image in self.each():
+            hits = image.find(TABLE_PATTERN, limit=3)
+            h = image.find(pattern("content/ItemShown"), limit=2)[0]
+            self.assertEqual(hits, [h + 0x16], sha)
+            b, at = image.img, hits[0]
+            rows = []
+            for k in range(4):
+                row = at + 6 + 11 * k
+                rows.append((b[row + 1], struct.unpack_from("<I", b, row + 5)[0]))
+            last = at + 6 + 11 * 4
+            rows.append((1 << b[last + 3], struct.unpack_from("<I", b, last + 11)[0]))
+            self.assertEqual(rows, managed_table(), sha)
+            print(f"client {sha}: all five native shown-item branches match the managed table", flush=True)
+
+    def test_answer_layout_is_captured_from_each_build(self):
+        tree = Tree(ROOT / "sigdb/symbols/client.json")
+        names = {"content/ItemShown", "@content/ItemShown.layout"}
+        constants = {"content/shown.name": 4, "content/shown.description": 8, "content/shown.present": 12}
+        doc = {
+            "symbols": {n: tree.doc["symbols"][n] for n in names},
+            "constants": {n: tree.doc["constants"][n] for n in constants},
+            "features": {"content.shown_self": tree.doc["features"]["content.shown_self"]},
+        }
+        for sha, image in self.each():
+            symbols, values, features = Resolver(image, doc).run()
+            self.assertTrue(features["content.shown_self"], (sha, symbols, values))
+            for name, expected in constants.items():
+                self.assertEqual(values[name]["value"], expected, (sha, name, values[name]))
+            print(f"client {sha}: answer layout captures name +4, description +8, present +12", flush=True)
 
     def _branch(self, image, site, keep):
         """The IsBlueprint branch above a site: mov ecx, imm32 ; call ItemRegistryFind ; ... mov <keep>, rax, within 0x200."""

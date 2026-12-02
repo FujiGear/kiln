@@ -95,6 +95,15 @@
         }
       ]
     },
+    "@content/ItemShown.layout": {
+      "comment": "The helper's actual answer stores, checked against shown::Identity before installing its hook: id at +0 is literal, name / description / present captured per build. A changed answer layout disables only content.shown_self.",
+      "find": [
+        {
+          "scope": { "symbol": "content/ItemShown", "size": 288 },
+          "pattern": "89 1E 48 8B C6 89 6E {content/shown.name:d8} 89 7E {content/shown.description:d8} 4C 8B 74 24 ?? 48 8B 7C 24 ?? 48 8B 6C 24 ?? C6 46 {content/shown.present:d8} 01"
+        }
+      ]
+    },
     "content/ItemShownTooltip": {
       "comment": "The item tooltip after its tool lookup (26430625 0xb212d1 in 0xb21000, 27054636 0xb275d1, 27063612 0xb275a1 in 0xb272d0): the three flag branches (IsBlueprint: ItemRegistryFind of the Construction Hammer's id; 0x40; bit 8) meet, store the tool's label text (movups [rdi+disp32], xmm0, the hooked 7 bytes) and then compare: test rsi,rsi (rsi the ItemInfo looked up for the tool, may be null); mov eax,[r14] (r14 the item's ItemInfo); cmp [rsi],eax; je (same id: the item's own name); lea rcx,[rsi+0x48] (the tool's name tag). The pattern pins those registers and the +0 id compare. content.shown_self_tooltip: rsi := r14 for a new item swapped to its root base (shown_self.h).",
       "find": [
@@ -151,7 +160,10 @@
     },
     "content/loca.language": {
       "min_votes": 1
-    }
+    },
+    "content/shown.name": { "min_votes": 1 },
+    "content/shown.description": { "min_votes": 1 },
+    "content/shown.present": { "min_votes": 1 }
   },
   "features": {
     "content.loca": {
@@ -216,7 +228,13 @@
     },
     "content.shown_self": {
       "symbols": [
-        "content/ItemShown"
+        "content/ItemShown",
+        "@content/ItemShown.layout"
+      ],
+      "constants": [
+        "content/shown.name",
+        "content/shown.description",
+        "content/shown.present"
       ]
     },
     "content.shown_self_tooltip": {

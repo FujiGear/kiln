@@ -704,6 +704,7 @@ bool parse_menu_group(const std::string& s, uint32_t* workshop, uint8_t group[16
 // world claimed is written on the server world's thread alone (clone_writable).
 struct CloneRec {
     uintptr_t at = 0;
+    uint32_t shown_root = 0;  // saved with the clone: a pack rollback may republish it without rebuilding
     uint32_t claim[KILN_WORLD_KINDS] = {};  // per world kind: the session whose registry has it (0: none)
     size_t problems = 0;                    // its kitbash problems left (each clone resolves on its own)
     bool retry = false;                     // one of them may resolve later ("the game has loaded")
@@ -1263,7 +1264,7 @@ bool late_problems(const std::vector<std::string>& problems) {
 }
 
 // *retry: this clone has a reference that may resolve later (late_problems).
-uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, std::string* why) {
+uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, uint32_t* shown_root, std::string* why) {
     PhaseTimer pt(PH_BUILD_CLONE);
     *retry = false;
     const uint32_t size = L.item.size;
@@ -1364,8 +1365,8 @@ uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, std::
 #endif
     settle_gear(d, p);
     if (!initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.item, why)) return 0;
-    // the game item it copies, through a copied new item to that one's (the game's shown-item swap, shown_self.h)
-    g_shown_roots.set(d.id, shown::root_base(base_id, !game_base, g_shown_roots.root_of(base_id)));
+    const uint32_t base_root = g_shown_roots.root_of(base_id);  // only accepted clones: a refused definition may share a game item's id
+    *shown_root = shown::root_base(base_id, base_root != 0, base_root);
     return reinterpret_cast<uintptr_t>(p);
 }
 
@@ -1933,6 +1934,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
         std::string dependency;
         if (!registry_dependencies_ready(d, ws, &dependency)) { fail_once(ws, kind, d, dependency); continue; }
         uintptr_t clone = 0;
+        uint32_t shown_root = 0;
         {
             std::lock_guard lock(store_mutex());
             NameRec base{};
@@ -1944,7 +1946,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
             if (it == d.clones.end()) {
                 std::string why;
                 CloneRec c;
-                c.at = build_clone(d, base.info, ws, &c.retry, &why);
+                c.at = build_clone(d, base.info, ws, &c.retry, &c.shown_root, &why);
                 if (!c.at) {
                     fail_once(ws, kind, d, why);
                     continue;
@@ -1955,6 +1957,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
                 set_alias(d.guid, d.icon_guid);  // the UI's icon texture: the base item's, or "icon"'s
             }
             clone = it->second.at;
+            shown_root = it->second.shown_root;
             // before this world's registry can hand it out: from here on only this world's thread writes it (and,
             // claimed by the server world, the server world's thread alone)
             claim_clone(it->second, kind, ws.session);
@@ -1990,6 +1993,9 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
             continue;
         }
         ws.items[d.id] = clone;
+        // Publish only after the registry accepts the clone (a collision must not affect the foreign item). The root belongs
+        // to this clone, so republishing a saved clone after pack rollback restores its root as well as its ItemInfo.
+        g_shown_roots.set(d.id, shown_root);
         d.error.clear();
         build_names(ws);
         ws.names[lower(d.name)] = NameRec{d.id, {}, clone};
@@ -5835,8 +5841,14 @@ void nc_boot() {
     // the game's shown-item swap (shown_self.h): a new item the game would show as its root base shows as itself; each of the
     // three places on its own (a build without one names such a copy after its base there only)
     uintptr_t shown_fn = 0, shown_tip = 0, shown_pres = 0;
-    if (feat("content.shown_self") && sym("content/ItemShown", &shown_fn))
-        N.shown = g_shown_hook.install(g_api, g_owner, shown_fn, reinterpret_cast<void*>(&hk_item_shown), "content/ItemShown");
+    int64_t shown_name = -1, shown_description = -1, shown_present = -1;
+    if (feat("content.shown_self") && sym("content/ItemShown", &shown_fn)) {
+        if (cst("content/shown.name", &shown_name) && cst("content/shown.description", &shown_description) &&
+            cst("content/shown.present", &shown_present) && shown::identity_layout(shown_name, shown_description, shown_present))
+            N.shown = g_shown_hook.install(g_api, g_owner, shown_fn, reinterpret_cast<void*>(&hk_item_shown), "content/ItemShown");
+        else
+            LOGW("new content: item view shown-self hook off: the build's answer layout differs from Kiln's Identity");
+    }
     if (feat("content.shown_self_tooltip") && sym("content/ItemShownTooltip", &shown_tip))
         N.shown_tooltip = g_shown_tooltip_hook.install(g_api, g_owner, shown_tip, &hk_shown_tooltip, "content/ItemShownTooltip");
     if (feat("content.shown_self_presentation") && sym("content/ItemShownPresentation", &shown_pres))
