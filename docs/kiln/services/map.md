@@ -173,10 +173,11 @@ every world query, the result is not an atomic snapshot across steps.
 These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
 zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
 
-## Map control: close, open, read its state, switch the menu's tab
+## Map control: close, open, read its state, switch the menu's tab, centre and zoom
 
 Since 0.2.0-dev.32.11 (GitHub issue 178). A mod closes the world map the way the game does, opens it, reads how it shows,
-and switches the in-game menu's tab. Close the map once a teleport from its menu is done:
+switches the in-game menu's tab, and centres it on a world position at a zoom step. Close the map once a teleport from its
+menu is done:
 
 ```csharp
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
@@ -211,22 +212,39 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   `Inventory`, `Character` or `Skills`, as the game's own tab keys do. Not to `Social` (the game offers it only in some
   sessions; refused `Unavailable`).
 - **`Map.State`** (any thread): `IsOpen`, `Screen` (`None`, `Standalone`, `MenuTab`), `Tab` and `TabDisplayName` (the menu's
-  tab, also on another tab than the map), `Center` and `Zoom` (as `Map.View`), `Closing`, `InGame`, and `Handle`: the
-  `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made on.
-- **`Map.CenterOn(position, zoomStep, screen)`** is **not available on any game build yet**: the game has no "centre on a
-  point" of its own, and its map view centres and zooms through code that differs between game builds; Kiln does not guess
-  at it. The call answers `Unavailable` with that reason and writes nothing (the game is not asked either), so a later
-  Kiln adds it without a change for mods.
+  tab, also on another tab than the map), `Center` and `Zoom` (as `Map.View`), `ZoomStep` and `ZoomStepCount` (the map's
+  zoom step, 0 its widest view; null while it does not show), `CanZoom` (this build's zoom steps are read), `Closing`,
+  `InGame`, and `Handle`: the `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made
+  on.
+- **`Map.CenterOn(position, zoomStep, screen)`** centres the map that shows on a world position with the **map's own
+  focus**, the function the game's map calls when it shows a marker: the view glides there (about two thirds of a second)
+  and stays on the map; a position beyond the map's edge is kept on the edge (`Y` is not used). `zoomStep` steps the zoom
+  as the map's own zoom buttons do: `0` is the widest view, `Map.State.ZoomStepCount - 1` the closest (a larger number is
+  the closest; Kiln orders the game's steps by scale), `null` keeps the player's zoom. Only while the map shows (the map
+  key's map or the menu's map tab: else `NotOpen`); with a handle only while that map still shows. Where this build's zoom
+  steps are not read (`Map.State.CanZoom` false) a call with a zoom step is refused `Unavailable` and nothing moves; centre
+  without one there. Open and then centre:
+
+  ```csharp
+  var opened = await Map.Open();
+  if (opened.Ok)
+  {
+      var centred = await Map.CenterOn(home, zoomStep: 1);   // on the game's main thread, as every map control
+      if (!centred.Ok) Log.Info($"centre: {centred.Reason}");
+  }
+  ```
 - **Results, not exceptions.** Every call returns a `Task<MapControlResult>`: `Ok`, or a `Refusal` and its `Reason`, and
   then nothing happened: `NotOnClient`, `WrongThread` (call on the game's main thread: a mod tick, `Client.Post`, a map
   callback), `Unavailable` (`Map.ControlUnavailableReason(op)` says why: another game build, a kiln-core without kiln.map
   v2), `NotOpen`, `StaleScreen` (another map than the handle's shows), `StaleSession` (another world), `Busy`,
-  `InputHeld`, `Closing`, `NotInGame`, `NotSeen` (the game did not do it in 120 UI frames), `QueueFull` (8 open requests,
-  every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
+  `InputHeld`, `Closing` (also a centre on a map that fades out), `NotInGame`, `NotSeen` (the game did not do it in 120 UI
+  frames), `QueueFull` (8 open requests, every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
   game's main thread after that frame. A mod's unload cancels its open tasks, and Kiln then does nothing more for them.
 - **Builds.** Measured statically on clients 26430625, 27054636 and 27063612 (sigdb features `map.close`, `map.open`,
-  `map.tabs`, each with its measured-build qualification): another game build keeps them off until Kiln is updated for it.
-  The game's side: [docs/re/map.md](../../re/map.md) section 9.
+  `map.tabs`, `map.center` and `map.zoom`, each with its measured-build qualification): another game build keeps them off
+  until Kiln is updated for it. Client 26430625 keeps its map view's centre and zoom in other places than the newer
+  builds; the map's own focus and zoom buttons work on all three, and Kiln uses those. The game's side:
+  [docs/re/map.md](../../re/map.md) section 9.
 
 ## Threads
 
@@ -255,9 +273,13 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612; static only) |
 | `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
+| `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
+| `map.zoom` | sigdb | `Map.CenterOn`'s zoom step and `Map.State.ZoomStep`: the map's zoom buttons' fields (the same builds) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
-Kiln, and nothing Kiln reads is written.
+Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step).
+kiln.map checks its game sites at the first use, on any thread, and puts its hooks in at kiln.ui's next post-frame UI tick
+(requests made meanwhile wait for it).
 
 ## Samples and tests
 
@@ -286,5 +308,4 @@ Kiln, and nothing Kiln reads is written.
 ## Later, without an API break
 
 The game's own markers under the cursor (a new `MapMarkerKind`), the explored-map mask (fog), a minimap and canvases
-read more of the same view block; `MapView` and `MapClick` gain members, nothing changes. `Map.CenterOn` turns on once the
-game's view centring and zoom steps are mapped per build.
+read more of the same view block; `MapView` and `MapClick` gain members, nothing changes.
