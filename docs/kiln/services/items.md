@@ -433,7 +433,9 @@ Events.On<ItemsReceivedEvent>(e =>
   arrived in), `ItemEntity` and `Ref` (gear: the item entity, the one the commit created for new gear), `Level` and
   `Rarity` (gear, read when posting; null for a stack or when `items.gear.read` is off), `Kind`, `Source`, `Pickup`, `Mod`,
   `Step`, and since 0.2.0-dev.32.11 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
-  `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3211)).
+  `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3211)), and since
+  0.2.0-dev.32.12 `SourceOrigin` and `SourceMod` (who made a pickup's loose source entity;
+  [below](#who-made-a-pickups-source-since-020-dev3212)).
 - **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
   corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
   named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
@@ -448,7 +450,8 @@ Events.On<ItemsReceivedEvent>(e =>
 - **Cost:** Kiln hooks the game's inventory commit (the one function every inventory change commits through) at the first
   subscriber and never removes the hook; while nobody subscribes it costs one atomic load per commit. With a subscriber a
   transaction without an arriving item costs one pass over its op kinds; one with an arrival a few reads per inventory it
-  touches. No allocation inside the game's transaction; rows wait in a bounded queue (4096) for the next Pre.
+  touches. The thread's first read allocates scratch; queue growth can allocate. Source-origin checks have the additional
+  cost below. Rows wait in a bounded queue (4096) for the next Pre.
 - `Items.ReceivedEventsAvailable`, capability `items.received` (the sigdb feature of the same name, on both approved servers
   and the three approved clients; off on an older Kiln). The first subscriber registers a listener of the native table;
   `Capabilities.Why("items.received")` says why it is off.
@@ -458,10 +461,50 @@ Events.On<ItemsReceivedEvent>(e =>
   `KilnItemsReceived` rows per Pre), `end`, `status` (commits read, rows, dropped, truncated, faults, why it is off). v2
   (0.2.0-dev.32.11, check `header.size`): `listen_v2(owner, sizeof(KilnItemsReceivedV2), fn, user, &handle)`, 96-byte rows:
   the v1 row, then `replaces`, `replaces_stamp`, `replaces_item`, `replaces_slot` (any other record size is refused). The
-  72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. Evidence:
+  72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. v3
+  (0.2.0-dev.32.12): `listen_v3(owner, sizeof(KilnItemsReceivedV3), fn, user, &handle)`, 184-byte rows: the v2 row, then
+  `source_origin` (`KILN_RECEIVED_ORIGIN_*`), `source_owner`, `source_stamp`, `source_mod` (below). Evidence:
   `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions,
   `received_logic_test.sh`), `move_test.cpp` mode `received` (the hook against the fake inventory world),
   `received_sigdb_test.py` (the five builds), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs` and `ReplaceTests.cs`.
+
+### Who made a pickup's source (since 0.2.0-dev.32.12)
+A `World` event says who made the loose entity the items were picked up from: `SourceOrigin.Mod` when a Kiln spawn made
+it, with `SourceMod` naming the mod; `SourceOrigin.Unknown` for everything else. Asked for by the owner so Auto Loot and
+Loot Leveler can tell a mod's loot from the game's.
+
+```csharp
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Kind != ReceivedKind.World) return;
+    if (e.SourceOrigin == SourceOrigin.Mod) Log.Info($"{e.Player} picked up {e.DisplayName}, spawned by {e.SourceMod}");
+});
+```
+
+- **`Mod`** when, at the pickup, the source is an entity a Kiln spawn made and still the same entity: Kiln.Spawn's
+  `Spawn.Item` and the other `Spawn` calls, a native mod's `kiln.spawn` (`spawn`, `spawn_by`, `spawn_item`, `NoTrack` and
+  `Transient` included), EMF's `give_item` and spawns, the Gate's worldState spawn action. kiln.spawn records every entity
+  it creates the moment it creates it (who asked, and the entity's generation and SpawnTime), and checks the entity
+  under the id at the pickup against that record ([Who made an entity](spawn.md#who-made-an-entity-since-020-dev3212)): an
+  id the engine handed to another entity since, a despawned entity or another world's entity is `Unknown`.
+- **`SourceMod`**: the mod id the spawn named (the calling mod's id for Kiln.Spawn, `"emf:<package>"` for EMF,
+  `"kiln.survivors"` for Kiln's survivors), else the owner's mod (the Gate), else `"kiln"`; null unless `Mod`.
+- **`Unknown`**, never a guess: the game's own drops (a chest's loot, an enemy's, a harvested plant), another loader's mod's
+  spawns, an entity loaded from the save (no record survives a restart), an entity Kiln could not check (kiln.world's
+  entity reads off on the build), and every event that is not `World`. **`Game` is reserved**: Kiln does not report it yet,
+  since nothing proves the game made an entity; do not read `Unknown` as "the game".
+- `Items.SourceOriginsAvailable`: `ReceivedEventsAvailable` and a kiln.items that reports origins (the v3 table) with a
+  kiln.spawn that can check entities. False: every `SourceOrigin` is `Unknown`. `ToString()` adds `source spawned by <mod>`.
+- **Cost:** only a transaction with a `World` row asks, once per transaction, inside the commit. An unrecorded source
+  costs a registry lookup only. A recorded source adds kiln.world `entity_open` and `ecs_snapshot` (at most two attempts),
+  then revalidates the record. These verified reads take short metadata locks and the snapshot allocates two 8-byte copy
+  buffers; a cold world component catalog can allocate too. No service lookup or user callback runs here. An origin fault
+  leaves the rows `Unknown` without disabling received events. `NoTrack` spawns whose generation could not be captured at
+  creation stay `Unknown`; their game-facing timestamps are not changed to manufacture proof.
+- Tests: `native/services/spawn/tests/origin_test.cpp` (every spawn path, `NoTrack`, the EMF calls, despawn, id and
+  generation reuse, a world restart), `native/services/items/tests/received_test.cpp` (the v3 rows),
+  `native/plugins/emf/tests/spawn_test.cpp` (EMF's `give_item`), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`. Not
+  yet seen in a lab or a game.
 
 ## Replacing an item (since 0.2.0-dev.32.11)
 `Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one

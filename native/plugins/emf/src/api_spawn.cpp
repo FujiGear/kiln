@@ -93,6 +93,12 @@ uint32_t spawn_for(Mod* m, EmfWorld* w, const uint8_t guid[16], double x, double
     return do_spawn(m, w, guid, x, y, z, fn);
 }
 
+uint32_t spawn_pickup_for(Mod* m, uint32_t item, uint32_t count, KilnVec3 p) {
+    const std::string origin = "emf:" + std::string(mod_name(m));
+    KilnEntity e = 0;
+    return S.spawn->spawn_item(item, count, p, 0, KILN_SPAWN_NO_TRACK, kstr("emf"), kstr(origin), &e) == KILN_OK ? e : 0;
+}
+
 void fill_spawn(EmfApi* t) {
     t->spawn = &api_spawn;
     t->spawn_ex = &api_spawn_ex;

@@ -1061,6 +1061,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.ReceivedEventsAvailable=items.received", // Can("items.received")
         "P:Kiln.Items.ReplacesAvailable=items.instances,kiln.items", // Can("kiln.items"); Can("items.instances")
         "P:Kiln.Items.ResultPeekAvailable=kiln.items", // ResultTable != null: Services.Get("kiln.items")
+        "P:Kiln.Items.SourceOriginsAvailable=items.received", // via Kiln.Items.ReceivedEventsAvailable
         "P:Kiln.Items.Transfers.Available=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.Transfers.SortKeepsAvailable=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.UpgradeAvailable=items.gear.upgrade", // Can("items.gear.upgrade")

@@ -31,7 +31,15 @@
  * same player the new item arrived in, after the request was checked against the slot and Kiln's own stamp of it. Nothing
  * else ever fills it: Kiln's own re-creation (KILN_ITEMS_REPLACE), GiveEquip's take and a mod's take then give in two
  * transactions name nothing. listen and the 72-byte rows stay as they are (frozen); a v1 row of a replacement only has
- * the KILN_RECEIVED_REPLACES flag. */
+ * the KILN_RECEIVED_REPLACES flag.
+ *
+ * v3 (since 0.2.0-dev.32.12): listen_v3 delivers 184-byte KilnItemsReceivedV3 rows: the v2 row, then who made the source
+ * of a WORLD row (the loose entity picked up). Kiln says MOD only when kiln.spawn made that entity (every Kiln spawn path:
+ * kiln_spawn.h origin()) and, asked inside the commit, the entity under the id was still the one it made (the engine's
+ * generation and recorded SpawnTime); then the row names the mod, the spawn's owner and its spawn stamp. Everything
+ * else is UNKNOWN: an entity the game, another loader's mod or the save made, one Kiln could not check, any row that is
+ * not WORLD. Kiln never says GAME: the code is reserved, as nothing yet proves that the game itself made an entity. listen,
+ * listen_v2 and their rows stay as they are (frozen). */
 #ifndef KILN_ITEMS_RECEIVED_H
 #define KILN_ITEMS_RECEIVED_H
 #include "../kiln_api.h"
@@ -40,7 +48,8 @@ extern "C" {
 #endif
 
 #define KILN_ITEMS_RECEIVED_SERVICE "kiln.items.received"
-#define KILN_ITEMS_RECEIVED_VERSION 2u /* v2 (0.2.0-dev.32.11) appends listen_v2; check header.size */
+#define KILN_ITEMS_RECEIVED_VERSION 3u /* v2 (0.2.0-dev.32.11) appends listen_v2, v3 (0.2.0-dev.32.12) listen_v3; check
+                                          header.size */
 
 /* KilnItemsReceived.kind: where the items came from. Append-only stable codes; a reader treats an unknown code as UNKNOWN. */
 enum {
@@ -100,13 +109,42 @@ typedef struct KilnItemsReceivedV2 {
 /* As KilnItemsReceivedFn, with v2 rows. */
 typedef void(KILN_CALL* KilnItemsReceivedV2Fn)(const KilnItemsReceivedV2* rows, uint32_t count, void* user);
 
+/* KilnItemsReceivedV3.source_origin (v3, 0.2.0-dev.32.12): who made the source of a WORLD row. Append-only stable codes; a
+ * reader treats an unknown code as UNKNOWN. */
+enum {
+    KILN_RECEIVED_ORIGIN_UNKNOWN = 0u, /* not known: not made by a Kiln spawn, or not checked; every row that is not WORLD */
+    KILN_RECEIVED_ORIGIN_GAME = 1u,    /* reserved: the game itself made it. Never reported yet (nothing proves it) */
+    KILN_RECEIVED_ORIGIN_MOD = 2u,     /* a Kiln spawn made it (kiln_spawn.h origin(): SPAWNED at the commit) */
+};
+
+/* v3 (0.2.0-dev.32.12): a v2 row and who made its source. 184 bytes; listen_v3 takes exactly this size. */
+typedef struct KilnItemsReceivedV3 {
+    KilnItemsReceivedV2 v2;   /* 0: the v2 row */
+    uint32_t source_origin;   /* 96: KILN_RECEIVED_ORIGIN_* (UNKNOWN for every row that is not WORLD) */
+    uint32_t reserved;        /* 100: 0 */
+    KilnOwner source_owner;   /* 104: MOD: the owner the spawn was made for (kiln.spawn's spawn_by, the Gate's spawn action);
+                                 0 when the spawn named none (spawn, spawn_item) */
+    uint64_t source_stamp;    /* 112: MOD: the source's spawn stamp (Kiln.Spawn's EntityRef serial of it); 0 otherwise */
+    char source_mod[64];      /* 120: MOD: the mod id the spawn named (the managed API: the calling mod; EMF "emf:<package>"),
+                                 else its owner's mod; "" when none (Kiln's own). NUL-terminated */
+} KilnItemsReceivedV3;
+
+/* As KilnItemsReceivedFn, with v3 rows. */
+typedef void(KILN_CALL* KilnItemsReceivedV3Fn)(const KilnItemsReceivedV3* rows, uint32_t count, void* user);
+
+/* KilnItemsReceivedStatus.reserved2 bits (v3, 0.2.0-dev.32.12; 0 from an older kiln.items) */
+enum {
+    KILN_RECEIVED_HAS_SOURCE_ORIGIN = 0x1u, /* v3 rows can say MOD: kiln.items found a kiln.spawn with origin() and that
+                                               kiln.spawn can check entities (KILN_SPAWN_CAP_ORIGIN) */
+};
+
 typedef struct KilnItemsReceivedStatus {
     uint32_t size;          /* in: sizeof(KilnItemsReceivedStatus) */
     uint8_t available;      /* 1: listen works (the feature is on and was not turned off) */
     uint8_t hooked;         /* 1: the commit hook is installed (a listener came once) */
     uint16_t reserved;      /* 0 */
     uint32_t listeners;     /* listeners now */
-    uint32_t reserved2;     /* 0 */
+    uint32_t reserved2;     /* KILN_RECEIVED_HAS_SOURCE_ORIGIN (v3); 0 from an older kiln.items */
     uint64_t commits;       /* server-world commits the hook read while someone listened */
     uint64_t rows;          /* rows queued */
     uint64_t dropped;       /* rows dropped: more than 4096 waited for delivery */
@@ -124,6 +162,10 @@ typedef struct KilnItemsReceivedApi {
      * sizeof(KilnItemsReceivedV2) (96): any other size is KILN_ERR_INVALID_ARGUMENT, never silently changed. Otherwise as
      * listen (the same 64 listeners, end, cancellation, delivery and batches); the handle is ended with end. */
     KilnResult(KILN_CALL* listen_v2)(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV2Fn fn, void* user,
+                                     uint64_t* out_handle);
+    /* v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin). record_size must
+     * be sizeof(KilnItemsReceivedV3) (184): any other size is KILN_ERR_INVALID_ARGUMENT. Otherwise as listen_v2. */
+    KilnResult(KILN_CALL* listen_v3)(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV3Fn fn, void* user,
                                      uint64_t* out_handle);
 } KilnItemsReceivedApi;
 
@@ -144,9 +186,14 @@ static_assert(sizeof(KilnItemsReceivedV2) == 96 && offsetof(KilnItemsReceivedV2,
                   offsetof(KilnItemsReceivedV2, replaces_stamp) == 76 &&
                   offsetof(KilnItemsReceivedV2, replaces_item) == 80 && offsetof(KilnItemsReceivedV2, replaces_slot) == 88,
               "KilnItemsReceivedV2 layout");
-static_assert(offsetof(KilnItemsReceivedApi, listen) == 8 && offsetof(KilnItemsReceivedApi, status) == 24 &&
-                  offsetof(KilnItemsReceivedApi, listen_v2) == 32 && sizeof(KilnItemsReceivedApi) == 40,
-              "KilnItemsReceivedApi is 40 bytes on x64 (v1 ends at 32)");
+static_assert(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3, source_origin) == 96 &&
+                  offsetof(KilnItemsReceivedV3, source_owner) == 104 && offsetof(KilnItemsReceivedV3, source_stamp) == 112 &&
+                  offsetof(KilnItemsReceivedV3, source_mod) == 120,
+              "KilnItemsReceivedV3 layout");
+static_assert(sizeof(void*) != 8 || (offsetof(KilnItemsReceivedApi, listen) == 8 && offsetof(KilnItemsReceivedApi, status) == 24 &&
+                                     offsetof(KilnItemsReceivedApi, listen_v2) == 32 &&
+                                     offsetof(KilnItemsReceivedApi, listen_v3) == 40 && sizeof(KilnItemsReceivedApi) == 48),
+              "KilnItemsReceivedApi is 48 bytes on x64 (v1 ends at 32, v2 at 40)");
 #endif
 
 #endif /* KILN_ITEMS_RECEIVED_H */

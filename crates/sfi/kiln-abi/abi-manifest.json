@@ -5116,9 +5116,10 @@
             "header": 0,
             "listen": 8,
             "listen_v2": 32,
+            "listen_v3": 40,
             "status": 24
           },
-          "size": 40
+          "size": 48
         },
         "KilnItemsReceivedStatus": {
           "align": 8,
@@ -5149,9 +5150,21 @@
             "row": 0
           },
           "size": 96
+        },
+        "KilnItemsReceivedV3": {
+          "align": 8,
+          "fields": {
+            "reserved": 100,
+            "source_mod": 120,
+            "source_origin": 96,
+            "source_owner": 104,
+            "source_stamp": 112,
+            "v2": 0
+          },
+          "size": 184
         }
       },
-      "sha256": "4d72b45738d4bc28cdc8614dfa4d09d059aa7d43ee2aac772f1399e51613aa90"
+      "sha256": "a5b876b72b2e732026c5339c2b80f656161d9ac0ef219f0828ca41900ab7c853"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
@@ -8277,6 +8290,7 @@
             "entity_info": 32,
             "find": 40,
             "header": 0,
+            "origin": 152,
             "refresh": 104,
             "spawn": 8,
             "spawn_by": 136,
@@ -8290,7 +8304,7 @@
             "world_key": 112,
             "world_state": 120
           },
-          "size": 152
+          "size": 160
         },
         "KilnSpawnCleanup": {
           "align": 4,
@@ -8311,6 +8325,19 @@
             "size": 16
           },
           "size": 24
+        },
+        "KilnSpawnOrigin": {
+          "align": 8,
+          "fields": {
+            "flags": 24,
+            "mod": 32,
+            "owner": 8,
+            "reserved": 28,
+            "size": 0,
+            "stamp": 16,
+            "state": 4
+          },
+          "size": 96
         },
         "KilnSpawnRequest": {
           "align": 8,
@@ -8362,7 +8389,7 @@
           "size": 352
         }
       },
-      "sha256": "c77b20c8748aee5f194e13c66b8c920738440ac419f14a00bfe00f29955c7005"
+      "sha256": "171392fd1ebedf276bc462505408674a8b4938e5de1ef431068eca47a16469ae"
     },
     "native/core/abi/services/kiln_station_menus.h": {
       "function_macros": [],
@@ -12687,7 +12714,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "72915be9453a986910643135a8cf3eb403c7ae14bb1555c3183b3c6594c2aeda",
+    "src/layout.rs": "bf4afc03becddf2f983b6d1a684013130a693385fa8de9db0c3e8eb1090a0d4f",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12730,7 +12757,7 @@
     "src/services/kiln_items.rs": "f9f8316baa458bc4520ee4ef1ce79b03ec439759a0ad70566569ee206a4e303f",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
-    "src/services/kiln_items_received.rs": "179764102bf389102bef608b87a87289fa70f58f73490ef899abecd002d8bbd8",
+    "src/services/kiln_items_received.rs": "2d57facb685d3feb91705189e27cfbeb9bbe7b506432be9b4a3c12bcde3fd413",
     "src/services/kiln_items_storage.rs": "391c254d91450e0f3c935d59c3d4917ce6aafe49fd7b645d1de00ee38f6d1c07",
     "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "0c8e5c497330252ee83e0b866da9ca6f01814b0e61145a677774d256554a82ce",
@@ -12767,7 +12794,7 @@
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
-    "src/services/kiln_spawn.rs": "081613791cb5aa1d7f8643c828d45d9772d7651019eea4f4b390947b3018c14e",
+    "src/services/kiln_spawn.rs": "d56698a9050177b57c854b109d32e0c359a12a8fd72f5161bd327aa36837a0a9",
     "src/services/kiln_station_menus.rs": "f9755639d612efc6c34785105f36e6798337387dfe8a642b78ca413a1e70cac8",
     "src/services/kiln_stations.rs": "2839a3dca326cfa4bd0ee591532d8f09b8dc3bdfe3452d242e9ed748e820b3c3",
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",

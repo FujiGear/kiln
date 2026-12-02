@@ -6,7 +6,11 @@
 // bit, operator and source. received_logic.h decides the rows; they are queued here and delivered on the tick thread in
 // the next Pre. Evidence: docs/re/items.md section 25. v2 (0.2.0-dev.32.11): the rows are queued as KilnItemsReceivedV2,
 // with the item a replacement kiln.items declared took the place of (replaced_begin: set by run_give around that commit
-// only; the link is what the op list shows), and listen_v2 delivers them whole (listen: their first 72 bytes).
+// only; the link is what the op list shows), and listen_v2 delivers them whole (listen: their first 72 bytes). v3
+// (0.2.0-dev.32.12): the rows are queued as KilnItemsReceivedV3, with who made a WORLD row's source: before the original
+// commit (the loose entity is still there: PickupToInventory commits before it marks the pickup, docs/re/items.md section
+// 25) the hook asks kiln.spawn's origin() about tx.source, once per transaction with a WORLD row, under a guard of its own;
+// listen_v3 delivers them whole, listen_v2 their first 96 bytes.
 //
 // Threads: the hook runs on whatever game thread commits (game programs on worker threads, kiln.items' own programs).
 // Inside it only reads happen, each under a structured-exception guard, into a per-thread scratch (no allocation after a
@@ -60,6 +64,7 @@ struct Listener {
     KilnOwner owner = 0;
     KilnItemsReceivedFn fn = nullptr;      // v1: 72-byte rows
     KilnItemsReceivedV2Fn fn2 = nullptr;   // v2 (listen_v2, 0.2.0-dev.32.11): 96-byte rows
+    KilnItemsReceivedV3Fn fn3 = nullptr;   // v3 (listen_v3, 0.2.0-dev.32.12): 184-byte rows
     void* user = nullptr;
     std::atomic<bool> ended{false};
 };
@@ -67,7 +72,7 @@ struct Listener {
 std::mutex g_mu;  // listeners, the queue, the detail; never held while calling the game or a listener
 std::mutex g_deliver_mu;  // held while listeners are called: end() from another thread waits for a call in progress
 std::vector<std::shared_ptr<Listener>> g_listeners;
-std::vector<KilnItemsReceivedV2> g_queue;  // v2 rows; a v1 listener gets their first 72 bytes
+std::vector<KilnItemsReceivedV3> g_queue;  // v3 rows; a v1 listener gets their first 72 bytes, a v2 one 96
 char g_detail[160] = "";
 bool g_install_failed = false;  // g_mu
 std::atomic<bool> g_hook_broken{false};  // g_install_failed, for any thread (history_available, take-unchanged)
@@ -78,6 +83,11 @@ std::atomic<uint64_t> g_next{1ull << 41};
 std::atomic<uint64_t> g_step{0};
 std::atomic<uint64_t> g_commits{0}, g_rows{0}, g_dropped{0}, g_truncated{0}, g_faults{0}, g_unread{0}, g_nested{0};
 kiln::RawHook h_commit;
+// kiln.spawn's table for the source origin (v3): looked up outside the game's transactions (listen, status, the Pre's
+// delivery) and kept; the hook only loads it. Null: no kiln.spawn yet, or one without origin() (the rows say UNKNOWN).
+std::atomic<const KilnSpawnApi*> g_spawn{nullptr};
+std::atomic<uint64_t> g_origin_faults{0};
+uint64_t g_spawn_tries = 0;  // the Pre's lookups while there is none (the tick thread)
 
 thread_local bool t_kiln = false;  // ReceivedTag
 thread_local KilnOwner t_owner = 0;
@@ -106,6 +116,18 @@ thread_local Scratch* t_scratch = nullptr;
 void set_detail(const char* text) {
     std::lock_guard lock(g_mu);
     std::snprintf(g_detail, sizeof g_detail, "%s", text);
+}
+
+// kiln.spawn's table when it has origin() (any thread but the hook's: the core's service lookup takes a lock).
+const KilnSpawnApi* spawn_lookup() {
+    if (const KilnSpawnApi* s = g_spawn.load(std::memory_order_acquire)) return s;
+    const KilnApi* api = items_api();
+    if (!api || !api->service) return nullptr;
+    const auto* s = static_cast<const KilnSpawnApi*>(
+        api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof(KILN_SPAWN_SERVICE) - 1}, KILN_SPAWN_VERSION));
+    if (!s || s->header.size < offsetof(KilnSpawnApi, origin) + sizeof(s->origin) || !s->origin) return nullptr;
+    g_spawn.store(s, std::memory_order_release);
+    return s;
 }
 
 void fault(unsigned long code) {
@@ -286,6 +308,24 @@ bool before(void* tx, Scratch* s) {
     }
 }
 
+// Before the original commit, when a row is WORLD: who made its source (kiln.spawn's origin(), any thread). A fault in that
+// call leaves the rows UNKNOWN; it never counts against the hook (a fault of kiln.spawn's, not of the commit's reads).
+void ask_origin(Scratch* s) {
+    const uint32_t source = received::world_source(s->rows, s->nrows);
+    const KilnSpawnApi* sp = source ? g_spawn.load(std::memory_order_acquire) : nullptr;
+    if (!sp) return;
+    KilnSpawnOrigin o{};
+    o.size = sizeof o;
+    KilnResult rc = KILN_ERR_UNAVAILABLE;
+    __try {
+        rc = sp->origin(source, &o);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        rc = KILN_ERR_INTERNAL;
+        g_origin_faults.fetch_add(1, std::memory_order_relaxed);
+    }
+    received::apply_origin(s->rows, s->nrows, source, received::origin_from(rc, o));
+}
+
 // After the original commit: the item entity of each created piece of gear (the commit wrote it into the stack), then
 // the rows go to the queue.
 void after_impl(Scratch* s) {
@@ -323,18 +363,7 @@ void queue(Scratch* s) {
             g_dropped.fetch_add(n - i, std::memory_order_relaxed);
             break;
         }
-        KilnItemsReceivedV2 v{};
-        v.row = s->rows[i].r;
-        const received::Link& l = s->rows[i].replaces;
-        if (l.pide && (v.row.flags & KILN_RECEIVED_REPLACES)) {
-            v.replaces = l.pide;
-            v.replaces_stamp = l.stamp;
-            v.replaces_item = l.item;
-            v.replaces_slot = l.slot;
-        } else {
-            v.row.flags &= ~static_cast<uint32_t>(KILN_RECEIVED_REPLACES);
-        }
-        g_queue.push_back(v);
+        g_queue.push_back(received::to_v3(s->rows[i]));
         g_rows.fetch_add(1, std::memory_order_relaxed);
     }
 }
@@ -347,6 +376,7 @@ Scratch* scratch() {
 void around(void* tx, CommitFn original, Scratch* s) {
     ++t_depth;
     const bool rows = before(tx, s);
+    if (rows) ask_origin(s);
     __try {
         original(tx);
     } __finally {
@@ -392,13 +422,15 @@ void refresh_on_locked() {
 }
 
 // ---- the table ----
-KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceivedV2Fn fn2, void* user, uint64_t* out) {
+KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceivedV2Fn fn2, KilnItemsReceivedV3Fn fn3, void* user,
+                      uint64_t* out) {
     *out = 0;
     if (const char* why = off_reason()) {
         set_detail(why);
         return KILN_ERR_UNAVAILABLE;
     }
     if (g_off.load()) return KILN_ERR_UNAVAILABLE;
+    spawn_lookup();  // before the first commit this listener makes the hook read (not under g_mu: the core's lookup locks)
     std::lock_guard lock(g_mu);
     if (g_listeners.size() >= kMaxListeners) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
@@ -407,6 +439,7 @@ KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceived
     l->owner = owner;
     l->fn = fn;
     l->fn2 = fn2;
+    l->fn3 = fn3;
     l->user = user;
     g_listeners.push_back(l);
     refresh_on_locked();
@@ -416,13 +449,19 @@ KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceived
 
 KilnResult KILN_CALL t_listen(KilnOwner owner, KilnItemsReceivedFn fn, void* user, uint64_t* out) {
     if (!fn || !out) return KILN_ERR_INVALID_ARGUMENT;
-    return listen_any(owner, fn, nullptr, user, out);
+    return listen_any(owner, fn, nullptr, nullptr, user, out);
 }
 
 // v2 (0.2.0-dev.32.11): rows of exactly sizeof(KilnItemsReceivedV2); any other size is refused, never changed
 KilnResult KILN_CALL t_listen_v2(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV2Fn fn, void* user, uint64_t* out) {
     if (!fn || !out || record_size != sizeof(KilnItemsReceivedV2)) return KILN_ERR_INVALID_ARGUMENT;
-    return listen_any(owner, nullptr, fn, user, out);
+    return listen_any(owner, nullptr, fn, nullptr, user, out);
+}
+
+// v3 (0.2.0-dev.32.12): rows of exactly sizeof(KilnItemsReceivedV3), with the source's origin
+KilnResult KILN_CALL t_listen_v3(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV3Fn fn, void* user, uint64_t* out) {
+    if (!fn || !out || record_size != sizeof(KilnItemsReceivedV3)) return KILN_ERR_INVALID_ARGUMENT;
+    return listen_any(owner, nullptr, nullptr, fn, user, out);
 }
 
 KilnResult end_where(bool (*match)(const Listener&, uint64_t), uint64_t key) {
@@ -457,6 +496,11 @@ KilnResult KILN_CALL t_status(KilnItemsReceivedStatus* out) {
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     const char* why = off_reason();
+    // v3: the rows can say MOD (a kiln.spawn with origin() that can check entities); asked before g_mu (lookups lock)
+    const KilnSpawnApi* sp = spawn_lookup();
+    const bool origins = sp && sp->header.size >= offsetof(KilnSpawnApi, capabilities) + sizeof(sp->capabilities) &&
+                         sp->capabilities && (sp->capabilities() & KILN_SPAWN_CAP_ORIGIN) != 0;
+    out->reserved2 = origins ? static_cast<uint32_t>(KILN_RECEIVED_HAS_SOURCE_ORIGIN) : 0u;
     std::lock_guard lock(g_mu);
     out->available = !why && !g_off.load() && !g_install_failed ? 1 : 0;
     out->hooked = g_installed.load() ? 1 : 0;
@@ -470,10 +514,11 @@ KilnResult KILN_CALL t_status(KilnItemsReceivedStatus* out) {
     return KILN_OK;
 }
 
-bool call_listener(const Listener& l, const KilnItemsReceived* rows, const KilnItemsReceivedV2* rows2, uint32_t n,
-                   unsigned long* code) {
+bool call_listener(const Listener& l, const KilnItemsReceived* rows, const KilnItemsReceivedV2* rows2,
+                   const KilnItemsReceivedV3* rows3, uint32_t n, unsigned long* code) {
     __try {
-        if (l.fn2) l.fn2(rows2, n, l.user);
+        if (l.fn3) l.fn3(rows3, n, l.user);
+        else if (l.fn2) l.fn2(rows2, n, l.user);
         else l.fn(rows, n, l.user);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
@@ -608,7 +653,10 @@ void on_commit(void* tx, CommitFn original) {
 void set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }
 
 void deliver() {
-    std::vector<KilnItemsReceivedV2> rows;
+    // kiln.spawn may register after the first listen: look again now and then (the tick thread, outside any commit)
+    if (!g_spawn.load(std::memory_order_acquire) && g_on.load(std::memory_order_acquire) && (g_spawn_tries++ & 63) == 0)
+        spawn_lookup();
+    std::vector<KilnItemsReceivedV3> rows;
     std::vector<std::shared_ptr<Listener>> ls;
     {
         std::lock_guard lock(g_mu);
@@ -618,8 +666,8 @@ void deliver() {
     }
     if (ls.empty()) return;
     // gear: its stamp and its level and rarity, read now that the item entities the commits made exist
-    for (KilnItemsReceivedV2& v : rows) {
-        KilnItemsReceived& r = v.row;
+    for (KilnItemsReceivedV3& v : rows) {
+        KilnItemsReceived& r = v.v2.row;
         if (!r.pide) continue;
         r.stamp = stamp_for(r.pide, r.item);
         KilnItemsGearState st{};
@@ -629,20 +677,25 @@ void deliver() {
             r.flags |= KILN_RECEIVED_LEVEL;
         }
     }
-    // v1 listeners get the 72-byte rows (the replaced item only as the REPLACES flag)
+    // v1 listeners get the 72-byte rows (the replaced item only as the REPLACES flag), v2 listeners the 96-byte ones
     std::vector<KilnItemsReceived> v1;
-    for (const auto& l : ls)
-        if (!l->fn2) {
+    std::vector<KilnItemsReceivedV2> v2;
+    for (const auto& l : ls) {
+        if (!l->fn3 && !l->fn2 && v1.empty()) {
             v1.reserve(rows.size());
-            for (const KilnItemsReceivedV2& v : rows) v1.push_back(v.row);
-            break;
+            for (const KilnItemsReceivedV3& v : rows) v1.push_back(v.v2.row);
         }
+        if (!l->fn3 && l->fn2 && v2.empty()) {
+            v2.reserve(rows.size());
+            for (const KilnItemsReceivedV3& v : rows) v2.push_back(v.v2);
+        }
+    }
     std::lock_guard calls(g_deliver_mu);
     t_delivering = true;
     for (const auto& l : ls) {
         if (l->ended.load()) continue;
         unsigned long code = 0;
-        if (!call_listener(*l, v1.data(), rows.data(), static_cast<uint32_t>(rows.size()), &code) &&
+        if (!call_listener(*l, v1.data(), v2.data(), rows.data(), static_cast<uint32_t>(rows.size()), &code) &&
             !g_listener_fault_warned.exchange(true))
             items_log(KILN_LOG_ERROR, "items received: a listener (owner %llu) faulted (0x%08lx); it stays registered",
                       static_cast<unsigned long long>(l->owner), code);
@@ -668,6 +721,7 @@ const KilnItemsReceivedApi kReceivedTable = {
     &rcv::t_end,
     &rcv::t_status,
     &rcv::t_listen_v2,  // v2, 0.2.0-dev.32.11
+    &rcv::t_listen_v3,  // v3, 0.2.0-dev.32.12
 };
 
 ReceivedTag::ReceivedTag(KilnOwner owner, uint64_t ticket) : active_(rcv::t_kiln), owner_(rcv::t_owner), ticket_(rcv::t_ticket) {

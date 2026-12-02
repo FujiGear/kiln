@@ -4,8 +4,13 @@
 use crate::*;
 pub const KILN_SPAWN_ALLOW_UNKNOWN: i32 = 4;
 pub const KILN_SPAWN_CAP_COMPONENTS: i32 = 1;
+pub const KILN_SPAWN_CAP_ORIGIN: i32 = 2;
 pub const KILN_SPAWN_MAX_COMPONENTS: u32 = 64;
 pub const KILN_SPAWN_NO_TRACK: i32 = 1;
+pub const KILN_SPAWN_ORIGIN_GONE: i32 = 2;
+pub const KILN_SPAWN_ORIGIN_NONE: i32 = 0;
+pub const KILN_SPAWN_ORIGIN_SPAWNED: i32 = 1;
+pub const KILN_SPAWN_ORIGIN_UNCHECKED: i32 = 3;
 pub const KILN_SPAWN_REQUEST_V1_SIZE: u32 = 104;
 pub const KILN_SPAWN_SERVICE: &[u8] = b"kiln.spawn\0";
 pub const KILN_SPAWN_TRANSIENT: i32 = 2;
@@ -56,6 +61,18 @@ pub struct KilnSpawnRequest {
     pub components: *const KilnSpawnComponent,
     pub component_count: u32,
     pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnSpawnOrigin {
+    pub size: u32,
+    pub state: u32,
+    pub owner: KilnOwner,
+    pub stamp: u64,
+    pub flags: u32,
+    pub reserved: u32,
+    pub r#mod: [core::ffi::c_char; 64],
 }
 
 #[repr(C)]
@@ -134,4 +151,5 @@ pub struct KilnSpawnApi {
     pub capabilities: Option<unsafe extern "C" fn() -> u32>,
     pub spawn_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnSpawnRequest, *mut KilnEntity) -> KilnResult>,
     pub destroy_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
+    pub origin: Option<unsafe extern "C" fn(KilnEntity, *mut KilnSpawnOrigin) -> KilnResult>,
 }

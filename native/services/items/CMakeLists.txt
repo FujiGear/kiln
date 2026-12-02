@@ -118,6 +118,12 @@ add_executable(items-craft-preview-test tests/craft_preview_test.cpp tests/bases
 target_include_directories(items-craft-preview-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-craft-preview-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
+# These station fixtures do not link the received-event producer. Its attribution scope is tested by items-move-test.
+foreach(test items-craft-payment-test items-lock-sources-test items-build-sources-test items-item-fill-test
+             items-stock-ui-test items-craft-preview-test)
+    target_sources(${test} PRIVATE tests/received_tag_stub.cpp)
+endforeach()
+
 # kiln.stations.client (client_stations.cpp) against a fake client world (review 31.13). Run under Wine: tests/run.sh
 add_executable(items-client-stations-native-test tests/client_stations_native_test.cpp)
 target_include_directories(items-client-stations-native-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")

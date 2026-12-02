@@ -31,6 +31,8 @@ KilnResult gear_read(KilnEntity, uint32_t, KilnItemsGearState*) { std::abort(); 
 void tx_op_list(const uint8_t*, const uint8_t**, uint64_t*) { std::abort(); }
 bool commit_rolls_back(const uint8_t*) { std::abort(); }
 bool access_from_tx_reads(void*, Access*, TxWhy*) { std::abort(); }
+uint32_t stamp_for(KilnEntity, uint32_t) { std::abort(); }
+KilnResult gear_read(KilnEntity, uint32_t, KilnItemsGearState*) { std::abort(); }
 bool verify_access(const uint64_t*,const int*,const int*,const int*,void*,Access*,bool*,char*,unsigned long*) { std::abort(); }
 void abandon_tx(uint8_t*) { std::abort(); }
 bool note_wanted() { return false; }

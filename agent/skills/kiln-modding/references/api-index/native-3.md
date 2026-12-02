@@ -276,7 +276,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
 
 ## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 152 bytes
+### KilnSpawnApi — 160 bytes
 - kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
 - kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
 - kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
@@ -295,6 +295,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
 - kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.33`
+- kiln_spawn.h `KilnSpawnApi.origin` @152 `upcoming` — since 0.2.0-dev.32.12 (check header.size).
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes

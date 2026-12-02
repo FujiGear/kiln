@@ -2,7 +2,8 @@
 // Items received (0.2.0-dev.32.11): every item that enters a player's inventories, whoever put it there, with where it
 // came from. kiln.items.received (native/core/abi/services/kiln_items_received.h) reads the game's inventory commit; this
 // file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes. 0.2.0-dev.32.11: the item a
-// replacement (Items.Replace) took the place of, from the table's v2 rows.
+// replacement (Items.Replace) took the place of, from the table's v2 rows. 0.2.0-dev.32.12: who made a World row's source
+// (SourceOrigin, SourceMod), from the table's v3 rows.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -25,6 +26,23 @@ public enum ReceivedKind
     Created = 3,
 }
 
+/// <summary>Who made the loose entity a <see cref="ReceivedKind.World"/> pickup came from
+/// (<see cref="ItemsReceivedEvent.SourceOrigin"/>, since 0.2.0-dev.32.12). Stable codes, only ever added to; a code a mod does
+/// not know reads as <see cref="Unknown"/>.</summary>
+public enum SourceOrigin
+{
+    /// <summary>Not known: Kiln did not make it, or could not check that the entity was still the one it made. The game's own
+    /// drops, another loader's mod's spawns, entities loaded from the save, and every event that is not
+    /// <see cref="ReceivedKind.World"/>.</summary>
+    Unknown = 0,
+    /// <summary>Reserved: the game itself made it. Kiln does not report it yet (nothing proves it); an untagged entity is
+    /// <see cref="Unknown"/>, never this.</summary>
+    Game = 1,
+    /// <summary>A Kiln spawn made it: Spawn.Item and the other Kiln.Spawn calls, a native mod's kiln.spawn, EMF's give_item
+    /// and spawns, the Gate's spawn action (<see cref="ItemsReceivedEvent.SourceMod"/> names the mod).</summary>
+    Mod = 2,
+}
+
 /// <summary>
 /// Items entered a player's inventories: a pickup, a container take, crafting output, a trade or a reward, a mod's
 /// <see cref="Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/> or <see cref="Items.Move"/>, whatever put them there. One event per player and item for each
@@ -45,6 +63,9 @@ public enum ReceivedKind
 /// <para>An item a mod gave in place of another with <see cref="Items.Replace"/> names the item it replaced
 /// (<see cref="Replaces"/>, since 0.2.0-dev.32.11): Kiln sets it only when that same transaction took exactly that item out
 /// of the same player's inventories, so another mod can follow a looted piece to its levelled copy.</para>
+/// <para>A pickup of a loose item a mod spawned says so (<see cref="SourceOrigin"/> and <see cref="SourceMod"/>, since
+/// 0.2.0-dev.32.12): Kiln records the mod behind every Kiln spawn and checks, inside the pickup, that the entity picked up
+/// is still the one it made. Anything else, the game's own drops included, is <see cref="Kiln.SourceOrigin.Unknown"/>.</para>
 /// </remarks>
 /// <example><code>
 /// Events.On&lt;ItemsReceivedEvent&gt;(e =>
@@ -62,9 +83,11 @@ public sealed class ItemsReceivedEvent : KilnEvent
 
     internal ItemsReceivedEvent(EntityId player, ItemId item, int count, SlotId slot, EntityId itemEntity, ItemInstanceRef itemRef,
         int? level, ItemRarity? rarity, ReceivedKind kind, EntityId source, bool pickup, string? mod, ulong step,
-        ItemInstanceRef replaces = default)
+        ItemInstanceRef replaces = default, SourceOrigin sourceOrigin = SourceOrigin.Unknown, string? sourceMod = null)
     {
         Replaces = replaces;
+        SourceOrigin = sourceOrigin;
+        SourceMod = sourceMod;
         Player = player;
         Item = item;
         Count = count;
@@ -147,6 +170,19 @@ public sealed class ItemsReceivedEvent : KilnEvent
     /// that replaced it.</summary>
     public ItemInstanceRef Replaces { get; }
 
+    /// <summary>Who made the loose entity the items were picked up from (<see cref="ReceivedKind.World"/>): <see cref="Kiln.SourceOrigin.Mod"/>
+    /// when a Kiln spawn made it and, at the pickup, the entity was still the one it made (its recorded generation and
+    /// SpawnTime checked; an unmarked NoTrack spawn requires a generation captured at creation); <see cref="Kiln.SourceOrigin.Unknown"/> otherwise: the game's own drops, another loader's mod's
+    /// spawns, entities loaded from the save, and every event that is not World. Never a guess: Kiln does not report
+    /// <see cref="Kiln.SourceOrigin.Game"/> yet. Since 0.2.0-dev.32.12 (an older kiln-items.dll: always Unknown;
+    /// <see cref="Items.SourceOriginsAvailable"/>).</summary>
+    public SourceOrigin SourceOrigin { get; }
+
+    /// <summary>The mod whose spawn made the source when <see cref="SourceOrigin"/> is <see cref="Kiln.SourceOrigin.Mod"/>: the
+    /// id the spawn named (a managed mod's id for Spawn.Item and the other Kiln.Spawn calls, "emf:&lt;package&gt;" for EMF,
+    /// "kiln.survivors" for Kiln's survivors), else its owner's mod, else "kiln"; null otherwise. Since 0.2.0-dev.32.12.</summary>
+    public string? SourceMod { get; }
+
     /// <summary>The name of the item <see cref="Replaces"/> names, as <see cref="ItemInfo.DisplayName"/> gives it; "Nothing"
     /// when it names none. Never null or empty. Since 0.2.0-dev.32.11.</summary>
     public string ReplacesDisplayName => Replaces.IsNone ? DisplayNames.NoItem : ItemNames.Of(Replaces.Item).Name;
@@ -155,7 +191,8 @@ public sealed class ItemsReceivedEvent : KilnEvent
     public override string ToString() =>
         $"{Player} received {Count} x {DisplayName} ({Item}){(ItemEntity.IsNone ? "" : $" item entity {ItemEntity}")} " +
         $"{Kind}{(Source.IsNone ? "" : $" from {Source}")}{(Pickup ? ", pickup" : "")}{(Mod is { } m ? $", by {m}" : "")}" +
-        (Replaces.IsNone ? "" : $", replacing {ReplacesDisplayName} ({Replaces})");
+        (Replaces.IsNone ? "" : $", replacing {ReplacesDisplayName} ({Replaces})") +
+        (SourceOrigin == SourceOrigin.Mod ? $", source spawned by {SourceMod}" : SourceOrigin == SourceOrigin.Game ? ", source made by the game" : "");
 }
 
 public static partial class Items
@@ -164,6 +201,15 @@ public static partial class Items
     /// this build (capability <c>items.received</c>, the sigdb feature of the same name; since 0.2.0-dev.32.11, an older
     /// Kiln answers false) and has not turned it off. Read live.</summary>
     public static bool ReceivedEventsAvailable => Can(Caps.Received) && ReceivedNative.StatusOf() is { Available: true };
+
+    /// <summary>True when <see cref="ItemsReceivedEvent.SourceOrigin"/> can say <see cref="SourceOrigin.Mod"/> here: received
+    /// events are available, kiln-items.dll serves the v3 rows and says kiln.spawn can check the entities it made (an older
+    /// one, or kiln.world's entity reads off on this build: false, and every SourceOrigin is Unknown). Since 0.2.0-dev.32.12.
+    /// Read live.</summary>
+    public static bool SourceOriginsAvailable => ReceivedEventsAvailable && SourceOriginsReported();
+
+    // the v3 table, and its status's KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (kiln.spawn's origin can check entities)
+    private static bool SourceOriginsReported() => ReceivedNative.HasV3 && ReceivedNative.StatusOf() is { SourceOrigins: true };
 }
 
 /// <summary>The producer of <see cref="ItemsReceivedEvent"/>: a native listener exists exactly while someone subscribes.</summary>
@@ -187,11 +233,15 @@ internal static unsafe class ItemsReceived
         if (want)
         {
             ulong handle = 0;
-            // v2 (0.2.0-dev.32.11): rows with the item a replacement took the place of; v1 on an older kiln-items.dll
+            // v3 (0.2.0-dev.32.12): rows with who made a World row's source; v2 (0.2.0-dev.32.11): with the item a replacement
+            // took the place of; v1 on an older kiln-items.dll
+            var v3 = ReceivedNative.V3;
             var v2 = ReceivedNative.V2;
-            var rc = v2 != null
-                ? v2->ListenV2(0UL, (uint)sizeof(ReceivedNative.RowV2), &OnRowsV2, null, &handle)
-                : t->Listen(0UL, &OnRows, null, &handle);
+            var rc = v3 != null
+                ? v3->ListenV3(0UL, (uint)sizeof(ReceivedNative.RowV3), &OnRowsV3, null, &handle)
+                : v2 != null
+                    ? v2->ListenV2(0UL, (uint)sizeof(ReceivedNative.RowV2), &OnRowsV2, null, &handle)
+                    : t->Listen(0UL, &OnRows, null, &handle);
             if (rc == ItemsNative.Ok) _listener = handle;
             else
             {
@@ -236,20 +286,52 @@ internal static unsafe class ItemsReceived
         }
     }
 
-    /// <summary>The event for one v2 row: the v1 row's event, with the item it replaced when the row says so (the REPLACES
-    /// flag and an item entity with a stamp; anything less names none).</summary>
-    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV2 r, ModNames mods)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRowsV3(ReceivedNative.RowV3* rows, uint count, void* user)
     {
-        var replaces = (r.Row.Flags & ReceivedNative.FlagReplaces) != 0 && r.Replaces != 0
-            ? ItemRefs.Of(r.Replaces, r.ReplacesItem, r.ReplacesStamp)
-            : ItemInstanceRef.None;
-        return Of(r.Row, mods, replaces);
+        try
+        {
+            if (!Events.HasSubscribers<ItemsReceivedEvent>()) return;
+            var mods = new ModNames();
+            for (var i = 0u; i < count; i++) Events.Post(Of(rows[i], mods));
+        }
+        catch
+        {
+            // never let an exception cross into native code
+        }
     }
 
-    /// <summary>The event for one native row; <paramref name="mods"/> names the owners of Kiln's requests.</summary>
-    internal static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods) => Of(r, mods, ItemInstanceRef.None);
+    /// <summary>The event for one v3 row: the v2 row's event, with who made a World row's source (only a World row carries
+    /// one; an unknown code reads Unknown). SourceMod: the mod id the spawn named, else its owner's mod, else "kiln".</summary>
+    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV3 r, ModNames mods)
+    {
+        var origin = r.V2.Row.Kind != ReceivedNative.KindWorld ? SourceOrigin.Unknown
+            : r.SourceOrigin == ReceivedNative.OriginMod ? SourceOrigin.Mod
+            : r.SourceOrigin == ReceivedNative.OriginGame ? SourceOrigin.Game
+            : SourceOrigin.Unknown;
+        string? sourceMod = null;
+        if (origin == SourceOrigin.Mod)
+        {
+            var row = r;  // a local: its fixed buffer is fixed already
+            sourceMod = ItemsNative.Text(row.SourceMod, 64);
+            if (sourceMod.Length == 0) sourceMod = mods.Of(r.SourceOwner);
+        }
+        return Of(r.V2.Row, mods, ReplacesOf(r.V2), origin, sourceMod);
+    }
 
-    private static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods, ItemInstanceRef replaces)
+    /// <summary>The event for one v2 row: the v1 row's event, with the item it replaced when the row says so (the REPLACES
+    /// flag and an item entity with a stamp; anything less names none).</summary>
+    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV2 r, ModNames mods) => Of(r.Row, mods, ReplacesOf(r), SourceOrigin.Unknown, null);
+
+    private static ItemInstanceRef ReplacesOf(in ReceivedNative.RowV2 r) =>
+        (r.Row.Flags & ReceivedNative.FlagReplaces) != 0 && r.Replaces != 0
+            ? ItemRefs.Of(r.Replaces, r.ReplacesItem, r.ReplacesStamp)
+            : ItemInstanceRef.None;
+
+    /// <summary>The event for one native row; <paramref name="mods"/> names the owners of Kiln's requests.</summary>
+    internal static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods) => Of(r, mods, ItemInstanceRef.None, SourceOrigin.Unknown, null);
+
+    private static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods, ItemInstanceRef replaces, SourceOrigin origin, string? sourceMod)
     {
         var gear = (r.Flags & ReceivedNative.FlagGear) != 0 && r.Pide != 0;
         var level = gear && (r.Flags & ReceivedNative.FlagLevel) != 0;
@@ -258,7 +340,7 @@ internal static unsafe class ItemsReceived
         return new ItemsReceivedEvent(new EntityId(r.Player), new ItemId(r.Item), (int)r.Count, new SlotId(r.Slot),
             gear ? new EntityId(r.Pide) : default, gear ? ItemRefs.Of(r.Pide, r.Item, r.Stamp) : ItemInstanceRef.None,
             level ? r.Level : null, level && r.Rarity <= (byte)ItemRarity.Legendary ? (ItemRarity)r.Rarity : null, kind,
-            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step, replaces);
+            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step, replaces, origin, sourceMod);
     }
 
     /// <summary>A mod's id by its native owner, looked up once per batch: the loaded mods whose live context has that owner;

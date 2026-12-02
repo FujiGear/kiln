@@ -84,7 +84,35 @@ typedef struct KilnSpawnRequest {
 /* capabilities() bits */
 enum {
     KILN_SPAWN_CAP_COMPONENTS = 1u << 0, /* KilnSpawnRequest.components is honoured */
+    KILN_SPAWN_CAP_ORIGIN = 1u << 1,     /* since 0.2.0-dev.32.12: origin() can check an entity (kiln.world's entity reads
+                                            are on, KILN_WORLD_CAP_ECS_READ), so it can answer KILN_SPAWN_ORIGIN_SPAWNED */
 };
+
+/* KilnSpawnOrigin.state (origin(), since 0.2.0-dev.32.12) */
+enum {
+    KILN_SPAWN_ORIGIN_NONE = 0,      /* kiln.spawn made no entity under this id in the running server world (or no longer
+                                        keeps its record: see origin()) */
+    KILN_SPAWN_ORIGIN_SPAWNED = 1,   /* kiln.spawn made it, and the entity under the id now is that one (checked) */
+    KILN_SPAWN_ORIGIN_GONE = 2,      /* kiln.spawn made an entity under this id, but it is not there now: the id names no
+                                        entity, or another one (another generation or SpawnTime); the record is dropped */
+    KILN_SPAWN_ORIGIN_UNCHECKED = 3, /* kiln.spawn made an entity under this id in this world, but the entity there now
+                                        could not be checked (kiln.world's entity reads are off on this build, or failed) */
+};
+
+/* Who made an entity through kiln.spawn (origin(), since 0.2.0-dev.32.12). The fields after state are set only for
+ * KILN_SPAWN_ORIGIN_SPAWNED. */
+typedef struct KilnSpawnOrigin {
+    uint32_t size;    /* in: sizeof(KilnSpawnOrigin) */
+    uint32_t state;   /* KILN_SPAWN_ORIGIN_* */
+    KilnOwner owner;  /* the owner the spawn was made for: spawn_by's, or the Gate's worldState.spawn action's; 0 for spawn
+                         and spawn_item (they name no owner) */
+    uint64_t stamp;   /* the entity's spawn stamp: Kiln.Spawn's EntityRef serial (bits 60-63 = 3, the SpawnTime it was
+                         made with in bits 0-58) */
+    uint32_t flags;   /* the request's KILN_SPAWN_* flags (NO_TRACK, TRANSIENT, ...) */
+    uint32_t reserved; /* 0 */
+    char mod[64];     /* the mod id the spawn named: the request's origin (the managed API fills in the calling mod's
+                         id; EMF "emf:<package>"), else the owner's mod; "" when it named none. NUL-terminated */
+} KilnSpawnOrigin;
 
 typedef struct KilnTemplateInfo {
     uint32_t size; /* set to sizeof(KilnTemplateInfo) before calling */
@@ -201,6 +229,20 @@ typedef struct KilnSpawnApi {
      * worldstate.md). The members above count under kiln.spawn itself. KILN_ERR_INVALID_ARGUMENT for owner 0. */
     KilnResult(KILN_CALL* spawn_by)(KilnOwner owner, const KilnSpawnRequest* req, KilnEntity* out);
     KilnResult(KILN_CALL* destroy_by)(KilnOwner owner, KilnEntity entity);
+    /* since 0.2.0-dev.32.12 (check header.size). Any thread (kiln.items asks it inside the game's inventory commit).
+     * Who made `entity` through kiln.spawn, checked against the entity under the id now. Every member above that creates
+     * an entity (spawn, spawn_by, spawn_item, NO_TRACK and TRANSIENT included, the Gate's spawn action) keeps a record of
+     * it: its owner and mod, and its spawn stamp. KILN_OK with state SPAWNED only when the record is of the running server
+     * world and kiln.world's reads of the entity under the id now give the generation it had when it was made (when that
+     * was read) and the SpawnTime it was made with. Tracked spawns keep Kiln's existing marker; NO_TRACK keeps ECS now (or
+     * the caller's own SpawnTime) and requires a generation captured at creation. The record is rechecked after the reads
+     * against concurrent reset, destroy or replacement. KILN_ERR_NOT_FOUND: NONE (no record) or GONE (the id names no
+     * entity, or another one; the record is dropped). KILN_ERR_UNAVAILABLE: UNCHECKED (KILN_SPAWN_CAP_ORIGIN is off, or the
+     * reads failed). KILN_ERR_INVALID_ARGUMENT: out NULL or out->size too small. Records are forgotten when the server
+     * world stops or another starts, when Kiln destroys the entity, when kiln.spawn finds the entity gone (it looks every
+     * few seconds), and past 32768 at once (the oldest first); none survives a restart (an entity loaded from the save has
+     * none). */
+    KilnResult(KILN_CALL* origin)(KilnEntity entity, KilnSpawnOrigin* out);
 } KilnSpawnApi;
 
 /* world_state() */
@@ -212,5 +254,14 @@ enum {
 
 #ifdef __cplusplus
 }
+#endif
+
+#ifdef __cplusplus
+static_assert(sizeof(KilnSpawnOrigin) == 96 && offsetof(KilnSpawnOrigin, owner) == 8 && offsetof(KilnSpawnOrigin, stamp) == 16 &&
+                  offsetof(KilnSpawnOrigin, flags) == 24 && offsetof(KilnSpawnOrigin, mod) == 32,
+              "KilnSpawnOrigin layout");
+static_assert(sizeof(void*) != 8 || (offsetof(KilnSpawnApi, spawn_by) == 136 && offsetof(KilnSpawnApi, origin) == 152 &&
+                                     sizeof(KilnSpawnApi) == 160),
+              "KilnSpawnApi: origin appended at 152 on x64 (the table was 152 bytes before it)");
 #endif
 #endif

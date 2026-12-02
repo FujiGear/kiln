@@ -258,10 +258,8 @@ uint32_t api_give_item(EmfWorld* w, uint32_t player, uint32_t item, uint32_t cou
     KilnVec3 p{};
     if (S.world->position(player, &p) != KILN_OK) return refuse(m, "give_item", "the player has no position"), 0;
     p.y += 1.0;
-    const std::string origin = "emf:" + std::string(mod_name(m));
-    KilnEntity e = 0;
-    if (S.spawn->spawn_item(item, count, p, 0, KILN_SPAWN_NO_TRACK, kstr("emf"), kstr(origin), &e) != KILN_OK)
-        return refuse(m, "give_item", "the pickup could not be spawned (kiln.log)"), 0;
+    const uint32_t e = spawn_pickup_for(m, item, count, p);  // api_spawn.cpp: kiln.spawn records emf:<package> as its maker
+    if (!e) return refuse(m, "give_item", "the pickup could not be spawned (kiln.log)"), 0;
     return e;
 }
 

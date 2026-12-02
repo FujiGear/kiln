@@ -22,3 +22,5 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$here/.." \
     "$here/gate_spawn_test.cpp" "$here/../catalog.cpp" "$here/../tracker.cpp" -o "$KILN_OUT/spawn-tests/gate-spawn-test"
 ASAN_OPTIONS=detect_leaks=0 "$KILN_OUT/spawn-tests/gate-spawn-test"
+# origin(): who made an entity, checked against the entity under the id now (since 0.2.0-dev.32.12).
+KILN_OUT=$KILN_OUT "$here/origin_test.sh"
