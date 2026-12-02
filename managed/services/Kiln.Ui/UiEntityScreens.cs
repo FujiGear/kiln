@@ -107,6 +107,11 @@ public enum EntityScreenRefusal
     /// question).
     /// <see cref="EntityScreenOpenResult.Reason"/> has the server's words. Since 0.2.0-dev.32.3.</summary>
     NotConfirmed = 17,
+
+    /// <summary>An NPC's or a station's crafting screen: the game set the screen up but did not draw its crafting menu
+    /// (its recipes) for the entity's workshop, so Kiln put the game's HUD back. Before 0.2.0-dev.32.11 such a screen was
+    /// reported <see cref="None"/> (kiln#179). Since 0.2.0-dev.32.11.</summary>
+    NoCraftingMenu = 18,
 }
 
 /// <summary>What <see cref="Ui.OpenEntityScreen"/> did. <see cref="Opened"/> (and <see cref="Ok"/>) when the game shows the
@@ -164,6 +169,10 @@ public static partial class Ui
     /// station, drawn by the game with its look and input. Completes with <see cref="EntityScreenOpenResult.Opened"/>
     /// when the game shows it; otherwise the result's <see cref="EntityScreenOpenResult.Refusal"/> says why (the entity
     /// is not in this client's world, it has no crafting workshop, another screen took over, the wait ran out, ...).
+    /// An NPC's or a station's crafting screen counts as shown only when the game drew its crafting menu (the recipes)
+    /// for the entity's workshop; a screen the game set up but did not draw is
+    /// <see cref="EntityScreenRefusal.NoCraftingMenu"/> and Kiln puts the game's HUD back (since 0.2.0-dev.32.11,
+    /// kiln#179).
     /// <para><paramref name="target"/> is an entity of this client's world (on a host the same id as the server
     /// world's). It must exist there now: Kiln adds no distance limit (the game's own open path has none), but a far
     /// entity the client does not have is <see cref="EntityScreenRefusal.TargetGone"/>. The game does not check that an
@@ -457,7 +466,7 @@ internal static unsafe class UiEntityScreens
     internal static EntityScreenRefusal RefusalOf(uint why) => why switch
     {
         >= 1 and <= 8 => (EntityScreenRefusal)why,
-        >= 10 and <= 17 => (EntityScreenRefusal)why,  // v2 (0.2.0-dev.32.3)
+        >= 10 and <= 18 => (EntityScreenRefusal)why,  // v2 (0.2.0-dev.32.3); 18 NoCraftingMenu (0.2.0-dev.32.11)
         _ => EntityScreenRefusal.NotSeen,  // a reason a newer kiln-core added: not seen open
     };
 

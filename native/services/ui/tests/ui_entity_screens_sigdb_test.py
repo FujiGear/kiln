@@ -617,11 +617,15 @@ def cases(client, server):
             self.assertEqual(re.findall(r'"([0-9a-f]{64})"', source), [])
             self.assertIn("env().qualified(kRow, &q)", source)
             # v1's names (v2's chest, factory, altar and client view names are ui_entity_screens_v2_sigdb_test.py's)
+            # (NPC crafting's own window names, kiln#179, are ui_entity_screens_npc_sigdb_test.py's; it also names the
+            # dispatcher, one of v1's anchors, as its window call's twin)
             named = {n for n in re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source)
                      if not n.startswith(("ui/entity_chest.", "ui/entity_factory.", "ui/entity_altar.", "ui/EntityChest",
-                                          "ui/EntityFactory", "ui/EntityAltar", "ui/EntityView"))}
+                                          "ui/EntityFactory", "ui/EntityAltar", "ui/EntityView", "ui/entity_npc.",
+                                          "ui/EntityNpc"))}
             self.assertEqual(named, {"ui/EntityScreenMerge", "ui/EntityScreenSetter", "ui/entity_screens.target",
-                                     "ui/entity_screens.workshop", "ui/entity_screens.hud", "ui/entity_screens.entity"})
+                                     "ui/entity_screens.workshop", "ui/entity_screens.hud", "ui/entity_screens.entity",
+                                     "ui/EntityScreenDispatch"})
             self.assertTrue(named <= set(self.doc["features"][FEATURE]["symbols"]) | set(CONSTANTS))
             self.assertIn('"ui.entity_screens/PlayerUiMerge"', source)
             self.assertIn('"ui.entity_screens"', source)
