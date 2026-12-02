@@ -35,6 +35,7 @@ internal static unsafe class ChromeNative
     // KILN_UI_PLACE_*
     public const uint PlaceStack = 0, PlaceTopCenter = 1, PlaceTopLeft = 2, PlaceTopRight = 3;
     // KilnUiChromeToast.flags (0.2.0-dev.32.11): in, one the player clicks away; out, a left click landed on it
+    // kiln-game-value: not a game value: kiln.ui.chrome ABI flag bits, mirrored from kiln_ui_chrome.h
     public const uint ToastDismiss = 1, ToastClicked = 0x10000;
 
     [StructLayout(LayoutKind.Sequential)]
