@@ -973,14 +973,19 @@ bool source_container(uint32_t container) {
     return guard(&source_container_impl,&job,&fault) && job.ok;
 }
 
+// The player's record in the bases system: their login and the CanAccessInventories right (the test BaseStockForPlayer
+// makes before it lists a base's Magic chests). Inside a guard.
+bool player_may_access_impl(void* bases, uint32_t player) {
+    const auto* infos = rd<const uint8_t*>(bases, 0x10);
+    if (!infos) return false;
+    const auto* record = infos + static_cast<size_t>(player - 1) * 0xa0;
+    return rd<uint32_t>(record, 0) == player && (record[0x9d] & 2);
+}
 struct SourceAccessJob { void* bases; uint32_t player, container; bool ok; };
 void source_access_impl(void* p) {
     auto& j = *static_cast<SourceAccessJob*>(p);
     if (!j.bases || !j.player || j.player > kMaxPlayerEntity || j.container <= kMaxPlayerEntity) return;
-    const auto* infos = rd<const uint8_t*>(j.bases, 0x10);
-    if (!infos) return;
-    const auto* record = infos + static_cast<size_t>(j.player - 1) * 0xa0;
-    if (rd<uint32_t>(record,0) != j.player || !(record[0x9d] & 2)) return;
+    if (!player_may_access_impl(j.bases, j.player)) return;
     j.ok = source_identity_ok(j.player,j.container,false,source_container(j.container));
 }
 bool source_access(void* bases, uint32_t player, uint32_t container) {
@@ -1058,6 +1063,13 @@ struct RespecSites {
     int64_t ui_item = 0, ui_cost = 0;                                // G38UiPlayData's respec item and cost (a client)
 };
 RespecSites g_respec;
+// respec-apis (0.2.0-dev.32.11): what respec_sources reads: the item (respec/item, also without the links feature) and the
+// game's free-skills function (respec/FreeSkills: player_skilltree passes its negation as skills/Reset's pay flag)
+struct RespecPrice {
+    uint32_t item = 0;
+    bool (*free_fn)() = nullptr;
+};
+RespecPrice g_respec_price;
 bool g_respec_feat = false;                 // crafting.respec_sources resolved (stations_resolve)
 std::atomic<bool> g_respec_off{false};      // a stand-down: a foreign patch, a failed hook, a fault, no payment hook
 std::atomic<bool> g_respec_ready{false};    // the server half's code check passed (respec_server_pre): links may pay
@@ -5567,6 +5579,71 @@ KilnResult KILN_CALL t_set_base_stock_lists(const uint8_t* add, uint32_t add_n, 
     return basestock_set_remote(add, add_n, remove, remove_n);
 }
 
+// respec-apis (0.2.0-dev.32.11): the skill reset's price data for a mod that charges for a respec itself (Kiln.Blocks
+// SkillRespec.Price). Read-only: the item and the free flag through the game's own function, then the sources holding the
+// item in the payer's order (craft_sources.h respec_pay_sources, the payment adapter's own merge for the links).
+struct RespecFreeJob { bool (*fn)(); bool on; };
+void respec_free_impl(void* p) {
+    auto& j = *static_cast<RespecFreeJob*>(p);
+    j.on = j.fn();
+}
+struct RespecAccessJob { void* bases; uint32_t player; bool ok; };
+void respec_access_impl(void* p) {
+    auto& j = *static_cast<RespecAccessJob*>(p);
+    j.ok = player_may_access_impl(j.bases, j.player);  // as source_access reads it
+}
+KilnResult KILN_CALL t_respec_sources(KilnEntity player, KilnRespecPayInfo* info, KilnRespecSource* out, uint32_t capacity,
+                                      uint32_t* out_count) {
+    if (!info || info->size < sizeof(KilnRespecPayInfo) || !out_count || (capacity && !out) || !player || player > kMaxPlayerEntity)
+        return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = info->size;
+    std::memset(info, 0, sizeof(KilnRespecPayInfo));
+    info->size = size;
+    info->base = -1;
+    *out_count = 0;
+    if (KilnResult g = read_gate(); g != KILN_OK) return g;
+    const RespecPrice price = g_respec_price;
+    void* const bases = singleton("PlayerBasesSystemServer");
+    if (!price.item || !bases) return KILN_ERR_UNAVAILABLE;
+    info->item = price.item;
+    unsigned long code = 0;
+    if (price.free_fn) {
+        RespecFreeJob f{price.free_fn, false};
+        if (guard(&respec_free_impl, &f, &code)) info->free_known = 1, info->free_skills = f.on ? 1 : 0;
+    }
+    RespecAccessJob a{bases, player, false};
+    info->base_access = guard(&respec_access_impl, &a, &code) && a.ok ? 1 : 0;
+    std::vector<uint32_t> chests;
+    RawBases rb{};
+    KilnVec3 position{};
+    if (position_of(player, &position) && read_bases(&rb)) {
+        info->base = base_index_at(rb.sys, position);
+        std::vector<KilnEntity> list;
+        if (info->base >= 0 && static_cast<uint32_t>(info->base) < rb.count && base_list(rb, static_cast<uint32_t>(info->base), false, &list))
+            chests.assign(list.begin(), list.end());
+    }
+    const bool links = g_respec_feat && G.registered_ok && !g_respec_off.load(std::memory_order_relaxed) &&
+                       g_respec_ready.load(std::memory_order_acquire);
+    info->links = links ? 1 : 0;
+    std::unordered_map<uint32_t, uint64_t> seen;  // each inventory read once
+    const auto rows = respec_pay_sources(
+        links ? craft_sources_copy(player) : std::vector<CraftSource>{}, player, price.item, chests, info->base_access != 0, links,
+        [&](uint32_t p, uint32_t c) { return source_access(bases, p, c); },
+        [&](uint32_t e, uint32_t item) -> uint64_t {
+            auto it = seen.find(e);
+            if (it == seen.end()) {
+                std::unordered_map<uint32_t, uint64_t> held;
+                count_items(e, &held);
+                it = seen.emplace(e, held[item]).first;
+            }
+            return it->second;
+        });
+    *out_count = static_cast<uint32_t>(rows.size());
+    if (capacity < rows.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    for (size_t i = 0; i < rows.size(); ++i) out[i] = KilnRespecSource{rows[i].kind, rows[i].entity, rows[i].holds};
+    return KILN_OK;
+}
+
 const KilnStationsApi kTable = {
     {sizeof(KilnStationsApi), KILN_STATIONS_VERSION},
     &t_status, &t_base_count, &t_base_at, &t_base_of, &t_base_at_position, &t_base_storage, &t_base_water, &t_base_stock,
@@ -5578,6 +5655,7 @@ const KilnStationsApi kTable = {
     &t_fill_flags,       // GitHub #132 (0.2.0-dev.31.16)
     &t_set_respec_stock, // GitHub #150 (0.2.0-dev.31.18)
     &t_base_stock_lists, &t_set_base_stock_lists,  // 0.2.0-dev.32.3: the crafting stock overlay's lists for Kiln clients
+    &t_respec_sources,   // respec-apis (0.2.0-dev.32.11)
 };
 
 bool sym(const char* name, uintptr_t* out) {
@@ -5812,6 +5890,18 @@ bool lock_row_install() {
 // item row is display only (g_respec_row_feat), never part of the feature.
 void respec_resolve() {
     g_respec_row_feat = false;
+    // respec-apis: the price data (respec_sources) needs only the item and, for the free flag, the game's own function; the
+    // links feature below can be off without them going
+    {
+        RespecPrice p;
+        int64_t item = 0;
+        if (cst("respec/item", &item) && item > 0 && item <= 0xffffffffll) p.item = static_cast<uint32_t>(item);
+        sym("respec/FreeSkills", &p.free_fn);
+        g_respec_price = p;
+        if (!p.free_fn)
+            LOGI("respec: the game's free-skills flag is not read on this build (respec/FreeSkills did not resolve): "
+                 "SkillRespec.Price says it is unknown");
+    }
     if (!feat("crafting.respec_sources")) return;
     RespecSites s;
     int64_t item = 0;

@@ -223,4 +223,39 @@ inline uint32_t lock_counted(uint32_t bag, uint64_t linked, uint32_t need) {
     if (bag >= need) return bag;
     return static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(bag) + linked, 0xffffffffu));
 }
+
+// ---- respec-apis (0.2.0-dev.32.11): where the skill reset's payer takes its respec item from (t_respec_sources) ----
+// In the payer's order: the bag (the player), the Magic chests of the base the player stands in (only with the player's
+// CanAccessInventories right: BaseStockForPlayer gives no list without it), then, where the respec pays from links here,
+// the player's respec links exactly as the payment adapter merges them (merge_craft_sources with the game's sources as
+// `order`: BeforeStationOutputs then AfterStationOutputs, registration order, the filter, `access`, every container once,
+// never the player or a base chest again). Only sources that hold the item; `count(entity, item)` reads what one holds.
+struct RespecSourceRow {
+    uint32_t kind;  // KILN_RESPEC_SOURCE_*
+    uint32_t entity;
+    uint64_t holds;
+};
+template <class Access, class Count>
+std::vector<RespecSourceRow> respec_pay_sources(const std::vector<CraftSource>& sources, uint32_t player, uint32_t item,
+                                                const std::vector<uint32_t>& base_chests, bool base_access, bool links,
+                                                Access access, Count count) {
+    std::vector<RespecSourceRow> rows;
+    std::vector<uint32_t> order{player};
+    if (const uint64_t n = count(player, item)) rows.push_back({KILN_RESPEC_SOURCE_BAG, player, n});
+    if (base_access)
+        for (uint32_t c : base_chests) {
+            if (!c || std::find(order.begin(), order.end(), c) != order.end()) continue;
+            order.push_back(c);
+            if (const uint64_t n = count(c, item)) rows.push_back({KILN_RESPEC_SOURCE_BASE_CHEST, c, n});
+        }
+    if (!links || !item) return rows;
+    std::vector<CraftSource> respec;
+    for (const CraftSource& s : sources)
+        if (s.respec && s.player == player) respec.push_back(s);
+    stations::CraftLent lent;
+    merge_craft_sources(respec, player, 0, order, {item}, access, count, &lent);
+    for (uint32_t e : lent.by[item])
+        if (const uint64_t n = count(e, item)) rows.push_back({KILN_RESPEC_SOURCE_LINK, e, n});
+    return rows;
+}
 } // namespace kitems

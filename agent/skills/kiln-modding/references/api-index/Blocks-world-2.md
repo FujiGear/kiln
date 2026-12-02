@@ -1,28 +1,5 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
-## ProcessingBlock — How a station works on its own.
-- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
-- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
-- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
-
 ## PropRef — A prop that `PropBlock.Provides` a crafting prop, by handle or name: a block of this mod, or `"other-mod:name"`.
 - `PropRef()`
 - `PropRef(string Value)`
@@ -45,6 +22,40 @@
 
 ## SeatBlock — A seat: the game's sitting, and comfort of the chair category.
 - `Sits { get; init; } -> SpotBlock?` — Where the player sits.
+
+## SkillRespec `upcoming` — The game's skill reset's price data for respec and loadout mods: what the Flame Altar's reset would charge a player and where it would take it from, so a mod charges...
+- `static Price(EntityId player) -> SkillRespecPrice` — What the game's skill reset would charge `player` now, and the sources it would take it from in its own order...
+
+## SkillRespecPrice `upcoming` — What the game's skill reset (the Flame Altar's) would charge `SkillRespecPrice.Player` now and where it would take it from (`SkillRespec.Price`).
+- `SkillRespecPrice(EntityId Player, ItemId Item, int Count, int PointsSpent, bool? FreeSkills, IReadOnlyList<SkillRespecSource> Sources, bool BaseChestsPay, bool LinksPay, string Reason)`
+- `Affordable { get; } -> bool` — The sources cover `SkillRespecPrice.Count` (always for a count of 0).
+- `Available { get; } -> long` — What the sources hold together.
+- `BaseChestsPay { get; init; } -> bool` — The player may use the base's storage: the base's Magic chests pay (false: the payer skips them and none are listed).
+- `Count { get; init; } -> int` — What the reset charges now: `PointsSpent` narrowed to the game's payer's unsigned 16-bit argument (wraps for a...
+- `DisplayName { get; } -> string` — The price's item name, as `SkillRespecPrice.ItemDisplayName`; never null or empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `SkillRespecPrice.DisplayName` (and `SkillRespecPrice.ItemDisplayName`) comes from.
+- `FreeSkills { get; init; } -> bool?` — The world's free-skills flag, read with the game's own function; null when this build could not read it (then...
+- `Item { get; init; } -> ItemId` — The reset's item: the game's own (its payer's constant, Runes on every build Kiln knows).
+- `ItemDisplayName { get; } -> string` — The item's name players see ("Runes"); never null or empty.
+- `LinksPay { get; init; } -> bool` — The respec pays from Kiln's respec links on this server (capability `Crafting.RespecSourcesCapability`); false: the...
+- `Ok { get; } -> bool` — The price was read: `SkillRespecPrice.Reason` is empty.
+- `Player { get; init; } -> EntityId` — The player.
+- `PointsSpent { get; init; } -> int` — The player's points spent, as the game's reset sums them (Kiln shadow nodes included; a level taken under a...
+- `Reason { get; init; } -> string` — Why there is no price (not a player in game, the skill points not readable yet); empty when there is.
+- `Sources { get; init; } -> IReadOnlyList<SkillRespecSource>` — The sources holding the item, in the order the game's payer takes from them: the bag, the Magic chests of the base...
+
+## SkillRespecSource `upcoming` — One place the game's skill reset takes its item from, and what it would take there for this price.
+- `SkillRespecSource()`
+- `SkillRespecSource(SkillRespecSourceKind Kind, EntityId Entity, long Holds, int Take)`
+- `DisplayName { get; } -> string` — The container's name, captured with the price: the game's renamed-container text, else its template's display name...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `SkillRespecSource.DisplayName` comes from.
+- `Entity { get; init; } -> EntityId` — Whose inventory: the player (bag), the chest, the linked container.
+- `Holds { get; init; } -> long` — How many of the item it holds now.
+- `Kind { get; init; } -> SkillRespecSourceKind` — The bag, a base chest or a respec link.
+- `Take { get; init; } -> int` — How many the game's payer would take from it for `SkillRespecPrice.Count`: the sources in order until the count is met.
+
+## SkillRespecSourceKind `upcoming` — Where the game's skill reset takes its item from (`SkillRespecSource.Kind`).
+enum: Bag, BaseChest, Link
 
 ## SpotBlock — Where on the thing the player sits or lies, in its own axes: metres from its origin, and which way they face, in degrees about the vertical (0: its +z).
 - `At { get; init; } -> Vector3` — Metres from the thing's origin, in its own axes.

@@ -1,1 +1,3 @@
 #nullable enable
+static Kiln.Game.IsHost.get -> bool
+static Kiln.Game.IsHostPlayer(Kiln.EntityId player) -> bool

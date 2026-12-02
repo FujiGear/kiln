@@ -1,1 +1,65 @@
 #nullable enable
+const Kiln.Progression.MaxBuildNodes = 512 -> int
+Kiln.SkillBuildCheck
+Kiln.SkillBuildCheck.<Clone>$() -> Kiln.SkillBuildCheck!
+Kiln.SkillBuildCheck.CurrentLevel.get -> int
+Kiln.SkillBuildCheck.CurrentLevel.init -> void
+Kiln.SkillBuildCheck.Deconstruct(out Kiln.EntityId Player, out Kiln.SkillBuildProblem Problem, out uint Node, out int Level, out int CurrentLevel, out int MaxLevel, out int PointsNeeded, out int PointsHave, out System.Collections.Generic.IReadOnlyList<uint>! Order, out string! Reason) -> void
+Kiln.SkillBuildCheck.DisplayName.get -> string!
+Kiln.SkillBuildCheck.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SkillBuildCheck.Equals(Kiln.SkillBuildCheck? other) -> bool
+Kiln.SkillBuildCheck.Level.get -> int
+Kiln.SkillBuildCheck.Level.init -> void
+Kiln.SkillBuildCheck.MaxLevel.get -> int
+Kiln.SkillBuildCheck.MaxLevel.init -> void
+Kiln.SkillBuildCheck.Node.get -> uint
+Kiln.SkillBuildCheck.Node.init -> void
+Kiln.SkillBuildCheck.NodeDisplayName.get -> string!
+Kiln.SkillBuildCheck.Ok.get -> bool
+Kiln.SkillBuildCheck.Order.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.SkillBuildCheck.Order.init -> void
+Kiln.SkillBuildCheck.Player.get -> Kiln.EntityId
+Kiln.SkillBuildCheck.Player.init -> void
+Kiln.SkillBuildCheck.PointsHave.get -> int
+Kiln.SkillBuildCheck.PointsHave.init -> void
+Kiln.SkillBuildCheck.PointsNeeded.get -> int
+Kiln.SkillBuildCheck.PointsNeeded.init -> void
+Kiln.SkillBuildCheck.Problem.get -> Kiln.SkillBuildProblem
+Kiln.SkillBuildCheck.Problem.init -> void
+Kiln.SkillBuildCheck.Reason.get -> string!
+Kiln.SkillBuildCheck.Reason.init -> void
+Kiln.SkillBuildCheck.SkillBuildCheck(Kiln.EntityId Player, Kiln.SkillBuildProblem Problem, uint Node, int Level, int CurrentLevel, int MaxLevel, int PointsNeeded, int PointsHave, System.Collections.Generic.IReadOnlyList<uint>! Order, string! Reason) -> void
+Kiln.SkillBuildNode
+Kiln.SkillBuildNode.Deconstruct(out uint Id, out int Level) -> void
+Kiln.SkillBuildNode.DisplayName.get -> string!
+Kiln.SkillBuildNode.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SkillBuildNode.Equals(Kiln.SkillBuildNode other) -> bool
+Kiln.SkillBuildNode.Id.get -> uint
+Kiln.SkillBuildNode.Id.init -> void
+Kiln.SkillBuildNode.Level.get -> int
+Kiln.SkillBuildNode.Level.init -> void
+Kiln.SkillBuildNode.SkillBuildNode() -> void
+Kiln.SkillBuildNode.SkillBuildNode(uint Id, int Level) -> void
+Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.BadLevel = 5 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.DuplicateNode = 4 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.ListFull = 10 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.NeedsReset = 7 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.None = 0 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.NotAPlayer = 1 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.NotConnected = 8 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.NotEnoughPoints = 9 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.ShadowNode = 6 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.Unavailable = 2 -> Kiln.SkillBuildProblem
+Kiln.SkillBuildProblem.UnknownNode = 3 -> Kiln.SkillBuildProblem
+override Kiln.SkillBuildCheck.Equals(object? obj) -> bool
+override Kiln.SkillBuildCheck.GetHashCode() -> int
+override Kiln.SkillBuildCheck.ToString() -> string!
+override Kiln.SkillBuildNode.GetHashCode() -> int
+static Kiln.Progression.CheckBuild(Kiln.EntityId player, System.Collections.Generic.IReadOnlyList<Kiln.SkillBuildNode>! build) -> Kiln.SkillBuildCheck!
+static Kiln.SkillBuildCheck.operator !=(Kiln.SkillBuildCheck? left, Kiln.SkillBuildCheck? right) -> bool
+static Kiln.SkillBuildCheck.operator ==(Kiln.SkillBuildCheck? left, Kiln.SkillBuildCheck? right) -> bool
+static Kiln.SkillBuildNode.operator !=(Kiln.SkillBuildNode left, Kiln.SkillBuildNode right) -> bool
+static Kiln.SkillBuildNode.operator ==(Kiln.SkillBuildNode left, Kiln.SkillBuildNode right) -> bool
+~override Kiln.SkillBuildNode.Equals(object obj) -> bool
+~override Kiln.SkillBuildNode.ToString() -> string

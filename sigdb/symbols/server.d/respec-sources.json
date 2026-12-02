@@ -27,6 +27,14 @@
           "offset": 74
         }
       ]
+    },
+    "@respec/FreeSkills.call": {
+      "comment": "respec-apis (0.2.0-dev.32.11): the game's own free-skills flag (respec/FreeSkills, a bool function of no arguments): player_skilltree's paid reset passes its negation as skills/Reset's pay flag (call; xor al,1; lea rcx,[rsp+0x40]; movzx edx,al; call skills/Reset), and the unlock skips its cost check under it. Kiln.Blocks SkillRespec.Price calls it (kiln-items respec_sources) to say whether the reset is free; not part of crafting.respec_sources, so a miss only leaves the flag unknown. Static read: on server 26430253 S 0xd4935 -> 0x9398f0, server 27054986 0xd6645 -> 0x94abf0, client 26430625 0x2e8995 -> 0xe927b0, clients 27054636 / 27063612 0x2ebac5; all five answer false (the flag is off in every shipped build)",
+      "find": [
+        {
+          "pattern": "E8 {respec/FreeSkills:rel32} 34 01 48 8D 4C 24 40 0F B6 D0 E8"
+        }
+      ]
     }
   },
   "constants": {

@@ -632,6 +632,8 @@ blueprint program's has no Fuel accessor, and before that every placement paid f
 **Since 0.2.0-dev.31.18 (GitHub #150)**, a link registered with `new CraftSourceOptions { Respec = true }` also pays
 its player's **skill respec**: unlearning one node on the skill tree and the Flame Altar's skill reset, both of which cost
 the game's respec item (Runes). docs/re/respec.md has the game's code.
+- **For a mod that charges for a respec itself** (since 0.2.0-dev.32.11): `SkillRespec.Price(player)` lists these
+  sources in this order, with what the game would take from each ([skills.md](skills.md#the-resets-price-skillrespecprice-since-020-dev3211)).
 - **The payment** (server or host): the game's respec payer takes the cost from the bag, then the Magic chests of the
   base the player stands in. When those two cover it, that is all that happens: nothing from the links. When they fall
   short and the player's respec links hold the rest, Kiln pays the whole cost in the game's own transaction: the bag, the

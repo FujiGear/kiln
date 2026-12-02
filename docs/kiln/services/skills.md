@@ -406,6 +406,80 @@ is off there). **Not checked in a real game yet**: host tests of the rules again
 server with the game's rules, and static checks of the three clients; tell us what you see. C: `kiln.client.skill_input`
 v1 (`submit`, `status`, `cancel`; any thread; the first submit hooks the input observation if nothing did yet).
 
+### The reset's price (`SkillRespec.Price`, since 0.2.0-dev.32.11)
+Kiln has no paid respec of its own. A mod that charges for a respec reads what the game's reset (the Flame Altar's)
+would charge and where it would take it from, and charges with `Items.Take` itself. Kiln.Blocks, server, tick thread,
+read-only.
+
+| `SkillRespecPrice` | What |
+|---|---|
+| `Item`, `ItemDisplayName`, `DisplayName`, `DisplayNameSource` | the reset's item: the game's own (its payer's constant, sigdb `respec/item`; Runes). `DisplayName` is the item's never-empty player-facing name; its source follows the usual game text, Kiln catalog, mod text, derived-name chain |
+| `Count` | what the reset charges now: `PointsSpent` narrowed to its payer's unsigned 16-bit argument, or 0 when the world's free-skills flag is on or nothing is spent. A modded tree above 65,535 spent points wraps exactly as the game's reset does (65,536 spent means a count of 0); `PointsSpent` still exposes the full sum |
+| `PointsSpent` | the points spent as the reset sums them: Kiln shadow nodes included, a level taken under `PlayerRules.SkillCost` counted as paid |
+| `FreeSkills` | the world's free-skills flag, read with the game's own function (sigdb `respec/FreeSkills`); null when it did not resolve. Off on every shipped build Kiln has read (server 26430253 / 27054986, clients 26430625 / 27054636 / 27063612) |
+| `Sources` | `SkillRespecSource(Kind, Entity, Holds, Take)` for each source holding the item, in the payer's order: `Bag` (the player), `BaseChest` (the Magic chests of the base the player stands in, only with the right to use the base's storage), `Link` (the player's respec links, `CraftSourceOptions.Respec`, as Kiln's payment takes them: BeforeStationOutputs then AfterStationOutputs links, registration order, every container once, the filter allowing the item). `Take`: what the game would take there for `Count`; 0 everywhere when the sources are short (the game takes nothing then) |
+| `Available`, `Affordable` | what the sources hold together; whether it covers `Count` |
+| `BaseChestsPay`, `LinksPay` | the base's Magic chests pay (the player's right), the links pay on this server (`crafting.respec_sources`) |
+| `Ok`, `Reason` | no price for an entity that is not a player in game, or before the player's points read |
+
+Each source also has a never-empty `DisplayName` and `DisplayNameSource`: the game's renamed-container text, else the
+entity's existing template-name chain, else a readable kind/entity name (`Bag` for the player's bag). Names are captured
+with the price on the tick thread; displaying a source later does not read the entity or require the tick thread.
+Missing optional name services do not hide price data.
+
+Native: `KilnStationsApi.respec_sources` (kiln-items, appended; `KilnRespecPayInfo`, `KilnRespecSource`). Host test:
+`native/services/items/tests/respec_price_logic_test.sh`; the sigdb probe on static copies: `respec_price_sigdb_test.py`.
+
+### Respec and loadout mods: a recipe
+Kiln gives the data; the mod decides the policy (free or paid, where) and does the work. All three APIs, no
+`GameTree.Simulate`, no peer-id bits:
+
+```csharp
+// server side, tick thread (a message handler or a command). `build`: the player's saved node id + level pairs.
+async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bool paid)
+{
+    // 1. who may choose the world's policy: the host's own character, or an admin (a dedicated server has no host)
+    bool canSetPolicy = Game.IsHostPlayer(player) || Players.Find(player) is { IsAdmin: true };
+
+    // 2. can the build be restored on top of the tree the player has now?
+    var check = Progression.CheckBuild(player, build);
+    if (check.Problem == SkillBuildProblem.NeedsReset)
+    {
+        if (!paid)
+        {
+            // simplest fair rule: let the game charge its own price at the Flame Altar, then restore for free
+            return "Reset your skills at a Flame Altar first, then load the build.";
+        }
+        // 3. or charge exactly what the game's reset would, from the same places, in the same order
+        var price = SkillRespec.Price(player);
+        if (!price.Affordable) return $"A reset costs {price.Count} {price.ItemDisplayName}; you have {price.Available}.";
+        foreach (var s in price.Sources.Where(s => s.Take > 0))      // dry runs first: nothing moves unless all can
+            if ((await Items.Take(s.Entity, price.Item, s.Take, dryRun: true)).Status != ItemsStatus.Done)
+                return "The price could not be taken; nothing was charged.";
+        foreach (var s in price.Sources.Where(s => s.Take > 0))
+            await Items.Take(s.Entity, price.Item, s.Take);          // a failure here: give back what was taken
+        await Progression.Respec(player);                            // the free reset; the price is paid
+        check = Progression.CheckBuild(player, build);               // again, on the empty tree
+    }
+    if (!check.Ok) return check.Reason;
+
+    // 4. restore: one Unlock per entry, in order, each after the last completed
+    foreach (var node in check.Order)
+    {
+        var r = await Progression.Unlock(player, node);
+        if (!r.Ok) return $"Stopped at {check.Order.Count} unlocks: {r.Reason}. Load again to finish.";
+    }
+    return "Build loaded.";
+}
+```
+
+- `CheckBuild` is read-only and answers for this step: run the order at once and stop at the first failed `Unlock`;
+  loading again later finishes a partial restore without another reset (the tree is then a subset of the build).
+- Keep one busy flag per player, not one for the whole server: unlocks complete two steps apart, so a big build takes
+  seconds.
+- `Game.IsHost` / `IsHostPlayer` replace the peer-id test; `SkillRespec.Price` replaces a hand-made price (bag only,
+  without the base's chests, the links, shadow nodes or skill-cost discounts).
+
 ## B. Kiln talent trees
 
 ### Data (the same `skills/*.json`, key `"trees"`)

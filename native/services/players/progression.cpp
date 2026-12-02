@@ -34,6 +34,7 @@
 #include "../skills/kiln_skills.h"
 #include "progression.h"
 #include "progression_caches.h"
+#include "progression_plan.h"
 #include "knowledge_points.h"
 #include "kiln_hook.hpp"
 #include "progression_internal.h"
@@ -1746,6 +1747,94 @@ KilnResult KILN_CALL t_simulate(const KilnSkillSimStep* steps, uint32_t count, K
     return KILN_OK;
 }
 
+// respec-apis (0.2.0-dev.32.11): the restore plan (progression_plan.h) with the game's own functions on a COPY of the player's
+// UnlockedSkillNodes, as t_simulate does on an empty one. No ShadowScope around the link check and the setter: on a scratch
+// list kiln.skills' hooks then note no skill-cost discount, write no record and refuse a shadow node (which the plan never
+// passes). The starting points are the scoped read every progression read makes (what apply_skill's check compares).
+struct PlanOps {
+    void* tree;
+    uint8_t* list;       // the copy
+    uint8_t* ui;         // its masks, rebuilt by rebuild()
+    const KilnSkillsApi* shadow;
+    KilnEntity e;
+    plan::NodeFacts facts(uint32_t id) const {
+        plan::NodeFacts f;
+        const uint8_t* node = g_node(id, tree);
+        if (!node) return f;
+        uint8_t type = 0;
+        f.known = g_memcpy(&type, node + kN_Type, 1) && g_memcpy(&f.max, node + kN_MaxLevel, 1) && g_memcpy(&f.cost, node + kN_Cost, 2);
+        f.root = f.known && type == 0;
+        uint32_t level = 0;
+        f.shadow = f.known && shadow && shadow->shadow_level(KILN_WORLD_SERVER, e, id, &level, nullptr) == KILN_OK;
+        return f;
+    }
+    int rebuild() { return g_ui_rebuild(ui, list, tree); }
+    int reachable(uint32_t id) { return g_reachable(id, ui, tree); }
+    int unlock(uint32_t id) { return g_node_set(id, list, true, tree); }
+    int connected() { return g_connected(ui, tree); }
+};
+
+KilnResult KILN_CALL t_plan(KilnEntity e, const KilnSkillPlanEntry* build, uint32_t count, KilnSkillPlanResult* out,
+                            uint32_t* order, uint32_t order_capacity) {
+    if (!out || out->size < sizeof(KilnSkillPlanResult) || (!build && count) || count > KILN_PLAN_MAX_BUILD ||
+        (!order && order_capacity) || e == 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof(KilnSkillPlanResult));
+    out->size = size;
+    if (!g_skills_ok) return KILN_ERR_UNAVAILABLE;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    setup_world();
+    if (!g_w.tree) return KILN_ERR_UNAVAILABLE;
+    Comps c;
+    if (!playing(e) || !comps_of(e, &c) || !c.unlocked) {
+        out->problem = KILN_PLAN_NOT_A_PLAYER;
+        return KILN_OK;
+    }
+    alignas(8) uint8_t list[kUnlockedSize];
+    alignas(8) uint8_t ui[kUiSize] = {};
+    if (!g_memcpy(list, c.unlocked, sizeof list) || !list[0]) {  // initialized: the game has set this player's tree up
+        out->problem = KILN_PLAN_UNAVAILABLE;
+        return KILN_OK;
+    }
+    const KilnSkillsApi* shadow = shadow_api();
+    std::vector<plan::Want> wants;
+    wants.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) wants.push_back({build[i].node, build[i].level});
+    // what the player has: the list's nodes with a level, then the shadow table's
+    std::vector<plan::Want> current;
+    for (size_t i = 0; i < kU_Count; ++i) {
+        uint32_t id;
+        std::memcpy(&id, list + kU_Known + i * 4, 4);
+        if (!id) continue;
+        uint8_t max = 0;
+        if (const uint8_t* node = g_node(id, g_w.tree)) g_memcpy(&max, node + kN_MaxLevel, 1);
+        const uint32_t level = max ? static_cast<uint32_t>(list[kU_Levels + i] >> 5) : 1;
+        if (level) current.push_back({id, level});
+    }
+    if (shadow) {
+        KilnSkillsShadowEntry entries[256];
+        uint32_t n = 0;
+        if (shadow->shadow_get(KILN_WORLD_SERVER, e, entries, 256, &n) == KILN_OK)
+            for (uint32_t i = 0; i < n && i < 256; ++i)
+                if (entries[i].level) current.push_back({entries[i].node, entries[i].level});
+    }
+    const KilnProgression p = read(e, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
+    const bool sums = (p.flags & KILN_PROG_HAS_SKILLS) && (p.flags & KILN_PROG_HAS_POINTS);
+    PlanOps ops{g_w.tree, list, ui, shadow, e};
+    std::vector<uint32_t> steps;
+    const plan::Outcome o = plan::make(wants, current, sums ? int64_t{p.points_spent} : -1, sums ? int64_t{p.points_total} : -1,
+                                       ops, &steps);
+    out->problem = o.problem;
+    out->node = o.node, out->level = o.level, out->current = o.current, out->max_level = o.max;
+    out->need = o.need, out->have = o.have;
+    out->steps = static_cast<uint32_t>(steps.size());
+    if (o.problem != plan::kOk) return KILN_OK;
+    if (steps.size() > order_capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!steps.empty()) std::memcpy(order, steps.data(), steps.size() * sizeof steps[0]);
+    return KILN_OK;
+}
+
 // The root id the registry gives an attribute (the value the game puts into a component's rootId at init).
 bool attr_root(uint32_t id, void* reg, uint32_t* root) {
     __try {
@@ -1799,7 +1888,7 @@ KilnResult KILN_CALL t_lab_player(KilnEntity e) {
 const KilnProgressionApi kTable = {
     {sizeof(KilnProgressionApi), KILN_PROGRESSION_VERSION},
     &t_status, &t_get, &t_nodes, &t_tree, &t_submit, &t_result, &t_events, &t_last_seq, &t_xp_for_level, &t_simulate,
-    &t_attr_probe, &t_lab_player,
+    &t_attr_probe, &t_lab_player, &t_plan,
 };
 
 // ------------------------------------------------------------------------------------------------ Pre -----------

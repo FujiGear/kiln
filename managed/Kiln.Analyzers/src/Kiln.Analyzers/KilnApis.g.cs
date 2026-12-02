@@ -666,6 +666,7 @@ internal static partial class KilnApis
         "M:Kiln.ProgramWrap`1.Replace(Kiln.SliceHandler)", // ProgramWrap<T>.Replace(SliceHandler): via ProgramWrap.Replace(SliceHandler)
         "M:Kiln.ProgressFact.Holds(Kiln.EntityId)", // ProgressFact.Holds(EntityId): Services.RequireTickThread
         "M:Kiln.ProgressFact.Holds(Kiln.Player)", // ProgressFact.Holds(Player): via ProgressFact.Holds(EntityId)
+        "M:Kiln.Progression.CheckBuild(Kiln.EntityId,System.Collections.Generic.IReadOnlyList{Kiln.SkillBuildNode})", // Progression.CheckBuild(EntityId, IReadOnlyList<SkillBuildNode>): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.ExperienceForLevel(System.Int32)", // Progression.Diagnostics.ExperienceForLevel(int): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.ProbeAttributes(System.Boolean,System.UInt32[],System.UInt32,System.UInt32)", // Progression.Diagnostics.ProbeAttributes(bool, uint[], uint, uint): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.Simulate(System.Collections.Generic.IReadOnlyList{System.ValueTuple{Kiln.Progression.Diagnostics.SimOp,System.UInt32}})", // Progression.Diagnostics.Simulate(IReadOnlyList<(Progression.Diagnostics.SimOp Op, uint Node)>): Services.RequireTickThread
@@ -767,6 +768,7 @@ internal static partial class KilnApis
         "M:Kiln.Settings.get_All", // Settings.All.get: via Settings.Require(string, bool)
         "M:Kiln.Settings.get_Values", // Settings.Values.get: via Settings.Require(string, bool)
         "M:Kiln.ShroudRoot.DestroyedBy(Kiln.Player)", // ShroudRoot.DestroyedBy(Player): via ProgressFact.Holds(EntityId)
+        "M:Kiln.SkillRespec.Price(Kiln.EntityId)", // SkillRespec.Price(EntityId): Services.RequireTickThread
         "M:Kiln.Skills.ActiveEffects(Kiln.EntityId)", // Skills.ActiveEffects(EntityId): Game.AssertTickThread
         "M:Kiln.Skills.Grant(System.String,Kiln.EntityId,System.Int32)", // Skills.Grant(string, EntityId, int): via Skills.Grant(string, TalentHolder, int)
         "M:Kiln.Skills.Grant(System.String,Kiln.TalentHolder,System.Int32)", // Skills.Grant(string, TalentHolder, int): Game.AssertTickThread

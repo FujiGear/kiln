@@ -235,7 +235,30 @@ internal static unsafe class StationsNative
         // ---- the crafting stock overlay's lists for Kiln clients (0.2.0-dev.32.3). Header.Size tells whether they are here. ----
         public delegate* unmanaged[Cdecl]<byte*, uint, uint*, byte*, uint, uint*, int> BaseStockLists;
         public delegate* unmanaged[Cdecl]<byte*, uint, byte*, uint, int> SetBaseStockLists;
+        // ---- the skill reset's price data (respec-apis, 0.2.0-dev.32.11). Header.Size tells whether it is here. ----
+        public delegate* unmanaged[Cdecl]<uint, RespecPayInfo*, RespecSource*, uint, uint*, int> RespecSources;
     }
+
+    /// <summary>KilnRespecPayInfo (respec-apis, 32 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RespecPayInfo
+    {
+        public uint Size, Item;
+        public byte FreeKnown, FreeSkills, BaseAccess, Links;
+        public int Base;
+        public uint R0, R1, R2, R3;
+    }
+
+    /// <summary>KilnRespecSource (respec-apis, 16 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RespecSource
+    {
+        public uint Kind, Entity;
+        public ulong Holds;
+    }
+
+    /// <summary>KILN_RESPEC_SOURCE_*.</summary>
+    public const uint RespecBag = 1, RespecBaseChest = 2, RespecLink = 3;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct SourceRequest
@@ -313,6 +336,8 @@ internal static unsafe class StationsNative
     public static readonly int TableRespec = TableItemFills + sizeof(nint);
     /// <summary>The table size through <see cref="Table.SetBaseStockLists"/>: the crafting stock overlay's lists (0.2.0-dev.32.3).</summary>
     public static readonly int TableBaseStock = TableRespec + 2 * sizeof(nint);
+    /// <summary>The table size through <see cref="Table.RespecSources"/>: the skill reset's price data (respec-apis, 0.2.0-dev.32.11).</summary>
+    public static readonly int TableRespecSources = TableBaseStock + sizeof(nint);
     /// <summary>The plan's size before 0.2.0-dev.29.17 (no <see cref="Plan.Outputs"/>).</summary>
     public static readonly int PlanV1 = sizeof(Plan) - 3 * MaxInputs * sizeof(uint);
     /// <summary>The plan's size with outputs and without <see cref="Plan.Chests"/>.</summary>

@@ -14,6 +14,9 @@ pub const KILN_CRAFT_SOURCE_STOCK_BUILDING: i32 = 8;
 pub const KILN_CRAFT_SOURCE_STOCK_FILLS: i32 = 4;
 pub const KILN_CRAFT_SOURCE_STOCK_LOCKS: i32 = 2;
 pub const KILN_CRAFT_SOURCE_STOCK_RESPEC: i32 = 16;
+pub const KILN_RESPEC_SOURCE_BAG: i32 = 1;
+pub const KILN_RESPEC_SOURCE_BASE_CHEST: i32 = 2;
+pub const KILN_RESPEC_SOURCE_LINK: i32 = 3;
 pub const KILN_STATIONS_MAX_ALTARS: u32 = 16;
 pub const KILN_STATIONS_MAX_BASES: u32 = 16;
 pub const KILN_STATIONS_MAX_BASE_STOCK: u32 = 1024;
@@ -342,6 +345,27 @@ pub struct KilnCraftSourceRequest {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRespecSource {
+    pub kind: u32,
+    pub entity: KilnEntity,
+    pub holds: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRespecPayInfo {
+    pub size: u32,
+    pub item: KilnItemId,
+    pub free_known: u8,
+    pub free_skills: u8,
+    pub base_access: u8,
+    pub links: u8,
+    pub base: i32,
+    pub reserved: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnStationsApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnStationsStatus) -> KilnResult>,
@@ -386,6 +410,7 @@ pub struct KilnStationsApi {
     pub set_respec_stock: Option<unsafe extern "C" fn(u32, *const KilnStationStack, u32) -> KilnResult>,
     pub base_stock_lists: Option<unsafe extern "C" fn(*mut u8, u32, *mut u32, *mut u8, u32, *mut u32) -> KilnResult>,
     pub set_base_stock_lists: Option<unsafe extern "C" fn(*const u8, u32, *const u8, u32) -> KilnResult>,
+    pub respec_sources: Option<unsafe extern "C" fn(KilnEntity, *mut KilnRespecPayInfo, *mut KilnRespecSource, u32, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]
