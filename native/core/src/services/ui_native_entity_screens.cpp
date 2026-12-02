@@ -588,6 +588,13 @@ void merge(uintptr_t play) {
         return;
     }
     std::lock_guard lk(g->mu);
+    // The NPC window's gate marks the asked NPC screen in the next UI frame. The screen is the game's now: armed even when
+    // its request was cancelled or revoked meanwhile (as a cancel after the ask leaves it drawn; review-npc-craft-179).
+    if (screen == kHudNpcCrafting && g->ready >= 0) {
+        g->npc_armed = true;
+        g->npc_target = want;
+        g->npc_session = c.session;
+    }
     if (g->queue.empty() || g->queue.front().id != id || g->queue.front().asked) return;  // cancelled or revoked meanwhile
     Request& h = g->queue.front();
     h.asked = true;
@@ -596,11 +603,6 @@ void merge(uintptr_t play) {
     h.ask_frame = have_ui ? ui.frame : 0;  // its look counts only kiln.ui's frames after this one
     h.ask_menu = have_ui && ui.crafting == KILN_UI_CRAFTING_MENU ? ui.station : 0;
     h.was_up = hud == h.hud && target == h.target;  // what this update showed before Kiln's writes
-    if (h.kind == KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) {  // the NPC window's gate marks it in the next UI frame
-        g->npc_armed = true;
-        g->npc_target = h.target;
-        g->npc_session = h.session;
-    }
 }
 
 void KILN_CALL on_merge(KilnRegisters* r, void*) {

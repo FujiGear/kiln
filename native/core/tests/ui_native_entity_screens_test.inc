@@ -2158,6 +2158,32 @@ void es_review_no_put_back_of_own() {
           setter_calls.size(), play_mem[kHudAt]);
 }
 
+// review-npc-craft-179: a cancel on another thread while Kiln's ask runs the game's setter (after the screen is set, before
+// the request is marked asked) still leaves the screen drawn by the NPC window, as a cancel after the ask does.
+uint64_t g_race_id = 0;
+KilnOwner g_race_owner = 0;
+void es_review_cancel_during_ask() {
+    setup();
+    prepared();
+    g_race_owner = fake::owner("mod:race");
+    g_race_id = ask(g_race_owner, 500);
+    const auto saved = env().call_screen_setter;
+    env().call_screen_setter = [](uintptr_t fn, uintptr_t play, uint8_t screen) {
+        setter_calls.push_back({play, screen});
+        reinterpret_cast<uint8_t*>(play)[kHudAt] = screen;
+        T()->cancel(g_race_owner, g_race_id);  // the mod's cancel, racing the ask
+        return fn == addr(setter_code);
+    };
+    update();
+    env().call_screen_setter = saved;
+    for (int i = 0; i < 3; ++i) ui_frame();
+    CHECK(ended(g_race_id, KILN_UI_ENTITY_SCREEN_CANCELLED) && play_mem[kHudAt] == kNpc && ui_prev == kDialog &&
+              npc_draws == 3,
+          "entity screens review (kiln#179): cancelled while the ask set the screen -> CANCELLED, and the screen is drawn "
+          "(previous screen %u, %u draws), never left up undrawn",
+          ui_prev, npc_draws);
+}
+
 }  // namespace estest
 
 static void native_entity_screens_tests() {
@@ -2197,6 +2223,7 @@ static void native_entity_screens_tests() {
     estest::es_review_menu_debounce();
     estest::es_review_gate_once();
     estest::es_review_no_put_back_of_own();
+    estest::es_review_cancel_during_ask();
     estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
     if (estest::hook_mid_before) env().hook_mid = estest::hook_mid_before;
