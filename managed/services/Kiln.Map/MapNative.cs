@@ -42,7 +42,7 @@ internal static unsafe class MapNative
     public const int ReasonBytes = 160;
     public const uint OpClose = 1, OpOpen = 2, OpSwitchTab = 3, OpCenter = 4;
     public const uint ScreenNone = 0, ScreenStandalone = 1, ScreenMenuTab = 2;
-    public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16;
+    public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16, StateZoom = 32;
     public const uint Done = 1, Refused = 2;
 
     /// <summary>The table's size with its v2 members.</summary>
@@ -55,6 +55,8 @@ internal static unsafe class MapNative
         public ulong Frame, Session, Generation;
         public uint Screen, Tab, Ops, Pending;
         public fixed byte Reason[ReasonBytes];
+        public int ZoomStep;
+        public uint ZoomSteps;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -115,7 +117,11 @@ internal static unsafe class MapNative
         var rc = t->ReadState(&s);
         reason = TextOf(s.Reason, ReasonBytes);
         if (rc != Ok) return null;
-        return new MapStateData(s.Flags, s.Frame, s.Session, s.Generation, s.Screen, s.Tab, s.Ops, s.Pending, reason);
+        return new MapStateData(s.Flags, s.Frame, s.Session, s.Generation, s.Screen, s.Tab, s.Ops, s.Pending, reason)
+        {
+            ZoomStep = s.ZoomStep,
+            ZoomSteps = s.ZoomSteps,
+        };
     }
 
     internal static string TextOf(byte* p, int max) => Text(p, max);
@@ -229,6 +235,15 @@ internal sealed record MapStateData(uint Flags, ulong Frame, ulong Session, ulon
     public bool Closing => (Flags & MapNative.StateClosing) != 0;
     public bool KilnClosing => (Flags & MapNative.StateKilnClosing) != 0;
     public bool Has(uint op) => (Ops & (1u << (int)op)) != 0;
+
+    /// <summary>This build's zoom steps are read and a centre takes a zoom step (KILN_MAP_STATE_ZOOM).</summary>
+    public bool Zoom => (Flags & MapNative.StateZoom) != 0;
+
+    /// <summary>Kiln's zoom step of that frame's map (0 the widest), -1 unknown.</summary>
+    public int ZoomStep { get; init; } = -1;
+
+    /// <summary>The map's zoom steps (0 unknown).</summary>
+    public uint ZoomSteps { get; init; }
 }
 
 /// <summary>One Kiln marker on the map at the last client step (kiln.markers.map).</summary>
