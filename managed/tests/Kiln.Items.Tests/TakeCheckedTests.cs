@@ -62,6 +62,11 @@ public sealed unsafe class TakeCheckedTests : IDisposable
         return ItemsNative.InvalidArgument;
     }
 
+    // the v3 table counts only with its move function (Items.V3): kiln.items always fills it
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Move(ulong owner, ItemsNative.MoveRequest* request,
+        delegate* unmanaged[Cdecl]<ItemsNative.MoveResult*, void*, void> callback, void* user, ulong* ticket) => ItemsNative.InvalidArgument;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Status2(ItemsNative.Status2* s)
     {
@@ -83,6 +88,7 @@ public sealed unsafe class TakeCheckedTests : IDisposable
         _t->V3.V3.V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.TableV4), Version = 4 };
         _t->V3.V3.V2.V1.Take = &Take;
         _t->V3.V3.V2.V1.Give = &Give;
+        _t->V3.V3.Move = &Move;
         _t->V3.V3.GetStatus2 = &Status2;
         _fields[0].SetValue(null, Pointer.Box(_t, typeof(ItemsNative.Table*)));
         _fields[1].SetValue(null, null);
