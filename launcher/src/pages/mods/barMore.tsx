@@ -56,6 +56,8 @@ export class BarGenie implements GenieHost {
   /** When the next link into the menu may set off: links leaving in one jump go one after another, also when the bar
    *  fits itself over several commits (one link a commit). */
   private nextInto = 0;
+  /** The canvas's place and size as last written ("": hidden). */
+  private fxAt = "";
 
   constructor(private refs: GenieRefs) {}
 
@@ -97,13 +99,21 @@ export class BarGenie implements GenieHost {
 
   private play(moves: Moves, inline: readonly string[]): void {
     // the links that stay wait, then glide from where they were seen
+    const stay: { id: string; el: HTMLElement; was: Box }[] = [];
     for (const id of inline) {
       const el = this.linkEl(id), was = this.placed(id)?.();
       if (!el || !was || moves.out.includes(id)) continue;
       this.glides.get(id)?.cancel();
-      const dx = was.left - el.getBoundingClientRect().left;
+      stay.push({ id, el, was });
+    }
+    const row = this.refs.acts.current?.getBoundingClientRect();
+    const shift = row ? intoRow(stay.map((s) => s.was), row) : 0;
+    for (const { id, el, was } of stay) {
+      const dx = was.left + shift - el.getBoundingClientRect().left;
       if (Math.abs(dx) < 0.5) continue;
-      const a = el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { ...GLIDE, fill: "backwards" });
+      // seen past the row's ends (the window jumped narrower and the bar showed one frame before fitting itself): they
+      // start inside the row and go at once, so no label is held cut off
+      const a = el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { ...GLIDE, delay: shift ? 0 : GLIDE.delay, fill: "backwards" });
       this.glides.set(id, a);
       a.onfinish = () => { if (this.glides.get(id) === a) this.glides.delete(id); };
     }
@@ -193,25 +203,33 @@ export class BarGenie implements GenieHost {
   }
 
   frame(draw: ((g: CanvasRenderingContext2D) => void) | null): void {
-    const c = this.refs.fx.current, acts = this.refs.acts.current;
+    const c = this.refs.fx.current, acts = this.refs.acts.current, bar = this.refs.bar.current;
     if (!c) return;
-    if (!draw || !acts) {
+    if (!draw || !acts || !bar) {
       if (c.width || c.height) { c.width = 0; c.height = 0; }
-      c.style.visibility = "hidden";
+      if (this.fxAt) { c.style.visibility = "hidden"; this.fxAt = ""; }
       return;
     }
-    // over the links' row only: the actions group's box in the bar, a little above and below
-    const w = acts.offsetWidth, h = acts.offsetHeight + REACH * 2;
-    Object.assign(c.style, { left: `${acts.offsetLeft}px`, top: `${acts.offsetTop - REACH}px`, width: `${w}px`, height: `${h}px`, visibility: "visible" });
+    // over the links' row only: the actions group's box, a little above and below. Every box is read before anything is
+    // written, and the canvas's place and size are written only when they change, so a frame lays the page out once
+    // (also while the window is resized)
+    const a = acts.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    const x = a.left, y = a.top - REACH, w = a.width, h = a.height + REACH * 2;
+    const left = x - b.left - bar.clientLeft, top = y - b.top - bar.clientTop;
     const dpr = window.devicePixelRatio || 1, W = Math.round(w * dpr), H = Math.round(h * dpr);
+    const at = `${left} ${top} ${w} ${h}`;
+    if (at !== this.fxAt) {
+      Object.assign(c.style, { left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${h}px`, visibility: "visible" });
+      this.fxAt = at;
+    }
     if (c.width !== W) c.width = W;
     if (c.height !== H) c.height = H;
     const g = c.getContext("2d");
     if (!g) return;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
-    const o = c.getBoundingClientRect();
-    g.setTransform(dpr, 0, 0, dpr, -o.left * dpr, -o.top * dpr);
+    // page coordinates: the canvas's top left is (x, y)
+    g.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
     draw(g);
   }
 
@@ -248,6 +266,15 @@ export class BarGenie implements GenieHost {
     this.glow = btn.animate([{ ...on, offset: 0 }, { ...on, offset: 0.2 }, { background: withAlpha(fire, 0), boxShadow: `inset 0 0 0 1px ${withAlpha(fire, 0)}`, color, offset: 1 }],
       { duration: 900, delay: GLOW_DELAY, easing: "ease-out" });
   }
+}
+
+/** How far to move boxes seen in one row so that they all lie within `row` across (0: they do). */
+export function intoRow(boxes: readonly Box[], row: { left: number; right: number }): number {
+  if (!boxes.length) return 0;
+  const lo = Math.min(...boxes.map((b) => b.left)), hi = Math.max(...boxes.map((b) => b.left + b.width));
+  if (lo < row.left - 0.5) return row.left - lo;
+  if (hi > row.right + 0.5) return Math.max(row.right - hi, row.left - lo);
+  return 0;
 }
 
 /** Where the text's baseline lies below `el`'s top: a zero-size inline box sits on it. */

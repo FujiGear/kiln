@@ -272,6 +272,9 @@ test("a link that leaves the bar flies into the More button, and back out to its
     expect(f.fx.box.t).toBeGreaterThanOrEqual(f.acts.t - 3.5);
     expect(f.fx.box.b).toBeLessThanOrEqual(f.acts.b + 3.5);
     if (f.find && f.find.b > f.fx.box.t && f.find.t < f.fx.box.b) expect(f.fx.box.l >= f.find.r || f.fx.box.r <= f.find.l, "beside the filter row").toBe(true);
+    // exactly where the genie draws from (it works out the canvas's place without reading it back)
+    expect(Math.abs(f.fx.box.l - f.acts.l)).toBeLessThan(0.05);
+    expect(Math.abs(f.fx.box.t - (f.acts.t - 3))).toBeLessThan(0.05);
   }
   expect(flight.filter((f) => f.fx.ink > 0).length, "the flight draws").toBeGreaterThan(5);
   // the dot waits for the ember, which nudges the button and glows once; the other links glide to their places
@@ -300,6 +303,39 @@ test("a link that leaves the bar flies into the More button, and back out to its
   expect(seen.at(-1)!.fx).toMatchObject({ shown: false, w: 0, h: 0 });
   await expect(bar(page).locator(".k-more-dot")).toHaveCount(0);
   expect(await genieLoops(page)).toBe(0);
+});
+
+test("the window jumping narrower: the links that stay show inside the bar at once (Sol 12-02)", async ({ page }) => {
+  // the bar shows one frame overflowing before it fits itself (its ResizeObserver); the links' glide must not hold it
+  await playAt(page, 1360);
+  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More list actions");
+  await page.evaluate(() => {
+    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean };
+    w.__jump = [];
+    w.__jumpOn = true;
+    const tick = () => {
+      if (!w.__jumpOn) return;
+      const bar = document.querySelector(".k-hero .k-mods-bar")!, c = bar.querySelector('[data-link="updates"]');
+      const b = bar.getBoundingClientRect(), r = c?.getBoundingClientRect();
+      w.__jump.push({ width: window.innerWidth, check: r ? [r.left, r.right] : null, bar: [b.left, b.right] });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.setViewportSize({ width: 1024, height: 860 });
+  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Catalog");
+  // past the flight and the glide
+  await page.waitForTimeout(1_200);
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { __jump: { width: number; check: [number, number] | null; bar: [number, number] }[]; __jumpOn: boolean };
+    w.__jumpOn = false;
+    return w.__jump;
+  });
+  const narrow = seen.filter((f) => f.width === 1024);
+  expect(narrow.length).toBeGreaterThan(30);
+  // from the second or third frame at the new width on: Check for updates whole, inside the bar
+  const out = narrow.slice(2).filter((f) => !f.check || f.check[0] < f.bar[0] - 0.5 || f.check[1] > f.bar[1] + 0.5);
+  expect(out, JSON.stringify(narrow.slice(0, 6))).toEqual([]);
 });
 
 test("reduced motion turned on mid-flight ends it at once: turned off again, nothing plays again", async ({ page }) => {

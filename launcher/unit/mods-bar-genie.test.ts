@@ -227,7 +227,7 @@ test("out of …: the real link stays unseen until its copy lands, then fades in
   f.run(0, Math.floor(FLIGHT_MS * REVEAL_FROM));
   expect(page.calls).toEqual(["hide:engines"]);
   f.run(Math.floor(FLIGHT_MS * REVEAL_FROM) + 16, FLIGHT_MS + 32);
-  expect(page.calls).toEqual(["hide:engines", `reveal:engines:${Math.round(FLIGHT_MS * (1 - REVEAL_FROM))}`, "show:engines", "frame:none"]);
+  expect(page.calls).toEqual(["hide:engines", `reveal:engines:${Math.round(FLIGHT_MS * (1 - REVEAL_FROM))}`, "frame:none", "show:engines"]);
   expect(f.pending).toBe(0);
 });
 
@@ -268,7 +268,7 @@ test("a link that turns back in flight has one flight, the new one", () => {
   f.run(316, 300 + FLIGHT_MS + 32);
   // the flight into … never arrived
   expect(page.calls.filter((c) => c === "arrive")).toEqual([]);
-  expect(page.calls.at(-2)).toBe("show:catalog");
+  expect(page.calls.at(-1)).toBe("show:catalog");
   expect(f.pending).toBe(0);
 });
 
@@ -296,4 +296,29 @@ test("a link with no place to fly from is not drawn, and its flight still ends",
   f.run(16, FLIGHT_MS + 32);
   expect(f.pending).toBe(0);
   expect(page.calls.at(-1)).toBe("frame:none");
+});
+
+test("each frame reads every box before it draws or changes the page (one layout a frame, also while the window is resized)", () => {
+  const f = frames(), log: string[] = [];
+  const page = host();
+  const h: GenieHost = {
+    ...page.h,
+    more: () => { log.push("read"); return page.h.more(); },
+    link: (id) => { log.push("read"); return page.h.link(id); },
+    frame: (draw) => { log.push("write"); page.h.frame(draw); },
+    arrive: () => log.push("write"),
+    revealLink: () => log.push("write"),
+    showLink: () => log.push("write"),
+    hideLink: () => {},
+  };
+  const e = new GenieEngine(h, f.clock);
+  e.fly("catalog", 1, () => { log.push("read"); return PLACE; });
+  e.fly("order", -1, () => h.link("order"));
+  for (let at = 0; at <= FLIGHT_MS + 32; at += 16) {
+    log.length = 0;
+    f.step(at);
+    if (!log.length) continue;
+    const firstWrite = log.indexOf("write");
+    expect(log.lastIndexOf("read"), `${at} ms: ${log}`).toBeLessThan(firstWrite < 0 ? Infinity : firstWrite);
+  }
 });

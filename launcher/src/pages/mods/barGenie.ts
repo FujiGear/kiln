@@ -200,13 +200,18 @@ export class GenieEngine {
 
   private tick = (now: number) => {
     this.loop = 0;
+    // the page as it is first (every box), then what changes it: the canvas, then the links and the button
     const more = this.host.more() ?? this.lastMore;
     if (more) this.lastMore = more;
-    const drawn: { f: Flight; raw: number; from: Box }[] = [];
-    for (const f of [...this.flights]) {
-      const raw = clamp((now - f.t0) / FLIGHT_MS);
-      const from = f.from() ?? (f.dir < 0 ? more : null);
-      if (from && more) drawn.push({ f, raw, from });
+    const seen = this.flights.map((f) => ({ f, raw: clamp((now - f.t0) / FLIGHT_MS), from: f.from() ?? (f.dir < 0 ? more : null) }));
+    this.flights = seen.filter((s) => s.raw < 1).map((s) => s.f);
+    if (!this.flights.length) this.host.frame(null);
+    else {
+      const palette = this.host.palette();
+      const drawn = more ? seen.filter((s) => s.raw < 1 && s.from) : [];
+      this.host.frame((g) => { for (const d of drawn) drawFlight(g, d.f, d.raw, d.from!, more!, palette); });
+    }
+    for (const { f, raw } of seen) {
       if (f.dir > 0 && !f.arrived && raw > ARRIVE_AT) {
         f.arrived = true;
         this.host.arrive();
@@ -215,18 +220,9 @@ export class GenieEngine {
         f.revealed = true;
         this.host.revealLink(f.id, FLIGHT_MS * (1 - REVEAL_FROM));
       }
-      if (raw >= 1) {
-        this.flights.splice(this.flights.indexOf(f), 1);
-        if (f.dir < 0) this.host.showLink(f.id);
-      }
+      if (f.dir < 0 && raw >= 1) this.host.showLink(f.id);
     }
-    if (!this.flights.length) {
-      this.host.frame(null);
-      return;
-    }
-    const palette = this.host.palette();
-    this.host.frame((g) => { for (const d of drawn) if (more) drawFlight(g, d.f, d.raw, d.from, more, palette); });
-    this.loop = this.clock.request(this.tick);
+    if (this.flights.length && !this.loop) this.loop = this.clock.request(this.tick);
   };
 }
 
