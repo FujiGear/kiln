@@ -170,6 +170,14 @@ The budget includes the initial scan, with the deadline checked between rays as 
 deadline; an in-flight native ray cannot be cancelled, but a result that arrives after the deadline is discarded. Like
 every world query, the result is not an atomic snapshot across steps.
 
+Every `null` from `FindGroundAsync` writes one debug-level log line (the mod's log, `kiln.map:`), for example
+`FindGroundAsync null: reason=retry-cap first=NotLoaded last=NotLoaded load=ok retries=50 elapsed=810ms budget=4000ms`.
+`reason` is `no-crossing`, `invalid-range`, `refused` (the retries ran out on a lasting refusal such as `OutOfGrid`),
+`exception:<type>`, `no-mod-context`, `load-failed` (`Build.Load` said no or timed out), `deadline` (the caller's
+budget) or `retry-cap` (50 retries on `NotLoaded` or budget refusals); `first`/`last` are the first and last ray refusal
+reasons, `load` is `not-run`, `ok`, `failed` or `threw`. The line has no coordinates and no player data; a found
+surface writes nothing (kiln#177, 32.11).
+
 These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
 zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
 

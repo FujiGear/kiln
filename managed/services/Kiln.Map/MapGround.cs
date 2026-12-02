@@ -10,6 +10,7 @@ internal interface IMapGroundWorld
     long NowMs { get; }
     Task<bool> Load(WorldPosition from, WorldPosition to, TimeSpan timeout);
     Task NextTick();
+    void Debug(string line); // one debug-level log line (FindGroundAsync's reason for a null result)
 }
 
 // A resumable top-down search. Only known clear air (or cells we deliberately left because the origin was inside)
@@ -22,6 +23,19 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
     internal bool Finished { get; private set; }
     internal WorldPosition? Ground { get; private set; }
     internal string? Reason { get; private set; }
+
+    // Diagnostics for FindGroundAsync's null line (kiln#177): kept across Restart, never coordinates.
+    internal string? FirstRefusal { get; private set; }
+    internal string? LastRefusal { get; private set; }
+    internal string? Error { get; private set; }
+    internal bool InvalidRange { get; private set; }
+
+    private void Refuse(string reason)
+    {
+        Reason = reason;
+        FirstRefusal ??= reason;
+        LastRefusal = reason;
+    }
 
     internal void Restart()
     {
@@ -39,6 +53,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Z) || !double.IsFinite(_top))
         {
             Finished = true;
+            InvalidRange = true;
             return;
         }
         try
@@ -54,7 +69,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
                 var ray = world.GroundBelow(new WorldPosition(position.X, _top, position.Z), _top - bottom);
                 if (!ray.Ok)
                 {
-                    Reason = ray.Reason ?? "Refused";
+                    Refuse(ray.Reason ?? "Refused");
                     return;
                 }
                 if (ray.Hit is not { } hit)
@@ -71,14 +86,14 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
                     _grid ??= world.Grid;
                     if (_grid is not { } grid || !double.IsFinite(grid.CellSize) || grid.CellSize <= 0 || !double.IsFinite(grid.Origin.Y))
                     {
-                        Reason = "WorldNotReady";
+                        Refuse("WorldNotReady");
                         return;
                     }
                     var cell = Math.Floor((_top - grid.Origin.Y) / grid.CellSize);
                     var next = (double)(float)(grid.Origin.Y + (cell - 0.5) * grid.CellSize);
                     if (!double.IsFinite(next) || next >= _top)
                     {
-                        Reason = "InvalidHit";
+                        Refuse("InvalidHit");
                         return;
                     }
                     _top = Math.Max(MinHeight, next);
@@ -87,7 +102,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
                 if (!double.IsFinite(hit.Distance) || hit.Distance < 0 || !double.IsFinite(hit.Position.Y) ||
                     hit.Position.Y >= _top || hit.Position.Y < bottom)
                 {
-                    Reason = "InvalidHit";
+                    Refuse("InvalidHit");
                     return;
                 }
                 Ground = hit.Position;
@@ -99,6 +114,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
         {
             Finished = true;
+            Error = e.GetType().Name;
         }
     }
 }
@@ -112,4 +128,13 @@ internal sealed class MapGroundWorld : IMapGroundWorld
     public long NowMs => Environment.TickCount64;
     public Task<bool> Load(WorldPosition from, WorldPosition to, TimeSpan timeout) => Build.Load(Build.BoxBetween(from, to), timeout);
     public async Task NextTick() => await _mod!.Scheduler.NextTick();
+    public void Debug(string line)
+    {
+        try
+        {
+            if (_mod is { } mod) mod.Log.Write(LogLevel.Debug, "kiln.map: " + line);
+            else MapCalls.Log(LogLevel.Debug, line);
+        }
+        catch { /* a diagnostic line never changes the result */ }
+    }
 }
