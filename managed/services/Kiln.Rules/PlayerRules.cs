@@ -244,7 +244,9 @@ public sealed record PlayerRules
     /// points count what was paid, so ending the rule later never leaves a player over budget, and a respec refunds what
     /// was paid, not the game's price. Half rounds the price up (a 1-point node still costs 1). Capabilities
     /// <c>rules.skill_cost</c> (server) and <c>rules.skill_cost.client</c> (a Kiln client's screen and prediction). A
-    /// game without Kiln may still show "not enough points" on its skill screen and not send the unlock.</remarks>
+    /// game without Kiln may still show "not enough points" on its skill screen and not send the unlock. Kiln's own
+    /// <c>Progression.Unlock</c> without force charges and records the same price (since 0.2.0-dev.32.11; before, the
+    /// game's price); a forced one pays the game's price.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not 0..1.</exception>
     public double? SkillCost
     {

@@ -240,8 +240,9 @@ public enum SkillBuildProblem
 /// <param name="Level">The build's level of <paramref name="Node"/> (NeedsReset: 0 when the build lacks it).</param>
 /// <param name="CurrentLevel">NeedsReset: the player's level of <paramref name="Node"/> now.</param>
 /// <param name="MaxLevel">BadLevel: the node's highest level (0: a plain node, level 1 only).</param>
-/// <param name="PointsNeeded">The points the player's spent points reach once the order ran (what they spent now plus the
-/// game's price of each step); 0 when the check stopped before the points.</param>
+/// <param name="PointsNeeded">The points the player's spent points reach once the order ran (what they spent now plus each
+/// step's price under the player's <c>PlayerRules.SkillCost</c> rule, what <see cref="Progression.Unlock"/> charges); 0 when
+/// the check stopped before the points.</param>
 /// <param name="PointsHave">The player's skill points in all; 0 when the check stopped before the points.</param>
 /// <param name="Order">When <see cref="Ok"/>: one node id per <see cref="Progression.Unlock"/> call (a node with levels
 /// once per level), in an order where each call passes without force; empty when the player has the build already.
@@ -650,9 +651,13 @@ public static unsafe class Progression
     /// <summary>Unlocks a node for a player (one more level for a node with levels). Without <paramref name="force"/> it must be
     /// linked to an unlocked node and affordable, as in the game's skill tree. The task completes on the tick thread two steps
     /// later.</summary>
+    /// <remarks>Without <paramref name="force"/> it charges what the game's own unlock charges under the player's rules: the
+    /// <c>PlayerRules.SkillCost</c> price (recorded as paid, as for a level taken on the skill screen), no cost check while
+    /// the world's free-skills flag is on or for a node of price 0. Since 0.2.0-dev.32.11; before, it charged the game's
+    /// price under a <c>SkillCost</c> rule too. With <paramref name="force"/>: the game's price, unrecorded.</remarks>
     /// <param name="entity">The player's entity.</param>
     /// <param name="node">The node's id (<see cref="SkillNode.Id"/>).</param>
-    /// <param name="force">Skip the link and the cost check.</param>
+    /// <param name="force">Skip the link and the cost check (the level then counts at the game's price).</param>
     [RequiresCapability(PlayersCaps.Progression)]
     public static Task<ProgressionResult> Unlock(EntityId entity, uint node, bool force = false) =>
         Submit(ProgressionOp.Unlock, entity, 0, node, force ? FlagForce : 0, 0);
@@ -687,9 +692,10 @@ public static unsafe class Progression
     /// <remarks>
     /// <para>The links are the game's own: kiln.progression runs the game's link check and node setter on a copy of the
     /// player's node list (the player's own is never written) and the game's whole-tree check on the result. The points are
-    /// the check <see cref="Unlock"/> makes: what the player has spent now (with Kiln shadow nodes and skill-cost discounts,
-    /// as <see cref="ProgressionSnapshot.SkillPointsSpent"/>) plus the game's price of each step; Kiln's own unlock pays the
-    /// game's price under a <c>PlayerRules.SkillCost</c> factor too.</para>
+    /// the check <see cref="Unlock"/> makes before each step: what the player has spent by then (from
+    /// <see cref="ProgressionSnapshot.SkillPointsSpent"/>, with Kiln shadow nodes and skill-cost discounts) plus the step's
+    /// price under the player's <c>PlayerRules.SkillCost</c> rule, no check while the world's free-skills flag is on or for a
+    /// node of price 0: what the game's own unlock charges (since 0.2.0-dev.32.11).</para>
     /// <para>Changes nothing. Tick thread of the server world; one copy of the list and one pass of the game's link check
     /// per tree depth (well under a millisecond for the game's tree). The answer is for now: run the order at once, and
     /// stop at the first failed <see cref="Unlock"/> (the player may have changed the tree meanwhile).</para>

@@ -55,7 +55,7 @@ async Task Reward(Player p)
 | `AddExperience(amount, source)` | any | granted += amount like a quest reward, `XPGainedEvent` to the client (source shown there). One level-up per step: big amounts settle over several steps |
 | `SetExperience(n)` | any | experience into the level; at or above what is needed the game levels up next step |
 | `GiveSkillPoints(n)` | any | unlocks whole, unowned knowledge rewards, applying the greatest fitting amount up to `n` and `GivableSkillPoints`; more points: raise the level |
-| `Unlock(node, force)` / `Lock(node, force)` | any | one node, or one level of a node with levels, also a shadow node. Without force as in the game's tree: linked and affordable / the rest stays connected. Lock is free (no cost item). A force that breaks the game's rules still applies and says so in `Reason`: "forced: this tree is not linked to a root, so the game resets it at this character's next join", or its cost |
+| `Unlock(node, force)` / `Lock(node, force)` | any | one node, or one level of a node with levels, also a shadow node. Without force as in the game's tree: linked and affordable / the rest stays connected. Since 0.2.0-dev.32.11 `Unlock` without force charges what the game's own unlock charges: the `PlayerRules.SkillCost` price, recorded as paid, and no cost check under the world's free-skills flag (see [Unlock's price](#unlocks-price)). Lock is free (no cost item). A force that breaks the game's rules still applies and says so in `Reason`: "forced: this tree is not linked to a root, so the game resets it at this character's next join", or its cost |
 | `Respec()` | any | every node back, free (the game's own reset), and the shadow table: kiln.log `(respec)` per node |
 | `Progression.Tree`, `FindNode(id)`, `ParseNode("0x…")` | any (after the world's first step) | `SkillNode`: `Id`, `Type`, `Cost`, `MaxLevel`, `ClassAlignment` (0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `ActiveSkillItem`, links, UI position. Since 0.2.0-dev.32 `Cost` is the skills registry's value where a mod changed it (`skills.cost` of `game:skill_<id>`: registry edits, data packs), and the tree is read again when the registry's values change (before: kept from the first read for the whole process) |
 | `Progression.UnlockedNodes(EntityId)` | tick thread | `UnlockedSkillNode`: `Id`, `Level`, `MaxLevel`, `Cost` (now), native and shadow nodes |
@@ -68,6 +68,25 @@ in the next server-world step and the task completes two steps later (~80 ms) wi
 reasons (player left, cap, unknown or unlinked node, nothing left to give) come back as `Ok = false`, never as an
 exception. Arguments out of range throw `ArgumentException`; an unavailable part completes with `Status
 "unavailable"`.
+
+### Unlock's price
+Since 0.2.0-dev.32.11 (owner 12-02: "the way the game does") `Progression.Unlock` without force, the admin `skill_unlock`
+op and `/skill <player> unlock <node>` charge what the game's own unlock (its skill screen) charges, through the same rule:
+- **`PlayerRules.SkillCost`:** the price is the node's price times the player's factor, rounded up, exactly what the
+  game's unlock is charged under the rule (kiln.skills `cost_unlock`, the rule its Reachable hook applies), and the level
+  is recorded as paid at that price, so the player's points (`SkillPointsSpent`, the join check's budget, the respec's
+  price) count what was paid, as for a level taken on the skill screen. `Reason` on a refusal names that price ("needs
+  1 skill point(s), 0 available").
+- **Free skills:** while the world's free-skills flag is on (read with the game's own function, sigdb `respec/FreeSkills`;
+  off in every shipped build) there is no cost check, as in the game; the level still counts in the points. A build where
+  the function does not resolve keeps the check (kiln.log says so once).
+- **A node of price 0** is not cost-checked (the game's rule): an over-budget tree may still take it.
+- **Unchanged:** no rule gives the game's price; `force` skips the link and cost checks and pays the game's price,
+  unrecorded, as before. Without kiln.skills' cost hooks (shadow hooks off) there is no rule for the game's unlock either:
+  the game's price.
+- **Behaviour change for mods:** a mod that unlocks for players under a `SkillCost` rule now spends their points at the
+  rule's price (before: the game's price, so a factor below 1 made Kiln's unlock dearer than the skill screen). A mod that
+  needs the game's price regardless calls it with `force` after its own check.
 
 ### Restoring a build (`CheckBuild`)
 Since 0.2.0-dev.32.11. For respec and loadout mods: a supported, cheap, read-only check instead of
@@ -97,10 +116,12 @@ foreach (var node in check.Order)
   (`SkillReachable`) and node setter on the copy, one level of every reachable node per pass, then the game's
   whole-tree connectivity check (`SkillTreeConnected`) on the result. Nothing re-implements the links. The player's own
   list is never written (host test: `progression_refresh_runtime_test` compares it byte for byte).
-- **Points:** exactly `Unlock`'s check: what the player has spent now (`SkillPointsSpent`: Kiln shadow nodes and
-  skill-cost discounts counted as paid) plus the game's price of each step must not pass the player's total. Kiln's own
-  `Unlock` pays the game's price even under a `PlayerRules.SkillCost` factor, and so does the plan. It doesn't skip the
-  cost check for the world's free-skills flag either (the game's own unlock does; the flag is off in every shipped build).
+- **Points:** exactly `Unlock`'s check, step by step in the order: what the player has spent by then (from
+  `SkillPointsSpent` now: Kiln shadow nodes and skill-cost discounts counted as paid) plus the step's price under the
+  player's rules (see [Unlock's price](#unlocks-price)) must not pass the player's total; a node of price 0, and every
+  step while the world's free-skills flag is on, is not checked (as in the game). `PointsNeeded` is what the player's spent
+  points reach once the whole order ran, `NotEnoughPoints` the first step the check would refuse (since 0.2.0-dev.32.11;
+  before, the plan and `Unlock` counted the game's price).
 - **Bounds:** tick thread, one copy of the list, one rebuild and one link check per pending node per pass (passes = the
   tree's depth from what the player has). The host test plans a 240-node, 20-deep tree in 21 passes; a pathological
   255-node chain takes 255 passes and about 32,000 link checks.
