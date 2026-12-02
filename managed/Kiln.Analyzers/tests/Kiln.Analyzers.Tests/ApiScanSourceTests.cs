@@ -49,6 +49,21 @@ public sealed class ApiScanSourceTests
                     public static bool HostAvailable => Transport?.Invoke() == true;
                     internal static System.Func<bool>? Transport;
                 }
+                // 32.11 base-red: a table published once through a static Lazy (UiGameLook.Available's ThemeNative,
+                // UiWidgets.Available's WidgetsNative); a Lazy made from a method group is not followed
+                public static unsafe class LazySvc
+                {
+                    private struct Table { public int X; }
+                    private const string Service = "kiln.lazy";
+                    private static System.Lazy<nint> _table = new(() => (nint)Services.Get<Table>(Service, 1));
+                    private static Table* T => (Table*)System.Threading.Volatile.Read(ref _table).Value;
+                    internal static bool Here => T != null;
+                    public static bool Available => Here;
+                    private static System.Lazy<nint> _found = new(Find);
+                    private static nint Find() => 0;
+                    private static Table* F => (Table*)System.Threading.Volatile.Read(ref _found).Value;
+                    public static bool FoundAvailable => F != null;
+                }
                 public static unsafe class Svc
                 {
                     private struct Table { public int X; }
@@ -107,6 +122,9 @@ public sealed class ApiScanSourceTests
         Assert.False(resolved.ContainsKey("P:Kiln.Seams.NotAvailable"));                                     // a helper that asks none
         Assert.Equal(("svc.host,svc.host.live", "[CapabilityGuard(\"svc.host\")]; [CapabilityGuard(\"svc.host.live\")]"), Row("P:Kiln.Seams.HostAvailable"));
         (string, string) Row(string id) => (string.Join(",", resolved[id].Rows), resolved[id].Why);
+        Assert.Equal(("kiln.lazy", "T != null: Services.Get(\"kiln.lazy\")"), Row("P:Kiln.LazySvc.Here"));  // through a static Lazy
+        Assert.Equal(("kiln.lazy", "via Kiln.LazySvc.Here"), Row("P:Kiln.LazySvc.Available"));
+        Assert.False(resolved.ContainsKey("P:Kiln.LazySvc.FoundAvailable"));                               // new(Find): not followed
         Assert.Equal("kiln.svc", rows["Available"]);              // T != null, T from Services.Get("kiln.svc")
         Assert.Equal("kiln.svc", rows["DelegatedAvailable"]);     // through U => T
         Assert.Equal("kiln.svc", rows["LocalAvailable"]);         // through var t = T

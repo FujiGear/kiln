@@ -158,7 +158,8 @@ internal static class ApiScanGuards
     /// <summary>The service a native table property, field or local holds: the one constant name its declaration asks
     /// for with <c>Services.Get&lt;T&gt;(name, ...)</c> or <c>Backend.Current.Service(name, ...)</c> (what Services.Get
     /// calls), also through the other tables, table properties and methods it reads (<c>T => BuildNative.T</c>,
-    /// <c>_table = PlayerAnimNative.Get()</c>, <c>var t = CreaturesNative.T;</c>), up to three steps; null when it asks
+    /// <c>_table = PlayerAnimNative.Get()</c>, <c>var t = CreaturesNative.T;</c>, a static <c>Lazy</c> made with a lambda that
+    /// asks: <c>T => (Table*)Volatile.Read(ref _table).Value</c>), up to three steps; null when it asks
     /// for none or for more than one.</summary>
     internal static string? TableRow(ISymbol table, Compilation compilation, CancellationToken ct = default)
     {
@@ -200,6 +201,12 @@ internal static class ApiScanGuards
                     }
                     else if (n is IdentifierNameSyntax id && model.GetSymbolInfo(id, ct).Symbol is IPropertySymbol { IsStatic: true, Type: IPointerTypeSymbol } other &&
                              SymbolEqualityComparer.Default.Equals(other.ContainingAssembly, compilation.Assembly) && !Collect(other, depth + 1))
+                        return false;
+                    // 32.11 base-red: a table published once through a static Lazy (ThemeNative, WidgetsNative:
+                    // `_table = new(() => (nint)Services.Get<Table>(Service, 1))`, `T => (Table*)Volatile.Read(ref _table).Value`);
+                    // its declaration's lambda is what asks (a Lazy made from a method group asks nothing the scan follows)
+                    else if (n is IdentifierNameSyntax lid && model.GetSymbolInfo(lid, ct).Symbol is IFieldSymbol { IsStatic: true, Type: INamedTypeSymbol { Name: "Lazy", ContainingNamespace.Name: "System", ContainingNamespace.ContainingNamespace.IsGlobalNamespace: true } } lazy &&
+                             SymbolEqualityComparer.Default.Equals(lazy.ContainingAssembly, compilation.Assembly) && !Collect(lazy, depth + 1))
                         return false;
                 }
             }
