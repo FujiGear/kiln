@@ -21,6 +21,7 @@ def between(a, b): return a + s.split(a, 1)[1].split(b, 1)[0]
     'void build_serve(const kvb::CookResult& r, [[maybe_unused]] const kiln::boot::Input* boot = nullptr) {\n' +
     '    std::vector<BuildFailure>* failures = nullptr;\n' +
     between('        if (!serve(r', '        {\n            std::lock_guard lk(g_mu);\n            if (!g_reskins.empty()') + '}\n')
+(out / 'late_check_impl.inc').write_text(between('void build_on_update(void* fxc) {', 'int64_t build_one_shot_ns('))
 PY
 c++ -std=c++23 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread \
  -I"$root/native/third_party" -I"$root/native/core/abi" -I"$out" \

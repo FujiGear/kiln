@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "../cook/vfxcook.h"
@@ -18,6 +19,7 @@
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
+#define KV_D(...) ((void)0)
 static unsigned refusals = 0;
 static const char* fingerprint = "ok";
 static void set_status(const char*, const std::string&, const kvb::CookResult*) {}
@@ -42,6 +44,29 @@ static KilnOwner KILN_CALL owner(KilnStr) { return 2; }
 static KilnResult KILN_CALL post(KilnOwner, KilnTaskFn, void*) { return KILN_OK; }
 static KilnResult KILN_CALL remove(KilnOwner, const KilnAssetKey*) { return KILN_OK; }
 static KilnResult KILN_CALL subscribe(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle* h) { *h = ++subscriptions; return KILN_OK; }
+// Exercise the actual late-check/refusal path. The binding decoder has its own fixture tests; here only its verdict is faked.
+enum class ResourceRead { Missing, Null, Throws, Found };
+static ResourceRead resource_read = ResourceRead::Found;
+static bool bindings_ok = true;
+static unsigned resource_reads = 0;
+static KilnResult KILN_CALL resource_data(const KilnAssetKey*, const void** p, size_t* n) {
+    ++resource_reads;
+    if (resource_read == ResourceRead::Throws) throw std::runtime_error("resource read failed");
+    if (resource_read == ResourceRead::Missing) return KILN_ERR_UNAVAILABLE;
+    *p = resource_read == ResourceRead::Null ? nullptr : payload.data();
+    *n = payload.size();
+    return KILN_OK;
+}
+namespace kvb {
+Guid vfx_gpc_guid() { return {}; }
+const BindingLayouts& binding_layouts() { static const BindingLayouts layouts; return layouts; }
+BindingCheck check_bindings(const BindingLayouts&, uint32_t, const uint8_t*, size_t) {
+    BindingCheck c; c.ok = bindings_ok; c.why = "fixture verdict"; return c;
+}
+}
+static void check_own_data() {}
+static void observe_registry(void*) {}
+#include "late_check_impl.inc"
 template<class F> bool required_serve(F fn, const kvb::CookResult& r, const kiln::boot::Input& input) {
     if constexpr (std::is_invocable_v<F, const kvb::CookResult&, const kiln::boot::Input*, std::vector<BuildFailure>*>) return fn(r, &input, nullptr);
     else if constexpr (std::is_invocable_v<F, const kvb::CookResult&, const kiln::boot::Input*>) return fn(r, &input);
@@ -86,5 +111,21 @@ int main() {
     }
     check(subscriptions == 1, "reprepare registers only one lifetime reskin tick");
     check(g_reskin_owners.size() == 1, "reprepare reuses reskin owner");
+    assets.resource_data = resource_data;
+    kvb::Guid cooked{}, vanilla{}; vanilla.b[0] = 1;
+    g_built[cooked] = {};
+    for (ResourceRead mode : {ResourceRead::Missing, ResourceRead::Null, ResourceRead::Throws, ResourceRead::Found}) {
+        resource_read = mode; bindings_ok = false; g_off.store(false); g_late_done.store(false);
+        const unsigned before = resource_reads;
+        build_on_update(nullptr);
+        check(g_late_done && g_off, "an unavailable, null, throwing, or mismatched list fails closed");
+        check(build_refuses(cooked.b), "an unchecked or mismatched layout refuses Kiln's VFX");
+        check(!build_refuses(vanilla.b), "a failed binding check leaves game VFX alone");
+        build_on_update(nullptr);
+        check(resource_reads == before + 1, "the late check retains its once-per-session policy");
+    }
+    resource_read = ResourceRead::Found; bindings_ok = true; g_off.store(false); g_late_done.store(false);
+    build_on_update(nullptr);
+    check(g_late_done && !g_off && !build_refuses(cooked.b), "a verified layout admits Kiln's VFX");
     std::printf("boot build: %u checks, %u failures\n", checks, failures); return failures ? 1 : 0;
 }

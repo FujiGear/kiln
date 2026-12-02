@@ -133,9 +133,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         out.mod_errors[id].push_back(why);
     };
 
-    // A bad module is a fatal compile in the game: refuse everything before it can get there.
+    // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
+    // layout (opt.modules, cook/bindings.cpp), else the committed ones.
     for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
-        const ModuleInfo& info = starter_module(m);
+        const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
         if (!bad.empty()) {
             out.errors.push_back(std::string("starter module ") + info.name + ": " + bad + ": no Kiln VFX this session");
@@ -321,6 +322,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     ModModuleInfo info;
                     if (!read_mod_module(mod.dir + "/" + p.shader, &code, &why)) why = "can't read it (" + why + ")";
                     else if (std::string bad = check_mod_module(code.data(), code.size(), &info, &linked); !bad.empty()) why = bad;
+                    else if (std::string moved; opt.modules && !opt.modules->apply(&linked, &moved))
+                        why = "Kiln's sprite could not be placed on this game's binding layout (" + moved + ")";
                     else {
                         // What the game compiles is Kiln's sprite with the verified hooks linked in, never the mod's bytes.
                         std::string hooks;
@@ -399,7 +402,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             std::string why;
             const auto mesh_of = [&](const ParticleDef& p) { return meshes.at(p.mesh).guid; };
             const auto tex_of = [&](const ParticleDef& p) { return textures.at(p.texture + (p.texture_linear ? "#linear" : "")).guid; };
-            if (!build_vfx(b.def, mod.id, mesh_of, tex_of, &v, &why)) {
+            if (!build_vfx(b.def, mod.id, mesh_of, tex_of, &v, &why, opt.modules)) {
                 diag.errors.push_back(b.def.where + ": " + why);
                 continue;
             }
@@ -662,7 +665,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         if (!shared.modules) {
             shared.modules = true;
             for (Module m : {Module::Emitter, Module::Sprite, Module::Light}) {
-                const ModuleInfo& info = starter_module(m);
+                const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
                 add_blob(out, shared, info.hash, info.data, info.size, info.name);
             }
         }

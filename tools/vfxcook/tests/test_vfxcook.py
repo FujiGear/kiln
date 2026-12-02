@@ -8,6 +8,7 @@ and texture they claim to, the hand-written layouts match reflection, and the fi
 
 What this can't show: anything about a real GPU, whether the game accepts the data, or how it looks.
 """
+import importlib.util
 import json
 import math
 import os
@@ -1053,6 +1054,83 @@ class Fingerprint(Base):
         f.write_bytes(b)
         self.assertFalse(json.loads(run("fingerprint", "--gpc", f, ok=(1,)).stdout)["bindings"]["found"])
 
+    GPC = REPO / "native" / "services" / "vfx" / "tests" / "fixtures"
+
+    def test_both_measured_binding_layouts_pass(self):
+        # vfx/vfx.gpc of clients 27054636 / 27063612 (f4783aed: g_cellData added at 81) and of 26430625 (e69e178e). Kiln 32.10
+        # knew only e69e178e and turned every mod particle off on the updated clients; both are Kiln's layouts now.
+        for h, count in (("f4783aed", 84), ("e69e178e", 83)):
+            b = json.loads(run("fingerprint", "--gpc", self.GPC / f"vfx-{h}.gpc").stdout)["bindings"]
+            self.assertEqual((b["found"], b["count"], b["hash"], b["layout"], b["ok"]), (True, count, h, h, True), h)
+            self.assertEqual(b["madeFor"], "e69e178e")
+
+    def test_an_unknown_binding_layout_is_refused(self):
+        g = bytearray((self.GPC / "vfx-f4783aed.gpc").read_bytes())
+        i = g.find(b"g_cellData")   # a binding Kiln's modules don't use: the list is still read, but it is no layout Kiln knows
+        g[i:i + 10] = b"g_cellDatb"
+        f = self.tmp / "odd.gpc"
+        f.write_bytes(g)
+        b = json.loads(run("fingerprint", "--gpc", f, ok=(1,)).stdout)["bindings"]
+        self.assertEqual((b["found"], b["count"], b["layout"], b["ok"]), (True, 84, None, False))
+        self.assertIn("e69e178e", b["why"])
+        self.assertIn("f4783aed", b["why"])
+
+    def test_contract_generator_follows_a_moved_binding(self):
+        spec = importlib.util.spec_from_file_location("gpc_fixtures", self.GPC / "gpc_fixtures.py")
+        fixtures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixtures)
+        g = bytearray((self.GPC / "vfx-f4783aed.gpc").read_bytes())
+        bindings, _ = fixtures.arr(g, fixtures.layout_of(g) + 0x0c)
+        # Move the used emitter state binding to an unused slot. Name offsets must still point at the same strings.
+        a, b = bindings + 13 * 24, bindings + 14 * 24
+        left, right = bytes(g[a:a + 24]), bytes(g[b:b + 24])
+        for src, dst, rec in ((a, b, left), (b, a, right)):
+            g[dst:dst + 24] = rec
+            struct.pack_into("<i", g, dst, src + struct.unpack_from("<i", rec)[0] - dst)
+        sets = fixtures.contracts(g, fixtures.used_bindings())
+        update = next(s for s in sets if s["set"] == 1)
+        self.assertEqual(next((s["binding"] for s in update["bindings"] if s["name"] == "g_emitterStates"), None), 14,
+                         "generation follows the module's binding by game name, not its old number")
+
+    def _changed_global_binding_is_refused(self, field):
+        for h in ("e69e178e", "f4783aed"):
+            with self.subTest(layout=h):
+                g = bytearray((self.GPC / f"vfx-{h}.gpc").read_bytes())
+                def arr(at):
+                    rel, count = struct.unpack_from("<iI", g, at)
+                    return at + rel, count
+                layouts, count = arr(0x28)
+                for i in range(count):
+                    record = layouts + i * 28
+                    name, length = arr(record)
+                    if g[name:name + length] == b"GlobalDescriptorSetLayout":
+                        bindings, _ = arr(record + 0x0c)
+                        counter = bindings + 2 * 24
+                        break
+                name, length = arr(counter)
+                self.assertEqual(g[name:name + length], b"g_counterBuffer")
+                if field == "name":
+                    g[name] = ord("h")
+                elif field == "type":
+                    g[counter + 8] = 11
+                else:
+                    struct.pack_into("<I", g, counter + 0x10, 4)
+                f = self.tmp / "changed-global.gpc"
+                f.write_bytes(g)
+                b = json.loads(run("fingerprint", "--gpc", f, ok=(0, 1)).stdout)["bindings"]
+                self.assertEqual((b["hash"], b["layout"]), (h, h), "the set-1 key is unchanged")
+                self.assertFalse(b["ok"], f"set 0 binding 2 changed its {field}, but the late check admits it")
+                self.assertIn("set 0 binding 2", b["why"])
+
+    def test_a_changed_global_binding_name_is_refused(self):
+        self._changed_global_binding_is_refused("name")
+
+    def test_a_changed_global_binding_type_is_refused(self):
+        self._changed_global_binding_is_refused("type")
+
+    def test_a_changed_global_binding_stride_is_refused(self):
+        self._changed_global_binding_is_refused("stride")
+
     def test_a_bad_exe_is_refused(self):
         f = self.tmp / "no.exe"
         f.write_bytes(b"not a pe")
@@ -1315,8 +1393,8 @@ class WithTheGame(Base):
         gpc.write_bytes(self.kfc.read(k))
         r = json.loads(run("fingerprint", "--exe", GAME / "enshrouded.exe", "--gpc", gpc, "--kfc", GAME / "enshrouded.kfc").stdout)
         self.assertTrue(r["layoutsOk"])
-        self.assertTrue(r["bindings"]["ok"])
-        self.assertEqual(r["bindings"]["count"], 83)
+        self.assertTrue(r["bindings"]["ok"], r["bindings"])   # a layout of cook/bindings.json, the modules valid on it
+        self.assertIn(r["bindings"]["layout"], ("e69e178e", "f4783aed"))
         self.assertEqual(r["kfc"], {"vfx": 1575, "meshes": 638, "curves": 8})
         for x in r["layouts"]:
             self.assertEqual(int(x["expected"], 16), self.types.get(x["name"])["layout"], x["name"])

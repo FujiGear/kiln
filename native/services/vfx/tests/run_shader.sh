@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 export KILN_OUT=${KILN_OUT:-/tmp/kiln-vfx-shader-test}
 "$root/tools/vfxcook/native/build.sh" >/dev/null
-mapfile -t objects < <(rg --files --no-ignore "$KILN_OUT/vfxcook/CMakeFiles" -g '*.o' -g '!main.cpp.o')
+mapfile -t objects < <(find "$KILN_OUT/vfxcook/CMakeFiles" -name '*.o' ! -name 'main.cpp.o' | LC_ALL=C sort)
 out=$KILN_OUT/vfx-shader-test
 mkdir -p "$out"
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" \

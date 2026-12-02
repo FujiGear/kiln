@@ -266,6 +266,19 @@ The whole protocol, CPU side included, is §3.5.
 Every one of the 2,921 modules fits this: all (set, binding) pairs are in the layout. Bindings 83–90 of set 1 are the
 layout's 8 static samplers. Set 4 = binding 0 `image[32768]`, binding 1 `sampler[256]`. **[spv]**
 
+The numbers here are client 26430625's (83 bindings, list hash `e69e178e`). Clients 27054636 and 27063612 (game update
+2026-12-01, list hash `f4783aed`) add `g_cellData` (StructuredBuffer, stride 16, fragment and compute) at 81, with the world-SDF
+bindings 72–80; the breadcrumbs move to 82 and 83 and the static samplers to 84–91. Bindings 0–80 are unchanged. Which layout each
+build has, and where Kiln's modules' bindings sit on it: `native/services/vfx/cook/bindings.json`
+([vfx-cook.md](../kiln/services/vfx-cook.md#binding-layouts)). **[data]**
+
+Kiln's contract covers every descriptor its modules reference: the 13 used set-1 bindings and set 0 binding 2, `g_counterBuffer`
+(`RWByteAddressBuffer`, type 10, stride 0). `gpc_fixtures.py contracts` generates each layout's per-set facts from its GPC fixture and the
+committed SPIR-V decorations. The layout key remains the set-1 list hash. The late check reads both the global and VFX-update lists and
+refuses any used binding whose number, game name, type or stride differs; only set-1 binding numbers can be remapped. The old
+`e69e178e` fixture is reconstructed from the new resource without `g_cellData`: its **set 0 is assumed unchanged and was not captured**
+from client 26430625. **[data] [spv]**
+
 Capabilities used by all 2,921: `Shader`, `SignedZeroInfNanPreserve`, `GroupNonUniform`, `GroupNonUniformArithmetic`;
 extension `SPV_KHR_float_controls`. Scalar block layout (`spirv-val` needs `--scalar-block-layout`). All have push constants
 and no `OpName`s.
@@ -292,7 +305,7 @@ Set 1, by what a particle does (particles using each, of 14,352; the full bindin
 | 52, 53 | `g_soundEvents`, count | 16 | 980 |
 | 54–63 | water bricks, fronts, splash | | 6,587 |
 | 72–76 | SDF atlas, BVH (collision) | | 6,891 |
-| 81, 82 | breadcrumbs | | all |
+| 81, 82 (82, 83 since 27054636) | breadcrumbs | | all |
 
 The game's `VfxFeature` enum names what a module may do: DrawTransparentMesh, DrawWaterMesh, DrawWaterFlowMaskMesh,
 DrawModel, DrawTerraformingCursor, AddDecal, AddScatterDecal, DrawSkyTexture, InjectVolumetricFog, AddPointLight, PlaySound,

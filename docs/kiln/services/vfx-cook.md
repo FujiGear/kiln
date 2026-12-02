@@ -113,11 +113,52 @@ The game enumerates VFX resources once, so everything is served in `on_ready`, b
 2. **Budget.** Counts come from the KFC directory (`enshrouded.kfc`) on whatever build this is, except what would need decompressing: mesh memory, sounds and streamed textures are measured per build.
 3. **Mods**, in load order, from `blocks/*.json` and `kiln/data/vfx/pending/<id>/`. `kiln/config/vfx.json` can list `"skipMods"`.
 4. **Serve** through `kiln.assets`: blobs first, each read back and re-hashed, then meshes and textures, then VFX.
-5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding list of `VfxUpdateDescriptorSetLayout` is compared. A
-   difference makes the guard treat Kiln's VFX as unknown.
+5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding lists of every descriptor set the modules use
+   (`GlobalDescriptorSetLayout` and `VfxUpdateDescriptorSetLayout` today) are read and checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
+   f4783aed, 84 bindings`. A list Kiln does not know, or one where the modules' bindings sit elsewhere, makes the guard treat Kiln's VFX as unknown:
+   `vfx: this game build changed the particle bindings (<why>): mod particles are off until Kiln is updated; game VFX still work`.
+   If the resource is unavailable or the check throws, mod particles are also off for that session, with the reason in kiln.log; the one-shot
+   check never admits an unchecked layout.
 6. **Own data.** Once the game's VFX table lists them, each Kiln VFX's GUID is looked up there and its resource read back against the bytes Kiln served:
    `vfx: N Kiln VFX resolve to their own data in the game's VFX table`. One that resolves to other data would play another effect under its name, so the
    guard refuses it and the log names it. If none match, the check is taken not to hold on that build and nothing is refused.
+
+## Binding layouts
+Kiln's particle modules bind set 1 of the game's `VfxUpdatePipelineLayout`, `VfxUpdateDescriptorSetLayout`. A binding's number is its place in that
+list (`vfx/vfx.gpc`), so a game update that adds a binding moves the ones after it. The modules use 13 of them, the *slots* (`g_update`, the three
+transparent lists and their sort data, the point lights and their sort data, `g_emitterStates`, `g_vfxMeshes`, `g_chunkUpdate`,
+`g_instanceParameters`, `g_resourceDataBuffer`, `g_chunkStateDataBuffer`), plus `g_counterBuffer` (set 0, binding 2); mods' hooks bind nothing.
+
+`native/services/vfx/cook/bindings.json` is the per-build data, embedded in kiln-vfx.dll and kiln-vfxcook. Each layout's per-set contracts are
+**generated**, not hand-typed, by `python3 -I native/services/vfx/tests/fixtures/gpc_fixtures.py contracts`: the committed modules provide the used
+(set, binding) pairs, and that layout's GPC fixture provides the game names, types and strides. The old `e69e178e` fixture is reconstructed by
+removing `g_cellData` from the new resource. Its set 0 is **assumed unchanged, not captured from the old client**; the old set-1 name/type/stride
+sequence reproduces the shipped hash.
+
+| Field | What |
+|---|---|
+| `madeFor` | the layout the committed modules (`shaders/build/*.spv`) were compiled against |
+| `layouts` | each layout seen, oldest first: `hash` (FNV-1a over the whole **set-1** list's names, NULs, type bytes and strides), `count` of that list, and `sets` |
+| `layouts[].sets` | every descriptor set the committed modules reference, with its set number, game layout name, and used `bindings`: number, game name, descriptor type (`keen::GraphicsDescriptorType`) and stride |
+| `builds` | the layout of each client exe (sha256) measured so far; the layout keys and these rows remain unchanged |
+
+| Layout | Bindings | Builds | What changed |
+|---|---|---|---|
+| `e69e178e` | 83 + 8 static samplers | client 26430625 | (the modules were built against it) |
+| `f4783aed` | 84 + 8 | clients 27054636, 27063612 | `g_cellData` added at 81; the breadcrumbs moved from 81, 82 to 82, 83, the samplers to 84–91. No slot moved |
+
+At boot Kiln takes the running exe's layout from `builds` (an exe not listed gets the last layout) and builds its modules for it: each **set-1** slot's
+`Binding` decoration is moved to the slot's number on that layout (`kvb::module_set_for`); with nothing to move, as on both layouts so far, they are
+the committed modules, byte for byte. A binding number that differs in another set, or a type/stride that differs in any set, is refused rather than
+remapped. Kiln's own sprite with a mod's hooks linked in gets the same set-1 moves. kiln.log on a client:
+`vfx: particle modules for binding layout f4783aed (this game build's; 0 binding(s) moved)`. Definitions from code use the same modules.
+
+The late check keeps the set-1 hash as the layout key, but reads **every used set's** list from the GPC. It passes only when the key is listed and
+every used binding's number, name, type and stride matches both that layout's per-set contract and the served modules' contract. Today that includes
+set 0 binding 2, `g_counterBuffer` (`RWByteAddressBuffer`, type 10, stride 0), as well as all 13 set-1 slots. A missing list or a changed binding turns
+Kiln's particles off for that session, with a log line naming the set and binding (for example, `set 0 binding 2 (g_counterBuffer)`); game VFX are not
+affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
+added a binding no Kiln module uses, turned every mod particle off on clients 27054636 and 27063612 (`hash f4783aed, made for e69e178e`).
 
 ## Definitions from code
 `Blocks.Define("name", new VfxBlock { ... })` serialises the record to this shape ([blocks.md](../modding/blocks.md#vfx)). `define_json` in the `kiln.vfx` table (`native/core/abi/services/kiln_vfx.h`) takes the blocks of one mod:
@@ -188,9 +229,9 @@ tools/vfxcook/native/build.sh              # or --windows; KILN_OUT picks the bu
 kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR]
 kiln-vfxcook check --mod DIR ...           # the report only
 kiln-vfxcook hash FILE ...                 # 128-bit hash and ContentHash
-kiln-vfxcook modules                       # the starter modules and their hashes
+kiln-vfxcook modules [--layout HASH] [--bindings FILE] [--out DIR]   # the starter modules and their hashes for a binding layout ("moved": bindings placed elsewhere)
 kiln-vfxcook id MOD KIND NAME              # a block's GUID
-kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE]
+kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE] [--bindings FILE]   # "bindings": the gpc's layout, ok when Kiln's modules fit it
 kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N]
 kiln-vfxcook material-roundtrip FILE       # {u32 size, bytes} records of RenderMaterialResources, rewritten by the builder's own code
 kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]   # a mod's shaders/*.hlsl -> hook modules shaders/build/*.spv: stamped, verified, test-linked
@@ -207,20 +248,26 @@ manifest had the all-hex one too, which kiln.assets read as another size.
 ## Tests
 ```sh
 python3 -m unittest discover -s tools/vfxcook/tests
+KILN_OUT=<dir> native/services/vfx/tests/bindings_test.sh     # the binding layouts: native test, the CPU harness on every layout, fingerprint
 python3 tools/vfxcook/tests/material_gpu.py [--device NAME]   # the game's G-buffer shader over Kiln's materials, on a real GPU
 ```
 
 Without the game: `ContentHash` against the Python reference; bytes decoded and re-encoded through `tools/kfc`, identical; the structural rules; each field's
 value; the budget at each limit; each mistake by name; the schema and the builder agreeing on fields and limits; the data run on the modules through the CPU
-harness in `native/services/vfx/shaders/test`.
+harness in `native/services/vfx/shaders/test`. The binding layouts: both games' lists (`native/services/vfx/tests/fixtures`) decoded and checked against
+`bindings.json`, the layout each build gets, the late check's refusals, and a made-up layout that moves slots, whose rebuilt modules run on the harness
+at its numbers exactly as the committed ones do at theirs.
 
 With the game installed (read only, skipped otherwise): the same rules hold for all 1,575 VFX, 638 meshes and 145 textures of the client. The hand-written
 layouts match its reflection, and the fingerprint and budget match its files.
 
 ## After a game update
 1. `kiln-vfxcook fingerprint --exe <exe> --gpc <vfx/vfx.gpc from tools/kfc> --kfc <kfc>`: what moved, by name.
-2. If a layout moved, rebuild the modules and the builder against it, and update `expected_layouts` and `kBindingHash`. Mods' JSON and C# need no change.
-3. Run the tests with the game installed. They fail if the game's mesh memory, sound count or streamed textures moved. Those can't be read at boot without decompressing resources, so `GameCounts` holds them as measured.
+2. If the binding lists changed (`"bindings": {"ok": false}`): add the layout's set-1 hash/count and exe row, add its GPC to `tests/fixtures`, generate
+   its per-set contracts with `gpc_fixtures.py contracts`, and run `tests/bindings_test.sh`. Only set-1 binding numbers are moved at boot. A changed
+   binding number in another set, or a changed type/stride, stays refused until the modules and their contract are updated.
+3. If a reflection layout moved, rebuild the modules and the builder against it and update `expected_layouts`. Mods' JSON and C# need no change.
+4. Run the tests with the game installed. They fail if the game's mesh memory, sound count or streamed textures moved. Those can't be read at boot without decompressing resources, so `GameCounts` holds them as measured.
 
 ## Mods' own particle hooks
 A particle's `shader` names a *hook module*: SPIR-V of a mod's hook functions only, built from `kiln_hooks.hlsl` + `kiln_hooks_main.hlsl`.

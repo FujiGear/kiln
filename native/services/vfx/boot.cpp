@@ -102,6 +102,9 @@ std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_re
 kvb::GameCounts g_game;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
+// Kiln's particle modules for this game's binding layout (cook/bindings.json): chosen in on_ready from the running build, used by every
+// build of this process (boot and definitions from code), and what the late check compares the game's own list with. Under g_mu.
+kvb::ModuleSet g_modules;
 
 fs::path to_path(const std::string& utf8) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size())); }
 std::string to_utf8(const fs::path& p) {
@@ -602,6 +605,36 @@ void write_carry_index(const fs::path& file, const std::string& text) {
     if (!MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) fs::remove(tmp, ec);
 }
 
+// The modules for the binding layout of this build (cook/bindings.json "builds"), else for the newest layout Kiln knows; the late check
+// says whether the game's own list is that layout. A layout the modules cannot be placed on keeps the committed modules (the check then
+// turns them off).
+kvb::ModuleSet modules_for_this_build(const KilnApi* api) {
+    kvb::ModuleSet set;
+    const kvb::BindingLayouts& layouts = kvb::binding_layouts();
+    if (!kvb::binding_layouts_error().empty()) {
+        KV_E("vfx: %s: mod particles are off this session (Kiln cannot tell this game's particle bindings)", kvb::binding_layouts_error().c_str());
+        return set;
+    }
+    KilnBuildInfo bi{};
+    bi.size = sizeof bi;
+    std::string exe;
+    if (api->build_info(&bi) == KILN_OK && bi.exe_sha256[0]) exe.assign(bi.exe_sha256, strnlen(bi.exe_sha256, sizeof bi.exe_sha256));
+    bool listed = false;
+    const kvb::BindingLayout* layout = layouts.for_build(exe, &listed);
+    std::string why;
+    if (!layout || !kvb::module_set_for(layouts, *layout, &set, &why)) {
+        KV_E("vfx: Kiln's particle modules cannot be built for this game's binding layout (%s): the committed modules are served", why.c_str());
+        return kvb::ModuleSet{};
+    }
+    // a dedicated server never runs the modules: its line is a debug one
+    const char* which = listed ? "this game build's" : "the newest Kiln knows: this game build is not in its list";
+    if (api->side() == KILN_SIDE_CLIENT)
+        KV_I("vfx: particle modules for binding layout %08x (%s; %zu binding(s) moved)", layout->hash, which, set.moves.size());
+    else
+        KV_D("vfx: particle modules for binding layout %08x (%s; %zu binding(s) moved)", layout->hash, which, set.moves.size());
+    return set;
+}
+
 void set_status(const char* state, const std::string& detail, const kvb::CookResult* r) {
     ojson j = r ? kvb::report_json(*r) : ojson::object();
     j["fingerprint"] = state;
@@ -1088,6 +1121,12 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         opt.skip_vfx = !diff.empty() || !vfx_admission_error.empty();
         opt.skip_materials = !material_diff.empty();
         shader_switches(&opt);
+        const kvb::ModuleSet modules = modules_for_this_build(api);
+        {
+            std::lock_guard lk(g_mu);
+            g_modules = modules;
+        }
+        opt.modules = &modules;
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
         // progress.json: this runs in on_ready, kiln-core's step "plugins"; the detail says which mod's block is built
@@ -1460,20 +1499,26 @@ void build_on_update(void* fxc) {
         const void* p = nullptr;
         size_t n = 0;
         if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p) {
-            KV_W("vfx: vfx/vfx.gpc is not loaded: the binding list was not checked");
+            g_off.store(true);
+            KV_W("vfx: vfx/vfx.gpc is not loaded: the binding list was not checked; mod particles are off this session; game VFX still work");
             return;
         }
-        uint32_t hash = 0, count = 0;
-        const bool found = kvb::binding_hash_of_gpc(static_cast<const uint8_t*>(p), n, &hash, &count);
-        if (found && hash == kvb::kBindingHash) {
-            KV_I("vfx: the particle bindings match (%u)", count);
+        uint32_t built_for = 0;
+        {
+            std::lock_guard lk(g_mu);
+            built_for = g_modules.layout;
+        }
+        const kvb::BindingCheck c = kvb::check_bindings(kvb::binding_layouts(), built_for, static_cast<const uint8_t*>(p), n);
+        if (c.ok) {
+            KV_I("vfx: the particle bindings match: layout %08x, %u bindings", c.hash, c.count);
             return;
         }
         g_off.store(true);
-        KV_E("vfx: this game build changed the particle bindings (%s %08x, made for %08x): mod particles are off until Kiln is updated; game VFX still work",
-             found ? "hash" : "no list,", hash, kvb::kBindingHash);
+        KV_E("vfx: this game build changed the particle bindings (%s): mod particles are off until Kiln is updated; game VFX still work",
+             c.why.c_str());
     } catch (const std::exception& e) {
-        KV_E("vfx: the late check failed (%s)", e.what());
+        g_off.store(true);
+        KV_E("vfx: the late check failed (%s): mod particles are off this session; game VFX still work", e.what());
     }
 }
 
@@ -1507,6 +1552,12 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
     }
     kvb::CookOptions opt;
     shader_switches(&opt);
+    kvb::ModuleSet modules;  // the boot build's, so a block built again names the same modules
+    {
+        std::lock_guard lk(g_mu);
+        modules = g_modules;
+    }
+    opt.modules = &modules;
     opt.game = g_game;
     opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
     opt.read_file = &read_all;

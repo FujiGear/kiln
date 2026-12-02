@@ -15,6 +15,7 @@ set(KILN_VFX_COOK_SOURCES
     ${KILN_VFX_COOK_DIR}/material.cpp
     ${KILN_VFX_COOK_DIR}/pack.cpp
     ${KILN_VFX_COOK_DIR}/fingerprint.cpp
+    ${KILN_VFX_COOK_DIR}/bindings.cpp
     ${KILN_VFX_COOK_DIR}/carry.cpp
     ${KILN_VFX_THIRD_PARTY}/bc7enc/bc7enc.cpp
     ${KILN_VFX_THIRD_PARTY}/bc7enc/rgbcx.cpp)
@@ -23,6 +24,7 @@ function(kiln_vfx_cook_properties target)
     set_source_files_properties(${KILN_VFX_COOK_DIR}/starter.cpp PROPERTIES OBJECT_DEPENDS
         "${KILN_VFX_COOK_DIR}/../shaders/build/kiln_emitter.spv;${KILN_VFX_COOK_DIR}/../shaders/build/kiln_sprite.spv;${KILN_VFX_COOK_DIR}/../shaders/build/kiln_light.spv")
     set_source_files_properties(${KILN_VFX_COOK_DIR}/spvlink.cpp PROPERTIES OBJECT_DEPENDS "${KILN_VFX_COOK_DIR}/../shaders/build/kiln_sprite_hooked.spv")
+    set_source_files_properties(${KILN_VFX_COOK_DIR}/bindings.cpp PROPERTIES OBJECT_DEPENDS "${KILN_VFX_COOK_DIR}/bindings.json")
     if(MSVC)
         set_source_files_properties(${KILN_VFX_THIRD_PARTY}/bc7enc/bc7enc.cpp ${KILN_VFX_THIRD_PARTY}/bc7enc/rgbcx.cpp ${KILN_VFX_COOK_DIR}/texture.cpp PROPERTIES COMPILE_OPTIONS "/w")
     else()
