@@ -143,14 +143,15 @@ with the owner, the mod id the spawn named (else the owner's mod) and the spawn 
 
 - **The record is made at the create**, in the same call, before the entity can be picked up or destroyed: its entity id,
   the server world it belongs to, the generation kiln.world reads for the id right then, and its SpawnTime.
-- **Every Kiln spawn carries a marker SpawnTime:** ECS now plus 1 to 997 ns, a value the game never writes (its SpawnTimes
-  are whole ticks; a save-loaded entity has none). Since 0.2.0-dev.32.12 `NO_TRACK` spawns get one too (before: ECS now);
-  a request's own `SpawnTime` component is kept as given.
+- **SpawnTime is unchanged from earlier Kiln:** tracked spawns keep their marker (ECS now plus 1 to 997 ns).
+  `NO_TRACK` spawns keep exact ECS now; a request's own `SpawnTime` component is kept as given. Origin recording does not
+  change the timestamps the game uses for lifetime or decay. `NO_TRACK` needs a generation captured at creation.
 - **The check at `origin()`:** `SPAWNED` only when the record is of the running server world and the entity under the id
   now has the recorded generation and the recorded SpawnTime. A despawned entity, an id the engine handed to another
   entity (another generation, or not Kiln's SpawnTime), or another world: `GONE`, and the record is dropped. A record with
-  the caller's own SpawnTime and no generation read cannot be proved: `UNCHECKED`, as when kiln.world's entity reads are off
-  (`KILN_SPAWN_CAP_ORIGIN` is then clear).
+  an unmarked SpawnTime (`NO_TRACK`, including a caller's own value) and no generation captured cannot be proved:
+  `UNCHECKED`, as when kiln.world's entity reads are off (`KILN_SPAWN_CAP_ORIGIN` is then clear). After the reads, Kiln
+  rechecks that the record has not been reset, destroyed, evicted or replaced before publishing its maker.
 - **Records are forgotten** when the server world stops or another starts, when Kiln destroys the entity (`destroy`,
   `CleanupTracked`), when the Pre's sweep finds the entity gone (every 5 s, 512 records at a time, records older than 10 s),
   and past 32768 at once (the oldest first). None survives a restart: an entity loaded from the save is `NONE`.

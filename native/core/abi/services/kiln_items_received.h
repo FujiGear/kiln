@@ -36,7 +36,7 @@
  * v3 (since 0.2.0-dev.32.12): listen_v3 delivers 184-byte KilnItemsReceivedV3 rows: the v2 row, then who made the source
  * of a WORLD row (the loose entity picked up). Kiln says MOD only when kiln.spawn made that entity (every Kiln spawn path:
  * kiln_spawn.h origin()) and, asked inside the commit, the entity under the id was still the one it made (the engine's
- * generation and Kiln's SpawnTime marker); then the row names the mod, the spawn's owner and its spawn stamp. Everything
+ * generation and recorded SpawnTime); then the row names the mod, the spawn's owner and its spawn stamp. Everything
  * else is UNKNOWN: an entity the game, another loader's mod or the save made, one Kiln could not check, any row that is
  * not WORLD. Kiln never says GAME: the code is reserved, as nothing yet proves that the game itself made an entity. listen,
  * listen_v2 and their rows stay as they are (frozen). */

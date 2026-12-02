@@ -6,8 +6,8 @@
 //
 // Why the check is enough (docs/kiln/services/spawn.md "Who made an entity"): a record names one server world (its
 // session; the records are dropped when a world stops or starts); in one world the engine never hands an id to a second
-// entity (its id counter only grows), and should it, the second entity has another generation and not Kiln's SpawnTime
-// marker (ECS now + 1..997 ns: the game's SpawnTimes are whole ticks; a save-loaded entity has none).
+// entity (its id counter only grows), and should it, the second entity has another generation. Tracked spawns also keep
+// Kiln's existing SpawnTime marker (ECS now + 1..997 ns); NO_TRACK keeps ECS now and requires the captured generation.
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -27,7 +27,7 @@ struct Record {
     uint32_t entity = 0;
     uint32_t session = 0;      // kiln.spawn's server-world session when it was made (never 0 in a record)
     int64_t spawn_time = 0;    // the SpawnTime the entity was created with
-    bool own_marker = false;   // that SpawnTime is Kiln's marker (no game entity has it); false: the caller's own value
+    bool own_marker = false;   // tracked spawn's marker; false: NO_TRACK's ECS now or the caller's own value
     bool has_ref = false;      // kiln.world read the entity right after the create: generation and world_session are set
     uint32_t generation = 0;   // the engine's generation of the id then
     uint64_t world_session = 0;  // kiln.world's session then
@@ -107,6 +107,12 @@ public:
         *out = it->second;
         return true;
     }
+    // Revalidate a copied record after the world reads, without keeping the lock across those calls.
+    bool current(const Record& r) const {
+        std::lock_guard lock(mu_);
+        auto it = by_id_.find(r.entity);
+        return it != by_id_.end() && it->second.seq == r.seq && it->second.session == r.session;
+    }
     // Drops the record of `entity` (any).
     bool drop(uint32_t entity) {
         std::lock_guard lock(mu_);
@@ -139,8 +145,8 @@ public:
         std::lock_guard lock(mu_);
         return evicted_;
     }
-    // The next `n` records made before `made_before` for the sweep, round robin over the eviction order (oldest first,
-    // then on from where the last call stopped; wraps).
+    // Examine at most `n` records for the sweep, returning those made before `made_before`. Young records consume the
+    // budget too. Round robin over the eviction order, resuming where the last call stopped (wraps).
     std::vector<Record> next_for_sweep(size_t n, double made_before) {
         std::vector<Record> out;
         std::lock_guard lock(mu_);
@@ -148,12 +154,13 @@ public:
         auto it = order_.upper_bound(cursor_);
         if (it == order_.end()) it = order_.begin();
         const uint64_t first = it->first;
+        size_t examined = 0;
         do {
             const Record& r = by_id_.at(it->second);
             if (r.made_at < made_before) out.push_back(r);
             cursor_ = it->first;
             if (++it == order_.end()) it = order_.begin();
-        } while (out.size() < n && it->first != first);
+        } while (++examined < n && it->first != first);
         return out;
     }
 

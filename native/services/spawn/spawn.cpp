@@ -130,7 +130,6 @@ const KilnTypesApi* types_api() {
 // starts.
 origin::Registry g_origins;
 std::atomic<uint32_t> g_origin_session{0};
-std::atomic<uint64_t> g_untracked_marks{0};  // NO_TRACK spawns' own marker sequence (tracked ones use their serial)
 std::atomic<bool> g_origin_told{false};
 double g_last_origin_sweep = 0;
 
@@ -361,7 +360,8 @@ KilnResult resolve_template(const KilnGuid* gp, KilnStr name, uint32_t flags, Re
 // SpawnTime marker: ECS now (a multiple of the 16.67 ms tick period) plus 1..997 ns. Harmless to game logic and never
 // produced by the game itself: within a session it proves an id still names the entity Kiln spawned. The save does
 // not keep SpawnTime (docs/re/spawn.md), so after a restart records are matched by template and position instead.
-// Since 0.2.0-dev.32.12 every spawn gets one (NO_TRACK ones from a sequence of their own): it is what origin() checks.
+// Only tracked spawns get this existing marker. NO_TRACK keeps its shipped ECS-now value: origin() requires a captured
+// kiln.world generation for those spawns rather than changing timestamps used by game lifetime/decay logic.
 int64_t spawn_marker(uint64_t serial) { return origin::marker(game::ecs_now(), serial); }
 
 // The record origin() checks (origin.h), made right after the create: defined below, next to the Gate's owner_info.
@@ -400,7 +400,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
 
     const bool track = !(flags & KILN_SPAWN_NO_TRACK);
     const uint64_t serial = track ? tracker::next_serial() : 0;
-    int64_t spawn_time = spawn_marker(track ? serial : g_untracked_marks.fetch_add(1, std::memory_order_relaxed));
+    int64_t spawn_time = track ? spawn_marker(serial) : game::ecs_now();
     uint32_t lvl = static_cast<uint32_t>(level);
     uint8_t dns = 0;
 
@@ -422,7 +422,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
 
     // the SpawnTime the entity gets: Kiln's marker, or the caller's own (SpawnOptions.Components, NO_TRACK only)
     int64_t made_time = spawn_time;
-    bool own_marker = true;
+    bool own_marker = track;
     for (size_t k = 0; k < n; ++k) {
         if (comps[k].hash != kSpawnTime || comps[k].data == &spawn_time) continue;
         own_marker = false;
@@ -1240,6 +1240,12 @@ KilnResult i_origin(KilnEntity entity, KilnSpawnOrigin* out) {
     if (!g_origins.find(entity, g_origin_session.load(std::memory_order_acquire), &r)) return KILN_ERR_NOT_FOUND;
     switch (origin::check(r, read_now(r))) {
         case origin::Verdict::Spawned:
+            // A reset, destroy, eviction or same-id spawn can invalidate the copied record while the reads run.
+            // Never publish that old maker; in particular, do not drop a replacement record here.
+            if (g_origin_session.load(std::memory_order_acquire) != r.session || !g_origins.current(r)) {
+                out->state = KILN_SPAWN_ORIGIN_GONE;
+                return KILN_ERR_NOT_FOUND;
+            }
             out->state = KILN_SPAWN_ORIGIN_SPAWNED;
             out->owner = r.owner;
             out->stamp = r.stamp;
@@ -1262,8 +1268,8 @@ KilnResult KILN_CALL t_origin(KilnEntity entity, KilnSpawnOrigin* out) {
     return guarded("origin", [&] { return i_origin(entity, out); });
 }
 
-// kiln.spawn's Pre, every 5 s: records whose entity is gone are dropped (512 a time, round robin; records younger than
-// 10 s are left alone), so the bound only ever drops records of entities long gone. Nothing without kiln.world's reads.
+// kiln.spawn's Pre, every 5 s: examine at most 512 records, round robin; leave records younger than 10 s alone and drop
+// those whose entity is gone. The separate hard cap may still evict a live record (the oldest). No sweep without reads.
 void sweep_origins() {
     const double t = now_s();
     if (t - g_last_origin_sweep < 5 || g_origins.size() == 0) return;

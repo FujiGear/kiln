@@ -160,6 +160,7 @@ std::string entity_map_stats() { return "fake"; }
 namespace ot {
 // ---- the fake kiln.world (only what origin() reads) ----
 std::atomic<int> g_opens{0};
+void (*g_after_snapshot)() = nullptr;  // deterministic invalidation after a successful component copy
 uint32_t KILN_CALL w_caps() { return g_reads.load() ? static_cast<uint32_t>(KILN_WORLD_CAP_ECS_READ) : 0u; }
 KilnResult KILN_CALL w_open(KilnOwner owner, uint64_t epoch, uint32_t kind, uint64_t expected, KilnEntity e, KilnObjectRef* out) {
     ++g_opens;
@@ -176,7 +177,7 @@ KilnResult KILN_CALL w_open(KilnOwner owner, uint64_t epoch, uint32_t kind, uint
 KilnResult KILN_CALL w_snapshot(KilnOwner, const KilnObjectRef* ref, uint32_t component, void* out, uint32_t cap, uint32_t* required) {
     if (required) *required = 0;
     if (!g_reads.load()) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(g_mu);
+    std::unique_lock lock(g_mu);
     if (ref->session != g_world_session) return KILN_ECS_ERR_STALE;
     auto it = g_ents.find(ref->entity);
     if (it == g_ents.end() || it->second.generation != ref->generation) return KILN_ECS_ERR_STALE;
@@ -184,6 +185,11 @@ KilnResult KILN_CALL w_snapshot(KilnOwner, const KilnObjectRef* ref, uint32_t co
     if (required) *required = 8;
     if (cap < 8) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(out, &it->second.spawn_time, 8);
+    lock.unlock();
+    if (auto after = g_after_snapshot) {
+        g_after_snapshot = nullptr;
+        after();
+    }
     return KILN_OK;
 }
 KilnWorldApi make_world() {
@@ -368,10 +374,20 @@ void test_check_and_registry() {
     const auto second = reg.next_for_sweep(512, 1e18);
     check(first.size() == 512 && second.size() == 512 && first.front().entity == 10003 && second.front().entity == 10003 + 512,
           "registry: the sweep goes round, oldest first, on from where it stopped");
-    const auto young = reg.next_for_sweep(512, 3.5);  // only entity 10003 (made at 3) was made before that
-    check(young.size() == 1 && young.front().entity == 10003, "registry: the sweep leaves records made after its cut-off");
+    const auto young = reg.next_for_sweep(512, 3.5);
+    check(young.empty(), "registry: the sweep examines at most its budget, including young records");
     reg.clear();
     check(reg.size() == 0 && !reg.find(10003, 1, &got), "registry: clear");
+    for (uint32_t i = 0; i < 4; ++i) {
+        Record x = a;
+        x.entity = 20000 + i;
+        x.made_at = i < 2 ? 100 : 1;
+        reg.add(x);
+    }
+    const auto skipped = reg.next_for_sweep(2, 50);
+    const auto aged = reg.next_for_sweep(2, 50);
+    check(skipped.empty() && aged.size() == 2 && aged.front().entity == 20002,
+          "registry: young records consume the budget; the next sweep resumes after them");
 }
 
 // ---- every create path ----
@@ -403,9 +419,8 @@ void test_paths() {
     CHECKW(spawned_by(g1, "emf:spawn-test", 0, KILN_SPAWN_NO_TRACK, &why), "EMF give_item (NO_TRACK): SPAWNED, emf:<package>: ");
     Ent e1, e2;
     get(g1, &e1), get(g2, &e2);
-    check(e1.has_spawn_time && e1.spawn_time != kNow && e1.spawn_time > kNow && e1.spawn_time <= kNow + 997 &&
-              e2.spawn_time != e1.spawn_time,
-          "a NO_TRACK spawn gets Kiln's SpawnTime marker too (not ECS now, which the game writes), one per spawn");
+    check(e1.has_spawn_time && e2.has_spawn_time && e1.spawn_time == kNow && e2.spawn_time == kNow,
+          "NO_TRACK preserves the shipped ECS-now SpawnTime for game lifetime and decay consumers");
 
     // EMF spawn_ex (api_spawn.cpp do_spawn + spawn_as): spawn_by(package sub-owner, NO_TRACK|TRANSIENT, components,
     // tag "emf", origin "emf:<package>")
@@ -524,6 +539,34 @@ void test_identity() {
           "cleanup: the record is dropped");
 }
 
+// A world reset, destroy or replacement after the component read invalidates the copied record too.
+void test_inflight_invalidation() {
+    for (int mode = 0; mode < 3; ++mode) {
+        KilnEntity e = 0;
+        check(table().spawn_item(722268629, 1, KilnVec3{1, 2, 3}, 0, 0, ks(""), ks("old.mod"), &e) == KILN_OK,
+              "spawned for an in-flight origin check");
+        static KilnEntity victim;
+        victim = e;
+        if (mode == 0) g_after_snapshot = [] {
+            world_event(KILN_WORLD_STOPPING, 2);
+            world_event(KILN_WORLD_STARTED, 20);
+            g_world_running = true;
+        };
+        if (mode == 1) g_after_snapshot = [] { table().destroy(victim); };
+        if (mode == 2) g_after_snapshot = [] {
+            so::Record replacement;
+            g_origins.find(victim, g_origin_session.load(), &replacement);
+            so::set_mod(&replacement, "new.mod", 7);
+            g_origins.add(replacement);
+        };
+        const Got got = origin_of(e);
+        check(got.rc != KILN_OK && got.o.state != KILN_SPAWN_ORIGIN_SPAWNED && got.o.mod[0] == 0,
+              mode == 0 ? "world restart during origin read never returns the old maker"
+              : mode == 1 ? "destroy during origin read never returns SPAWNED"
+                          : "record replacement during origin read never returns the old maker");
+    }
+}
+
 // ---- reads off or failing: UNCHECKED, never SPAWNED ----
 void test_unchecked() {
     KilnEntity e = 0, own_e = 0;
@@ -539,12 +582,14 @@ void test_unchecked() {
     check(off.rc == KILN_ERR_UNAVAILABLE && off.o.state == KILN_SPAWN_ORIGIN_UNCHECKED && off.o.mod[0] == 0,
           "reads off: UNCHECKED (UNAVAILABLE), nothing claimed");
     g_reads = true;
-    CHECKW(spawned_by(e, "emf:spawn-test", 0, KILN_SPAWN_NO_TRACK, &why), "reads back on: Kiln's marker proves it without a generation: ");
+    check(state_of(e) == KILN_SPAWN_ORIGIN_UNCHECKED,
+          "NO_TRACK made without a generation stays UNCHECKED when reads return");
     check(state_of(own_e) == KILN_SPAWN_ORIGIN_UNCHECKED, "a caller's own SpawnTime made without a generation: UNCHECKED, never SPAWNED");
     Ent was;
     get(e, &was);
     put(e, Ent{was.generation + 1, true, kNow});
-    check(state_of(e) == KILN_SPAWN_ORIGIN_GONE, "and the id reused (no generation recorded): the marker check says GONE");
+    check(state_of(e) == KILN_SPAWN_ORIGIN_UNCHECKED,
+          "NO_TRACK id reuse with the same ECS time and no recorded generation never claims SPAWNED");
     check(table().spawn_item(722268629, 1, KilnVec3{1, 2, 3}, 0, 0, ks(""), ks("auto.loot.test"), &e) == KILN_OK, "spawned");
     g_open_rc = KILN_ECS_ERR_UNREADABLE;
     check(state_of(e) == KILN_SPAWN_ORIGIN_UNCHECKED, "a read that fails: UNCHECKED");
@@ -640,6 +685,7 @@ int main() {
     test_check_and_registry();
     test_paths();
     test_identity();
+    test_inflight_invalidation();
     test_unchecked();
     test_sweep();
     test_any_thread();

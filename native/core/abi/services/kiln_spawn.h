@@ -234,8 +234,9 @@ typedef struct KilnSpawnApi {
      * an entity (spawn, spawn_by, spawn_item, NO_TRACK and TRANSIENT included, the Gate's spawn action) keeps a record of
      * it: its owner and mod, and its spawn stamp. KILN_OK with state SPAWNED only when the record is of the running server
      * world and kiln.world's reads of the entity under the id now give the generation it had when it was made (when that
-     * was read) and the SpawnTime it was made with (every Kiln spawn gets a SpawnTime no game entity has, unless the caller
-     * passed its own; such a record needs the generation). KILN_ERR_NOT_FOUND: NONE (no record) or GONE (the id names no
+     * was read) and the SpawnTime it was made with. Tracked spawns keep Kiln's existing marker; NO_TRACK keeps ECS now (or
+     * the caller's own SpawnTime) and requires a generation captured at creation. The record is rechecked after the reads
+     * against concurrent reset, destroy or replacement. KILN_ERR_NOT_FOUND: NONE (no record) or GONE (the id names no
      * entity, or another one; the record is dropped). KILN_ERR_UNAVAILABLE: UNCHECKED (KILN_SPAWN_CAP_ORIGIN is off, or the
      * reads failed). KILN_ERR_INVALID_ARGUMENT: out NULL or out->size too small. Records are forgotten when the server
      * world stops or another starts, when Kiln destroys the entity, when kiln.spawn finds the entity gone (it looks every

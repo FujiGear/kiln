@@ -171,8 +171,8 @@ public sealed class ItemsReceivedEvent : KilnEvent
     public ItemInstanceRef Replaces { get; }
 
     /// <summary>Who made the loose entity the items were picked up from (<see cref="ReceivedKind.World"/>): <see cref="Kiln.SourceOrigin.Mod"/>
-    /// when a Kiln spawn made it and, at the pickup, the entity was still the one it made (its generation and Kiln's spawn
-    /// marker checked); <see cref="Kiln.SourceOrigin.Unknown"/> otherwise: the game's own drops, another loader's mod's
+    /// when a Kiln spawn made it and, at the pickup, the entity was still the one it made (its recorded generation and
+    /// SpawnTime checked; an unmarked NoTrack spawn requires a generation captured at creation); <see cref="Kiln.SourceOrigin.Unknown"/> otherwise: the game's own drops, another loader's mod's
     /// spawns, entities loaded from the save, and every event that is not World. Never a guess: Kiln does not report
     /// <see cref="Kiln.SourceOrigin.Game"/> yet. Since 0.2.0-dev.32.12 (an older kiln-items.dll: always Unknown;
     /// <see cref="Items.SourceOriginsAvailable"/>).</summary>

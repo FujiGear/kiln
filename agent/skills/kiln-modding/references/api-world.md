@@ -11,8 +11,9 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   entries applied with the spawn, before its first tick; check `Spawn.SupportsComponents`. Exact reflected sizes are
   required, and `SpawnTime` needs `SpawnFlags.NoTrack`. This is distinct from queued component changes later.
   dev.32.12+: kiln.spawn remembers every entity it creates (`NoTrack` too), so a pickup of a spawned item reports
-  `ItemsReceivedEvent.SourceOrigin == Mod` with `SourceMod` your id (api-items.md); a `NoTrack` spawn without its own
-  `SpawnTime` now gets Kiln's marker (ECS now + 1..997 ns). Guide: `docs/kiln/services/spawn.md` (Who made an entity).
+  `ItemsReceivedEvent.SourceOrigin == Mod` with `SourceMod` your id when the identity check succeeds (api-items.md).
+  `NoTrack` keeps its shipped SpawnTime and needs a generation captured at creation; without that proof the origin stays
+  `Unknown`. Guide: `docs/kiln/services/spawn.md` (Who made an entity).
 - World: positions are `WorldPosition` in metres; teleport and entity reads; dev.27+ `World.Query` gives entity sets.
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
