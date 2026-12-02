@@ -4,7 +4,8 @@ namespace Kiln;
 
 /// <summary>
 /// Questions about the server world, answered at once on the tick thread. The rays are <b>voxel</b> rays: they see terrain
-/// and building voxels, not props, chests, creatures or any collider; the overlaps look at entity <b>origins</b>, one point
+/// and building voxels, not props, chests, creatures or any collider (line of sight also sees the game's doors by their
+/// state when asked: <see cref="VoxelSightOptions.SeeDoors"/>); the overlaps look at entity <b>origins</b>, one point
 /// each. Every answer keeps "nothing is known" (<c>Ok = false</c> with a reason) apart from "clear".
 /// All rays of all mods share one budget per server step (64 rays and 500 microseconds by default): spread work over
 /// steps, and treat <c>BudgetExceeded</c> as "ask again next step".
@@ -43,10 +44,14 @@ public static unsafe partial class Queries
     }
 
     /// <summary>Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with
-    /// its offset (<see cref="VoxelSightOptions"/>). An entity that is gone is <c>Ok = false</c>, <c>EntityGone</c>.</summary>
+    /// its offset (<see cref="VoxelSightOptions"/>). An entity that is gone is <c>Ok = false</c>, <c>EntityGone</c>.
+    /// With <see cref="VoxelSightOptions.SeeDoors"/>, the game's doors count too, by their state: a closed one on the line
+    /// hides (<see cref="VoxelSightResult.Door"/> names it), an open one does not, and one Kiln cannot judge makes a clear
+    /// line <c>Ok = false</c> (<c>DoorStateUnknown</c>, <c>DoorShapeUnknown</c>), never visible.</summary>
     /// <exception cref="ArgumentException">An offset is not finite, or the two points are the same or more than
     /// <see cref="MaxRayLength"/> apart.</exception>
-    /// <exception cref="KilnUnavailableException"><c>queries.line_of_sight</c> is off.</exception>
+    /// <exception cref="KilnUnavailableException"><c>queries.line_of_sight</c> is off; with
+    /// <see cref="VoxelSightOptions.SeeDoors"/>, also when <c>queries.doors</c> is.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside a world program's update, a wrap
     /// stage or a game system hook (the world is mid-step there).</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.line_of_sight")]
@@ -57,9 +62,30 @@ public static unsafe partial class Queries
         options ??= new VoxelSightOptions();
         if (!RayRules.Finite(options.FromOffset) || !RayRules.Finite(options.ToOffset)) throw new ArgumentException($"{api}: an offset is not a finite number", nameof(options));
         QueriesCaps.Require(QueriesCaps.LineOfSight);
+        var layout = options.SeeDoors ? Doors.Layout(api) : null;
         if (!World.TryGetPosition(from, out var a) || !World.TryGetPosition(to, out var b)) return new VoxelSightResult(false, "EntityGone", false, null);
-        var ray = Ray(Add(a, options.FromOffset), Add(b, options.ToOffset), options.Realm, QueriesCaps.LineOfSight, api);
-        return ray.Ok ? new VoxelSightResult(true, null, ray.Hit == null, ray.Hit) : new VoxelSightResult(false, ray.Reason, false, null);
+        var (start, end) = (Add(a, options.FromOffset), Add(b, options.ToOffset));
+        if (layout is null)
+        {
+            var ray = Ray(start, end, options.Realm, QueriesCaps.LineOfSight, api);
+            return ray.Ok ? new VoxelSightResult(true, null, ray.Hit == null, ray.Hit) : new VoxelSightResult(false, ray.Reason, false, null);
+        }
+        return SightWithDoors(start, end, from, to, options.Realm, layout, api);
+    }
+
+    // SeeDoors: a closed door on the line answers without a ray; else the ray, and a door that cannot be judged keeps a
+    // clear line from reading "visible"
+    private static VoxelSightResult SightWithDoors(WorldPosition start, WorldPosition end, EntityId from, EntityId to, byte realm, DoorLayout layout, string api)
+    {
+        RayRules.Require(start, end, api);
+        var doors = DoorSight.On(start, end, from, to, layout);
+        if (doors.Closed is { } closed)
+            return new VoxelSightResult(true, null, false, null) { Door = DoorReads.Result(closed.Door, closed.State, closed.Why, isDoor: true) };
+        var ray = Ray(start, end, realm, QueriesCaps.LineOfSight, api);
+        if (!ray.Ok) return new VoxelSightResult(false, ray.Reason, false, null);
+        if (ray.Hit != null || doors.Unknown is not { } unknown) return new VoxelSightResult(true, null, ray.Hit == null, ray.Hit);
+        var reason = unknown.State == DoorOpenState.Unknown ? "DoorStateUnknown" : "DoorShapeUnknown";
+        return new VoxelSightResult(false, reason, false, null) { Door = DoorReads.Result(unknown.Door, unknown.State, unknown.Why, isDoor: true) };
     }
 
     /// <summary>The entities whose origin is at most <paramref name="radius"/> metres from <paramref name="center"/>,

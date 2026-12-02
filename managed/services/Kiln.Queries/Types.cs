@@ -19,14 +19,26 @@ public sealed record VoxelRayHit(WorldPosition Position, double Distance, uint M
 public sealed record VoxelRayResult(bool Ok, string? Reason, VoxelRayHit? Hit) : IKilnResult;
 
 /// <summary>Whether voxels stand between two entities. <see cref="Ok"/> and <see cref="Visible"/>: nothing does.
-/// <see cref="Ok"/> and not visible: <see cref="Obstruction"/> is the first voxel surface in the way. Not <see cref="Ok"/>:
-/// nothing is known (<see cref="Reason"/>: a ray's reasons, or <c>EntityGone</c>); <see cref="Visible"/> is false then,
-/// and that does not mean "hidden".</summary>
+/// <see cref="Ok"/> and not visible: <see cref="Obstruction"/> is the first voxel surface in the way, or, with
+/// <see cref="VoxelSightOptions.SeeDoors"/>, <see cref="Door"/> is a closed door in the way (then <see cref="Obstruction"/>
+/// is null). Not <see cref="Ok"/>: nothing is known (<see cref="Reason"/>: a ray's reasons, <c>EntityGone</c>, or with
+/// <see cref="VoxelSightOptions.SeeDoors"/> <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c>); <see cref="Visible"/> is
+/// false then, and that does not mean "hidden".</summary>
 /// <param name="Ok">True when the line was read: <paramref name="Visible"/> is the answer.</param>
 /// <param name="Reason">Why nothing is known; null when <see cref="Ok"/>.</param>
-/// <param name="Visible">True when no voxel stands between the two entities. False when one does, and false when not <see cref="Ok"/>.</param>
-/// <param name="Obstruction">The first voxel surface in the way; null when <paramref name="Visible"/>, and when not <see cref="Ok"/>.</param>
-public sealed record VoxelSightResult(bool Ok, string? Reason, bool Visible, VoxelRayHit? Obstruction) : IKilnResult;
+/// <param name="Visible">True when no voxel (and, with <see cref="VoxelSightOptions.SeeDoors"/>, no closed door) stands
+/// between the two entities. False when one does, and false when not <see cref="Ok"/>.</param>
+/// <param name="Obstruction">The first voxel surface in the way; null when <paramref name="Visible"/>, when a closed door
+/// decided the answer, and when not <see cref="Ok"/>.</param>
+public sealed record VoxelSightResult(bool Ok, string? Reason, bool Visible, VoxelRayHit? Obstruction) : IKilnResult
+{
+    /// <summary>With <see cref="VoxelSightOptions.SeeDoors"/>: the door that decided the answer. A closed (or closing) door
+    /// in the way (<see cref="Ok"/>, not <see cref="Visible"/>, no <see cref="Obstruction"/>), or a door on the line whose
+    /// state or shape Kiln could not read while the voxels were clear (not <see cref="Ok"/>, <see cref="Reason"/>
+    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c>). Null otherwise, and always without
+    /// <see cref="VoxelSightOptions.SeeDoors"/>. Since 0.2.0-dev.32.12.</summary>
+    public DoorStateResult? Door { get; init; }
+}
 
 /// <summary>What of an entity an overlap question looks at. <see cref="Origin"/>: its position, one point; not its collider.</summary>
 public enum EntityQueryGeometry
@@ -54,4 +66,12 @@ public sealed record VoxelSightOptions
     public WorldPosition ToOffset { get; init; } = new(0, 1.5, 0);
     /// <summary>The realm both entities are in. 0: the overworld.</summary>
     public byte Realm { get; init; }
+
+    /// <summary>Also see the game's doors, gates and hatches by their state: a closed (or closing) door on the line hides
+    /// the other entity, an open (or opening) one does not. Needs <c>queries.doors</c>. A closed door answers without a
+    /// voxel ray (no ray budget is used); a door on the line whose state or shape Kiln cannot read gives
+    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c> when the voxels are clear, never "visible"
+    /// (docs/kiln/services/queries.md#doors). Default false: the answer of 0.2.0-dev.32.11, voxels only, so callers written
+    /// before it keep it. Set it in new code. Since 0.2.0-dev.32.12.</summary>
+    public bool SeeDoors { get; init; }
 }
