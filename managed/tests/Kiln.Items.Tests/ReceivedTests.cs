@@ -2,7 +2,9 @@
 // Items received and moves like a pickup (0.2.0-dev.32.11) offline, over made-up kiln.items tables: the layouts the
 // managed mirrors share with the C headers, what MoveOptions.AsPickup hands kiln.items (and refuses itself on an older
 // one), and the event built from a native row. The hook and the arming are native/services/items/tests/move_test.cpp
-// ("received"), the rule received_test.cpp; the game's side is the lane's lab.
+// ("received"), the rule received_test.cpp; the game's side is the lane's lab. 0.2.0-dev.32.12: the v3 rows' source origin
+// (who made a World row's source) and Items.SourceOriginsAvailable; the record and its check are kiln.spawn's
+// native/services/spawn/tests/origin_test.cpp.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -29,6 +31,7 @@ public sealed unsafe class ReceivedTests : IDisposable
     private static ItemsNative.MoveRequest _last;
     private static uint _reserved;
     private static byte _available;
+    private static uint _reserved2;
     private static string _detail = "";
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -52,6 +55,7 @@ public sealed unsafe class ReceivedTests : IDisposable
     private static int ReceivedStatus(ReceivedNative.Status* s)
     {
         s->Available = _available;
+        s->Reserved2 = _reserved2;
         var bytes = System.Text.Encoding.UTF8.GetBytes(_detail);
         for (var i = 0; i < bytes.Length && i < 159; i++) s->Detail[i] = bytes[i];
         return ItemsNative.Ok;
@@ -94,6 +98,7 @@ public sealed unsafe class ReceivedTests : IDisposable
         ReceivedNative.UseForTests(_r);
         Kiln.Backend.Current = new Backend("items.move", "items.move.pickup", "items.received", "items.instances");
         (_calls, _reserved, _available, _detail, _last) = (0, ItemsNative.HasCheckedMove | ItemsNative.HasPickupMove, 1, "", default);
+        _reserved2 = 0;
     }
 
     public void Dispose()
@@ -212,5 +217,116 @@ public sealed unsafe class ReceivedTests : IDisposable
         Assert.Equal(ReceivedKind.Unknown, odd.Kind);  // a code this Kiln does not know
         Assert.Null(odd.Level);  // no LEVEL flag: not read
         Assert.Null(odd.Rarity);
+    }
+
+    // ---- v3 (0.2.0-dev.32.12): who made a World row's source ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListenV3(ulong owner, uint size, delegate* unmanaged[Cdecl]<ReceivedNative.RowV3*, uint, void*, void> fn, void* user,
+        ulong* handle)
+    {
+        *handle = 3;
+        return size == (uint)sizeof(ReceivedNative.RowV3) ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    private static ReceivedNative.RowV3 RowV3(uint kind, uint origin, string mod, ulong owner = 0)
+    {
+        var r = new ReceivedNative.RowV3
+        {
+            V2 = new ReceivedNative.RowV2 { Row = Row(kind, ReceivedNative.FlagPickup) },
+            SourceOrigin = origin, SourceOwner = owner, SourceStamp = (3ul << 60) | 1_000_000_000_042ul,
+        };
+        var bytes = System.Text.Encoding.UTF8.GetBytes(mod);
+        for (var i = 0; i < bytes.Length && i < 64; i++) r.SourceMod[i] = bytes[i];
+        return r;
+    }
+
+    [Fact]
+    public void The_v3_mirrors_have_the_headers_layouts()
+    {
+        // kiln_items_received.h v3: KilnItemsReceivedV3 184 bytes (source_origin 96, source_owner 104, source_stamp 112,
+        // source_mod 120), the table 48 (listen_v3 at 40); KILN_RECEIVED_ORIGIN_* 0/1/2, KILN_RECEIVED_HAS_SOURCE_ORIGIN 0x1
+        Assert.Equal((184, 48), (sizeof(ReceivedNative.RowV3), sizeof(ReceivedNative.TableV3)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<ReceivedNative.RowV3>(nameof(ReceivedNative.RowV3.SourceOrigin)));
+        Assert.Equal(104, (int)Marshal.OffsetOf<ReceivedNative.RowV3>(nameof(ReceivedNative.RowV3.SourceOwner)));
+        Assert.Equal(112, (int)Marshal.OffsetOf<ReceivedNative.RowV3>(nameof(ReceivedNative.RowV3.SourceStamp)));
+        Assert.Equal(120, (int)Marshal.OffsetOf<ReceivedNative.RowV3>("SourceMod"));
+        Assert.Equal(40, (int)Marshal.OffsetOf<ReceivedNative.TableV3>(nameof(ReceivedNative.TableV3.ListenV3)));
+        Assert.Equal((0u, 1u, 2u, 1u), (ReceivedNative.OriginUnknown, ReceivedNative.OriginGame, ReceivedNative.OriginMod,
+            ReceivedNative.StatusHasSourceOrigin));
+        Assert.Equal((0, 1, 2), ((int)SourceOrigin.Unknown, (int)SourceOrigin.Game, (int)SourceOrigin.Mod));
+    }
+
+    [Fact]
+    public void A_v3_World_row_names_the_mod_whose_spawn_made_its_source_and_anything_else_is_Unknown()
+    {
+        var mods = new ItemsReceived.ModNames();
+        var picked = ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, "auto.loot.test"), mods);
+        Assert.Equal((ReceivedKind.World, new EntityId(5000), true), (picked.Kind, picked.Source, picked.Pickup));
+        Assert.Equal((SourceOrigin.Mod, "auto.loot.test"), (picked.SourceOrigin, picked.SourceMod));
+        Assert.Null(picked.Mod);  // the game's pickup moved it (no BY_KILN): Mod is whose Kiln call moved it, not the spawn's
+        Assert.Equal("emf:loot_rain", ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, "emf:loot_rain", 91), mods).SourceMod);
+        // the spawn named no mod: its owner's mod, else "kiln" (an owner no loaded mod has, or none)
+        Assert.Equal("kiln", ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, "", 0xDEAD), mods).SourceMod);
+        Assert.Equal("kiln", ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, ""), mods).SourceMod);
+        // a mod id that fills the 64 bytes without its NUL: read up to 64, never past
+        Assert.Equal(new string('m', 64), ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, new string('m', 70)), mods).SourceMod);
+        // Game is reserved (this Kiln never says it); a later one may: it reads as Game, with no mod
+        var game = ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginGame, "x"), mods);
+        Assert.Equal((SourceOrigin.Game, (string?)null), (game.SourceOrigin, game.SourceMod));
+        // Unknown, and a code this Kiln does not know
+        foreach (var code in new[] { ReceivedNative.OriginUnknown, 9u })
+        {
+            var e = ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, code, "x"), mods);
+            Assert.Equal((SourceOrigin.Unknown, (string?)null), (e.SourceOrigin, e.SourceMod));
+        }
+        // a row that is not World never carries one
+        foreach (var kind in new[] { ReceivedNative.KindInventory, ReceivedNative.KindCreated, ReceivedNative.KindUnknown, 9u })
+        {
+            var e = ItemsReceived.Of(RowV3(kind, ReceivedNative.OriginMod, "x"), mods);
+            Assert.Equal((SourceOrigin.Unknown, (string?)null), (e.SourceOrigin, e.SourceMod));
+        }
+        // v2 and v1 rows (an older kiln-items.dll): Unknown
+        Assert.Equal(SourceOrigin.Unknown, ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, "x").V2, mods).SourceOrigin);
+        Assert.Equal(SourceOrigin.Unknown, ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginMod, "x").V2.Row, mods).SourceOrigin);
+        // the text for logs (the name without a kiln.items table: Kiln's shipped names, else one made from the id)
+        _fields[0].SetValue(null, null);
+        _fields[1].SetValue(null, null);
+        Assert.Contains("source spawned by auto.loot.test", picked.ToString());
+        Assert.DoesNotContain("source", ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginUnknown, ""), mods).ToString());
+    }
+
+    [Fact]
+    public void SourceOriginsAvailable_needs_the_v3_table_and_its_status_bit()
+    {
+        var r = (ReceivedNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(ReceivedNative.TableV3));
+        try
+        {
+            r->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ReceivedNative.TableV3), Version = 3 };
+            r->V2.V1.Listen = &Listen;
+            r->V2.V1.End = &End;
+            r->V2.V1.GetStatus = &ReceivedStatus;
+            r->ListenV3 = &ListenV3;
+            ReceivedNative.UseForTests(&r->V2.V1);
+            Assert.True(ReceivedNative.V3 == r);
+            Assert.True(Items.ReceivedEventsAvailable);
+            Assert.False(Items.SourceOriginsAvailable);  // no bit: no kiln.spawn with origin, or it cannot check entities here
+            _reserved2 = ReceivedNative.StatusHasSourceOrigin;
+            Assert.True(Items.SourceOriginsAvailable);
+            _available = 0;
+            Assert.False(Items.SourceOriginsAvailable);  // received events off
+            _available = 1;
+            r->V2.V1.Header.Size = (uint)sizeof(ReceivedNative.TableV2);  // a 32.11 kiln-items.dll: no listen_v3
+            Assert.True(ReceivedNative.V3 == null);
+            Assert.False(Items.SourceOriginsAvailable);
+            ReceivedNative.UseForTests(_r);  // a v1 table
+            Assert.True(ReceivedNative.V3 == null);
+            Assert.False(Items.SourceOriginsAvailable);
+        }
+        finally
+        {
+            ReceivedNative.UseForTests(_r);
+            NativeMemory.Free(r);
+        }
     }
 }

@@ -2,6 +2,8 @@
 // The blittable mirror of kiln.items.received v1 (native/core/abi/services/kiln_items_received.h, served by kiln-items.dll;
 // 0.2.0-dev.32.11): x64 32 bytes, the header at 0, listen at 8, end at 16, status at 24; rows of 72 bytes, the status 216.
 // v2 (0.2.0-dev.32.11): listen_v2 at 32 (table 40 bytes) with 96-byte rows: the v1 row, then the item it replaced.
+// v3 (0.2.0-dev.32.12): listen_v3 at 40 (table 48 bytes) with 184-byte rows: the v2 row, then who made a World row's
+// source (kiln.spawn's origin, checked at the commit); the status's reserved2 bit 0x1 says the rows can name it.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -15,6 +17,10 @@ internal static unsafe class ReceivedNative
     public const uint FlagPickup = 0x1, FlagByKiln = 0x2, FlagGear = 0x4, FlagLevel = 0x8;
     // kiln-game-value: not a game value: Kiln's own ABI flag KILN_RECEIVED_REPLACES (kiln_items_received.h, v2)
     public const uint FlagReplaces = 0x10;
+    // kiln-game-value: not a game value: Kiln's own ABI codes KILN_RECEIVED_ORIGIN_* (kiln_items_received.h, v3)
+    public const uint OriginUnknown = 0, OriginGame = 1, OriginMod = 2;
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_RECEIVED_HAS_SOURCE_ORIGIN (status reserved2, v3)
+    public const uint StatusHasSourceOrigin = 0x1;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Row
@@ -35,6 +41,17 @@ internal static unsafe class ReceivedNative
         public Row Row;
         public uint Replaces, ReplacesStamp, ReplacesItem, Reserved;
         public ulong ReplacesSlot;
+    }
+
+    /// <summary>KilnItemsReceivedV3 (v3): the v2 row, then who made a World row's source (SourceOrigin: OriginUnknown,
+    /// OriginGame reserved, OriginMod; the owner, stamp and mod id of the spawn when OriginMod).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RowV3
+    {
+        public RowV2 V2;
+        public uint SourceOrigin, Reserved;
+        public ulong SourceOwner, SourceStamp;
+        public fixed byte SourceMod[64];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -64,6 +81,27 @@ internal static unsafe class ReceivedNative
         public Table V1;
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<RowV2*, uint, void*, void>, void*, ulong*, int> ListenV2;
     }
+
+    /// <summary>The v3 table: v2, then listen_v3 (owner, record size, fn, user, handle).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV3
+    {
+        public TableV2 V2;
+        public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<RowV3*, uint, void*, void>, void*, ulong*, int> ListenV3;
+    }
+
+    /// <summary>The v3 table, or null when kiln-items.dll serves v2 or v1 only (before 0.2.0-dev.32.12).</summary>
+    public static TableV3* V3
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV3) && ((TableV3*)t)->ListenV3 != null ? (TableV3*)t : null;
+        }
+    }
+
+    /// <summary>True when kiln-items.dll serves the v3 rows (listen_v3).</summary>
+    public static bool HasV3 => V3 != null;
 
     /// <summary>The v2 table, or null when kiln-items.dll serves v1 only (0.2.0-dev.32.11).</summary>
     public static TableV2* V2
@@ -98,15 +136,16 @@ internal static unsafe class ReceivedNative
         }
     }
 
-    /// <summary>kiln.items.received's status (null: no table, or it refused).</summary>
-    public static (bool Available, string Detail)? StatusOf()
+    /// <summary>kiln.items.received's status (null: no table, or it refused). SourceOrigins: the status's
+    /// KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (v3; false from an older kiln-items.dll).</summary>
+    public static (bool Available, string Detail, bool SourceOrigins)? StatusOf()
     {
         var t = T;
         if (t == null) return null;
         Status s = default;
         s.Size = (uint)sizeof(Status);
         if (t->GetStatus(&s) != ItemsNative.Ok) return null;
-        return (s.Available != 0, ItemsNative.Text(s.Detail, 160));
+        return (s.Available != 0, ItemsNative.Text(s.Detail, 160), (s.Reserved2 & StatusHasSourceOrigin) != 0);
     }
 
     /// <summary>Tests: answer <paramref name="table"/> instead of the backend's (null: none).</summary>
