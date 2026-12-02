@@ -275,6 +275,10 @@
           "members": 5
         },
         {
+          "name": "kiln.progression",
+          "members": 1
+        },
+        {
           "name": "mods.boot",
           "members": 3
         },
@@ -300,7 +304,7 @@
         },
         {
           "name": "stations.read",
-          "members": 27
+          "members": 28
         },
         {
           "name": "ui.blocks.state",
@@ -438,7 +442,7 @@
       "capabilities": [
         {
           "name": "kiln.decisions",
-          "members": 6
+          "members": 9
         }
       ],
       "samples": [
@@ -530,6 +534,10 @@
         {
           "name": "combat.damage_calc",
           "members": 1
+        },
+        {
+          "name": "combat.max_health",
+          "members": 3
         },
         {
           "name": "combat.pvp",
@@ -861,7 +869,7 @@
         },
         {
           "name": "items.instances",
-          "members": 3
+          "members": 4
         },
         {
           "name": "items.inventory_kinds",
@@ -869,7 +877,7 @@
         },
         {
           "name": "items.move",
-          "members": 7
+          "members": 8
         },
         {
           "name": "items.names",
@@ -889,7 +897,7 @@
         },
         {
           "name": "kiln.decisions",
-          "members": 7
+          "members": 8
         }
       ],
       "samples": [
@@ -1120,7 +1128,7 @@
         },
         {
           "name": "kiln.progression",
-          "members": 10
+          "members": 11
         },
         {
           "name": "labbot.join",

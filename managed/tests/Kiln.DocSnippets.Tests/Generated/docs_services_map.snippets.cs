@@ -68,7 +68,7 @@ namespace DocSnippets.docs_services_map_4
     {
         public async Task Run()
         {
-#line 183 "docs/kiln/services/map.md"
+#line 191 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -99,7 +99,7 @@ namespace DocSnippets.docs_services_map_5
     {
         public async Task Run()
         {
-#line 229 "docs/kiln/services/map.md"
+#line 237 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {
