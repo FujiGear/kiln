@@ -19,9 +19,29 @@
 // Only values are copied. A read that faults or a value out of range drops that frame's view; nothing is written to the
 // game and no game function is called, so the game's own map is never in danger. Threads: the links run on the game's
 // UI thread; view() on any thread (a copy under a mutex).
+//
+// v2 (GitHub issue 178; sigdb/symbols/client.d/map-control.json, docs/re/map.md "Closing, opening and the menu's tabs"):
+// the map's screen state and a small control, each part behind its own sigdb feature and measured-build qualification:
+//   mid ui/HudMenuTabRead      map.tabs: the game's HUD menu reads its tab (rcx = GameUiData's tab, a u64): the menu
+//                              draws this frame and shows that tab; a SWITCH_TAB (or OPEN's switch to the map) writes the
+//                              tab number there first, the write the game's own tab keys make;
+//   mid ui/HudMenuCloseTest    map.close: the menu's own close decision (test bl, bl; bl = back pressed | the shown
+//                              tab's key): CLOSE sets bl = 1 for one frame, so the game runs its own close (the menu's
+//                              state, sound, fade, toggleHudScreen to the return screen, its UI-state reset);
+//   mid ui/ConfirmFrameInsert  map.open: GameUiFrame's insertion point (UiApp published): OPEN calls the game's
+//                              toggleHudScreen(UiApp, Map or InGameMenu), the call every game UI path makes.
+// The frame link above publishes the state after each frame (map drawn, menu drawn, its tab, the HUD screen, the
+// generation) and ends requests; their done() runs there, after the game's frame. Requests are made on the UI thread
+// only; owner_retired may come from another (ctl_mu). Game values: HudScreenType by name (kiln.types), the tab numbers
+// and sites from sigdb (per build).
+#include <atomic>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <string>
+#include <vector>
 
 #include "ui_values_internal.h"
 
@@ -46,6 +66,11 @@ struct MapCollect {
     bool drawn = false, ok = false, clip = false, cursor = false;
     float rect[4] = {}, clip_rect[4] = {};
     float zoom = 0, width = 0, depth = 0, cursor_x = 0, cursor_z = 0;
+    // v2: the HUD menu in this frame
+    bool menu = false;        // its tab read ran (the tabbed menu draws)
+    int64_t tab = -1;         // the game's tab number it drew (after a Kiln switch)
+    bool game_close = false;  // its close decision was set by the game (Escape, the shown tab's key)
+    bool kiln_close = false;  // Kiln set it (CLOSE)
 };
 thread_local MapCollect* t_map = nullptr;
 
@@ -151,6 +176,479 @@ void publish_map(const MapCollect& c, uintptr_t sys10) {
     g_map_latest = v;
 }
 
+// ---- v2: the screen state and the control (GitHub issue 178) ----
+
+constexpr const char* kCloseRow = "map.close";
+constexpr const char* kTabsRow = "map.tabs";
+constexpr const char* kOpenRow = "map.open";
+constexpr uint32_t kOpBits = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB);
+// The mouse buttons a CLOSE waits for (left, right, middle, the two side buttons).
+// kiln-game-value: not a game value: Win32 virtual-key codes
+constexpr uint32_t kMouseKeys[] = {0x01, 0x02, 0x04, 0x05, 0x06};
+constexpr const char* kTabNames[] = {"no tab", "Map",       "Journal", "Crafting", "Inventory",
+                                     "Character", "Skills", "Social",  "another tab"};
+
+struct Control {
+    std::atomic<uint32_t> ops{0};  // KILN_MAP_OP_* bits whose hooks are in (a fault clears one for the session)
+    std::string why_close, why_tabs, why_open;  // written by install_control only, before its links go in
+    uintptr_t ui_app = 0, toggle = 0;
+    int64_t tab_of[KILN_MAP_TAB_OTHER + 1] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};  // the game's tab number per Kiln tab
+    int64_t tab_last = -1;
+    std::atomic<int64_t> hud_ingame{-1}, hud_map{-1}, hud_menu{-1};  // keen::HudScreenType by name (kiln.types)
+};
+Control g_ctl;
+
+std::mutex& ctl_mu() {
+    static std::mutex* m = new std::mutex;  // never destroyed (as map_mu)
+    return *m;
+}
+
+struct Req {
+    uint64_t id = 0;
+    KilnOwner owner = 0;
+    KilnMapDoneFn done = nullptr;
+    void* user = nullptr;
+    uint32_t op = 0, screen = 0, tab = 0;
+    uint64_t session = 0, generation = 0, made_ms = 0;
+    uint32_t frames = 0;      // UI frames waited (since made; since asked for an asked OPEN)
+    bool asked = false;       // OPEN: toggleHudScreen was called (or the tab switched)
+    bool switch_map = false;  // OPEN: switch the menu to its map tab at its next tab read
+    bool ended = false;
+};
+std::vector<Req> g_reqs;  // under ctl_mu
+uint64_t g_next_id = 1;   // under ctl_mu
+
+struct Ended {
+    KilnMapResult r;
+    KilnMapDoneFn done;
+    void* user;
+    KilnOwner owner;
+};
+std::vector<Ended> g_ended;  // under ctl_mu: ends not delivered yet
+
+// The screen state of the last completed frame (the UI thread's; state() reads its published copy under map_mu).
+struct Track {
+    uint64_t frame = 0, session = 0, generation = 0;
+    bool open = false, menu = false, closing = false, kiln_closing = false, in_game = false;
+    int64_t hud = -1, tab = -1;
+    uint32_t kiln_frames = 0;
+};
+Track g_tr;
+uint64_t g_generations = 0;
+KilnMapState g_state_latest{};  // under map_mu
+
+uint64_t session_now() {
+    ClientNow now{};
+    return env().client && env().client(&now) ? now.session : 0;
+}
+
+bool huds_known() {
+    if (g_ctl.hud_ingame.load() >= 0 && g_ctl.hud_map.load() >= 0 && g_ctl.hud_menu.load() >= 0) return true;
+    if (!env().hud_value) return false;
+    g_ctl.hud_ingame = env().hud_value("InGame");  // kiln.types may load after kiln.map's first use: asked again
+    g_ctl.hud_map = env().hud_value("Map");
+    g_ctl.hud_menu = env().hud_value("InGameMenu");
+    return g_ctl.hud_ingame.load() >= 0 && g_ctl.hud_map.load() >= 0 && g_ctl.hud_menu.load() >= 0;
+}
+
+// The ops request() takes now and why the others are missing.
+uint32_t ops_now(std::string* why) {
+    uint32_t ops = g_ctl.ops.load();
+    std::string w;
+    auto add = [&](const std::string& t) {
+        if (!t.empty()) w += (w.empty() ? "" : "; ") + t;
+    };
+    if (!(ops & (1u << KILN_MAP_OP_CLOSE))) add(g_ctl.why_close.empty() ? "map.close is off" : g_ctl.why_close);
+    if (!(ops & (1u << KILN_MAP_OP_SWITCH_TAB))) add(g_ctl.why_tabs.empty() ? "map.tabs is off" : g_ctl.why_tabs);
+    if (!(ops & (1u << KILN_MAP_OP_OPEN))) {
+        add(g_ctl.why_open.empty() ? "map.open is off" : g_ctl.why_open);
+    } else if (!huds_known()) {
+        ops &= ~(1u << KILN_MAP_OP_OPEN);
+        add("map.open: kiln.types does not name keen::HudScreenType InGame, Map and InGameMenu here");
+    }
+    add("centre and zoom are not mapped on any game build yet");
+    if (why) *why = w;
+    return ops;
+}
+
+int64_t game_tab(uint32_t tab) { return tab <= KILN_MAP_TAB_OTHER ? g_ctl.tab_of[tab] : -1; }
+uint32_t kiln_tab(int64_t game) {
+    if (game < 0) return KILN_MAP_TAB_NONE;
+    for (uint32_t t = KILN_MAP_TAB_MAP; t <= KILN_MAP_TAB_SOCIAL; ++t)
+        if (g_ctl.tab_of[t] == game) return t;
+    return KILN_MAP_TAB_OTHER;
+}
+
+// Ends request q (under ctl_mu): its done comes after the frame.
+void end_locked(Req& q, uint32_t status, uint32_t why, const char* fmt, ...) {
+    if (q.ended) return;
+    q.ended = true;
+    Ended e{};
+    e.r.size = sizeof e.r;
+    e.r.op = q.op;
+    e.r.id = q.id;
+    e.r.status = status;
+    e.r.why = why;
+    KilnUiScreen s{};
+    if (env().screen && env().screen(&s)) e.r.frame = s.frame;
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(e.r.reason, sizeof e.r.reason, fmt, ap);
+    va_end(ap);
+    e.done = q.done;
+    e.user = q.user;
+    e.owner = q.owner;
+    g_ended.push_back(e);
+}
+void done_locked(Req& q, const char* text) { end_locked(q, KILN_MAP_DONE, KILN_MAP_WHY_NONE, "%s", text); }
+
+Req* first_locked(uint32_t op, bool (*want)(const Req&) = nullptr) {
+    for (Req& q : g_reqs)
+        if (!q.ended && q.op == op && (!want || want(q))) return &q;
+    return nullptr;
+}
+
+bool stale_session_locked(Req& q, uint64_t session) {
+    if (!q.session || q.session == session) return false;
+    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SESSION,
+               "the client session changed (another world or the main menu): nothing was done");
+    return true;
+}
+
+// The generation the map has in this frame (a MapCanvasDraw drew it): the last frame's when it showed then too, in the
+// same session; 0 when this is a new showing (no handle names it yet).
+uint64_t map_generation(const MapCollect& c, uint64_t session) {
+    return g_tr.open && c.drawn && g_tr.session == session ? g_tr.generation : 0;
+}
+uint64_t menu_generation(uint64_t session) { return g_tr.menu && g_tr.session == session ? g_tr.generation : 0; }
+
+void KILN_CALL on_tab_read(KilnRegisters* r, void*) {
+    MapCollect* c = t_map;
+    if (!c || !r || !r->rcx) return;
+    c->menu = true;
+    uint64_t tab = 0;
+    if (!game_read(r->rcx, &tab)) return;
+    c->tab = static_cast<int64_t>(tab);
+    std::lock_guard lk(ctl_mu());
+    Req* q = first_locked(KILN_MAP_OP_SWITCH_TAB);
+    if (Req* o = first_locked(KILN_MAP_OP_OPEN, [](const Req& x) { return x.switch_map; }); o && (!q || o->id < q->id))
+        q = o;
+    if (!q) return;
+    const uint64_t session = session_now();
+    if (stale_session_locked(*q, session)) return;
+    if (q->op == KILN_MAP_OP_SWITCH_TAB && q->generation && q->generation != menu_generation(session)) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
+                   "the menu that showed is gone (closed, or another screen): the tab was not switched");
+        return;
+    }
+    if (g_tr.closing && menu_generation(session)) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_CLOSING, "the menu is closing: the tab was not switched");
+        return;
+    }
+    const uint32_t want_tab = q->op == KILN_MAP_OP_OPEN ? KILN_MAP_TAB_MAP : q->tab;
+    const int64_t want = game_tab(want_tab);
+    if (want < 0 || !(g_ctl.ops.load() & (1u << KILN_MAP_OP_SWITCH_TAB))) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "the menu's tabs are off on this build");
+        return;
+    }
+    if (static_cast<uint64_t>(want) != tab) {
+        const uint64_t v = static_cast<uint64_t>(want);
+        if (!env().write || !env().write(r->rcx, &v, sizeof v)) {
+            g_ctl.ops &= ~(1u << KILN_MAP_OP_SWITCH_TAB);
+            logf(KILN_LOG_ERROR, "kiln.map: writing the menu's tab faulted: map.tabs is off for this session");
+            end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "switching the menu's tab faulted: off for this session");
+            return;
+        }
+        c->tab = want;
+    }
+    if (q->op == KILN_MAP_OP_SWITCH_TAB) {
+        end_locked(*q, KILN_MAP_DONE, KILN_MAP_WHY_NONE, static_cast<uint64_t>(want) == tab ? "the menu showed %s already"
+                                                                                           : "the menu shows %s",
+                   kTabNames[want_tab]);
+    } else {
+        q->switch_map = false;  // OPEN ends when a frame draws the map
+        q->asked = true;
+        q->frames = 0;
+    }
+}
+
+bool mouse_held() {
+    if (!env().key_down) return false;
+    for (uint32_t vk : kMouseKeys)
+        if (env().key_down(vk)) return true;
+    return false;
+}
+
+void KILN_CALL on_close_test(KilnRegisters* r, void*) {
+    MapCollect* c = t_map;
+    if (!c || !r) return;
+    const bool game = (r->rbx & 0xff) != 0;
+    if (game) c->game_close = true;
+    std::lock_guard lk(ctl_mu());
+    Req* q = first_locked(KILN_MAP_OP_CLOSE);
+    if (!q || !c->drawn) return;  // a frame without the map: ended after the frame (NOT_OPEN)
+    const uint64_t session = session_now();
+    if (stale_session_locked(*q, session)) return;
+    const uint64_t gen = map_generation(*c, session);
+    if (q->generation && q->generation != gen) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
+                   "the map that showed is gone (closed and opened again, or another screen): nothing was closed");
+        return;
+    }
+    if (game) return done_locked(*q, "the game closes the map itself (Escape or its key, this frame)");
+    if (g_tr.closing && gen) return done_locked(*q, "the map was closing already");
+    if (mouse_held()) {
+        const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
+        if (now >= q->made_ms + KILN_MAP_INPUT_WAIT_MS)
+            end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_INPUT_HELD,
+                       "a mouse button stayed down for %u ms: the map was not closed", KILN_MAP_INPUT_WAIT_MS);
+        return;  // its release goes to the map, as without Kiln; then the map closes
+    }
+    r->rbx = (r->rbx & ~uint64_t{0xff}) | 1;  // the game's own close decision, as Escape sets it
+    c->kiln_close = true;
+    done_locked(*q, "the game closes the map with its own close (fade, then back to the game)");
+}
+
+void KILN_CALL on_insertion(KilnRegisters*, void*) {
+    MapCollect* c = t_map;
+    if (!c) return;
+    std::unique_lock lk(ctl_mu());
+    Req* q = first_locked(KILN_MAP_OP_OPEN, [](const Req& x) { return !x.asked && !x.switch_map; });
+    if (!q) return;
+    if (stale_session_locked(*q, session_now())) return;
+    KilnUiScreen s{};
+    s.size = sizeof s;
+    if (!env().screen || !env().screen(&s) || s.ui_state != KILN_UI_STATE_PLAY || s.hud_screen == 0) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_IN_GAME, "no world's HUD shows (the main menu, loading)");
+        return;
+    }
+    if (c->drawn) return done_locked(*q, "the map shows already");
+    if (c->menu) {
+        if (!(g_ctl.ops.load() & (1u << KILN_MAP_OP_SWITCH_TAB))) {
+            end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY,
+                       "the in-game menu is up on another tab and its tabs are off on this build");
+            return;
+        }
+        q->switch_map = true;  // the menu's next tab read shows the map
+        q->frames = 0;
+        return;
+    }
+    if (!huds_known()) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "kiln.types does not name the game's HUD screens");
+        return;
+    }
+    if (static_cast<int64_t>(s.hud_screen) != g_ctl.hud_ingame.load()) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_BUSY, "another game screen is up: the map was not opened");
+        return;
+    }
+    uintptr_t ctx = 0;
+    if (!g_ctl.ui_app || !game_read(g_ctl.ui_app, &ctx) || !ctx) return;  // not published: the next frame
+    const uint64_t id = q->id;
+    const uint8_t type = static_cast<uint8_t>(q->screen == KILN_MAP_SCREEN_STANDALONE ? g_ctl.hud_map.load()
+                                                                                      : g_ctl.hud_menu.load());
+    const bool menu_tab = q->screen == KILN_MAP_SCREEN_MENU_TAB;
+    lk.unlock();  // the game's code runs without Kiln's lock
+    const bool ok = env().call_map_toggle && env().call_map_toggle(g_ctl.toggle, ctx, type);
+    lk.lock();
+    for (Req& x : g_reqs) {
+        if (x.id != id || x.ended) continue;
+        if (!ok) {
+            g_ctl.ops &= ~(1u << KILN_MAP_OP_OPEN);
+            logf(KILN_LOG_ERROR, "kiln.map: the game's toggleHudScreen faulted: map.open is off for this session");
+            end_locked(x, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "opening the map faulted: off for this session");
+        } else {
+            x.asked = true;
+            x.switch_map = menu_tab;  // the in-game menu opens on its last tab: show the map's at its first frame
+            x.frames = 0;
+        }
+    }
+}
+
+// After each frame (UI thread): the frame's screen state, the requests it ended, their done calls.
+void control_after_frame(const MapCollect& c) {
+    KilnUiScreen s{};
+    s.size = sizeof s;
+    const bool have_screen = env().screen && env().screen(&s);
+    const uint64_t session = session_now();
+    const int64_t hud = have_screen && s.ui_state == KILN_UI_STATE_PLAY ? s.hud_screen : -1;
+    Track t = g_tr;
+    t.frame = have_screen ? s.frame : g_tr.frame + 1;
+    t.open = c.drawn && c.ok;
+    t.menu = c.menu;
+    t.tab = c.menu ? c.tab : -1;
+    t.in_game = hud >= 0 && hud == g_ctl.hud_ingame.load();
+    if (session != g_tr.session || (t.open && !g_tr.open) || (t.menu && !g_tr.menu) || (t.menu && hud != g_tr.hud) ||
+        !g_generations) {
+        if (session != g_tr.session || t.open || t.menu || !g_generations) t.generation = ++g_generations;
+        t.closing = false;
+    }
+    t.session = session;
+    t.hud = hud;
+    if (c.game_close || c.kiln_close) t.closing = true;
+    if (!t.open && !t.menu) t.closing = false;
+    if (c.kiln_close) {
+        t.kiln_closing = true;
+        t.kiln_frames = 0;
+    } else if (t.kiln_closing && ((!t.open && !t.menu && (t.in_game || hud < 0)) || ++t.kiln_frames > KILN_MAP_FRAMES)) {
+        t.kiln_closing = false;
+    }
+    g_tr = t;
+
+    KilnMapState st{};
+    st.size = sizeof st;
+    st.frame = t.frame;
+    st.session = t.session;
+    st.generation = t.generation;
+    st.flags = (t.open ? KILN_MAP_STATE_OPEN : 0u) | (t.menu ? KILN_MAP_STATE_MENU : 0u) |
+               (t.closing ? KILN_MAP_STATE_CLOSING : 0u) | (t.kiln_closing ? KILN_MAP_STATE_KILN_CLOSING : 0u) |
+               (t.in_game ? KILN_MAP_STATE_IN_GAME : 0u);
+    st.screen = !t.open ? KILN_MAP_SCREEN_NONE
+                : hud >= 0 && hud == g_ctl.hud_map.load() ? KILN_MAP_SCREEN_STANDALONE
+                                                          : KILN_MAP_SCREEN_MENU_TAB;
+    st.tab = t.menu ? kiln_tab(t.tab) : KILN_MAP_TAB_NONE;
+
+    std::vector<Ended> ended;
+    {
+        std::lock_guard lk(ctl_mu());
+        for (Req& q : g_reqs) {
+            if (q.ended) continue;
+            ++q.frames;
+            if (stale_session_locked(q, session)) continue;
+            switch (q.op) {
+            case KILN_MAP_OP_CLOSE:
+                if (q.generation && q.generation != t.generation)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
+                               "the map that showed is gone: nothing was closed");
+                else if (!t.open)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the map does not show: nothing was closed");
+                else if (q.frames > KILN_MAP_FRAMES)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN,
+                               "the map's menu did not reach its close decision in %u UI frames", KILN_MAP_FRAMES);
+                break;
+            case KILN_MAP_OP_SWITCH_TAB:
+                if (q.generation && q.generation != t.generation)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN, "the menu that showed is gone");
+                else if (!t.menu)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_OPEN, "the in-game menu does not show");
+                else if (q.frames > KILN_MAP_FRAMES)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the menu did not read its tab in %u UI frames",
+                               KILN_MAP_FRAMES);
+                break;
+            case KILN_MAP_OP_OPEN:
+                if (q.asked && t.open)
+                    done_locked(q, q.screen == KILN_MAP_SCREEN_MENU_TAB ? "the in-game menu shows its map tab"
+                                                                        : "the map shows");
+                else if (q.frames > KILN_MAP_FRAMES)
+                    end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_NOT_SEEN, "the game did not show the map in %u UI frames",
+                               KILN_MAP_FRAMES);
+                break;
+            default:
+                break;
+            }
+        }
+        uint32_t pending = 0;
+        std::vector<Req> keep;
+        for (Req& q : g_reqs)
+            if (!q.ended) {
+                keep.push_back(q);
+                ++pending;
+            }
+        g_reqs.swap(keep);
+        ended.swap(g_ended);
+        st.pending = pending;
+    }
+    {
+        std::lock_guard lk(map_mu());
+        g_state_latest = st;
+    }
+    for (Ended& e : ended) {
+        if (env().owner_alive && !env().owner_alive(e.owner)) continue;
+        if (!env().call_map_done || !env().call_map_done(e.done, &e.r, e.user))
+            logf(KILN_LOG_ERROR, "kiln.map: a map request's done callback faulted (request %llu)",
+                 static_cast<unsigned long long>(e.r.id));
+    }
+}
+
+// Puts the control's links in (install_map, after the view's): each part on its own when its feature resolved, is
+// qualified for this build and its values are sane; else off with the reason state() gives.
+void install_control() {
+    auto feature = [](const char* row, std::string* why) {
+        if (!env().row_available || !env().row_available(row)) {
+            *why = std::string(row) + " did not resolve on this build";
+            return false;
+        }
+        std::string q;
+        if (!env().qualified || !env().qualified(row, &q)) {
+            *why = q.empty() ? std::string(row) + " is not qualified for this build" : q;
+            return false;
+        }
+        return true;
+    };
+    uint32_t ops = 0;
+    uintptr_t site = 0;
+    if (feature(kCloseRow, &g_ctl.why_close)) {
+        if (!env().symbol("ui/HudMenuCloseTest", &site) || !site)
+            g_ctl.why_close = "map.close: ui/HudMenuCloseTest did not resolve";
+        else if (env().hook_mid(site, "map.close/HudMenuCloseTest", &on_close_test) != KILN_OK)
+            g_ctl.why_close = "map.close: hooking the menu's close decision failed";
+        else
+            ops |= 1u << KILN_MAP_OP_CLOSE;
+    }
+    if (feature(kTabsRow, &g_ctl.why_tabs)) {
+        // the tab numbers the game's tab keys pick (sigdb); Social is the one number in 0..tab_last no key captures
+        struct Need {
+            const char* name;
+            uint32_t tab;
+        };
+        const Need need[] = {{"map/tab.map", KILN_MAP_TAB_MAP},           {"map/tab.journal", KILN_MAP_TAB_JOURNAL},
+                             {"map/tab.crafting", KILN_MAP_TAB_CRAFTING}, {"map/tab.inventory", KILN_MAP_TAB_INVENTORY},
+                             {"map/tab.character", KILN_MAP_TAB_CHARACTER}, {"map/tab.skills", KILN_MAP_TAB_SKILLS}};
+        int64_t last = -1, none = -1;
+        bool ok = env().constant("map/menu.tab_last", &last) && env().constant("map/tab.none", &none) && last > 0 &&
+                  last < 32 && none > last;
+        uint32_t used = 0;
+        for (const Need& n : need) {
+            int64_t v = -1;
+            ok = ok && env().constant(n.name, &v) && v >= 0 && v <= last && !(used & (1u << v));
+            if (ok) {
+                used |= 1u << v;
+                g_ctl.tab_of[n.tab] = v;
+            }
+        }
+        if (ok)
+            for (int64_t v = 0; v <= last; ++v)
+                if (!(used & (1u << v))) g_ctl.tab_of[KILN_MAP_TAB_SOCIAL] = v;
+        g_ctl.tab_last = last;
+        if (!ok)
+            g_ctl.why_tabs = "map.tabs: the menu's tab numbers did not resolve or look wrong on this build";
+        else if (!env().symbol("ui/HudMenuTabRead", &site) || !site)
+            g_ctl.why_tabs = "map.tabs: ui/HudMenuTabRead did not resolve";
+        else if (env().hook_mid(site, "map.tabs/HudMenuTabRead", &on_tab_read) != KILN_OK)
+            g_ctl.why_tabs = "map.tabs: hooking the menu's tab read failed";
+        else
+            ops |= 1u << KILN_MAP_OP_SWITCH_TAB;
+    }
+    if (feature(kOpenRow, &g_ctl.why_open)) {
+        if (!env().symbol("ui/ConfirmUiApp", &g_ctl.ui_app) || !g_ctl.ui_app ||
+            !env().symbol("ui/EntityScreenToggle", &g_ctl.toggle) || !g_ctl.toggle ||
+            !env().symbol("ui/ConfirmFrameInsert", &site) || !site)
+            g_ctl.why_open = "map.open: UiApp, toggleHudScreen or GameUiFrame's insertion point did not resolve";
+        else if (!env().hud_value)
+            g_ctl.why_open = "map.open: no kiln.types to name the game's HUD screens";
+        else if (env().hook_mid(site, "map.open/GameUiFrameInsert", &on_insertion) != KILN_OK)
+            g_ctl.why_open = "map.open: hooking GameUiFrame's insertion point failed";
+        else
+            ops |= 1u << KILN_MAP_OP_OPEN;
+    }
+    huds_known();
+    g_ctl.ops = ops;
+    std::string why;
+    ops_now(&why);
+    logf(KILN_LOG_INFO, "kiln.map: map control: close %s, open %s, tabs %s (%s)",
+         ops & (1u << KILN_MAP_OP_CLOSE) ? "on" : "off", ops & (1u << KILN_MAP_OP_OPEN) ? "on" : "off",
+         ops & (1u << KILN_MAP_OP_SWITCH_TAB) ? "on" : "off", why.c_str());
+}
+
 void hk_map_frame(void* sys10, void* p2) {
     if (t_map) {  // a frame inside a frame (not seen): not collected on its own
         g_map_frame_next(sys10, p2);
@@ -161,6 +659,7 @@ void hk_map_frame(void* sys10, void* p2) {
     g_map_frame_next(sys10, p2);
     t_map = nullptr;
     publish_map(c, reinterpret_cast<uintptr_t>(sys10));
+    control_after_frame(c);
 }
 
 bool install_map(uint32_t list) {
@@ -211,6 +710,7 @@ bool install_map(uint32_t list) {
         return false;
     }
     logf(KILN_LOG_INFO, "kiln.map: the world map's view is read in each UI frame (clip %s)", g_ml.clip ? "on" : "off");
+    install_control();
     return true;
 }
 
@@ -238,11 +738,104 @@ KilnResult KILN_CALL map_view(KilnMapView* out) {
     }
 }
 
-const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view};
+
+KilnResult KILN_CALL map_state(KilnMapState* out) {
+    if (!out || out->size < sizeof(KilnMapState)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        KilnMapState st{};
+        st.size = sizeof st;
+        if (!env().client_side || !env().client_side()) {
+            std::snprintf(st.reason, sizeof st.reason, "the world map is a game client's");
+            std::memcpy(out, &st, sizeof st);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (!ensure_installed(kListMap)) {
+            std::snprintf(st.reason, sizeof st.reason, "kiln.map's view (map.view) is off on this build");
+            std::memcpy(out, &st, sizeof st);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        {
+            std::lock_guard lk(map_mu());
+            st = g_state_latest;
+        }
+        st.size = sizeof st;
+        std::string why;
+        st.ops = ops_now(&why);
+        std::snprintf(st.reason, sizeof st.reason, "%s", why.c_str());
+        {
+            std::lock_guard lk(ctl_mu());
+            uint32_t n = 0;
+            for (const Req& q : g_reqs) n += q.ended ? 0 : 1;
+            st.pending = n;
+        }
+        std::memcpy(out, &st, sizeof st);  // a larger caller struct keeps its tail
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, KilnMapDoneFn done, void* user,
+                                 uint64_t* id) {
+    if (id) *id = 0;
+    if (!owner || !req || !done || !id || req->size < sizeof(KilnMapRequest)) return KILN_ERR_INVALID_ARGUMENT;
+    if (req->op < KILN_MAP_OP_CLOSE || req->op > KILN_MAP_OP_CENTER) return KILN_ERR_INVALID_ARGUMENT;
+    if (req->op == KILN_MAP_OP_OPEN && req->screen != KILN_MAP_SCREEN_STANDALONE && req->screen != KILN_MAP_SCREEN_MENU_TAB)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (req->op == KILN_MAP_OP_SWITCH_TAB && (req->tab < KILN_MAP_TAB_MAP || req->tab > KILN_MAP_TAB_SOCIAL))
+        return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
+        if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        if (!ensure_installed(kListMap)) return KILN_ERR_UNAVAILABLE;
+        if (req->op == KILN_MAP_OP_CENTER || !(ops_now(nullptr) & (1u << req->op))) return KILN_ERR_UNAVAILABLE;
+        if (req->op == KILN_MAP_OP_SWITCH_TAB && (req->tab == KILN_MAP_TAB_SOCIAL || game_tab(req->tab) < 0))
+            return KILN_ERR_UNAVAILABLE;  // Social: the game offers it only in some sessions (its gate is not mapped)
+        if (req->op == KILN_MAP_OP_OPEN && req->screen == KILN_MAP_SCREEN_MENU_TAB &&
+            !(ops_now(nullptr) & (1u << KILN_MAP_OP_SWITCH_TAB)))
+            return KILN_ERR_UNAVAILABLE;
+        KilnUiScreen s{};
+        s.size = sizeof s;
+        if (!env().thread_id || !env().screen || !env().screen(&s) || !s.ui_thread || env().thread_id() != s.ui_thread)
+            return KILN_ERR_WRONG_THREAD;
+        std::lock_guard lk(ctl_mu());
+        uint32_t open = 0;
+        for (const Req& q : g_reqs) open += q.ended ? 0 : 1;
+        if (open >= KILN_MAP_REQUESTS) return KILN_ERR_BUFFER_TOO_SMALL;
+        Req q;
+        q.id = g_next_id++;
+        q.owner = owner;
+        q.done = done;
+        q.user = user;
+        q.op = req->op;
+        q.screen = req->screen;
+        q.tab = req->tab;
+        q.session = req->session;
+        q.generation = req->generation;
+        q.made_ms = env().tick_ms ? env().tick_ms() : 0;
+        g_reqs.push_back(q);
+        *id = q.id;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request};
 
 }  // namespace
 
 const KilnMapApi* map_table() { return &g_map_api; }
+
+void map_owner_retired(KilnOwner owner) {
+    std::lock_guard lk(ctl_mu());
+    for (Req& q : g_reqs)
+        if (q.owner == owner) q.ended = true;  // without a call
+    std::vector<Ended> keep;
+    for (Ended& e : g_ended)
+        if (e.owner != owner) keep.push_back(e);
+    g_ended.swap(keep);
+}
 
 void map_reset_for_tests() {
     reset_for_tests();
@@ -250,8 +843,25 @@ void map_reset_for_tests() {
     g_map_frame_next = nullptr;
     g_map_draw_next = nullptr;
     t_map = nullptr;
-    std::lock_guard lk(map_mu());
-    g_map_latest = KilnMapView{};
+    {
+        std::lock_guard lk(map_mu());
+        g_map_latest = KilnMapView{};
+        g_state_latest = KilnMapState{};
+    }
+    std::lock_guard lk(ctl_mu());
+    g_reqs.clear();
+    g_ended.clear();
+    g_next_id = 1;
+    g_tr = Track{};
+    g_generations = 0;
+    g_ctl.ops = 0;
+    g_ctl.why_close.clear();
+    g_ctl.why_tabs.clear();
+    g_ctl.why_open.clear();
+    g_ctl.ui_app = g_ctl.toggle = 0;
+    for (int64_t& v : g_ctl.tab_of) v = -1;
+    g_ctl.tab_last = -1;
+    g_ctl.hud_ingame = g_ctl.hud_map = g_ctl.hud_menu = -1;
 }
 
 }  // namespace kiln::uivalues
