@@ -6,6 +6,12 @@
 // Blur: the copy -> 1/2 (decoded, soft-clipped) -> 1/4 -> 1/8 -> Gaussian across -> Gaussian down + the look + the swapchain's encoding
 // -> 1/4 -> 1/2 -> the swapchain image (blended by the fade's weight while it fades). Levels are RGBA16F; two images at 1/8, one at 1/4
 // and one at 1/2, each reused on the way up. Dim: one full-size step from the copy. shaders/backdrop.hlsl has the steps.
+//
+// Smoothing (since 0.2.0-dev.32.11): a third image at 1/8 keeps last frames' result of "Gaussian down + the look": each frame's is blended
+// into it by 1 - exp(-dt / 0.6 s) (fixed-function blending with a blend constant, the shader's steps unchanged; backdrop.h's Settle), and
+// the way up reads it, so lightning or a flicker behind the menu drifts in slowly. Written over at a new showing, after new images (a
+// resize, a device that went away, a release while idle) and after a frame drawn without the blur. Only the backdrop's own images change:
+// the game's frame and the screen effects are as before.
 #pragma once
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
@@ -69,6 +75,9 @@ public:
     // the least, whatever its clocks did.
     bool window(float* least) const;
     void forget_times();
+    // The smoothing's time constant in seconds (0: off, every frame its own blur), from any thread; it applies from the next frame.
+    void set_smoothing(float seconds);
+    float smoothing() const;
 
     // What only this swapchain needs (the levels, the sets, the timestamps): before the frame's copy goes. Keeps the device's objects.
     void destroy_swapchain();

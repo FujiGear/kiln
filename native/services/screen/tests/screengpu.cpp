@@ -619,6 +619,8 @@ void sg_bench(int on) { g_bench = on != 0; }
 // The low-end rule's budget (ms): tiny makes every GPU too slow.
 void sg_backdrop_budget(float ms) { g_pass->set_backdrop_budget(ms); }
 int sg_backdrop_aside(void) { return g_pass->backdrop_stepped_aside() ? 1 : 0; }
+// The blur's smoothing (kiln/config/screen.json "backdropSmoothing"): its time constant in seconds, 0 off.
+void sg_backdrop_smoothing(float seconds) { g_pass->set_backdrop_smoothing(seconds); }
 // on: the swapchain's format reads as one the device cannot blend into (vkGetPhysicalDeviceFormatProperties), for the next build.
 void sg_no_blend(int on) { g_no_blend = on != 0; }
 // off, blur, the median GPU time of the frames with a backdrop (ms, the pass's own timestamps), frames; reason into `reason`.
@@ -783,6 +785,11 @@ void sg_new_pass(void) {
 }
 
 int sg_release(void) { return g_pass->release_when_idle() ? 1 : 0; }
+// The game's device goes away (kiln.ui's gone with no swapchain) and, at the next frame, the same pass builds again on it.
+void sg_device_gone(void) {
+    vkQueueWaitIdle(g_queue);
+    g_pass->gone(g_dev, nullptr);
+}
 
 // off, ready, transfer, frames, skipped, pipeline_ms; reason into `reason`.
 void sg_status(int* off, int* ready, int* transfer, uint64_t* frames, uint64_t* skipped, double* pipeline_ms, char* reason, int cap) {
