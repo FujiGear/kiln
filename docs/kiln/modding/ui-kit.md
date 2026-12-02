@@ -26,8 +26,11 @@ in your project ([analyzers.md](analyzers.md#kilnx033)):
 </PropertyGroup>
 ```
 
-A mod built with the 0.2.0-dev.32.9 dev kit (or later) asks for that release's mod API, so an older Kiln, which has no
-`UiKit`, refuses to load it instead of failing at the first call.
+## Which Kiln you need
+
+A mod built with the 0.2.0-dev.32.9 dev kit (or later) declares `"apiVersion": "0.2.37"`, so an older Kiln, which has no
+`UiKit`, refuses to load it instead of failing at the first call. Add `"kiln": ">=0.2.0-dev.32.9"` to the manifest's
+`dependencies` too, so players see the floor in plain words ([manifest.md](manifest.md#versions-and-ranges)).
 
 ## The window
 

@@ -8,12 +8,12 @@ Three NuGet packages, built into a local feed by `KILN_OUT=… managed/Kiln.Sdk/
 | `Kiln.Sdk` | MSBuild SDK (`Sdk/Sdk.props`, `Sdk/Sdk.targets`, `Sdk/Kiln.Mod.targets`) and its task `tasks/net10.0/Kiln.Sdk.Tasks.dll`; the Roslyn analyzers and the game-id generator (`analyzers/dotnet/cs/`); the native SDK (`native/`) |
 | `Kiln.Templates` | `dotnet new kiln-mod` and the other kinds in [Templates](#templates) |
 
-All three carry one version, a new one every pack. `managed/Kiln.Sdk/Sdk/Kiln.Version.props` holds the base (today 0.2.0,
-matching the mod API `Kiln.Mods.ApiVersion`); `pack.sh` adds the rest:
+All three carry one version, a new one every pack. `managed/Kiln.Sdk/Sdk/Kiln.Version.props` holds the base (today 0.2.0; the mod API,
+`Kiln.Mods.RuntimeApiVersion`, is 0.2.37 in 0.2.0-dev.32.9); `pack.sh` adds the rest:
 
 | Built by | Version | Example |
 |---|---|---|
-| `tools/release/release.sh` (sets `KILN_SDK_VERSION`) | the release's | `0.2.0-dev.30.6` |
+| `tools/release/release.sh` (sets `KILN_SDK_VERSION`) | the release's | `0.2.0-dev.32.9` |
 | `pack.sh` in a working tree | `<base>-dev.local.<yyyymmdd>.<hhmmss>` (UTC) | `0.2.0-dev.local.20261106.185929` |
 
 NuGet keeps a package by id and version and never fetches that version again, so a package re-packed under the same
@@ -23,7 +23,7 @@ project made with `dotnet new` restores exactly the packages of that pack.
 
 ## A mod project
 ```xml
-<Project Sdk="Kiln.Sdk/0.2.0-dev.30.6">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.9">
   <PropertyGroup>
     <KilnModId>my-mod</KilnModId>
     <Version>1.0.0</Version>
@@ -34,7 +34,7 @@ project made with `dotnet new` restores exactly the packages of that pack.
   </ItemGroup>
 </Project>
 ```
-Use the full version of the MDK pack you installed (for example `0.2.0-dev.30.6`), not the API base `0.2.0`.
+Use the full version of the MDK pack you installed (for example `0.2.0-dev.32.9`), not the API base `0.2.0`.
 The SDK sets `net10.0`, nullable, implicit usings, `EnableDynamicLoading`, no runtimeconfig/deps files; references
 Kiln.Api and the listed services with `ExcludeAssets=runtime` (they come from `kiln/host` at run time and are never
 copied); copies NuGet dependencies next to the mod (they load into the mod's own context).
@@ -46,7 +46,7 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnModName` | `AssemblyName` | `name` |
 | `Version` | 1.0.0 | `version` |
 | `Authors`, `Description`, `PackageLicenseExpression`, `PackageProjectUrl` | | `authors`, `description`, `license`, `url` |
-| `KilnApiVersion` | the SDK's (0.2.29) | `apiVersion` |
+| `KilnApiVersion` | the SDK's (0.2.37 in 0.2.0-dev.32.9) | `apiVersion` |
 | `KilnSide` | server; `both` when `KilnServices` has `Blocks` | `side` |
 | `KilnClients` | from the side: server `none`, otherwise `mod`; with `Blocks` in `KilnServices`, what the blocks need ([blocks.md](blocks.md)) | `clients`: what joining players need (`none`, `kiln`, `mod`; manifest.md) |
 | `KilnEntryType` | | `entryType` |

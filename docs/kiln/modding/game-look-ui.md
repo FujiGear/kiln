@@ -25,8 +25,8 @@ use until you opt in ([analyzers.md](analyzers.md#kilnx033)). Names and token se
 </PropertyGroup>
 ```
 
-A mod built with this release's dev kit asks for mod API 0.2.35, so older Kilns refuse to load it. Nothing you already
-call changed its name or its arguments.
+A mod built with the 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35 (the 0.2.0-dev.32.9 kit asks for 0.2.37), so older
+Kilns refuse it. Nothing you already call changed its name or its arguments.
 
 ## What your windows look like
 
