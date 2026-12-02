@@ -158,6 +158,33 @@ class ServerBuild(unittest.TestCase):
             self.assertEqual(self.want["free_packet"], self.call_target(hits[0] + 7))
 
 
+    def test_no_branch_lands_inside_the_patched_bytes(self):
+        # kiln.hooks writes a 5-byte jmp over each mid site, or 14 bytes when no memory is near the exe: no rel32 call,
+        # jmp or jcc anywhere in .text, and no rel8 branch of the loop, may target a byte after the first of those 14
+        import re
+        img, text, base = self.image.img, self.image.text, self.image.text_va
+        windows = [(self.want[n] + 1, self.want[n] + 14) for n in ("SessionReceiveEntry", "SessionReceiveNext")]
+        bad = []
+        for m in re.finditer(rb"[\xe8\xe9]", text):
+            i = m.start()
+            if i + 5 <= len(text):
+                tgt = base + i + 5 + struct.unpack_from("<i", text, i + 1)[0]
+                bad += [(base + i, tgt) for a, b in windows if a <= tgt < b]
+        for m in re.finditer(rb"\x0f[\x80-\x8f]", text):
+            i = m.start()
+            if i + 6 <= len(text):
+                tgt = base + i + 6 + struct.unpack_from("<i", text, i + 2)[0]
+                bad += [(base + i, tgt) for a, b in windows if a <= tgt < b]
+        loop = self.want["SessionReceiveLoop"]
+        for i in range(loop, self.want["SessionReceiveExit"]):
+            if img[i] in range(0x70, 0x80) or img[i] == 0xEB:
+                tgt = i + 2 + struct.unpack_from("<b", img, i + 1)[0]
+                # a byte that only looks like a rel8 branch is no branch: only targets inside a window count, and
+                # those are reported for a look
+                bad += [(i, tgt) for a, b in windows if a <= tgt < b and img[i - 1] not in (0x0F,)]
+        self.assertEqual([], [(hex(a), hex(t)) for a, t in bad])
+
+
 class Server27054986(ServerBuild):
     sha = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"
 
