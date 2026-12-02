@@ -15,6 +15,7 @@
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />
     <InternalsVisibleTo Include="Kiln.Sdk.Tests" />
     <!-- ClientSkillRequestTests: the kiln.client.skill_input binding byte for byte -->
+    <!-- /talents grant's rights (TalentCommands.MayGrant: players.admin_rights) -->
     <InternalsVisibleTo Include="Kiln.Players.Tests" />
   </ItemGroup>
   <ItemGroup>

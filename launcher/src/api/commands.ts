@@ -1267,8 +1267,9 @@ export interface SaveBackup {
   files: number;
   bytes: number;
   /** (0.2.0-dev.32.8) Reason launch: the start it was made before runs without Kiln's mods (vanilla, no-mods, an unverified
-   *  build with policy verified-only), or may ("ask": an unverified build, policy ask, no Continue from the launcher). */
-  withoutMods?: "vanilla" | "no-mods" | "unverified" | "ask" | null;
+   *  build with policy verified-only), or may ("ask": an unverified build, policy ask, no Continue from the launcher).
+   *  (0.2.0-dev.32.9) "safe-idle": a dedicated server's Kiln without its symbol definitions (server backups only). */
+  withoutMods?: "vanilla" | "no-mods" | "unverified" | "ask" | "safe-idle" | null;
 }
 export interface EditorSaveFile {
   path: string;
@@ -1454,7 +1455,9 @@ export interface ServerBackup {
   name: string;
   created: string;
   bytes: number;
-  source: "kilnctl" | "kiln";
+  /** (0.2.0-dev.32.9) "mods-off": made by a start whose world loads without Kiln's mods (the save and Kiln's world
+   *  records; restored with the server stopped). */
+  source: "kilnctl" | "kiln" | "mods-off";
 }
 export interface ServerQuery {
   name: string;

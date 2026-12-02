@@ -259,6 +259,16 @@ internal static class TalentCommands
         }
     }
 
+    /// <summary>kiln.players' row for the writes the game's admin bit chooses (0.2.0-dev.32.9; class 3 in
+    /// sigdb/capabilities/players.json): players.admin only reads the bit, a grant it allows waits for this row.</summary>
+    internal const string AdminRights = "players.admin_rights";
+
+    /// <summary>Whether <paramref name="source"/> may give talent points: the console and remote tools by their admin
+    /// rights (<see cref="Commands.IsAdmin"/>, so a level-capped tool may not); a player by the game's admin bit
+    /// (<paramref name="gameAdmin"/>), and only while <see cref="AdminRights"/> is on.</summary>
+    internal static bool MayGrant(CommandSource source, bool gameAdmin) =>
+        source.IsPlayer ? gameAdmin && Capabilities.Is(AdminRights) : Commands.IsAdmin(source);
+
     private static void Run(CommandContext c)
     {
         var trees = Skills.Trees;
@@ -284,7 +294,8 @@ internal static class TalentCommands
         var op = c.Count > 1 ? c.Args[1].ToLowerInvariant() : "";
         if (op == "grant")
         {
-            if (!c.Source.IsPlayer || Players.Find(player)?.IsAdmin == true || c.Source.Kind != CommandSourceKind.Player)
+            var gameAdmin = c.Source.IsPlayer && Players.Find(player)?.IsAdmin == true;
+            if (MayGrant(c.Source, gameAdmin))
             {
                 var n = int.TryParse(c.ArgOrDefault(2), out var v) ? v : 1;
                 var target = c.Count > 3 ? Players.Find(c.Args[3])?.Entity ?? default : player;
@@ -295,7 +306,8 @@ internal static class TalentCommands
                 }
                 c.Reply($"{tree.Id}: {Skills.Grant(tree.Id, target, n)}");
             }
-            else c.Reply("only admins can grant talent points");
+            else c.Reply(gameAdmin ? $"only admins can grant talent points; the game's admin bit gives no rights now: {Capabilities.Why(AdminRights)}"
+                : "only admins can grant talent points");
             return;
         }
         if (!c.Source.IsPlayer || player.IsNone)

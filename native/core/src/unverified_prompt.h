@@ -12,6 +12,10 @@
 
 namespace kiln {
 
+// Which answer has the focus when the question opens, so Enter (or a controller's A) gives it: Yes, continue with mods
+// (owner 2026-12-01, 0.2.0-dev.32.9; No was the default from 0.2.0-dev.32.6). boot.cpp maps it to MB_DEFBUTTON1.
+inline constexpr bool kUnverifiedPromptDefaultYes = true;
+
 inline std::string unverified_prompt_text(std::string_view sha256) {
     std::string text = "This game version is not verified by Kiln yet (build ";
     text.append(sha256.substr(0, 8));

@@ -305,7 +305,11 @@ local servers). It holds the shared admin session while the server runs.
   savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the current save and
   `kiln/data/worlds` move to `<backup_dir>/before-restore-<stamp>/` first. While running, a Kiln.Saves backup is staged
   for the next start (`backup_restore`); tarballs need a stopped server. Steam servers keep tarballs in
-  `<data>/backups/servers/<id>/`, never inside the Steam library.
+  `<data>/backups/servers/<id>/`, never inside the Steam library. Since 0.2.0-dev.32.9 a third kind, marked "before
+  mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
+  ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
+  It is restored only with the server stopped, file by file and all or nothing, after a backup of what it replaces
+  (listed as `before-restore-<stamp>`).
 - **modpack**: [modpacks.md](modpacks.md).
 - **admin/**: the admin pages over `AdminHub` ([admin-pages.md](admin-pages.md)).
 

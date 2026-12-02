@@ -126,7 +126,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_players.h:34",
-        "native/services/players/players.cpp:873-900"
+        "native/services/players/players.cpp:875-902"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -247,14 +247,80 @@
         ]
       },
       "api": [
-        "Players.IsAdmin"
+        "Players.IsAdmin",
+        "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:889-892",
-        "native/services/players/players.cpp:345"
+        "native/services/players/players.cpp:891-894",
+        "native/services/players/players.cpp:347"
       ],
       "confidence": "checked",
-      "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check)"
+      "note": "the admin bit read from BasicPlayerInfos (info.stride must be 0xA0, a compiled-in check); players/IsAdmin is only the pattern its constants are captured from (never called or hooked). Split 12-01 (owner: read vs write): this row only reads and reports the bit (Player.IsAdmin, Kiln.Admin's player list). A write the bit chooses waits for a write row that lists players.admin: players.admin_rights (class 3) for EMF's admin commands and mod messages and Kiln.Skills' /talents grant, which check it in code; kiln.gameplay and kiln.gameplay.protect for zones and protected objects that let admins in. Kick and ban are players.kick and players.bans (class 3) and do not read the bit."
+    },
+    "players.admin_rights": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.players"
+        ],
+        "features": [
+          "players.admin"
+        ]
+      },
+      "writes": [
+        {
+          "what": "EMF commands run with admin rights and EMF mod messages arrive with from.admin when the game's admin bit says so (game_admin, through commands_is_admin for the messages): a read that chooses a write path; refused while this row is off",
+          "constants": [
+            "players/info.admin",
+            "players/info.stride",
+            "players/info.handle",
+            "players/info.max_index"
+          ],
+          "literals": [
+            "native/services/players/players.cpp:342 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:346 the entry names its entity at +0 (not info.handle)"
+          ],
+          "at": "native/plugins/emf/src/commands.cpp:241"
+        },
+        {
+          "what": "Kiln.Skills' /talents grant by a player whose game admin bit is set (TalentCommands.MayGrant): the bit chooses the grant; refused while this row is off",
+          "constants": [
+            "players/info.admin",
+            "players/info.stride",
+            "players/info.handle",
+            "players/info.max_index"
+          ],
+          "literals": [
+            "native/services/players/players.cpp:342 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
+            "native/services/players/players.cpp:346 the entry names its entity at +0 (not info.handle)"
+          ],
+          "at": "managed/services/Kiln.Skills/TreeNet.cs:269"
+        }
+      ],
+      "api": [
+        "Player.IsAdmin (for a decision on a write)",
+        "EmfCommandSender.admin",
+        "EmfNetFrom.admin",
+        "/talents grant"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:948",
+        "native/services/players/players.cpp:1011",
+        "native/plugins/emf/src/commands.cpp:234",
+        "native/plugins/emf/src/commands.cpp:413",
+        "native/plugins/emf/src/commands.cpp:554",
+        "native/plugins/emf/src/api_net.cpp:267",
+        "native/plugins/emf/src/net/net_service.cpp:270",
+        "managed/services/Kiln.Skills/TreeNet.cs:298"
+      ],
+      "confidence": "checked",
+      "note": "Split from players.admin 12-01 (owner: read vs write). kiln.players reports it on while the bit can be read and off with players.admin's reason otherwise; a build-record hold of this name turns it off while players.admin still reports the bit. The game's admin bit gives rights only through it: EMF's game_admin (its chat commands and the mod messages' from.admin, not the admins listed in emf_core.ini nor a hosting game's own player) and Kiln.Skills' /talents grant. Kiln.Chat's admin commands go by the user group's kick and ban right and permissions.json, not the bit. The read's layout is compiled in (the literals), so a port alone never turns this row on."
     },
     "players.aim": {
       "kind": "managed-row",
@@ -507,8 +573,8 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:873-888",
-        "native/services/players/players.cpp:214-218"
+        "native/services/players/players.cpp:875-890",
+        "native/services/players/players.cpp:216-220"
       ],
       "confidence": "checked",
       "note": "reads the server's player records (copied, every read offset checked inside the copy and the stride); players/RegisterSingleton is detoured only to note the singleton (calls on, result unchanged: see players.singleton_map)"
@@ -560,16 +626,16 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:970"
+          "at": "native/services/players/players.cpp:1004"
         }
       ],
       "api": [
         "Players"
       ],
       "evidence": [
-        "native/services/players/players.cpp:214-218",
-        "native/services/players/players.cpp:893-897",
-        "native/services/players/players.cpp:968-972"
+        "native/services/players/players.cpp:216-220",
+        "native/services/players/players.cpp:895-899",
+        "native/services/players/players.cpp:1002-1006"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"

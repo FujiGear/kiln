@@ -64,8 +64,8 @@ disables that feature only. The same file resolves on build 1273043 (`world.stor
 (0xE179C0) without edits; `tools/sigport/sigdb_check.py` runs the resolver offline against any exe.
 
 Kiln verifies the executable against its side's sigdb build record. With the default `ask` policy, an unverified
-client shows a warning before loading mods. Yes enables the mods for that launch and No starts the game with
-Kiln idle. Dedicated servers warn in the console and `kiln.log` and continue. `any` skips the client prompt.
+client shows a warning before loading mods. Yes (the default button since 0.2.0-dev.32.9) enables the mods for that
+launch and No starts the game with Kiln idle. Dedicated servers warn in the console and `kiln.log` and continue. `any` skips the client prompt.
 `verified-only` keeps Kiln idle on unverified builds. Build-record holds apply in every policy.
 
 ## Tick model

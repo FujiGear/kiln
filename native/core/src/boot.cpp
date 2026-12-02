@@ -195,11 +195,13 @@ void start_proxy_chain_after_failure() noexcept {
     }
 }
 
-// The owner's question, then what No does to a modded world and where a backup comes from (unverified_prompt.h).
+// The owner's question, then what No does to a modded world and where a backup comes from (unverified_prompt.h). Yes has
+// the focus, so Enter continues with mods (kUnverifiedPromptDefaultYes, owner 2026-12-01).
 bool ask_unverified_build(const std::string& sha256) {
     const auto text = to_wide(unverified_prompt_text(sha256));
+    const UINT default_button = kUnverifiedPromptDefaultYes ? MB_DEFBUTTON1 : MB_DEFBUTTON2;
     return MessageBoxW(nullptr, text.c_str(), L"Kiln",
-                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
+                       MB_YESNO | MB_ICONWARNING | default_button | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
 }
 
 void warn_unverified_build(uint32_t side, const std::string& sha256) {

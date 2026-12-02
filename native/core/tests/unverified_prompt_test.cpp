@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Host test of Kiln's question on a game build it has not verified (src/unverified_prompt.h, shown by boot.cpp
 // ask_unverified_build): the owner's question as written, then what No does to a modded world and where a backup is
-// (0.2.0-dev.32.8, idle-dataloss). Built and run by test-unverified-prompt.sh.
+// (0.2.0-dev.32.8, idle-dataloss), and Yes as the default answer (0.2.0-dev.32.9). Built and run by
+// test-unverified-prompt.sh.
 #include "unverified_prompt.h"
 
 #include <cstdio>
@@ -33,6 +34,8 @@ int main() {
     // no backup can be made before the game's own question: only a launcher start makes one
     check(has(text, "Only a start from Kiln's launcher backs up your saves first."), "where a backup comes from");
     check(text.find('\r') == std::string::npos, "MessageBoxW breaks lines at \\n");
+    // Enter gives Yes: the question opens with Yes focused (owner 2026-12-01, 0.2.0-dev.32.9)
+    check(kiln::kUnverifiedPromptDefaultYes, "Yes is the default answer");
     // a short or empty hash never throws
     check(has(kiln::unverified_prompt_text("abc"), "(build abc)."), "a short hash as it is");
     check(has(kiln::unverified_prompt_text(""), "(build )."), "an empty hash");

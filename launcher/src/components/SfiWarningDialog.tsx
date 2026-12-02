@@ -1,15 +1,20 @@
 // the warning before Play: what will not run this start, for the player to read before
 // the game opens. One dialog at a time (shell/sfiWarnings.ts holds the queue); Cancel has the focus and is the default
 // (Enter on it, Escape, a click beside the dialog, the Deck's B all cancel); only "Continue without these mods"
-// confirms. Every warning is listed in full in a scrolling list the keyboard can reach; advisories (shown, never
-// acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
+// confirms. The unverified-build question is the one exception: Continue (with mods) has the focus, so Enter or the
+// Deck's A continues, as Yes does in the game's own question (owner 2026-12-01, 0.2.0-dev.32.9); Escape, a click beside
+// it and B still cancel. Every warning is listed in full in a scrolling list the keyboard can reach; advisories (shown,
+// never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
 import { useGames } from "../api/hooks";
 import type { Preflight } from "../api/commands";
 import { Banner, Button, Modal } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
 import { advisoryText, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
+import type { StartAsk } from "../shell/sfiWarnings";
 import { WithoutModsNote } from "./WithoutModsNote";
+
+type StartWarningKind = StartAsk["kind"];
 
 function Body({ p, round }: { p: Preflight; round: number }) {
   const t = useT();
@@ -61,6 +66,37 @@ export function BuildWarning({ build }: { build: string }) {
   );
 }
 
+/** Whether Continue is the dialog's default answer (focused first: Enter, the Deck's A): only on the unverified-build
+ *  question, whose Continue starts with mods (owner 2026-12-01). Every other warning defaults to Cancel. */
+export function continueIsDefault(kind: StartWarningKind): boolean {
+  return kind === "unverified-build";
+}
+
+/** The desktop dialog's two buttons, the default one focused first and styled as the main action. */
+export function WarningButtons({ kind, continueLabel, answer }: { kind: StartWarningKind; continueLabel: string; answer: (yes: boolean) => void }) {
+  const t = useT();
+  const yesFirst = continueIsDefault(kind);
+  return (
+    <>
+      <Button data-autofocus={yesFirst ? undefined : ""} onClick={() => answer(false)} data-testid="sfi-warning-cancel">{t("common.cancel")}</Button>
+      <Button variant={yesFirst ? "primary" : "danger"} data-autofocus={yesFirst ? "" : undefined} onClick={() => answer(true)}
+        data-testid="sfi-warning-continue">{continueLabel}</Button>
+    </>
+  );
+}
+
+/** The Deck dialog's two buttons: the default one has the first focus (A presses it) and the primary style. */
+export function DeckWarningButtons({ kind, continueLabel, answer }: { kind: StartWarningKind; continueLabel: string; answer: (yes: boolean) => void }) {
+  const t = useT();
+  const yesFirst = continueIsDefault(kind);
+  return (
+    <>
+      <DeckButton autoFocus={!yesFirst} onClick={() => answer(false)}>{t("common.cancel")}</DeckButton>
+      <DeckButton primary={yesFirst} danger={!yesFirst} autoFocus={yesFirst} onClick={() => answer(true)}>{continueLabel}</DeckButton>
+    </>
+  );
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
@@ -72,16 +108,14 @@ export function SfiWarningHost() {
   const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
   return (
     <Modal key={ask.id} open title={title} onClose={no} width={600}
-      footer={<>
-        <Button data-autofocus onClick={no} data-testid="sfi-warning-cancel">{t("common.cancel")}</Button>
-        <Button variant="danger" onClick={() => ask.answer(true)} data-testid="sfi-warning-continue">{continueLabel}</Button>
-      </>}>
+      footer={<WarningButtons kind={ask.kind} continueLabel={continueLabel} answer={ask.answer} />}>
       {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Modal>
   );
 }
 
-/** The Deck's dialog (mounted once in DeckApp): B cancels, A presses the focused button, Cancel focused first. */
+/** The Deck's dialog (mounted once in DeckApp): B cancels, A presses the focused button, Cancel focused first (Continue
+ *  on the unverified-build question, continueIsDefault). */
 export function DeckSfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
@@ -92,10 +126,7 @@ export function DeckSfiWarningHost() {
   const continueLabel = t(unverified ? "gameStart.continue" : "sfBackend.startWarning.continue");
   return (
     <Dialog key={ask.id} name="sfi-warning" title={title} onClose={no} backLabel={t("common.cancel")} wide
-      buttons={<>
-        <DeckButton autoFocus onClick={no}>{t("common.cancel")}</DeckButton>
-        <DeckButton danger onClick={() => ask.answer(true)}>{continueLabel}</DeckButton>
-      </>}>
+      buttons={<DeckWarningButtons kind={ask.kind} continueLabel={continueLabel} answer={ask.answer} />}>
       {unverified ? <BuildWarning build={ask.build} /> : <Body p={ask.preflight} round={ask.round} />}
     </Dialog>
   );
