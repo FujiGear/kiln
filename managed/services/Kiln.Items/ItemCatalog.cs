@@ -55,6 +55,11 @@ internal static unsafe class ItemCatalog
     /// <summary>The English name of a game item in the catalog Kiln ships (Data/items.tsv), or null. Any thread.</summary>
     public static string? ShippedName(uint id) => ShippedNames().TryGetValue(id, out var s) && s.Name.Length > 0 ? s.Name : null;
 
+    /// <summary>Whether the catalog Kiln ships (Data/items.tsv) has this item, named or not (since 0.2.0-dev.32.9 an entry
+    /// whose name column is its debug name has no <see cref="ShippedName"/>: ask this to know the id is a game item). Any
+    /// thread.</summary>
+    public static bool Ships(uint id) => ShippedNames().ContainsKey(id);
+
     public static IReadOnlyList<ItemInfo> Load(ItemsNative.Table* t)
     {
         if (t == null) return _all;

@@ -112,7 +112,9 @@ The rules:
   apart (`chincurtain` is "Chin Curtain"). With no style left: the part alone, "Body: Chest" for a body part.
 
 Kiln's shipped item list writes the debug name where the game has no text for an item; Kiln reads that as no name (since
-0.2.0-dev.32.9; before, such an item's `DisplayName` was its debug name, `Catalog`), so the derived name answers.
+0.2.0-dev.32.9; before, such an item's `DisplayName` was its debug name, `Catalog`), so the derived name answers
+(`DisplayNameSource.Derived`), and `Items.DisplayName` / `Items.DisplayNameIn` answer null for it, as for any item Kiln
+knows no name of. Lookups by the debug name (`Items.Lookup`, a setting's item) find it as before.
 
 Its unit tests run every name of Kiln's shipped item list; a run over a client catalog's item, perk, recipe, workshop,
 boss, place and template names and Kiln's creature catalog (9,994 names) gave no empty one.

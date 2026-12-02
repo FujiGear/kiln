@@ -46,6 +46,27 @@ public sealed class ShippedCatalogTests
         }
         Assert.InRange(placeholders, 100, 400);
         Assert.Equal("Beard: Full", ItemNames.Of(3039438419, ItemCatalog.ShippedName(3039438419), "VC_Beard01_full").Name);
+        // still an item of the list (a setting's item number, SettingItems.LookupItem)
+        Assert.True(ItemCatalog.Ships(3039438419));
+        Assert.False(ItemCatalog.Ships(1));
+    }
+
+    // every entry without a name of its own (the character looks and the 115 others: test and retired items, build-tool
+    // presets, abilities) gets a readable derived name: never its debug name, never empty, no underscores, the same each time
+    [Fact]
+    public void An_entry_without_a_name_gets_a_readable_derived_one()
+    {
+        foreach (var (id, debug) in ItemCatalog.ShippedDebugNames())
+        {
+            if (ItemCatalog.ShippedName(id) is not null) continue;
+            var (name, source) = ItemNames.Of(id, null, debug);
+            Assert.Equal(DisplayNameSource.Derived, source);
+            Assert.False(string.IsNullOrWhiteSpace(name), debug);
+            Assert.NotEqual(debug, name);
+            Assert.DoesNotContain('_', name);
+            Assert.Equal(name, ItemNames.Of(id, null, debug).Name);
+        }
+        Assert.Equal("Climbing Claws", ItemNames.Of(1549647644, null, "Tool_ClimbingClaws").Name);
     }
 
     [Fact]

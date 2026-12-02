@@ -221,7 +221,8 @@ internal static class SettingItems
         var numeric = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
             ? uint.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out raw)
             : uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out raw);
-        if (numeric) return raw != 0 && (ItemCatalog.ShippedName(raw) is not null || Items.DisplayName(new ItemId(raw)) is not null) ? new ItemId(raw) : null;
+        // (ItemCatalog.Ships: an item of the shipped list without a name of its own, a character look, is an item too)
+        if (numeric) return raw != 0 && (ItemCatalog.Ships(raw) || Items.DisplayName(new ItemId(raw)) is not null) ? new ItemId(raw) : null;
         var debug = Volatile.Read(ref _debug);
         if (debug is null)
         {
