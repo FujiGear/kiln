@@ -162,9 +162,10 @@ for (var i = 0; i < slots.Count; i++)
 ```
 
 `k.ItemSlot` plays no sound (`Hit` does) and lays nothing out. The corner is a count or a short word ("Split") on a dark
-plate in the slot's bottom right corner; `UiKit.CountText(count)` makes a count short enough for it (9,999, then 12.4k,
-3.1M), in the player's culture. It is a new string each call: keep it while the count stays the same. `rarity:` tints the
-slot, `disabled: true` dims it.
+plate in the slot's bottom right corner, at the player's text scale while the slot holds it and smaller where it would
+not (never cut: a cut count reads as another number); `UiKit.CountText(count)` makes a count short enough for it (9,999,
+then 12.4k, 3.1M), in the player's culture. It is a new string each call: keep it while the count stays the same.
+`rarity:` tints the slot, `disabled: true` dims it.
 
 ## The window's foot
 

@@ -869,19 +869,29 @@ void slot_body(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, flo
 }
 
 // item_slot_look's corner: `text` on a dark plate in the slot's bottom right corner (the game's inventory count), kept
-// inside the slot.
+// inside the slot. The player's text scale grows it only as far as the slot holds it: past that the words get smaller
+// instead, since a count cut at the slot's edge reads as another number ("2.4k" for "12.4k").
 void slot_corner(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, float y1, KilnStr text, float a) {
     const size_t n = len_of(text);
     if (!n) return;
-    float tw = 0, th = 0;
-    w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, n, geo::kCornerText, &tw, &th);
-    const float right = x1 - w::px(e, geo::kCornerIn), bottom = y1 - w::px(e, geo::kCornerIn);
-    const float pad = w::px(e, geo::kCornerPadX), pad_y = w::px(e, geo::kCornerPadY);
+    const float in = w::px(e, geo::kCornerIn), pad = w::px(e, geo::kCornerPadX), pad_y = w::px(e, geo::kCornerPadY);
+    // the plate sits `in` from the bottom right corner and may reach the slot's other edges
+    const float room_w = (x1 - x0) - in - 2 * pad, room_h = (y1 - y0) - in - 2 * pad_y;
+    float size = geo::kCornerText, tw = 0, th = 0;
+    w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, n, size, &tw, &th);
+    // a second pass for the font's rounding at the new size (a little under the room's measure)
+    for (int pass = 0; pass < 2 && (tw > room_w || th > room_h); ++pass) {
+        const float k = L::corner_fit(tw, th, room_w, room_h) * (pass ? 0.94f : 1.0f);
+        if (!(k > 0)) return;  // a slot too small for any words
+        size *= k;
+        w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, n, size, &tw, &th);
+    }
+    const float right = x1 - in, bottom = y1 - in;
     const float px0 = right - tw - 2 * pad, py0 = bottom - th - 2 * pad_y;
     d->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
     w::rect(d, px0, py0, right, bottom, ws::alpha_times(tok(e, KILN_UI_TOKEN_PANEL_DARK), geo::kCornerAlpha), a);
     w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, right - pad, py0 + pad_y, text.ptr, n, tok(e, KILN_UI_TOKEN_INK), a,
-            KILN_RENDER_TEXT_RIGHT, geo::kCornerText);
+            KILN_RENDER_TEXT_RIGHT, size);
     d->PopClipRect();
 }
 

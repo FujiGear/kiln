@@ -250,6 +250,18 @@ private:
 // A meter's fill: the fraction made safe (not finite: empty), 0..1.
 inline float meter_fill(float fraction) { return std::isfinite(fraction) ? std::clamp(fraction, 0.0f, 1.0f) : 0.0f; }
 
+// item_slot_look's corner: the factor (0..1] its words' size is multiplied by so words measured w x h fit a room
+// room_w x room_h (1: they fit as they are, at the player's text scale); 0 when no words fit (an empty or broken room).
+// A count cut at the slot's edge would read as another number, so the words get smaller instead.
+inline float corner_fit(float w, float h, float room_w, float room_h) {
+    if (!std::isfinite(w) || !std::isfinite(h) || !std::isfinite(room_w) || !std::isfinite(room_h)) return 0.0f;
+    if (!(room_w > 0) || !(room_h > 0)) return 0.0f;
+    float k = 1.0f;
+    if (w > room_w) k = std::min(k, room_w / w);
+    if (h > room_h) k = std::min(k, room_h / h);
+    return k;
+}
+
 // hint_bar's layout: hint i starts at x[i]. Hints are `gap` apart (the design's 26 units), except that a hint with no
 // words (joined[i]) belongs to the hint after it: `joined_gap` (3 units) between them, so (Previous, "") + (Next,
 // "Sections") reads as one hint, [LB][RB] Sections / [Q][E] Sections (plates 01 and 12). In a placed rectangle

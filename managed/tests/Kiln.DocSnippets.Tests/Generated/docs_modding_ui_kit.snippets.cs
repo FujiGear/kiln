@@ -144,7 +144,7 @@ namespace DocSnippets.docs_modding_ui_kit_5
     {
         public async Task Run()
         {
-#line 176 "docs/kiln/modding/ui-kit.md"
+#line 177 "docs/kiln/modding/ui-kit.md"
 var (barW, _) = ui.MeasureHintBar(Foot);
 float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
 var barX = Math.Max(foot.X, right - barW);
