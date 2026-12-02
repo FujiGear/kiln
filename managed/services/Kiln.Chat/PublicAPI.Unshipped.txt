@@ -3,6 +3,7 @@ Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.Click = 4 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.LineColor = 2 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.Log = 8 -> Kiln.ChatClientFeatures
+Kiln.ChatClientFeatures.NameColor = 16 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.None = 0 -> Kiln.ChatClientFeatures
 Kiln.ChatClientFeatures.Rich = 1 -> Kiln.ChatClientFeatures
 Kiln.ChatLine.Tag2.get -> uint
@@ -74,6 +75,8 @@ override Kiln.ChatTextStyle.GetHashCode() -> int
 override Kiln.ChatText.ToString() -> string!
 static Kiln.Chat.BroadcastRich(Kiln.ChatText! text) -> int
 static Kiln.Chat.ClientFeatures(Kiln.EntityId player) -> Kiln.ChatClientFeatures
+static Kiln.Chat.Styles.NameColor(Kiln.PlayerRef player, Kiln.TextColor color) -> void
+static Kiln.Chat.Styles.NameColorOf(Kiln.PlayerRef player) -> Kiln.TextColor
 static Kiln.Chat.Styles.Prefix(Kiln.ChatText? prefix) -> void
 static Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef player, Kiln.ChatText! text) -> bool
 static Kiln.Chat.TellRich(Kiln.EntityId player, Kiln.ChatText! text) -> bool

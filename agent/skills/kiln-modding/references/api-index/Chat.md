@@ -55,10 +55,12 @@
 - `static LastLine() -> ChatLine?` — The newest line in the server's chat inbox, or null when it is empty.
 
 ## Chat.Styles `upcoming` — How the calling mod's rich lines look.
+- `static NameColor(PlayerRef player, TextColor color) -> void` — Draws `player`'s name in `color` in the game's chat, for every player whose Kiln client draws name colours...
+- `static NameColorOf(PlayerRef player) -> TextColor` — The colour `player`'s name is drawn in (`Styles.NameColor`, by any mod); `TextColor.Inherit` when none.
 - `static Prefix(ChatText? prefix) -> void` — Puts `prefix` in front of every rich line the calling mod sends (`Chat.TellRich`, `Chat.BroadcastRich`...
 
 ## ChatClientFeatures `upcoming` — What a client's chat can do, as it tells the server (`kiln:chatlines` Caps).
-enum: None, Rich, LineColor, Click, Log
+enum: None, Rich, LineColor, Click, Log, NameColor
 
 ## ChatLine — The newest line in the server's chat inbox (diagnostics).
 - `ChatLine()`
@@ -138,7 +140,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `OnClick(ClickAction action) -> ChatText` — Clicking this text does `action`.
 - `OnHover(ChatText text) -> ChatText` — Resting the pointer on this text shows `text` (as plain text, at most 512 UTF-8 bytes).
 - `static Parse(string markup) -> ChatText` — Reads markup (a MiniMessage-like subset): colours `<red>`, `<#ff8800>`, `<color:gold>`; `<b>`, `<i>`, `<u>`, `<s>`...
-- `Plain { get; } -> string` — The line as plain text, as every reader without rich chat sees it: the pieces' text in order, a key binding as...
+- `Plain { get; } -> string` — The line as plain text, as every reader without rich chat sees it: the pieces' text in order, a key binding as a...
 - `static Player(PlayerRef player) -> ChatText` — A player's name: their name in game now, else "Player".
 - `Strikethrough(bool on = true) -> ChatText` — This text struck through (or not).
 - `Style { get; } -> ChatTextStyle` — This node's style.

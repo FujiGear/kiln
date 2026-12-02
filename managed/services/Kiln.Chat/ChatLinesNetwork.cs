@@ -68,7 +68,11 @@ internal static class ChatLinesNetwork
                     .Register<ChatRichLineBody>(ChatRichLineBody.MessageId,
                         static (m, w) => ChatRichLineBody.Encode(m, w),
                         static (ref NetReader r) => ChatRichLineBody.Decode(ref r),
-                        static (m, ctx) => ChatLinesClient.Deliver(ctx.Sender, m.Body), NetDirection.ToClient);
+                        static (m, ctx) => ChatLinesClient.Deliver(ctx.Sender, m.Body), NetDirection.ToClient)
+                    .Register<ChatNameColors>(ChatNameColors.MessageId,
+                        static (m, w) => ChatNameColors.Encode(m, w),
+                        static (ref NetReader r) => ChatNameColors.Decode(ref r),
+                        static (m, _) => ChatLinesClient.NameColors(m.Body), NetDirection.ToClient);
                 ch.Ready += static peer =>
                 {
                     if (peer.IsServer) SendCaps(force: true);
@@ -102,6 +106,7 @@ internal static class ChatLinesNetwork
         {
             if (_channel is null) Start();
             SendCaps(force: false);
+            ChatNameColorsServer.Tick(Environment.TickCount64);  // phase 5: name colour tables to the clients that draw them
         });
         Start();
     }
@@ -169,6 +174,20 @@ internal static class ChatLinesNetwork
         catch (ArgumentException)
         {
             return false;  // over the channel's limit (never: the codec caps a line at 16 KiB)
+        }
+    }
+
+    /// <summary>Sends a name colour table (message 5) to <paramref name="peer"/>. False when it cannot.</summary>
+    internal static bool SendNameColors(NetPeer peer, byte[] body)
+    {
+        if (_channel is not { } ch) return false;
+        try
+        {
+            return ch.SendTo(peer, new ChatNameColors(body));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return false;
         }
     }
 

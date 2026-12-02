@@ -66,7 +66,7 @@ Chat.TellRich(player, line);               // tick thread; false: not connected 
 Chat.BroadcastRich(ChatText.Legacy("&6Gold &lbold&r plain"));
 ctx.ReplyRich(ChatText.Of("done").Color(TextColor.Green));  // in a command; ctx.FailRich(ChatText) ends it with a rich error
 Chat.Styles.Prefix(ChatText.Parse("<aqua>[MyMod]</aqua> "));  // in front of every rich line this mod sends
-ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | Click | Log, from the player's client
+ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | Click | Log | NameColor, from the player's client
 ```
 - **The model.** `ChatText` is immutable (not `Text`: every mod's `Mod` class has a `Text(key)` method for its own texts): `ChatText.Of`, `ChatText.Item(ItemId)` (the item's DisplayName), `ChatText.Player(PlayerRef)`
   (the player's name, else "Player"), `ChatText.Key(bindingId)` (the reader's own key label; plain `[Commands]` for `kiln.commands`),
@@ -112,7 +112,7 @@ the client's UI start). `kiln:chat` v1 (Tab completion) stays exactly as shipped
 varint byte count + UTF-8, valid and with no control characters. Code: `managed/services/Kiln.Chat/ChatLinesProtocol.cs`,
 `ChatLinesNetwork.cs`; encoding points: `out/chat-design/WIRE-DECISIONS.md` of the dev.32 wave.
 ```text
-1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log)
+1 Caps     C->S  u8 version (1), u32 flags (1 rich, 2 linecolor, 4 click, 8 log, 16 name colours)
 2 RichLine S->C  u32 id, u8 category (0 system, 1 mod, 2 command reply, 3 player, 4 whisper), str owner mod (64 B),
                  Component root, u8 action count (16), Action[count]
 Component: u8 kind (0 text, 1 item, 2 entity, 3 player, 4 key, 5 img), str text (1024 B), u8 flags (1 bold, 2 italic,
@@ -157,6 +157,51 @@ delivered, other call sites are not, 4 threads x 50 lines are told apart per thr
 the subscriber leaves alone reaches the game in the same Pre with the same arguments as the same line with nobody
 subscribed (a link in front sees it once). Managed: `Kiln.Api.Tests` `CommandsTests` (pass-through, the setting, known
 commands and usage errors) and `Kiln.TestKit.Tests` `ChatFakeTests` (end to end with fake players).
+
+## Name colours and the extra colours (since 0.2.0-dev.32.11)
+GitHub issue 44 phase 5 (lane chat-colors). Both need a Kiln client with rich lines; vanilla clients and other loaders see
+the chat exactly as before.
+```csharp
+Chat.Styles.NameColor(PlayerRef.Of(player), TextColor.Gold);    // this player's name in gold in Kiln clients' chat
+Chat.Styles.NameColor(PlayerRef.Of(player), TextColor.Inherit);  // back to the game's own name colour
+TextColor c = Chat.Styles.NameColorOf(PlayerRef.Of(player));     // Inherit when no mod set one
+```
+- **Players' name colours** (ranks, groups, teams; mods decide). `Chat.Styles.NameColor(PlayerRef, TextColor)` colours a
+  player's name in their typed lines (`Name: text`), for every reader whose client draws name colours
+  (`ChatClientFeatures.NameColor`). The name text and the line stay the game's own: nothing changes in the game's chat
+  system, for other loaders or for vanilla clients. A colour stays for the person (Steam id, else character) while the
+  server runs and the calling mod is loaded; when several mods colour one player, the latest call wins; any thread. The
+  client draws the **nearest colour the game's chat has** (its named styles: about 25 colours with the extra ones below,
+  not any RGB) and keeps the game's name colour when none is close (purple, for one). `chat.json` `"rich": false` turns
+  them off. The server sends each Kiln client that draws them the table of the players connected now (account hash ->
+  colour) when it changes and to a client that comes later (within a second); a vanilla client never gets it.
+- **Ten more colours.** The game's markup knows 16 tag aliases; Kiln's client also reaches ten more of the game's own
+  coloured styles (`redText`, `orangeText`, `greenText`, `hyperlink`, `emoteChatMessage`, `playerDeathMessage`,
+  `playerPingMessage`, `sessionInfoMessage`, `voiceoverInfoMessage`, `secondaryText`, as far as a build has them). A
+  span's colour in a rich line (and a name colour) then maps to the nearest of more colours: `TextColor.Gold` can be
+  orange, `TextColor.Green` green, and so on. Nothing changes for mods: a `TextColor` is still the colour asked for, the
+  client picks what it can draw.
+- **How (kiln.ui, `native/services/ui/chat_colors.cpp`, sigdb `client.d/chatui-colors.json`).** The markup's tag parser
+  misses an extra style's name; a mid hook at that miss (`chatui/MarkupTagMiss`) answers the style's identifier
+  (`namedStyles/redText/redText`, read from the build's `keen::FbUiBundle` through kiln.types), which the game's text system
+  registered at UI start, so the tag resolves through the game's own style lookup; Kiln closes such a span with
+  `</style>`, the parser's generic close. A second hook (`chatui/MarkupCloseMiss`) lets `</redText>` close too (the
+  game's name format closes with the alias). Before any of it, kiln.ui checks on the running build that the parser's own
+  aliases resolve the same way (each builtin's identifier is its alias path and is in the bundle's registered style list)
+  and that each extra style is in that list. A third hook (`chatui/NameStyleReturn`, in the chat line renderer, a player's
+  typed line only) puts the nearest style's alias where the game puts `chatNameSelf` / `chatNameOther`, for a speaker the
+  server listed. Off: `kiln.json` `"ui": {"chatColors": false}` or `KILN_CHAT_COLORS=0` (both parts), rich lines off, a
+  build without `chat.ui.colors` (extra colours) or `chat.ui.namecolor` (name colours), a fault or a frame not as the
+  build says (that part, for the process), or a game that ended while they were drawn (`kiln/state/chat-colors.trying`,
+  for one start). The Caps flag `NameColor` follows the name part, so a server sends tables only to clients that draw them.
+- **kiln:chatlines message 5 NameColors** (S->C): u16 count (at most 256), then count x {u64 account hash, u32 colour
+  (`TextColor.Value`: exact or named, never inherit)}; accounts non-zero and unique; the whole table each time (an empty
+  one clears it); up to 3 zero padding bytes, nothing else after. kiln.ui refuses a table that breaks a rule (the old one
+  stays). An older Kiln never asks for it (no Caps flag 16) and never gets it.
+- Tests: `Kiln.Api.Tests` `ChatNameColorsTests` (the message and its shared byte vector, the API, the table, who gets
+  which table), `Kiln.Ui.Tests` `ChatNameColorsBridgeTests`; `native/services/ui/tests/chat_colors_test.cpp` (the table,
+  the extra styles' checks on a fake bundle, the three hooks on a fake frame), `chat_colors_sigdb_test.py` (the names on
+  clients 26430625, 27054636, 27063612).
 
 ## Commands
 ```csharp

@@ -148,7 +148,7 @@ public static unsafe partial class Chat
     }
 
     /// <summary>How the calling mod's rich lines look. Since 0.2.0-dev.32.11.</summary>
-    public static class Styles
+    public static partial class Styles
     {
         /// <summary>Puts <paramref name="prefix"/> in front of every rich line the calling mod sends (<see cref="TellRich"/>,
         /// <see cref="BroadcastRich"/>, <see cref="CommandContext.ReplyRich"/>), after <see cref="ServerPrefix"/>; null removes it.
