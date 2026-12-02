@@ -185,9 +185,12 @@ internal static partial class KilnApis
         "M:Kiln.Chat.TellIfOnline(Kiln.PlayerRef,System.String)", // Chat.TellIfOnline(PlayerRef, string): Services.RequireTickThread
         "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
+        "M:Kiln.Combat.GetMaxHealth(Kiln.EntityId)", // Combat.GetMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, int, string)
         "M:Kiln.Combat.Heal(Kiln.EntityId,System.Int32)", // Combat.Heal(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.Kill(Kiln.EntityId,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Kill(EntityId, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler,System.Int32)", // Combat.OnDamageCalculated(DamageCalculationHandler, int): Services.RequireTickThread
+        "M:Kiln.Combat.RaiseMaxHealth(Kiln.EntityId,System.Int32)", // Combat.RaiseMaxHealth(EntityId, int): via Combat.MaxHealthCall(EntityId, int, string)
+        "M:Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId)", // Combat.ReleaseMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, int, string)
         "M:Kiln.Combat.SetHealth(Kiln.EntityId,System.Int32)", // Combat.SetHealth(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.SetInvulnerable(Kiln.EntityId,System.Boolean)", // Combat.SetInvulnerable(EntityId, bool): Services.RequireTickThread
         "M:Kiln.Combat.Shelter(Kiln.EntityId)", // Combat.Shelter(EntityId): Services.RequireTickThread

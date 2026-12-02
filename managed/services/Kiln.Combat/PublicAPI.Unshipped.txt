@@ -1,1 +1,41 @@
 #nullable enable
+Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.None = 0 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoHealth = 1 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.Player = 2 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.InvalidValue = 3 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.Unavailable = 4 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.TooMany = 5 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthRefusal.NoWorld = 6 -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthResult
+Kiln.MaxHealthResult.<Clone>$() -> Kiln.MaxHealthResult!
+Kiln.MaxHealthResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.MaxHealthRefusal Refusal, out int Current, out int Max, out int Natural, out int Bonus, out int Target, out int OwnTarget) -> void
+Kiln.MaxHealthResult.Equals(Kiln.MaxHealthResult? other) -> bool
+Kiln.MaxHealthResult.Fraction.get -> double
+Kiln.MaxHealthResult.MaxHealthResult(Kiln.EntityId Entity, Kiln.MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget) -> void
+Kiln.MaxHealthResult.Ok.get -> bool
+Kiln.MaxHealthResult.Reason.get -> string?
+Kiln.MaxHealthResult.Entity.get -> Kiln.EntityId
+Kiln.MaxHealthResult.Entity.init -> void
+Kiln.MaxHealthResult.Refusal.get -> Kiln.MaxHealthRefusal
+Kiln.MaxHealthResult.Refusal.init -> void
+Kiln.MaxHealthResult.Current.get -> int
+Kiln.MaxHealthResult.Current.init -> void
+Kiln.MaxHealthResult.Max.get -> int
+Kiln.MaxHealthResult.Max.init -> void
+Kiln.MaxHealthResult.Natural.get -> int
+Kiln.MaxHealthResult.Natural.init -> void
+Kiln.MaxHealthResult.Bonus.get -> int
+Kiln.MaxHealthResult.Bonus.init -> void
+Kiln.MaxHealthResult.Target.get -> int
+Kiln.MaxHealthResult.Target.init -> void
+Kiln.MaxHealthResult.OwnTarget.get -> int
+Kiln.MaxHealthResult.OwnTarget.init -> void
+override Kiln.MaxHealthResult.Equals(object? obj) -> bool
+override Kiln.MaxHealthResult.GetHashCode() -> int
+override Kiln.MaxHealthResult.ToString() -> string!
+static Kiln.Combat.GetMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
+static Kiln.Combat.RaiseMaxHealth(Kiln.EntityId entity, int atLeast) -> Kiln.MaxHealthResult!
+static Kiln.Combat.ReleaseMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
+static Kiln.MaxHealthResult.operator !=(Kiln.MaxHealthResult? left, Kiln.MaxHealthResult? right) -> bool
+static Kiln.MaxHealthResult.operator ==(Kiln.MaxHealthResult? left, Kiln.MaxHealthResult? right) -> bool
