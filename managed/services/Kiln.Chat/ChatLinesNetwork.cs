@@ -182,7 +182,12 @@ internal static class ChatLinesNetwork
 
     internal static void ResetForTests()
     {
-        lock (Gate) PeerFeatures.Clear();
+        lock (Gate)
+        {
+            PeerFeatures.Clear();
+            _channel?.Dispose();  // a test's loopback engine: the next one opens its own (as CommandIndexNetwork's)
+            _channel = null;
+        }
         _lastChanges = uint.MaxValue;
         _lastFeatures = ChatClientFeatures.None;
         LocalState = ReadLocalState;
