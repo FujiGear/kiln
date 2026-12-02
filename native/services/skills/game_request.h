@@ -12,6 +12,8 @@
 //   op 4 (lab) keen::ecs::PerkContainerNew.unlockedPerks; op 5 (lab) keen::ecs::SlotSelection.actionbarSlotSelection
 //   op 8 (lab) keen::ecs::SlotSelection.equipment (one keen::InventorySlotId {entityId, slotIndex} per slot), on an entity
 //             with keen::ecs::PlayerState (96 B on 26430253, 104 B on 27054986)
+// Ops 0-2 refuse client-owned players (hosts too), or unknown ownership, before writing: InputApply replaces their
+// PlayerInput from the client's queue. Clientless entities keep this diagnostic path.
 // A part the build's reflection does not describe (or describes in a shape Kiln does not write) is off with a reason;
 // the others still run. Pure, no game: host test tests/test_game_request.cpp (both layouts, a fake kiln.types).
 #pragma once
@@ -22,6 +24,7 @@
 #include <string_view>
 
 #include "kiln_game_enum.hpp"
+#include "services/kiln_players.h"
 
 namespace kiln::skills::request {
 
@@ -220,9 +223,36 @@ inline std::string check_handler(const Input& L, bool captured, int64_t handler)
            detail::hex(L.skill_id);
 }
 
-// An unlock (op 0), unlearn (1) or reset (2) request into a PlayerInput of L.size bytes: the action's fields and a new
-// version (the handler runs when it differs from the consumed one). The caller guards the access.
-inline void write_unlock(uint8_t* in, const Input& L, uint32_t op, uint32_t node) {
+// InputApply replaces PlayerInput from the client's queued input (including on a hosting client). Writing a new
+// version here can be lost, or make the client's previous action differ from the consumed version and run again.
+// Until a client-owned request path is proven, only entities absent from the live player records may use this one.
+// Do not use list()/get()'s last-Pre snapshot, a peer != 0 test (the host is local), or an entity-id range guess.
+inline std::string client_input_reason(const KilnPlayersApi* players, KilnEntity entity) {
+    if (!players || players->header.size < sizeof(KilnPlayersApi) || !players->status || !players->raw_slot)
+        return "kiln.players live records are unavailable: cannot establish that this entity has no client input";
+    KilnPlayersStatus status{};
+    status.size = sizeof status;
+    if (players->status(&status) != KILN_OK || !status.records || status.source != KILN_PLAYERS_SOURCE_RECORDS ||
+        status.simulated || !status.layout_ok || !status.slots || status.slots > KILN_PLAYERS_MAX_SLOTS)
+        return "kiln.players has no trustworthy live records: cannot establish that this entity has no client input";
+    for (uint32_t slot = 0; slot < status.slots; ++slot) {
+        KilnPlayerSlotRaw record{};
+        record.size = sizeof record;
+        if (players->raw_slot(slot, &record) != KILN_OK)
+            return "kiln.players cannot read a live record: cannot establish that this entity has no client input";
+        if (record.state && record.entity == entity)
+            return "this player has a client: the game's input queue can overwrite or replay a server-side skill request; "
+                   "GameRequest unlock/unlearn/reset is only supported for clientless entities";
+    }
+    return {};
+}
+
+// An unlock (op 0), unlearn (1) or reset (2) request into a clientless entity's PlayerInput of L.size bytes: the action's
+// fields and a new version (the handler runs when it differs from the consumed one). The caller guards the access.
+inline KilnResult write_unlock(uint8_t* in, const Input& L, uint32_t op, uint32_t node,
+                               const KilnPlayersApi* players, KilnEntity entity, std::string* why) {
+    *why = client_input_reason(players, entity);
+    if (!why->empty()) return KILN_ERR_UNAVAILABLE;
     std::memcpy(in + L.skill_id, &node, sizeof node);
     in[L.unlearn] = op == 1;
     in[L.reset_all] = op == 2;
@@ -230,6 +260,7 @@ inline void write_unlock(uint8_t* in, const Input& L, uint32_t op, uint32_t node
     std::memcpy(&ver, in + L.version, sizeof ver);
     ++ver;
     std::memcpy(in + L.version, &ver, sizeof ver);
+    return KILN_OK;
 }
 
 }  // namespace kiln::skills::request

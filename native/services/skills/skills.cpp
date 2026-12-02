@@ -51,6 +51,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnAssetsApi* A = nullptr;
 const KilnWorldApi* W = nullptr;
+const KilnPlayersApi* P = nullptr;
 
 void logf(int level, const char* fmt, ...) {
     if (!g_api) return;
@@ -1258,12 +1259,11 @@ KilnResult refuse_request(uint32_t op, const std::string& why) {
         SW("GameTree.GameRequest op %u is off on this build: %s", op, why.c_str());
     return KILN_ERR_UNAVAILABLE;
 }
-bool write_input(uint8_t* in, const request::Input& L, uint32_t op, uint32_t node) {
+KilnResult write_input(uint8_t* in, const request::Input& L, uint32_t op, uint32_t node, KilnEntity entity, std::string* why) {
     __try {
-        request::write_unlock(in, L, op, node);
-        return true;
+        return request::write_unlock(in, L, op, node, P, entity, why);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
+        return KILN_ERR_INTERNAL;
     }
 }
 bool set_initialized(uint8_t* u, const request::Unlocked& L) {
@@ -1394,14 +1394,16 @@ KilnResult KILN_CALL t_game_request(KilnEntity e, uint32_t op_and_level, uint32_
         if (!c || sz != b.size) return KILN_ERR_NOT_FOUND;
         return poke_byte(c + b.at, static_cast<uint8_t>(node)) ? KILN_OK : KILN_ERR_INTERNAL;
     }
-    // 0-2: PlayerInput.fromClient.unlockSkillAction, as the player's client sends it
+    // 0-2: PlayerInput.fromClient.unlockSkillAction, only on an entity with no client to replace this input.
     if (!R->input_why.empty()) return refuse_request(op, R->input_why);
     auto* in = const_cast<uint8_t*>(static_cast<const uint8_t*>(W->component(e, W->component_hash(kstr("PlayerInput")), &sz)));
     if (!in) return KILN_ERR_NOT_FOUND;
     if (sz != R->input.size)
         return refuse_request(op, "entity " + std::to_string(e) + "'s PlayerInput is " + std::to_string(sz) +
                                       " bytes, this build's reflection says " + std::to_string(R->input.size));
-    return write_input(in, R->input, op, node) ? KILN_OK : KILN_ERR_INTERNAL;
+    std::string why;
+    const KilnResult rc = write_input(in, R->input, op, node, e, &why);
+    return rc == KILN_ERR_UNAVAILABLE ? refuse_request(op, why) : rc;
 }
 
 KilnResult KILN_CALL t_cost_set(uint32_t w, KilnEntity e, float f) { return shadow::t_cost_set(w, e, f); }
@@ -1539,6 +1541,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 void KILN_CALL on_ready(void*) {
     A = static_cast<const KilnAssetsApi*>(g_api->service(kstr(KILN_ASSETS_SERVICE), 1));
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
+    P = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     if (W) {
         H_UNLOCKED = W->component_hash(kstr("UnlockedSkillNodes"));
         H_PLAYERSTATE = W->component_hash(kstr("PlayerState"));
@@ -1573,7 +1576,7 @@ void KILN_CALL on_ready(void*) {
        shadow::level() == 2 ? "on (+ screen)" : shadow::level() == 1 ? "on" : ("OFF: " + shadow::why_off()).c_str(), n);
     const auto R = request_layout();
     if (R->input_why.empty())
-        SI("game requests (GameTree.GameRequest unlock/unlearn/reset): PlayerInput %u B, unlockSkillAction skillId +0x%x, "
+        SI("game requests (GameTree.GameRequest unlock/unlearn/reset; clientless entities only): PlayerInput %u B, unlockSkillAction skillId +0x%x, "
            "unlearnSkill +0x%x, resetAllSkills +0x%x, version +0x%x (this build's reflection%s)",
            R->input.size, R->input.skill_id, R->input.unlearn, R->input.reset_all, R->input.version,
            g_handler_captured ? "; the game's input handler reads skillId there too" : "; the input handler's read not captured");
