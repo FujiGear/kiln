@@ -981,17 +981,22 @@ typedef struct KilnUiPointer {
  *    holds u16 count (0..256), then (u8 id byte count, UTF-8 id, u8 label byte count, UTF-8 label) per entry; id 1..64 B,
  *    label 1..32 B, strict UTF-8 without controls, unique ids, no trailing bytes. At most 25090 bytes. Invalid input is
  *    refused atomically (KILN_ERR_INVALID_ARGUMENT); the old map stays. Kiln.Ui feeds it on service ticks.
+ *  5 rects (issue 44 phase 3, clickable lines): data points to the caller's KilnUiChatLineRects (data_len = its size),
+ *    which kiln.ui fills: the Kiln lines (tag2 ids) of the last UI frame that a click may land on now, in the overlay's
+ *    pixels, only for a chat that frees the mouse (the HUD chat while its field has typing focus, the Social tab's chat),
+ *    and only while that chat's line rectangles pass kiln.ui's checks. KILN_ERR_UNAVAILABLE: clickable lines are off.
  * Any thread. No game pointer and no chat text crosses it outward; nothing is logged of a line. */
 enum {
     KILN_UI_CHAT_LINES_PUT = 1u,
     KILN_UI_CHAT_LINES_RESET = 2u,
     KILN_UI_CHAT_LINES_FEATURES = 3u,
     KILN_UI_CHAT_LINES_KEYLABELS = 4u,
+    KILN_UI_CHAT_LINES_RECTS = 5u,
 };
 enum {
     KILN_UI_CHAT_FEATURE_RICH = 1u << 0,       /* Kiln lines drawn with the game's markup (bold, italic, style colours, images) */
     KILN_UI_CHAT_FEATURE_LINECOLOR = 1u << 1,  /* a line's own colour, exact */
-    KILN_UI_CHAT_FEATURE_CLICK = 1u << 2,      /* clickable lines (phase 3; not yet) */
+    KILN_UI_CHAT_FEATURE_CLICK = 1u << 2,      /* clickable lines: hover and click a Kiln line in the game's chat */
     KILN_UI_CHAT_FEATURE_LOG = 1u << 3,        /* the scrollback panel (phase 4; not yet) */
 };
 typedef struct KilnUiChatLines {
@@ -1004,6 +1009,27 @@ typedef struct KilnUiChatLines {
     uint32_t reason;         /* put (out): 0, or the decoder's refusal (native/services/ui/chat_rich_wire.h Error) */
     uint32_t reserved;
 } KilnUiChatLines;           /* 40 bytes */
+
+/* chat_lines op 5 (KILN_UI_CHAT_LINES_RECTS): the clickable Kiln lines of the last UI frame. */
+enum { KILN_UI_CHAT_RECTS_MAX = 32 };
+enum {
+    KILN_UI_CHAT_SURFACE_HUD = 1u,     /* KilnUiChatLineRect.surface; KilnUiChatLineRects.surfaces bit (1 << (surface - 1)) */
+    KILN_UI_CHAT_SURFACE_SOCIAL = 2u,
+};
+typedef struct KilnUiChatLineRect {
+    float x, y, width, height;  /* the line's text as the game laid it out, in the overlay's pixels */
+    uint32_t id;                /* the line's tag2: its Kiln line id (bit 31 set), the RichLine's id */
+    uint32_t surface;           /* KILN_UI_CHAT_SURFACE_*: the chat that drew it */
+} KilnUiChatLineRect;           /* 24 bytes */
+typedef struct KilnUiChatLineRects {
+    uint32_t size;              /* sizeof(KilnUiChatLineRects): the caller sets it */
+    uint32_t count;             /* (out) lines[0 .. count) */
+    uint32_t surfaces;          /* (out) the chats whose lines take the mouse now: bit (1 << (KILN_UI_CHAT_SURFACE_* - 1)) */
+    uint32_t reserved;
+    uint64_t frame;             /* (out) the game UI frame the lines were laid out in */
+    KilnUiChatLineRect lines[KILN_UI_CHAT_RECTS_MAX];
+} KilnUiChatLineRects;          /* 792 bytes */
+
 
 typedef struct KilnUiApi {
     KilnServiceHeader header; /* { sizeof(KilnUiApi), KILN_UI_VERSION } */

@@ -1035,6 +1035,18 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
 // The player's chat switches for chat_offline.cpp (ui.h): the same environment and kiln.json readers as above.
 int chat_env_switch(const char* name) { return env_switch(name); }
 bool chat_kiln_json_option(const char* key, bool fallback) { return kiln_json_chat_option(key, fallback); }
+// Clickable chat lines (chat_click.cpp): the field with typing focus after this frame's chat_input_frame_end, in pixels.
+bool chat_field_focus(uint32_t* field, float px[4]) {
+    std::lock_guard lock(g_completion_mu);
+    const auto& s = g_completion_snapshot;
+    if (!s.focused || !s.has_rect || !g_rect_metrics) return false;
+    *field = s.field;
+    for (int i = 0; i < 4; ++i) px[i] = s.pixels[i];
+    return true;
+}
+bool chat_field_geometry() {
+    return g_rect_metrics && (g_completion_on.load(std::memory_order_acquire) || g_search_on.load(std::memory_order_acquire));
+}
 
 // on_unload (ui.cpp): the last list is written and the writer thread joined, while the process still runs.
 void chat_input_exit() {

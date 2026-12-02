@@ -205,3 +205,21 @@ pointer (`mov rbx, rcx` at entry, `mov rax, rbx` before `ret`). For a line of ty
   exe at start and emits nothing else.
 - Not seen in a real game yet: that the markup draws (bold, the alias colours, images), that the object colour shows and
   fades with the line, and whether the object colour also recolours alias spans inside the line.
+
+## Clickable lines and the chat log (GitHub #44 phases 3 and 4, kiln.ui chat_click.cpp, chat_log.cpp)
+Static, clients 26430625, 27054636 and 27063612 (exe read as a file; out/chat-click-native/static-proofs.txt in the dev.32
+wave; sigdb `client.d/chatui-rich.json` feature `chat.ui.click`).
+- **Which chat drew a line.** LineRender starts `mov rax, rsp; mov [rax + 8], rbx; push` x5; `lea rbp, [rax + lr.entry]`
+  (`lr.entry` = `-0x378`, `@chatui/LineRender.entry`, s32): its return address is at `rbp - lr.entry` all through the
+  function. LineRender has exactly two callers, the HUD chat's loop (`chatui/HudLineReturn`) and the Social tab's
+  (`chatui/SocialLineReturn`); no jump reaches it.
+- **At `chatui/LineTextReturn`** (the main NativeTextLine call's return, already phase 2's site 2) `rbx` is still the line:
+  LineRender writes `rbx` only in its prologue save and `mov rbx, rdx` (the line, its second argument). The text object's
+  node is at `rbp + lr.textobj_node` (`0x1c8`, the object + 8); its laid-out rectangle is `ui/UiNodeRect(node)` (UI
+  units, the previous layout), turned into pixels with the UI system's viewport and pixels per unit like the chat
+  field's.
+- **The HUD loop culls.** Before each LineRender call, HudChatWindow reads the line container's previous rectangle through
+  `UiNodeRect` and tests it against the log's visible area; a line outside it gets only its stored height, no LineRender
+  call. So the lines Kiln records in a scrolled HUD log are the ones on screen (the Social tab's loop not read yet).
+- Not seen in a real game yet: that the node rectangles at the end of the UI frame match the lines on screen (HUD and
+  Social, scrolled, a wrapped line, a new line's first frame).

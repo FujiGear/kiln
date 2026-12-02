@@ -2,6 +2,43 @@
   "format": 1,
   "area": "ui",
   "capabilities": {
+    "chat.ui.click": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.click"
+        ],
+        "constants": [
+          "chatui/lr.entry",
+          "chatui/lr.textobj_node",
+          "chatui/line.tag1",
+          "chatui/line.tag2",
+          "ui/sys.frame_arg",
+          "ui/sys.viewport",
+          "ui/sys.px_per_unit"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextReturn",
+          "mode": "observe",
+          "at": "native/services/ui/chat_click.cpp:242"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_click.cpp:242",
+        "native/services/ui/chat_click.cpp:165",
+        "native/services/ui/chat_click.cpp:67",
+        "native/services/ui/chat_click.cpp:278"
+      ],
+      "confidence": "guess",
+      "note": "clickable Kiln lines in the game's chat (GitHub #44 phase 3): the mid hook records each drawn line's text node, Kiln id and chat (LineRender's return address); after the UI frame the nodes' rectangles (ui/UiNodeRect) are checked and handed to the overlay. Nothing of the game is written. Open: that the node rectangles at the end of the UI frame match the lines on screen (CLIENT-TEST)"
+    },
     "chat.ui.completion": {
       "kind": "sigdb-feature",
       "sides": [

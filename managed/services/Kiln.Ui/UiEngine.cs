@@ -527,6 +527,7 @@ internal static unsafe class UiEngine
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         ChatCompletionPanel.Draw(ui); // non-focusable suggestions over native HUD/Social chat
         ChatSearchPanel.Draw(ui); // Ctrl+R history query and matches; native chat retains edit focus
+        ChatLineOverlay.Draw(ui); // clickable Kiln lines in the game's chat: highlight, hints, the mouse over them only
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
         foreach (var (h, owner) in FrameHandlers.Snapshot())

@@ -134,6 +134,21 @@ vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byt
 `ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
 without rich chat gets the string line).
 
+### Clickable lines on the client (phase 3, kiln.ui)
+The client side of `Click` in Caps (lane chat-click-native; code `native/services/ui/chat_click.*`,
+`managed/services/Kiln.Ui/ChatLineOverlay.cs`; game side: `docs/re/chat-input.md` "Clickable lines and the chat log").
+- **Clickable lines.** After each UI frame kiln.ui knows where the game laid out each Kiln line (tag2 = its id) in the HUD
+  chat and the Social tab's chat. It checks those rectangles first (on the screen, stacked in line order, above the chat
+  field and inside its span, a believable text height): a chat whose rectangles break a rule has no clickable lines for the
+  rest of the game (one `kiln.log` line, Caps without `Click` when both chats are off). While the HUD chat's field has
+  typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that has actions highlights it in
+  the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
+  (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
+  yet (its first frame) or is more than 6 text lines tall is not clickable. Needs the chat field's rectangle: Tab
+  completion on (the default) or chat history on.
+- **Switch** (kiln.json `"ui"`, read at start; the environment wins): `"chatClicks": false` or `KILN_CHAT_CLICKS=0`
+  (clickable lines off). Sigdb feature `chat.ui.click`.
+
 ## Hooks and other mods on the same function
 `kiln.chat` hooks the game's `ChatLogAdd` and the server frame's receive loop as links of the [kiln.hooks v2](hooks.md)
 chain. A player's line is the call that comes **from the receive loop**: the hook tells it by `caller()`, the return

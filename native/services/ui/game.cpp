@@ -432,6 +432,7 @@ void* __fastcall hk_craft(uint64_t packed, int32_t select) {
 void after_frame(uintptr_t sys10) {
     // Issue #44: end of the game's UI frame decides whether chat really has edit focus.
     chat_input_frame_end(sys10);
+    chat_click_after_frame(sys10);  // issue #44 phase 3: this frame's clickable lines, after the chat field's rectangle
     if (!overlay_drawing_on()) input_poll_window();
     own_world_poll();  // kiln.ui.input: a press owned in a world that ended is nobody's now (input_own.cpp)
     ++g_frame_no;
@@ -638,6 +639,7 @@ bool game_install() {
     chat_input_probe_install();  // opt-in read-only probe or KILN_CHAT_HISTORY preview; default no hook
     chat_offline_install();      // the game's own chat in an offline world (chat.ui.offline; on unless switched off)
     chat_rich_install();  // Kiln's rich lines in the game's chat (chat_rich.cpp): its own log line
+    chat_click_install();  // clickable Kiln lines (chat_click.cpp): after chat_rich_install
     const bool footer = footer_install();  // Kiln's line in the main menu's footer (menu_footer.cpp): its own log line
     // the Gate (localRender's gameUi, gate_kind.cpp): Kiln's own lines in the game's menus, once each, under kiln.ui
     if (L.main_menu || L.system_menu || L.crafting) gate_game_ui("kiln.ui game menus (Kiln's entries in the main, pause and crafting menus)");

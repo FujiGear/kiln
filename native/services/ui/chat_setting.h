@@ -5,6 +5,7 @@
 //   "ui": { "chatHistory": true }      Up/Down history in the game's chat field (off by default)
 //   "ui": { "chatCompletion": false }  Tab completion of Kiln commands (on by default since 0.2.0-dev.29.22)
 //   "ui": { "chatRich": false }        Kiln's rich lines in the game's chat (on by default; chat_rich.cpp)
+//   "ui": { "chatClicks": false }      clickable Kiln lines in the game's chat (on by default; chat_click.cpp)
 //
 // KILN_CHAT_HISTORY / KILN_CHAT_COMPLETION, where they are set, win (chat_input_probe_install).
 #pragma once

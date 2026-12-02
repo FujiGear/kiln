@@ -68,5 +68,8 @@ int main() {
     chat(R"({"ui": {"chatCompletion": "off", "chatHistory": 1}})", false, true);  // not booleans: the defaults
     chat(R"({"chatCompletion": false})", false, true);  // top level: not the ui section
     chat(R"({"ui": {"chatCompletion": false})", false, true);  // broken file: the defaults
+    // "ui": {"chatClicks": false} (chat_click.cpp): on by default
+    assert(chat_setting(R"({"ui": {"chatClicks": false}})", "chatClicks", true) == false);
+    assert(chat_setting(R"({"ui": {}})", "chatClicks", true) == true);
     std::printf("overlay_mode: %u combinations passed, %u kiln.json settings, %u chat settings\n", count, settings, chats);
 }

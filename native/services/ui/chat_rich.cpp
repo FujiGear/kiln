@@ -532,9 +532,12 @@ KilnResult chat_lines_io(KilnUiChatLines* io) {
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_FEATURES:
-            io->flags = cr::features(g_rich_live.load(std::memory_order_acquire), g_colour_live.load(std::memory_order_acquire));
-            io->changes = g_changes.load(std::memory_order_acquire);
+            // clickable lines (chat_click.cpp) add theirs; their changes count too
+            io->flags = cr::features(g_rich_live.load(std::memory_order_acquire), g_colour_live.load(std::memory_order_acquire)) |
+                        chat_click_features();
+            io->changes = g_changes.load(std::memory_order_acquire) + chat_click_changes();
             return KILN_OK;
+        case KILN_UI_CHAT_LINES_RECTS: return chat_click_io(io);
         default:
             return KILN_ERR_INVALID_ARGUMENT;
     }

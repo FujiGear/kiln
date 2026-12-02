@@ -9690,6 +9690,30 @@
           },
           "size": 576
         },
+        "KilnUiChatLineRect": {
+          "align": 4,
+          "fields": {
+            "height": 12,
+            "id": 16,
+            "surface": 20,
+            "width": 8,
+            "x": 0,
+            "y": 4
+          },
+          "size": 24
+        },
+        "KilnUiChatLineRects": {
+          "align": 8,
+          "fields": {
+            "count": 4,
+            "frame": 16,
+            "lines": 24,
+            "reserved": 12,
+            "size": 0,
+            "surfaces": 8
+          },
+          "size": 792
+        },
         "KilnUiChatLines": {
           "align": 8,
           "fields": {
@@ -10137,7 +10161,7 @@
           "size": 24
         }
       },
-      "sha256": "28114ce091aec8e4e9c60f16f87a589ca7ecaba1d9b32b1904c8a3e2efe68472"
+      "sha256": "0d11ce92fb7700f103842fbef7537ac3af49e56c2cb47a9d585e542b95dfbdd5"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -12572,7 +12596,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "a61471dc0cf39f4b33a5358f0192baa3e7e0502a1634cc29a53c116656416e20",
+    "src/layout.rs": "6e93abe59c7dd1ae0fa4f2de56434fba2aacfe4333c826a1a72a0a66b0ac9057",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12664,7 +12688,7 @@
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "2dc6917b9aeae6f75b6c3f5aa58f22379a336283aa09f2ac2b83fbbab9930657",
+    "src/services/kiln_ui.rs": "fcda7e558285b95fdd82ef8f10806ca3c184bb1455068a555e86440d1f55a884",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",

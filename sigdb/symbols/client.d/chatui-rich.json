@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "GitHub #44 phases 2-4 on the client (dev.32 lanes chat-design, chat-rich-native; out/chat-design/DESIGN.md sections 1 and 9). The chat's line renderer LineRender(ui, line, age, ...) (HUD and Social callers) escapes the line's name and text with LineEscape (the UI's %k formatter, escape char '\\\\' over '<'; about 40 callers), then builds the line's text object with NativeTextLine and draws it. Kiln hooks neither function's entry (Building Tools scans NativeTextLine's first bytes; docs/kiln/engines/README.md): kiln.ui's rich lines are two mid hooks inside LineRender, at the return point of its text escape (LineTextEscapeReturn: rbx is the line, rax LineEscape's result {u8 error; ...; GameText at lr.text_result_text - lr.text_result}) and of its main NativeTextLine call (LineTextReturn: the text object at rbp + lr.textobj, whose colour, flags and bits sit where the main menu footer's do relative to ui/footer.text; the bit values from the footer's own code, @chatui/TextColorBits). The markup vocabulary is the game's: the alias table its tag parser searches (MarkupTags: {name, path} string views, the path 'namedStyles/<style>/<style>' or a font variant) and the legacy image names (MarkupImages: {legacy, new}). Line layout captured from LineRender's own reads. Checked static on clients 26430625, 27054636, 27063612 (native/services/ui/tests/chat_sigdb_test.py; out/chat-rich-native/static-proofs.txt). ClientReceiveAddLine: the return point of the client's ChatMessageServerMessage handler's ChatLogAdd call, for the scrollback tap (chat.ui.log, phase 4); HudLineReturn / SocialLineReturn and UiNodeRect for clickable lines (chat.ui.click, phase 3).",
+  "comment": "GitHub #44 phases 2-4 on the client (dev.32 lanes chat-design, chat-rich-native; out/chat-design/DESIGN.md sections 1 and 9). The chat's line renderer LineRender(ui, line, age, ...) (HUD and Social callers) escapes the line's name and text with LineEscape (the UI's %k formatter, escape char '\\\\' over '<'; about 40 callers), then builds the line's text object with NativeTextLine and draws it. Kiln hooks neither function's entry (Building Tools scans NativeTextLine's first bytes; docs/kiln/engines/README.md): kiln.ui's rich lines are two mid hooks inside LineRender, at the return point of its text escape (LineTextEscapeReturn: rbx is the line, rax LineEscape's result {u8 error; ...; GameText at lr.text_result_text - lr.text_result}) and of its main NativeTextLine call (LineTextReturn: the text object at rbp + lr.textobj, whose colour, flags and bits sit where the main menu footer's do relative to ui/footer.text; the bit values from the footer's own code, @chatui/TextColorBits). The markup vocabulary is the game's: the alias table its tag parser searches (MarkupTags: {name, path} string views, the path 'namedStyles/<style>/<style>' or a font variant) and the legacy image names (MarkupImages: {legacy, new}). Line layout captured from LineRender's own reads. Checked static on clients 26430625, 27054636, 27063612 (native/services/ui/tests/chat_sigdb_test.py; out/chat-rich-native/static-proofs.txt). ClientReceiveAddLine: the return point of the client's ChatMessageServerMessage handler's ChatLogAdd call, for the scrollback tap (chat.ui.log, phase 4); HudLineReturn / SocialLineReturn and UiNodeRect for clickable lines (chat.ui.click, phase 3). Phase 3 (lane chat-click-native): the caller of LineRender (lr.entry) for HUD or Social lines.",
   "symbols": {
     "chatui/LineRender": {
       "find": [
@@ -149,6 +149,18 @@
           "pattern": "4C 8D 3D {chatui/MarkupImages:rel32} 49 8B FF 33 DB ?? ?? 0F 10 07 48 8D 55 ?? 48 8D 4D ?? 66 0F 7F 75 ?? 0F 29 45 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 48 FF C3 48 83 C7 {chatui/markup.image_stride:d8} 48 83 FB {chatui/markup.image_count:d8} 72"
         }
       ]
+    },
+    "@chatui/LineRender.entry": {
+      "comment": "LineRender's prologue: mov rax, rsp (the return address's slot); ...; lea rbp, [rax + lr.entry]. So LineRender's caller is the return address at rbp - lr.entry: kiln.ui's clickable lines tell the HUD's lines (chatui/HudLineReturn) from the Social tab's (chatui/SocialLineReturn) by it, in the LineTextReturn mid hook (issue 44 phase 3).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 32
+          },
+          "pattern": "48 8B C4 48 89 58 08 55 56 57 41 56 41 57 48 8D A8 {chatui/lr.entry:s32} 48 81 EC"
+        }
+      ]
     }
   },
   "constants": {
@@ -201,6 +213,9 @@
       "min_votes": 1
     },
     "chatui/markup.image_count": {
+      "min_votes": 1
+    },
+    "chatui/lr.entry": {
       "min_votes": 1
     }
   },
@@ -265,7 +280,8 @@
         "ui/UiNodeRect",
         "chatui/HudLineReturn",
         "chatui/SocialLineReturn",
-        "@chatui/LineRender.fields"
+        "@chatui/LineRender.fields",
+        "@chatui/LineRender.entry"
       ],
       "constants": [
         "chatui/lr.textobj",
@@ -273,7 +289,9 @@
         "chatui/line.tag2",
         "ui/sys.frame_arg",
         "ui/sys.viewport",
-        "ui/sys.px_per_unit"
+        "ui/sys.px_per_unit",
+        "chatui/lr.entry",
+        "chatui/line.tag1"
       ]
     },
     "chat.ui.log": {
