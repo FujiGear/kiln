@@ -84,7 +84,8 @@ data (objects are serialized when the mod unloads and read into the new instance
 - This ordering covers native inventory transactions, including container default loot. It does not promise that an arbitrary mod's writes in a later Post callback are captured; make save data changes before the final staging callback.
 - Loading picks the generation of the world file on disk (revision + file time); a crash or `kill -9` at any moment
   gives the old or the new generation, matching the world file, never a mix: every file is written to a temp name,
-  forced to disk and renamed, and bundles are content-addressed (`blobs/ab/<sha256>.json`, checked on load).
+  made durable (the pending manifest forced to disk, the other files written through; "One write per save", below) and
+  renamed, and bundles are content-addressed (`blobs/ab/<sha256>.json`, checked on load).
 - **Off the tick thread (since 0.2.0-dev.29.3, issue #39).** The tick thread only serializes the mod data, in memory, at
   both stagings; every file operation of a save (new blobs, the pending manifest, the confirmation and the pending
   manifest's delete, pruning's reads and deletes) runs on Kiln.Saves' writer, in order: stagings first, then
@@ -140,15 +141,17 @@ data (objects are serialized when the mod unloads and read into the new instance
   diagnosis, the environment variable `KILN_SAVES_WRITER=inline` keeps every save on the calling thread.
 - **Back-pressure.** A staging that comes while an earlier one of the same generation still waits for the writer (the
   save request's staging, then the snapshot staging one step later) replaces it; stagings of different generations are
-  never merged. Pruning stops between two files when a staging waits, and runs again (with the save folder, so it still
+  never merged. Since saves-io (the patch after 0.2.0-dev.32.11) an earlier staging that a later one of its save is
+  known to follow waits for it (at most 1 s), so a save is written once ("One write per save", below). Pruning stops between two files when a staging waits, and runs again (with the save folder, so it still
   keeps the generations of the game's backups) after the next confirmation. A pruning reads only the world files,
   backups and kept manifests that changed since the last one (by size and write time, from the folder listing); the
   first pruning of a process reads them all. Without the barrier (a kiln.saves older
   than the managed Kiln.Saves, or a build whose world write is not hooked) the tick thread writes the files itself, as
   before.
 - **What still touches the disk on the tick thread:** a load's reads (at world load), a backup's copy (explicit), the
-  two folders of a brand-new world at its first save, and on a hosted world the host's own character sidecar
-  (`CharacterData.Carried`) when it changed since the last save.
+  two folders of a brand-new world at its first save, and on a hosted world the first read of the host's own character
+  sidecar (`CharacterData.Carried`) in a world session. Since saves-io its writes go to the writer ("One write per
+  save", below).
 - An unchanged generation is not forced to disk (since 0.2.0-dev.29): a generation whose bundles are those of the
   previous generation, which this process confirmed and which is still on disk, with no new blob (the usual autosave
   when no mod data changed; on a hard drive each forced write held the game for up to seconds) writes its pending
@@ -158,7 +161,8 @@ data (objects are serialized when the mod unloads and read into the new instance
   can leave them missing or torn; loading then skips them (logged as an unusable manifest) and takes an older
   generation with the same bundles (`DataMatch.Older`), at worst the newest generation forced to disk, which pruning
   keeps. A lost rename after a power loss already gave that result before. The first save of a session and every save
-  whose data changed force every file as before.
+  whose data changed force their pending manifest; since saves-io that is the one forced file of a save, the others are
+  written through ("One write per save", below).
 - Restoring an older world file brings back its mod data: Kiln keeps the newest 30 generations and every generation of
   a world file in the save folder or its `backup/` (the game's own 10 backups). An older restore (no generation kept)
   loads the newest older generation (`DataMatch.Older`, logged as a warning).
@@ -699,18 +703,19 @@ CPU in 40 s of wall time a minute, and the confirmations' renames (about 20 s la
 staging, a few hundred ms before the snapshot staging and with the same kinds of files, renamed in 1.6 ms (median). The
 writer caught up every time, one staging behind, never more; the world files were fine.
 
-What the writer does: `File.Move(tmp, path, overwrite: true)`, which on Windows is `MoveFileExW` with
-`MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED` (no `MOVEFILE_WRITE_THROUGH`), after the temp file was forced to disk
-(`FlushFileBuffers`) and closed; .NET checks that the source exists first. Measured on a Windows 11 PC with Windows
+The writer at the time of those measurements used `File.Move(tmp, path, overwrite: true)`, which on Windows is
+`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED` (no `MOVEFILE_WRITE_THROUGH`), after the temp file
+was forced to disk and closed. The saves-io review changed the durability ordering ("One write per save", below), not
+in response to those timings. Measured on a Windows 11 PC with Windows
 Defender on (real-time, cloud protection, defaults; NVMe), 40 stagings of two blobs and a manifest per variant: the
 rename 0.26 ms median (0.9 ms the slowest), over an existing file 0.29 ms, with `MOVEFILE_WRITE_THROUGH` 0.36 ms,
 renamed through the still-open handle (`SetFileInformationByHandle`, `FileRenameInfo` and `FileRenameInfoEx`) 0.21 ms,
 and no rename at all saves those 0.26 ms; the same with 24 MB world-file writes and copies going on next to it. Forcing to
 disk was the largest part (1.6 ms a file). So neither the flags nor replacing nor the rename itself explains 20 s:
 something on that PC holds renames in the data folder (an antivirus or other file-system filter: backup or ransomware
-protection, a sync or indexing tool); Kiln cannot tell which. The write path is unchanged: every variant keeps the same
-crash safety, none was measurably faster where renames are healthy, and which one would avoid that PC's 20 s cannot be
-known without that PC.
+protection, a sync or indexing tool); Kiln cannot tell which. Those timing measurements did not simulate power loss and
+are not evidence of equivalent power-loss durability. None was measurably faster where renames are healthy, and which
+one would avoid that PC's 20 s cannot be known without that PC.
 
 What changed is what it means: a world write that goes ahead of a writer that is only slow is a delay, not an error
 (above), and player storage says the same (`player-storage: world generation N was written before its storage reached
@@ -725,6 +730,65 @@ What a player can try (only on that kind of PC, and only if they want to: it low
 backup or sync tool watches the game's folder, and as a test exclude only `<game>\kiln\data\worlds` (Kiln's mod data:
 JSON, no programs) in it, then compare the `renaming` times of `staged mod data generation` in kiln.log. Doing nothing is
 also safe: the writer catches up.
+
+### One write per save (saves-io, the patch after 0.2.0-dev.32.11)
+
+A player's slow disk (renames of 3 to 6 s, forced writes of seconds) showed what a save cost: each autosave wrote its
+staging two or three times (the save request's staging, the snapshot staging that replaced it after the writer had
+already started the first, and kiln.items.storage's staging when its captures were done), each with `FlushFileBuffers`
+on every file, which empties the drive's whole write cache and held the game's own reads on that disk; then the
+confirmation, forced again; and on a hosted world the host's character sidecar, read twice, copied and forced on the tick
+thread at the request and again at the world-written event (the likeliest part of a 205 ms tick after an unpause, when
+the saves made during the pause were pumped).
+
+- **A save's staging is written once.** Kiln.Saves learns which stagings a save has (from the save before it: the
+  snapshot staging where `Saves.SnapshotStagingAvailable`, not for the shutdown's; kiln.items.storage's captures-done
+  staging where player storage stages there). An earlier staging of a save that a later one is known to follow waits in
+  the writer's queue for it, at most 1 s (`SaveWriter.HoldLimit`), and is replaced by it; the world write waits for the
+  last one, as before (well inside its 6 s). A staging nothing replaces in that second is written then, and the line
+  says so (`written after waiting 1000 ms for a later staging of this save that did not come`); the next save does not
+  wait for a staging the last one did not have. A load, a backup, a drain or a stop never waits for a held staging: it
+  is written at once.
+- **One explicit file flush per changed save.** Blobs, the confirmation and a hosted player's character sidecar are
+  written through (`FILE_FLAG_WRITE_THROUGH`) and renamed on Windows with `MOVEFILE_REPLACE_EXISTING |
+  MOVEFILE_WRITE_THROUGH`, without allowing a cross-volume copy. The pending manifest, written after its blobs, is
+  renamed while its handle is still open and then forced through that handle (`FlushFileBuffers`), covering its own
+  installed name as well as its data. A file flush is not a volume-wide durability barrier: each blob's data and name
+  must precede the manifest independently, and a confirmation's name must precede deleting the pending manifest.
+  This relies on the Windows filesystem/storage honoring those operations; it cannot protect against a drive that
+  ignores persistence requests, and tests that copy the folder do not simulate power loss. Every load checks blobs by
+  sha256: an unusable generation falls back to an older complete one. The log line counts explicit file flushes, not
+  all hardware flush commands: `2 files written (1 forced to disk, 1 written through): ...`.
+- **The character sidecar is written off the tick.** Kiln keeps what it last read or wrote of each sidecar in memory, so
+  a merge reads nothing; the hosted player's file is written by the writer, after the save's own files (a staging goes
+  first, and a held staging is not cut short for it). The writer always writes the newest contents, so a later save's
+  changes are never overwritten by an earlier one still queued. A client's copy from its server is still written before
+  its acknowledgement. Failed writes get bounded retries and are queued again at every save or world close, even when
+  the character data did not change. A close forgets the clean cache even if its pending write finishes after the close,
+  so an external restore between worlds is read next time. The shutdown event drains once, after queuing the final
+  sidecar updates as well as the world confirmation. A permanent IO failure or an expired drain is logged; an abrupt
+  exit before a queued update finishes still keeps the sidecar's earlier revision.
+- **tick-stats.jsonl says it.** The server world's `tick-stats.jsonl` line has a `saves` section each minute that had a
+  save or a pump call (none on an older core): per kind of job of the writer (`stagings`, `confirmations`, `sidecars`)
+  how many (`n`), their files and of them `forced` and `through`, the writer's time (`ms`, `max_ms`), the longest wait in
+  its queue (`queued_max_ms`, a held staging's hold included), how many ran on the calling thread (`inline`) and failed;
+  the slowest single file operation of the minute (`worst`: `ms`, the kind `in`, and the operation `op`, such as
+  `renaming 0000000120.pending.json`); the world writes (`world_writes`: `n`, how many `waited` for the writer, `wait_ms`,
+  `wait_max_ms`, and how many `went_ahead` of it); and Kiln.Saves' work on the tick thread (`pump`: calls, `ms`,
+  `max_ms`). A slow disk shows as large `max_ms` and `worst.ms` with a `world_writes.wait_max_ms` near them; a slow tick
+  from Kiln.Saves as a large `pump.max_ms`.
+
+```json
+"saves":{"stagings":{"n":1,"files":3,"forced":1,"through":2,"ms":3212.4,"max_ms":3212.4,"queued_max_ms":1000.6,"inline":0,"failed":0},
+         "confirmations":{"n":1,"files":1,"forced":0,"through":1,"ms":5.1,"max_ms":5.1,"queued_max_ms":0.1,"inline":0,"failed":0},
+         "worst":{"ms":3010.2,"in":"stagings","op":"renaming 0000000120.pending.json"},
+         "world_writes":{"n":1,"waited":1,"wait_ms":3205.0,"wait_max_ms":3205.0,"went_ahead":0},
+         "pump":{"n":61,"ms":38.2,"max_ms":4.1}}
+```
+
+(numbers made up; one line in the file). Pumped save events are not spread over several ticks: a save's events must reach
+the writer in order and before its world write, so after a long pause the first tick still handles them all; what each
+one costs on the tick thread is now only serializing, in memory.
 
 ## Storage
 

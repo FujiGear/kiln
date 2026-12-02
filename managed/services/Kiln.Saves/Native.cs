@@ -98,8 +98,9 @@ internal static unsafe class SavesNative
     /// <summary>The Gate's multiplayer table (kiln.internal.gate.net, gate_net_abi.h) for Kiln.Network.</summary>
     public const string GateNet = "kiln.internal.gate.net";
 
-    /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services
-    /// (kiln_saves.h gate_table), or null: an older kiln.saves, or a core without it.</summary>
+    /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services, or its own
+    /// kiln.internal.saves.io (<see cref="SavesIoNative"/>; kiln_saves.h gate_table), or null: an older kiln.saves, or a
+    /// core without it.</summary>
     public static void* GateTable(string name, uint minVersion)
     {
         var t = T;

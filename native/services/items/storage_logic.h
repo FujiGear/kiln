@@ -123,6 +123,21 @@ inline bool encode(const Inventory& in, std::vector<uint8_t>* out) {
     *out = std::move(b);
     return true;
 }
+// A character's two page ranges over its item-record vector of n records (characters/struct.main_pages, .extra_pages):
+// the main pages' records first, then the backpack's, nothing else in the vector. A range's first index counts only
+// when it has records: the game's Capture (client 27063612 0xe37c30) resets the character from a default one and fills
+// the backpack range only while a backpack is linked, so a character without one keeps {0 pages, first 0, count 0}
+// after its main records, where the game's Read sets first = the main count. Both are the same inventory.
+inline bool page_ranges_ok(uint32_t first_main, uint32_t count_main, uint32_t first_extra, uint32_t count_extra,
+                           uint64_t n) {
+    if (uint64_t(count_main) + count_extra != n)
+        return false;
+    if (count_main && first_main != 0)
+        return false;
+    if (count_extra && first_extra != count_main)
+        return false;
+    return true;
+}
 inline uint64_t witness(const std::vector<uint8_t>& b) { return XXH3_64bits(b.data(), b.size()); }
 inline std::string witness_text(const std::vector<uint8_t>& b) {
     char s[23];

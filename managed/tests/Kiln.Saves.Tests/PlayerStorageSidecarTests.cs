@@ -26,6 +26,111 @@ public sealed class PlayerStorageSidecarTests : IDisposable
     }
 
     [Fact]
+    public void A_world_close_forgets_a_cache_entry_after_its_in_flight_write_finishes()
+    {
+        using var h = new InstanceHarness();
+        var id = PlayerStorageDocumentTests.Character;
+        CharacterSidecar.Apply(id, 1, Change("{\"v\":1}"), null);
+        var hook = WorldStore.IoHook;
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            WorldStore.IoHook = op =>
+            {
+                if (op != "rename") return;
+                reached.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
+            CharacterSidecar.ApplyLater(id, 2, Change("{\"v\":2}"), "old-world");
+            Assert.True(reached.Wait(TimeSpan.FromSeconds(10)), "error the sidecar never reached its rename");
+            CharacterSidecar.Forget();
+            release.Set();
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            WorldStore.IoHook = hook;
+            // The launcher restores/edits the file between worlds. No second Forget may be needed to see it.
+            var path = CharacterSidecar.PathOf(id);
+            var doc = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+            doc["revision"] = 50;
+            File.WriteAllText(path, doc.ToJsonString());
+            Assert.True(CharacterSidecar.Load(id).Revision == 50, "error a closed world's cached sidecar hid an external restore");
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            release.Set();
+            SaveWriter.Shared.Drain("test");
+            CharacterSidecar.Forget();
+        }
+    }
+
+    [Fact]
+    public void Queued_sidecar_writes_keep_the_newest_merge_including_a_merge_during_a_write()
+    {
+        using var h = new InstanceHarness();
+        var id = PlayerStorageDocumentTests.Character;
+        CharacterSidecar.Apply(id, 1, Change("{\"v\":1}"), null);
+        var hook = WorldStore.IoHook;
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            WorldStore.IoHook = op =>
+            {
+                if (op != "rename") return;
+                reached.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
+            CharacterSidecar.ApplyLater(id, 2, Change(PlayerStorageDocumentTests.Doc("second", 2).Write(8)), "world");
+            Assert.True(reached.Wait(TimeSpan.FromSeconds(10)));
+            CharacterSidecar.Forget();
+            CharacterSidecar.ApplyLater(id, 3, Change(PlayerStorageDocumentTests.Doc("third", 3).Write(8)), "next-world");
+            CharacterSidecar.ApplyLater(id, 4, Change(PlayerStorageDocumentTests.Doc("fourth", 4).Write(8)), "next-world");
+            release.Set();
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            var doc = JsonNode.Parse(File.ReadAllBytes(CharacterSidecar.PathOf(id)))!;
+            Assert.Equal(4, doc["revision"]!.GetValue<long>());
+            Assert.Equal("fourth", doc["mods"]!["kiln-items"]!["storage"]!["current"]!["witness"]!.GetValue<string>());
+            Assert.Equal(4, CharacterSidecar.Load(id).Revision);
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            release.Set();
+            SaveWriter.Shared.Drain("test");
+            CharacterSidecar.Forget();
+        }
+    }
+
+    [Fact]
+    public void A_transient_failure_of_the_last_background_write_is_retried_without_another_save()
+    {
+        using var h = new InstanceHarness();
+        var id = PlayerStorageDocumentTests.Character;
+        var hook = WorldStore.IoHook;
+        var failures = 0;
+        try
+        {
+            WorldStore.IoHook = op =>
+            {
+                if (op == "rename" && Interlocked.CompareExchange(ref failures, 1, 0) == 0)
+                    throw new IOException("one transient sidecar lock");
+            };
+            CharacterSidecar.ApplyLater(id, 1, Change(PlayerStorageDocumentTests.Doc("final", 1).Write(8)), "world");
+            Assert.True(SaveWriter.Shared.Drain("test"));
+            Assert.Equal(1, failures);
+            Assert.True(File.Exists(CharacterSidecar.PathOf(id)), "error the final sidecar was lost after a transient failure");
+            Assert.Equal(1, JsonNode.Parse(File.ReadAllBytes(CharacterSidecar.PathOf(id)))!["revision"]!.GetValue<long>());
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            SaveWriter.Shared.Drain("test");
+            CharacterSidecar.Forget();
+        }
+    }
+
+    [Fact]
     public void Storage_setting_defaults_true_is_independent_and_unreadable_config_refuses_both()
     {
         Assert.True(CharacterSettings.Load().Storage.TrustClient);
@@ -90,10 +195,10 @@ public sealed class PlayerStorageSidecarTests : IDisposable
         changes["missing-mod"] = new() { ["key"] = JsonSerializer.Deserialize<JsonElement>("{\"untouched\":true}") };
         CharacterSidecar.Apply(id, 1, changes, null);
         var before = File.ReadAllBytes(CharacterSidecar.PathOf(id));
-        var forced = WorldStore.FilesForced;
+        var through = WorldStore.FilesThrough;
         CharacterSidecar.Apply(id, 2, Change(PlayerStorageDocumentTests.Doc("b", 2).Write(8)), null);
         Assert.Equal(before, File.ReadAllBytes(CharacterSidecar.PathOf(id) + ".prev"));
         Assert.Contains("untouched", CharacterSidecar.Load(id).Mods["missing-mod"]["key"]);
-        Assert.True(WorldStore.FilesForced > forced);
+        Assert.True(WorldStore.FilesThrough > through);  // written through, not forced (saves-io)
     }
 }

@@ -37,7 +37,13 @@ namespace Kiln;
 /// <remarks>
 /// <para><b>Order.</b> Stagings go first, in the order they were made; confirmations (and their pruning) after them, in
 /// order. A generation's pending manifest is therefore written before its confirmation, and a confirmation's delete of
-/// the pending manifest comes after the confirmation is in place, as before.</para>
+/// the pending manifest comes after the confirmation is in place, as before. A hosted player's character sidecar
+/// (<see cref="FileJob"/>, saves-io) goes in the same queue as the confirmations; it never holds the world write and never
+/// cuts a held staging's hold short.</para>
+/// <para><b>One write per save (saves-io).</b> A staging that a later staging of its save is known to follow
+/// (<see cref="StageJob.Hold"/>: Store learns which a save has) waits in the queue for it at most <see cref="HoldLimit"/>
+/// and is replaced by it, so a save's files are written once; the world write waits for the last one, as before. Anything
+/// that waits for the writer (a drain, a reader, a stop, a synchronous job) ends the hold at once.</para>
 /// <para><b>The world write.</b> The tick thread used to write generation R's pending manifest before the game's snapshot,
 /// so the world file of revision R never reached the disk before it. Now the pump reports each staging it hands over
 /// (a growing number, <c>stage_progress(issued, 0)</c>) and the writer the newest it has on disk
@@ -80,6 +86,12 @@ internal sealed unsafe class SaveWriter
     /// world file reach the disk before its manifest (review 1).</summary>
     internal static TimeSpan StartGrace = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a staging that a later staging of its save is expected to replace (<see cref="StageJob.Hold"/>)
+    /// waits for it before it is written anyway (saves-io): the save request's staging, then the snapshot staging, then
+    /// kiln.items.storage's captures-done staging come within milliseconds of each other, and only the last one is the
+    /// save's. Well inside the world write's shortest wait (6 s, stage_barrier.h), like <see cref="StartGrace"/>.</summary>
+    internal static TimeSpan HoldLimit = TimeSpan.FromSeconds(1);
+
     /// <summary>The runner's poll of a cancellation the pool asked on its own (the process exit seals every owner) while it
     /// waits for jobs: the pool's exit waits 500 ms for running bodies.</summary>
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(50);
@@ -96,6 +108,7 @@ internal sealed unsafe class SaveWriter
     private Job? _running;
     private ulong _issued, _done;  // under _lock
     private volatile int _stagesWaiting;
+    private int _hurry;  // under _lock: a drain, a reader or a stop waits: held stagings go now
 
     // the runner, under _lock
     private int _runnerGen;        // one per admission
@@ -148,7 +161,12 @@ internal sealed unsafe class SaveWriter
         public required List<(string Scope, byte[] Data)> Bundles;
         public required long CreatedUnixMs;
         public required string Kiln;
-        public bool Replaced;  // it replaced an earlier staging of its generation that was not written yet
+        public int Replaced;  // earlier stagings of its generation it replaced before they were written
+        /// <summary>A later staging of this save is expected to replace it (WorldStore.Followers): the writer does not start
+        /// it before <see cref="HoldUntil"/> unless something waits behind it (saves-io: one write per save).</summary>
+        public bool Hold;
+        public long HoldUntil;  // Stopwatch timestamp; 0: no hold
+        public bool Held;       // it waited for a later staging that did not come (the log line says so)
         public ulong Ticket;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Barrier;
         // the writer's
@@ -176,6 +194,34 @@ internal sealed unsafe class SaveWriter
         public string? SaveDir;    // pruning keeps the generations of the world files in it (and its backup/)
     }
 
+    /// <summary>A file of Kiln's own that is not part of a world's save (a hosted player's character sidecar, saves-io):
+    /// <see cref="Work"/> writes it. It never holds the world write (no ticket) and never breaks a staging's hold; it goes
+    /// after the stagings and confirmations queued before it is taken.</summary>
+    internal sealed class FileJob : Job
+    {
+        public required string What;
+        public required Func<DiskTime> Work;  // what it spent on the disk
+    }
+
+    /// <summary>The tick thread hands a file of its own over (<see cref="FileJob"/>): written by the runner, or, where none
+    /// can run, on the calling thread after what is queued, as the save's own jobs.</summary>
+    public void Background(FileJob job)
+    {
+        string? inline;
+        (LogLevel, string)? note;
+        lock (_lock)
+        {
+            inline = EnsureRunner(out note);
+            if (inline == null) Enqueue(job);
+        }
+        if (note is var (level, text)) SavesRuntime.Log(level, text);
+        if (inline != null)
+        {
+            job.InlineWhy = inline;
+            RunInline(job);
+        }
+    }
+
     /// <summary>The tick thread hands a staging over. With kiln.saves' stage barrier and a runner on the pool it returns
     /// at once (the game's world write waits for it instead); without the barrier, or without a runner, the tick thread
     /// writes it itself, in turn with the writer, as before.</summary>
@@ -195,9 +241,10 @@ internal sealed unsafe class SaveWriter
             for (var i = _stages.Count - 1; i >= 0; i--)
                 if (_stages[i].Epoch == job.Epoch && _stages[i].Gen == job.Gen && _stages[i].Root == job.Root)
                 {
+                    job.Replaced += 1 + _stages[i].Replaced;
                     _stages.RemoveAt(i);
-                    job.Replaced = true;
                 }
+            if (job.Hold) job.HoldUntil = Stopwatch.GetTimestamp() + (long)(HoldLimit.TotalSeconds * Stopwatch.Frequency);
             _stagesWaiting = _stages.Count;
             inline = EnsureRunner(out note);
             if (inline == null) Enqueue(job);
@@ -323,7 +370,7 @@ internal sealed unsafe class SaveWriter
                            "after it was admitted (Kiln's LongRunning task threads may all be busy); until it starts, Kiln.Saves writes what is queued " +
                            "itself and a save's files are written on the calling thread";
                 }
-                if (_running == null) help = TakeNext();
+                if (_running == null) help = TakeNext(release: true);
             }
             if (note != null)
             {
@@ -349,6 +396,21 @@ internal sealed unsafe class SaveWriter
         job.Inline = true;
         job.Queued = Stopwatch.GetTimestamp();
         var sw = Stopwatch.StartNew();
+        var hurried = false;
+        try
+        {
+            RunInlineAfterQueue(job, sw, ref hurried);
+        }
+        finally
+        {
+            if (hurried)
+                lock (_lock)
+                    _hurry--;
+        }
+    }
+
+    private void RunInlineAfterQueue(Job job, Stopwatch sw, ref bool hurried)
+    {
         while (true)
         {
             Job? help = null;
@@ -361,7 +423,7 @@ internal sealed unsafe class SaveWriter
                 {
                     if (_running == null)
                     {
-                        if (!_inLoop && TakeNext() is { } next)
+                        if (!_inLoop && TakeNext(release: true) is { } next)
                         {
                             help = next;
                             break;
@@ -372,12 +434,18 @@ internal sealed unsafe class SaveWriter
                             break;
                         }
                     }
+                    if (!hurried)
+                    {
+                        hurried = true;  // the runner writes a held staging now: this job waits behind it
+                        _hurry++;
+                        Monitor.PulseAll(_lock);
+                    }
                     if (sw.Elapsed >= DrainLimit && _admitted)
                     {
                         // a job that runs elsewhere does not end (a disk that does not answer) and a runner exists to take
                         // this one after it: it waits in the queue (without a runner the wait stays unbounded, as before)
                         job.Inline = false;
-                        queuedBehind = $"Kiln.Saves: a save's {(job is StageJob ? "staging" : "confirmation")} waited {sw.Elapsed.TotalSeconds:F0} s " +
+                        queuedBehind = $"Kiln.Saves: {(job is FileJob f ? f.What : job is StageJob ? "a save's staging" : "a save's confirmation")} waited {sw.Elapsed.TotalSeconds:F0} s " +
                                        "for the writer's job before it (the disk does not answer); it is queued behind it";
                         Enqueue(job);
                         EnsureRunner(out note);
@@ -404,12 +472,22 @@ internal sealed unsafe class SaveWriter
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? (a > TimeSpan.Zero ? a : TimeSpan.Zero) : b;
 
-    /// <summary>Under <see cref="_lock"/>, with nothing running: the next queued job, now <see cref="_running"/>.</summary>
-    private Job? TakeNext()
+    /// <summary>Under <see cref="_lock"/>, with nothing running: the next queued job, now <see cref="_running"/>. Null also
+    /// while the only queued job is a staging held for a later staging of its save (<see cref="StageJob.Hold"/>), unless
+    /// <paramref name="release"/> or someone waits for the writer.</summary>
+    private Job? TakeNext(bool release = false)
     {
         Job job;
         if (_stages.Count > 0)
         {
+            var first = _stages[0];
+            if (first.HoldUntil != 0)
+            {
+                if (!release && _hurry == 0 && _stages.Count == 1 && !SaveJobsQueued() && Stopwatch.GetTimestamp() < first.HoldUntil)
+                    return null;  // a file job waits with it: the staging goes first when it goes
+                first.Held = Stopwatch.GetTimestamp() >= first.HoldUntil;
+                first.HoldUntil = 0;
+            }
             job = _stages[0];
             _stages.RemoveAt(0);
             _stagesWaiting = _stages.Count;
@@ -426,6 +504,15 @@ internal sealed unsafe class SaveWriter
         return job;
     }
 
+    /// <summary>Under <see cref="_lock"/>: a confirmation is queued (a <see cref="FileJob"/> does not count).</summary>
+    private bool SaveJobsQueued()
+    {
+        foreach (var j in _others)
+            if (j is not FileJob)
+                return true;
+        return false;
+    }
+
     /// <summary>Staging numbers grow by one and skip 0 (stage_progress's "unchanged") when they wrap; they are compared as
     /// serial numbers (<see cref="Later"/>, stage_barrier.h), so the wrap after 2^64 stagings changes nothing.</summary>
     private ulong NextTicket()
@@ -435,6 +522,14 @@ internal sealed unsafe class SaveWriter
     }
 
     internal static bool Later(ulong a, ulong b) => (long)(a - b) > 0;
+
+    /// <summary>Under <see cref="_lock"/>: how long the runner may sleep before the held staging's hold ends.</summary>
+    private TimeSpan HoldLeft()
+    {
+        if (_stages.Count == 0 || _stages[0].HoldUntil == 0) return Poll;
+        var left = TimeSpan.FromSeconds((_stages[0].HoldUntil - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency);
+        return left <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : Min(left, Poll);
+    }
 
     private void Enqueue(Job job)
     {
@@ -471,8 +566,17 @@ internal sealed unsafe class SaveWriter
         int left;
         lock (_lock)
         {
-            while (!(idle = _running == null && _stages.Count == 0 && _others.Count == 0) && sw.Elapsed < max)
-                Monitor.Wait(_lock, Min(max - sw.Elapsed, Poll));
+            _hurry++;  // a held staging goes now: nothing replaces it while this waits
+            Monitor.PulseAll(_lock);
+            try
+            {
+                while (!(idle = _running == null && _stages.Count == 0 && _others.Count == 0) && sw.Elapsed < max)
+                    Monitor.Wait(_lock, Min(max - sw.Elapsed, Poll));
+            }
+            finally
+            {
+                _hurry--;
+            }
             left = _stages.Count + _others.Count + (_running != null ? 1 : 0);
         }
         var ms = sw.Elapsed.TotalMilliseconds;
@@ -497,8 +601,17 @@ internal sealed unsafe class SaveWriter
         int left;
         lock (_lock)
         {
-            while ((left = _stages.Count + _others.Count + (_running != null ? 1 : 0)) > 0 && sw.Elapsed < limit)
-                Monitor.Wait(_lock, Min(limit - sw.Elapsed, Poll));
+            _hurry++;
+            Monitor.PulseAll(_lock);
+            try
+            {
+                while ((left = _stages.Count + _others.Count + (_running != null ? 1 : 0)) > 0 && sw.Elapsed < limit)
+                    Monitor.Wait(_lock, Min(limit - sw.Elapsed, Poll));
+            }
+            finally
+            {
+                _hurry--;
+            }
             if (left == 0) _running = Reader;
         }
         var ms = sw.Elapsed.TotalMilliseconds;
@@ -626,8 +739,9 @@ internal sealed unsafe class SaveWriter
                             notice = $"Kiln.Saves: the writer's task was asked to stop (the game is exiting, or Kiln stopped it) with {leftAtCancel} " +
                                      "write(s) queued; it writes them before it ends";
                         }
-                        job = TakeNext();
+                        job = TakeNext(release: cancelled || _stopping);
                         idleSince = 0;
+                        if (job == null) Monitor.Wait(_lock, HoldLeft());  // a staging held for its save's next one
                     }
                     else if (_running == null)
                     {
@@ -682,12 +796,45 @@ internal sealed unsafe class SaveWriter
     {
         try
         {
-            _files.Run(job);
+            if (job is FileJob f) RunFile(f);  // not the save folder's: SidecarFiles' world session state stays as it is
+            else _files.Run(job);
         }
         catch (Exception e)
         {
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: the writer failed: {e}");
         }
+    }
+
+    private static void RunFile(FileJob job)
+    {
+        var queued = Stopwatch.GetElapsedTime(job.Queued).TotalMilliseconds;
+        var t = Stopwatch.GetTimestamp();
+        DiskTime disk;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                disk = job.Work();
+                break;
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < SidecarFiles.WriteAttempts)
+            {
+                // A transient lock must not lose the final sidecar when there is no next save.
+                Thread.Sleep(SidecarFiles.RetryMs * attempt);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: writing {job.What} failed {attempt} times: {e.Message}; its newest contents remain " +
+                                                "pending for the next save or world close (exiting before a successful retry loses this update)");
+                SavesIoNative.Report(SavesIoNative.Sidecar, default, queued, Stopwatch.GetElapsedTime(t).TotalMilliseconds, job.Inline, failed: true);
+                return;
+            }
+        }
+        var ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        if (disk.Files > 0) SavesIoNative.Report(SavesIoNative.Sidecar, disk, queued, ms, job.Inline, failed: false);  // tick-stats "saves"
+        if (ms > WorldStore.SlowMs)
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: {job.What} written in {ms:F1} ms, {queued:F1} ms after it was queued " +
+                                            $"({(job.Inline ? "on the calling thread" : "off the tick thread")})");
     }
 
     private void Finish(Job job)
@@ -714,7 +861,7 @@ internal sealed unsafe class SaveWriter
 /// here and through <see cref="WorldStore.IoHook"/>.</summary>
 internal struct DiskTime
 {
-    public int Files, Unforced, Checks, Reads, Deletes, Lists, Folders;
+    public int Files, Unforced, Through, Checks, Reads, Deletes, Lists, Folders;
     public double CreateMs, WriteMs, FlushMs, CloseMs, RenameMs, CheckMs, ReadMs, DeleteMs, ListMs, FolderMs, CpuMs;
 
     /// <summary>The slowest single file operation (since 0.2.0-dev.31.5): one player's lines said "9152.5 ms renaming" for 3
@@ -745,13 +892,24 @@ internal struct DiskTime
 
     private static string S(int n) => n == 1 ? "" : "s";
 
+    /// <summary>" (1 forced to disk, 2 written through)": how the files reached the disk (saves-io).</summary>
+    private readonly string Kinds()
+    {
+        var forced = Files - Unforced - Through;
+        var parts = new List<string>(3);
+        if (forced > 0 && (Unforced > 0 || Through > 0)) parts.Add($"{forced} forced to disk");
+        if (Through > 0) parts.Add($"{Through} written through");
+        if (Unforced > 0) parts.Add($"{Unforced} not forced to disk");
+        return parts.Count == 0 ? "" : $" ({string.Join(", ", parts)})";
+    }
+
     /// <param name="total">The whole time of the step these files belong to: what is not itemised shows as "else".</param>
     public readonly string Text(double total)
     {
         var sb = new StringBuilder();
         if (Files == 0) sb.Append("no file written");
         else
-            sb.Append($"{Files} file{S(Files)} written{(Unforced > 0 ? $" ({Unforced} not forced to disk)" : "")}: {CreateMs:F1} ms creating, " +
+            sb.Append($"{Files} file{S(Files)} written{Kinds()}: {CreateMs:F1} ms creating, " +
                       $"{WriteMs:F1} ms writing, {FlushMs:F1} ms forcing to disk, {CloseMs:F1} ms closing, {RenameMs:F1} ms renaming");
         if (Checks > 0) sb.Append($"; {Checks} checked in {CheckMs:F1} ms");
         if (Reads > 0) sb.Append($"; {Reads} read in {ReadMs:F1} ms");

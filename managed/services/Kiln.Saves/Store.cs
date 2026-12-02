@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +17,10 @@ namespace Kiln;
 /// changed. <c>manifests/&lt;revision&gt;.pending.json</c>: the generation staged for the world save with that
 /// revision (written when the game accepts the save, before its snapshot). <c>manifests/&lt;revision&gt;-&lt;world
 /// file time&gt;.json</c>: the same generation, confirmed after the world file was written. Every file is written to a
-/// temp name, forced to disk and renamed, so a crash leaves the old or the new file, never a torn one. One exception
+/// temp name, made durable and renamed, so a crash leaves the old or the new file, never a torn one: since saves-io (the
+/// patch after 0.2.0-dev.32.11) the pending manifest is forced to disk after its blobs (one FlushFileBuffers per save),
+/// and blobs and confirmations are written through (<see cref="Durability"/>): a blob the disk lost makes its manifest
+/// unusable, never wrong (every load checks its sha256), and the load takes an older generation. One exception
 /// (since 0.2.0-dev.29, issue #39): a generation whose bundles are those of the previous one, confirmed by this process
 /// and on disk, with no new blob, renames its pending manifest and its confirmation into place without forcing them to
 /// disk. A game crash or kill -9 cannot tell the difference (the system still writes the files); a power loss or a system
@@ -85,9 +90,11 @@ internal sealed unsafe class WorldStore
         return true;
     }
 
-    /// <summary>Files <see cref="WriteAtomic(string, byte[])"/> wrote in this process, and of them the ones forced to disk
-    /// (tests count the writes and the forced writes of a save).</summary>
-    internal static long FilesWritten, FilesForced;
+    /// <summary>Files <see cref="WriteAtomic(string, byte[])"/> wrote in this process, of them the ones forced to disk
+    /// (FlushFileBuffers on the installed file) and the ones written through (FILE_FLAG_WRITE_THROUGH, with a Windows
+    /// MOVEFILE_WRITE_THROUGH rename); tests count them per save (saves-io: one explicit file flush per
+    /// save, its pending manifest).</summary>
+    internal static long FilesWritten, FilesForced, FilesThrough;
 
     /// <summary>Test seam: called before every file operation of the save path and of a load (<c>check</c>, <c>create</c>,
     /// <c>flush</c>, <c>rename</c>, <c>read</c>, <c>delete</c>, <c>list</c>, <c>folder</c>) with its name, on the thread that does it. Tests slow the
@@ -222,6 +229,9 @@ internal sealed unsafe class WorldStore
         // The closed world's last files (its shutdown save's confirmation) are written before anything else can open a
         // world, the same one included, and before a process that quits after the close ends (bounded, logged).
         Writer.Drain("closing the world");
+        // Closing events may publish a final carried update AFTER CharacterSync.OnWorldClosing. Invalidate only now;
+        // a write still pending after a timed-out drain stays until written, then evicts its closed-world cache entry.
+        CharacterSidecar.Forget();
         Writer.Release();  // the writer's pool task need not wait for the next world's jobs
         DetachAll();
         WorldId = null;
@@ -262,6 +272,8 @@ internal sealed unsafe class WorldStore
     {
         _epoch = Interlocked.Increment(ref _epochs);
         _stagedGens.Clear();
+        _seenGen = 0;
+        _seenKinds = Staging.None;
     }
 
     private void Load(uint revision, uint unix)
@@ -540,8 +552,11 @@ internal sealed unsafe class WorldStore
     /// before, the tick thread wrote them here). Tick thread, right after the WorldSaving handlers (<paramref name="snapshot"/>
     /// false), and again at the snapshot staging (<paramref name="snapshot"/> true). The game's world write waits until
     /// the writer has it on disk (kiln.saves' stage barrier); without the barrier this thread writes it, as before.</summary>
-    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false)
+    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false)
     {
+        var kind = late ? Staging.None : capturesDone ? Staging.CapturesDone : snapshot ? Staging.Snapshot : Staging.Request;
+        if (capturesDone && reason == SaveReason.Unknown && gen == _seenGen) reason = _seenReason;  // the save's own reason
+        Observe(gen, kind, reason);
         EnsureOpen();
         if (Root == null)
         {
@@ -585,12 +600,62 @@ internal sealed unsafe class WorldStore
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,
             Bundles = bundles, CreatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Kiln = Game.KilnVersion,
+            Hold = Followers(kind, reason) != Staging.None,
         };
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
         Writer.Stage(job);
+    }
+
+    /// <summary>The stagings one save makes, in order (saves-io): the save request's (after the WorldSaving handlers), the
+    /// snapshot staging (the first safe Post after it, <c>Saves.SnapshotStagingAvailable</c>) and the captures-done staging
+    /// (kiln.items.storage, after the game's character captures, right before the world write). Each one replaces the one
+    /// before it; only the last is the save's. <see cref="None"/>: a late staging (after the world write).</summary>
+    [Flags]
+    internal enum Staging
+    {
+        None = 0,
+        Request = 1,
+        Snapshot = 2,
+        CapturesDone = 4,
+    }
+
+    private uint _seenGen;
+    private SaveReason _seenReason;
+    private Staging _seenKinds;
+
+    /// <summary>The stagings the previous save had: a kind this build or this session does not make (no snapshot staging
+    /// while the game is paused, kiln.items.storage off) is not waited for again until it comes back. Null: no save yet,
+    /// the capabilities decide.</summary>
+    private Staging? _learned;
+
+    private void Observe(uint gen, Staging kind, SaveReason reason)
+    {
+        if (kind == Staging.None || gen == 0) return;
+        if (gen != _seenGen)
+        {
+            if (_seenGen != 0) _learned = _seenKinds;
+            _seenGen = gen;
+            _seenKinds = Staging.None;
+            _seenReason = reason;
+        }
+        _seenKinds |= kind;
+    }
+
+    /// <summary>The stagings still to come in this save after one of <paramref name="kind"/> (saves-io): while one is
+    /// expected, the writer holds this staging (bounded, <see cref="SaveWriter.HoldLimit"/>) instead of writing it, so
+    /// a save writes its files once.</summary>
+    internal Staging Followers(Staging kind, SaveReason reason)
+    {
+        if (kind is Staging.None or Staging.CapturesDone) return Staging.None;
+        var can = Staging.None;
+        if (reason != SaveReason.Shutdown && SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.CanSnapshotStage) != 0)
+            can |= Staging.Snapshot;  // a shutdown without another simulation keeps the request's staging (docs)
+        if (Storage.Native is { StagesAtCapturesDone: true }) can |= Staging.CapturesDone;
+        var expected = can & (_learned ?? can);
+        return kind == Staging.Request ? expected & (Staging.Snapshot | Staging.CapturesDone) : expected & Staging.CapturesDone;
     }
 
     /// <summary>A manifest's bundle list in one fixed form (scope, sha256, size; ordinal by scope), to compare two manifests.</summary>
@@ -651,7 +716,7 @@ internal sealed unsafe class WorldStore
 
     /// <summary>The world file of generation <paramref name="rev"/> is complete: the <see cref="Writer"/> confirms the
     /// staged manifest (and prunes, at the 1st, 11th, 21st... confirmation of the process) off this thread. Tick thread.
-    /// The shutdown save's confirmation waits for the writer (bounded): the process ends soon after it.</summary>
+    /// The shutdown event drains the writer after it also queues the final character sidecars (SavesRuntime.Dispatch).</summary>
     public void Commit(uint rev, uint unix, SaveReason reason)
     {
         EnsureOpen();
@@ -676,11 +741,6 @@ internal sealed unsafe class WorldStore
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
-        if (reason == SaveReason.Shutdown)
-        {
-            Writer.Drain("the shutdown save");
-            Writer.Release();  // the process exits soon: its pool task gives its thread back now, not after its idle wait
-        }
     }
 
     // ---- files ----
@@ -723,15 +783,36 @@ internal sealed unsafe class WorldStore
         WriteAtomic(path, data, ref disk);
     }
 
-    /// <summary>Writes <paramref name="data"/> to a temp name, forces it to disk (unless <paramref name="force"/> is false:
-    /// only an unchanged generation's pending manifest and confirmation, see the class remarks) and renames it into place;
-    /// each step's time goes into <paramref name="disk"/>.</summary>
-    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, bool force = true)
+    /// <summary>How a file of the save path reaches the disk before its rename (saves-io).</summary>
+    internal enum Durability
     {
+        /// <summary>Written to the system only: an unchanged generation's pending manifest and confirmation (class remarks).</summary>
+        Lazy,
+        /// <summary>Written through (FILE_FLAG_WRITE_THROUGH): its data is on the disk when the write returns, without
+        /// an explicit FlushFileBuffers per file. Its same-volume rename also uses MOVEFILE_WRITE_THROUGH, independently of
+        /// the pending manifest's flush. Blobs, confirmations, a character's sidecar.</summary>
+        Through,
+        /// <summary>Written through, renamed, then forced through the still-open handle (FlushFileBuffers covers its data
+        /// and metadata): a staging's pending manifest, the one forced write of a save, after its blobs.</summary>
+        Forced,
+    }
+
+    /// <summary>Writes <paramref name="data"/> to a temp name, makes it durable as <paramref name="how"/> says and renames
+    /// it into place; each step's time goes into <paramref name="disk"/>. <paramref name="force"/> false is
+    /// <see cref="Durability.Lazy"/>, true <see cref="Durability.Forced"/>.</summary>
+    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, bool force = true) =>
+        WriteAtomic(path, data, ref disk, force ? Durability.Forced : Durability.Lazy);
+
+    internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, Durability how)
+    {
+        var force = how == Durability.Forced;
         var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         Io("create");
-        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+        // The complete temp file is renamed with this handle still open. A forced manifest's ONE flush must cover its
+        // installed name too, not only the temp file's data. Readers only see the complete bytes after the rename.
+        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete, 1 << 16,
+                                how == Durability.Lazy ? FileOptions.None : FileOptions.WriteThrough);
         var ms = Since(t);
         disk.CreateMs += ms;
         disk.Note("creating", path, ms);
@@ -739,19 +820,35 @@ internal sealed unsafe class WorldStore
         {
             t = System.Diagnostics.Stopwatch.GetTimestamp();
             fs.Write(data);
-            fs.Flush(flushToDisk: false);  // to the system
+            fs.Flush(flushToDisk: false);  // drain FileStream's buffer; non-lazy writes use FILE_FLAG_WRITE_THROUGH
             ms = Since(t);
             disk.WriteMs += ms;
             disk.Note("writing", path, ms);
+
+            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            Io("rename");
+            if (how == Durability.Through && OperatingSystem.IsWindows())
+                MoveThrough(tmp, path);
+            else
+                File.Move(tmp, path, overwrite: true);
+            ms = Since(t);
+            disk.RenameMs += ms;
+            disk.Note("renaming", path, ms);
+
             if (force)
             {
                 t = System.Diagnostics.Stopwatch.GetTimestamp();
                 Io("flush");
-                fs.Flush(flushToDisk: true);
+                fs.Flush(flushToDisk: true);  // NTFS file data AND metadata, after installing the manifest's final name
                 ms = Since(t);
                 disk.FlushMs += ms;
                 disk.Note("forcing to disk", path, ms);
                 Interlocked.Increment(ref FilesForced);
+            }
+            else if (how == Durability.Through)
+            {
+                disk.Through++;
+                Interlocked.Increment(ref FilesThrough);
             }
             else
             {
@@ -766,17 +863,34 @@ internal sealed unsafe class WorldStore
             disk.CloseMs += ms;
             disk.Note("closing", path, ms);
         }
-        // On Windows File.Move is MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED), no write-through (0.2.0-dev.31.5
-        // measured it: about 0.3 ms with Windows Defender on, see docs/kiln/services/saves.md "A slow writer").
-        t = System.Diagnostics.Stopwatch.GetTimestamp();
-        Io("rename");
-        File.Move(tmp, path, overwrite: true);
-        ms = Since(t);
-        disk.RenameMs += ms;
-        disk.Note("renaming", path, ms);
         disk.Files++;
         Interlocked.Increment(ref FilesWritten);
     }
+
+    // FILE_FLAG_WRITE_THROUGH applies to the file's writes, not a later File.Move (which opens a different handle).
+    // Blobs, confirmations and sidecars need a durable final name of their OWN: flushing another file is not a volume
+    // flush. No COPY_ALLOWED: the temp name is in the same directory, so this must stay an atomic, same-volume rename.
+    private static void MoveThrough(string from, string to)
+    {
+        // kiln-game-value: not a game value: Win32 MoveFileExW MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH flags.
+        const uint ReplaceExisting = 0x1, WriteThrough = 0x8;
+        if (!MoveFileExW(ExtendedPath(from), ExtendedPath(to), ReplaceExisting | WriteThrough))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            throw new IOException($"Durable rename failed: {new Win32Exception(error).Message}", new Win32Exception(error));
+        }
+    }
+
+    private static string ExtendedPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileExW(string existing, string replacement, uint flags);
 
     private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
 

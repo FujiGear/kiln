@@ -19,6 +19,7 @@ public sealed class StageWriteTests : IDisposable
 
     private static long Writes => Interlocked.Read(ref WorldStore.FilesWritten);
     private static long Forced => Interlocked.Read(ref WorldStore.FilesForced);
+    private static long Through => Interlocked.Read(ref WorldStore.FilesThrough);
 
     private string Pending(uint revision) => Path.Combine(_h.Root, "manifests", $"{revision:D10}.pending.json");
 
@@ -41,12 +42,13 @@ public sealed class StageWriteTests : IDisposable
     public void AnAutosaveWithNothingChangedForcesNoWriteAndWritesNoFileInsidePost()
     {
         FiveBundles(1);
-        var (writes, forced) = (Writes, Forced);
+        var (writes, forced, through) = (Writes, Forced, Through);
         Dispatch(SavesNative.EvSaving, 101, 1);
         Dispatch(SavesNative.EvSnapshot, 102, 1, saveSeq: 101);
         Dispatch(SavesNative.EvWritten, 103, 1, saveSeq: 101, unix: 1001);   // generation 1: new data, every file forced
         Written();
-        Assert.Equal((7L, 7L), (Writes - writes, Forced - forced));            // 5 blobs, the pending and the confirmed manifest
+        // 5 blobs, the pending and the confirmed manifest; one forced write (the pending manifest), the rest written through
+        Assert.Equal((7L, 1L, 6L), (Writes - writes, Forced - forced, Through - through));
         for (uint gen = 2, seq = 200; gen <= 4; gen++, seq += 10)
         {
             (writes, forced) = (Writes, Forced);
@@ -65,11 +67,11 @@ public sealed class StageWriteTests : IDisposable
         (writes, forced) = (Writes, Forced);
         Store.GetBundleRaw("world/mod-3", "mod-3").Keys["state"].Json = "{\"v\":40}";   // a changed save forces as before
         Dispatch(SavesNative.EvSaving, 300, 5);
-        Assert.Equal((2L, 2L), (Writes - writes, Forced - forced));            // its new blob and its manifest
+        Assert.Equal((2L, 1L), (Writes - writes, Forced - forced));            // its new blob (through) and its manifest (forced)
         Dispatch(SavesNative.EvSnapshot, 301, 5, saveSeq: 300);
         Dispatch(SavesNative.EvWritten, 302, 5, saveSeq: 300, unix: 1005);
         Written();
-        Assert.Equal((3L, 3L), (Writes - writes, Forced - forced));
+        Assert.Equal((3L, 1L), (Writes - writes, Forced - forced));            // the confirmation is written through
         Assert.Empty(Directory.EnumerateFiles(_h.Root, "*.tmp-*", SearchOption.AllDirectories));
     }
 
@@ -83,7 +85,7 @@ public sealed class StageWriteTests : IDisposable
         Assert.Equal((1L, 0L), (Writes - writes, Forced - forced));
         Store.GetBundleRaw("world/mod-1", "mod-1").Keys["state"].Json = "{\"v\":50}";   // the last simulation step changed it
         Store.Stage(2, SaveReason.Autosave, late: false, snapshot: true);
-        Assert.Equal((3L, 2L), (Writes - writes, Forced - forced));            // its new blob and the manifest, both forced
+        Assert.Equal((3L, 1L), (Writes - writes, Forced - forced));            // its new blob (through) and the manifest (forced)
         Assert.Equal(50, _h.Bundle(2, "world/mod-1")!["keys"]!["state"]!["v"]!.GetValue<int>());
     }
 
@@ -98,7 +100,7 @@ public sealed class StageWriteTests : IDisposable
         Assert.Equal(1L, Forced - forced);
         Store.Commit(2, 1002, SaveReason.Autosave);
         Written();
-        Assert.Equal(2L, Forced - forced);                                     // and so is its confirmation
+        Assert.Equal(1L, Forced - forced);                                     // its confirmation is written through (saves-io)
         forced = Forced;
         Store.Stage(3, SaveReason.Autosave, late: false);                      // the next one has generation 2 to rely on
         Assert.Equal(0L, Forced - forced);
@@ -248,14 +250,14 @@ public sealed class StageWriteTests : IDisposable
             // no stage barrier here (no native table): the tick thread wrote its files itself, as before, and says so
             Assert.Matches(@" in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \(this kiln\.saves does not hold the world write, so the tick " +
                            @"thread writes the files itself, as before 0\.2\.0-dev\.29\.3; \d+\.\d ms waiting for the writer\); files \d+\.\d ms: 6 files " +
-                           @"written: \d+\.\d ms creating, \d+\.\d ms writing, " +
+                           @"written \(1 forced to disk, 5 written through\): \d+\.\d ms creating, \d+\.\d ms writing, " +
                            @"\d+\.\d ms forcing to disk, \d+\.\d ms closing, \d+\.\d ms renaming; 5 checked in \d+\.\d ms; 7 folders made in \d+\.\d ms; \d+\.\d ms hashing and JSON; " +
                            @"\d+\.\d ms else\)$", staged.Text);
             ItemsAddUp(staged.Text);
             var confirmed = log.Single("Kiln.Saves: confirmed mod data generation 1 ");
             Assert.Equal(LogLevel.Debug, confirmed.Level);
             Assert.Matches(@"^Kiln\.Saves: confirmed mod data generation 1 \(autosave\) in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \([^)]*\); " +
-                           @"files \d+\.\d ms: 1 file written: \d+\.\d ms creating, \d+\.\d ms writing, \d+\.\d ms forcing to disk, \d+\.\d ms closing, " +
+                           @"files \d+\.\d ms: 1 file written \(1 written through\): \d+\.\d ms creating, \d+\.\d ms writing, \d+\.\d ms forcing to disk, \d+\.\d ms closing, " +
                            @"\d+\.\d ms renaming; 1 deleted in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else; pruning \d+\.\d ms: no file written; " +
                            @"1 read in \d+\.\d ms; 3 folders listed in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", confirmed.Text);
             ItemsAddUp(confirmed.Text);
@@ -270,7 +272,7 @@ public sealed class StageWriteTests : IDisposable
             Assert.Equal(LogLevel.Info, staged.Level);
             Assert.Contains("5 bundles, 1 new blobs", staged.Text);
             Assert.Contains("; files ", staged.Text);
-            Assert.Contains(": 2 files written: ", staged.Text);
+            Assert.Contains(": 2 files written (1 forced to disk, 1 written through): ", staged.Text);
             ItemsAddUp(staged.Text);
             var snapshot = log.Single("Kiln.Saves: staged mod data generation 2 (autosave, snapshot staging)");
             Assert.Equal(LogLevel.Info, snapshot.Level);
@@ -279,7 +281,7 @@ public sealed class StageWriteTests : IDisposable
             ItemsAddUp(snapshot.Text);
             confirmed = log.Single("Kiln.Saves: confirmed mod data generation 2 ");
             Assert.Equal(LogLevel.Info, confirmed.Level);
-            Assert.Contains(": 1 file written: ", confirmed.Text);
+            Assert.Contains(": 1 file written (1 written through): ", confirmed.Text);
             Assert.DoesNotContain("pruning", confirmed.Text);                    // the store prunes at commits 1, 11, 21, ...
             ItemsAddUp(confirmed.Text);
 

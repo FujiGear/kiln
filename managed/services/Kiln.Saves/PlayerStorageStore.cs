@@ -9,6 +9,9 @@ internal interface IPlayerStoragePersistence
 {
     StorageFreeze? Freeze(CharacterKey character, EntityId player, uint generation);
     bool AutomaticRegistration => false;
+    /// <summary>This persistence stages the save once more after the game's character captures (kiln.items.storage's
+    /// captures-done stage), the save's last staging (saves-io: the earlier stagings of that save wait for it).</summary>
+    bool StagesAtCapturesDone => false;
     string? WitnessOf(EntityId player);
     /// <summary>The character in game on this entity now (null: none, or not known).</summary>
     CharacterKey? CharacterOf(EntityId player) => null;

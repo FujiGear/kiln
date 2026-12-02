@@ -1735,6 +1735,36 @@ int main() {
     character[layout.extra_pages] = 16;
     CHECK(character_witness(character.data(), &hash, 5, &witness_flags) && witness_flags == KIS_WITNESS_READ);
     character[layout.extra_pages] = 0;
+    {
+        // saves-io: a captured character without a backpack: main {5 pages, first 0, 2 records}, backpack left at its
+        // default {0, 0, 0} by the game's Capture (storage_logic.h page_ranges_ok). It reads, as the same character
+        // read at its join (backpack first = 2) does, with the same witness.
+        uint8_t records[2 * 56]{};
+        for (unsigned i = 0; i < 2; ++i) {
+            Record r{};
+            r.item = 40 + i;
+            r.slot = static_cast<uint8_t>(i);
+            r.count = 1;
+            CHECK(memory_from_record(r, records + i * 56));
+        }
+        auto put32 = [&](int64_t at, uint32_t v) { std::memcpy(character.data() + at, &v, 4); };
+        auto put64 = [&](int64_t at, uint64_t v) { std::memcpy(character.data() + at, &v, 8); };
+        const uint8_t* list = records;
+        std::memcpy(character.data() + layout.list, &list, 8);
+        put64(layout.list + 8, 2);
+        put64(layout.list + 16, 2);
+        put32(layout.main_pages + 4, 0);
+        put32(layout.main_pages + 8, 2);
+        uint64_t captured = 0, read = 0;
+        CHECK(character_witness(character.data(), &captured));
+        put32(layout.extra_pages + 4, 2);
+        CHECK(character_witness(character.data(), &read) && read == captured);
+        put32(layout.extra_pages + 8, 1);  // a backpack record past the vector's end: still refused
+        CHECK(!character_witness(character.data(), &read));
+        std::memset(character.data() + layout.list, 0, 24);
+        std::memset(character.data() + layout.main_pages + 4, 0, 8);
+        std::memset(character.data() + layout.extra_pages + 4, 0, 8);
+    }
     character[layout.main_pages] = 17;
     CHECK(!character_witness(character.data(), &hash));
     std::puts("  adapter: read fault");
