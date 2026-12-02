@@ -946,12 +946,12 @@
           "applies": "now",
           "ops": "set",
           "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
           "values": [
             "game",
             "always"
-          ],
-          "side": "client",
-          "joinedClient": "localOnly"
+          ]
         },
         "station": {
           "id": 10,
@@ -7766,30 +7766,6 @@
       },
       "retired": {}
     },
-    "personalPins": {
-      "id": 52,
-      "version": "0.1.0",
-      "since": "0.1.0",
-      "history": [
-        {
-          "version": "0.1.0"
-        }
-      ],
-      "fields": {
-        "count": {
-          "id": 1,
-          "since": "0.1.0",
-          "kind": "int",
-          "applies": "now",
-          "ops": "none",
-          "readOnly": true,
-          "min": 0,
-          "max": 1024
-        }
-      },
-      "retired": {},
-      "kind": "instance"
-    },
     "difficultyUi": {
       "id": 47,
       "version": "0.1.0",
@@ -8513,6 +8489,54 @@
           "readOnly": false,
           "side": "client",
           "joinedClient": "localOnly"
+        }
+      },
+      "retired": {}
+    },
+    "personalPins": {
+      "id": 52,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "count": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1024
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "knowledge": {
+      "id": 53,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "skillPoints": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "restart",
+          "min": 0,
+          "max": 255
         }
       },
       "retired": {}

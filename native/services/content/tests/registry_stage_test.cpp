@@ -27,6 +27,7 @@ namespace kc {
 std::string guid_text(const uint8_t g[16]);
 bool guid_parse(const std::string& s, uint8_t out[16]);
 namespace rbtest {
+void knowledge_type();
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
 void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
@@ -1404,7 +1405,33 @@ void id_table_without_content(const std::string& dir) {
     check(view3.served.empty(), "without data_exists the read decides, as before");
 }
 
+void bridge_knowledge_rewards() {
+    kc::rbtest::knowledge_type();
+    std::vector<uint8_t> bytes(24, 0);
+    const int32_t relative = 8; const uint32_t count = 2, root = 42, well = 99;
+    std::memcpy(bytes.data(), &relative, 4); std::memcpy(bytes.data() + 4, &count, 4);
+    std::memcpy(bytes.data() + 8, &root, 4); bytes[12] = 1;
+    std::memcpy(bytes.data() + 16, &well, 4); bytes[20] = 3;
+    const auto original = bytes;
+    const auto schema = generated_schema();
+    map::RegistryMap reg; reg.registry = "knowledge"; reg.entries.kind = map::EntryKind::Array; reg.entries.array = "skillPoints";
+    map::Row row; row.field = "skillPoints"; row.paths = {"amount"}; row.conv = "int"; row.backend = map::Backend::Boot;
+    reg.rows[row.field] = row;
+    stage::BootResource rb; rb.key = key_of(g(777), "keen::GameKnowledgeResource"); rb.type = "keen::GameKnowledgeResource";
+    for (int i = 0; i < 2; ++i) {
+        ChainRow edit; edit.kind = WriterKind::Registry; edit.mod = "rewards"; edit.op.set = true;
+        edit.op.value = Value::integer(i == 0 ? 2 : 5);
+        rb.fields.push_back({{"knowledge", i == 0 ? "game:knowledge_0000002a" : "game:knowledge_00000063", "skillPoints"},
+            &reg, &reg.rows.at("skillPoints"), *schema.registry("knowledge")->field("skillPoints"), {edit}, i});
+    }
+    std::vector<stage::BootOutcome> outcomes; std::vector<std::string> notes;
+    check(boothook::write(rb.key, rb.type, &bytes, rb, &outcomes, &notes) == 2, "root and well written into served resource copy");
+    auto expected = original; expected[12] = 2; expected[20] = 5;
+    check(bytes == expected && outcomes.size() == 2 && outcomes[0].ok && outcomes[1].ok, "only the two reward bytes change");
+}
+
 void bridge_write() {
+    bridge_knowledge_rewards();
     kc::rbtest::balance_type();
     std::vector<uint8_t> bytes(8, 0);
     const uint32_t cap = 55, sp = 4;

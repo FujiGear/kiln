@@ -122,7 +122,7 @@ int main() {
         // cstock-live step 2: storage 0.1.1 (craftingStock applies now through the crafting stock overlay)
         CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.4" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
                             : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" || n == "storage" ? "0.1.1" : "0.1.0") &&
-              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
+              r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept

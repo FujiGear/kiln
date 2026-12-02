@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      {
+        "registry": "knowledge",
+        "select": {
+          "id": "*",
+          "where": {
+            "skillPoints": 1
+          }
+        },
+        "field": "skillPoints",
+        "op": 2
+      },
+      {
+        "registry": "knowledge",
+        "select": {
+          "id": "*",
+          "where": {
+            "skillPoints": 3
+          }
+        },
+        "field": "skillPoints",
+        "op": 4
+      },
+      {
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPointsPerLevel",
+        "op": 3
+      }
+    ]
+  }
+}

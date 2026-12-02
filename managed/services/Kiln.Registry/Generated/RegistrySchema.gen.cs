@@ -537,6 +537,7 @@ public static partial class RegistrySchema
         new(0x00320003, "intro.afterLogos", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00320004, "intro.menuFade", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00330001, "mapMarkerLooks.fastTravelAction", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00350001, "knowledge.skillPoints", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
@@ -573,6 +574,7 @@ public static partial class RegistrySchema
         ["mapZoom"] = "0.1.0",
         ["intro"] = "0.1.0",
         ["mapMarkerLooks"] = "0.1.0",
+        ["knowledge"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -606,6 +608,7 @@ public static partial class RegistrySchema
         ["mapZoom"] = 4096,
         ["intro"] = 4096,
         ["mapMarkerLooks"] = 4096,
+        ["knowledge"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

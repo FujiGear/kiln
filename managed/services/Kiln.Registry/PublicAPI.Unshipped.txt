@@ -1,1 +1,9 @@
 #nullable enable
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.get -> int
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.Knowledge.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.KnowledgeRewardEntry!>!

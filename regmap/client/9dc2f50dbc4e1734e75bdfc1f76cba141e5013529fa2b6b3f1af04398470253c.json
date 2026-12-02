@@ -14,6 +14,7 @@
     "keen::DefaultLootLabelCollectionResource": "0x8172ce2d",
     "keen::DefaultLootSettingsResource": "0xaea7808e",
     "keen::FbUiBundle": "0x39b5714c",
+    "keen::GameKnowledgeResource": "0x736b333d",
     "keen::GameSettingsPresetsResource": "0x37fe353b",
     "keen::ItemInfo": "0x1ad982c9",
     "keen::LootContainerResource": "0xaab836e6",
@@ -44,7 +45,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof --mirror (2026-12-01 16:36:22Z): mirrors the server proof of d6037fd60049 (owner ruling: no client is run for a proof); layout 472 rows the same as the server build's, 1 differ; rows ok 506/527 (21 unproven); client offline 50/54 client-local rows (provenance client-offline)",
+  "proof": "kilnctl regproof --mirror (2026-12-01 16:36:22Z): mirrors the server proof of d6037fd60049 (owner ruling: no client is run for a proof); layout 472 rows the same as the server build's, 1 differ; rows ok 506/527 (21 unproven); client offline 50/54 client-local rows (provenance client-offline); knowledge.skillPoints: reflected resource/entry/id/byte range checked on this exe; mirrored from the two server labs: identical GameKnowledgeResource, SkillPointUnlock and wrapped-id layouts",
   "provenBy": "mirror",
   "provenance": {
     "difficultyUi.bodyHeat": "client-offline",
@@ -122,7 +123,7 @@
     "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "45fa39e4005047b4b6c3aa669690599c900d2a5d30a00760d5491ec594a4d27e",
+  "regmapDigest": "7e0b87a6ff99e3ffc25abf1580ce83d4f62a39a3185de6e21c294faf08c7e002",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -523,6 +524,7 @@
     "items.staminaCost": "ok",
     "items.toolWear": "ok",
     "items.visualTemplate": "ok",
+    "knowledge.skillPoints": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
     "loot.fixedRarity": "ok",

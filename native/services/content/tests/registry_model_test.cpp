@@ -1457,11 +1457,29 @@ void skills_and_stations_selectors(const std::string& dir) {
     check(!r.fields.count(FieldRef{"recipes", "game:craft_stew", "duration"}), "a recipe of no station: untouched");
 }
 
+void knowledge_rewards(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::GameKnowledgeResource", g(777), {{"skillPoints", json::array({
+        {{"knowledgeId", {{"id", {{"value", 42}}}}}, {"amount", 1}}, {{"knowledgeId", {{"id", {{"value", 99}}}}}, {"amount", 3}}})}});
+    check(f.val("knowledge", "game:knowledge_0000002a", "skillPoints") == Value::integer(1), "knowledge ids come from the resource");
+    check(f.val("knowledge", "game:knowledge_00000063", "skillPoints") == Value::integer(3), "well reward reads from the table");
+    const json doc = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"source", "content/rewards.json"},
+        {"edits", json::array({{{"registry", "knowledge"}, {"select", "*"}, {"field", "skillPoints"}, {"op", {{"add", 1}}}}})}};
+    Batch b; std::vector<Refusal> refused; std::string err;
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "knowledge edits parse: " + err);
+    ModInput mod; mod.id = "testmod"; mod.batches.push_back(b);
+    BaseModel base; f.m->fill(model::needs_of(f.schema, {mod}), &base);
+    const auto result = compose(f.schema, base, {}, {mod});
+    check(result.refused.empty(), "knowledge composition accepts rewards");
+    check(result.fields.at({"knowledge", "game:knowledge_0000002a", "skillPoints"}).result == Value::integer(2), "root +1 at registry stage");
+    check(result.fields.at({"knowledge", "game:knowledge_00000063", "skillPoints"}).result == Value::integer(4), "well +1 at registry stage");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"knowledge_rewards", knowledge_rewards}, {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

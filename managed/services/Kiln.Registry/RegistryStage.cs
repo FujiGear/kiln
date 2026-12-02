@@ -107,6 +107,8 @@ public sealed class RegistryStage
     /// <summary>The skill tree's nodes, by Kiln id (game:skill_&lt;node id&gt;): their cost; levels, kind, class and the ability they
     /// unlock read-only. Nodes a mod adds through Kiln.Skills are not entries.</summary>
     public RegistryEntries<SkillNodeEntry> Skills { get { Context.Ensure(); return new(this, "skills", static (id, cells) => new(id, cells)); } }
+    /// <summary>Character knowledge rewards, by flag id. Skill-point amounts apply at the next game start.</summary>
+    public RegistryEntries<KnowledgeRewardEntry> Knowledge { get { Context.Ensure(); return new(this, "knowledge", static (id, cells) => new(id, cells)); } }
     /// <summary>The crafting stations, by Kiln id (the id of the item that builds each one). Read-only; a recipe names its
     /// station (recipes.station).</summary>
     public RegistryEntries<StationEntry> Stations { get { Context.Ensure(); return new(this, "stations", static (id, cells) => new(id, cells)); } }

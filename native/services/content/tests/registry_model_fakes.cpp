@@ -172,6 +172,19 @@ void balance_type() {
 }
 // keen::ByteTable {altarsPerFlameLevel u8[21] +0, playerLevelCap u32 +24}: the real balance table's per-level counts are byte
 // arrays of more than 16 elements, which the gamedata dumps show as "(21 bytes)"
+void knowledge_type() {
+    using namespace kc::gd;
+    static TType u32, u8, reward, list, root;
+    u32.name = u32.brief = "uint32"; u32.kind = K_U32; u32.size = 4;
+    u8.name = u8.brief = "uint8"; u8.kind = K_U8; u8.size = 1;
+    reward.name = reward.brief = "TestKnowledgeReward"; reward.kind = K_STRUCT; reward.size = 8;
+    reward.fields = {{"knowledgeId", reinterpret_cast<uintptr_t>(&u32), 0}, {"amount", reinterpret_cast<uintptr_t>(&u8), 4}};
+    list.name = list.brief = "TestKnowledgeRewards"; list.kind = K_BLOBARRAY; list.size = 8;
+    list.inner_rec = reinterpret_cast<uintptr_t>(&reward);
+    root.name = "keen::GameKnowledgeResource"; root.brief = "GameKnowledgeResource"; root.kind = K_STRUCT; root.size = 8;
+    root.fields = {{"skillPoints", reinterpret_cast<uintptr_t>(&list), 0}};
+    named()[root.name] = &root;
+}
 void byte_blob_type(uintptr_t unreadable) {
     using namespace kc::gd;
     unreadable_test_address = unreadable;

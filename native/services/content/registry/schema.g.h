@@ -86,6 +86,7 @@ inline constexpr Registry kRegistries[] = {
     {49, "mapZoom", "0.1.0", true, false, "", true, 520, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
     {50, "intro", "0.1.0", true, false, "", true, 522, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
     {51, "mapMarkerLooks", "0.1.0", true, false, "", true, 526, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
+    {53, "knowledge", "0.1.0", true, false, "", false, 527, 1, 4096u, "", ""},
 };
 
 inline constexpr Field kFields[] = {
@@ -616,6 +617,7 @@ inline constexpr Field kFields[] = {
     {0x00320003u, "intro", "afterLogos", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00320004u, "intro", "menuFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00330001u, "mapMarkerLooks", "fastTravelAction", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00350001u, "knowledge", "skillPoints", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -1179,6 +1181,7 @@ inline constexpr uint32_t intro_logoHold = 0x00320002u;
 inline constexpr uint32_t intro_afterLogos = 0x00320003u;
 inline constexpr uint32_t intro_menuFade = 0x00320004u;
 inline constexpr uint32_t mapMarkerLooks_fastTravelAction = 0x00330001u;
+inline constexpr uint32_t knowledge_skillPoints = 0x00350001u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

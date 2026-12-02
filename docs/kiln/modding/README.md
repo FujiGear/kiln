@@ -9,6 +9,7 @@ generated [../status.generated.md](../status.generated.md); what has no API yet 
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
 | [baked.md](baked.md) | Definitions baked at build: quests, game-tree nodes, VFX and materials a mod defines in code, there at the first start |
 | [manifest.md](manifest.md) | `kiln.mod.json` v2: fields, version ranges, dependencies, load order, exports, sides |
+| [data-packs.md](data-packs.md) | Data-only changes, startup registry edits, and root/well/level skill-point rewards |
 | [game-look-ui.md](game-look-ui.md) | Mod UI in the game's look (0.2.0-dev.32.2, KILNX033): how your windows look and how older mods keep theirs, UI units and the scale, tokens, text styles, the game's art, sounds and controller glyphs, the widget set, controller rules, your mod in Kiln's menu (icon, settings form, action buttons, keys, confirmations), toasts and HUD lines |
 | [ui-kit.md](ui-kit.md) | The mod UI kit (0.2.0-dev.32.9, KILNX033): `UiKit`, the pieces Kiln's own pages are drawn with (the book and inspector split, heads, dividers, pairs, text, icons, hand-drawn rows, the empty state), so a mod's window looks exactly like them; names-not-ids, pickers and controller rules; the preview sample |
 | [mod-icons.md](mod-icons.md) | Mod icons for every framework: `mod-icon.png`, the picture's spec, the default emblems |
