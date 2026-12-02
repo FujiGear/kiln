@@ -30,6 +30,11 @@ PickupEvent with the container as source, the "+N" popup, item-obtained knowledg
 entered a player's inventories, whatever put them there, one per player and item per transaction (gear: one per piece), with
 `Kind` (`Inventory` / `World` / `Created`), `Source`, `Pickup`, `Mod` (null: the game), gear `Level` / `Rarity`; moves inside
 one player's inventories are none. Guide: `docs/kiln/services/items.md` (Items received).
+dev.32.12+: `ItemsReceivedEvent.SourceOrigin` says who made a `World` pickup's loose source entity: `Mod` when a Kiln spawn
+made it (`Spawn.Item` and the other `Spawn` calls, native `kiln.spawn` incl. `NoTrack`, EMF's give/spawns, the Gate's spawn
+action) and it is still that entity, with `SourceMod` the mod id; `Unknown` otherwise (the game's drops, other loaders,
+save-loaded entities, every non-World event). `Game` is reserved and never reported: do not read `Unknown` as the game.
+Check `Items.SourceOriginsAvailable`. Guide: `docs/kiln/services/items.md` (Who made a pickup's source).
 dev.32.11+: `await Items.Replace(owner, oldRef, item, count, gear, options)` gives an item in place of one particular item in
 one transaction (the old one taken out of its slot, the new one created there, or neither); the new item's
 `ItemsReceivedEvent.Replaces` names the old ref (`ReplacesDisplayName` its name), set only when that transaction itself

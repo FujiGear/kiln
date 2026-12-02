@@ -133,6 +133,32 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
 - If the world has no save yet at boot, records go to `unknown-world.json` and move to the GUID file once the first
   save exists.
 
+## Who made an entity (since 0.2.0-dev.32.12)
+
+kiln.spawn remembers every entity it creates, tracked or not: `spawn`, `spawn_by`, `spawn_item` (`NO_TRACK` and
+`TRANSIENT` included), Kiln.Spawn's calls, EMF's `give_item` and spawns, the Gate's worldState spawn action. Its C member
+`origin(entity, &out)` (any thread) answers whether the entity under an id now is one of those, and whose: `KilnSpawnOrigin`
+with the owner, the mod id the spawn named (else the owner's mod) and the spawn stamp. kiln.items uses it for
+`ItemsReceivedEvent.SourceOrigin` ([items.md](items.md#who-made-a-pickups-source-since-020-dev3212)).
+
+- **The record is made at the create**, in the same call, before the entity can be picked up or destroyed: its entity id,
+  the server world it belongs to, the generation kiln.world reads for the id right then, and its SpawnTime.
+- **Every Kiln spawn carries a marker SpawnTime:** ECS now plus 1 to 997 ns, a value the game never writes (its SpawnTimes
+  are whole ticks; a save-loaded entity has none). Since 0.2.0-dev.32.12 `NO_TRACK` spawns get one too (before: ECS now);
+  a request's own `SpawnTime` component is kept as given.
+- **The check at `origin()`:** `SPAWNED` only when the record is of the running server world and the entity under the id
+  now has the recorded generation and the recorded SpawnTime. A despawned entity, an id the engine handed to another
+  entity (another generation, or not Kiln's SpawnTime), or another world: `GONE`, and the record is dropped. A record with
+  the caller's own SpawnTime and no generation read cannot be proved: `UNCHECKED`, as when kiln.world's entity reads are off
+  (`KILN_SPAWN_CAP_ORIGIN` is then clear).
+- **Records are forgotten** when the server world stops or another starts, when Kiln destroys the entity (`destroy`,
+  `CleanupTracked`), when the Pre's sweep finds the entity gone (every 5 s, 512 records at a time, records older than 10 s),
+  and past 32768 at once (the oldest first). None survives a restart: an entity loaded from the save is `NONE`.
+- Entities made outside kiln.spawn (the game's drops, another loader's spawns) have no record: `NONE`. Nothing here says
+  the game made an entity.
+- Test: `native/services/spawn/tests/origin_test.cpp` (`origin_test.sh`, from `run.sh`): the real `spawn.cpp` over a fake
+  engine; every path above, despawn, id and generation reuse, a Kiln respawn under the same id, a world restart, the sweep.
+
 ## Admin contract
 
 | Admin op | Kiln |
@@ -147,7 +173,8 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
 `spawn(req, &id)`, `spawn_item(item, amount, pos, level, flags, tag, origin, &id)`, `destroy(id)`,
 `entity_info(id, &snapshot)`, `find(guid|name filter, center, radius, ids, cap, &count)`, `template_find`,
 `template_get`, `template_count`, `template_at`, `tracked_count`, `tracked_at`, `cleanup(tag, origin, &result)`,
-`refresh(&live)`, `world_key`, `world_state`. Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick
+`refresh(&live)`, `world_key`, `world_state`, `capabilities`, `spawn_by`, `destroy_by`, and since 0.2.0-dev.32.12
+`origin(entity, &out)` ([Who made an entity](#who-made-an-entity-since-020-dev3212); any thread). Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick
 thread and `KILN_ERR_UNAVAILABLE` before the world runs; the catalog and tracked-list reads work from any thread.
 `spawn`, `spawn_item`, `destroy` and `cleanup` also return `KILN_ERR_WRONG_THREAD` on the tick thread inside a program
 wrap's stage or a Kiln program's callback (kiln.world's `in_program` answers 1 and kiln.types' `in_system_callback` 0:
