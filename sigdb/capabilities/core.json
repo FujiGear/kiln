@@ -4145,7 +4145,11 @@
         ],
         "constants": [
           "map/view.size",
-          "map/view.focus_time"
+          "map/view.focus_time",
+          "ui/sys.data",
+          "ui/state.ui_state",
+          "ui/state.play",
+          "ui/play.hud_screen"
         ]
       },
       "writes": [

@@ -73,6 +73,7 @@ FrameFn g_map_frame_next = nullptr;
 DrawFn g_map_draw_next = nullptr;
 
 struct MapCollect {
+    uintptr_t sys10 = 0;  // this frame's UI system, for the live HUD read before CENTER acts
     bool drawn = false, ok = false, clip = false, cursor = false;
     float rect[4] = {}, clip_rect[4] = {};
     float zoom = 0, width = 0, depth = 0, cursor_x = 0, cursor_z = 0;
@@ -225,6 +226,8 @@ struct Control {
     std::string why_close, why_tabs, why_open, why_center, why_zoom;  // why_mu
     uintptr_t focus = 0;     // ui/MapViewFocus
     int64_t focus_time = 0;  // map/view.focus_time: the UI time the focus stamps (the zoom's animation starts there)
+    // The same current-HUD pointer chain kiln.ui reads after a frame, but read inside this frame before CENTER acts.
+    int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0;
     ZoomLayout zl;
     uintptr_t ui_app = 0, toggle = 0;
     int64_t tab_of[KILN_MAP_TAB_OTHER + 1] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};  // the game's tab number per Kiln tab
@@ -485,7 +488,18 @@ void map_draw_after(uintptr_t view, MapCollect& c) {
     if (!q) return;
     const uint64_t session = session_now();
     if (stale_session_locked(*q, session)) return;
-    const uint64_t gen = map_generation(c, session);
+    // kiln.ui's published screen still describes the previous frame here. Read its existing sigdb pointer chain
+    // from this frame's system instead, so a HUD replacement cannot use the old handle before publication catches up.
+    uintptr_t data = 0, state = 0, play = 0;
+    uint8_t ui = 0, hud = 0;
+    if (!game_read(c.sys10 + static_cast<uintptr_t>(g_ctl.sys_data), &data) || !data || !game_read(data, &state) ||
+        !state || !game_read(state + static_cast<uintptr_t>(g_ctl.state_ui), &ui) || ui != KILN_UI_STATE_PLAY ||
+        !game_read(state + static_cast<uintptr_t>(g_ctl.state_play), &play) || !play ||
+        !game_read(play + static_cast<uintptr_t>(g_ctl.play_hud), &hud)) {
+        end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE, "the current map's HUD could not be read: not centred");
+        return;
+    }
+    const uint64_t gen = hud == g_tr.hud ? map_generation(c, session) : 0;
     if (q->generation && q->generation != gen) {
         end_locked(*q, KILN_MAP_REFUSED, KILN_MAP_WHY_STALE_SCREEN,
                    "the map that showed is gone (closed and opened again, or another screen): not centred");
@@ -858,7 +872,15 @@ void plan_control() {
     std::string why_center, why_zoom;
     if (feature(kCenterRow, &why_center)) {
         int64_t ft = -1;
-        if (!env().symbol("ui/MapViewFocus", &g_ctl.focus) || !g_ctl.focus ||
+        struct NeedHud { const char* name; int64_t* out; };
+        const NeedHud hud[] = {{"ui/sys.data", &g_ctl.sys_data}, {"ui/state.ui_state", &g_ctl.state_ui},
+                               {"ui/state.play", &g_ctl.state_play}, {"ui/play.hud_screen", &g_ctl.play_hud}};
+        bool have_hud = true;
+        for (const NeedHud& n : hud)
+            have_hud = have_hud && env().constant(n.name, n.out) && *n.out >= 0 && *n.out <= 0x100000;
+        if (!have_hud)
+            why_center = "map.center: the current HUD's layout did not resolve or looks wrong";
+        else if (!env().symbol("ui/MapViewFocus", &g_ctl.focus) || !g_ctl.focus ||
             !env().constant("map/view.focus_time", &ft) || ft < 0 || ft > 0x1000)
             why_center = "map.center: ui/MapViewFocus or map/view.focus_time did not resolve or looks wrong";
         else if (!env().call_map_focus)
@@ -933,6 +955,7 @@ void hk_map_frame(void* sys10, void* p2) {
         return;
     }
     MapCollect c;
+    c.sys10 = reinterpret_cast<uintptr_t>(sys10);
     t_map = &c;
     g_map_frame_next(sys10, p2);
     t_map = nullptr;

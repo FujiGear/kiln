@@ -127,6 +127,11 @@ void measured() {
     fake::constants["map/view.zoom_mode"] = zl.mode;
     fake::constants["map/view.zoom_from"] = zl.from;
     fake::constants["map/view.zoom_time"] = zl.time;
+    // A small fake of kiln.ui's existing current-HUD pointer chain, separate from its last completed-frame snapshot.
+    fake::constants["ui/sys.data"] = 0x70;
+    fake::constants["ui/state.ui_state"] = 0;
+    fake::constants["ui/state.play"] = 8;
+    fake::constants["ui/play.hud_screen"] = 0;
     unqualified.clear();
 }
 
@@ -182,13 +187,20 @@ void inner(void*, void*) {
             m(&r, nullptr);
             ui_app = 0;
         }
+    // kiln.ui publishes the HUD only after the game's frame returns, before kiln.map's outer frame link.
+    fake::screen.hud_screen = g_ui.hud;
 }
 
 void frame(FakeGame& g) {
     g_game = &g;
     fake::screen.frame = ++g_frame;
-    fake::screen.hud_screen = g_ui.hud;
     fake::screen.ui_thread = ui_thread;
+    alignas(8) uint8_t state[16] = {}, play[8] = {};
+    const uintptr_t data = reinterpret_cast<uintptr_t>(state);
+    FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(&data));  // sys10 + ui/sys.data
+    state[0] = static_cast<uint8_t>(fake::screen.ui_state);
+    FakeGame::put(state, 8, reinterpret_cast<uintptr_t>(play));
+    play[0] = g_ui.hud;
     for (auto& r : fake::raws)
         if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&inner);
     frame_hook()(g.sys10(), nullptr);
@@ -242,6 +254,7 @@ void reset() {
     fake::screen = KilnUiScreen{};
     fake::screen.size = sizeof fake::screen;
     fake::screen.ui_state = KILN_UI_STATE_PLAY;
+    fake::screen.hud_screen = kInGame;
     fake::screen.ui_thread = ui_thread;
     this_thread = ui_thread;
     held.clear();
@@ -837,6 +850,19 @@ void centre_refusals() {
     center(&id, 10, 10);
     frame(g);
     CHECK(focuses.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_CLOSING, "a closing map: CLOSING");
+    // The HUD changes in the very frame that would act: no completed frame has published the new generation yet.
+    reset();
+    ready();
+    zoom_view(g);
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    const uint64_t before_hud_change = state_now().generation;
+    center(&id, 10, 10, 0, before_hud_change, fake::client.session);
+    g_ui.hud = kMenu;
+    frame(g);
+    CHECK(focuses.empty() && zoom_index == 1 && ended.size() == 1 &&
+              ended[0].r.why == KILN_MAP_WHY_STALE_SCREEN && state_now().generation != before_hud_change,
+          "the HUD changes before CENTER's draw: STALE_SCREEN before focus or zoom, even before publication");
     // a fault in the game's focus: off for the session
     reset();
     ready();
@@ -877,6 +903,24 @@ void centre_availability() {
     CHECK(!(s.ops & (1u << KILN_MAP_OP_CENTER)) && std::string(s.reason).find("map.center") != std::string::npos &&
               center(&id, 0, 0) == KILN_ERR_UNAVAILABLE,
           "map.center unqualified: CENTER unavailable with its reason (%s)", s.reason);
+    // Missing current-HUD captures disable only centring, not the existing control operations.
+    reset();
+    fake::constants.erase("ui/play.hud_screen");
+    ready();
+    s = state_now();
+    CHECK(!(s.ops & (1u << KILN_MAP_OP_CENTER)) && (s.ops & (1u << KILN_MAP_OP_CLOSE)) &&
+              std::string(s.reason).find("HUD") != std::string::npos,
+          "a missing live-HUD capture: CENTER off with its reason, CLOSE stays available");
+    reset();
+    ready();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    center(&id, 10, 10, 0, state_now().generation);
+    fake::unreadable.insert(reinterpret_cast<uintptr_t>(g.sys + 0x80));
+    frame(g);
+    fake::unreadable.clear();
+    CHECK(focuses.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE,
+          "an unreadable live-HUD chain: UNAVAILABLE before focus or zoom");
     // a zoom layout that looks wrong (the steps would run past their count byte): zoom off
     reset();
     fake::constants["map/view.steps"] = zl.step_count;

@@ -254,7 +254,11 @@
       ],
       "constants": [
         "map/view.size",
-        "map/view.focus_time"
+        "map/view.focus_time",
+        "ui/sys.data",
+        "ui/state.ui_state",
+        "ui/state.play",
+        "ui/play.hud_screen"
       ],
       "qualification": {
         "side": "client",
@@ -265,7 +269,11 @@
             "steam_build": 26430625,
             "constants": {
               "map/view.focus_time": 416,
-              "map/view.size": 56
+              "map/view.size": 56,
+              "ui/sys.data": 72,
+              "ui/state.ui_state": 12,
+              "ui/state.play": 56,
+              "ui/play.hud_screen": 7384
             }
           },
           {
@@ -273,7 +281,11 @@
             "steam_build": 27054636,
             "constants": {
               "map/view.focus_time": 416,
-              "map/view.size": 56
+              "map/view.size": 56,
+              "ui/sys.data": 72,
+              "ui/state.ui_state": 12,
+              "ui/state.play": 56,
+              "ui/play.hud_screen": 7384
             }
           },
           {
@@ -281,7 +293,11 @@
             "steam_build": 27063612,
             "constants": {
               "map/view.focus_time": 416,
-              "map/view.size": 56
+              "map/view.size": 56,
+              "ui/sys.data": 72,
+              "ui/state.ui_state": 12,
+              "ui/state.play": 56,
+              "ui/play.hud_screen": 7384
             }
           }
         ],
