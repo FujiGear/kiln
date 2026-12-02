@@ -79,6 +79,26 @@ public sealed class ApiScanSourceTests
         Assert.Contains(ApiScanCompilationErrors.Read(compilation), d => d.Id == "CS0534" && d.GetMessage().Contains("Missing"));
     }
 
+    [Theory]
+    [InlineData("public Ctx(int value) { }")]
+    [InlineData("public Ctx(string value) : base() { }")]
+    public void A_user_written_context_constructor_is_not_generator_written(string constructor)
+    {
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var source = """
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            public sealed class Dto { }
+            [JsonSerializable(typeof(Dto))]
+            public sealed partial class Ctx : JsonSerializerContext {
+            """ + constructor + "}";
+        var compilation = CSharpCompilation.Create("ApiScanFixture",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)],
+            paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.Contains(ApiScanCompilationErrors.Read(compilation), d => d.Id == "CS7036");
+    }
+
     [Fact]
     public void Capability_guards_come_from_the_getter_or_the_summary()
     {

@@ -32,7 +32,10 @@ internal static class ApiScanCompilationErrors
                 // two generated overrides, and its required constructor argument, are generator omissions.
                 var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
                 if (diagnostic.Id == "CS7036")
-                    return SymbolEqualityComparer.Default.Equals(declared.BaseType,
+                    // Only the declaration's implicit constructor is replaced by the generator. A constructor the
+                    // author wrote must supply its own base arguments (including in a partial context).
+                    return declaration.ParameterList is null && diagnostic.Location.SourceSpan == declaration.Identifier.Span &&
+                           SymbolEqualityComparer.Default.Equals(declared.BaseType,
                                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")) &&
                            message.Contains("JsonSerializerContext.JsonSerializerContext(", StringComparison.Ordinal);
                 return message.Contains("'JsonSerializerContext.GetTypeInfo(", StringComparison.Ordinal) ||
