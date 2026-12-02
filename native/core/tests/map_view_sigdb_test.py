@@ -3,7 +3,8 @@
 """Offline checks of kiln.map's sigdb definitions (sigdb/symbols/client.d/map-view.json, GitHub issue 154); no game process.
 
 1. Every sigdb name ui_map.cpp reads is gated by feature map.view (or map.view.clip for the clip mid).
-2. With the client exe installed (KILN_CLIENT_EXE, or Steam's default folder; read as a file, never run): both features
+2. With the client exe (KILN_CLIENT_EXE, else the read-only copy of client 26430625 under
+   /mnt/Dongus/kiln-wave/sfi/out/binaries; read as a file, never run; never the installed game): both features
    resolve; on 26430625 (5d9ef2f1) the symbols and offsets are the qualified ones, and the static anchors the capture
    relies on hold:
    - MapCanvasDraw (0xd7c690) has one caller, MapCanvas (0xc36070), which calls it with the scope it opened as
@@ -69,10 +70,11 @@ check({'ui/MapCenteringOpen', 'map/centering.scope'} <= clip_gated and not ({'ui
       'the clip mid and its stack offset are gated by map.view.clip alone')
 check('map.view' in (root / 'native/core/src/services/ui_values.cpp').read_text(), 'map.view is the row of kListMap')
 
+# the read-only measured copy, never the installed game (whose folder belongs to the player and may be another build)
 exe = Path(os.environ.get('KILN_CLIENT_EXE') or
-           Path.home() / '.local/share/Steam/steamapps/common/Enshrouded/enshrouded.exe')
+           '/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe')
 if not exe.is_file():
-    print(f'map view sigdb: {checks} passed; no client exe, resolve checks skipped')
+    print(f'map view sigdb: {checks} passed; no client exe ({exe}; set KILN_CLIENT_EXE), resolve checks skipped')
     sys.exit(0)
 raw = exe.read_bytes()
 if hashlib.sha256(raw).hexdigest() != '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77':
