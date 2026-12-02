@@ -111,6 +111,14 @@ public sealed class ChatRichServerTests : KilnTest
     }
 
     [Fact]
+    public void A_click_hint_follows_the_text_after_one_space()
+    {
+        var o = new FakeLines();
+        Tell(o, Vanilla, ChatText.Parse("<click:run:'/kt-say clicked'>click me</click> <img:info_circle>"));
+        Assert.Equal("[Server] click me (/kt-say clicked)", Assert.Single(o.Calls).Line);
+    }
+
+    [Fact]
     public void Plain_when_the_native_has_no_tagged_send_the_server_turns_rich_off_or_the_pieces_cannot_go()
     {
         var old = new FakeLines(canTag: false);  // an older kiln-chat.dll, the test kit's fake

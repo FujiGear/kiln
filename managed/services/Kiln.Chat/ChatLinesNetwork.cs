@@ -228,8 +228,13 @@ internal static class ChatRichSend
         if (Chat.PrefixOf(ownerId) is { } prefix) rich = rich.Append(prefix);
         rich = rich.Append(text);
         var plain = new StringBuilder(text.Plain);
-        if (ChatConfig.PlainClickHints ?? true)
-            foreach (var run in Runs(text).Distinct()) plain.Append(" (").Append(run).Append(')');
+        List<string> runs = (ChatConfig.PlainClickHints ?? true) ? Runs(text).Distinct().ToList() : [];
+        if (runs.Count > 0)
+        {
+            // "click me <img>" ends in a space: one space before the hints, not two (lab run2)
+            plain.Clear().Append(text.Plain.TrimEnd());
+            foreach (var run in runs) plain.Append(" (").Append(run).Append(')');
+        }
         // the server prefix is put in front by Chat.Lines, as for a string line
         var modPrefix = Chat.PrefixOf(ownerId)?.Plain ?? "";
         return (rich, modPrefix + plain);
