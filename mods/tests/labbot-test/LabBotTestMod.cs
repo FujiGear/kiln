@@ -77,7 +77,7 @@ public sealed class LabBotTestMod : Mod
     private readonly HashSet<uint> _refusedPeers = [];
 
     // the server's chat lines as they appear (newest inbox line, polled in Pre and Post): number, reader mask, text
-    private readonly List<(long N, uint Mask, uint Connection, string Text)> _lines = [];
+    private readonly List<(long N, uint Mask, uint Connection, string Text, uint Tag2)> _lines = [];
     private long _lineNo;
     private ChatLine? _last;
 
@@ -86,10 +86,10 @@ public sealed class LabBotTestMod : Mod
         ChatLine? l;
         try { l = Chat.Diagnostics.LastLine(); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
-        if (l is not { } line || (_last is { } prev && prev.Text == line.Text && prev.Connection == line.Connection && prev.Account == line.Account))
+        if (l is not { } line || (_last is { } prev && prev.Text == line.Text && prev.Connection == line.Connection && prev.Account == line.Account && prev.Tag2 == line.Tag2))
             return;
         _last = line;
-        _lines.Add((++_lineNo, line.ReaderMask, line.Connection, line.Text));
+        _lines.Add((++_lineNo, line.ReaderMask, line.Connection, line.Text, line.Tag2));
         if (_lines.Count > 400) _lines.RemoveRange(0, _lines.Count - 400);
     }
 
@@ -339,7 +339,7 @@ public sealed class LabBotTestMod : Mod
         var all = rq["all"]?.GetValue<bool>() ?? false;  // every captured line, whoever it was for
         var reader = (int)(b.Machine & 0x7f);
         var lines = _lines.Where(x => x.N > since && x.Text.Length > 0 && (all || (x.Mask & (1u << reader)) == 0))
-            .Select(x => (JsonNode)new JsonObject { ["n"] = x.N, ["text"] = x.Text, ["mask"] = x.Mask, ["connection"] = x.Connection }).ToArray();
+            .Select(x => (JsonNode)new JsonObject { ["n"] = x.N, ["text"] = x.Text, ["mask"] = x.Mask, ["connection"] = x.Connection, ["tag2"] = x.Tag2 }).ToArray();
         return new JsonObject { ["id"] = b.Id, ["lines"] = new JsonArray(lines), ["last"] = _lineNo };
     }
 

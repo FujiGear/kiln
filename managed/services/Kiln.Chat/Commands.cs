@@ -247,7 +247,11 @@ public sealed class CommandInfo
 
 /// <summary>Thrown by a handler (or <see cref="CommandContext.Fail"/>) to end with an error message for the
 /// source.</summary>
-public sealed class CommandException(string message) : Exception(message);
+public sealed class CommandException(string message) : Exception(message)
+{
+    /// <summary>The message as rich text (<see cref="CommandContext.FailRich(ChatText)"/>); null for a plain one.</summary>
+    internal ChatText? Rich { get; init; }
+}
 
 /// <summary>Runs a command. Throw a <see cref="CommandException"/> (or call <see cref="CommandContext.Fail"/>) to end with an error message for the source.</summary>
 /// <param name="context">The run: who ran it, its arguments and how to reply.</param>
@@ -422,6 +426,34 @@ public sealed class CommandContext
         }
     }
 
+    /// <summary>Sends a rich line back to the source (<see cref="Chat.TellRich(EntityId, ChatText)"/>: a player whose Kiln client
+    /// draws rich lines sees it styled, anyone else its <see cref="ChatText.Plain"/>). <see cref="Output"/> gets the plain
+    /// text. Since 0.2.0-dev.32.11.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    [TickThreadOnly]
+    public void ReplyRich(ChatText text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var lines = Chat.Lines("", text.Plain).ToList();
+        if (lines.Count == 0) return;
+        _output.AddRange(lines);
+        if (Source.IsPlayer && !Source.Player.IsNone && Chat.Available)
+        {
+            try { Chat.TellReply(Source.Player, text); }
+            catch (InvalidOperationException) { /* the player left; the output is still recorded */ }
+        }
+    }
+
+    /// <summary>As <see cref="Fail(string)"/>, with a rich message: the source is told <paramref name="message"/> (styled
+    /// for a Kiln client that draws rich lines), the result's error and the log line are its plain text. Since
+    /// 0.2.0-dev.32.11.</summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    public void FailRich(ChatText message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        throw new CommandException(message.Plain) { Rich = message };
+    }
+
     /// <summary>Ends the command with an error message: a refusal ("only a player in the world can do this") or a
     /// failure. The source is told, the log line says it, and the result is not ok; a reply alone counts as success.</summary>
     /// <remarks>It never returns: the mark tells the compiler and Kiln's analyzers (KILN121 takes
@@ -495,6 +527,12 @@ public sealed class CommandResult : IKilnResult
     /// <summary>The lines the command sent back.</summary>
     public IReadOnlyList<string> Output { get; }
     internal bool KeepLine { get; }
+
+    /// <summary>The handler's <see cref="CommandContext.FailRich(ChatText)"/> message, else null (<see cref="Error"/> is its plain text).</summary>
+    internal ChatText? RichError { get; init; }
+
+    /// <summary>The mod whose command ran (null: Kiln's), for a rich error's prefix.</summary>
+    internal ModContext? Owner { get; init; }
 
     /// <summary>The handler's task was still running when this result was made (an async command): its final result,
     /// with every line it sent back and its error, when it ends.</summary>
@@ -1020,10 +1058,15 @@ public static class Commands
             handler = parsed.Node.Handler;
         }
         string? err = null;
+        ChatText? richErr = null;
         var invoked = ModCalls.Invoke(entry.Owner, () =>
         {
             try { handler!(ctx); }
-            catch (CommandException ce) { err = ce.Message; }
+            catch (CommandException ce)
+            {
+                err = ce.Message;
+                richErr = ce.Rich;
+            }
         }, $"command {Prefix}{info.Name}", asKiln: entry.Holds is not null);
         if (!invoked) err ??= $"{Prefix}{info.Name} failed (see the server log)";
         if (err is null && ctx.Pending is { } pending)
@@ -1036,7 +1079,11 @@ public static class Commands
             return Executed(source, info, line, running, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         Logged(entry.Owner?.Owner ?? 0, info, source, err);
-        var result = new CommandResult(label, true, false, err is null, err, ctx.Output.ToArray(), ctx.KeepLine);
+        var result = new CommandResult(label, true, false, err is null, err, ctx.Output.ToArray(), ctx.KeepLine)
+        {
+            RichError = invoked ? richErr : null,
+            Owner = entry.Owner,
+        };
         return Executed(source, info, line, result, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
@@ -1116,7 +1163,12 @@ public static class Commands
         var result = Execute(source, text);
         if (result.Error is not null && !source.Player.IsNone && Chat.Available)
         {
-            try { Chat.Tell(source.Player, result.Error); }
+            try
+            {
+                // a FailRich(ChatText): rich, with the prefix of the command's mod (as its replies)
+                if (result.RichError is { } rich) ModCalls.Invoke(result.Owner, () => Chat.TellReply(source.Player, rich), "command error");
+                else Chat.Tell(source.Player, result.Error);
+            }
             catch (InvalidOperationException) { }
         }
         return !result.KeepLine;

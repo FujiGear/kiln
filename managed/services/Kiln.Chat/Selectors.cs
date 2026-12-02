@@ -420,7 +420,7 @@ public sealed class EntitySelector
         yield return sb.ToString();
     }
 
-    /// <summary>The selector as written (<see cref="Text"/>).</summary>
+    /// <summary>The selector as written (<see cref="ChatText"/>).</summary>
     public override string ToString() => Text;
 }
 
