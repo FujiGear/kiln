@@ -205,3 +205,33 @@ pointer (`mov rbx, rcx` at entry, `mov rax, rbx` before `ret`). For a line of ty
   exe at start and emits nothing else.
 - Not seen in a real game yet: that the markup draws (bold, the alias colours, images), that the object colour shows and
   fades with the line, and whether the object colour also recolours alias spans inside the line.
+
+## Clickable lines and the chat log (GitHub #44 phases 3 and 4, kiln.ui chat_click.cpp, chat_log.cpp)
+Static, clients 26430625, 27054636 and 27063612 (exe read as a file; out/chat-click-native/static-proofs.txt in the dev.32
+wave; sigdb `client.d/chatui-rich.json` features `chat.ui.click`, `chat.ui.log`, `chat.ui.lognames`).
+- **Which chat drew a line.** LineRender starts `mov rax, rsp; mov [rax + 8], rbx; push` x5; `lea rbp, [rax + lr.entry]`
+  (`lr.entry` = `-0x378`, `@chatui/LineRender.entry`, s32): its return address is at `rbp - lr.entry` all through the
+  function. LineRender has exactly two callers, the HUD chat's loop (`chatui/HudLineReturn`) and the Social tab's
+  (`chatui/SocialLineReturn`); no jump reaches it.
+- **At `chatui/LineTextReturn`** (the main NativeTextLine call's return, already phase 2's site 2) `rbx` is still the line:
+  LineRender writes `rbx` only in its prologue save and `mov rbx, rdx` (the line, its second argument). The text object's
+  node is at `rbp + lr.textobj_node` (`0x1c8`, the object + 8); its laid-out rectangle is `ui/UiNodeRect(node)` (UI
+  units, the previous layout), turned into pixels with the UI system's viewport and pixels per unit like the chat
+  field's. The GameText LineRender handed NativeTextLine (`lea rdx, [rsp + lr.text_arg]; movaps [rsp + lr.text_arg],
+  xmm6`, `lr.text_arg` = `0x60`, `@chatui/LineRender.textarg`) is still there: the text the game drew, its markup
+  included (`<chatNameSelf>Name:</chatNameSelf> text` for a player's line, the loca text for a line with tag1).
+- **The line's fields** (LineRender's own reads): `+0` own-line byte (`movzx ecx, byte [rbx]` picks `chatNameSelf` /
+  `chatNameOther`; sigdb proves the instruction, `chatui/line.own` is fixed 0), `+0x10` the speaker's name and `+0x148` the
+  text, each `{char* data, u64 length}` (the platform filter `0xa50170` reads `[r9]` and `[r9 + 8]`), `+0x160` tag1,
+  `+0x164` tag2, `+0x178` account, `+0x180` type (byte).
+- **The HUD loop culls.** Before each LineRender call, HudChatWindow reads the line container's previous rectangle through
+  `UiNodeRect` and tests it against the log's visible area; a line outside it gets only its stored height, no LineRender
+  call. So the lines Kiln records in a scrolled HUD log are the ones on screen (the Social tab's loop not read yet).
+- **The client's lines.** `chatui/ClientReceiveAddLine` returns from the client message handler's
+  `ChatLogAdd(&result, GameClient + 0xf8 system, type, &text, tag1, tag2, handle, account, &time)` (time present); the
+  result's first byte is 0 when the line was taken. kiln.ui's link on ChatLogAdd keeps a line only for that caller (or
+  Kiln's own local lines), after the game took it, and runs after every other link (priority -100).
+- Not seen in a real game yet: that the node rectangles at the end of the UI frame match the lines on screen (HUD and
+  Social, scrolled, a wrapped line, a new line's first frame); that the in-process server's lines (hosted, offline) come
+  through ClientReceiveAddLine; that the UI's line text equals ChatLogAdd's (a drawn notice is matched to its line by it;
+  names go by account).
