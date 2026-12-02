@@ -210,8 +210,10 @@ typedef struct KilnSkillsApi {
     /* Diagnostics, tick thread (Pre): asks the game to unlock (op 0) / unlearn (op 1) / reset the tree (op 2) for a
      * server-world player entity exactly as its client would: PlayerInput.fromClient.unlockSkillAction {skillId,
      * unlearnSkill, resetAllSkills} with a new version; the game's player_skilltree handles it in this step (cost,
-     * links, the shadow hooks). For player entities without a client behind them (lab tests); a real client overwrites
-     * its own input. Op 3 marks the entity's UnlockedSkillNodes initialized: the game's join check waits for the
+     * links, the shadow hooks). For player entities without a client behind them (lab tests). Ops 0-2 refuse with
+     * KILN_ERR_UNAVAILABLE before writing when kiln.players' live records attach a client (host or remote), or when
+     * ownership cannot be checked; a client can overwrite the request or replay an older action. kiln.log says why once
+     * per op. Op 3 marks the entity's UnlockedSkillNodes initialized: the game's join check waits for the
      * player's skill-point knowledge, which a player-template entity never has, and reads no input until then.
      * Lab tests of what depends on equipment: op 4 sets an item entity's PerkContainerNew.unlockedPerks to `node` (without
      * the game's cost and without replication), op 5 a player entity's selected hotbar slot.

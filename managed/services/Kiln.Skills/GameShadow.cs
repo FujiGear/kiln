@@ -630,8 +630,9 @@ public static unsafe partial class GameTree
         return t->IsUnlocked(player.Value, node, &u, &r) == SkillsNative.Ok ? (u != 0, r != 0) : null;
     }
 
-    /// <summary>Asks the game to unlock (0) / unlearn (1) a node or reset the tree (2) for a server-world player entity the way its client would (the game's own
-    /// input handler, this step). Tick thread.
+    /// <summary>Asks the game's input handler to unlock (0) / unlearn (1) a node or reset the tree (2) for a clientless server-world player entity. Tick thread.
+    /// <para>Ops 0-2 answer false before writing for a player with a client (including a local host), or when live ownership records cannot be read.
+    /// Client input can overwrite the request or replay an older action. The reason is logged once per op; this is not a real player's paid-respec API.</para>
     /// <para>Ops 3 and up are for tests, and answer false unless <c>&lt;kiln&gt;/data/skills/lab-ops</c> exists. Op 3 marks the tree initialized (it skips the join check, which
     /// waits for skill-point knowledge a player entity without a client never gets). Op 4 sets an item entity's unlocked enhancements to <paramref name="node"/> (no cost, no
     /// replication). Op 5 sets a player entity's selected hotbar slot. Op <c>8 | slot &lt;&lt; 8</c> says which inventory slot an equipment slot is (<paramref name="node"/>: the

@@ -29,6 +29,88 @@ struct Shape {
 const Shape kOld{};                                   // server 26430253, client 26430625
 const Shape kNew{1480, 960, 176, 936, 376, 104};      // server 27054986, client 27054636 / 27063612
 
+// The live player records, not a last-Pre list(): a join can happen between the snapshot and this request.
+KilnPlayersStatus player_status{};
+std::vector<KilnPlayerSlotRaw> player_slots;
+int failed_slot = -1;
+KilnResult KILN_CALL status(KilnPlayersStatus* out) {
+    *out = player_status;
+    return KILN_OK;
+}
+KilnResult KILN_CALL raw_slot(uint32_t slot, KilnPlayerSlotRaw* out) {
+    if (static_cast<int>(slot) == failed_slot) return KILN_ERR_INTERNAL;
+    if (slot >= player_slots.size()) return KILN_ERR_INVALID_ARGUMENT;
+    *out = player_slots[slot];
+    return KILN_OK;
+}
+KilnPlayersApi players_api() {
+    player_status = {};
+    player_status.size = sizeof player_status;
+    player_status.source = KILN_PLAYERS_SOURCE_RECORDS;
+    player_status.records = player_status.layout_ok = 1;
+    player_status.slots = 2;
+    player_slots.assign(player_status.slots, {});
+    failed_slot = -1;
+    KilnPlayersApi p{};
+    p.header = {sizeof p, KILN_PLAYERS_VERSION};
+    p.status = &status;
+    p.raw_slot = &raw_slot;
+    return p;
+}
+
+void client_owned(const kiln::skills::request::Input& L) {
+    using namespace kiln::skills::request;
+    KilnPlayersApi p = players_api();
+    std::vector<uint8_t> in(L.size, 0), before;
+    const uint32_t client_version = 10, client_node = 0xc01ee111;
+    std::memcpy(in.data() + L.version, &client_version, sizeof client_version);
+    std::memcpy(in.data() + L.skill_id, &client_node, sizeof client_node);
+    before = in;
+    // The host and a remote player both have a live player record. Do not key this on process side, the entity's
+    // numeric id, peer != 0 (a local peer may be zero), or the snapshot's in_game count (still zero here).
+    player_slots[1].entity = 72;
+    player_slots[1].state = 3;
+    for (uint32_t peer : {0u, 65u}) {
+        player_slots[1].peer = peer;
+        for (uint32_t op : {0u, 1u, 2u}) {
+            in = before;
+            std::string why;
+            const auto rc = write_unlock(in.data(), L, op, 0x12345678, &p, 72, &why);
+            check(rc == KILN_ERR_UNAVAILABLE && why.find("client") != std::string::npos && in == before,
+                  "host/remote unlock, unlearn, reset: refuse with a client reason before changing any byte");
+        }
+    }
+    // InputApply copies the client's version back. After a refused server injection the skill handler's equality
+    // test still sees it consumed: no replay of the old client action, and no synthetic version collision.
+    uint32_t consumed = client_version, restored = 0;
+    in = before;
+    std::string why;
+    const auto rc = write_unlock(in.data(), L, 2, 0, &p, 72, &why);
+    std::memcpy(&restored, in.data() + L.version, sizeof restored);
+    if (restored != consumed) consumed = restored;  // handler stores the observed version even on an action failure
+    in = before;                                  // next InputApply restores the client's packet
+    std::memcpy(&restored, in.data() + L.version, sizeof restored);
+    check(rc == KILN_ERR_UNAVAILABLE && restored == consumed, "client input restored after a refused request cannot replay the old action");
+    in = before;
+    check(write_unlock(in.data(), L, 0, 1, &p, 99, &why) == KILN_OK && in != before,
+          "a clientless player-template entity still accepts the request (same world, other client connected)");
+    for (int missing = 0; missing < 4; ++missing) {
+        p = players_api();
+        if (missing == 0) p.raw_slot = nullptr;
+        if (missing == 1) player_status.records = 0;
+        if (missing == 2) player_status.simulated = 1;
+        if (missing == 3) failed_slot = 1;
+        in = before;
+        why.clear();
+        check(write_unlock(in.data(), L, 2, 0, &p, 72, &why) == KILN_ERR_UNAVAILABLE && !why.empty() && in == before,
+              "missing, log-only, simulated or unreadable ownership: fail closed without writing");
+    }
+    in = before;
+    why.clear();
+    check(write_unlock(in.data(), L, 0, 1, nullptr, 72, &why) == KILN_ERR_UNAVAILABLE && !why.empty() && in == before,
+          "no kiln.players: only input requests refuse, with an ownership reason");
+}
+
 fake_types::Catalog build(const Shape& s) {
     using F = fake_types::Field;
     fake_types::Catalog c;
@@ -175,13 +257,19 @@ int main(int argc, char** argv) {
     check(!check_handler(n.input, true, 0x190).empty(), "a handler that reads skillId elsewhere than the reflection says: refused");
     check(check_handler(n.input, false, 0).empty(), "no capture (the handler's pattern not found): the reflection alone decides");
 
-    // what an unlock request writes into a 1480-byte PlayerInput
+    // Both reflected layouts: an attached client owns the authoritative input, even on a hosting process.
+    client_owned(o.input);
+    client_owned(n.input);
+    KilnPlayersApi players = players_api();
+    std::string write_why;
+
+    // what an unlock request writes into a clientless entity's 1480-byte PlayerInput
     std::vector<uint8_t> in(n.input.size, 0xcc), before;
     const uint32_t v0 = 41;
     std::memcpy(in.data() + 0x188, &v0, sizeof v0);
     in[0x184] = 1;  // a stale unlearn flag
     before = in;
-    write_unlock(in.data(), n.input, 0, 0xc01ee111);
+    write_unlock(in.data(), n.input, 0, 0xc01ee111, &players, 99, &write_why);
     uint32_t id = 0, v1 = 0;
     std::memcpy(&id, in.data() + 0x180, 4);
     std::memcpy(&v1, in.data() + 0x188, 4);
@@ -189,7 +277,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < in.size(); ++i) changed += in[i] != before[i];
     check(id == 0xc01ee111 && in[0x184] == 0 && in[0x185] == 0 && v1 == v0 + 1 && changed == 4 + 1 + 1 + 1,
           "unlock (op 0): skillId written, unlearnSkill / resetAllSkills cleared, versionData +1, nothing else touched");
-    write_unlock(in.data(), n.input, 2, 0);
+    write_unlock(in.data(), n.input, 2, 0, &players, 99, &write_why);
     std::memcpy(&v1, in.data() + 0x188, 4);
     check(in[0x185] == 1 && in[0x184] == 0 && v1 == v0 + 2, "reset (op 2): resetAllSkills set, a new version");
 

@@ -494,6 +494,20 @@ Ghidra 12.1.2 decompiles of the current exes; the game's reflection (`tools/kfc 
   (`selectObjectAction` 24 -> 32), after `unlockSkillAction` (+0x178 in `ClientPlayerInputData`, which grew 952 -> 960).
   `PlayerState` grew 96 -> 104 (`processedActionbarSelectionVersion`); `UnlockedSkillNodes` 2316, `PlayerSkillsUi` 136,
   `PerkContainerNew` 2 and `SlotSelection` 216 did not change. **[refl] [dis]**
+- **A hosting player's input is not a clientless lab entity's input** (review of kiln#175). `players/InputApply` on
+  server 26430253 / 27054986 (`0x600ff0` / `0x604cd0`) and client 26430625 / 27054636 / 27063612
+  (`0x9653e0` / `0x96bbf0` / `0x96bb60`) selects an unconsumed queued packet at the world's step (or the newest older
+  eligible packet) and copies its entire component payload into the entity's `PlayerInput`, not just its movement.
+  On client 27063612 the component lookup is at `0x96bf22`, the payload copy at `0x96bf3a`; the host has this same
+  server-world receive/apply path. The client's `client/InputMessage` (`0x3ad230`) gets `ClientPlayerInput` and sends
+  its `data`, which contains `unlockSkillAction`. A direct server-side edit does not change that client-owned source.
+  The skill handler (`0x2ebaad..0x2ebb3b`) compares versions for inequality, runs reset/unlearn/unlock, then stores
+  the input's version into `ServerConsumedPlayerInput.consumedUnlockSkillAction` **even if the action failed**. Thus
+  a packet can erase an injected request before it runs, or restore an old client action whose version now differs
+  from the synthetic consumed version and replay it. This is static evidence, not a hosted-client runtime test.
+  `GameTree.GameRequest` ops 0-2 therefore refuse client-owned entities (host and remote) before writing, and refuse
+  when `kiln.players` live ownership records cannot be read. Clientless diagnostic entities keep the reflected path;
+  the earlier round-trip labs prove only that clientless path, not a real player's paid respec. **[dis] [host test]**
 
 **Why not grow the components:**
 - PlayerSkillsUi and UnlockedSkillNodes are fixed-size reflected components, replicated (the network serializer
