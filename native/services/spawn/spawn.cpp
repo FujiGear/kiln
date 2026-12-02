@@ -98,9 +98,10 @@ void copy_c(char* dst, size_t cap, const std::string& s) {
 bool on_tick() { return g_api->on_tick_thread(); }
 
 // kiln.world's table, for its in_program (midstep.h). Looked up on the first create or destroy: kiln.world may register
-// after kiln.spawn.
+// after kiln.spawn. origin() (any thread, inside the game's commit) only loads it: g_world_tbl, never a lookup.
+std::atomic<const KilnWorldApi*> g_world_tbl{nullptr};
 const KilnWorldApi* world_api() {
-    static std::atomic<const KilnWorldApi*> w{nullptr};
+    std::atomic<const KilnWorldApi*>& w = g_world_tbl;
     const KilnWorldApi* p = w.load(std::memory_order_acquire);
     if (!p) {
         p = static_cast<const KilnWorldApi*>(
@@ -134,10 +135,10 @@ std::atomic<bool> g_origin_told{false};
 double g_last_origin_sweep = 0;
 
 // kiln.world's table when its ECS reads work here (KILN_WORLD_CAP_ECS_READ: entity_open and ecs_snapshot), else null.
-// world_api() is looked up on the tick thread before the first record exists (a create's structural_call), so a caller
-// on another thread only reads the cached pointer.
-const KilnWorldApi* world_reads() {
-    const KilnWorldApi* w = world_api();
+// may_lookup false (origin(), any thread): only the table kiln.spawn already found (a create's structural_call looks it
+// up on the tick thread before the first record exists), never a service lookup.
+const KilnWorldApi* world_reads(bool may_lookup = true) {
+    const KilnWorldApi* w = may_lookup ? world_api() : g_world_tbl.load(std::memory_order_acquire);
     if (!w || w->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(w->ecs_snapshot) || !w->capabilities ||
         !w->entity_open || !w->ecs_snapshot)
         return nullptr;
@@ -1194,7 +1195,7 @@ void remember(uint32_t id, int64_t spawn_time, bool own_marker, KilnOwner by, st
 // What kiln.world says about the record's entity now (any thread). Unreadable twice: unreadable.
 origin::Now read_now(const origin::Record& r) {
     origin::Now n;
-    const KilnWorldApi* w = world_reads();
+    const KilnWorldApi* w = world_reads(/*may_lookup=*/false);
     if (!w) return n;  // Unavailable
     for (int attempt = 0; attempt < 2; ++attempt) {
         KilnObjectRef ref{};
