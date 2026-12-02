@@ -131,4 +131,4 @@ credits call fails resumes the same pack and version; Make public; a gone pack r
 runs in launcher/scripts/crucible-e2e.mjs against the real service, MinIO and the fake relay: link-only, then public
 with credits, then a friend installs it by its code (layer and captured key included). Playwright (mock mode):
 tests/studio.spec.ts (every tab's flow, Crucible off, the Deck without Studio) and tests/studio-data.spec.ts (the
-data editors). Not tried with a real game or server (the owner's tests).
+data editors). Not tried with a real game or server.

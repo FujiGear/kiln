@@ -293,7 +293,7 @@ Contract: [launcher/contracts.md](launcher/contracts.md) section 5.15; code `cra
 - **On the Steam Deck:** Deck mode's Settings has a row per component (A downloads, cancels a download, or asks to
   remove; the row's end says the state, with the percentage while it downloads). The licence screen shows the whole
   text (the right stick scrolls it), with "I agree, download" and B to go back.
-- **On demand, AMD's too:** nothing ships inside Kiln (the owner's decision, although AMD's MIT licence would allow it),
+- **On demand, AMD's too:** nothing ships inside Kiln (Kiln's choice, although AMD's MIT licence would allow it),
   and nothing is downloaded before the player's click.
 - **The licence:** before a vendor's first download a dialog shows what it is, the size, the host
   (`raw.githubusercontent.com`), where it goes, the vendor's licence text in full and what the host sees, with "I agree,

@@ -307,7 +307,7 @@ cannot read is left as it is, and kiln.log says why), with one more WELCOME warn
 effect replay: your game now opts in big_stacks (ShroudForge package) as the server does; restart the game to replay it (from
 your game's own record; without one nothing is replayed)". No record is sent: a client replays from its own record of the
 package, under every rule a replay keeps (another game build than its record's, the same package files). The server's sync
-wins over the player's own choice (owner decision, 0.2.0-dev.32): a package the player switched off (`false` in the opt-in
+wins over the player's own choice (0.2.0-dev.32): a package the player switched off (`false` in the opt-in
 file, or the Conflicts page's toggle) is opted in too, and the line names it; the player can switch it off again after
 leaving that server.
 

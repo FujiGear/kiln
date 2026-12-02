@@ -130,7 +130,7 @@ matching Kiln C# API and how each was tested, is in
   act on the host player in a hosted game and on the first player on a dedicated server.
 
 ### Admin.changeSettings: no limits for a SET mod
-Since Kiln 0.2.0-dev.32 a SET mod's `Admin.changeSettings` has no range (owner 2026-11-27, "Yes, no limits"). Kiln and EMF
+Since Kiln 0.2.0-dev.32 a SET mod's `Admin.changeSettings` has no range. Kiln and EMF
 mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-since-020-dev32)).
 - **Refused at once** (the Lua call raises, nothing of the call is queued), only what kiln.settings could not store:
   - a factor that is not a finite number, or beyond a float32 (`enemyDamageFactor = 0/0`, `math.huge`, `1e39`);

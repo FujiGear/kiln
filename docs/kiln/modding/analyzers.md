@@ -132,7 +132,7 @@ where `p` points at one of Kiln.Game's structs in `Kiln.GameTypes`) outside a de
 info KILN140: Memory.Write writes game memory outside the Gate's fields: GateRaw.Write owns the write (journaled, reverted when the mod goes), and a registry or Gate field outlives game updates
 ```
 
-**Why info.** The old access keeps working (owner decision D6): the Gate's raw tier owns it now. A field has an owner, shows in
+**Why info.** The old access keeps working (decision D6): the Gate's raw tier owns it now. A field has an owner, shows in
 Conflicts, and survives game updates.
 
 ## KILN141

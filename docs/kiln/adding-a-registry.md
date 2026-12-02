@@ -15,7 +15,7 @@ are to that tree; line numbers drift, the function and test names do not.
 A registry is a slice of the game's data under **Kiln-owned names**: a registry name (`items`), Kiln ids for its entries
 (`game:material_t1_wood_logs`, `<mod>:<name>`) and Kiln fields with types, ranges, list ops and an `applies` time
 (`items.maxStack`, `worldLoad`). Mods and data packs edit those names; they never see a game function, member, offset or
-reflection name (owner ruling, 2026-11-20: "mods and data packs never know game functions or memory"). Kiln translates
+reflection name: mods and data packs never know game functions or memory. Kiln translates
 the names per game build through `regmap/`, and enables a field on a build only when a lab proof says the mapping holds
 there. Registries hold data only; services and events stay services.
 
@@ -196,7 +196,7 @@ component list on the copy first (P119). It is generic for scalar leaves: each w
 before any is made, so a field is written whole or not at all; references and GUIDs are refused ("not a scalar member of the
 resource"). A list is written in place unless its regmap row says `"resize": true` (dev.32, world rules): then a list of another
 length is placed behind the copy's bytes (P66). Nothing to add for a scalar restart field. A restart field edited from a later
-entry point is `RestartRequired`, never applied (owner ruling 2026-11-22 on entry points).
+entry point is `RestartRequired`, never applied.
 
 ### 2.8 Live back-end (now / worldLoad fields)
 
@@ -375,8 +375,8 @@ The lab writes the evidence kilnctl judges (regmap/README.md "The producer"):
    record). Exit 0 = verified.
 3. Commit the record from `--out` as `regmap/server/<sha>.json` (carries `regmapDigest` and `"provenBy": "lab"`).
 4. Mirror the client: `kilnctl regproof --side client --mirror regmap/server/<sha>.json --server-exe <exe> --new-exe
-   <client exe> ...`; commit `regmap/client/<sha>.json`. No game client is ever run for a proof (owner ruling
-   2026-11-23); a client row is ok only where the server row is ok and the client's layout of it is the server's.
+   <client exe> ...`; commit `regmap/client/<sha>.json`. No game client is ever run for a proof;
+   a client row is ok only where the server row is ok and the client's layout of it is the server's.
 
 Commands and file contracts: [sigport.md](sigport.md#the-registry-proof-kilnctl-regproof), [kilnctl.md](kilnctl.md),
 [regmap/README.md](../../regmap/README.md).
