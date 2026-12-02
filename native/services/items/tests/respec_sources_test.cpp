@@ -24,6 +24,11 @@ namespace kitems {
 Engine E{};
 KilnResult KILN_CALL dyes_set_stock(KilnEntity,const KilnStationStack*,uint32_t) { return KILN_ERR_UNAVAILABLE; }
 const char* const kAccNames[A_COUNT] = {};
+const uint32_t kAccHashes[A_COUNT] = {};
+// received.cpp supplies the real ReceivedTag. Its commit hook is not installed or exercised by this fixture.
+void tx_op_list(const uint8_t*, const uint8_t**, uint64_t*) { std::abort(); }
+bool commit_rolls_back(const uint8_t*) { std::abort(); }
+bool access_from_tx_reads(void*, Access*, TxWhy*) { std::abort(); }
 bool verify_access(const uint64_t*,const int*,const int*,const int*,void*,Access*,bool*,char*,unsigned long*) { std::abort(); }
 void abandon_tx(uint8_t*) { std::abort(); }
 bool note_wanted() { return false; }
@@ -134,6 +139,7 @@ uintptr_t put_call(size_t at, uintptr_t to) {
 int main() {
     using namespace kitems;
     int checks=0,failed=0;
+    ReceivedTag received_tag(10, 0);  // the real dependency of stations.cpp's request paths must link in this target
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)
     auto logged=[&](const char* s) { for(const auto& l:logs) if(l.find(s)!=std::string::npos) return true; return false; };
     KilnApi api{}; api.size=sizeof api;api.session=&session;api.on_tick_thread=&tick_thread;api.singleton=&singleton;
@@ -296,11 +302,14 @@ int main() {
     wr(ui,0x44b238,uint32_t{0x99});CHECK(altar_check(3,12)==3 && logged("no snapshot row for the item"));wr(ui,0x44b238,RUNE);
     // the item row (display only)
     {KilnRegisters r{};r.rax=4;r.rbx=reinterpret_cast<uintptr_t>(ui);hk_respec_row(r);CHECK(r.rax==24);}
+#ifdef _WIN32
+    // Windows SEH only: the Linux fixture does not model faults from invalid addresses.
     // the row faults: only the row keeps the game's count; the checks go on
     {KilnRegisters r{};r.rax=4;r.rbx=0xdead000000000000ull;logs.clear();hk_respec_row(r);  // a non-canonical address faults
 
      CHECK(r.rax==4 && g_respec_row_off.load() && !g_respec_off.load() && logged("the row keeps the game's count"));
      r.rbx=reinterpret_cast<uintptr_t>(ui);hk_respec_row(r);CHECK(r.rax==4);}
+#endif
     CHECK(node_check(2,5)==22);
     // the snapshot cleared (the server's last Respec link went): the game's count again
     CHECK(t_set_respec_stock(0,nullptr,0)==KILN_OK && node_check(2,5)==2 && altar_check(0,12)==0);
@@ -310,8 +319,12 @@ int main() {
     CHECK(!g_respec_on.load() && node_check(2,5)==2);
     // a fault in the unlearn check's hook: the feature stands down at once, its row on the next Pre (never from the hook)
     CHECK(t_set_respec_stock(1,snap,2)==KILN_OK);
+#ifdef _WIN32
     {KilnRegisters r{};r.rax=2;r.r14=5;r.r12=0xdead000000000000ull;logs.clear();hk_respec_node(r);
      CHECK(r.rax==2 && g_respec_off.load() && logged("the skill tree's unlearn check hook faulted") && !lowered.count("crafting.respec_sources"));}
+#else
+    respec_fault("the skill tree's unlearn check hook", 0);  // model the stand-down, not Windows SEH
+#endif
     respec_client_pre();CHECK(lowered["crafting.respec_sources"]==KILN_CAP_REASON_FAULTED);
     CHECK(node_check(2,5)==2 && altar_check(0,12)==0);  // off: the game's
     lowered.clear();respec_client_pre();CHECK(lowered.empty());  // lowered once
@@ -369,5 +382,38 @@ int main() {
         g_craft_lab=false;fixture::lab_character=0;
     }
     g_registered.remove(10,craft_only);g_registered.remove(10,link2);
+    // respec-apis: the public read calls the resolved free-skills function, lists only the current base with storage
+    // rights, reports a short buffer without writing rows, and never pays or changes any inventory.
+    {
+        fixture::inventory = {{PLAYER, {{RUNE, 2}}}, {CHEST, {{RUNE, 3}}}, {LINK, {{RUNE, 7}}}};
+        fixture::in_base = true;
+        fixture::calls.clear();
+        const auto before = fixture::inventory;
+        const uint32_t chest_list[] = {CHEST};
+        G.bases_count = 0; G.stride = 0x100;
+        wr(bases, G.bases_count, uint32_t{1});
+        wr(bases, G.stock_items, chest_list); wr(bases, G.stock_items_count, uint64_t{1});
+        g_respec_price = {RUNE, +[] { return true; }};
+        g_respec_feat = false;  // base price data works independently of the optional links adapter
+        KilnRespecPayInfo info{sizeof info};
+        KilnRespecSource rows[4]{};
+        uint32_t n = 0;
+        CHECK(t_respec_sources(PLAYER, &info, rows, 4, &n) == KILN_OK && n == 2);
+        CHECK(info.item == RUNE && info.free_known == 1 && info.free_skills == 1 && info.base_access == 1 && info.links == 0);
+        CHECK(rows[0].kind == KILN_RESPEC_SOURCE_BAG && rows[0].entity == PLAYER && rows[0].holds == 2);
+        CHECK(rows[1].kind == KILN_RESPEC_SOURCE_BASE_CHEST && rows[1].entity == CHEST && rows[1].holds == 3);
+        rows[0].entity = 999;
+        CHECK(t_respec_sources(PLAYER, &info, rows, 1, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 2 && rows[0].entity == 999);
+        infos[0x9d] = 0;  // same base but no storage right: no base chest
+        CHECK(t_respec_sources(PLAYER, &info, rows, 4, &n) == KILN_OK && n == 1 && info.base_access == 0);
+        infos[0x9d] = 2;
+        fixture::in_base = false;  // away from the base: no base chest
+        g_respec_price.free_fn = +[] { return false; };
+        CHECK(t_respec_sources(PLAYER, &info, rows, 4, &n) == KILN_OK && n == 1 && info.base == -1 && !info.free_skills && info.free_known);
+        g_respec_price.free_fn = nullptr;
+        CHECK(t_respec_sources(PLAYER, &info, rows, 4, &n) == KILN_OK && !info.free_known);
+        CHECK(t_respec_sources(0, &info, rows, 4, &n) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(fixture::inventory == before && fixture::calls.empty());
+    }
     std::printf("respec sources: %d checks, %d failed\n",checks,failed);return failed?1:0;
 }
