@@ -113,11 +113,44 @@ The game enumerates VFX resources once, so everything is served in `on_ready`, b
 2. **Budget.** Counts come from the KFC directory (`enshrouded.kfc`) on whatever build this is, except what would need decompressing: mesh memory, sounds and streamed textures are measured per build.
 3. **Mods**, in load order, from `blocks/*.json` and `kiln/data/vfx/pending/<id>/`. `kiln/config/vfx.json` can list `"skipMods"`.
 4. **Serve** through `kiln.assets`: blobs first, each read back and re-hashed, then meshes and textures, then VFX.
-5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding list of `VfxUpdateDescriptorSetLayout` is compared. A
-   difference makes the guard treat Kiln's VFX as unknown.
+5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding list of `VfxUpdateDescriptorSetLayout` is read and
+   checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
+   f4783aed, 84 bindings`. A list Kiln does not know, or one where the modules' bindings sit elsewhere, makes the guard treat Kiln's VFX as unknown:
+   `vfx: this game build changed the particle bindings (<why>): mod particles are off until Kiln is updated; game VFX still work`.
 6. **Own data.** Once the game's VFX table lists them, each Kiln VFX's GUID is looked up there and its resource read back against the bytes Kiln served:
    `vfx: N Kiln VFX resolve to their own data in the game's VFX table`. One that resolves to other data would play another effect under its name, so the
    guard refuses it and the log names it. If none match, the check is taken not to hold on that build and nothing is refused.
+
+## Binding layouts
+Kiln's particle modules bind set 1 of the game's `VfxUpdatePipelineLayout`, `VfxUpdateDescriptorSetLayout`. A binding's number is its place in that
+list (`vfx/vfx.gpc`), so a game update that adds a binding moves the ones after it. The modules use 13 of them, the *slots* (`g_update`, the three
+transparent lists and their sort data, the point lights and their sort data, `g_emitterStates`, `g_vfxMeshes`, `g_chunkUpdate`,
+`g_instanceParameters`, `g_resourceDataBuffer`, `g_chunkStateDataBuffer`), plus `g_counterBuffer` (set 0, binding 2); mods' hooks bind nothing.
+
+`native/services/vfx/cook/bindings.json` is the per-build data, measured from each build's own `vfx/vfx.gpc` and embedded in kiln-vfx.dll and
+kiln-vfxcook:
+
+| Field | What |
+|---|---|
+| `slots` | each slot by the game's name, with its descriptor type (`keen::GraphicsDescriptorType`) and stride |
+| `madeFor` | the layout the committed modules (`shaders/build/*.spv`) were compiled against |
+| `layouts` | each layout seen, oldest first: `hash` (FNV-1a over every binding's name, a NUL, its type byte and stride, in order), `count`, and each slot's number on it |
+| `builds` | the layout of each client exe (sha256) measured so far |
+
+| Layout | Bindings | Builds | What changed |
+|---|---|---|---|
+| `e69e178e` | 83 + 8 static samplers | client 26430625 | (the modules were built against it) |
+| `f4783aed` | 84 + 8 | clients 27054636, 27063612 | `g_cellData` added at 81; the breadcrumbs moved from 81, 82 to 82, 83, the samplers to 84–91. No slot moved |
+
+At boot Kiln takes the running exe's layout from `builds` (an exe not listed gets the last layout) and builds its modules for it: each slot's
+`Binding` decoration is moved to the slot's number on that layout (`kvb::module_set_for`); with nothing to move, as on both layouts so far, they are
+the committed modules, byte for byte. Kiln's own sprite with a mod's hooks linked in gets the same moves. kiln.log on a client:
+`vfx: particle modules for binding layout f4783aed (this game build's; 0 binding(s) moved)`. Definitions from code use the same modules.
+
+The late check reads the game's list and passes only when its hash is a listed layout, the modules' slots sit on it where they were built for, and each
+slot's name, type and stride is where `bindings.json` says. Anything else turns Kiln's particles off for that session (the guard treats them as
+unknown); game VFX are not affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
+added a binding no Kiln module uses, turned every mod particle off on clients 27054636 and 27063612 (`hash f4783aed, made for e69e178e`).
 
 ## Definitions from code
 `Blocks.Define("name", new VfxBlock { ... })` serialises the record to this shape ([blocks.md](../modding/blocks.md#vfx)). `define_json` in the `kiln.vfx` table (`native/core/abi/services/kiln_vfx.h`) takes the blocks of one mod:
@@ -188,9 +221,9 @@ tools/vfxcook/native/build.sh              # or --windows; KILN_OUT picks the bu
 kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR]
 kiln-vfxcook check --mod DIR ...           # the report only
 kiln-vfxcook hash FILE ...                 # 128-bit hash and ContentHash
-kiln-vfxcook modules                       # the starter modules and their hashes
+kiln-vfxcook modules [--layout HASH] [--bindings FILE] [--out DIR]   # the starter modules and their hashes for a binding layout ("moved": bindings placed elsewhere)
 kiln-vfxcook id MOD KIND NAME              # a block's GUID
-kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE]
+kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE] [--bindings FILE]   # "bindings": the gpc's layout, ok when Kiln's modules fit it
 kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N]
 kiln-vfxcook material-roundtrip FILE       # {u32 size, bytes} records of RenderMaterialResources, rewritten by the builder's own code
 kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]   # a mod's shaders/*.hlsl -> hook modules shaders/build/*.spv: stamped, verified, test-linked
@@ -207,20 +240,26 @@ manifest had the all-hex one too, which kiln.assets read as another size.
 ## Tests
 ```sh
 python3 -m unittest discover -s tools/vfxcook/tests
+KILN_OUT=<dir> native/services/vfx/tests/bindings_test.sh     # the binding layouts: native test, the CPU harness on every layout, fingerprint
 python3 tools/vfxcook/tests/material_gpu.py [--device NAME]   # the game's G-buffer shader over Kiln's materials, on a real GPU
 ```
 
 Without the game: `ContentHash` against the Python reference; bytes decoded and re-encoded through `tools/kfc`, identical; the structural rules; each field's
 value; the budget at each limit; each mistake by name; the schema and the builder agreeing on fields and limits; the data run on the modules through the CPU
-harness in `native/services/vfx/shaders/test`.
+harness in `native/services/vfx/shaders/test`. The binding layouts: both games' lists (`native/services/vfx/tests/fixtures`) decoded and checked against
+`bindings.json`, the layout each build gets, the late check's refusals, and a made-up layout that moves slots, whose rebuilt modules run on the harness
+at its numbers exactly as the committed ones do at theirs.
 
 With the game installed (read only, skipped otherwise): the same rules hold for all 1,575 VFX, 638 meshes and 145 textures of the client. The hand-written
 layouts match its reflection, and the fingerprint and budget match its files.
 
 ## After a game update
 1. `kiln-vfxcook fingerprint --exe <exe> --gpc <vfx/vfx.gpc from tools/kfc> --kfc <kfc>`: what moved, by name.
-2. If a layout moved, rebuild the modules and the builder against it, and update `expected_layouts` and `kBindingHash`. Mods' JSON and C# need no change.
-3. Run the tests with the game installed. They fail if the game's mesh memory, sound count or streamed textures moved. Those can't be read at boot without decompressing resources, so `GameCounts` holds them as measured.
+2. If the binding list changed (`"bindings": {"ok": false}`): add its layout to `cook/bindings.json` (its hash, count and each slot's number, read from
+   the list) and the exe to `builds`, add the gpc to `tests/fixtures` (`gpc_fixtures.py`), and run `tests/bindings_test.sh`. The modules are moved to
+   it at boot; nothing is recompiled. Only a slot whose type or stride changed needs the modules changed.
+3. If a reflection layout moved, rebuild the modules and the builder against it and update `expected_layouts`. Mods' JSON and C# need no change.
+4. Run the tests with the game installed. They fail if the game's mesh memory, sound count or streamed textures moved. Those can't be read at boot without decompressing resources, so `GameCounts` holds them as measured.
 
 ## Mods' own particle hooks
 A particle's `shader` names a *hook module*: SPIR-V of a mod's hook functions only, built from `kiln_hooks.hlsl` + `kiln_hooks_main.hlsl`.
