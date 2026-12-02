@@ -105,7 +105,7 @@ enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, Fla
 - `Target { get; init; } -> EntityId` — The entity it was about.
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
-enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `upcoming`
 
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).
