@@ -359,7 +359,12 @@ engines' mods") and 5.8.
   list each. Activation writes each list for its plugin. ShroudForge and SET read only their own folder, so
   activation copies the profile's mods there (`engine_mods::place`, marker `.kiln-library.json`). It sets ShroudForge's
   `extended.mod.json` switch as the profile says, switches off Kiln's copies the profile dropped (their settings
-  stay), and removes Kiln's copies of SET mods that are off. Ownership requires both the marker and the launcher's
+  stay), and removes Kiln's copies of SET mods that are off. Such a dropped copy (a mod Removed in the launcher, or one
+  the loaded profile does not list) is no row of the in-game Mods page while its switch is off (0.2.0-dev.32.11,
+  `ModCatalog.KilnsSwitchedOffCopy`: its marker and receipt agree at the full folder path, not just matching folder
+  names). A copy whose switch is on, whose runtime or startup data is still reported present this start, or whose
+  kiln-backend record still selects it or warns about it stays visible. Windows verbatim and Unix/Wine Z: spellings
+  match; other drive mappings are not guessed from folder names, so an unproven copy stays visible. Ownership requires both the marker and the launcher's
   receipt in `kiln/state/library-placements.json`, with the recorded file inventory still matching (ShroudForge's
   enabled switch and setting values may change, and so may the default `targets` ShroudForge's own in-game menu adds
   to a file without one). A marker alone never grants deletion or replacement rights;

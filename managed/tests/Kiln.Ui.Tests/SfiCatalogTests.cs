@@ -563,6 +563,67 @@ public sealed class SfiCatalogTests : IDisposable
         Assert.Equal(0, SfRootHits());
     }
 
+    /// <summary>sf-remove-ghost: Kiln's copy of a ShroudForge mod the profile no longer lists (Removed in the launcher), kept
+    /// switched off in the mods root as the holder of its settings (kiln-manage engine_mods::place_with), is no row in a
+    /// kiln-backend start either, unless the interpreter's record still has something to say about it (it runs, or a save
+    /// warning). A player's folder and a marker without Kiln's receipt still show.</summary>
+    [Fact]
+    public void A_removed_mods_switched_off_kiln_copy_is_no_row()
+    {
+        var removed = Package(Path.Combine(Mods, "altar-cleanup"), "altar-cleanup", on: false, marker: "shroudforge");
+        var warned = Package(Path.Combine(Mods, "warned"), "warned", on: false, marker: "shroudforge");
+        var noReceipt = Package(Path.Combine(Mods, "marker-only"), "marker-only", on: false, marker: "shroudforge");
+        var selected = Package(Path.Combine(Mods, "selected"), "selected", on: false, marker: "shroudforge");
+        var on = Package(Path.Combine(Mods, "still-on"), "still-on", marker: "shroudforge");
+        var kept = Package(Path.Combine(Mods, "profile-off"), "profile-off", on: false, marker: "shroudforge");
+        Package(Path.Combine(Mods, "hand"), "hand", on: false);
+        Profile(("shroudforge", "profile-off", kept, false));
+        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { removed, warned, selected, on, kept }.Select(p => new
+        {
+            path = p, marker = new { format = 1, kind = "shroudforge", id = Path.GetFileName(p), version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
+            files = new Dictionary<string, string>(),
+        })));
+        SfStatus("kiln");
+        var warning = new JsonObject { ["revision"] = 1, ["trigger"] = "save-sensitive-off", ["presence"] = "not-applied", ["saveSensitive"] = true, ["text"] = "Warned is off. Do not save." };
+        WriteSfi(Record("running", [Pkg("altar-cleanup", intent: "absent", lua: "not-needed", runtime: false, epoch: null),
+            Pkg("warned", intent: "absent", lua: "not-needed", runtime: false, epoch: null, warning: warning, sensitive: true),
+            Pkg("selected")]));
+        var before = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
+        var s = Read();
+        Assert.Equal(before.Keys.Order(), Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Order());
+        foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(0, SfRootHits());
+        Assert.DoesNotContain(s.Mods, m => m.Id == "altar-cleanup");
+        Assert.Contains("Do not save", Row(s, "shroudforge", "warned").Reason);
+        Assert.Equal(ModRunState.Loaded, Row(s, "shroudforge", "selected").State);
+        Assert.Equal(selected, Row(s, "shroudforge", "selected").Folder);
+        Assert.Equal(on, Row(s, "shroudforge", "still-on").Folder);
+        Assert.Equal(("profile", ModRunState.Disabled), (Row(s, "shroudforge", "profile-off").Source, Row(s, "shroudforge", "profile-off").State));
+        Assert.Equal("folder", Row(s, "shroudforge", "marker-only").Source);
+        Assert.Equal("folder", Row(s, "shroudforge", "hand").Source);
+        // before the interpreter has reported: no row either
+        File.Delete(Path.Combine(State, "sfi.json"));
+        SfiState.ResetForTests();
+        Assert.DoesNotContain(Read().Mods, m => m.Id is "altar-cleanup" or "warned");
+        Assert.True(File.Exists(Path.Combine(removed, "extended.mod.json")));
+        Assert.True(Directory.Exists(noReceipt));
+    }
+
+    [Fact]
+    public void A_receipt_for_another_installation_does_not_hide_an_interpreter_folder_row()
+    {
+        var copy = Package(Path.Combine(Mods, "building-tools"), "building-tools", on: false, marker: "shroudforge");
+        Profile();
+        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { new
+        {
+            path = Path.Combine(_root, "another-installation", "mods", "building-tools"),
+            marker = new { format = 1, kind = "shroudforge", id = "building-tools", version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
+        } }));
+        SfStatus("kiln");
+
+        Assert.Equal(copy, Row(Read(), "shroudforge", "building-tools").Folder);
+    }
+
     /// <summary>A planned kiln start that finds ShroudForge's own loader shows only that state: no row counts as the
     /// interpreter's, whatever a kiln record says.</summary>
     [Fact]

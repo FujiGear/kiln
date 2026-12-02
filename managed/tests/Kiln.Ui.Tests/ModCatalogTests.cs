@@ -415,6 +415,159 @@ public sealed class ModCatalogTests : IDisposable
         Assert.Equal(EngineHealth.Problem, s.Engines.Single(e => e.Kind == "shroudforge").Health);
     }
 
+    // ---- sf-remove-ghost (#bug-reports, 32.10): a ShroudForge mod switched off, then Removed in the launcher, stayed in
+    // the in-game Mods list as Off with "Switched off in ShroudForge's settings (the mod's extended.mod.json). Switch it
+    // on below." Activation keeps Kiln's copy of a mod the profile no longer lists in ShroudForge's mods folder, switched
+    // off, as the holder of its settings (kiln-manage engine_mods::place_with); the page listed it as the player's own ----
+
+    /// <summary>A ShroudForge package in ShroudForge's mods folder, with Kiln's marker when <paramref name="kilns"/>.</summary>
+    private string SfCopy(string id, bool on, bool kilns, string caps = "patch")
+    {
+        var folder = Dir("mods", id);
+        File.WriteAllText(Path.Combine(folder, "mod.json"), $$"""{"id":"{{id}}","name":"Name {{id}}","version":"1.1.0","capabilities":["{{caps}}"]}""");
+        File.WriteAllText(Path.Combine(folder, "extended.mod.json"), "{\n  \"schemaVersion\": 1,\n  \"enabled\": " + (on ? "true" : "false") + "\n}\n");
+        if (kilns)
+            File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), JsonSerializer.Serialize(new { format = 1, kind = "shroudforge", id, version = "1.1.0", hash = UtHash }));
+        return folder;
+    }
+
+    /// <summary>The launcher's receipts (kiln-manage engine_mods::Placement in kiln/state/library-placements.json) for
+    /// these folders, by the path the launcher wrote (on Linux a Linux path; the game under Proton sees Z:\...).</summary>
+    private void Receipts(params (string Path, string Id)[] copies) => Write("library-placements.json", copies.Select(c => new
+    {
+        path = c.Path, marker = new { format = 1, kind = "shroudforge", id = c.Id, version = "1.1.0", hash = UtHash },
+        files = new Dictionary<string, string> { ["mod.json"] = "x" },
+    }).ToArray());
+
+    [Theory]
+    [InlineData("hosted")]
+    [InlineData("self-hosted")]
+    public void A_removed_shroudforge_mods_switched_off_kiln_copy_is_no_row(string mode)
+    {
+        var mods = Dir("mods");
+        var kept = SfCopy("kept-off", on: false, kilns: true);        // in the profile, switched off there
+        var removed = SfCopy("altar-cleanup", on: false, kilns: true); // Removed: Kiln's copy stays, off, holding its settings
+        var spelled = SfCopy("building-tools", on: false, kilns: true);
+        var runs = SfCopy("still-on", on: true, kilns: true);          // activation could not switch it off: it runs
+        var noReceipt = SfCopy("marker-only", on: false, kilns: true); // a marker alone is no proof of Kiln's copy
+        var hand = SfCopy("hand-made", on: false, kilns: false);       // the player's own folder
+        Profile(new() { ["shroudforge"] = [new { id = "kept-off", version = "1.1.0", path = kept, enabled = false }] });
+        // The player's verbatim prefix, but this fixture's actual full folder (an unrelated D: receipt is not proof).
+        // The exact D: spelling from the report is also covered by Placement_paths_keep_the_full_location below.
+        var verbatim = @"\\?\" + (OperatingSystem.IsWindows() ? spelled.ToUpperInvariant() : spelled);
+        Receipts((kept, "kept-off"), (removed, "altar-cleanup"), (verbatim, "building-tools"), (runs, "still-on"));
+        Write("shroudforge.json", new { pid = Pid, mode, menu = mode == "hosted" ? "kiln" : null, runtime = "running", modsDir = mods, startupPrepared = true });
+        SfRuntimeActive("still-on");
+        var before = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
+        var s = Read();
+
+        Assert.Equal(before.Keys.Order(), Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Order());
+        foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.DoesNotContain(s.Mods, m => m.Folder is { } f && (ModCatalog.SamePath(f, removed) || ModCatalog.SamePath(f, spelled)));
+        Assert.DoesNotContain(s.Mods, m => m.Id is "altar-cleanup" or "building-tools");
+        // the profile's own off mod keeps its row and switch
+        Assert.Equal(ModRunState.Disabled, Mod(s, "shroudforge", "kept-off").State);
+        // a copy whose switch is on runs, whatever the profile says: it shows
+        Assert.NotEqual(ModRunState.Disabled, Mod(s, "shroudforge", "still-on").State);
+        // without Kiln's receipt the folder is the player's: listed, with its switch, as before
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "marker-only").Source, Mod(s, "shroudforge", "marker-only").State));
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "hand-made").Source, Mod(s, "shroudforge", "hand-made").State));
+        Assert.Equal(4, s.Mods.Count(m => m.Engine == "shroudforge"));
+        // nothing on disk changed: the copy and its settings stay for the mod's return
+        Assert.True(File.Exists(Path.Combine(removed, "extended.mod.json")));
+        Assert.True(File.Exists(Path.Combine(noReceipt, ".kiln-library.json")));
+        Assert.True(Directory.Exists(hand));
+    }
+
+    [Theory]
+    [InlineData("hosted")]
+    [InlineData("self-hosted")]
+    public void A_receipt_for_another_installation_does_not_hide_a_players_shroudforge_copy(string mode)
+    {
+        var copy = SfCopy("building-tools", on: false, kilns: true);
+        Profile(new());
+        // The player copied the package, including its marker, into this installation. Only the old location has a
+        // receipt; matching just mods/building-tools must not turn this copy into Kiln's retained settings holder.
+        Receipts((Path.Combine(_root, "another-installation", "mods", "building-tools"), "building-tools"));
+        Write("shroudforge.json", new { pid = Pid, mode, modsDir = Dir("mods") });
+
+        Assert.Equal(copy, Mod(Read(), "shroudforge", "building-tools").Folder);
+    }
+
+    [Theory]
+    [InlineData("hosted", false)]
+    [InlineData("self-hosted", false)]
+    [InlineData("hosted", true)]
+    [InlineData("self-hosted", true)]
+    [InlineData("failed", false)]
+    [InlineData("failed", true)]
+    public void An_off_unlisted_shroudforge_copy_still_reported_running_or_applied_stays_visible(string mode, bool startup)
+    {
+        var copy = SfCopy("still-present", on: false, kilns: true, caps: startup ? "patch" : "runtime");
+        Profile(new());
+        Receipts((copy, "still-present"));
+        Write("shroudforge.json", new { pid = Pid, mode, modsDir = Dir("mods"), startupPrepared = true });
+        if (startup)
+            File.WriteAllText(Path.Combine(Dir("shroudforge"), "state.json"), JsonSerializer.Serialize(new
+            {
+                assets = new { status = "applied", target = "enshrouded", completedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    mods = new[] { new { id = "still-present", version = "1.1.0" } } },
+            }));
+        else SfRuntimeActive("still-present");
+
+        Assert.Equal(copy, Mod(Read(), "shroudforge", "still-present").Folder);
+        Assert.Contains("\"enabled\": false", File.ReadAllText(Path.Combine(copy, "extended.mod.json")));
+    }
+
+    [Theory]
+    [InlineData("native")]
+    [InlineData("verbatim")]
+    [InlineData("wine")]
+    [InlineData("other-kind")]
+    [InlineData("other-version")]
+    [InlineData("other-hash")]
+    [InlineData("relative")]
+    [InlineData("dot-parent")]
+    [InlineData("other-drive")]
+    public void Retained_copy_receipts_must_name_the_whole_folder_and_marker(string spelling)
+    {
+        var copy = SfCopy("building-tools", on: false, kilns: true);
+        var path = spelling switch
+        {
+            "verbatim" => @"\\?\" + (OperatingSystem.IsWindows() ? copy.ToUpperInvariant() : copy),
+            "wine" => "/mnt/another-disk/game/mods/building-tools",
+            "relative" => "mods/building-tools",
+            "dot-parent" => Path.Combine(_root, "other", "..", "mods", "building-tools"),
+            "other-drive" => @"\\?\D:\Steam\steamapps\common\Enshrouded\mods\building-tools",
+            _ => copy,
+        };
+        Write("library-placements.json", new[] { new
+        {
+            path, marker = new { format = 1, kind = spelling == "other-kind" ? "eml" : "shroudforge", id = "building-tools",
+                version = spelling == "other-version" ? "0.35.2" : "1.1.0", hash = spelling == "other-hash" ? "other" : UtHash },
+        } });
+        Assert.Equal(spelling is "native" or "verbatim", ModCatalog.KilnsSwitchedOffCopy(copy, false, ModCatalog.PlacedCopies(_root)));
+    }
+
+    [Theory]
+    // Exact receipt spelling in the player's report, compared to the ordinary path the game uses (case differs).
+    [InlineData(@"\\?\D:\Steam\steamapps\common\Enshrouded\mods\building-tools", "d:/steam/steamapps/common/enshrouded/MODS/building-tools/", true)]
+    [InlineData(@"\\?\D:\Steam\steamapps\common\Enshrouded\mods\altar-cleanup", @"D:\Steam\steamapps\common\Enshrouded\mods\altar-cleanup", true)]
+    [InlineData(@"\\?\D:\Steam\steamapps\common\Enshrouded\mods\building-tools", @"E:\Steam\steamapps\common\Enshrouded\mods\building-tools", false)]
+    [InlineData(@"D:\old-game\mods\building-tools", @"D:\new-game\mods\building-tools", false)]
+    [InlineData(@"\\?\UNC\host\share\mods\building-tools", "//HOST/share/mods/building-tools", true)]
+    [InlineData(@"\\host\old-share\mods\building-tools", @"\\host\new-share\mods\building-tools", false)]
+    [InlineData("/mnt/games/game/mods/building-tools", @"Z:\mnt\games\game\mods\building-tools", true)]
+    [InlineData(@"\\?\Z:\mnt\games\game\mods\building-tools", "/mnt/games/game/mods/building-tools", true)]
+    [InlineData("/mnt/old-game/mods/building-tools", @"Z:\mnt\new-game\mods\building-tools", false)]
+    [InlineData("/mnt/games/game/mods/building-tools", @"Z:\mnt\GAMES\game\mods\building-tools", false)]
+    [InlineData("/mnt/games/game/mods/building-tools", @"D:\game\mods\building-tools", false)]
+    [InlineData("mods/building-tools", "mods/building-tools", false)]
+    [InlineData(@"D:mods\building-tools", @"D:mods\building-tools", false)]
+    [InlineData("/game/other/../mods/building-tools", "/game/other/../mods/building-tools", false)]
+    public void Placement_paths_keep_the_full_location(string receipt, string folder, bool same) =>
+        Assert.Equal(same, ModCatalog.SamePlacedPath(receipt, folder));
+
     // ---- inbox 84: in Copy path mode a ShroudForge profile entry names Kiln's second copy under kiln/profiles/, which
     // ShroudForge never reads; the row is the copy ShroudForge runs (in <game>/mods), and a setting written there sticks ----
 

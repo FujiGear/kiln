@@ -221,6 +221,7 @@ internal static class SfiCatalog
 
         // 3. packages in the mods root the profile does not list (the player put them there)
         var emlFolders = new HashSet<string>(emlRows.Where(m => m.Folder is not null).Select(m => ModCatalog.NormPath(m.Folder!)), StringComparer.OrdinalIgnoreCase);
+        List<ModCatalog.PlacedCopy>? receipts = null;  // read once, at the first folder that needs them
         foreach (var sub in SubDirs(root))
         {
             var leaf = Leaf(sub);
@@ -233,6 +234,11 @@ internal static class SfiCatalog
             if (ModCatalog.SfFacts(sub) is not { } facts) continue;
             var (sid, sname, sversion, on) = facts;
             var pkgId = sid ?? leaf;
+            // Kiln's switched-off copy of a mod the profile no longer lists (Removed in the launcher): not the player's, and
+            // no row unless the interpreter still has something to say about it (it runs it, or a save warning)
+            if (!on && record?.Find(pkgId) is not { Intent: "selected" } and not { Warning: not null } &&
+                ModCatalog.KilnsSwitchedOffCopy(sub, on, receipts ??= ModCatalog.PlacedCopies(src.GameDir)))
+                continue;
             var row = new CatalogMod { Engine = "shroudforge", Id = pkgId, Name = sname ?? leaf, Version = sversion ?? "", Folder = sub, Source = "folder" };
             if (record?.Find(pkgId) is null && !on)
             {
