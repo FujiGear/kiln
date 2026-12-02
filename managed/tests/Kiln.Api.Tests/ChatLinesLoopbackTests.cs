@@ -139,6 +139,35 @@ public sealed class ChatLinesLoopbackTests : KilnTest
     }
 
     [Fact]
+    public void A_feature_flag_change_is_sent_even_if_the_epoch_was_sampled_during_a_fault()
+    {
+        var previous = ChatLinesClient.Sink;
+        var sink = new MutableSink { Flags = ChatClientFeatures.Rich };
+        try
+        {
+            ChatLinesClient.Sink = sink;
+            ChatLinesNetwork.Start();
+            Join();
+            Assert.Equal(ChatClientFeatures.Rich, ChatLinesNetwork.FeaturesOf(Guest.Entity));
+            // Native FEATURES reads flags before its change counter. A fault between those reads can return the
+            // previous flags with the new epoch, followed by the new flags with that same epoch on the next poll.
+            sink.Flags = ChatClientFeatures.None;
+            typeof(ChatLinesNetwork).GetMethod("SendCaps", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .Invoke(null, [false]);
+            _loop.Pump();
+            Assert.Equal(ChatClientFeatures.None, ChatLinesNetwork.FeaturesOf(Guest.Entity));
+        }
+        finally { ChatLinesClient.Sink = previous; }
+    }
+
+    private sealed class MutableSink : ChatLinesClient.ISink
+    {
+        internal ChatClientFeatures Flags;
+        public bool Deliver(object? link, ReadOnlySpan<byte> body) => true;
+        public ChatClientFeatures Features(out uint changes) { changes = 1; return Flags; }
+    }
+
+    [Fact]
     public void A_server_line_to_a_player_whose_game_lacks_the_channel_is_never_rich()
     {
         Join();  // the handshake before the channel was opened: this peer has no kiln:chatlines

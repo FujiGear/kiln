@@ -22,6 +22,7 @@ internal static class ChatLinesNetwork
     private static bool _started, _ticking;
     private static readonly Dictionary<NetPeer, ChatClientFeatures> PeerFeatures = new();  // server: this connection's latest Caps
     private static uint _lastChanges = uint.MaxValue;  // client: the ChatLinesClient change count Caps last reported
+    private static ChatClientFeatures _lastFeatures;
     private static int _seq;
 
     /// <summary>The channel once open (tests).</summary>
@@ -108,9 +109,12 @@ internal static class ChatLinesNetwork
     // client: Caps to the server when the channel just became ready, or when ChatLinesClient's features moved
     private static void SendCaps(bool force)
     {
-        var features = ChatLinesClient.Features(out var changes);
-        if (!force && changes == _lastChanges) return;
+        var features = ChatLinesClient.Features(out var changes) & ChatLinesCaps.Known;
+        // Flags and their epoch are sampled separately in the renderer. A fault between those reads must not make
+        // stale flags stick until another fault: also compare the flags on the following service tick.
+        if (!force && changes == _lastChanges && features == _lastFeatures) return;
         _lastChanges = changes;
+        _lastFeatures = features;
         var ch = _channel;
         if (ch is null) return;
         try
@@ -180,6 +184,7 @@ internal static class ChatLinesNetwork
     {
         lock (Gate) PeerFeatures.Clear();
         _lastChanges = uint.MaxValue;
+        _lastFeatures = ChatClientFeatures.None;
         LocalState = ReadLocalState;
         LocalFeatures = static () => ChatLinesClient.Features(out _);
         LocalDeliver = static body => ChatLinesClient.Deliver(ChatLinesClient.Hosted, body);
