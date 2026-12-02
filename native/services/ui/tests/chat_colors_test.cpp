@@ -260,6 +260,14 @@ static void test_extend() {
         std::string why;
         CHECK(extend(v, b.view(), kSheet, &a, &why) == std::size(kExtensions) - 1 && find(a, "redText") && !find(a, "greenText"));
     }
+    {   // identical identifiers in two list entries are still ambiguous (including a refused duplicate's font)
+        FakeBundle b = game_bundle();
+        b.style("unused", "namedStyles/redText/redText", false, true, false);
+        cr::Vocabulary v = builtins();
+        Aliases a;
+        std::string why;
+        CHECK(extend(v, b.view(), kSheet, &a, &why) == std::size(kExtensions) - 1 && !find(a, "redText"));
+    }
     {   // two registered entries naming one field: ambiguous, refused
         FakeBundle b = game_bundle();
         b.style("unused", "namedStyles/hyperlink/second");

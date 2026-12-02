@@ -150,7 +150,7 @@ inline bool blob_string(const Bundle& b, uint64_t at, std::string_view* out) {
 }
 
 // Every identifier of the flat list -> its entry's offset (an unreadable one is left out); false: the list does not fit.
-using Listed = std::unordered_map<std::string_view, uint64_t>;
+using Listed = std::unordered_multimap<std::string_view, uint64_t>;  // keep duplicates: registration must be unambiguous
 inline bool sheet_ids(const Bundle& b, const Sheet& s, Listed* out) {
     constexpr uint64_t kMaxStyles = 4096;  // not a game value: a sanity bound on a list of styles
     uint32_t rel = 0, count = 0;
@@ -203,7 +203,7 @@ inline size_t extend(cr::Vocabulary& v, const Bundle& b, const Sheet& s, Aliases
     size_t checked = 0;
     for (const cr::Style& st : v.styles) {
         if (st.extension || st.path.empty()) continue;
-        if (!listed.count(st.path)) return *why = "a builtin style is not in the bundle's style list (" + st.tag + ")", 0;
+        if (listed.count(st.path) != 1) return *why = "a builtin style is not unique in the bundle's style list (" + st.tag + ")", 0;
         uint64_t at = 0;
         std::string_view id;
         if (b.fields->offset(st.field + ".identifier", &at) && blob_string(b, at, &id) && id != st.path)
