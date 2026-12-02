@@ -178,13 +178,15 @@ typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
      * KILN_ERR_INVALID_ARGUMENT: out null or out->size too small. KILN_ERR_UNAVAILABLE: a server, feature map.view off,
-     * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call
-     * installs the hooks. Any thread. */
+     * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call (of
+     * view, state or request) checks the sites and patches nothing; the hooks go in on kiln.ui's next post-frame UI
+     * tick (until then: KILN_OK, no frame). Any thread. */
     KilnResult(KILN_CALL* view)(KilnMapView* out);
 
     /* ---- v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- */
-    /* The screen state of the last completed UI frame and what request() takes here (out->size set first; installs the
-     * hooks like view()). KILN_OK also when nothing shows. INVALID_ARGUMENT: out null or too small. UNAVAILABLE: a server,
+    /* The screen state of the last completed UI frame and what request() takes here (out->size set first; the first
+     * use as view()'s; while the hooks wait for the tick, ops are the planned ones and requests queue). KILN_OK also
+     * when nothing shows. INVALID_ARGUMENT: out null or too small. UNAVAILABLE: a server,
      * map.view off (out->reason says why when out is big enough). Any thread. */
     KilnResult(KILN_CALL* state)(KilnMapState* out);
     /* Asks for `req` (above). OK: *id (never 0) and done(user) comes once (none when `owner` is retired first: its open

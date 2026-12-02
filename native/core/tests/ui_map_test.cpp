@@ -79,6 +79,18 @@ std::vector<Mid> mids;
 KilnResult hook_result = KILN_OK;
 std::vector<std::string> logs;
 int frame_calls = 0, draw_calls = 0;
+// kiln.ui's post-frame UI tick (subscribe_ui_tick): kiln.map puts its hooks in there (map-178 review); every hook records
+// whether it went in inside a tick
+void (*tick_fn)(uint64_t, void*) = nullptr;
+void* tick_user = nullptr;
+bool tick_available = true, in_tick = false;
+int tick_subscriptions = 0, hooks_outside_tick = 0;
+void tick(uint64_t frame = 0) {
+    if (!tick_fn) return;
+    in_tick = true;
+    tick_fn(frame, tick_user);
+    in_tick = false;
+}
 
 void next_frame(void*, void*) { ++frame_calls; }
 void next_draw(void*, const void*) { ++draw_calls; }
@@ -122,6 +134,7 @@ void install() {
         return true;
     };
     e.hook_raw = [](uintptr_t t, const char* label, int32_t priority, void* fn, void** original) -> KilnResult {
+        if (!in_tick) ++hooks_outside_tick;
         if (hook_result != KILN_OK) return hook_result;
         raws.push_back({t, label, fn, original, priority});
         // kiln.hooks sets the continuation before it links
@@ -132,11 +145,19 @@ void install() {
         return KILN_OK;
     };
     e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
+        if (!in_tick) ++hooks_outside_tick;
         if (hook_result != KILN_OK) return hook_result;
         mids.push_back({t, label, fn});
         return KILN_OK;
     };
     e.log = [](int, const char* text) { logs.emplace_back(text); };
+    e.subscribe_ui_tick = [](void (*fn)(uint64_t, void*), void* user) {
+        if (!tick_available) return false;
+        tick_fn = fn;
+        tick_user = user;
+        ++tick_subscriptions;
+        return true;
+    };
 }
 
 // the measured client 26430625 (enshrouded.exe 5d9ef2f1): the values the sigdb test pins
@@ -291,8 +312,14 @@ void capture() {
 
     KilnResult rc;
     KilnMapView v = view_now(&rc);
+    CHECK(rc == KILN_OK && v.flags == 0 && v.frame == 0, "the first view: OK, no frame yet, flags 0");
+    CHECK(fake::raws.empty() && fake::mids.empty(),
+          "the first touch (any thread) hooks nothing: the hooks wait for kiln.ui's post-frame UI tick");
+    fake::tick();
+    CHECK(frame_hook() && draw_hook() && clip_mid() && fake::hooks_outside_tick == 0,
+          "the next post-frame UI tick puts the frame link, the draw link and the clip mid in");
+    v = view_now(&rc);
     CHECK(rc == KILN_OK && v.flags == 0 && v.frame == 0, "installed: no frame yet, flags 0");
-    CHECK(frame_hook() && draw_hook() && clip_mid(), "the frame link, the draw link and the clip mid are in");
     bool prio = false;
     for (auto& r : fake::raws) prio = prio || (r.target == 0x1000 && r.priority > 0);
     CHECK(prio, "the frame link sits outside kiln.ui's own (priority above 0)");
@@ -399,6 +426,7 @@ void clip_without_feature() {
     fake::mids.clear();
     KilnResult rc;
     view_now(&rc);
+    fake::tick();
     CHECK(rc == KILN_OK && frame_hook() && draw_hook() && !clip_mid(), "map.view.clip off: no mid, the view still works");
     FakeGame g;
     run_frame(g, 60);
@@ -414,8 +442,42 @@ void hook_failure() {
     fake::hook_result = KILN_ERR_UNAVAILABLE;
     KilnResult rc;
     view_now(&rc);
-    CHECK(rc == KILN_ERR_UNAVAILABLE, "a refused hook: unavailable");
+    CHECK(rc == KILN_OK, "scheduled: OK until the tick tries");
+    fake::tick();
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE, "a refused hook at the tick: unavailable from then on");
+    bool off = false;
+    for (auto& r : fake::rows_off) off = off || r == "map.view";
+    CHECK(off, "and the map.view row is reported off");
     fake::hook_result = KILN_OK;
+}
+
+// The review of map-178: kiln.map's hooks (GameUiFrame's insertion point among them, a 14-byte jump over a call) go in on
+// kiln.ui's post-frame UI tick, as ui.confirm's and ui.entityscreens' do, never on the thread that first touches it.
+void install_on_the_ui_tick() {
+    fake::measured();
+    map_reset_for_tests();
+    fake::raws.clear();
+    fake::mids.clear();
+    fake::rows_off.clear();
+    fake::hooks_outside_tick = 0;
+    fake::tick_available = false;
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE && fake::raws.empty() && fake::rows_off.empty(),
+          "no kiln.ui tick (yet): unavailable for now, nothing hooked, the row not reported off");
+    fake::tick_available = true;
+    const int subs = fake::tick_subscriptions;
+    view_now(&rc);
+    view_now(&rc);
+    CHECK(rc == KILN_OK && fake::tick_subscriptions == subs + 1 && fake::raws.empty(),
+          "kiln.ui there: scheduled once (one tick subscription), still nothing hooked");
+    fake::tick();
+    const size_t n = fake::raws.size() + fake::mids.size();
+    CHECK(frame_hook() && draw_hook() && fake::hooks_outside_tick == 0, "the tick put every hook in");
+    fake::tick();
+    view_now(&rc);
+    CHECK(rc == KILN_OK && fake::raws.size() + fake::mids.size() == n, "later ticks and calls hook nothing more");
 }
 
 void unmeasured_layout() {
@@ -439,6 +501,7 @@ int main() {
     clip_without_feature();
     hook_failure();
     unmeasured_layout();
+    install_on_the_ui_tick();
     ctl::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

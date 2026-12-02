@@ -167,6 +167,12 @@ KilnResult ask(uint32_t op, uint64_t* id, uint64_t generation = 0, uint32_t scre
     return map_table()->request(owner, &q, &on_done, user, id);
 }
 
+// the first use (planned, nothing hooked) and kiln.ui's next post-frame UI tick (the hooks go in)
+void ready() {
+    state_now();
+    fake::tick();
+}
+
 void reset() {
     measured();
     map_reset_for_tests();
@@ -184,6 +190,8 @@ void reset() {
     ended.clear();
     g_ui = Ui{};
     fake::ticks = 50000;
+    fake::hooks_outside_tick = 0;
+    fake::tick_available = true;
 }
 
 // ---- the tests ----
@@ -197,6 +205,8 @@ void abi_and_availability() {
     CHECK(t->state(nullptr) == KILN_ERR_INVALID_ARGUMENT, "state(null) is an invalid argument");
     KilnResult rc;
     KilnMapState s = state_now(&rc);
+    fake::tick();
+    s = state_now(&rc);
     const uint32_t want = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB);
     CHECK(rc == KILN_OK && s.ops == want && s.flags == 0 && s.generation == 0,
           "measured: close, open and switch-tab available (not centre), nothing shown yet");
@@ -209,6 +219,7 @@ void abi_and_availability() {
 
     reset();
     unqualified.insert("map.close");
+    ready();
     s = state_now(&rc);
     CHECK(rc == KILN_OK && !(s.ops & (1u << KILN_MAP_OP_CLOSE)) && (s.ops & (1u << KILN_MAP_OP_OPEN)) &&
               std::string(s.reason).find("map.close") != std::string::npos,
@@ -218,6 +229,7 @@ void abi_and_availability() {
 
     reset();
     huds.erase("InGameMenu");
+    ready();
     s = state_now(&rc);
     CHECK(!(s.ops & (1u << KILN_MAP_OP_OPEN)) && std::string(s.reason).find("InGameMenu") != std::string::npos,
           "a HUD screen name kiln.types lacks: open off with its reason");
@@ -225,6 +237,7 @@ void abi_and_availability() {
 
     reset();
     fake::constants.erase("map/tab.journal");
+    ready();
     s = state_now(&rc);
     CHECK(!(s.ops & (1u << KILN_MAP_OP_SWITCH_TAB)) && (s.ops & (1u << KILN_MAP_OP_CLOSE)),
           "a missing tab capture: switch-tab off, close stays");
@@ -239,7 +252,7 @@ void abi_and_availability() {
 
 void arguments_and_threads() {
     reset();
-    state_now();
+    ready();
     uint64_t id = 5;
     CHECK(ask(KILN_MAP_OP_CLOSE, &id, 0, 0, 0, 0, 0) == KILN_ERR_INVALID_ARGUMENT && id == 0, "owner 0: invalid");
     CHECK(ask(9, &id) == KILN_ERR_INVALID_ARGUMENT, "an unknown op: invalid");
@@ -267,7 +280,7 @@ void arguments_and_threads() {
 
 void state_and_generations() {
     reset();
-    state_now();
+    ready();
     FakeGame g;
     g_ui.hud = kInGame;
     frame(g);
@@ -308,7 +321,7 @@ void state_and_generations() {
 
 void close_normal() {
     reset();
-    state_now();
+    ready();
     FakeGame g;
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
@@ -345,7 +358,7 @@ void close_returns_to_another_screen() {
     FakeGame g;
     uint64_t id = 0;
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -361,7 +374,7 @@ void close_returns_to_another_screen() {
 
     reset();
     huds.erase("InGame");
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -376,7 +389,7 @@ void close_returns_to_another_screen() {
 
     // no UI frame comes any more (the frame link off after a fault, the game stalled): presses are not kept for ever
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -391,7 +404,7 @@ void close_returns_to_another_screen() {
 
 void close_waits_for_the_mouse() {
     reset();
-    state_now();
+    ready();
     FakeGame g;
     g_ui = Ui{kMenu, true, kTabMap};
     frame(g);
@@ -410,7 +423,7 @@ void close_waits_for_the_mouse() {
           "released: closed in the next frame");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabMap};
     frame(g);
     held = {0x05};
@@ -429,7 +442,7 @@ void close_refusals() {
     uint64_t id = 0;
     // stale screen: the map closed and opened again before Kiln acts
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     const uint64_t old = state_now().generation;
@@ -444,7 +457,7 @@ void close_refusals() {
           "a handle of an earlier showing: refused STALE_SCREEN, nothing closed");
     // stale session
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id, 0, 0, 0, 2);
@@ -453,7 +466,7 @@ void close_refusals() {
           "another session: refused STALE_SESSION");
     // not open
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -461,7 +474,7 @@ void close_refusals() {
     CHECK(ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_NOT_OPEN, "the map not shown: refused NOT_OPEN");
     // the menu on another tab: the map does not show
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabInventory};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -470,7 +483,7 @@ void close_refusals() {
           "the menu on the Inventory tab: refused NOT_OPEN, the menu stays");
     // the game closes it in the same frame (the player's Escape): done, Kiln sets nothing
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_CLOSE, &id);
@@ -481,7 +494,7 @@ void close_refusals() {
           "the game's own close in that frame: DONE, closing but not Kiln's");
     // the decision never reached: NOT_SEEN after KILN_MAP_FRAMES
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     g_ui.decision = false;
@@ -494,7 +507,7 @@ void switch_tabs() {
     FakeGame g;
     uint64_t id = 0;
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabInventory};
     frame(g);
     ask(KILN_MAP_OP_SWITCH_TAB, &id, state_now().generation, 0, KILN_MAP_TAB_MAP);
@@ -514,14 +527,14 @@ void switch_tabs() {
     CHECK(ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE, "to the tab already shown: DONE");
     // refusals: no menu, a closing menu, a stale menu
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     ask(KILN_MAP_OP_SWITCH_TAB, &id, 0, 0, KILN_MAP_TAB_MAP);
     frame(g);
     CHECK(ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_NOT_OPEN, "no menu: NOT_OPEN");
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabMap, true};  // the player's Escape this frame
     frame(g);
     g_ui.bl = false;
@@ -530,7 +543,7 @@ void switch_tabs() {
     CHECK(g_ui.tab == kTabMap && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_CLOSING,
           "a closing menu: CLOSING, the tab untouched");
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabInventory};
     frame(g);
     const uint64_t old = state_now().generation;
@@ -550,7 +563,7 @@ void open_map() {
     FakeGame g;
     uint64_t id = 0;
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     CHECK(ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE) == KILN_OK, "OPEN standalone from the game's HUD");
@@ -566,7 +579,7 @@ void open_map() {
           "the map shows: DONE");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_MENU_TAB);
@@ -578,7 +591,7 @@ void open_map() {
           "its first frame switches to the map tab: DONE");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMenu, true, kTabJournal};
     frame(g);
     ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE);
@@ -588,7 +601,7 @@ void open_map() {
           "the menu up on another tab: OPEN switches it to the map, no toggle");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kMap, true, kTabMap};
     frame(g);
     ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE);
@@ -596,7 +609,7 @@ void open_map() {
     CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.status == KILN_MAP_DONE, "already open: DONE, nothing asked");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kChest};
     frame(g);
     ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE);
@@ -604,7 +617,7 @@ void open_map() {
     CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_BUSY, "a chest open: BUSY");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     fake::screen.ui_state = 2;  // the main menu
@@ -613,7 +626,7 @@ void open_map() {
     CHECK(toggles.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_NOT_IN_GAME, "no world's HUD: NOT_IN_GAME");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE);
@@ -622,7 +635,7 @@ void open_map() {
           "the game never showed it: NOT_SEEN");
 
     reset();
-    state_now();
+    ready();
     g_ui = Ui{kInGame};
     frame(g);
     toggle_faults = true;
@@ -631,6 +644,44 @@ void open_map() {
     CHECK(ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
               !(state_now().ops & (1u << KILN_MAP_OP_OPEN)),
           "a fault in toggleHudScreen: UNAVAILABLE, open off for the session");
+}
+
+// The map-178 review: the control's mids (GameUiFrame's insertion point among them) go in on kiln.ui's post-frame UI
+// tick, never on the thread that first touches kiln.map; requests made while they wait are taken and acted on after.
+void hooks_on_the_ui_tick() {
+    FakeGame g;
+    uint64_t id = 0;
+    reset();
+    this_thread = 5;  // a worker thread touches kiln.map first
+    KilnResult rc;
+    KilnMapState s = state_now(&rc);
+    const uint32_t want = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB);
+    CHECK(rc == KILN_OK && (s.ops & want) == want && fake::raws.empty() && fake::mids.empty(),
+          "the first state() on another thread: the planned operations, nothing hooked");
+    this_thread = ui_thread;
+    g_ui = Ui{kInGame};
+    CHECK(ask(KILN_MAP_OP_OPEN, &id, 0, KILN_MAP_SCREEN_STANDALONE) == KILN_OK && id,
+          "OPEN while the hooks wait for the tick: taken");
+    fake::tick();
+    CHECK(mid_at(0x4000) && mid_at(0x5000) && mid_at(0x6000) && fake::hooks_outside_tick == 0,
+          "the tick (GameUiFrame has returned) puts the close, tab and insertion mids in, nothing outside it");
+    frame(g);
+    CHECK(toggles.size() == 1 && toggles[0].type == kMap, "the request made before is acted on in the next frame");
+
+    reset();
+    fake::hook_result = KILN_ERR_UNAVAILABLE;
+    state_now();
+    g_ui = Ui{kInGame};
+    ask(KILN_MAP_OP_CLOSE, &id, 0, 0, 0, 0, 9, &g);
+    CHECK(ended.empty(), "(set up: a CLOSE waits for the install)");
+    fake::tick();
+    fake::hook_result = KILN_OK;
+    CHECK(ended.size() == 1 && ended[0].r.status == KILN_MAP_REFUSED && ended[0].r.why == KILN_MAP_WHY_UNAVAILABLE &&
+              ended[0].user == &g,
+          "an install refused at the tick: the waiting request ends UNAVAILABLE there (%s)",
+          ended.empty() ? "" : ended[0].r.reason);
+    CHECK(state_now(&rc).ops == 0 && rc == KILN_ERR_UNAVAILABLE && ask(KILN_MAP_OP_CLOSE, &id) == KILN_ERR_UNAVAILABLE,
+          "and kiln.map is unavailable from then on");
 }
 
 void run() {
@@ -644,5 +695,6 @@ void run() {
     close_refusals();
     switch_tabs();
     open_map();
+    hooks_on_the_ui_tick();
 }
 }  // namespace ctl
