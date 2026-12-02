@@ -92,7 +92,7 @@ export function TrayHost({ ctl }: { ctl: PlayControl }) {
     const send = memory.current.take([
       kilnUpdateEvent(direct ? update : null),
       modUpdatesEvent(items, memory.current.modItems),
-      startEvent(key, failed),
+      startEvent(key, failed, { gameRunning: running }),
       buildEvent(game?.id, status, memory.current.firstBuild(game?.id, status?.build?.sha256)),
     ], items);
     for (const e of send) void api.trayNotify(toNote(e, { pageVisible: !hidden, gameRunning: running })).catch(() => {});

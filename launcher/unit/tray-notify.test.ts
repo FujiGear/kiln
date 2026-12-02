@@ -92,6 +92,19 @@ describe("mods that did not start", () => {
     expect(startEvent(null, [failure("a", "A")])).toBeNull();
     expect(startEvent("k", [])).toBeNull();
   });
+  // (notice-dup, 32.11) the game says it itself: Kiln's toast at the main menu (Kiln.Ui ModStartNotice). A Windows
+  // notification for the same start came with it, bottom right with the system's sound: one event, two notices.
+  test("while the game runs: no desktop notification, and none for that start after the game is closed", () => {
+    const m = new NotifyMemory();
+    const failed = [failure("hollow-halls", "Hollow Halls Progression"), failure("find", "Find")];
+    const running = startEvent("client-steam:4242:2026-12-02T17:32:00Z", failed, { gameRunning: true });
+    expect(m.take([running])).toEqual([]);
+    // the game closed, the strip still lists that start: told in the game already
+    expect(m.take([startEvent("client-steam:4242:2026-12-02T17:32:00Z", failed, { gameRunning: false })])).toEqual([]);
+    // a start whose failures are read while no game runs (the launcher opened after the game) is still notified
+    const later = startEvent("client-steam:5151:2026-12-02T18:05:00Z", failed, { gameRunning: false });
+    expect(m.take([later])).toEqual([later!]);
+  });
 });
 
 describe("a game version Kiln has not verified", () => {
