@@ -916,13 +916,15 @@ pub fn backup_server_before_start(backup_dir: &Path, server_id: &str, saves: &[S
 }
 
 /// A start of the server with Kiln's mods: remembered in its set (only when it has one), so the next start without
-/// them pins its own first backup instead of an older run's ([`prune_in`]).
+/// them pins its own first backup instead of an older run's ([`prune_in`]). [`ErrorCode::Busy`] while a backup or a
+/// restore of the set runs: a start then (a systemd restart during a restore) must not load half-replaced files.
 pub fn note_server_start_with_mods(backup_dir: &Path, server_id: &str) -> Result<()> {
     check_server_id(server_id)?;
     let dir = server_store_dir(backup_dir, server_id);
     if !dir.is_dir() {
         return Ok(());
     }
+    let _lock = server_lock(backup_dir, server_id)?;
     write_json(&dir.join(SERVER_STARTS), &ServerStarts { last_with_mods: Some(rfc3339(SystemTime::now())) })
 }
 
@@ -935,12 +937,16 @@ pub fn server_backups(backup_dir: &Path, server_id: &str) -> Vec<(PathBuf, SaveB
 /// and file is checked first, what it replaces is backed up into the same set (reason restore, returned), and the files
 /// are replaced all together or not at all, as a client's restore. Only the backup's files are written: a file the
 /// backup does not have stays.
-pub fn restore_server(backup_dir: &Path, server_id: &str, saves: &[SaveDir], backup_id: &str) -> Result<SaveBackup> {
+/// `stopped` is asked again once the set's lock is held (a start takes it too, [`backup_server_before_start`],
+/// [`note_server_start_with_mods`]): a server that started since the caller's check is not written under.
+pub fn restore_server(backup_dir: &Path, server_id: &str, saves: &[SaveDir], backup_id: &str, stopped: &dyn Fn() -> Result<()>)
+    -> Result<SaveBackup> {
     check_server_id(server_id)?;
     if !server_store_dir(backup_dir, server_id).is_dir() {
         return Err(Error::not_found(format!("no save backup {backup_id} for {server_id}")));
     }
     let _lock = server_lock(backup_dir, server_id)?;
+    stopped()?;
     restore_in(&server_store(backup_dir, server_id), saves, backup_id)
 }
 
@@ -2041,23 +2047,35 @@ mod tests {
         std::fs::remove_dir_all(server.join("kiln/data/worlds")).unwrap();
         // a replacement that fails: nothing changed, the pre-restore backup named
         RESTORE_FAIL_AT.with(|n| n.set(Some(1)));
-        let failed = restore_server(&backups, "lab", &saves, &b.id);
+        let failed = restore_server(&backups, "lab", &saves, &b.id, &|| Ok(()));
         RESTORE_FAIL_AT.with(|n| n.set(None));
         let e = failed.unwrap_err();
         assert!(e.message.contains("pre-restore backup"), "{}", e.message);
         assert_eq!(std::fs::read(server.join("savegame/3ad85aea")).unwrap(), b"world without mod blocks");
         assert!(!server.join("kiln/data/worlds").exists(), "a folder the failed restore made is gone again");
         // the restore
-        let before = restore_server(&backups, "lab", &saves, &b.id).unwrap();
+        let before = restore_server(&backups, "lab", &saves, &b.id, &|| Ok(())).unwrap();
         assert_eq!(std::fs::read(server.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
         assert_eq!(std::fs::read(server.join("kiln/data/worlds/3ad85aea/7/world.json")).unwrap(), b"{\"relays\":3}");
         assert_eq!(std::fs::read(server.join("savegame/3ad85aea-1")).unwrap(), b"rolling copy", "a file the backup lacks stays");
         let before_dir = server_store_dir(&backups, "lab").join(&before.id);
         assert_eq!((before.reason, before.without_mods), (BackupReason::Restore, None));
         assert_eq!(std::fs::read(before_dir.join("savegame/3ad85aea")).unwrap(), b"world without mod blocks");
-        assert_eq!(restore_server(&backups, "lab", &saves, "nope").unwrap_err().code, ErrorCode::NotFound);
-        assert_eq!(restore_server(&backups, "missing", &saves, &b.id).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(restore_server(&backups, "lab", &saves, "nope", &|| Ok(())).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(restore_server(&backups, "missing", &saves, &b.id, &|| Ok(())).unwrap_err().code, ErrorCode::NotFound);
         assert!(!server_store_dir(&backups, "missing").exists());
+        // a server that started since the caller looked: refused under the lock, nothing written
+        std::fs::write(server.join("savegame/3ad85aea"), b"world the running server saved").unwrap();
+        let running = restore_server(&backups, "lab", &saves, &b.id, &|| Err(Error::new(ErrorCode::Conflict, "running"))).unwrap_err();
+        assert_eq!(running.code, ErrorCode::Conflict);
+        assert_eq!(std::fs::read(server.join("savegame/3ad85aea")).unwrap(), b"world the running server saved");
+        // while a backup or restore holds the set, a start with Kiln's mods is refused too (Busy), and goes on after
+        {
+            let _held = server_lock(&backups, "lab").unwrap();
+            assert_eq!(note_server_start_with_mods(&backups, "lab").unwrap_err().code, ErrorCode::Busy);
+            assert_eq!(backup_server_before_start(&backups, "lab", &saves, WithoutMods::Unverified).unwrap_err().code, ErrorCode::Busy);
+        }
+        note_server_start_with_mods(&backups, "lab").unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 

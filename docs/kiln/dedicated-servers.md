@@ -410,7 +410,8 @@ kilnctl: this start runs without Kiln's mods (a game version Kiln has not verifi
 the backup marked "before mods off" (named `before-mods-off-<UTC time>`). The launcher checks every file first, backs up
 what it is about to replace into the same folder (listed as `before-restore-<UTC time>`), then puts the files back all
 together or not at all. Files the backup does not have stay
-where they are. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
+where they are. While a backup or a restore of that folder runs, a start of the server (a systemd restart too) is
+refused with a line that says so, and a restore that finds the server running again is refused. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
 `kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
 `kiln/data/kiln.build/regions/` and `kiln/data/kiln.terrain/`, replacing the files there. Then start the server once
 Kiln's mods load again (a Kiln update that verifies the build, or the policy back to `ask`), or the world loses them

@@ -90,7 +90,12 @@ fn without_mods_text(why: WithoutMods) -> &'static str {
 /// copy); its line names the backup folder and the ways out. A failed pruning after the backup does not refuse it.
 pub fn before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) -> Result<Option<String>> {
     let Some(why) = without_mods(dir) else {
-        let _ = crate::saves::note_server_start_with_mods(backup_dir, id);
+        // only a backup or restore of the set in progress refuses a start with mods; starts.json not written is a note lost
+        if let Err(e) = crate::saves::note_server_start_with_mods(backup_dir, id) {
+            if e.code == ErrorCode::Busy {
+                return Err(Error::new(e.code, format!("the server was not started: {}", e.message)));
+            }
+        }
         return Ok(None);
     };
     let saves = crate::saves::server_backup_dirs(dir, save_dir);
@@ -272,7 +277,11 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         let id = name.strip_prefix(MODS_OFF).or_else(|| name.strip_prefix(MODS_OFF_RESTORE)).unwrap_or(name);
         let dir = backup_dir(instance)?;
         progress.report(Some(0.1), &format!("restoring {name}: the save and Kiln's world records, file by file"));
-        let before = crate::saves::restore_server(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id)?;
+        let stopped = || match super::run::pid(instance) {
+            Some(p) => Err(Error::new(ErrorCode::Conflict, format!("stop the server to restore this backup (it runs again, pid {p})"))),
+            None => Ok(()),
+        };
+        let before = crate::saves::restore_server(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
         progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
             crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&before.id).display()));
         return Ok(());
