@@ -9,8 +9,9 @@
 // else takes the mouse: no window exists unless the pointer is over a published line.
 //
 // The actions (which run, the popup for several, the rules) are lane chat-click-server's ChatLineActions
-// (WIRE-DECISIONS.md "Phase 3" 6), reached through IChatLineActions (Actions). Until that lane's file is merged, no line
-// has actions here (NoChatLineActions) and nothing reacts to the mouse; the merge sets Actions to its adapter.
+// (WIRE-DECISIONS.md "Phase 3" 6), reached through IChatLineActions (Actions): UiEngine's start sets Actions to
+// ChatLineActionsOverlay (before that, and in tests, NoChatLineActions: nothing reacts). The action popup is drawn just
+// before this overlay; while the pointer is over it, the overlay leaves the mouse to the popup.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -126,7 +127,7 @@ internal static unsafe class UiNativeChatLineRects
 /// <summary>The overlay itself (UiEngine's frame, after Tab completion's list and Ctrl+R's panel).</summary>
 internal static class ChatLineOverlay
 {
-    /// <summary>The lines' actions: lane chat-click-server's ChatLineActions once merged (see the file's header).</summary>
+    /// <summary>The lines' actions: ChatLineActionsOverlay from UiEngine's start (see the file's header).</summary>
     internal static IChatLineActions Actions = NoChatLineActions.Instance;
 
     private static readonly List<ChatLineRect> Lines = [];
@@ -146,7 +147,7 @@ internal static class ChatLineOverlay
     internal static void Draw(UiDraw ui)
     {
         if (!UiNativeChatLineRects.Read(Lines, out var surfaces, out _) || Lines.Count == 0) return;
-        if (ui.Pointer is not { } p || Pick(Lines, surfaces, p.X, p.Y) is not { } line) return;
+        if (ui.Pointer is not { } p || ChatActionPopup.Covers(p.X, p.Y) || Pick(Lines, surfaces, p.X, p.Y) is not { } line) return;
         var hints = Actions.Hints(line.Id);
         if (hints is not { Count: > 0 }) return;
         var hovered = false;

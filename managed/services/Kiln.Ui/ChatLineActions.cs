@@ -262,6 +262,21 @@ internal static class ChatLineActions
     }
 }
 
+/// <summary>The chat overlay's view of <see cref="ChatLineActions"/> (lane chat-click-native's <see cref="IChatLineActions"/>,
+/// set as <see cref="ChatLineOverlay.Actions"/> when Kiln's UI starts): the tooltip is <see cref="ChatLineActions.Hint"/>
+/// (one action's hint, or "Click for N choices"), a click is ChatLineActions.Click (one action runs, several open ChatActionPopup).
+/// A line <see cref="ChatLineActions.For"/> has nothing for (not kept, expired, links off with only links) has no hints, so
+/// the overlay leaves the mouse to the game over it.</summary>
+internal sealed class ChatLineActionsOverlay : IChatLineActions
+{
+    internal static readonly ChatLineActionsOverlay Instance = new();
+
+    public IReadOnlyList<string>? Hints(uint tag2) => ChatLineActions.Hint(tag2) is { } hint ? [hint] : null;
+
+    public void Click(uint tag2, float x, float y, in UiNative.ChatCompletion field, string fieldText) =>
+        ChatLineActions.Click(tag2, x, y, field, fieldText);
+}
+
 /// <summary>The player's switch for links in chat lines: kiln.json <c>"ui": {"chatLinks": false}</c> turns them off; on by
 /// default (each link asks first: Client.OpenUrl's dialog). Read again when kiln.json changes (looked at once a second).</summary>
 internal static class ChatLinksSetting

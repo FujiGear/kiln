@@ -118,6 +118,7 @@ internal static unsafe class UiEngine
         ChatCompletionNetwork.Start(); // optional kiln:chat completion protocol
         ChatLinesBridge.Start(); // #44 phase 2: kiln:chatlines' RichLines to kiln.ui's native renderer, its flags for Caps
         ChatLinesNetwork.Start(); // optional kiln:chatlines (rich lines, issue 44 phase 2; Caps from ChatLinesClient)
+        ChatLineOverlay.Actions = ChatLineActionsOverlay.Instance; // #44 phase 3: clicks on Kiln lines reach ChatLineActions
         UiNative.ChatSearchEnable(); // Phase 1c: only a matching managed UI activates Ctrl+R capture
         OfflineChatBridge.Start();   // the game's own chat in an offline world: its lines to Kiln.Chat (lane chat-offline)
         KeyBindings.Load();
@@ -527,7 +528,8 @@ internal static unsafe class UiEngine
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         ChatCompletionPanel.Draw(ui); // non-focusable suggestions over native HUD/Social chat
         ChatSearchPanel.Draw(ui); // Ctrl+R history query and matches; native chat retains edit focus
-        ChatActionPopup.Draw(ui); // #44 phase 3: a clicked chat line's several actions (ChatLineActions)
+        ChatActionPopup.Draw(ui); // #44 phase 3: a clicked chat line's several actions (ChatLineActions); before the overlay,
+                                  // which leaves the mouse to it while the pointer is over the popup
         ChatLineOverlay.Draw(ui); // clickable Kiln lines in the game's chat: highlight, hints, the mouse over them only
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
