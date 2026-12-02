@@ -99,7 +99,8 @@ command-line nonce, that start only). A leftover file cannot approve a later Ste
 unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.8, `native/core/src/unverified_prompt.h`)
 says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
 saves. Only a start from Kiln's launcher backs up your saves first." `verified-only` on an unverified build is such a
-start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save. Top-level `"policy": "verified-only"` uses the new default, including files
+start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save (since
+0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). Top-level `"policy": "verified-only"` uses the new default, including files
 edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
 setting to the selected game's side. Verification and record holds still come from sigdb.
 

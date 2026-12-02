@@ -1447,7 +1447,9 @@ export interface ServerBackup {
   name: string;
   created: string;
   bytes: number;
-  source: "kilnctl" | "kiln";
+  /** (0.2.0-dev.32.9) "mods-off": made by a start whose world loads without Kiln's mods (the save and Kiln's world
+   *  records; restored with the server stopped). */
+  source: "kilnctl" | "kiln" | "mods-off";
 }
 export interface ServerQuery {
   name: string;

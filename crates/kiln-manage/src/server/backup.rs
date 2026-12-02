@@ -1,14 +1,20 @@
-//! World backups of a server, two kinds:
+//! World backups of a server, three kinds:
 //! - `kilnctl`: `<backup_dir>/<id>-savegame-<UTC stamp>.tar.gz` (the savegame folder, then `kiln/data`), kilnctl's
 //!   format; made with the server stopped or running (tar retries when the game writes meanwhile).
 //! - `kiln`: Kiln.Saves backups in `<server>/kiln/backups/<stamp>-<name>/backup.json`, consistent (made right after
 //!   a save); created through the admin op `backup_create` while the server runs.
+//! - `mods-off` (0.2.0-dev.32.9): made by every local start whose world loads without Kiln's mods ([`before_start`]),
+//!   in `<backup_dir>/<id>-before-mods-off/<UTC stamp>/` (crate::saves' format: the savegame folder and Kiln's world
+//!   records, each file with its sha256); listed as `before-mods-off-<stamp>` (`before-restore-<stamp>`: what a restore of
+//!   one replaced).
 //!
 //! Restore with the server stopped: the current savegame (and kiln/data/worlds) move aside to
-//! `<backup_dir>/before-restore-<stamp>/` first. While it runs: a kiln backup is staged for the next start
-//! (Kiln.Saves `backup_restore`); a tarball is refused.
+//! `<backup_dir>/before-restore-<stamp>/` first; a `mods-off` backup is put back file by file, all or nothing, after a
+//! backup of what it replaces into its own set (crate::saves::restore_server). While it runs: a kiln backup is staged
+//! for the next start (Kiln.Saves `backup_restore`); the others are refused.
 
 use super::instance::ServerInstance;
+use crate::saves::WithoutMods;
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -21,8 +27,82 @@ pub struct ServerBackup {
     pub name: String,
     pub created: String,
     pub bytes: u64,
-    /// "kilnctl" (tar.gz) | "kiln" (Kiln.Saves)
+    /// "kilnctl" (tar.gz) | "kiln" (Kiln.Saves) | "mods-off" (before a start without Kiln's mods, 0.2.0-dev.32.9)
     pub source: String,
+}
+
+/// The name prefixes of a `mods-off` set's backups in [`list`], its crate::saves id after them: one made before a start
+/// without Kiln's mods, and one made before a restore of such a backup (what the restore replaced).
+const MODS_OFF: &str = "before-mods-off-";
+const MODS_OFF_RESTORE: &str = "before-restore-";
+
+/// The id a server's backups before starts without Kiln's mods are kept under: its kilnctl instance name when it is
+/// one (what `kilnctl run` uses), else its id.
+pub fn mods_off_id(instance: &ServerInstance) -> &str {
+    instance.kilnctl.as_deref().unwrap_or(&instance.id)
+}
+
+/// (0.2.0-dev.32.9) Whether a start of the dedicated server in `dir` loads its world without Kiln's mods, and why:
+/// - Kiln's folder (`kiln/`) is there without its proxy (`dinput8.dll`) or core (`kiln/kiln-core.dll`): the game runs
+///   vanilla ([`WithoutMods::Vanilla`]). Counted only when Kiln has records of a world there, from a world Kiln ran.
+/// - Kiln is installed without the server's symbol definitions (`kiln/sigdb/server.json`): Kiln stays idle
+///   ([`WithoutMods::SafeIdle`]).
+/// - Kiln has no verified record of the server exe's build (`kiln/sigdb/builds/server/<sha256>.json`) and the server's
+///   policy (kiln.json, crate::config::build_policy) is `verified-only`: Kiln stays idle ([`WithoutMods::Unverified`]).
+///   Under `ask` (the default) and `any` a server warns and continues with mods.
+///
+/// None: Kiln's mods load, or Kiln was never in the folder. The core decides by the same files at its boot
+/// (native/core/src/boot.cpp); a safe idle only the running game can find (an exe Kiln cannot parse) is not foreseen.
+pub fn without_mods(dir: &Path) -> Option<WithoutMods> {
+    let kiln = dir.join("kiln");
+    if !kiln.is_dir() {
+        return None;
+    }
+    if !dir.join(crate::install::PROXY).is_file() || !kiln.join("kiln-core.dll").is_file() {
+        let records = crate::saves::server_backup_dirs(dir, dir).into_iter().filter(|d| d.label != "savegame")
+            .any(|d| d.path.read_dir().is_ok_and(|mut r| r.next().is_some()));
+        return records.then_some(WithoutMods::Vanilla);
+    }
+    if !kiln.join("sigdb").join("server.json").is_file() {
+        return Some(WithoutMods::SafeIdle);
+    }
+    let sha = crate::filecache::sha256(&dir.join(super::game::EXE)).ok()?.to_ascii_lowercase();
+    let verified = crate::direct::known_in_game(dir, "server", &sha) == Some(true);
+    let policy = std::fs::read_to_string(kiln.join("kiln.json")).map(|t| crate::config::build_policy(&t, "server")).unwrap_or_default();
+    (!verified && policy == crate::config::BuildPolicy::VerifiedOnly).then_some(WithoutMods::Unverified)
+}
+
+fn without_mods_text(why: WithoutMods) -> &'static str {
+    match why {
+        WithoutMods::Vanilla => "Kiln's dinput8.dll or kiln-core.dll is missing: the server runs vanilla",
+        WithoutMods::SafeIdle => "kiln/sigdb/server.json is missing: Kiln stays idle",
+        WithoutMods::Unverified => "a game version Kiln has not verified, with the policy verified-only: Kiln stays idle",
+        WithoutMods::NoMods | WithoutMods::Ask => "Kiln's mods stay off",
+    }
+}
+
+/// (0.2.0-dev.32.9) Before a local start of the dedicated server in `dir` (server::run's start, `kilnctl run`, and so
+/// `kilnctl supervise` and the launcher's restarts): a start whose world loads without Kiln's mods ([`without_mods`])
+/// backs up the savegame folder `save_dir` and Kiln's world records first, into `<backup_dir>/<id>-before-mods-off/`
+/// (crate::saves::backup_server_before_start: KEEP kept, the first of a run of such starts pinned), and returns the line
+/// that says where; a start with Kiln's mods is only remembered for that pin. An error refuses the start: the world
+/// would lose its Kiln blocks and items at its next save with no copy.
+pub fn before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) -> Result<Option<String>> {
+    let Some(why) = without_mods(dir) else {
+        let _ = crate::saves::note_server_start_with_mods(backup_dir, id);
+        return Ok(None);
+    };
+    let saves = crate::saves::server_backup_dirs(dir, save_dir);
+    match crate::saves::backup_server_before_start(backup_dir, id, &saves, why) {
+        Ok(Some((b, folder))) => Ok(Some(format!(
+            "this start runs without Kiln's mods ({}), and a world loaded so loses the blocks and items mods added to it at \
+             its next save: the save and Kiln's world records are backed up first, {} files ({}) in {}",
+            without_mods_text(why), b.files, crate::util::human_size(b.bytes), folder.display()))),
+        Ok(None) => Ok(Some(format!("this start runs without Kiln's mods ({}); no world to back up yet", without_mods_text(why)))),
+        Err(e) => Err(Error::new(e.code, format!(
+            "this start runs without Kiln's mods ({}), and the backup of the save before it failed, so the server was not \
+             started: {}", without_mods_text(why), e.message))),
+    }
 }
 
 fn backup_dir(instance: &ServerInstance) -> Result<PathBuf> {
@@ -61,6 +141,12 @@ pub fn list(instance: &ServerInstance) -> Result<Vec<ServerBackup>> {
         let Ok(Some(meta)) = crate::util::read_json::<serde_json::Value>(&p.join("backup.json")) else { continue };
         let created = meta.get("created").and_then(|c| c.as_str()).map(String::from).unwrap_or_default();
         out.push(ServerBackup { name: e.file_name().to_string_lossy().into(), created, bytes: dir_size(&p), source: "kiln".into() });
+    }
+    if let Ok(b) = backup_dir(instance) {
+        for (_, s) in crate::saves::server_backups(&b, mods_off_id(instance)) {
+            let prefix = if s.reason == crate::saves::BackupReason::Restore { MODS_OFF_RESTORE } else { MODS_OFF };
+            out.push(ServerBackup { name: format!("{prefix}{}", s.id), created: s.created, bytes: s.bytes, source: "mods-off".into() });
+        }
     }
     out.sort_by(|a, b| b.created.cmp(&a.created));
     Ok(out)
@@ -141,6 +227,9 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
     let backups = list(instance)?;
     let b = backups.iter().find(|b| b.name == name).ok_or_else(|| Error::not_found(format!("no backup {name}")))?;
     if super::run::pid(instance).is_some() {
+        if b.source == "mods-off" {
+            return Err(Error::new(ErrorCode::Conflict, "stop the server to restore this backup"));
+        }
         if b.source != "kiln" {
             return Err(Error::new(ErrorCode::Conflict, "stop the server to restore a tarball backup"));
         }
@@ -153,6 +242,15 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         return Ok(());
     }
     let save = super::run::save_dir(instance)?;
+    if b.source == "mods-off" {
+        let id = name.strip_prefix(MODS_OFF).or_else(|| name.strip_prefix(MODS_OFF_RESTORE)).unwrap_or(name);
+        let dir = backup_dir(instance)?;
+        progress.report(Some(0.1), &format!("restoring {name}: the save and Kiln's world records, file by file"));
+        let before = crate::saves::restore_server(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id)?;
+        progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
+            crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&before.id).display()));
+        return Ok(());
+    }
     let aside = backup_dir(instance)?.join(format!("before-restore-{}", crate::util::stamp(std::time::SystemTime::now())));
     std::fs::create_dir_all(&aside).map_err(crate::util::io_at(&aside, "creating"))?;
     progress.report(Some(0.1), &format!("moving the current save to {}", aside.display()));

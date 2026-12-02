@@ -1551,7 +1551,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `rented_apply` | serverId, planId | `TaskId` -> {plan, backup?, status: RentedStatus} (Kiln: RentedStatus); `conflict` when the plan is no longer waiting or the host changed since |
 | server | `rented_discard` | serverId | null |
 | server | `rented_backups` | serverId | {name, created, title, units: {path, present}[]}[] |
-| server | `server_backups` | serverId | `ServerBackup[]` |
+| server | `server_backups` | serverId | `ServerBackup[]` (`source`: `kilnctl` tarball, `kiln` Kiln.Saves, since 0.2.0-dev.32.9 `mods-off`: `<backups>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods, named `before-mods-off-<stamp>` (`before-restore-<stamp>`: what a restore of one replaced), restored only with the server stopped, file by file after a backup of what it replaces) |
 | server | `server_backup_create` | serverId | `TaskId` -> `ServerBackup` |
 | server | `server_backup_restore` | serverId, name: string | `TaskId` -> null |
 | server | `server_query` | serverId | `ServerQuery` |

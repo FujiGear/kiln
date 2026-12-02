@@ -313,3 +313,131 @@ fn lab_console_windowless() {
     println!("{} lines followed through the stop, last: {:?}", after.len(), after.last());
     assert!(after.iter().any(|l| l.text.contains("Close Log file")), "the follower saw the shutdown");
 }
+
+/// A fake Kiln in a fake server folder (an empty exe): the proxy, the core, the server's symbol definitions, a record of
+/// the exe's build (verified or not) and kiln.json with `policy` in its server section.
+pub(super) fn fake_kiln(dir: &std::path::Path, verified: bool, policy: &str) {
+    std::fs::create_dir_all(dir.join("kiln/sigdb/builds/server")).unwrap();
+    std::fs::write(dir.join(crate::install::PROXY), b"proxy").unwrap();
+    std::fs::write(dir.join("kiln/kiln-core.dll"), b"core").unwrap();
+    std::fs::write(dir.join("kiln/sigdb/server.json"), b"{}").unwrap();
+    let sha = crate::hash::sha256_hex(&std::fs::read(dir.join(super::game::EXE)).unwrap());
+    let rec = serde_json::json!({"sha256": sha, "side": "server", "verified": verified});
+    std::fs::write(dir.join(format!("kiln/sigdb/builds/server/{sha}.json")), rec.to_string()).unwrap();
+    std::fs::write(dir.join("kiln/kiln.json"), format!(r#"{{"policy": "ask", "server": {{"policy": "{policy}"}}}}"#)).unwrap();
+}
+
+/// A world in the fake server's savegame folder, with Kiln.Saves' sidecar of it.
+pub(super) fn fake_world(dir: &std::path::Path, bytes: &[u8]) {
+    std::fs::create_dir_all(dir.join("savegame")).unwrap();
+    std::fs::write(dir.join("savegame/3ad85aea"), bytes).unwrap();
+    std::fs::create_dir_all(dir.join("kiln/data/worlds/3ad85aea/7")).unwrap();
+    std::fs::write(dir.join("kiln/data/worlds/3ad85aea/7/world.json"), b"{\"relays\":3}").unwrap();
+}
+
+/// (0.2.0-dev.32.9) Which server starts load the world without Kiln's mods: policy verified-only on a build Kiln has not
+/// verified, Kiln without the server's symbol definitions, and Kiln's files without its proxy or core when Kiln ran a
+/// world there. A server under ask or any continues with mods; a folder Kiln was never in is none of Kiln's business.
+#[test]
+fn which_server_starts_run_without_kilns_mods() {
+    use crate::saves::WithoutMods;
+    let root = scratch("server-without-mods");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "no Kiln");
+    for (verified, policy, want) in [(true, "verified-only", None), (false, "ask", None), (false, "any", None),
+        (false, "verified-only", Some(WithoutMods::Unverified)), (true, "any", None)] {
+        fake_kiln(&dir, verified, policy);
+        assert_eq!(super::backup::without_mods(&dir), want, "verified {verified}, policy {policy}");
+    }
+    // a top-level verified-only is the old default and means ask (config::build_policy); the core reads it so too
+    fake_kiln(&dir, false, "verified-only");
+    std::fs::write(dir.join("kiln/kiln.json"), r#"{"policy": "verified-only"}"#).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None);
+    fake_kiln(&dir, false, "verified-only");
+    std::fs::remove_file(dir.join("kiln/sigdb/server.json")).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::SafeIdle));
+    // Kiln's proxy gone (kilnctl bundle uninstall keeps kiln/): vanilla, counted once Kiln has records of a world
+    fake_kiln(&dir, true, "ask");
+    std::fs::remove_file(dir.join(crate::install::PROXY)).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "no world Kiln ran");
+    fake_world(&dir, b"world");
+    assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla));
+    fake_kiln(&dir, true, "ask");
+    std::fs::remove_file(dir.join("kiln/kiln-core.dll")).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[derive(Default)]
+struct Lines(Vec<String>);
+
+impl Progress for Lines {
+    fn report(&mut self, _: Option<f32>, m: &str) {
+        self.0.push(m.to_owned());
+    }
+    fn stage(&mut self, _: &str) {}
+}
+
+/// (0.2.0-dev.32.9) A start whose world loads without Kiln's mods backs the save and Kiln's world records up before the
+/// server runs and says where; the Backups list has it and restores it; a start with mods makes none.
+#[test]
+fn a_start_without_kilns_mods_backs_up_the_world_first_and_says_where() {
+    let root = scratch("server-mods-off-backup");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    fake_kiln(&dir, false, "verified-only");
+    fake_world(&dir, b"world with mod blocks");
+    let set = root.join("server.backups/local-before-mods-off");
+    let mut lines = Lines::default();
+    let mut ran = 0;
+    let r = run::start_via(None, &instance, &mut lines, &mut |_, _, _, _| {
+        ran += 1;
+        let made = std::fs::read_dir(&set).unwrap().flatten().filter(|e| e.path().join("backup.json").is_file()).count();
+        assert_eq!(made, 1, "the backup is there before the server starts");
+        Err(crate::Error::invalid("fake runner"))
+    });
+    assert!(r.is_err() && ran == 1);
+    let line = lines.0.iter().find(|l| l.contains("backed up first")).unwrap_or_else(|| panic!("{:?}", lines.0));
+    assert!(line.contains("verified-only") && line.contains(&set.display().to_string()) && line.contains("2 files"), "{line}");
+    let listed: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "mods-off").collect();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].name.starts_with("before-mods-off-") && listed[0].bytes > 0, "{:?}", listed[0]);
+    // the world saved without its mods' blocks; the restore brings it and Kiln's records back
+    std::fs::write(dir.join("savegame/3ad85aea"), b"world without mod blocks").unwrap();
+    std::fs::remove_dir_all(dir.join("kiln/data/worlds")).unwrap();
+    super::backup::restore(&instance, &listed[0].name, &mut lines).unwrap();
+    assert_eq!(std::fs::read(dir.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
+    assert!(dir.join("kiln/data/worlds/3ad85aea/7/world.json").is_file());
+    assert!(lines.0.last().unwrap().contains("what it replaced is backed up in"), "{:?}", lines.0.last());
+    let names: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "mods-off").map(|b| b.name).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().any(|n| n.starts_with("before-restore-")) && names.contains(&listed[0].name), "{names:?}");
+    // a start with mods (policy ask): no backup, the set remembers it for the pin
+    fake_kiln(&dir, false, "ask");
+    let before = std::fs::read_dir(&set).unwrap().count();
+    let _ = run::start_via(None, &instance, &mut Lines::default(), &mut |_, _, _, _| Err(crate::Error::invalid("fake runner")));
+    assert_eq!(std::fs::read_dir(&set).unwrap().count(), before + 1, "starts.json only");
+    assert!(set.join("starts.json").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A backup that fails before a start without Kiln's mods refuses the start: the world never loads without a copy.
+#[test]
+fn a_failed_backup_before_a_start_without_mods_refuses_the_start() {
+    let root = scratch("server-mods-off-fail");
+    let mut instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    fake_kiln(&dir, false, "verified-only");
+    fake_world(&dir, b"world");
+    std::fs::write(root.join("not-a-folder"), b"").unwrap();
+    instance.backup_dir = Some(root.join("not-a-folder"));
+    let mut ran = false;
+    let e = run::start_via(None, &instance, &mut Lines::default(), &mut |_, _, _, _| {
+        ran = true;
+        Err(crate::Error::invalid("fake runner"))
+    }).unwrap_err();
+    assert!(!ran, "the server was not started");
+    assert!(e.message.contains("so the server was not started"), "{}", e.message);
+    std::fs::remove_dir_all(root).unwrap();
+}

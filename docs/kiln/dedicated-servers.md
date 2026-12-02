@@ -149,7 +149,8 @@ Open `kiln/logs/kiln.log` after the server has started.
 | Line in kiln.log | Meaning |
 |---|---|
 | `build <sha256>: verified` and `boot complete; handing control to the game` | Kiln passed the build check and completed boot; check nearby warnings for services or mods that failed to load. The sha256 is a long hexadecimal hash |
-| `safe idle: build ... is not verified ... the game runs vanilla` | this Kiln doesn't know the build: normal hooks and managed mods stay off under the default policy (see [Game updates](#game-updates)) |
+| `safe idle: build ... is not verified ... the game runs vanilla` | this Kiln doesn't know the build and the server's policy is `verified-only`: normal hooks and managed mods stay off (see [Game updates](#game-updates)) |
+| `build <sha256>: UNVERIFIED (dedicated server, policy ask)` | this Kiln doesn't know the build; under the default policy the server warns and runs with mods |
 | `safe idle: no symbol definitions` | the server's symbol definitions are missing or could not be resolved |
 | no kiln.log | `dinput8.dll` wasn't loaded: wrong folder, or Wine without the setting |
 | `roster: the start is stopped (pid …, exit code 0x4B02): …` | the mods add more NPCs to the roster than this server can hold, so Kiln ended the start before the world loaded (the save is untouched). **Do not restart: it stops the same way.** Remove the mods the line names (or update Kiln), then start again. `kiln/state/roster-refused.json` says the same |
@@ -363,8 +364,51 @@ rented host that means working from a copy of the server folder, which we haven'
 Every Enshrouded update changes the server program. Kiln checks the build at every start:
 
 - **Kiln knows the build:** nothing to do.
-- **Kiln doesn't know it yet:** normal Kiln hooks and managed mods stay off under the default policy; early native
-  extensions can still run. A Kiln update with the new build's signatures usually follows. Then update Kiln (below).
+- **Kiln doesn't know it yet:** under the default policy (`ask`) the server warns in the console and `kiln.log` and
+  runs with mods (since 0.2.0-dev.32.6). With `"server": { "policy": "verified-only" }` in `kiln/kiln.json`, normal Kiln
+  hooks and managed mods stay off instead; early native extensions can still run. Either way a Kiln update with the
+  new build's signatures usually follows. Then update Kiln (below).
+
+### A start without Kiln's mods backs up the world first (0.2.0-dev.32.9)
+
+A world that loads without Kiln's mods loses the blocks and items the mods added to it: the game has no template for
+them, drops them as the world loads and makes that final when it saves, about 30 seconds later (a Flamebound Ledger and
+its relays, a mod's chests and the items in them). So a server start that would load the world without Kiln's mods backs
+up the world first. That is a start where:
+- the build is not verified and the server's policy is `verified-only` (Kiln stays idle);
+- Kiln is installed without the server's symbol definitions (`kiln/sigdb/server.json`; Kiln stays idle);
+- the `kiln` folder is there but `dinput8.dll` or `kiln/kiln-core.dll` is not, and Kiln has records of a world (the
+  game runs vanilla, for example after `kilnctl bundle uninstall`, which keeps the `kiln` folder).
+
+The backup holds the savegame folder (`saveDirectory` in `enshrouded_server.json`) and Kiln's records of the server's
+worlds (`kiln/data/worlds`, `kiln/data/worldtables/worlds`, `kiln/data/kiln.build/regions`, `kiln/data/kiln.terrain`),
+each file with its checksum. It goes to `<backups>/<server>-before-mods-off/<UTC time>/`, beside the server's other
+backups (kilnctl's `backup_dir`, `<server folder>.backups` by default; `<server>` is the kilnctl instance name or the
+launcher's server id). The start's log says where, in the launcher's start messages or, for `kilnctl run`, in the
+journal:
+
+```
+kilnctl: this start runs without Kiln's mods (a game version Kiln has not verified, with the policy verified-only: Kiln stays idle), and a world loaded so loses the blocks and items mods added to it at its next save: the save and Kiln's world records are backed up first, 42 files (18.2 MB) in /srv/enshrouded/myserver.backups/myserver-before-mods-off/20261201T221500Z
+```
+
+- **How many:** the 10 newest of these per server, and one more is never deleted: the first backup since the server
+  last started with Kiln's mods. That one was made before the world was saved without them; the later ones already
+  hold the damage. Delete it yourself when you no longer need it.
+- **If the backup fails** (a full disk, a folder it cannot write), the server does not start, and the log says why.
+  `kilnctl run` then exits 1, which kilnctl's systemd unit does not restart. Fix the cause and start the server again.
+- **Which starts:** a start from the Kiln Launcher, `kilnctl run` (so `kilnctl start` and the systemd unit),
+  `kilnctl supervise`, and the restarts they make. A server started another way (a rented host's panel, the exe run
+  directly) makes no backup.
+
+**To restore** one, with the server stopped: in the Kiln Launcher, open the server's Backups page and press Restore on
+the backup marked "before mods off" (named `before-mods-off-<UTC time>`). The launcher checks every file first, backs up
+what it is about to replace into the same folder (listed as `before-restore-<UTC time>`), then puts the files back all
+together or not at all. Files the backup does not have stay
+where they are. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
+`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
+`kiln/data/kiln.build/regions/` and `kiln/data/kiln.terrain/`, replacing the files there. Then start the server once
+Kiln's mods load again (a Kiln update that verifies the build, or the policy back to `ask`), or the world loses them
+again.
 
 Players' games are separate: their Kiln needs to know their game build too. Players with the launcher get that from
 Kiln updates in the launcher.

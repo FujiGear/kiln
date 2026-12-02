@@ -312,6 +312,11 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     if let Some(line) = super::settings::repair_legacy_rights(&dir.join(super::game::CONFIG)) {
         progress.report(None, &line);
     }
+    // (0.2.0-dev.32.9) a world loaded without Kiln's mods loses their blocks and items at its next save: backed up first
+    let backups = instance.backups().ok_or_else(|| Error::new(ErrorCode::Unsupported, "this server has no backup folder"))?;
+    if let Some(line) = super::backup::before_start(dir, &save_dir(instance)?, &backups, super::backup::mods_off_id(instance))? {
+        progress.report(None, &line);
+    }
     let mut prepared = prepare_local(dirs, dir)?;
     let notes = prepared.as_ref().map(|h| h.lines()).unwrap_or_default();
     for n in &notes {
@@ -1086,6 +1091,13 @@ mod unix_runner {
         if let Some(line) = super::super::settings::repair_legacy_rights(&inst.dir.join(super::super::game::CONFIG)) {
             log(line);
         }
+        // (0.2.0-dev.32.9) a world loaded without Kiln's mods loses their blocks and items at its next save: backed up
+        // first (an error ends this run before Wine starts; kilnctl exits 1, which the unit does not restart)
+        let save_rel = super::super::game::read_config(&inst.server_json()).map(|c| c.save_dir).unwrap_or_else(|_| "./savegame".into());
+        let save = super::super::game::host_path(&inst.dir, &inst.prefix, &save_rel);
+        if let Some(line) = super::super::backup::before_start(&inst.dir, &save, &inst.backup_dir, &inst.name)? {
+            log(line);
+        }
         // the cook lock is held until Wine was started
         let prepared = super::prepare_local(dirs, &inst.dir)?;
         for n in prepared.as_ref().map(|h| h.lines()).unwrap_or_default() {
@@ -1314,6 +1326,64 @@ mod restart_tests {
         assert!(!systemd_main_process(None, Some(" "), 4242));
         assert_ne!(new_run_id("a"), new_run_id("a"));
         assert_eq!(new_run_id("a").len(), 32);
+    }
+
+    /// (0.2.0-dev.32.9) `kilnctl run` of a server whose world loads without Kiln's mods backs it up before Wine starts,
+    /// into `<backup_dir>/<name>-before-mods-off/`; a backup that fails ends the run before Wine starts.
+    #[test]
+    fn the_foreground_runner_backs_up_a_world_that_loads_without_kilns_mods() {
+        let root = temp("mods-off");
+        let dir = root.join("server");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(super::super::game::EXE), b"MZ").unwrap();
+        super::super::tests::fake_kiln(&dir, false, "verified-only");
+        super::super::tests::fake_world(&dir, b"world with mod blocks");
+        let bin = root.join("wine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for f in ["wine", "wineserver"] {
+            std::fs::write(bin.join(f), b"#!/bin/false\n").unwrap();
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut inst = super::super::instance::Instance {
+            name: "srv".into(),
+            file: root.join("srv.toml"),
+            dir: dir.clone(),
+            prefix: root.join("pfx"),
+            wine: crate::wine::WineSpec::Path(bin.join("wine")),
+            query_port: 15998,
+            backup_dir: root.join("backups"),
+            require_ntsync: false,
+            stop_timeout: Duration::from_secs(5),
+            kiln: super::super::instance::Kiln {
+                source: root.join("src"),
+                build: root.join("out"),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: Default::default(),
+            steamcmd: None,
+        };
+        let set = root.join("backups/srv-before-mods-off");
+        let code = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            let made = std::fs::read_dir(&set).unwrap().flatten().filter(|e| e.path().join("backup.json").is_file()).count();
+            assert_eq!(made, 1, "the backup is there before Wine starts");
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).unwrap();
+        assert_eq!(code, 0);
+        let b = crate::saves::server_backups(&inst.backup_dir, "srv");
+        assert_eq!(b.len(), 1);
+        assert!(b[0].0.join("savegame/3ad85aea").is_file() && b[0].0.join("kiln-worlds/3ad85aea/7/world.json").is_file());
+        // the backup cannot be made: no Wine
+        std::fs::write(root.join("file"), b"").unwrap();
+        inst.backup_dir = root.join("file");
+        let mut spawned = false;
+        let e = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            spawned = true;
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).unwrap_err();
+        assert!(!spawned && e.message.contains("so the server was not started"), "{}", e.message);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `kilnctl run` with a fake Wine: the server gets KILN_RUN_ID (and KILN_RESTART under a unit); a stop Kiln.Admin

@@ -107,7 +107,8 @@ the game with Kiln idle. Yes is the default answer in both places (0.2.0-dev.32.
 game's question opens with Yes focused and the launcher's with Continue focused, so Enter (or a controller's A)
 continues with mods. Escape and a click beside the launcher's dialog still cancel. A start from the launcher where you already pressed Continue tells the game, so it does
 not ask again; a start from Steam's Play button asks in the game. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
-idle on unverified builds. Dedicated servers warn and continue under the default.
+idle on unverified builds. Dedicated servers warn and continue under the default; a server start under
+`verified-only` backs the world up first ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
 
 **No, Cancel, Vanilla and Without mods with a modded world** (0.2.0-dev.32.8). The in-game question says it under the
 owner's question, and the launcher says it where you pick such a start:
