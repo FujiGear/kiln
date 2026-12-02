@@ -125,6 +125,7 @@ foreach (var s in inv.Slots.Where(s => !s.IsEmpty)) Log.Info($"{s.Slot}: {s.Item
 await Items.Take(chest, wood.Id, 7);                               // from anywhere in the inventory
 await Items.Take(chest, wood.Id, 7, from: slot, exactSlot: true);  // only from that slot
 await Items.TakeSlot(chest, inv.Slots[3]);                         // exactly what that slot holds (same gear entity)
+await Items.TakeChecked(chest, inv.Slots[3]);                      // the same, but never destroys a socketed gem (since 0.2.0-dev.32.11)
 
 // Containers in the world (one pass over the entities; tick thread)
 IReadOnlyList<EntityId> chests = Items.FindInventories(InventoryKinds.Containers | InventoryKinds.NonEmpty);
@@ -175,9 +176,10 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `items.recipe`, C flag `KILN_ITEMS_RECIPE`). Inputs are not taken and a station's requirements count as met. For tests and
   for mods that hand out what a recipe makes. `Notify`, `NoMerge`, `DryRun`. All outputs fit or nothing changes (`NoRoom`).
 - `Take(target, item, count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun
-  = false)`, `TakeSlot(target, InventorySlot, dryRun)`.
+  = false)`, `TakeSlot(target, InventorySlot, dryRun)`. `TakeChecked(target, InventorySlot, dryRun)` (since
+  0.2.0-dev.32.11): `TakeSlot` that never destroys a socketed gem ([Taking gear without its gem](#taking-gear-without-its-gem-since-020-dev3211)).
 - `ItemsResult`: `Status` (`Done`, `Partial`, `NoRoom`, `NotEnough`, `NoInventory`, `UnknownItem`, `SlotChanged`,
-  `Refused`, `Unavailable`, `Dropped`, `Invalid`), `Done`, `Requested`, `Changes` (slot, item, amount, item entity),
+  `Refused`, `Unavailable`, `Dropped`, `Filtered`, `GemSocketed` (a checked take only, since 0.2.0-dev.32.11), `Invalid`), `Done`, `Requested`, `Changes` (slot, item, amount, item entity),
   `Message`, `GameError` (the game's code), `Steps`, `DryRun`. Game-side outcomes never throw. Since 0.2.0-dev.32 it is an
   `IKilnResult` like the others: `Ok` is `Status == Done` (all of it; the `ItemsStatus` enum has no `Ok` member), `Reason` the status and
   message when not, and `Succeeded` also counts a `Partial` give.
@@ -522,6 +524,42 @@ Events.On<ItemsReceivedEvent>(e =>
   slot cases: empty, a gem in it, unreadable, changed since the request, read right before the take) and `received` (the link through the hooked commit), `received_test.cpp` (the rule: refused
   links), `Kiln.Items.Tests/ReplaceTests.cs`. Not seen in a real game yet (the game calls are those of Kiln's re-creation and
   of items received, both lab-checked).
+
+## Taking gear without its gem (since 0.2.0-dev.32.11)
+`Items.TakeChecked(target, slot, dryRun = false)` takes everything in one slot as read, as `TakeSlot` does, but never destroys
+a socketed gem. A plain take checks the slot, the item and the item entity when it runs (in the next sim step), not the
+gem slot: a gem a player socketed between the read and that step was destroyed with its carrier (seen with Auto Loot's
+salvage of chest gear). A checked take has kiln.items read the slot's item entity again **in the take's own transaction,
+right before the removal**, through the same `WeaponGemSlot` accessor of its program as [Replacing an item](#replacing-an-item-since-020-dev3211):
+
+```csharp
+if (Items.CheckedTakesAvailable)
+{
+    ItemsResult r = await Items.TakeChecked(player, slot);   // slot: from Items.Read, a moment ago
+    if (r.Status == ItemsStatus.GemSocketed) { /* a gem went in meanwhile: keep the item */ }
+}
+```
+
+- **No gem slot, or an empty one:** taken (the empty gem slot goes with its item; nothing is in it). `Done`.
+- **A gem in the gem slot:** `GemSocketed`, nothing taken.
+- **Another item, or another item entity** in the slot (`InventorySlot.Ref`'s stamp, when the read had one: item instances
+  on): `SlotChanged`, nothing taken. Without a stamp the slot, item and item entity are checked, as `TakeSlot` does.
+- **A gem slot Kiln cannot read** (no verified `WeaponGemSlot` accessor in kiln.items' program on this server, a gem slot by
+  the item's ItemState without the component, a component that is no item stack, a fault): `Refused`, nothing taken. A
+  checked take never takes gear blindly: without the accessor (no kiln.world, or its optional gem-aware program refused)
+  every piece of gear is refused; plain stacks are still taken.
+- A plain stack has no gem slot and is taken as `TakeSlot` takes it. `dryRun` runs every check and rolls back.
+- `Items.CheckedTakesAvailable`: kiln.items, and a kiln.items that takes checked takes (status2 bit
+  `KILN_ITEMS_HAS_CHECKED_TAKE`); an older Kiln: false, and `TakeChecked` is `Unavailable` ("update Kiln") without sending
+  anything. `Take` and `TakeSlot` are unchanged.
+- C: a take with `KILN_ITEMS_TAKE_CHECKED` (0x8000) and `KILN_ITEMS_EXACT_SLOT` (a slot required; `DRY_RUN` allowed), as a
+  plain `KilnItemsRequest` (the gem slot only) or a `KilnItemsCheckedTakeRequest` (`kiln_items.h`, 48 bytes: the request,
+  then `stamp`, the stamp `pide` must still have, 0 = none, and `reserved` 0; a stamp needs `pide`, and is
+  `KILN_ERR_UNAVAILABLE` while item instances are off). The status `KILN_ITEMS_GEM_SOCKETED` (11) is a checked take's only.
+  An older kiln.items refuses the flag with `KILN_ERR_INVALID_ARGUMENT`. Tests: `move_test.cpp` mode `checked-take` (a gem
+  socketed after the request, an empty gem slot, none, a stamp mismatch, unreadable and faulting gem slots, no accessor,
+  plain stacks, the plain take unchanged, the request check), `Kiln.Items.Tests/TakeCheckedTests.cs`. Not seen in a real
+  game yet (the game calls are those of a take and of the replacement's gem slot read).
 
 ## Moves like a pickup (since 0.2.0-dev.32.11)
 `MoveOptions.AsPickup` makes a move commit the way the game's own loot-all does: with the game's pickup notice. The game then

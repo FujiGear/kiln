@@ -37,6 +37,11 @@ removed exactly that item from the same player, after Kiln checked the ref's sta
 re-creation and `GiveEquip` over worn gear name nothing. Worn, held or gem-slot gear is `Refused`; a moved, gone or stale ref
 `SlotChanged`. Check `Items.ReplacesAvailable`. Guide: `docs/kiln/modding/inventory.md` (Replacing an item so other mods can
 follow it).
+dev.32.11+: `await Items.TakeChecked(target, slot, dryRun)` is `TakeSlot` that never destroys a socketed gem: kiln.items reads
+the item's gem slot again in the take's own transaction, right before the removal. A gem in it is `GemSocketed`, another item
+or stamp `SlotChanged`, an unreadable gem slot `Refused` (gear is never taken blindly); nothing is taken then. An empty gem
+slot is taken. `Take` / `TakeSlot` are unchanged. Check `Items.CheckedTakesAvailable`. Guide: `docs/kiln/services/items.md`
+(Taking gear without its gem).
 dev.32.11+: `await Items.MoveWithin(owner, expected, destination, count)` rearranges one owner's inventory (a mod's own
 backpack grid, a chest) as the game's own drag does: into an empty slot; onto the same plain item, merged up to its max stack
 (`Partial`, the rest stays; a full stack `NoRoom`); onto another item or gear, the whole stack swaps (`Changes[1]` is the stack
