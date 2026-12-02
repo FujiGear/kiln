@@ -24,7 +24,7 @@ export interface NotifyEvent {
   target: NotifyTarget;
   title: string;
   body: string;
-  /** Decided without a notification (NotifyMemory.take): the game shows it itself. */
+  /** Decided without a notification by the backend ledger too: the game shows it itself. */
   quiet?: boolean;
 }
 
@@ -124,7 +124,8 @@ export class NotifyMemory {
     for (const e of events) {
       if (!e || this.sent.has(e.key)) continue;
       this.sent.add(e.key);
-      if (!e.quiet) out.push(e);
+      // Quiet events also reach the backend ledger: this page's memory is lost on a frontend reload.
+      out.push(e);
     }
     for (const i of items) this.modItems.add(i.item);
     return out;

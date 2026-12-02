@@ -98,7 +98,9 @@ describe("mods that did not start", () => {
     const m = new NotifyMemory();
     const failed = [failure("hollow-halls", "Hollow Halls Progression"), failure("find", "Find")];
     const running = startEvent("client-steam:4242:2026-12-02T17:32:00Z", failed, { gameRunning: true });
-    expect(m.take([running])).toEqual([]);
+    // Quiet decisions must reach the backend ledger as well: it survives a frontend reload, this memory does not.
+    expect(m.take([running])).toEqual([running!]);
+    expect(toNote(running!, { pageVisible: false, gameRunning: true }).quiet).toBe(true);
     // the game closed, the strip still lists that start: told in the game already
     expect(m.take([startEvent("client-steam:4242:2026-12-02T17:32:00Z", failed, { gameRunning: false })])).toEqual([]);
     // a start whose failures are read while no game runs (the launcher opened after the game) is still notified
