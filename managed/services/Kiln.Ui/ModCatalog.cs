@@ -1159,6 +1159,11 @@ internal static class ModCatalog
                 b.Add(row);
             }
         var emlFolders = new HashSet<string>(emlRows.Where(m => m.Folder is not null).Select(m => NormPath(m.Folder!)), StringComparer.OrdinalIgnoreCase);
+        // Read this start's runtime/data truth before considering an off copy hidden: a changed switch does not prove
+        // that its runtime stopped or its startup data left the archive.
+        var prepared = f.Doc is { } status && f.Current && Bool(status, "startupPrepared") == true;
+        var assets = SfAssets(b.Src, prepared);
+        var runtime = SfRuntime(b.Src);
         List<PlacedCopy>? receipts = null;  // read once, at the first folder that needs them
         foreach (var sub in SubDirs(dir))
         {
@@ -1174,8 +1179,10 @@ internal static class ModCatalog
             var facts = SfFacts(sub) ?? (runs ? LegacyEmlFacts(sub) : null);
             if (facts is null) continue;
             var (sid, sname, sversion, on) = facts.Value;
-            // Kiln's switched-off copy of a mod the profile no longer lists (Removed in the launcher): not the player's
-            if (!on && KilnsSwitchedOffCopy(sub, on, receipts ??= PlacedCopies(b.Src.GameDir))) continue;
+            // Kiln's switched-off copy of a mod the profile no longer lists (Removed in the launcher): not the player's.
+            // Keep it visible while this start still reports its runtime or applied data, even with the switch off.
+            var stillPresent = runtime?.Active.Contains(sid ?? name) == true || assets is { Status: "applied" } && assets.Mods.ContainsKey(sid ?? name);
+            if (!on && !stillPresent && KilnsSwitchedOffCopy(sub, on, receipts ??= PlacedCopies(b.Src.GameDir))) continue;
             b.Add(new CatalogMod
             {
                 Engine = "shroudforge", Id = sid ?? name, Name = sname ?? name, Version = sversion ?? "",
@@ -1203,12 +1210,8 @@ internal static class ModCatalog
         // what ShroudForge's runtime says per mod (its state.json, this process), and its own switch in the mod's files
         if (runs)
         {
-            // kiln-shroudforge's status of this process: ShroudForge's startup preparation succeeded in this start
-            var prepared = f.Doc is { } status && f.Current && Bool(status, "startupPrepared") == true;
-            var assets = SfAssets(b.Src, prepared);
             if (b.Mods.TryGetValue("shroudforge", out var list))
             {
-                var runtime = SfRuntime(b.Src);
                 // ShroudForge's own runtime runs the folder: where Kiln cannot read a mod's files or finds no folder (SfRefine
                 // keeps a row's help then), ShroudForge's own window still shows its settings
                 var own = mode == "self-hosted" ? KilnText.T("catalog.sf.own_window") : null;
@@ -1727,13 +1730,12 @@ internal static class ModCatalog
     }
 
     /// <summary>One of the launcher's placement receipts (kiln-manage <c>engine_mods::Placement</c> in
-    /// <c>kiln/state/library-placements.json</c>): the names of the copy's folder and of its parent, and its marker.</summary>
-    internal sealed record PlacedCopy(string Parent, string Leaf, string Kind, string Id, string Version, string Hash);
+    /// <c>kiln/state/library-placements.json</c>): the copy's full path and its marker.</summary>
+    internal sealed record PlacedCopy(string Path, string Kind, string Id, string Version, string Hash);
 
     /// <summary>The launcher's placement receipts of the game in <paramref name="gameDir"/>; empty when there are none or
-    /// the file cannot be read. A receipt names the copy by the launcher's path (a Linux path under Wine or Proton, where
-    /// this side sees Z:\), so it is matched by folder and parent names with the marker, as kiln-manage and
-    /// AdvertiseIdentity match them.</summary>
+    /// the file cannot be read. Keep the whole path: folder and parent names alone also match a player's copy in another
+    /// installation. <see cref="SamePlacedPath"/> compares Windows, verbatim and Unix/Z: spellings without that ambiguity.</summary>
     internal static List<PlacedCopy> PlacedCopies(string gameDir)
     {
         var list = new List<PlacedCopy>();
@@ -1743,12 +1745,12 @@ internal static class ModCatalog
         if (ReadJson(path, out _) is not { ValueKind: JsonValueKind.Array } all) return list;
         foreach (var r in all.EnumerateArray())
         {
-            if (r.ValueKind != JsonValueKind.Object || Str(r, "path") is not { Length: > 0 } p || ParentOf(p) is not { } parent ||
+            if (r.ValueKind != JsonValueKind.Object || Str(r, "path") is not { Length: > 0 } p || ParentOf(p) is null ||
                 !r.TryGetProperty("marker", out var m) || m.ValueKind != JsonValueKind.Object ||
                 !(m.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out var n) && n == 1))
                 continue;
             if (Str(m, "kind") is { } kind && Str(m, "id") is { } id && Str(m, "version") is { } version && Str(m, "hash") is { } hash)
-                list.Add(new PlacedCopy(LeafName(parent), LeafName(p), kind, id, version, hash));
+                list.Add(new PlacedCopy(p, kind, id, version, hash));
         }
         return list;
     }
@@ -1757,18 +1759,32 @@ internal static class ModCatalog
     /// that activation keeps there switched off (kiln-manage <c>engine_mods::place_with</c>: a copy the profile no longer
     /// lists, after Remove in the launcher or a profile without it, stays as the holder of its setting values, which come
     /// back when the mod is added again). Its marker says shroudforge and matches a launcher receipt for that folder
-    /// (a marker alone is no proof), and its ShroudForge switch is off (<paramref name="on"/>: ShroudForge does not run it;
-    /// a copy whose switch is on runs, and is listed). The caller has made sure the profile does not list it. Such a copy is
+    /// (a marker alone is no proof), and its ShroudForge switch is off (<paramref name="on"/>). The caller has made sure
+    /// the profile does not list it and this start does not still report it running/applied or warn about it. Such a copy is
     /// no row of the Mods page: the mod is gone for the player, and a switch on it would be undone by the next activation.</summary>
     internal static bool KilnsSwitchedOffCopy(string folder, bool on, IReadOnlyList<PlacedCopy> receipts)
     {
         if (on || receipts.Count == 0 || PlacedMarker(folder) is not { } mk || mk.Kind is not { } kind || mk.Id is not { } id ||
             mk.Version is not { } version || mk.Hash is not { } hash || !kind.Equals("shroudforge", StringComparison.OrdinalIgnoreCase))
             return false;
-        var leaf = LeafName(folder);
-        var parent = ParentOf(folder) is { } p ? LeafName(p) : "";
-        return receipts.Any(r => r.Kind == kind && r.Id == id && r.Version == version && r.Hash == hash &&
-            string.Equals(r.Leaf, leaf, StringComparison.OrdinalIgnoreCase) && string.Equals(r.Parent, parent, StringComparison.OrdinalIgnoreCase));
+        return receipts.Any(r => r.Kind == kind && r.Id == id && r.Version == version && r.Hash == hash && SamePlacedPath(r.Path, folder));
+    }
+
+    /// <summary>Full placement paths, not just their last two names. Wine's Z: names the Unix root, so a launcher's Unix
+    /// receipt can name the game's Z: folder. Other drive mappings are not inferred from suffixes: without proof the row
+    /// stays visible. Relative paths and dot segments are not ownership proof either. Unix names keep their case.</summary>
+    internal static bool SamePlacedPath(string a, string b)
+    {
+        var left = NormPath(a);
+        var right = NormPath(b);
+        static bool Unix(string p) => p.StartsWith('/') && !p.StartsWith("//", StringComparison.Ordinal);
+        static bool Absolute(string p) => p.StartsWith('/') || p.Length >= 3 && char.IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '/';
+        if (!Absolute(left) || !Absolute(right) || left.Split('/').Any(p => p is "." or "..") || right.Split('/').Any(p => p is "." or ".."))
+            return false;
+        var unix = Unix(left) || Unix(right);
+        if (Unix(left) && right.StartsWith("Z:/", StringComparison.OrdinalIgnoreCase)) right = right[2..];
+        else if (Unix(right) && left.StartsWith("Z:/", StringComparison.OrdinalIgnoreCase)) left = left[2..];
+        return string.Equals(left, right, unix ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The folder an engine reads its mods from when it never reads the profile's path for them (kiln-manage
