@@ -18,7 +18,15 @@ needed only when there is an exe). Per exe:
      ui/MapCanvasDraw (kiln.map v1's link); the tab-key function writes the same field;
   4. ui/EntityScreenToggle is toggleHudScreen: it appends the command {1, type} ("[GameUi] toggleHudScreen to %k");
   5. both mids' windows (5- and 14-byte jumps) are whole instructions and nothing in the HUD menu branches into them;
-  6. keen::HudScreenType names InGame, InGameMenu and Map in the build's reflection dump (sigdb/types/client).
+  6. keen::HudScreenType names InGame, InGameMenu and Map in the build's reflection dump (sigdb/types/client);
+  7. centre and zoom (map.center, map.zoom; map-178-center): the map menu calls its input handler and right after it the
+     view update with the same view block; the input handler calls ui/MapViewFocus with a point it builds as the game's
+     map metres (x / size.x * size.x, (1 - z / size.z) * size.z) and r8 = 0; ui/MapViewFocus folds the zoom pivot (the
+     game's recentre leaf), sets the view's base point from *rdx and stamps map/view.focus_time with the UI time; the
+     view update reads that time and every zoom field Kiln writes (map/view.zoom_mode, zoom_index, zoom_from, zoom_time,
+     step_count); the four @ui/MapZoomStep.fields matches lie in one function, the zoom buttons, which the canvas input
+     the input handler calls calls, and which writes the same fields (the step index through zoom_index, mode 1, the
+     time, the zoom it starts from).
 """
 import copy
 import hashlib
@@ -39,7 +47,7 @@ BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 26430625,
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
          '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612}
-FEATURES = ('map.close', 'map.tabs', 'map.open')
+FEATURES = ('map.close', 'map.tabs', 'map.open', 'map.center', 'map.zoom')
 checks = 0
 
 
@@ -49,6 +57,11 @@ def check(ok, text):
     if not ok:
         raise AssertionError(text)
     print('PASS ' + text, flush=True)
+
+
+def cs_imm(n):
+    """a displacement as Capstone prints it (decimal up to 9)"""
+    return str(n) if 0 <= n <= 9 else f'{n:#x}'
 
 
 def pdata(img_bytes, image):
@@ -110,7 +123,7 @@ def run(exe):
         for k in ('symbols', 'constants', 'features'):
             doc[k].update(copy.deepcopy(d.get(k, {})))
     found, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
-    check(all(feats.get(f) for f in FEATURES), f'{build}: map.close, map.tabs and map.open resolve')
+    check(all(feats.get(f) for f in FEATURES), f'{build}: map.close, map.tabs, map.open, map.center, map.zoom resolve')
     for name, sym in ctl['symbols'].items():
         for st in sym['find']:
             rx, _, _ = parse(st['pattern'])
@@ -128,7 +141,7 @@ def run(exe):
         b = next((b for b in q['builds'] if b['exe_sha256'] == sha), None)
         check(b is not None and b['steam_build'] == build, f'{build}: {f} is qualified for this build')
         for n, v in b.get('constants', {}).items():
-            check(c[n] == v, f'{build}: {f}\'s measured {n} = {v} is this exe\'s')
+            check(consts[n]['value'] == v, f'{build}: {f}\'s measured {n} = {v} is this exe\'s')
     sym = {n: found[n]['rva'] for n in ('ui/HudMenuCloseTest', 'ui/HudMenuTabRead', 'ui/ConfirmUiApp',
                                         'ui/EntityScreenToggle', 'ui/MapCanvasDraw', 'ui/ConfirmFrameInsert')}
     # a probe (@) keeps no address in the resolver's results: its one match is found again
@@ -217,6 +230,84 @@ def run(exe):
     hud = next(t for t in types if t.get('qualifiedName') == 'keen::HudScreenType')
     names = {v['name']: v['value'] for v in hud['values']}
     check({'InGame', 'InGameMenu', 'Map'} <= set(names), f'{build}: keen::HudScreenType names InGame, InGameMenu, Map')
+
+    # 7. centre and zoom
+    focus = found['ui/MapViewFocus']['rva']
+    vc = {n: consts[n]['value'] for n in ('map/view.size', 'map/view.zoom', 'map/view.focus_time', 'map/view.step_count',
+                                          'map/view.steps', 'map/view.zoom_index', 'map/view.zoom_mode',
+                                          'map/view.zoom_from', 'map/view.zoom_time')}
+
+    def calls_in(root):
+        out = []
+        for b, e, _ in chunks(funcs, img, root):
+            out += [i for i in md.disasm(img[b:e], b)]
+        return sorted(out, key=lambda i: i.address)
+
+    menu_ins = calls_in(map_menu)
+    focus_callers = {root_of(funcs, img, x)[0] for x in calls_to(image, focus)}
+    pair = None
+    for k, i in enumerate(menu_ins[:-2]):
+        if i.mnemonic == 'call' and i.operands[0].type == X86_OP_IMM and i.operands[0].imm in focus_callers:
+            mov, nxt = menu_ins[k + 1], menu_ins[k + 2]
+            if mov.mnemonic == 'mov' and mov.op_str.startswith('rcx, r') and nxt.mnemonic == 'call':
+                pair = (i.operands[0].imm, nxt.operands[0].imm, mov.op_str.split(', ')[1])
+    check(pair is not None, f'{build}: the map menu calls its input handler, then the view update with the view block '
+                            f'({pair and hex(pair[0])}, {pair and hex(pair[1])}, rcx = {pair and pair[2]})')
+    handler, update, _ = pair
+    size_x, size_z = vc['map/view.size'], vc['map/view.size'] + 4
+    built = []
+    for x in calls_to(image, focus):
+        if root_of(funcs, img, x)[0] != handler:
+            continue
+        pre = [f'{i.mnemonic} {i.op_str}' for i in md.disasm(img[x - 0x50:x], x - 0x50)]
+        if ('xor r8d, r8d' in pre and any(s.startswith('divss') and s.endswith(f'+ {size_x:#x}]') for s in pre) and
+                any(s.startswith('divss') and s.endswith(f'+ {size_z:#x}]') for s in pre)):
+            built.append(x)
+    check(built, f'{build}: the input handler calls ui/MapViewFocus {focus:#x} with (x / size.x * size.x, (1 - z / '
+                 f'size.z) * size.z) and r8 = 0 (at {[hex(x) for x in built]})')
+    fi = list(md.disasm(img[focus:focus + 0x100], focus))
+    ft = [f'{i.mnemonic} {i.op_str}'.strip() for i in fi]
+    end = next(k for k, s in enumerate(ft) if s == 'ret')
+    fcalls = [i.operands[0].imm for i in fi[:end] if i.mnemonic == 'call']  # the pad test, the fold, the UI time
+    fold = fcalls[1]
+    fold_text = [f'{i.mnemonic} {i.op_str}'.strip() for i in md.disasm(img[fold:fold + 0x80], fold)]
+    check('movss xmm1, dword ptr [rcx + 0x20]' in fold_text and 'ret' in fold_text and
+          any(s.startswith('mov qword ptr [rcx + 0x18') and s.endswith('], rax') for s in fold_text),
+          f'{build}: ui/MapViewFocus folds the zoom pivot first (the recentre leaf {fold:#x}: centre from +0x20, pivot 0)')
+    check('movsd xmm0, qword ptr [rdi]' in ft[:end] and 'movsd qword ptr [rbx + 0x30], xmm0' in ft[:end] and
+          f'mov qword ptr [rbx + {vc["map/view.focus_time"]:#x}], rcx' in ft[end - 5:end],
+          f'{build}: and sets the base point from *rdx and map/view.focus_time ({vc["map/view.focus_time"]:#x}) to the UI time')
+    ut = [f'{i.mnemonic} {i.op_str}' for i in calls_in(update)]
+    need = {'focus_time': f'+ {vc["map/view.focus_time"]:#x}]', 'zoom_mode': f'+ {vc["map/view.zoom_mode"]:#x}]',
+            'zoom_index': f'+ {vc["map/view.zoom_index"]:#x}]', 'zoom_from': f'+ {vc["map/view.zoom_from"]:#x}]',
+            'zoom_time': ' + 8]', 'step_count': f'+ {vc["map/view.step_count"]:#x}]'}
+    missing = [k for k, v in need.items() if not any(v in s for s in ut)]
+    check(not missing, f'{build}: the view update {update:#x} reads the glide time and every zoom field Kiln writes '
+                       f'(missing: {missing})')
+    rx_parts = ctl['symbols']['@ui/MapZoomStep.fields']['find']
+    at = []
+    for st in rx_parts:
+        rx, _, _ = parse(st['pattern'])
+        at.append(rx.search(img, image.text_va, image.text_va + len(image.text)).start())
+    zoom_fn = {root_of(funcs, img, a)[0] for a in at}
+    canvas_input = {root_of(funcs, img, x)[0] for x in calls_to(image, next(iter(zoom_fn)))}
+    handler_calls = {i.operands[0].imm for i in calls_in(handler) if i.mnemonic == 'call' and
+                     i.operands[0].type == X86_OP_IMM}
+    check(len(zoom_fn) == 1 and canvas_input & handler_calls,
+          f'{build}: the zoom fields come from one function {next(iter(zoom_fn)):#x} (the zoom buttons), called by the '
+          f'canvas input {[hex(x) for x in canvas_input & handler_calls]} the input handler calls')
+    zt = [f'{i.mnemonic} {i.op_str}' for i in calls_in(next(iter(zoom_fn)))]
+    check(f'mov byte ptr [rdi + {vc["map/view.zoom_mode"]:#x}], 1' in zt and
+          f'mov rcx, qword ptr [rdi + {vc["map/view.zoom_index"]:#x}]' in zt and
+          f'mov qword ptr [rdi + {cs_imm(vc["map/view.zoom_time"])}], rcx' in zt and
+          f'mov dword ptr [rdi + {vc["map/view.zoom_from"]:#x}], eax' in zt and
+          f'movzx eax, byte ptr [rdi + {vc["map/view.step_count"]:#x}]' in zt,
+          f'{build}: and it writes them on a step: mode {vc["map/view.zoom_mode"]:#x} = 1, the index through '
+          f'{vc["map/view.zoom_index"]:#x}, the time +{vc["map/view.zoom_time"]:#x}, the zoom it starts from '
+          f'{vc["map/view.zoom_from"]:#x}')
+    check(8 <= vc['map/view.step_count'] - vc['map/view.steps'] <= 32 and vc['map/view.zoom'] < vc['map/view.steps'],
+          f'{build}: the zoom steps (floats at {vc["map/view.steps"]:#x}) end before their count byte '
+          f'{vc["map/view.step_count"]:#x}')
 
 
 exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +

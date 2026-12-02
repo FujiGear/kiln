@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Map control (GitHub issue 178, widened by the owner 12-02): read the map's screen state, close the map with the game's
-// own close, open it, switch the in-game menu's tab. Wraps kiln.map v2 (native/core/abi/services/kiln_map.h): Kiln acts in
+// own close, open it, switch the in-game menu's tab, centre it on a world position with the map's own focus and set its
+// zoom step (map-178-center). Wraps kiln.map v2 (native/core/abi/services/kiln_map.h): Kiln acts in
 // the game's next UI frame and checks the screen again there; the task completes on the game's main thread after that
 // frame. Calls are made on the game's main thread (mod ticks, Client.Post, the map's callbacks); elsewhere they refuse.
 // Testable: MapNative.StateOverride, MapControl.RequestOverride, MapControl.MainThreadOverride.
@@ -154,6 +155,19 @@ public sealed record MapState(bool IsOpen, MapScreenKind Screen, MapMenuTab Tab,
     /// <summary>The map's zoom (the game's UI units per metre), or null while it does not show.</summary>
     public double? Zoom { get; init; }
 
+    /// <summary>The map's zoom step: 0 is its widest view, <see cref="ZoomStepCount"/> - 1 its closest (Kiln orders the
+    /// game's steps by scale). Null while the map does not show, or where this game build's zoom steps are not read
+    /// (<see cref="CanZoom"/>). Since 0.2.0-dev.32.11.</summary>
+    public int? ZoomStep { get; init; }
+
+    /// <summary>How many zoom steps the map has (the game's zoom buttons step through them), or null as for
+    /// <see cref="ZoomStep"/>. Since 0.2.0-dev.32.11.</summary>
+    public int? ZoomStepCount { get; init; }
+
+    /// <summary>This game build's zoom steps are read here: <see cref="ZoomStep"/> while the map shows, and
+    /// <see cref="Map.CenterOn"/> takes a zoom step. Since 0.2.0-dev.32.11.</summary>
+    public bool CanZoom { get; init; }
+
     /// <summary>The game's InGame HUD shows (no screen over the game).</summary>
     public bool InGame { get; init; }
 
@@ -230,13 +244,26 @@ public static partial class Map
             ? MapControl.Run(MapOperation.SwitchTab, screen, tab: tab)
             : throw new ArgumentOutOfRangeException(nameof(tab), tab, "a tab from Map to Skills");
 
-    /// <summary>Centres the map on <paramref name="position"/> (and sets the game's zoom step). <b>Not available on any
-    /// game build yet</b>: the game's map view centres and zooms through code that differs between builds and is not
-    /// mapped; the task answers <see cref="MapControlRefusal.Unavailable"/> with the reason, and nothing is written to the
-    /// game. The call is here so a later Kiln adds it without a change for mods. Since 0.2.0-dev.32.11.</summary>
+    /// <summary>Centres the map that shows on <paramref name="position"/> with the map's own focus, the one the game's
+    /// map uses to show a marker: the view glides there (about two thirds of a second) and stays on the map (a position
+    /// beyond its edge is kept on the edge; <see cref="WorldPosition.Y"/> is not used). With
+    /// <paramref name="zoomStep"/> it also steps the zoom as the map's own zoom buttons do: 0 is the widest view,
+    /// <see cref="MapState.ZoomStepCount"/> - 1 the closest (a larger step is the closest); null keeps the player's zoom.
+    /// With <paramref name="screen"/> only while that map still shows. Only while the map shows (the map key's map or
+    /// the in-game menu's map tab; else <see cref="MapControlRefusal.NotOpen"/>). A zoom step where this build's steps
+    /// are not read (<see cref="MapState.CanZoom"/> false) is refused <see cref="MapControlRefusal.Unavailable"/> and
+    /// nothing moves. On the game's main thread; the task completes there after the UI frame Kiln acted in. Since
+    /// 0.2.0-dev.32.11.</summary>
+    /// <exception cref="ArgumentException"><paramref name="position"/>'s X or Z is not a finite number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="zoomStep"/> is negative.</exception>
     [ClientOnly]
-    public static Task<MapControlResult> CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default) =>
-        MapControl.Run(MapOperation.CenterOn, screen, position: position, zoomStep: zoomStep);
+    public static Task<MapControlResult> CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default)
+    {
+        if (!double.IsFinite(position.X) || !double.IsFinite(position.Z))
+            throw new ArgumentException("X and Z must be finite numbers", nameof(position));
+        if (zoomStep is < 0) throw new ArgumentOutOfRangeException(nameof(zoomStep), zoomStep, "0 or more (0: the widest view)");
+        return MapControl.Run(MapOperation.CenterOn, screen, position: position, zoomStep: zoomStep);
+    }
 }
 
 internal static unsafe class MapControl
@@ -280,6 +307,9 @@ internal static unsafe class MapControl
             Closing = s.Closing,
             Center = view?.Center,
             Zoom = view?.Zoom,
+            ZoomStep = s.Open && s.ZoomStep >= 0 && s.ZoomSteps > 0 ? s.ZoomStep : null,
+            ZoomStepCount = s.Open && s.ZoomStep >= 0 && s.ZoomSteps > 0 ? (int)s.ZoomSteps : null,
+            CanZoom = s.Zoom,
             InGame = (s.Flags & MapNative.StateInGame) != 0,
             Frame = s.Frame,
         };
@@ -298,12 +328,6 @@ internal static unsafe class MapControl
     {
         if (!Enum.IsDefined(op)) { why = $"{(int)op} is not a MapOperation"; return false; }
         if (!IsClient()) { why = "the world map is a game client's"; return false; }
-        if (op == MapOperation.CenterOn)
-        {
-            why = "centring and zooming the map is not mapped on any game build yet (the game's map view centres and zooms "
-                + "through code that differs between builds)";
-            return false;
-        }
         MapRuntime.EnsureClient();
         var s = MapNative.ReadState(out var reason);
         if (s is null) { why = reason.Length > 0 ? reason : "kiln.map is not available"; return false; }
@@ -325,6 +349,9 @@ internal static unsafe class MapControl
         if (!Can(op, out var why)) return Refuse(op, MapControlRefusal.Unavailable, why);
         if (op == MapOperation.SwitchTab && tab == MapMenuTab.Social)
             return Refuse(op, MapControlRefusal.Unavailable, "the game offers its Social tab only in some sessions: not switched to");
+        if (op == MapOperation.CenterOn && zoomStep is not null && MapNative.ReadState(out _) is { Zoom: false } st)
+            return Refuse(op, MapControlRefusal.Unavailable, "this game build's zoom steps are not read here, so nothing "
+                + "was moved (centre without a zoom step, or see Map.State.CanZoom)" + (st.Reason.Length > 0 ? $": {st.Reason}" : ""));
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) return Refuse(op, MapControlRefusal.Unavailable, "the mod is unloading");
         var q = new MapNative.Request

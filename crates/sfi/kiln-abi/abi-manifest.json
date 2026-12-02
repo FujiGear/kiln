@@ -5612,9 +5612,11 @@
             "screen": 32,
             "session": 16,
             "size": 0,
-            "tab": 36
+            "tab": 36,
+            "zoom_step": 208,
+            "zoom_steps": 212
           },
-          "size": 208
+          "size": 216
         },
         "KilnMapView": {
           "align": 8,
@@ -5651,7 +5653,7 @@
           "size": 128
         }
       },
-      "sha256": "a17caa1ae6645050ab950ce4eb90e92854eafe969fafb025b97e315712f7ce8f"
+      "sha256": "f01129210adb94ce5c2d24a775a0e84de4b570a5d2a275f71170f26a095a5374"
     },
     "native/core/abi/services/kiln_markers.h": {
       "function_macros": [],
@@ -12528,7 +12530,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "d79843e6ef6c38c6e09eb1b2a7a26057b30292c70cd2e3454862258a46a2195d",
+    "src/layout.rs": "b185735a848980e6df1cdb02d15f0aac5d5255a3886516f849977f023b8832e8",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12578,7 +12580,7 @@
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
     "src/services/kiln_loot.rs": "6a3d00ce5342f20afb19f5c4b8be38e26c390027b537b099ab980cdf42ee517d",
-    "src/services/kiln_map.rs": "7b2723973acfc156d767f33046e236492d006972754238b08a50b8364d615286",
+    "src/services/kiln_map.rs": "789bf6b255d057be629da626fe7319f6105728fcabb6ce73d1362e6e7a11c010",
     "src/services/kiln_markers.rs": "d9916b43ce0331a6ab8d3a72aa3e446a2707a72858f4f05c6bf965079451dd87",
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
     "src/services/kiln_markers_map.rs": "69001b768977e5aebb6e3aa0aafc98e51ba9484624c1f4b6aaec012f79ab73ef",

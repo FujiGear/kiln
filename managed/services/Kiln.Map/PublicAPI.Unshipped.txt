@@ -57,6 +57,8 @@ Kiln.MapScreenKind.None = 0 -> Kiln.MapScreenKind
 Kiln.MapScreenKind.Standalone = 1 -> Kiln.MapScreenKind
 Kiln.MapState
 Kiln.MapState.<Clone>$() -> Kiln.MapState!
+Kiln.MapState.CanZoom.get -> bool
+Kiln.MapState.CanZoom.init -> void
 Kiln.MapState.Center.get -> Kiln.WorldPosition?
 Kiln.MapState.Center.init -> void
 Kiln.MapState.Closing.get -> bool
@@ -79,6 +81,10 @@ Kiln.MapState.Tab.init -> void
 Kiln.MapState.TabDisplayName.get -> string!
 Kiln.MapState.Zoom.get -> double?
 Kiln.MapState.Zoom.init -> void
+Kiln.MapState.ZoomStep.get -> int?
+Kiln.MapState.ZoomStep.init -> void
+Kiln.MapState.ZoomStepCount.get -> int?
+Kiln.MapState.ZoomStepCount.init -> void
 Kiln.MapView.Screen.get -> Kiln.MapScreen
 override Kiln.MapControlResult.Equals(object? obj) -> bool
 override Kiln.MapControlResult.GetHashCode() -> int

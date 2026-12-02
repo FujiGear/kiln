@@ -68,7 +68,7 @@ namespace DocSnippets.docs_services_map_4
     {
         public async Task Run()
         {
-#line 182 "docs/kiln/services/map.md"
+#line 183 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -83,6 +83,29 @@ var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
     },
 ]);
 if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client here, or kiln.map is off
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_5
+{
+    using static DocSnippets.docs_services_map_5.Stubs;
+    internal static class Stubs
+    {
+        public static WorldPosition home => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 229 "docs/kiln/services/map.md"
+var opened = await Map.Open();
+if (opened.Ok)
+{
+    var centred = await Map.CenterOn(home, zoomStep: 1);   // on the game's main thread, as every map control
+    if (!centred.Ok) Log.Info($"centre: {centred.Reason}");
+}
 #line default
         }
     }

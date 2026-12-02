@@ -36,12 +36,19 @@
  *     map tab for MENU_TAB), from the game's InGame HUD; while the in-game menu is up on another tab it switches the tab;
  *     any other game screen: BUSY.
  *   - SWITCH_TAB makes the tab switch the game's own tab keys make, at the menu's tab read: that frame draws the tab.
- *   - CENTER is not mapped on any build yet (state's ops never has it; request answers KILN_ERR_UNAVAILABLE).
+ *   - CENTER (map-178-center) calls the map's own focus, the function the game's map calls to show a marker: from
+ *     Kiln's link inside the map's own frame (MapCanvasDraw), with the point in the map's metres. The game then glides
+ *     its view there (about 650 ms) and keeps it on the map (the position is first clamped to the map's edges). With a
+ *     zoom_step Kiln also makes the writes the map's own zoom buttons make (the step index, step mode, the zoom's
+ *     animation from the current zoom). Only in a frame that draws the map.
+ *     Zoom steps are Kiln's: 0 is the widest view (the map's smallest scale), zoom_steps - 1 the closest; Kiln orders the
+ *     game's steps by their scale, so a build that lists them the other way round gives the same answer.
  * Staleness: a request names the client session and the screen (KilnMapState.generation: it moves when the map starts
  * showing, the menu opens, the HUD screen type or the session changes); 0 = whatever shows when Kiln acts. Another
  * screen or session when Kiln acts: the request ends STALE_* and nothing happens.
- * Availability: sigdb features map.close, map.tabs, map.open, each with its measured-build qualification (an unmeasured
- * build stays off), kiln.types' keen::HudScreenType names, kiln.ui's screen; state's ops/reason say what is missing.
+ * Availability: sigdb features map.close, map.tabs, map.open, map.center and map.zoom, each with its measured-build
+ * qualification (an unmeasured build stays off), kiln.types' keen::HudScreenType names, kiln.ui's screen; state's
+ * ops/flags/reason say what is missing.
  */
 #ifndef KILN_MAP_H
 #define KILN_MAP_H
@@ -114,6 +121,8 @@ enum {
     KILN_MAP_STATE_KILN_CLOSING = 8u, /* Kiln's CLOSE runs: mouse presses are kept from the game until it ends (never
                                          once no UI frame came for 2 s) */
     KILN_MAP_STATE_IN_GAME = 16u,     /* the game's InGame HUD shows (no screen over the game) */
+    KILN_MAP_STATE_ZOOM = 32u,        /* this build's zoom steps are read (feature map.zoom): zoom_step and zoom_steps
+                                         while the map shows, and CENTER takes a zoom_step */
 };
 
 /* KilnMapRequest.op; KilnMapState.ops has bit (1u << op) for each op this build takes */
@@ -146,8 +155,12 @@ typedef struct KilnMapState {
     uint32_t tab;        /* KILN_MAP_TAB_* while the tabbed menu shows, else NONE */
     uint32_t ops;        /* bit (1u << KILN_MAP_OP_*) of each operation request() takes on this build */
     uint32_t pending;    /* requests not ended */
-    char reason[KILN_MAP_REASON]; /* why an operation's bit is missing ("" when only CENTER is); UTF-8, NUL-terminated */
-} KilnMapState; /* 208 bytes */
+    char reason[KILN_MAP_REASON]; /* why an operation's bit (or KILN_MAP_STATE_ZOOM) is missing ("" when none is);
+                                     UTF-8, NUL-terminated */
+    int32_t zoom_step;   /* the map's zoom step in that frame (Kiln's: 0 the widest view .. zoom_steps - 1 the closest);
+                            -1 when it does not show or the steps are not read (KILN_MAP_STATE_ZOOM) */
+    uint32_t zoom_steps; /* how many zoom steps the map has (0 as for zoom_step -1) */
+} KilnMapState; /* 216 bytes */
 
 typedef struct KilnMapRequest {
     uint32_t size;       /* sizeof(KilnMapRequest) */
@@ -156,8 +169,8 @@ typedef struct KilnMapRequest {
     uint64_t generation; /* CLOSE, SWITCH_TAB: the screen it is for (KilnMapState.generation); 0 = what shows then */
     uint32_t screen;     /* OPEN: KILN_MAP_SCREEN_STANDALONE or KILN_MAP_SCREEN_MENU_TAB */
     uint32_t tab;        /* SWITCH_TAB: KILN_MAP_TAB_MAP .. KILN_MAP_TAB_SKILLS */
-    double x, z;         /* CENTER: world metres (not mapped yet) */
-    int32_t zoom_step;   /* CENTER: the game's zoom step, -1 keep (not mapped yet) */
+    double x, z;         /* CENTER: the world position, metres (x east, z north; finite; clamped to the map) */
+    int32_t zoom_step;   /* CENTER: Kiln's zoom step (0 the widest .. zoom_steps - 1; higher: the closest), -1 keep */
     uint32_t reserved;   /* 0 */
 } KilnMapRequest; /* 56 bytes */
 
@@ -178,21 +191,25 @@ typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
      * KILN_ERR_INVALID_ARGUMENT: out null or out->size too small. KILN_ERR_UNAVAILABLE: a server, feature map.view off,
-     * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call
-     * installs the hooks. Any thread. */
+     * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call (of
+     * view, state or request) checks the sites and patches nothing; the hooks go in on kiln.ui's next post-frame UI
+     * tick (until then: KILN_OK, no frame). Any thread. */
     KilnResult(KILN_CALL* view)(KilnMapView* out);
 
     /* ---- v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- */
-    /* The screen state of the last completed UI frame and what request() takes here (out->size set first; installs the
-     * hooks like view()). KILN_OK also when nothing shows. INVALID_ARGUMENT: out null or too small. UNAVAILABLE: a server,
-     * map.view off (out->reason says why when out is big enough). Any thread. */
+    /* The screen state of the last completed UI frame and what request() takes here (out->size set first; the first
+     * use as view()'s; while the hooks wait for the tick, ops are the planned ones and requests queue). KILN_OK also
+     * when nothing shows. INVALID_ARGUMENT: out null or smaller than this KilnMapState (216 bytes since the zoom
+     * fields). UNAVAILABLE: a server, map.view off (out->reason says why when out is big enough). Any thread. */
     KilnResult(KILN_CALL* state)(KilnMapState* out);
     /* Asks for `req` (above). OK: *id (never 0) and done(user) comes once (none when `owner` is retired first: its open
      * requests end without a call and Kiln does nothing more for them). INVALID_ARGUMENT: owner 0, req/done/id null,
      * req->size too small, an unknown op, screen or tab. UNAVAILABLE: a server, or `op` is not available on this build
      * (state's ops/reason). WRONG_THREAD: not the game's main thread (the thread of its UI frames). BUFFER_TOO_SMALL:
-     * KILN_MAP_REQUESTS are open. REVOKED: a retired owner. Every answer but OK leaves *id 0 and never calls done. The
-     * screen's checks are made when Kiln acts, in a UI frame: done says what happened. */
+     * KILN_MAP_REQUESTS are open. REVOKED: a retired owner. CENTER: INVALID_ARGUMENT for a non-finite x or z or a
+     * zoom_step below -1; UNAVAILABLE for a zoom_step where the zoom steps are not read (KILN_MAP_STATE_ZOOM). Every
+     * answer but OK leaves *id 0 and never calls done. The screen's checks are made when Kiln acts, in a UI frame: done
+     * says what happened. */
     KilnResult(KILN_CALL* request)(KilnOwner owner, const KilnMapRequest* req, KilnMapDoneFn done, void* user,
                                    uint64_t* id);
 } KilnMapApi;
@@ -206,8 +223,9 @@ static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_
 static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
 static_assert(sizeof(KilnMapApi) == 32 && offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24,
               "KilnMapApi v2 layout");
-static_assert(sizeof(KilnMapState) == 208 && offsetof(KilnMapState, generation) == 24 &&
-                  offsetof(KilnMapState, screen) == 32 && offsetof(KilnMapState, reason) == 48,
+static_assert(sizeof(KilnMapState) == 216 && offsetof(KilnMapState, generation) == 24 &&
+                  offsetof(KilnMapState, screen) == 32 && offsetof(KilnMapState, reason) == 48 &&
+                  offsetof(KilnMapState, zoom_step) == 208,
               "KilnMapState v2 layout");
 static_assert(sizeof(KilnMapRequest) == 56 && offsetof(KilnMapRequest, x) == 32 && offsetof(KilnMapRequest, zoom_step) == 48,
               "KilnMapRequest v2 layout");

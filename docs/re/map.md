@@ -620,8 +620,8 @@ ground is the map screen's own **free target** at `+0x38`, and the game opens it
 
 C `5d9ef2f1…` / `9dc2f50d…` / `20f1d447…`, RVAs in that order. Capstone over each exe read as a file; nothing of it was run.
 Kiln's use: kiln.map v2 (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/client.d/map-control.json`), Kiln.Map's
-`Map.State`, `Map.Close`, `Map.Open`, `Map.SwitchTab`. Proofs: `native/core/tests/map_control_sigdb_test.py` (84 checks
-on the three exes).
+`Map.State`, `Map.Close`, `Map.Open`, `Map.SwitchTab`, `Map.CenterOn`. Proofs: `native/core/tests/map_control_sigdb_test.py`
+(162 checks on the three exes).
 
 ### One menu draws both maps **[dis]**
 - The **HUD menu** `0xbe87d0` / `0xbf2f60` / `0xbf2f00` (window "HudMenuStateHolder"; four callers, PlayStateUi's among them)
@@ -664,14 +664,42 @@ on the three exes).
 - **Open**: `toggleHudScreen(*UiApp, Map | InGameMenu)` from GameUiFrame's insertion point (ui.confirm's mid site, UiApp
   published), only from the InGame HUD; HudScreenType values by name from kiln.types.
 
-### Centre and zoom: not mapped **[dis]**
-At open the map menu centres by writing the view block's `+0x20` (pad cursor), `+0x30`, `+0x1a8` and, on 26430625 only,
-`+0x1b0` with one point (`0xc2e6d2` / `0xc3b6c4`): the view update `0xd950a0` / `0xdae6e0` was rewritten between the
-builds (26430625 pans from `+0x1b0`, the newer builds from `+0x20`). Zoom is a step index behind `view+0x258` (GameUiData
-`+0x31f38` on 26430625), stepped by the zoom buttons `0xd51ff0` (index +-1, `+0x250` = 1, a sound); the newer builds'
-`+0x250` is no longer that byte. The game has no "centre on a point" of its own; writing these fields on an open map would
-be a guess per build, so `Map.CenterOn` is unavailable everywhere until both view updates are read.
+### Centre and zoom (map-178-center) **[dis] [decomp]**
+Ghidra 12 headless decompiles (no auto-analysis) and Capstone of copies of the three exes; nothing was run. Proofs:
+`native/core/tests/map_control_sigdb_test.py` section 7 (each build).
+- **The view's centre differs by build.** 26430625's view update `0xd950a0` pans from `+0x1b0` (the centre in the map's
+  metres, y down; the pan `+0x1f8 = zoom * +0x1b0`), with `+0x20` the pad cursor and `+0x30` a base; the newer builds'
+  `0xdae6e0` / `0xdae5d0` pan from `+0x20` (`+0x1d0 = zoom * +0x20`). Both glide `+0x20 = +0x30 + offset * (1 - t)` from a
+  time at `+0x1a0` (650 ms), animate the centre from `+0x1a8` during a zoom, and clamp it to `0..size`. The zoom pivot
+  (mouseZoomPivot's place: `+0x18c` / `+0x188`) shifts what the frame's middle shows by `pivot / zoom`.
+- **The map's own focus** `0xd91440` / `0xdaab40` / `0xdaaa30` `(view, const float2* point, bool cursor)` hides that: unless a
+  pad drives the UI it calls the recentre leaf `0xb377b0` / `0xb3e140` / `0xb3e0e0` (centre = `+0x20 - pivot / zoom`, written
+  to every centre field of the build: `+0x20`, `+0x30`, `+0x1a8` and on 26430625 `+0x1b0`; pivot 0), makes the centre
+  fields agree, sets the glide's offset (old centre - point) and base `+0x30 = point` (and the cursor `+0x28` when
+  `cursor`), and stamps `+0x1a0` with the UI time. Its callers: the map's input handler `0xc2fb40` / `0xc3cb30` /
+  `0xc3cac0` (a marker's locate, twice), the marker buttons, MapCanvas on 26430625, and screens with map widgets. Every
+  caller builds the point as `(x / size.x * size.x, (1 - z / size.z) * size.z)`, the map's metres, y down. The map
+  menu's centring at open (`0xc2e6d2` / `0xc3b6c4`: from a pending marker request, the newest entry of a list in the play
+  data, an entity of the play data when play `+0x741` / `+0x749` is set, else the stored centre GameUiData `+0x31f40` /
+  `+0x324b0`; those sources were not traced further) writes the same fields directly.
+- **Zoom steps.** The scales are floats at the view's `+0x40` (count byte `+0x54`, room for 5; `+0x58` the fit, 2048 /
+  min(size)); the zoom is `scale * fit` UI units per metre. The zoom buttons `0xd51ff0` / `0xd6aec0` / `0xd6ad70` (UI input
+  actions 0x12 and 0x13, called by the canvas input `0xd4e6f0` / `0xd67580` / `0xd67430`) do nothing with fewer than 2
+  scales; while the wheel's free zoom runs (mode byte `+0x250` / `+0x228` = 0) they keep the index nearest the zoom; a
+  press steps the u64 behind the pointer at `+0x258` / `+0x230` (GameUiData `+0x31f38` / `+0x324a8`: kept for the next
+  opening) by one within `0..count - 1`, sets the mode to 1, and starts the animation: `+0x8` = now, `+0x238` / `+0x210` =
+  the zoom. At the ends it bumps (`+0x240` / `+0x248` and `+0x218` / `+0x220`; on 26430625 x1.05 at index 0, x0.98 at the
+  last: index 0 is the closest when the scales run down, which the game data decides). The view update then animates the zoom to
+  `scale[min(index, count - 1)] * fit` over 650 ms (900 ms on the opening frame).
+- **What Kiln does with it** (`Map.CenterOn`): in its MapCanvasDraw link, after the game drew the map (inside MapCanvas,
+  where the game's own marker buttons call the focus), it calls the focus with the position kept on the map, as the
+  game's callers build the point, `cursor` false. With a zoom step it orders the scales (Kiln's 0: the smallest, the
+  widest view), and makes the buttons' writes: the index, mode 1, `+0x8` = the time the focus just stamped, the
+  animation's start = the zoom. Nothing else is written; the game glides, clamps and zooms itself. Features `map.center`
+  (the focus and its time field) and `map.zoom` (the zoom's fields), each with its measured-build qualification.
 
 ### Not proven without a game client
 The close's fade length and whether a press during the fade acts on the map; that the toggle from GameUiFrame's insertion
-point lands in the same frame order as the game's own; the pad's B with Kiln's close; HUD Map vs InGameMenu's look.
+point lands in the same frame order as the game's own; the pad's B with Kiln's close; HUD Map vs InGameMenu's look; that
+the glide and a zoom step look as a marker's locate and a zoom button press do; which way the game data orders the scales
+(Kiln does not depend on it).
