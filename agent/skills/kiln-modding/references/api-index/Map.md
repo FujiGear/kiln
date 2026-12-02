@@ -3,7 +3,7 @@
 ## Map `0.2.33` — The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the screen and the world) and the clicks on it.
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
 - `static CanControl(MapOperation operation) -> bool` `upcoming` — `operation` is available on this game build and Kiln.
-- `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `upcoming` — Centres the map on `position` (and sets the game's zoom step).
+- `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `upcoming` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static Close() -> Task<MapControlResult>` `upcoming` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
 - `static Close(MapScreen screen) -> Task<MapControlResult>` `upcoming` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
@@ -200,6 +200,7 @@ enum: None, Standalone, MenuTab
 
 ## MapState `upcoming` — The map's screen state of the last UI frame: whether the map shows and how, the in-game menu's tab, the map's centre and zoom, and the screen's handle.
 - `MapState(bool IsOpen, MapScreenKind Screen, MapMenuTab Tab, MapScreen Handle)`
+- `CanZoom { get; init; } -> bool` — This game build's zoom steps are read here: `MapState.ZoomStep` while the map shows, and `Map.CenterOn` takes a zoom...
 - `Center { get; init; } -> WorldPosition?` — The world position at the middle of the map (height 0), or null while it does not show.
 - `Closing { get; init; } -> bool` — The map's menu is closing (Escape, its key, or `Map.Close`) and fades out.
 - `Frame { get; init; } -> ulong` — The UI frame this is of (0: none yet).
@@ -210,6 +211,8 @@ enum: None, Standalone, MenuTab
 - `Tab { get; init; } -> MapMenuTab` — The in-game menu's tab while the tabbed menu shows (also on another tab than the map), else `MapMenuTab.None`.
 - `TabDisplayName { get; } -> string` — The menu's tab as words for players ("Map", "Journal", ...; "No menu" without one).
 - `Zoom { get; init; } -> double?` — The map's zoom (the game's UI units per metre), or null while it does not show.
+- `ZoomStep { get; init; } -> int?` — The map's zoom step: 0 is its widest view, `MapState.ZoomStepCount` - 1 its closest (Kiln orders the game's steps by...
+- `ZoomStepCount { get; init; } -> int?` — How many zoom steps the map has (the game's zoom buttons step through them), or null as for `MapState.ZoomStep`.
 
 ## MapTrigger `0.2.33` — When the game's own map menu opens: the right mouse button with exactly these modifiers, or never.
 - `IsNever { get; } -> bool` — The game's map menu never opens from the mouse.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Map's map control (GitHub issue 178): Map.State from kiln.map v2's state, the calls' refusals (not a client, off
-// the main thread, unavailable, Social, centre), the request that goes to kiln.map and its result, the screen handle a
-// view carries, and the press listener keeping mouse presses from the game while Kiln's close runs. kiln.map is faked:
+// the main thread, unavailable, Social, a centre's zoom step), the request that goes to kiln.map and its result (a
+// centre's position and zoom step: map-178-center), the screen handle a view carries, the zoom step the state reads, and
+// the press listener keeping mouse presses from the game while Kiln's close runs. kiln.map is faked:
 // MapNative.StateOverride, MapControl.RequestOverride (the native result comes through the same Finish as kiln.map's).
 using System.Runtime.InteropServices;
 using Kiln;
@@ -17,8 +18,8 @@ public sealed class MapControlTests : MapTestBase
     internal readonly List<ulong> Owners = new();
     internal int AskRc = MapNative.Ok;
 
-    // all three operations here (close, open, switch-tab), not the centre
-    private const uint AllOps = (1u << 1) | (1u << 2) | (1u << 3);
+    // every operation here (close, open, switch-tab, centre)
+    private const uint AllOps = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4);
 
     public MapControlTests()
     {
@@ -37,8 +38,8 @@ public sealed class MapControlTests : MapTestBase
     }
 
     internal static MapStateData State(uint flags, ulong gen = 12, ulong session = 3, uint screen = 0, uint tab = 0,
-        uint ops = AllOps, string reason = "centre and zoom are not mapped on any game build yet") =>
-        new(flags, 41, session, gen, screen, tab, ops, 0, reason);
+        uint ops = AllOps, string reason = "") =>
+        new(flags | MapNative.StateZoom, 41, session, gen, screen, tab, ops, 0, reason) { ZoomStep = 2, ZoomSteps = 4 };
 
     private static unsafe MapNative.Result Result(uint status, uint why, string text)
     {
@@ -54,10 +55,12 @@ public sealed class MapControlTests : MapTestBase
         Assert.Equal(32, sizeof(MapNative.Table));
         Assert.Equal(16, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.ReadState)));
         Assert.Equal(24, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.Ask)));
-        Assert.Equal(208, sizeof(MapNative.State));
+        Assert.Equal(216, sizeof(MapNative.State));
         Assert.Equal(24, (int)Marshal.OffsetOf<MapNative.State>(nameof(MapNative.State.Generation)));
         Assert.Equal(32, (int)Marshal.OffsetOf<MapNative.State>(nameof(MapNative.State.Screen)));
         Assert.Equal(48, (int)Marshal.OffsetOf<MapNative.State>("Reason"));
+        Assert.Equal(208, (int)Marshal.OffsetOf<MapNative.State>(nameof(MapNative.State.ZoomStep)));
+        Assert.Equal(212, (int)Marshal.OffsetOf<MapNative.State>(nameof(MapNative.State.ZoomSteps)));
         Assert.Equal(56, sizeof(MapNative.Request));
         Assert.Equal(32, (int)Marshal.OffsetOf<MapNative.Request>(nameof(MapNative.Request.X)));
         Assert.Equal(48, (int)Marshal.OffsetOf<MapNative.Request>(nameof(MapNative.Request.ZoomStep)));
@@ -78,6 +81,9 @@ public sealed class MapControlTests : MapTestBase
         Assert.Equal(0.25, s.Zoom);
         Assert.NotNull(s.Center);
         Assert.False(s.Closing);
+        Assert.Equal(2, s.ZoomStep);
+        Assert.Equal(4, s.ZoomStepCount);
+        Assert.True(s.CanZoom);
 
         StateData = State(MapNative.StateMenu, screen: MapNative.ScreenNone, tab: 4);
         s = Map.State;
@@ -85,6 +91,17 @@ public sealed class MapControlTests : MapTestBase
         Assert.Equal(MapMenuTab.Inventory, s.Tab);
         Assert.Null(s.Center);
         Assert.Null(s.Zoom);
+        Assert.Null(s.ZoomStep);  // the map does not show
+        Assert.Null(s.ZoomStepCount);
+        Assert.True(s.CanZoom);
+
+        // a build whose zoom steps are not read: no step, CanZoom false
+        StateData = new MapStateData(MapNative.StateOpen, 41, 3, 12, 1, 1, AllOps, 0, "map.zoom is off");
+        s = Map.State;
+        Assert.True(s.IsOpen);
+        Assert.Null(s.ZoomStep);
+        Assert.Null(s.ZoomStepCount);
+        Assert.False(s.CanZoom);
 
         StateData = State(MapNative.StateInGame, tab: 0);
         Assert.Equal("No menu", Map.State.TabDisplayName);
@@ -167,11 +184,6 @@ public sealed class MapControlTests : MapTestBase
         Assert.True(Map.CanControl(MapOperation.Open));
         Assert.Equal("", Map.ControlUnavailableReason(MapOperation.Open));
 
-        // centring is not mapped on any build: refused without asking
-        var c = await Map.CenterOn(new WorldPosition(4000, 0, 3000), 2);
-        Assert.Equal(MapControlRefusal.Unavailable, c.Refusal);
-        Assert.Contains("not mapped", c.Reason);
-        Assert.False(Map.CanControl(MapOperation.CenterOn));
         // the Social tab is not switched to
         Assert.Equal(MapControlRefusal.Unavailable, (await Map.SwitchTab(MapMenuTab.Social)).Refusal);
         Assert.Empty(Asked);
@@ -180,6 +192,66 @@ public sealed class MapControlTests : MapTestBase
 
         StateData = null;
         Assert.Equal(MapControlRefusal.Unavailable, (await Map.Close()).Refusal);
+    }
+
+    [Fact]
+    public async Task CenterOnSendsThePositionAndTheZoomStepAndCompletesWithTheResult()
+    {
+        Assert.True(Map.CanControl(MapOperation.CenterOn));
+        Assert.Equal("", Map.ControlUnavailableReason(MapOperation.CenterOn));
+        var task = Map.CenterOn(new WorldPosition(4000, 120, 3000), 3, Map.State.Handle);
+        var q = Assert.Single(Asked);
+        Assert.Equal(MapNative.OpCenter, q.Op);
+        Assert.Equal(4000, q.X);
+        Assert.Equal(3000, q.Z);
+        Assert.Equal(3, q.ZoomStep);
+        Assert.Equal(12ul, q.Generation);
+        Assert.Equal(3ul, q.Session);
+        Dones[0](Result(MapNative.Done, 0, "the map glides to 4000, 3000; zoom step 3 of 4"));
+        var r = await task;
+        Assert.True(r.Ok);
+        Assert.Equal(MapOperation.CenterOn, r.Operation);
+        Assert.Contains("glides", r.Message);
+
+        var second = Map.CenterOn(new WorldPosition(10, 0, 20));
+        Assert.Equal(-1, Asked[1].ZoomStep);  // the player's zoom stays
+        Assert.Equal(0ul, Asked[1].Generation);
+        Dones[1](Result(MapNative.Refused, 2, "the map does not show: not centred"));
+        var n = await second;
+        Assert.Equal(MapControlRefusal.NotOpen, n.Refusal);
+        Assert.Equal("the map does not show: not centred", n.Reason);
+    }
+
+    [Fact]
+    public async Task CenterOnRefusesWhatItCannotDo()
+    {
+        Assert.Throws<ArgumentException>(() => { _ = Map.CenterOn(new WorldPosition(double.NaN, 0, 0)); });
+        Assert.Throws<ArgumentException>(() => { _ = Map.CenterOn(new WorldPosition(0, 0, double.PositiveInfinity)); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Map.CenterOn(new WorldPosition(0, 0, 0), -1); });
+        Assert.Empty(Asked);
+
+        // centring not available on this build: refused with kiln.map's reason, nothing asked
+        StateData = State(MapNative.StateOpen, ops: AllOps & ~(1u << 4),
+            reason: "map.center is measured on game builds 26430625, 27054636, 27063612 only");
+        Assert.False(Map.CanControl(MapOperation.CenterOn));
+        var c = await Map.CenterOn(new WorldPosition(4000, 0, 3000));
+        Assert.Equal(MapControlRefusal.Unavailable, c.Refusal);
+        Assert.Contains("map.center", c.Reason);
+        Assert.Empty(Asked);
+
+        // centring here, zoom steps not read: a zoom step is refused (nothing moves), no step goes through
+        StateData = new MapStateData(MapNative.StateOpen, 41, 3, 12, 1, 1, AllOps, 0, "map.zoom is off");
+        c = await Map.CenterOn(new WorldPosition(4000, 0, 3000), 1);
+        Assert.Equal(MapControlRefusal.Unavailable, c.Refusal);
+        Assert.Contains("zoom", c.Reason);
+        Assert.Empty(Asked);
+        _ = Map.CenterOn(new WorldPosition(4000, 0, 3000));
+        Assert.Single(Asked);
+
+        // a native refusal comes back typed
+        var t = Map.CenterOn(new WorldPosition(1, 0, 1));
+        Dones[1](Result(MapNative.Refused, 8, "the map is closing: not centred"));
+        Assert.Equal(MapControlRefusal.Closing, (await t).Refusal);
     }
 
     [Fact]
