@@ -174,6 +174,72 @@
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
     },
+    "chat.ui.log": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.log"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chat/ChatLogAdd",
+          "mode": "observe",
+          "at": "native/services/ui/chat_log.cpp:127"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_log.cpp:127",
+        "native/services/ui/chat_log.cpp:85",
+        "native/services/ui/chat_log.cpp:78"
+      ],
+      "confidence": "guess",
+      "note": "the chat log's store (GitHub #44 phase 4): a raw link on ChatLogAdd, after every other link, that calls the original first and keeps a copy of a line the client's server-line handler (chatui/ClientReceiveAddLine) added; memory only. Open: that hosted and offline worlds' lines come through that handler (CLIENT-TEST)"
+    },
+    "chat.ui.lognames": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "chat.ui.lognames"
+        ],
+        "capabilities": [
+          "chat.ui.log"
+        ],
+        "constants": [
+          "chatui/line.name",
+          "chatui/line.text",
+          "chatui/line.type",
+          "chatui/line.account",
+          "chatui/line.own",
+          "chatui/line.tag1",
+          "chatui/line.tag2",
+          "chatui/lr.text_arg"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "chatui/LineTextReturn",
+          "mode": "observe",
+          "at": "native/services/ui/chat_click.cpp:242"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/chat_click.cpp:137",
+        "native/services/ui/chat_click.cpp:242"
+      ],
+      "confidence": "guess",
+      "note": "the chat log's speakers' names, own lines and drawn notices, read from each line the game draws while the log has lines waiting for them. Open: that the UI's line text equals ChatLogAdd's (a drawn notice is matched by it)"
+    },
     "chat.ui.rich": {
       "kind": "sigdb-feature",
       "sides": [

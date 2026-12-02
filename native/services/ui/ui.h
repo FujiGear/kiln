@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string_view>
 
 #include "kiln_api.h"
 #include "overlay_mode.h"
@@ -131,6 +132,7 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io);  // internal managed sn
 KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snapshot/mouse selection, NOT a game call
 int chat_env_switch(const char* name);            // an environment switch: 1 or 0, else -1 (chat_input_probe.cpp)
 bool chat_kiln_json_option(const char* key, bool fallback);  // kiln.json "ui": {key: bool}, read now (chat_setting.h)
+long long chat_kiln_json_number(const char* key, long long fallback);  // kiln.json "ui": {key: integer}, read now
 // The chat field with typing focus after this UI frame (1 HUD, 2 Social) and its rectangle in overlay pixels; false: none.
 // Game's UI thread, after chat_input_frame_end (chat_click.cpp).
 bool chat_field_focus(uint32_t* field, float px[4]);
@@ -147,12 +149,33 @@ void chat_rich_exit();           // on_unload: the crash guard's marker goes
 KilnResult chat_lines_io(KilnUiChatLines* io);  // internal Kiln.Ui RichLine feed and Caps flags, NOT a game call
 
 // ---- chat_click.cpp (GitHub issue 44 phase 3: clickable Kiln lines in the game's chat; S3.1 geometry and hover) ----
-bool chat_click_install();                     // game_install, after chat_rich_install
+bool chat_click_install();                     // game_install, after chat_rich_install and chat_log_install
 void chat_click_after_frame(uintptr_t sys10);  // game's UI thread, after chat_input_frame_end: rectangles, checks, publish
 KilnResult chat_click_io(KilnUiChatLines* io); // chat_lines op 5 (rects)
 uint32_t chat_click_features();                // KILN_UI_CHAT_FEATURE_CLICK while clickable lines are on
 uint32_t chat_click_changes();                 // moves whenever chat_click_features() changes
 
+// ---- chat_log.cpp (GitHub issue 44 phase 4: the chat log's store, S4.1; memory only) ----
+bool chat_log_install();                       // game_install: its ChatLogAdd link, unless switched off
+bool chat_log_on();
+size_t chat_log_pending();                     // lines that may still learn a name or drawn text (any thread, cheap)
+// A line the game drew (UI thread, chat_click.cpp's LineRender hook): its fields, raw text and name, the drawn markup.
+void chat_log_drawn(uint8_t type, uint32_t tag1, uint32_t tag2, uint64_t account, bool own, std::string_view text,
+                    std::string_view name, std::string_view markup);
+void chat_log_session(uint32_t link);          // chat_lines reset: the server link changed (a separator)
+void chat_log_rich(uint32_t link, const uint8_t* body, size_t len);  // chat_lines put, a RichLine body that decoded
+KilnResult chat_log_io(KilnUiChatLines* io);   // chat_lines ops 6 (read) and 7 (clear)
+uint32_t chat_log_features();                  // KILN_UI_CHAT_FEATURE_LOG while the log is on
+uint32_t chat_log_changes();
+// While one lives on a thread, a line Kiln adds to the client's chat itself (ChatLogAdd from any caller) goes into the
+// chat log as a local line (DESIGN 3.1 seam 1, for a future local-line adder; the chat log takes only the client's
+// server-line handler's lines otherwise).
+struct ChatLogLocalLine {
+    ChatLogLocalLine();
+    ~ChatLogLocalLine();
+    ChatLogLocalLine(const ChatLogLocalLine&) = delete;
+    ChatLogLocalLine& operator=(const ChatLogLocalLine&) = delete;
+};
 
 // The window procedure's one hook point for the game's chat field (input.cpp calls it on the window thread, before
 // Kiln's own key handling). Set by chat_input_probe_install while chat history or its diagnostic runs; null otherwise,

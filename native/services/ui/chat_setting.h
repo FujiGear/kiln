@@ -6,6 +6,8 @@
 //   "ui": { "chatCompletion": false }  Tab completion of Kiln commands (on by default since 0.2.0-dev.29.22)
 //   "ui": { "chatRich": false }        Kiln's rich lines in the game's chat (on by default; chat_rich.cpp)
 //   "ui": { "chatClicks": false }      clickable Kiln lines in the game's chat (on by default; chat_click.cpp)
+//   "ui": { "chatLog": false }         the chat log, memory only (on by default; chat_log.cpp)
+//   "ui": { "chatLogLines": 2000 }     lines the chat log keeps, 200-10000 (chat_log.cpp)
 //
 // KILN_CHAT_HISTORY / KILN_CHAT_COMPLETION, where they are set, win (chat_input_probe_install).
 #pragma once
@@ -26,6 +28,21 @@ inline bool chat_setting(std::string_view kiln_json, const char* key, bool fallb
         if (ui == doc.end() || !ui->is_object()) return fallback;
         const auto v = ui->find(key);
         return v != ui->end() && v->is_boolean() ? v->get<bool>() : fallback;
+    } catch (...) {
+        return fallback;
+    }
+}
+
+// kiln.json's text -> the integer `key` of its "ui" section (chat_log.cpp: "chatLogLines"); `fallback` for a file,
+// section or key that is missing, not readable or not an integer.
+inline long long chat_setting_number(std::string_view kiln_json, const char* key, long long fallback) {
+    try {
+        const auto doc = nlohmann::json::parse(kiln_json.begin(), kiln_json.end(), nullptr, false, true);
+        if (!doc.is_object()) return fallback;
+        const auto ui = doc.find("ui");
+        if (ui == doc.end() || !ui->is_object()) return fallback;
+        const auto v = ui->find(key);
+        return v != ui->end() && v->is_number_integer() ? v->get<long long>() : fallback;
     } catch (...) {
         return fallback;
     }

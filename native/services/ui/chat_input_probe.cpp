@@ -1035,6 +1035,22 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
 // The player's chat switches for chat_offline.cpp (ui.h): the same environment and kiln.json readers as above.
 int chat_env_switch(const char* name) { return env_switch(name); }
 bool chat_kiln_json_option(const char* key, bool fallback) { return kiln_json_chat_option(key, fallback); }
+long long chat_kiln_json_number(const char* key, long long fallback) {
+    char buffer[4096]{};
+    size_t length = 0;
+    if (g_api->path(KILN_PATH_KILN, buffer, sizeof buffer, &length) != KILN_OK || !length || length >= sizeof buffer)
+        return fallback;
+    try {
+        const std::u8string utf8(reinterpret_cast<const char8_t*>(buffer), length);
+        std::ifstream in(std::filesystem::path(utf8) / "kiln.json", std::ios::binary);
+        if (!in) return fallback;
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return chat_setting_number(text, key, fallback);
+    } catch (...) {
+        return fallback;
+    }
+}
+
 // Clickable chat lines (chat_click.cpp): the field with typing focus after this frame's chat_input_frame_end, in pixels.
 bool chat_field_focus(uint32_t* field, float px[4]) {
     std::lock_guard lock(g_completion_mu);

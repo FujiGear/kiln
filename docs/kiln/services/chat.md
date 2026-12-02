@@ -134,9 +134,10 @@ vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byt
 `ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
 without rich chat gets the string line).
 
-### Clickable lines on the client (phase 3, kiln.ui)
-The client side of `Click` in Caps (lane chat-click-native; code `native/services/ui/chat_click.*`,
-`managed/services/Kiln.Ui/ChatLineOverlay.cs`; game side: `docs/re/chat-input.md` "Clickable lines and the chat log").
+### Clickable lines and the chat log on the client (phases 3 and 4, kiln.ui)
+The client side of `Click` and `Log` in Caps (lane chat-click-native; code `native/services/ui/chat_click.*`,
+`chat_log.*`, `managed/services/Kiln.Ui/ChatLineOverlay.cs`, `ChatLogNative.cs`; game side: `docs/re/chat-input.md`
+"Clickable lines and the chat log").
 - **Clickable lines.** After each UI frame kiln.ui knows where the game laid out each Kiln line (tag2 = its id) in the HUD
   chat and the Social tab's chat. It checks those rectangles first (on the screen, stacked in line order, above the chat
   field and inside its span, a believable text height): a chat whose rectangles break a rule has no clickable lines for the
@@ -146,8 +147,15 @@ The client side of `Click` in Caps (lane chat-click-native; code `native/service
   (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
   yet (its first frame) or is more than 6 text lines tall is not clickable. Needs the chat field's rectangle: Tab
   completion on (the default) or chat history on.
-- **Switch** (kiln.json `"ui"`, read at start; the environment wins): `"chatClicks": false` or `KILN_CHAT_CLICKS=0`
-  (clickable lines off). Sigdb feature `chat.ui.click`.
+- **The chat log** keeps the last lines of the game's chat (every line a server sends this client, and Kiln's own local
+  lines) in the game's memory only: nothing is written to a file or `kiln.log`, and it ends with the game. A separator
+  marks a change of server or world; a player's line keeps its speaker's name and whether it was the player's own, a join
+  or leave notice the text the game drew, a Kiln line its rich pieces. EMF's protocol lines (which kiln-emf takes out)
+  never get there. The scrollback panel reads it (PageUp in the chat, slice S4.2).
+- **Switches** (kiln.json `"ui"`, read at start; the environment wins): `"chatClicks": false` or `KILN_CHAT_CLICKS=0`
+  (clickable lines off), `"chatLog": false` or `KILN_CHAT_LOG=0` (no chat log), `"chatLogLines": N` (200-10000 lines,
+  default 2000). Sigdb features `chat.ui.click`, `chat.ui.log` and `chat.ui.lognames` (the names and drawn notices; without
+  it the log keeps its lines and players' lines show a stand-in name).
 
 ## Hooks and other mods on the same function
 `kiln.chat` hooks the game's `ChatLogAdd` and the server frame's receive loop as links of the [kiln.hooks v2](hooks.md)

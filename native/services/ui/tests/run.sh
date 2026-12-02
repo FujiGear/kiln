@@ -140,7 +140,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_his
 "$out/chat_history_test"
 # Issue 44 phase 2: rich chat lines (decoder, markup, cache, crash guard, the two hooks over a fake frame)
 bash "$here/chat_rich_test.sh"
-# Issue 44 phase 3: clickable lines' geometry and checks (chat_click.h)
+# Issue 44 phases 3 and 4: clickable lines' geometry and checks, the chat log's store (chat_click.h, chat_log.h)
 bash "$here/chat_click_test.sh"
 # Issue 44: chat-history.json's format, and its writer thread (the UI thread never waits for the disk; chat_store.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../third_party" "$here/chat_store_test.cpp" \

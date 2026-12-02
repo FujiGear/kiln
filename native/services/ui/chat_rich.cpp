@@ -517,6 +517,7 @@ KilnResult chat_lines_io(KilnUiChatLines* io) {
                 g_cache.put(io->link, std::move(e), now_ms());
             }
             g_put_seen.store(true, std::memory_order_relaxed);
+            chat_log_rich(io->link, io->data, io->data_len);  // the chat log keeps the body with its line (chat_log.cpp)
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_KEYLABELS: {
@@ -527,17 +528,22 @@ KilnResult chat_lines_io(KilnUiChatLines* io) {
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_RESET: {
-            std::lock_guard lk(g_mu);
-            g_cache.reset(io->link);
+            {
+                std::lock_guard lk(g_mu);
+                g_cache.reset(io->link);
+            }
+            chat_log_session(io->link);  // a separator in the chat log when the link changed
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_FEATURES:
-            // clickable lines (chat_click.cpp) add theirs; their changes count too
+            // clickable lines (chat_click.cpp) and the chat log (chat_log.cpp) add theirs; their changes count too
             io->flags = cr::features(g_rich_live.load(std::memory_order_acquire), g_colour_live.load(std::memory_order_acquire)) |
-                        chat_click_features();
-            io->changes = g_changes.load(std::memory_order_acquire) + chat_click_changes();
+                        chat_click_features() | chat_log_features();
+            io->changes = g_changes.load(std::memory_order_acquire) + chat_click_changes() + chat_log_changes();
             return KILN_OK;
         case KILN_UI_CHAT_LINES_RECTS: return chat_click_io(io);
+        case KILN_UI_CHAT_LINES_LOG_READ:
+        case KILN_UI_CHAT_LINES_LOG_CLEAR: return chat_log_io(io);
         default:
             return KILN_ERR_INVALID_ARGUMENT;
     }

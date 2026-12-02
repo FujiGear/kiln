@@ -3,14 +3,15 @@
 // hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
 // menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // Clickable Kiln lines in the game's own chat (GitHub issue 44 phase 3, slice S3.1; out/chat-design/DESIGN.md 4.2 and 10;
-// sigdb client.d/chatui-rich.json feature chat.ui.click). The rules and the checks are
+// sigdb client.d/chatui-rich.json features chat.ui.click and chat.ui.lognames). The rules and the checks are
 // chat_click.h (host test tests/chat_click_test.cpp); this file installs the one mid hook, reads game memory under SEH,
 // and publishes the lines to Kiln.Ui (kiln.ui's internal chat_lines slot, op 5), whose overlay highlights the hovered
 // line, shows what a click does and takes the mouse only over it (Kiln.Ui ChatLineOverlay.cs).
 //
 // The hook: a mid hook at chatui/LineTextReturn, its own link beside chat_rich.cpp's (kiln.hooks chains them; neither
 // writes what the other reads). For each line LineRender drew it records the text object's node, the line's Kiln id and
-// the chat that drew it. Nothing of a line is logged.
+// the chat that drew it; for the chat log (chat_log.cpp) it also reads, while the log has lines waiting for them, the
+// line's speaker's name, its own-line byte and the text the game drew. Nothing of a line is logged.
 //
 // Off, each with one kiln.log line: kiln.json "ui": {"chatClicks": false} or KILN_CHAT_CLICKS=0; a build without
 // chat.ui.click; no chat field geometry (Tab completion and the history's search both off); a chat whose line rectangles
@@ -27,6 +28,7 @@
 #include <string_view>
 
 #include "chat_click.h"
+#include "chat_log.h"
 #include "kiln_hook.hpp"
 #include "ui.h"
 
@@ -37,6 +39,9 @@ namespace {
 namespace cc = chat_click;
 
 constexpr uintptr_t kNullPageLimit = uintptr_t{1} << 16;  // not a game value: Windows' lowest valid address
+constexpr size_t kMaxRawText = 1024;   // the game's line limit (ChatLogAdd refuses more)
+constexpr size_t kMaxRawName = 256;
+constexpr size_t kMaxMarkup = 4096;    // the drawn text: Kiln's own markup is at most 2 KiB, the game's lines less
 constexpr uint32_t kCleanupFrames = 3; // frames the overlay keeps drawing after the last clickable line (hover state)
 
 // ---- game memory, guarded (no C++ objects in the __try frames) ----
@@ -75,11 +80,18 @@ cc::Layout L;
 uintptr_t g_hud_ret = 0, g_social_ret = 0;
 int64_t g_frame_arg = 0, g_viewport = 0, g_ppu = 0;
 kiln::MidHook2 g_line_hook;
-std::atomic<bool> g_installed{false};       // the hook is in
+std::atomic<bool> g_installed{false};       // the hook is in (clicks, the log's names, or both)
 std::atomic<bool> g_clicks{false};           // clicks installed
 std::atomic<bool> g_hud_on{false}, g_social_on{false};
 std::atomic<uint32_t> g_changes{0};
 std::atomic<uint32_t> g_last_flags{0};
+
+// The chat log's reads of a drawn line (chat.ui.lognames).
+struct Names {
+    uint32_t name = 0, text = 0, type = 0, account = 0, own = 0;
+    int32_t text_arg = 0;
+} N;
+std::atomic<bool> g_names{false};
 
 // UI thread only
 cc::Collector g_seen;
@@ -104,6 +116,48 @@ void clicks_off(const char* why) {
     surface_off(cc::kHud, why);
     surface_off(cc::kSocial, why);
 }
+void names_off(const char* why) {
+    if (g_names.exchange(false))
+        logf(KILN_LOG_WARN, "ui: chat log: speakers' names and drawn notices off for this game: %s", why);
+}
+
+// A {data, length} string view of the game's (the line's name and text, LineRender's drawn GameText), copied whole or
+// not at all: at most `cap` bytes.
+bool view(uintptr_t at, size_t cap, std::string* out) {
+    struct View {
+        const char* data;
+        uint64_t length;
+    } v{};
+    if (!seh_copy(&v, reinterpret_cast<const void*>(at), sizeof v) || v.length > cap) return false;
+    out->resize(static_cast<size_t>(v.length));
+    return v.length == 0 || seh_copy(out->data(), v.data, static_cast<size_t>(v.length));
+}
+
+// The chat log's read of the line LineRender just drew (UI thread).
+void capture_drawn(const KilnRegisters& r) {
+    const uintptr_t line = r.rbx;
+    uint8_t type = 0, own = 0;
+    uint32_t tag1 = 0, tag2 = 0;
+    uint64_t account = 0;
+    if (!seh_copy(&type, reinterpret_cast<const void*>(line + N.type), 1) ||
+        !seh_copy(&own, reinterpret_cast<const void*>(line + N.own), 1) ||
+        !seh_copy(&tag1, reinterpret_cast<const void*>(line + L.tag1), 4) ||
+        !seh_copy(&tag2, reinterpret_cast<const void*>(line + L.tag2), 4) ||
+        !seh_copy(&account, reinterpret_cast<const void*>(line + N.account), 8))
+        return names_off("the chat line could not be read where this build keeps its fields");
+    std::string text, name, markup;
+    if (!view(line + N.text, kMaxRawText, &text)) return;  // longer than the game's limit: not a line the log has
+    if (chat_log::spoken(type) && !view(line + N.name, kMaxRawName, &name)) name.clear();
+    if (tag1 != 0) {
+        const uintptr_t arg = r.rsp + static_cast<uintptr_t>(static_cast<intptr_t>(N.text_arg));
+        if (!view(arg, kMaxMarkup, &markup)) markup.clear();
+    }
+    try {
+        chat_log_drawn(type, tag1, tag2, account, own != 0, text, name, markup);
+    } catch (...) {
+    }
+}
+
 // The mid hook at chatui/LineTextReturn (UI thread). Every line passes; nothing is written.
 void on_line(KilnRegisters& r) {
     if (g_hud_on.load(std::memory_order_relaxed) || g_social_on.load(std::memory_order_relaxed)) {
@@ -116,6 +170,7 @@ void on_line(KilnRegisters& r) {
             case cc::Observe::fault: clicks_off("the chat line or its renderer's frame could not be read"); break;
         }
     }
+    if (g_names.load(std::memory_order_relaxed) && chat_log_pending() > 0) capture_drawn(r);
 }
 
 bool metrics(uintptr_t sys10, cc::Metrics* m) {
@@ -137,7 +192,8 @@ uint32_t flags_now() {
 
 }  // namespace
 
-// game_install: clickable lines unless the player switched them off.
+// game_install: clickable lines unless the player switched them off; the chat log's reads of drawn lines when the log is
+// on. One mid hook serves both.
 bool chat_click_install() {
     const int forced = chat_env_switch("KILN_CHAT_CLICKS");
     bool clicks = forced >= 0 ? forced == 1 : chat_kiln_json_option("chatClicks", true);
@@ -156,24 +212,47 @@ bool chat_click_install() {
             why = "chat.ui.click's layout is not usable on this build";
     }
     clicks = !why;
-    if (!clicks) {
-        logf(KILN_LOG_INFO, "ui: clickable chat lines off (%s)", why);
-        return false;
+    if (!clicks) logf(KILN_LOG_INFO, "ui: clickable chat lines off (%s)", why);
+
+    // the chat log's names and drawn notices (chat.ui.lognames)
+    bool names = chat_log_on() && feat("chat.ui.lognames");
+    if (names) {
+        int64_t name = 0, text = 0, type = 0, account = 0, own = 0, arg = 0, tag1 = 0, tag2 = 0;
+        names = cst("chatui/line.name", &name) && cst("chatui/line.text", &text) && cst("chatui/line.type", &type) &&
+                cst("chatui/line.account", &account) && cst("chatui/line.own", &own) && cst("chatui/lr.text_arg", &arg) &&
+                cst("chatui/line.tag1", &tag1) && cst("chatui/line.tag2", &tag2);
+        auto field = [](int64_t v, int64_t width) { return v >= 0 && v + width <= cc::kFieldLimit; };
+        names = names && field(name, 16) && field(text, 16) && field(type, 1) && field(account, 8) && field(own, 1) &&
+                field(tag1, 4) && field(tag2, 4) && arg > 0 && arg < 0x1000;
+        if (names) {
+            N = Names{static_cast<uint32_t>(name), static_cast<uint32_t>(text), static_cast<uint32_t>(type),
+                      static_cast<uint32_t>(account), static_cast<uint32_t>(own), static_cast<int32_t>(arg)};
+            if (!clicks) L.tag1 = static_cast<uint32_t>(tag1), L.tag2 = static_cast<uint32_t>(tag2);
+        } else {
+            logf(KILN_LOG_WARN, "ui: chat log: speakers' names and drawn notices off: chat.ui.lognames' layout is not usable");
+        }
+    } else if (chat_log_on()) {
+        logf(KILN_LOG_INFO, "ui: chat log: speakers' names and drawn notices off (this game build lacks feature "
+                            "chat.ui.lognames); players' lines show a stand-in name");
     }
+    if (!clicks && !names) return false;
 
     uintptr_t site = 0;
     if (!sym("chatui/LineTextReturn", &site) ||
         !g_line_hook.install_checked(g_api, g_owner, site, &on_line, "kiln.ui/chat lines (LineTextReturn)")) {
-        logf(KILN_LOG_WARN, "ui: clickable chat lines off: the hook in the chat line renderer failed "
+        logf(KILN_LOG_WARN, "ui: clickable chat lines and the chat log's names off: the hook in the chat line renderer failed "
                             "(%s)", g_line_hook.error() ? g_line_hook.error() : "unresolved");
         return false;
     }
+    g_names.store(names, std::memory_order_release);
     g_hud_on.store(clicks, std::memory_order_release);
     g_social_on.store(clicks, std::memory_order_release);
     g_clicks.store(clicks, std::memory_order_release);
     g_installed.store(true, std::memory_order_release);
-    logf(KILN_LOG_INFO, "ui: clickable chat lines on (%s): Kiln's lines with actions react to the mouse while the chat is open",
-         forced == 1 ? "KILN_CHAT_CLICKS=1" : "kiln.json ui.chatClicks");
+    if (clicks)
+        logf(KILN_LOG_INFO, "ui: clickable chat lines on (%s): Kiln's lines with actions react to the mouse while the chat is open",
+             forced == 1 ? "KILN_CHAT_CLICKS=1" : "kiln.json ui.chatClicks");
+    if (names) logf(KILN_LOG_INFO, "ui: chat log: speakers' names and drawn notices are read as the game draws its lines");
     return true;
 }
 
