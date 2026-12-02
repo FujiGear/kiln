@@ -101,6 +101,21 @@
 - `const SizeOf = 8 -> int` — The struct's size in bytes.
 - `Value -> int` — `value` (s32) at +0x0.
 
+## Sigs.Routines.BaseAdoption `upcoming` — The game function `routines/BaseAdoption` as a typed hook and call: `void (ptr ctx)` (sigdb descriptor; its code reads [rcx]).
+- `const Capability = "sig/routines/BaseAdoption" -> string` — The descriptor's capability row: on when the symbol resolved and its code fits the descriptor.
+- `static readonly Descriptor -> SigDescriptor` — The descriptor as kiln.hooks takes it.
+- `static Detour(Sigs.Routines.BaseAdoption.Handler handler, int priority = 0) -> HookResult` — Hooks the function: `handler` runs on every call, on the calling thread (game worker threads too), in priority order...
+- `const Symbol = "routines/BaseAdoption" -> string` — The sigdb symbol.
+
+## Sigs.Routines.BaseAdoption.Call `upcoming` — One call of the function in flight, inside a `Handler`: its arguments (read and write; a narrow integer is masked to its type), `Call.CallOriginal` and `Call.Skip`.
+- `CallOriginal() -> void` — Runs the rest of the hook chain and the game's function once, with the arguments as they are now; a second call does...
+- `Ctx { get; set; } -> nint` — Argument 1 `ctx` (ptr, rcx).
+- `OriginalCalled { get; } -> bool` — Whether `Call.CallOriginal` ran.
+- `Skip() -> void` — Ends the call without the game's function: the caller gets nothing.
+
+## Sigs.Routines.BaseAdoption.Handler `upcoming` — A handler of the function: it gets the call in flight by reference.
+- `Invoke(ref Sigs.Routines.BaseAdoption.Call call) -> void`
+
 ## Sigs.Routines.DecideTask `0.2.17` — The game function `routines/DecideTask` as a typed hook and call: `void (ptr ctx, u8 phase)` (sigdb descriptor; its code reads [rcx, rdx]).
 - `const Capability = "sig/routines/DecideTask" -> string` — The descriptor's capability row: on when the symbol resolved and its code fits the descriptor.
 - `static readonly Descriptor -> SigDescriptor` — The descriptor as kiln.hooks takes it.

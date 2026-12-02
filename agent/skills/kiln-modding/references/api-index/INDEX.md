@@ -45,7 +45,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Rules | `Rules` | What players may do and what it costs: rules, NoClip, creative mode | [api-events.md](../api-events.md) | `services/rules.md` | 22 | 264 | [Rules.md](Rules.md) (34 KB) |
 | Kiln.Saves | `Saves` | Save events and persistent mod data: world, player, entity, item instance, character | [api-items.md](../api-items.md) | `services/saves.md`, `services/character-data.md` | 46 | 300 | [Saves.md](Saves.md) (34 KB) |
 | Kiln.Settings | `Settings` | The server's game settings, live | [api-world.md](../api-world.md) | `services/settings.md` | 7 | 72 | [Settings.md](Settings.md) (8 KB) |
-| Kiln.Sigs | `Sigs` | The generated typed-hook classes; needs Hooks | [api-hooks.md](../api-hooks.md) | `services/hooks.md`, `hooks.md` | 54 | 204 | [Sigs.md](Sigs.md) (31 KB) |
+| Kiln.Sigs | `Sigs` | The generated typed-hook classes; needs Hooks | [api-hooks.md](../api-hooks.md) | `services/hooks.md`, `hooks.md` | 57 | 213 | [Sigs.md](Sigs.md) (32 KB) |
 | Kiln.Skills | `Skills` | The game's skill tree for mods, talent trees, attributes | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/skills.md`, `services/progression.md` | 33 | 282 | [Skills.md](Skills.md) (33 KB) |
 | Kiln.Spawn | `Spawn` | Create and destroy entities from templates: creatures, item drops, props | [api-world.md](../api-world.md) | `services/spawn.md` | 14 | 109 | [Spawn.md](Spawn.md) (14 KB) |
 | Kiln.Systems | `Systems` | Wrapping the game's own ECS programs: typed system hooks | [world-programs.md](../world-programs.md), [api-world.md](../api-world.md) | `services/systems.md`, `modding/ecs-programs.md` | 26 | 155 | [Systems.md](Systems.md) (19 KB) |
