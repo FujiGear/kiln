@@ -102,6 +102,66 @@ int main() {
         p.push_back(7);
         CHECK(dec(p) == Error::trailing);
     }
+    // ---- lane chat-rich-server's vector (merge-chat-rich cross-check) ----
+    // The bytes Kiln.Chat's encoder writes (managed/tests/Kiln.Api.Tests/ChatLinesProtocolTests.cs VectorHex, also
+    // out/chat-rich-server/scripts/vector.py): this decoder must read the line that encoder meant, with 0-3 zero bytes of
+    // frame padding and nothing else after it.
+    {
+        const std::string hex =
+            "01000080" "02" "046b696c6e"
+            "00" "0141" "0f" "06000002" "0168" "00" "05"
+            "01" "0149" "00" "56341201" "00" "01" "00"
+            "03" "0150" "00" "00000000" "00" "02" "00"
+            "04" "016b" "00" "00000000" "00" "03" "00"
+            "05" "0465646974" "00" "00000000" "00" "04" "00"
+            "00" "015a" "00" "00000000" "00" "05" "00"
+            "06"
+            "00" "022f72" "0000"
+            "01" "0173" "0000"
+            "02" "0163" "0000"
+            "03" "0c68747470733a2f2f782e696f" "0000"
+            "04" "00" "5802"
+            "05" "0662726f777365" "0000";
+        std::vector<uint8_t> b;
+        for (size_t i = 0; i + 1 < hex.size(); i += 2) b.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
+        for (int pad = 0; pad <= 3; ++pad) {
+            auto p = b;
+            p.insert(p.end(), static_cast<size_t>(pad), 0);
+            RichLine s;
+            CHECK(dec(p, &s) == Error::none);
+            CHECK(s.id == 0x80000001u && s.category == Category::reply && s.owner == "kiln");
+            CHECK(s.nodes.size() == 6 && s.actions.size() == 6);
+            const Node& r = s.nodes[0];
+            CHECK(r.kind == Kind::text && r.text == "A" && r.flags == (kBold | kItalic | kUnderline | kStrike) &&
+                  r.colour == 0x02000006u && r.hover == "h" && r.action == 0 && r.children == 5 && r.depth == 1);
+            struct Want { Kind kind; const char* text; uint32_t colour; uint8_t action; };
+            const Want kids[] = {{Kind::item, "I", 0x01123456u, 1}, {Kind::player, "P", 0, 2}, {Kind::key, "k", 0, 3},
+                                 {Kind::img, "edit", 0, 4}, {Kind::text, "Z", 0, 5}};
+            for (size_t k = 0; k < 5; ++k) {
+                const Node& n = s.nodes[k + 1];
+                CHECK(n.kind == kids[k].kind && n.text == kids[k].text && n.flags == 0 && n.colour == kids[k].colour &&
+                      n.hover.empty() && n.action == kids[k].action && n.children == 0 && n.parent == 0 && n.depth == 2);
+            }
+            const Action acts[] = {{ActionKind::run, "/r", 0},  {ActionKind::suggest, "s", 0},
+                                   {ActionKind::copy, "c", 0},  {ActionKind::url, "https://x.io", 0},
+                                   {ActionKind::callback, "", 600}, {ActionKind::internal, "browse", 0}};
+            for (size_t k = 0; k < 6; ++k)
+                CHECK(s.actions[k].kind == acts[k].kind && s.actions[k].value == acts[k].value && s.actions[k].ttl == acts[k].ttl);
+            CHECK(flatten(s) == "AIPkZ");
+        }
+        auto p = b;
+        p.insert(p.end(), 4, 0);
+        CHECK(dec(p) == Error::trailing);
+        p = b;
+        p.push_back(1);
+        CHECK(dec(p) == Error::trailing);
+        p = b;
+        p.push_back(0);
+        p.push_back(7);
+        CHECK(dec(p) == Error::trailing);
+        CHECK(dec(std::vector<uint8_t>(b.begin(), b.end() - 1)) == Error::truncated);
+    }
+
     // ---- every truncation is refused, nothing crashes ----
     for (size_t n = 0; n < v.size(); ++n) {
         RichLine out;

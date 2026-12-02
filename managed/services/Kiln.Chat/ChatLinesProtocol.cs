@@ -15,7 +15,8 @@
 //              url 2048, callback/internal 256), u16 ttl seconds (0 unless callback)
 // Caps per line: 16 KiB message, depth 8, 256 components, 4 KiB of component text, 16 actions. The decoder refuses the whole
 // message on any cap, malformed UTF-8, a control character, an unknown kind or flag, a bad colour, an action index past the
-// list, or trailing bytes (up to 3 zero bytes of the game transport's frame padding excepted). A Caps of a later version (> 1) is read for its flags and the rest is ignored.
+// list, an id without bit 31, an unknown category, or trailing bytes (up to 3 zero bytes of the game transport's frame
+// padding excepted). A Caps of a later version (> 1) is read for its flags and the rest is ignored.
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -162,7 +163,10 @@ internal static class ChatLinesCodec
         if (body.Length > MaxMessageBytes) throw new NetFormatException("chatlines: line over 16 KiB");
         var r = new NetReader(body);
         var id = r.UInt32();
+        // a Kiln line's id has bit 31 (DESIGN 4.1); categories are 0-4 (WIRE-DECISIONS 3): kiln.ui's decoder refuses both too
+        if ((id & 0x80000000u) == 0) throw new NetFormatException("chatlines: id without the Kiln bit");
         var category = r.Byte();
+        if (category > (byte)ChatLineCategory.Whisper) throw new NetFormatException("chatlines: unknown category");
         var owner = ReadStr(ref r, TextLimits.OwnerBytes);
         var nodes = 0;
         var textBytes = 0;

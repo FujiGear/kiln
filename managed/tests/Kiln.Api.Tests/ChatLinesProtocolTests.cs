@@ -38,6 +38,58 @@ public sealed class ChatLinesProtocolTests : KilnTest
         Assert.Equal((ClickAction.WireCallback, (ushort)600), (callback.WireKind, callback.TtlSeconds));
     }
 
+    // Lane chat-rich-native's vector: native/services/ui/tests/chat_rich_fixture.h every_field(), whose bytes
+    // chat_rich_wire_test.cpp pins and kiln.ui's decoder (chat_rich_wire.h) reads. Written by an independent encoder, so this
+    // decoder must read it as the same line (merge-chat-rich cross-check; the other direction is chat_rich_wire_test.cpp's
+    // "lane chat-rich-server's vector").
+    internal const string NativeVectorHex =
+        "0100008002096b696c6e2e63686174" +
+        "000857656c636f6d6520010088ff010a526f6f7420686f7665720005" +
+        "010a49726f6e2053776f72640606000002" + "07416e206974656dff00" +
+        "050b696e666f5f636972636c65000000000000ff00" +
+        "040d6b696c6e2e636f6d6d616e647308000000000001" + "00" +
+        "0303416461000b000002084120706c617965720200" +
+        "000a203c7761726e3e205c20000c00000200ff01" +
+        "0204576f6c660000aa0001000300" +
+        "06" + "00092f74702031203220330000" + "01062f686f6d65200000" + "020531203220330000" +
+        "031868747470733a2f2f66726f73746465762e696f2f6b696c6e0000" + "040854656c65706f72745802" + "0508636f6d6d616e64730000";
+
+    [Fact]
+    public void The_native_renderers_vector_reads_as_the_same_line()
+    {
+        var body = Convert.FromHexString(NativeVectorHex);
+        foreach (var pad in new[] { 0, 1, 2, 3 })  // the game transport's frame padding
+        {
+            var line = Decode([.. body, .. new byte[pad]]);
+            Assert.Equal((0x80000001u, ChatLineCategory.CommandReply, "kiln.chat"), (line.Id, line.Category, line.Owner));
+            var root = line.Root;
+            Node(root, TextKind.Text, "Welcome ", 0x01, 0x01FF8800u, "Root hover", (0, "/tp 1 2 3", 0), children: 5);
+            Node(root.Children[0], TextKind.Item, "Iron Sword", 0x02 | 0x04, 0x02000006u, "An item", null, children: 0);
+            Node(root.Children[1], TextKind.Image, "info_circle", 0, 0, null, null, children: 0);
+            Node(root.Children[2], TextKind.Key, "kiln.commands", 0x08, 0, null, (1, "/home ", 0), children: 0);
+            Node(root.Children[3], TextKind.Player, "Ada", 0, 0x0200000Bu, "A player", (2, "1 2 3", 0), children: 0);
+            Node(root.Children[4], TextKind.Text, " <warn> \\ ", 0, 0x0200000Cu, null, null, children: 1);
+            // kind 2 (entity): this Kiln has no entity piece and reads it as a name piece, its text the name (ChatLinesCodec.Build)
+            Node(root.Children[4].Children[0], TextKind.Player, "Wolf", 0, 0x0100AA00u, null, (3, "https://frostdev.io/kiln", 0), children: 0);
+            // actions 4 (callback "Teleport", ttl 600) and 5 (internal) are on the wire but no component refers to them: the
+            // tree has nowhere to hold them; reading them is what lets the line end exactly at the padding
+        }
+        Assert.Throws<NetFormatException>(() => Decode([.. body, .. new byte[4]]));
+        Assert.Throws<NetFormatException>(() => Decode([.. body, 1]));
+        Assert.Throws<NetFormatException>(() => Decode([.. body, 0, 7]));
+        Assert.Throws<NetFormatException>(() => Decode(body[..^1]));
+    }
+
+    private static void Node(ChatText t, TextKind kind, string content, byte flags, uint colour, string? hover,
+        (byte Kind, string Value, ushort Ttl)? click, int children)
+    {
+        Assert.Equal((kind, content, flags, colour), (t.Kind, t.Content, t.Style.Flags, t.Style.Color.Value));
+        Assert.Equal(hover, t.Hover?.Content);
+        (byte, string, ushort)? got = t.Click is { } c ? (c.WireKind, c.Value, c.TtlSeconds) : null;
+        Assert.Equal(click, got);
+        Assert.Equal(children, t.Children.Count);
+    }
+
     [Fact]
     public void A_line_round_trips_with_shared_actions_written_once()
     {
@@ -82,6 +134,11 @@ public sealed class ChatLinesProtocolTests : KilnTest
         Assert.Throws<NetFormatException>(() => Decode(With(colour, 0x10, 0, 0, 2)));   // palette index 16
         Assert.Throws<NetFormatException>(() => Decode(With(action, 0)));               // action index past the list
         Assert.Throws<NetFormatException>(() => Decode(new byte[16 * 1024 + 1]));       // over 16 KiB
+        // WIRE-DECISIONS 3 (categories 0-4) and DESIGN 4.1 (a Kiln line id has bit 31): kiln.ui's decoder refuses both
+        // (chat_rich_wire.h bad_category, bad_id), so this one does too (merge-chat-rich)
+        Assert.Throws<NetFormatException>(() => Decode(With(4, 5)));                    // unknown category
+        Assert.Throws<NetFormatException>(() => Decode(With(0, 1, 0, 0, 0)));           // id without the Kiln bit
+        Decode(With(4, 4));                                                              // whisper, the last category
 
         // nesting 9 deep, 257 components, over 4 KiB of text, 17 actions: hand-built, the model refuses to make them
         Assert.Throws<NetFormatException>(() => Decode(Raw(Nest(9), 0)));
@@ -101,7 +158,7 @@ public sealed class ChatLinesProtocolTests : KilnTest
         Assert.Throws<NetFormatException>(() => Decode(Raw(Comp(0, "x", 0, [], hover: new string('h', 513)), 0)));
         // the length 1 written as two bytes (0x81 0x00)
         var w = new NetWriter();
-        w.UInt32(1).Byte(0).Byte(0x81).Byte(0x00).Byte((byte)'k');
+        w.UInt32(0x80000001).Byte(0).Byte(0x81).Byte(0x00).Byte((byte)'k');
         Assert.Throws<NetFormatException>(() => Decode(w.ToArray()));
     }
 
