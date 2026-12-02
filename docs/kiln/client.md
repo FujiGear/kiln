@@ -126,6 +126,16 @@ ended while Kiln's lines were drawn (`kiln/state/chat-rich.trying`: off for one 
 (D-pad history, RB/LB completion, B closing the match list, Y asking the game for its controller keyboard;
 [chat-history.md](chat-history.md#with-a-controller-or-on-a-steam-deck)); on by default, `KILN_CHAT_PAD=0/1` wins where
 it is set; read by kiln.ui at start (top level only). Y needs sigdb feature `chat.ui.padkeyboard` on the game build.
+`"ui": {"chatClicks": false}` (0.2.0-dev.32.11, GitHub #44 phase 3): clickable chat lines off; on by default,
+`KILN_CHAT_CLICKS=0/1` wins where set. Read by kiln.ui at start, shown in the launcher's Settings. Clicks need chat-field
+geometry (Tab completion or history search enabled); a failed rectangle check disables clicks in that chat for the game.
+`"ui": {"chatLog": false}`: the in-memory chat log off; on by default, `KILN_CHAT_LOG=0/1` wins where set. Read by
+kiln.ui at start, shown in the launcher's Settings. `"ui": {"chatLogLines": 2000}` sets its ring size (200-10000 lines).
+Rich bodies, including bodies waiting for their game chat line, share a 4 MiB budget. Nothing in this store is saved or
+written to kiln.log; it is lost when the game exits. The scrollback panel is a separate phase.
+`"ui": {"chatLinks": false}` (0.2.0-dev.32.11, GitHub #44 phase 3): links in servers' chat lines off: they are not offered
+when a line is clicked. On by default, and each link still asks first (the Open/Copy/Cancel dialog with the full host,
+https only); read by Kiln.Ui when kiln.json changes, shown in the launcher's Settings ("Links in chat").
 `"ui": {"overlay": "off"}` (0.2.0-dev.29.18): Kiln's overlay drawing off, as `KILN_UI_OVERLAY=0` (which wins where it
 is set); `"auto"` by default; read by kiln.ui at start (top level only), shown in the launcher's Settings
 ([ui.md](ui.md#frame-generation-mods-and-drawing-off)).

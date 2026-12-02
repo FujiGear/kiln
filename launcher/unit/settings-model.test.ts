@@ -110,6 +110,34 @@ test("kiln.json ui.offlineChat: a Kiln-in-the-game switch after the chat ones, o
   expect(native).toContain('chat_kiln_json_option("offlineChat", true)');
 });
 
+test("kiln.json ui.chatLinks: the links-in-chat switch after offline chat, on by default, applied without a restart", () => {
+  // #44 phase 3 (lane chat-click-server): Kiln.Ui reads "ui": {"chatLinks": false} when kiln.json changes
+  const e = schema.entries.find((x) => x.path === "ui.chatLinks");
+  expect(e).toBeDefined();
+  expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, false]);
+  expect(kilnGroupOf("ui.chatLinks")).toBe("kiln");
+  expect(KILN_GAME_PATHS[KILN_GAME_PATHS.indexOf("ui.offlineChat") + 1]).toBe("ui.chatLinks");
+  expect(kilnLabels()["ui.chatLinks"]).toBe("Links in chat");
+  const managed = readFileSync(join(import.meta.dirname, "..", "..", "managed", "services", "Kiln.Ui", "ChatLineActions.cs"), "utf8");
+  expect(managed).toContain('TryGetProperty("chatLinks"');
+});
+
+test("kiln.json ui.chatClicks and ui.chatLog: Kiln-in-the-game switches after links in chat, on by default, from the next start", () => {
+  // #44 phase 3 (merge-chat-click): kiln.ui reads both at the game's start (native/services/ui/chat_click.cpp, chat_log.cpp)
+  for (const [path, label] of [["ui.chatClicks", "Clickable chat lines"], ["ui.chatLog", "Chat log"]]) {
+    const e = schema.entries.find((x) => x.path === path);
+    expect(e).toBeDefined();
+    expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, true]);
+    expect(kilnGroupOf(path)).toBe("kiln");
+    expect(kilnLabels()[path]).toBe(label);
+  }
+  const i = KILN_GAME_PATHS.indexOf("ui.chatLinks");
+  expect(KILN_GAME_PATHS.slice(i, i + 3)).toEqual(["ui.chatLinks", "ui.chatClicks", "ui.chatLog"]);
+  const ui = join(import.meta.dirname, "..", "..", "native", "services", "ui");
+  expect(readFileSync(join(ui, "chat_click.cpp"), "utf8")).toContain('chat_kiln_json_option("chatClicks", true)');
+  expect(readFileSync(join(ui, "chat_log.cpp"), "utf8")).toContain('chat_kiln_json_option("chatLog", true)');
+});
+
 test("every row a section draws has its words in the index", () => {
   const sections = join(SRC, "pages", "settings", "sections");
   const rows = new Set<string>();

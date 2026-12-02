@@ -114,6 +114,21 @@ button stays the game's.
 - To switch the buttons off: `{ "ui": { "chatPad": false } }` in `kiln/kiln.json`, restart the game
   (`KILN_CHAT_PAD=1` / `=0` wins, for testers). kiln.log says at start: `ui: controller buttons in the chat on (...)`.
   On a game build without the keyboard's definitions Y stays the game's and the line says so; the other buttons work.
+## Clicking lines from the server (0.2.0-dev.32.11)
+On a Kiln server (and in worlds you host or play offline), mods can make their chat lines clickable. Open the chat and
+point at such a line: a tooltip says what a click does ("Click to run /home", "Click to copy", "Click to open a link to
+example.com"). Click it to do that; a line with several actions opens a small menu (Escape closes it).
+- **Run** a command: the server runs it as if you had typed it, with your rights. It is not added to your history.
+- **Put in chat**: the text goes into the chat field, for you to edit and send.
+- **Copy**: the text goes to your clipboard.
+- **Links** always ask first, showing the site's full name, and only https links open. To turn links in chat off:
+  launcher **Settings**, Kiln's settings, **In the game**, "Links in chat", or `{ "ui": { "chatLinks": false } }` in
+  `kiln/kiln.json`.
+- Mods' own buttons (a "[Claim]" button) run the mod's code on the server. A button that was already used, or is old,
+  answers "This button has expired."
+- `/help` shows pages with `[< prev]`, `[next >]` and `[browse]` (the Kiln menu's Commands); `/help 2` jumps to page 2.
+
+Players on other clients (vanilla, other loaders) see the same lines as plain text, as before.
 
 ## For mod authors
 - There is no API: the history is the player's, and Kiln never reads or logs the text (kiln.log gets counts only).

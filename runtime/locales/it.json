@@ -46,6 +46,23 @@
       "hint": "Ctrl+R: più vecchio · Ctrl+Shift+R: più recente · Invio/Tab: usa · Esc: annulla",
       "query": "Cerca",
       "none": "Nessuna corrispondenza nella cronologia"
+    },
+    "click": {
+      "run": "Clicca per eseguire {0}",
+      "suggest": "Clicca per mettere {0} nella chat",
+      "copy": "Clicca per copiare",
+      "url": "Clicca per aprire un link a {0}",
+      "callback": "Clic: {0}",
+      "commands": "Clicca per aprire l'elenco dei comandi",
+      "several": "Clicca per {0} scelte",
+      "label": {
+        "run": "Esegui",
+        "suggest": "Metti in chat",
+        "copy": "Copia",
+        "url": "Apri link",
+        "callback": "Usa",
+        "commands": "Elenco comandi"
+      }
     }
   },
   "language": {
