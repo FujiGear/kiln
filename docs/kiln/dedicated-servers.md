@@ -156,6 +156,8 @@ Open `kiln/logs/kiln.log` after the server has started.
 | `roster: the start is stopped (pid …, exit code 0x4B02): …` | the mods add more NPCs to the roster than this server can hold, so Kiln ended the start before the world loaded (the save is untouched). **Do not restart: it stops the same way.** Remove the mods the line names (or update Kiln), then start again. `kiln/state/roster-refused.json` says the same |
 | `native: the start is stopped (pid …, exit code 0x4B03): …` | the mods' NPCs and quests could not be built at all (the line says what failed and names the mods), so Kiln ended the start before the world loaded (the save is untouched). **Do not restart: it stops the same way.** Remove or update the mods the line names, then start again; if it still stops, send `kiln/logs/kiln.log` to the mods' authors or to Kiln. `kiln/state/content-refused.json` says the same. One mod whose own quests have an error does not stop the start: that mod loads without them, and the log names it |
 | `boot: the start stops … (exit code 0x4B01): …` | a mod whose boot content is required could not be applied; the same rule: fix the mod list, do not restart |
+| `net: the game's network session looks stuck (the receive livelock): ...` | the game's packet pool is 98% full or more for 3 s (or 100 "acknowledge not stored" lines come in 10 s), so players freeze. Kiln repeats the line each minute and logs `net: the game's network session sends again after N s stuck` at its end. Since 0.2.0-dev.32.9 Kiln ends the game's receive step after 512 packets or 25 ms so acks and world updates keep going, but it cannot empty a pool that is already full: restart the server. See [network.md](network.md#the-games-session-watch-and-the-receive-budget); the numbers are in the `net` section of `kiln/logs/tick-stats.jsonl` ([architecture.md](architecture.md#tick-model)) |
+| `net: receive budget off: not measured on this game build` | the receive budget runs only on the server builds it was measured on (27054986, 26430253); on another build the game's own step runs until a Kiln update measures it |
 
 On Linux, `kilnctl status myserver` shows the same build line.
 
@@ -307,7 +309,7 @@ cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… 
 on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. You do not have to do anything after
 updating Kiln: the server keeps running as before. You should run the `kiln cook` line above once more for each mod with
 a recipe all the same: it writes the receipts for what is there (it cooks each recipe that has none), the warnings go,
-and a later release of Kiln will not load cooked files without one. `"cooked": "any"` loads every cooked file without a
+and the default may change to `"local"` in a later release, which does not load cooked files without one. `"cooked": "any"` loads every cooked file without a
 word (development servers).
 
 **A cooked mod is the same mod on the server and in a player's game.** Everything the cook makes from the game goes into
@@ -368,6 +370,8 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
   runs with mods (since 0.2.0-dev.32.6). With `"server": { "policy": "verified-only" }` in `kiln/kiln.json`, normal Kiln
   hooks and managed mods stay off instead; early native extensions can still run. Either way a Kiln update with the
   new build's signatures usually follows. Then update Kiln (below).
+- **Server build 27054986: keep it at 15 players.** A 16th player joining once a base exists can crash the server. This
+  is the game's issue, not Kiln's.
 
 ### A start without Kiln's mods backs up the world first (0.2.0-dev.32.9)
 

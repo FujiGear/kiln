@@ -15,6 +15,11 @@ When a player has ShroudForge installed, the same adapter can drive the player's
 and a missing or broken copy falls back to the bundled one. Kiln's own `kiln-shroudforge.dll` stays MIT. Sections 5,
 7 and 10 describe the result.
 
+**Current pin.** 0.2.0-dev.32.9 bundles ShroudForge 1.8.2 (unchanged since 0.2.0-dev.32.8) with every Kiln patch kept; the
+adapter accepts 1.7.8 to 1.8.2. The pins of earlier releases follow as history.
+
+## Pin history
+
 The original source inventory used upstream `823823a` (1.7.9, recorded 2026-11-05). Historical lab evidence below
 used SF 1.7.8 and the current server profile. The bundled fork is pinned at
 `63b88625c5539969f11fe9b21e6c31ca4e1ef260` (dev.24 hotfix, branch `kiln-sf-eml`): writes into values a mod created
@@ -535,9 +540,9 @@ raised through a real Lua call), `plan_mod_load_order.rs` (1) and `read_configur
 The runtime choice comes first. **Bundled**: `kiln/plugins/shroudforge/`, the default. **Installed**: `<game>/shroudforge/`,
 used when `kiln.json` has `"shroudforge": {"useInstalled": true}` (the launcher Settings toggle "Use my installed
 ShroudForge"; env `KILN_SHROUDFORGE_RUNTIME=installed|bundled` overrides). It logs which one runs
-(`ShroudForge runtime: bundled 1.8.1 kiln.<commit> from ...` since dev.30). When both are present it says how to switch. A chosen
+(`ShroudForge runtime: bundled 1.8.2 kiln.<commit> from ...` since dev.30). When both are present it says how to switch. A chosen
 runtime that is missing, unsafe, fails to load, has an unsupported version or lacks compatible exports falls back to
-the other one with a warning. Supported unversioned bootstrap contracts are SF 1.7.8, 1.7.9, 1.8.0 and 1.8.1; the native DLL must
+the other one with a warning. Supported unversioned bootstrap contracts are SF 1.7.8, 1.7.9, 1.8.0, 1.8.1 and 1.8.2; the native DLL must
 provide all five required exports and ABI 12. Missing `version.json` is incompatible. The runtime directory and its
 children cannot be reparse points; ancestors above that authorized root are the player's Steam/Wine layout and are
 not judged. Resolved paths must stay inside the root; Wine file links are excluded by the installer. DLL loads use
@@ -1044,7 +1049,7 @@ or an ambiguous normal baseline, no exact profile, discovery off, a profile erro
 data. The start itself ran discovery twice for the same exe (execution profile, then resource profile).
 
 **The fork** (branch `kiln-dev32.8-sf-guard` at `c5bee3b0`: two runtime commits and their docs; `kiln/README.md`
-"Profile selection without a loop", evidence `docs/evidence/runtime/2026-12-01-sf-guard-profile-retry.en.md`):
+"Profile selection without a loop"; its evidence file `docs/evidence/runtime/2026-12-01-sf-guard-profile-retry.en.md` is in the fork, not in this repository):
 - `profiles/installed_profiles_memo.h`: `ReadInstalledProfiles` keeps its last read for the same process, target and
   image identity while the catalog is unchanged (the loader configuration and every profile file a read would parse,
   by path, size and time; discovery's own `beta_` output does not count), so discovery runs once per start.
@@ -1474,7 +1479,7 @@ what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
   profile differs from Kiln's port in two values: `ecsWriteLayout.executionModeOffset` (upstream 14776776, Kiln 14783944)
   and `systemDependencyLayout.recordBuilderRva` (upstream 6942464, Kiln 6958816). Upstream's are server 26430253's values,
   unchanged. Kiln's are re-derived from the code that reads them (`docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
-  in the fork, lines 39 and 65). The fork keeps Kiln's file, which is byte-identical to `sigdb/engine/server/27054986.json`.
+  in the fork, not in this repository, lines 39 and 65). The fork keeps Kiln's file, which is byte-identical to `sigdb/engine/server/27054986.json`.
 - **Prop spawn and destroy.** Upstream #146 queries the command queues' pages before the Scene gate, so a spawn or a
   destroy no longer holds the game's frame for about 100 ms. Upstream #148 adds `runtime.world.entity.start_spawn` and
   `start_destroy`: the change runs on a background thread and the call returns a job. Both are in the bundled runtime.

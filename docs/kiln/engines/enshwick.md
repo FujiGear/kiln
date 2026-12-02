@@ -185,7 +185,7 @@ The lab marks are from alpha.13 and earlier. Nothing alpha.14 added (commands, `
 | Progress, knowledge, skills, experience, comfort (`knowledge*`, `grant/revoke_knowledge`, `skill_override`, `experience_filter`, `comfort_filter`, `quests`; alpha.14: `content` `Load::add_experience`, `vanilla::experience_values()`) | hosted | `Kiln.Skills`, `Kiln.Players` (`Progression.AddExperience`), `Kiln.Quests` (`QuestAction.Experience`); an experience value of a mod's own: `Kiln.ModValues` (kind Experience, [../services/mod-values.md](../services/mod-values.md); native `kiln.mod-values`) | hosted; client |
 | Rates and game settings (`rate`, `set_rate`, `game_settings`, `set_game_settings`, `keep/forget_game_settings`) | hosted | `Kiln.Rules`, `Kiln.Settings` | hosted; lab |
 | Vetoes and filters (`craft_filter`, `build_filter`, `build_rights`, `interaction_filter`, `building_zone_check_filter`, `chat_filter`) | hosted | cancelable `Events`, `Kiln.Rules` | hosted; client |
-| Altars, bases, survivors (`altar*`, `base_*`, `raise_base_limit`, `request_base_limits`, `survivor_*`) | hosted | `Kiln.Build` (partial), `Villagers` (`Kiln.Creatures`) and `WorldProgress.Survivors` (read); recruit/assign and `raise_base_limit` remain gaps | hosted; client |
+| Altars, bases, survivors (`altar*`, `base_*`, `raise_base_limit`, `request_base_limits`, `survivor_*`) | hosted | `Kiln.Build` (partial), `Villagers` (`Kiln.Creatures`) `WorldProgress.Survivors` (read), `Survivors` (recruit and assign, since 0.2.0-dev.31) and `BaseRulesBlock` (base limits, since 0.2.0-dev.31) | hosted; client |
 | Daytime, weather (`time_of_day`, `set_time_of_day`, `time_speed*`, `weather_at`, `weather_fronts`, `set_weather`) | hosted | `Kiln.Time` | hosted; lab |
 | Terrain, voxels (`terrain_*`, `voxel_read`) | hosted | `Kiln.Build`, `Kiln.Blocks` | hosted; client |
 | Map, fog, markers (`map_*`, `fog_*`, `ui_markers`) | hosted | `Kiln.Ui` map markers | hosted; client |
@@ -203,8 +203,9 @@ Counts: 33 areas, 33 hosted. Of the 199 entries, 199 are served by Enshwick's ow
 Per-item data has a Kiln C# API since dev.26, `InstanceData` ([inventory.md](../modding/inventory.md#data-on-one-item-instancedata)):
 data that travels with a character (`Persist.Carried`), and two identical items swapped where Kiln did not see (they
 trade their data), are its limits. Affixes have a Kiln API since dev.27 ([affixes.md](../modding/affixes.md)); what
-remains there is its other kinds, its UI and the game checks. Survivor recruit/assign and base-limit increases remain
-gaps (in work for dev.28). Gear
+remains there is its other kinds, its UI and the game checks. Survivor recruit and assign (`Survivors`, [survivors.md](../services/survivors.md), since 0.2.0-dev.31) and base-limit
+increases (`BaseRulesBlock`, [build.md](../services/build.md#base-rules-and-base-limits-since-020-dev31), since 0.2.0-dev.31)
+have Kiln APIs. Gear
 `EntityData` is limited to its item entity in the current world session; use `InstanceData` for items. `Pacing` has native loop/server-wait hooks and startup worker caps on supported server builds. Its lab changed
 server waits from 40 to 80 to 10 ms, then restored 40 ms; disposal left no callbacks. Both Enshwick hook orders
 ran in the lab. Client wait sites have static matches only; check `Pacing.Sites` and the client checklist.

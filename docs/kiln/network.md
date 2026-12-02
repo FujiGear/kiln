@@ -691,8 +691,7 @@ The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/confi
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
 
 ## The game's session watch and the receive budget
-Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"; the owner's server stall of
-2026-12-01):
+Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):
 - **The receive budget** (sigdb feature `net.receive_budget`). The game's session thread takes every received packet
   before it sends anything, with no bound: when packets come in at least as fast as it handles them it never sends
   again (no acks, no world, no kicks), the clients resend, its packet pool (2048 packets) fills and stays full, and
