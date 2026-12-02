@@ -23,6 +23,8 @@
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Ui" />
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
+    <!-- the offline chat (OfflineChat) end to end on the kit's fake kiln.chat (OfflineChatTests) -->
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <!-- the UI preview's Commands scenes (tools/ui-preview: a sample command index) -->
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <!-- Services whose command trees Kiln shares between mods (Commands.RegisterShared). -->
