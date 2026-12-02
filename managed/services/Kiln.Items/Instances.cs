@@ -335,15 +335,22 @@ internal static unsafe class ItemInstances
     }
 
     /// <summary>The item now; null when it is gone or the ref's stamp is no longer the id's stamp (or none). Tick thread.</summary>
-    internal static ItemInstanceInfo? Read(ItemInstanceRef item)
+    internal static ItemInstanceInfo? Read(ItemInstanceRef item) => Read(item, out _);
+
+    /// <summary>As <see cref="Read(ItemInstanceRef)"/>, with the native read itself (<paramref name="raw"/>: its flags, e.g.
+    /// <see cref="ItemsNative.InstGem"/> for a gem slot, empty or not, which the record's <c>Gem</c> cannot tell apart from
+    /// none). Tick thread.</summary>
+    internal static ItemInstanceInfo? Read(ItemInstanceRef item, out ItemsNative.Instance raw)
     {
         Services.RequireTickThread("ItemInstances.Read");
         Require();
+        raw = default;
         if (item.IsNone || IdentitySources.PlaceOf(item.Entity.Serial) != EntitySourceOrder.Items) return null;
         ItemsNative.Instance x = default;
         x.Entity = item.Entity.Id.Value;
         Check(Items.V4->ReadInstances(&x, 1, (uint)sizeof(ItemsNative.Instance), 0), "ItemInstances.Read");
         if ((x.Flags & ItemsNative.InstFound) == 0 || RefOf(in x) != item) return null;
+        raw = x;
         var info = InfoOf(in x);
         ItemTracker.Observe(item, info.Location);  // a followed item's location is never older than this read
         return info;

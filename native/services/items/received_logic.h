@@ -10,7 +10,7 @@
 // and arrived in one player moved inside. Only a positive net is received; a piece of gear arriving with an item entity
 // that did not leave the player is received on its own, whatever else left.
 //
-// The replaced item (since 0.2.0-dev.32.12): when kiln.items declared a replacement for the transaction (Tx::replace,
+// The replaced item (since 0.2.0-dev.32.11): when kiln.items declared a replacement for the transaction (Tx::replace,
 // KILN_ITEMS_REPLACE_LINKED) and the op list holds exactly one take (kind 1) of the declared item entity, item and slot,
 // in a slot of that same player, that take is paired off (it nets against nothing) and the created arrivals of the new item
 // in that player name it (Row::replaces, KILN_RECEIVED_REPLACES). Anything else: no link, classified as without one.
@@ -40,7 +40,7 @@ struct Op {
     bool player = false;  // that holder is a player
 };
 
-// A replacement kiln.items declared for this transaction (KILN_ITEMS_REPLACE_LINKED, since 0.2.0-dev.32.12), as kiln.items
+// A replacement kiln.items declared for this transaction (KILN_ITEMS_REPLACE_LINKED, since 0.2.0-dev.32.11), as kiln.items
 // checked it before the transaction: the item entity it takes out of `slot` of `holder` (the request's entity), its
 // stamp and item, and the new item. Only a hint of what to look for: the link is made from the op list alone (classify).
 struct Replace {
@@ -116,7 +116,7 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
     for (uint32_t i = 0; i < n; ++i) used[i] = false;
     // a declared replacement whose removal the op list shows exactly: that take is the new item's link and drops out of
     // the net (a levelled copy of the same item is a row then); the created arrivals of the new item in that player carry
-    // the link (items-replaces, 0.2.0-dev.32.12)
+    // the link (items-replaces, 0.2.0-dev.32.11)
     const int64_t replaced = replaced_take(ops, n, tx.replace);
     Link link;
     if (replaced >= 0) {

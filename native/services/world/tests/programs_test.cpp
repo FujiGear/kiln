@@ -2,6 +2,7 @@
 // Compile the real helpers and owner lifecycle against a fake engine; no game or Windows runtime needed.
 #include "../programs.cpp"
 #include "../writer_slots.h"
+#include "../../items/world_program.h"
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -435,6 +436,80 @@ int main() {
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    }
+    // review-gem-slot-replace: the production declarations and kiln.world's real register/validate path over a
+    // fake world/program dump, with and without WeaponGemSlot. Only the optional variant may be refused.
+    {
+        static std::vector<uint8_t> table(0x40+896*0x30);
+        static uintptr_t registry[64]{};
+        const uintptr_t world=reinterpret_cast<uintptr_t>(table.data());
+        const uintptr_t reg=reinterpret_cast<uintptr_t>(registry);
+        L.programs_count=0;L.programs_table=0x40;L.programs_stride=0x30;L.programs_max=896;L.entry_id=8;
+        L.world_storage=0x10;L.reg_components=8;L.reg_templates=16;L.reg_singletons=24;L.reg_events=32;
+        F.singletons=F.events=true;engine_on=true;engine_skip.clear();
+        KilnWorldApi w{};
+        w.register_program=[](KilnOwner o,const KilnProgramDesc* d,KilnHandle* h) {return register_program(o,d,h,false);};
+        w.program_info=&program_info;
+        auto state=[&](KilnHandle h) {KilnWorldProgramInfo i{};i.size=sizeof i;program_info(h,&i);return i.state;};
+        auto clear=[] {
+            for (Program* p : g_programs) delete p;
+            g_programs.clear();std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        };
+        for (bool has_socket : {false,true}) {
+            std::fill(table.begin(),table.end(),0);std::memcpy(table.data()+0x10,&reg,8);
+            g_registered_once=false;known_components.clear();
+            const auto d=kitems::items_world_program([](KilnProgramCtx*,void*) {});
+            uint16_t index=1;
+            for (const KilnNames* list : {&d.singletons_read,&d.singletons_write,&d.other_write,&d.events_out})
+                for (uint32_t i=0;i<list->count;++i) {
+                    const auto& n=list->items[i];
+                    const std::string name(n.ptr,n.len);
+                    const bool singleton=list==&d.singletons_read || list==&d.singletons_write;
+                    known_components[fnv1a(name,singleton?2166136261u:fnv1a("keen::ecs::"))]=index++;
+                }
+            if (has_socket) known_components[fnv1a("WeaponGemSlot",fnv1a("keen::ecs::"))]=index++;
+            kitems::ItemsWorldPrograms programs;
+            check(programs.register_with(&w,g_owner,d.update)==KILN_OK,"items: accepts the production declarations");
+            last_error.clear();register_into(world);
+            check(state(programs.core)==KILN_PROGRAM_ACTIVE,
+                  "items: without WeaponGemSlot the core program still registers (not refused as an unknown read)");
+            check(last_error.find("program kiln_items refused")==std::string::npos,
+                  "items: missing WeaponGemSlot does not refuse kiln_items");
+            check(state(programs.socket)==(has_socket?KILN_PROGRAM_ACTIVE:KILN_PROGRAM_REFUSED),
+                  "items: only the optional variant requires WeaponGemSlot");
+            if (!has_socket) check(last_error.find("other_read: unknown component 'WeaponGemSlot'")!=std::string::npos,
+                                  "items: optional refusal explains the missing component");
+            const KilnHandle selected=has_socket?programs.socket:programs.core;
+            check(programs.for_update(&w,has_socket?&programs:nullptr)==selected &&
+                  programs.for_update(&w,has_socket?nullptr:&programs)==0,
+                  "items: exactly one variant processes the queue, independent of callback order");
+            check(program_slot(selected,KILN_SLOT_OTHER_READ,kstr("WeaponGemSlot"))==(has_socket?5:-1),
+                  "items: only the selected gem-aware variant has a gem accessor");
+            check(program_slot(selected,KILN_SLOT_OTHER_WRITE,kstr("Inventory"))==(has_socket?7:6),
+                  "items: the selected variant uses its own inventory accessor slot");
+            for (uint32_t i=0;i<d.other_write.count;++i)
+                check(program_slot(selected,KILN_SLOT_OTHER_WRITE,d.other_write.items[i])>0,
+                      "items: all original write accessors remain available");
+            if (has_socket) {
+                g_by_slot[programs.socket-1]->state=KILN_PROGRAM_SKIPPED;
+                check(programs.for_update(&w,nullptr)==programs.core && programs.for_update(&w,&programs)==0,
+                      "items: a skipped optional program cannot suppress the core program");
+                w.program_info=[](KilnHandle,KilnWorldProgramInfo*) -> KilnResult {return KILN_ERR_NOT_FOUND;};
+                check(programs.for_update(&w,nullptr)==programs.core,"items: unreadable optional state keeps the core program");
+                w.program_info=&program_info;
+            }
+            clear();
+        }
+        g_registered_once=false;
+        // An immediate optional reservation failure (e.g. budget): the already accepted core program remains usable.
+        w.register_program=[](KilnOwner o,const KilnProgramDesc* d,KilnHandle* h) {
+            return d->user?KILN_ERR_UNAVAILABLE:register_program(o,d,h,false);
+        };
+        kitems::ItemsWorldPrograms limited;
+        check(limited.register_with(&w,g_owner,[](KilnProgramCtx*,void*) {})==KILN_OK && limited.core && !limited.socket &&
+              limited.for_update(&w,nullptr)==limited.core && limited.for_update(&w,&limited)==0,
+              "items: refusal to reserve the optional program leaves the core program usable");
+        clear();known_components.clear();engine_on=false;F.singletons=F.events=false;
     }
     std::printf("world program boundaries: %s %d checks, %d failures\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

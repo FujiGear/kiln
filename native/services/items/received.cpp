@@ -4,7 +4,7 @@
 // InventoryCommit, the commit every inventory change goes through) reads each committed transaction of the server world:
 // its op list (the arrivals the way the commit's own event step counts them, the takes), each slot's holder, the pickup
 // bit, operator and source. received_logic.h decides the rows; they are queued here and delivered on the tick thread in
-// the next Pre. Evidence: docs/re/items.md section 25. v2 (0.2.0-dev.32.12): the rows are queued as KilnItemsReceivedV2,
+// the next Pre. Evidence: docs/re/items.md section 25. v2 (0.2.0-dev.32.11): the rows are queued as KilnItemsReceivedV2,
 // with the item a replacement kiln.items declared took the place of (replaced_begin: set by run_give around that commit
 // only; the link is what the op list shows), and listen_v2 delivers them whole (listen: their first 72 bytes).
 //
@@ -58,7 +58,7 @@ struct Listener {
     uint64_t handle = 0;
     KilnOwner owner = 0;
     KilnItemsReceivedFn fn = nullptr;      // v1: 72-byte rows
-    KilnItemsReceivedV2Fn fn2 = nullptr;   // v2 (listen_v2, 0.2.0-dev.32.12): 96-byte rows
+    KilnItemsReceivedV2Fn fn2 = nullptr;   // v2 (listen_v2, 0.2.0-dev.32.11): 96-byte rows
     void* user = nullptr;
     std::atomic<bool> ended{false};
 };
@@ -416,7 +416,7 @@ KilnResult KILN_CALL t_listen(KilnOwner owner, KilnItemsReceivedFn fn, void* use
     return listen_any(owner, fn, nullptr, user, out);
 }
 
-// v2 (0.2.0-dev.32.12): rows of exactly sizeof(KilnItemsReceivedV2); any other size is refused, never changed
+// v2 (0.2.0-dev.32.11): rows of exactly sizeof(KilnItemsReceivedV2); any other size is refused, never changed
 KilnResult KILN_CALL t_listen_v2(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV2Fn fn, void* user, uint64_t* out) {
     if (!fn || !out || record_size != sizeof(KilnItemsReceivedV2)) return KILN_ERR_INVALID_ARGUMENT;
     return listen_any(owner, nullptr, fn, user, out);
@@ -556,7 +556,7 @@ const KilnItemsReceivedApi kReceivedTable = {
     &rcv::t_listen,
     &rcv::t_end,
     &rcv::t_status,
-    &rcv::t_listen_v2,  // v2, 0.2.0-dev.32.12
+    &rcv::t_listen_v2,  // v2, 0.2.0-dev.32.11
 };
 
 ReceivedTag::ReceivedTag(KilnOwner owner, uint64_t ticket) : active_(rcv::t_kiln), owner_(rcv::t_owner), ticket_(rcv::t_ticket) {

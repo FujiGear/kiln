@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Items received (0.2.0-dev.32.11): every item that enters a player's inventories, whoever put it there, with where it
 // came from. kiln.items.received (native/core/abi/services/kiln_items_received.h) reads the game's inventory commit; this
-// file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes. 0.2.0-dev.32.12: the item a
+// file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes. 0.2.0-dev.32.11: the item a
 // replacement (Items.Replace) took the place of, from the table's v2 rows.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -43,7 +43,7 @@ public enum ReceivedKind
 /// <para>Kiln reads; nothing runs inside the game's transaction. A handler that gives or moves items queues them for the
 /// next step, and their own event comes in the Pre after that.</para>
 /// <para>An item a mod gave in place of another with <see cref="Items.Replace"/> names the item it replaced
-/// (<see cref="Replaces"/>, since 0.2.0-dev.32.12): Kiln sets it only when that same transaction took exactly that item out
+/// (<see cref="Replaces"/>, since 0.2.0-dev.32.11): Kiln sets it only when that same transaction took exactly that item out
 /// of the same player's inventories, so another mod can follow a looted piece to its levelled copy.</para>
 /// </remarks>
 /// <example><code>
@@ -137,7 +137,7 @@ public sealed class ItemsReceivedEvent : KilnEvent
     public ItemInfo? Info => Items.Get(Item);
 
     /// <summary>The one particular item these took the place of (its entity, stamp and item), when a mod gave them with
-    /// <see cref="Items.Replace"/>; <see cref="ItemInstanceRef.None"/> otherwise. Since 0.2.0-dev.32.12. Kiln sets it only
+    /// <see cref="Items.Replace"/>; <see cref="ItemInstanceRef.None"/> otherwise. Since 0.2.0-dev.32.11. Kiln sets it only
     /// from what the transaction itself did: it took exactly that item (not moved it: removed it) out of the slot the mod
     /// named in this same player's inventories, after checking the mod's ref against the item there and its stamp. Never a
     /// ref a mod made up, an item of another player, or an earlier take: a <c>Take</c> then a <c>Give</c> in two calls, Kiln's
@@ -148,7 +148,7 @@ public sealed class ItemsReceivedEvent : KilnEvent
     public ItemInstanceRef Replaces { get; }
 
     /// <summary>The name of the item <see cref="Replaces"/> names, as <see cref="ItemInfo.DisplayName"/> gives it; "Nothing"
-    /// when it names none. Never null or empty. Since 0.2.0-dev.32.12.</summary>
+    /// when it names none. Never null or empty. Since 0.2.0-dev.32.11.</summary>
     public string ReplacesDisplayName => Replaces.IsNone ? DisplayNames.NoItem : ItemNames.Of(Replaces.Item).Name;
 
     /// <summary>The player, the count, the item and where from, for logs.</summary>
@@ -187,7 +187,7 @@ internal static unsafe class ItemsReceived
         if (want)
         {
             ulong handle = 0;
-            // v2 (0.2.0-dev.32.12): rows with the item a replacement took the place of; v1 on an older kiln-items.dll
+            // v2 (0.2.0-dev.32.11): rows with the item a replacement took the place of; v1 on an older kiln-items.dll
             var v2 = ReceivedNative.V2;
             var rc = v2 != null
                 ? v2->ListenV2(0UL, (uint)sizeof(ReceivedNative.RowV2), &OnRowsV2, null, &handle)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Replacing an item so other mods can follow it (0.2.0-dev.32.12) offline, over a made-up kiln.items table: the layouts the
+// Replacing an item so other mods can follow it (0.2.0-dev.32.11) offline, over a made-up kiln.items table: the layouts the
 // managed mirrors share with the C headers, what Items.Replace hands kiln.items (the give in place of the old item, its
 // slot, item entity, item and stamp), what it refuses itself, and ItemsReceivedEvent.Replaces built from a v2 row. The
 // checks and the transaction are native/services/items/tests/move_test.cpp (mode "replace"), the link received_test.cpp
@@ -34,6 +34,8 @@ public sealed unsafe class ReplaceTests : IDisposable
     private static uint _reserved;
     private static uint _found;      // ReadInstances' flags for OldPide
     private static uint _readStamp;  // ... and its stamp now
+    private static uint _gem;        // ... its gem slot: InstGem set when _socketed, Gem = _gem
+    private static bool _socketed;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Give(ulong owner, ItemsNative.Request* request, delegate* unmanaged[Cdecl]<ItemsNative.Result*, void*, void> done,
@@ -71,6 +73,11 @@ public sealed unsafe class ReplaceTests : IDisposable
             x->Item = Sword.Value;
             x->Slot = Where.Value;
             x->Holder = Holder;
+            if (_socketed)
+            {
+                x->Flags |= ItemsNative.InstGem;
+                x->Gem = _gem;
+            }
         }
         return ItemsNative.Ok;
     }
@@ -102,8 +109,9 @@ public sealed unsafe class ReplaceTests : IDisposable
         _fields[1].SetValue(null, null);
         _fields[2].SetValue(null, null);
         Kiln.Backend.Current = new Backend("kiln.items", "items.instances", "items.received");
-        (_gives, _last, _reserved, _found, _readStamp) =
-            (0, default, ItemsNative.HasCheckedMove | ItemsNative.HasReplaceLinked, ItemsNative.InstFound | ItemsNative.InstPlaced, Stamp);
+        (_gives, _last, _reserved, _found, _readStamp, _gem, _socketed) =
+            (0, default, ItemsNative.HasCheckedMove | ItemsNative.HasReplaceLinked, ItemsNative.InstFound | ItemsNative.InstPlaced, Stamp,
+             0, false);
     }
 
     public void Dispose()
@@ -124,6 +132,9 @@ public sealed unsafe class ReplaceTests : IDisposable
         Assert.Equal(72, sizeof(ItemsNative.ReplaceRequest));
         Assert.Equal(56, (int)Marshal.OffsetOf<ItemsNative.ReplaceRequest>(nameof(ItemsNative.ReplaceRequest.OldItem)));
         Assert.Equal(60, (int)Marshal.OffsetOf<ItemsNative.ReplaceRequest>(nameof(ItemsNative.ReplaceRequest.OldStamp)));
+        // gem-slot-replace: old_socket 64, KILN_ITEMS_REPLACE_SOCKET_NONE 0, _EMPTY 1
+        Assert.Equal(64, (int)Marshal.OffsetOf<ItemsNative.ReplaceRequest>(nameof(ItemsNative.ReplaceRequest.OldSocket)));
+        Assert.Equal((0u, 1u), (ItemsNative.ReplaceSocketNone, ItemsNative.ReplaceSocketEmpty));
         Assert.Equal((0x4000u, 0x10u, 0x10u), (ItemsNative.ReplaceLinked, ItemsNative.HasReplaceLinked, ReceivedNative.FlagReplaces));
         Assert.Equal((96, 40), (sizeof(ReceivedNative.RowV2), sizeof(ReceivedNative.TableV2)));
         Assert.Equal(72, (int)Marshal.OffsetOf<ReceivedNative.RowV2>(nameof(ReceivedNative.RowV2.Replaces)));
@@ -146,7 +157,7 @@ public sealed unsafe class ReplaceTests : IDisposable
         Assert.Equal(ItemsNative.ReplaceLinked | ItemsNative.Level | ItemsNative.Rarity | ItemsNative.Notify, g.Flags);
         Assert.Equal((Holder, NextTier.Value, 1u, 30u, (byte)ItemRarity.Epic), (g.Entity, g.Item, g.Count, g.Level, g.Rarity));
         Assert.Equal((Where.Value, OldPide), (g.Slot, g.Pide));
-        Assert.Equal((Sword.Value, Stamp, 0u, 0u), (_last.OldItem, _last.OldStamp, _last.R0, _last.R1));
+        Assert.Equal((Sword.Value, Stamp, ItemsNative.ReplaceSocketNone, 0u), (_last.OldItem, _last.OldStamp, _last.OldSocket, _last.R1));
         Assert.Equal((0u, 0u), (_last.Ex.R0, _last.Ex.R1));
         _ = Items.Replace(new EntityId(Holder), Old(), Sword, options: GiveOptions.DryRun).Result;
         Assert.Equal(ItemsNative.ReplaceLinked | ItemsNative.DryRun, _last.Ex.Base.Flags);
@@ -156,7 +167,7 @@ public sealed unsafe class ReplaceTests : IDisposable
     [Fact]
     public void Replace_on_an_older_kiln_items_or_without_item_instances_is_unavailable_and_never_sent()
     {
-        _reserved = ItemsNative.HasCheckedMove;  // kiln.items before 0.2.0-dev.32.12: no bit, and its give refuses the flag
+        _reserved = ItemsNative.HasCheckedMove;  // kiln.items before 0.2.0-dev.32.11: no bit, and its give refuses the flag
         Assert.False(Items.ReplacesAvailable);
         var r = Items.Replace(new EntityId(Holder), Old(), NextTier).Result;
         Assert.Equal(ItemsStatus.Unavailable, r.Status);
@@ -186,6 +197,26 @@ public sealed unsafe class ReplaceTests : IDisposable
         Assert.Equal(ItemsStatus.Invalid, Items.Replace(owner, notAnItem, NextTier).Result.Status);
         Assert.Equal(ItemsStatus.Invalid, Items.Replace(owner, Old(), NextTier, gear: new Gear(Level: 300)).Result.Status);
         Assert.Equal(0, _gives);
+    }
+
+    [Fact]
+    public void Replace_names_an_empty_gem_slot_it_saw_and_refuses_a_gem_in_it_before_sending()
+    {
+        var owner = new EntityId(Holder);
+        _socketed = true;  // an empty gem slot: sent, naming it (kiln.items replaces it only if it is still empty then)
+        _ = Items.Replace(owner, Old(), NextTier).Result;
+        Assert.Equal(1, _gives);
+        Assert.Equal(ItemsNative.ReplaceSocketEmpty, _last.OldSocket);
+        Assert.Equal((Where.Value, OldPide, Sword.Value, Stamp), (_last.Ex.Base.Slot, _last.Ex.Base.Pide, _last.OldItem, _last.OldStamp));
+        _gem = 0x43200001;  // a gem in it: refused here, never sent
+        var gem = Items.Replace(owner, Old(), NextTier).Result;
+        Assert.Equal(ItemsStatus.Refused, gem.Status);
+        Assert.Contains("gem", gem.Message);
+        Assert.Equal(1, _gives);
+        _socketed = false;  // no gem slot: sent as none
+        _ = Items.Replace(owner, Old(), NextTier).Result;
+        Assert.Equal(2, _gives);
+        Assert.Equal(ItemsNative.ReplaceSocketNone, _last.OldSocket);
     }
 
     private static ReceivedNative.RowV2 RowV2(uint flags, uint replaces) => new()

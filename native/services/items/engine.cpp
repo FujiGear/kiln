@@ -248,12 +248,14 @@ const uint8_t* stack_at(const Access& a, uint64_t slot) {
     return inv ? inv + 12 * KILN_SLOT_INDEX(slot) : nullptr;
 }
 
-// KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.12): the slot must hold exactly this one item
+// KILN_ITEMS_REPLACE (v7) and KILN_ITEMS_REPLACE_LINKED (0.2.0-dev.32.11): the slot must hold exactly this one item
 // entity of `old_item` (REPLACE: the request's item); read before the transaction.
 // The re-creation destroys the old item entity, so worn or held gear (a player's equipment slots and the item in hand,
-// as moves protect them, or ItemState IsEquipped) and gear with a gem slot (ItemState HasWeaponGemSlot: a gem in it would
-// be destroyed with its carrier) are refused; the caller's earlier read may be a step old.
-bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_item, KilnItemsResult* res) {
+// as moves protect them, or ItemState IsEquipped) is refused; the caller's earlier read may be a step old. REPLACE refuses
+// gear with a gem slot here (ItemState HasWeaponGemSlot: a gem in it would be destroyed with its carrier); REPLACE_LINKED
+// reads the gem slot itself in the transaction, right before the take (replace_socket_ok); *gem_flag = HasWeaponGemSlot.
+bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_item, bool linked, bool* gem_flag,
+                       KilnItemsResult* res) {
     const uint8_t* st = stack_at(a, r.slot);
     if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot)), false;
     const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4), pide = rd<uint32_t>(st, 8);
@@ -272,8 +274,70 @@ bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_
     const uint16_t state = rd<uint16_t>(static_cast<const uint8_t*>(ps.ptr), 0x0E);
     if (state & (1u << 3))  // IsEquipped
         return fail(res, KILN_ITEMS_REFUSED, "item entity %u is worn or held (IsEquipped): unequip it first", pide), false;
-    if (state & (1u << 8))  // HasWeaponGemSlot
+    *gem_flag = (state & (1u << 8)) != 0;
+    if (!linked && *gem_flag)  // HasWeaponGemSlot
         return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem slot: re-creating it would destroy its gem", pide), false;
+    return true;
+}
+
+// The old item's WeaponGemSlot {ItemStack weaponGem: u32 item, u32 count, u32 item entity} through the program's own
+// accessor (Access::socket). Plain data and SEH-guarded: a fault is an unreadable gem slot, never a broken program.
+// false: the read faulted. *present: the item entity has the component; w: its first 12 bytes when it has that many.
+bool socket_bytes(const Access& a, uint32_t pide, bool* present, uint64_t* size, uint32_t* w) {
+    __try {
+        PtrSize ps{};
+        E.read_other(&ps, a.storage, a.socket, pide);
+        *present = ps.ptr != nullptr;
+        *size = ps.ptr ? ps.size : 0;
+        if (ps.ptr && ps.size >= 12) std::memcpy(w, ps.ptr, 12);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// gem-slot-replace (KILN_ITEMS_REPLACE_LINKED): the old item's gem slot now, read in the transaction right before the take
+// (nothing between this read and the game's removeItems): it must be what the request saw (`seen`,
+// KILN_ITEMS_REPLACE_SOCKET_*). No gem slot or an empty one: replaced (an empty socket goes with its item entity; nothing
+// is in it). A gem in it (it would be destroyed with its carrier) or a gem slot Kiln cannot read: REFUSED. A gem slot the
+// request did not name, or none where it named one: SLOT_CHANGED (it changed since the caller looked: read it again).
+// `flagged`: the item's ItemState HasWeaponGemSlot, as replace_source_ok read it in this update.
+bool replace_socket_ok(const Access& a, const KilnItemsRequest& r, uint32_t seen, bool flagged, KilnItemsResult* res) {
+    const uint32_t pide = r.pide;
+    bool socket = false, empty = false;
+    if (!a.socket) {  // no WeaponGemSlot accessor (kiln.items' own registration): only "no gem slot" can be known
+        if (flagged || seen != KILN_ITEMS_REPLACE_SOCKET_NONE)
+            return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot cannot be read here (kiln.items' program has no "
+                                                 "WeaponGemSlot accessor)", pide), false;
+    } else {
+        bool present = false;
+        uint64_t size = 0;
+        uint32_t w[3] = {};
+        if (!socket_bytes(a, pide, &present, &size, w))
+            return fail(res, KILN_ITEMS_REFUSED, "reading item entity %u's gem slot faulted", pide), false;
+        if (!present && flagged)
+            return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem slot by its ItemState but no WeaponGemSlot to read",
+                        pide), false;
+        if (present && size < 12)
+            return fail(res, KILN_ITEMS_REFUSED, "item entity %u's WeaponGemSlot is %u bytes, not an item stack", pide,
+                        static_cast<uint32_t>(size)), false;
+        socket = present;
+        if (present) {
+            if (w[0] != 0)
+                return fail(res, KILN_ITEMS_REFUSED, "item entity %u has a gem (0x%08x) in its gem slot: replacing it would "
+                                                     "destroy the gem", pide, w[0]), false;
+            if (w[1] != 0 || (w[2] != 0 && w[2] != 0xFFFFFFFFu))
+                return fail(res, KILN_ITEMS_REFUSED, "item entity %u's gem slot holds no gem item but count %u: unreadable",
+                            pide, w[1]), false;
+            empty = true;
+        }
+    }
+    if (empty && seen != KILN_ITEMS_REPLACE_SOCKET_EMPTY)
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u has an empty gem slot the request did not name: read it "
+                                                  "again", pide), false;
+    if (!socket && seen != KILN_ITEMS_REPLACE_SOCKET_NONE)
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "item entity %u has no gem slot now; the request saw an empty one", pide),
+               false;
     return true;
 }
 
@@ -312,7 +376,7 @@ void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
 
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
-    // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.12) gives a mod's new item in place of a named one,
+    // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.11) gives a mod's new item in place of a named one,
     // checked against Kiln's own stamp of it, and the commit names it in the new item's items-received row
     const bool linked = (r.flags & KILN_ITEMS_REPLACE_LINKED) != 0;
     const bool replace = linked || (r.flags & KILN_ITEMS_REPLACE) != 0;
@@ -337,7 +401,8 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
         return fail(res, KILN_ITEMS_REFUSED, "one piece of gear replaces one item: count %u, not 1", r.count);
     if (linked && (!r.slot || !r.pide))
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "the replaced item needs its slot and item entity");
-    if (replace && !replace_source_ok(a, r, old_item, res)) return;
+    bool gem_flag = false;
+    if (replace && !replace_source_ok(a, r, old_item, linked, &gem_flag, res)) return;
     // the item named must be the item entity Kiln stamped: a forged, stale or destroyed one's stamp is not its stamp now
     const uint32_t old_stamp = linked ? stamp_for(r.pide, old_item) : 0;
     if (linked && (job.old_stamp == 0 || old_stamp != job.old_stamp))
@@ -351,6 +416,13 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     fill_setup(a, r, flags, s);
     E.tx_ctor(tx);
     E.tx_init(tx, s);
+    // gem-slot-replace: the old item's gem slot, in this transaction, the last read before the take
+    if (linked && !replace_socket_ok(a, r, job.old_socket, gem_flag, res)) {
+        E.rollback(tx);
+        E.free_arrays(tx);
+        res->change_count = 0;
+        return;
+    }
     if (replace && !replace_take(a, r, old_item, tx, res)) {  // nothing of the give runs: roll the take back
         E.rollback(tx);
         E.free_arrays(tx);
@@ -1268,11 +1340,22 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
 }
 }  // namespace
 
+// kiln.items' WeaponGemSlot other-read accessor (engine.h): kept only when its type index is the world's WeaponGemSlot
+uint64_t socket_accessor(const Access& a, uint64_t accessor) {
+    if (!accessor || !a.storage || !E.component_map_find) return 0;
+    void* registry = *static_cast<void**>(a.storage);
+    if (!registry) return 0;
+    const uint32_t h = kHashWeaponGemSlot;
+    const uint16_t* p = E.component_map_find(static_cast<uint8_t*>(registry) + E.registry_components, &h);
+    return p && *reinterpret_cast<const uint16_t*>(accessor) == *p ? accessor : 0;
+}
+
 // KILN_ITEMS_REPLACE_LINKED's request (engine.h)
 bool replace_linked_request_valid(const KilnItemsRequest* r) {
     if (!r || !(r->flags & KILN_ITEMS_REPLACE_LINKED) || r->size < sizeof(KilnItemsReplaceRequest)) return false;
     const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
-    return r->slot && r->pide && rr->old_item && rr->old_stamp && !rr->reserved[0] && !rr->reserved[1] &&
+    return r->slot && r->pide && rr->old_item && rr->old_stamp && rr->old_socket <= KILN_ITEMS_REPLACE_SOCKET_EMPTY &&
+           !rr->reserved &&
            !rr->ex.reserved[0] && !rr->ex.reserved[1] && !(r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_REPLACE));
 }
 
