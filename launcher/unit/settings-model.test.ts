@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { AppInfo, SchemaSnapshot } from "../src/api/commands";
 import snapshot from "../src/data/kiln-json.snapshot.json";
 import { GROUPS, SECTIONS, bestHit, countBySection, fold, keyWords, markParts, matchItem, queryWords, resolveAnchor, search, sectionFor, snippet, type SettingsCtx } from "../src/pages/settings/model";
-import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnSchema } from "../src/pages/settings/searchIndex";
+import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnLabels, kilnSchema } from "../src/pages/settings/searchIndex";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const schema = snapshot as unknown as SchemaSnapshot;
@@ -94,6 +94,20 @@ test("kiln.json: every entry has one place (or a control of its own), and Game &
   expect(kilnSchema(schema, "kiln").entries.map((e) => e.path)).toEqual(KILN_GAME_PATHS);
   expect(kilnSchema(schema, "kilnjson").entries.map((e) => e.path)).toEqual(expect.arrayContaining(["policy", "log_level", "ui.opacity", "ui.overlay", "mods.crash_reports"]));
   expect(kilnSchema(schema, "graphics", new Set(["kj:graphics.readout"])).entries.map((e) => e.path)).toEqual(["graphics.readout"]);
+});
+
+test("kiln.json ui.offlineChat: a Kiln-in-the-game switch after the chat ones, on by default, with its own name", () => {
+  // the game's own chat in offline worlds (lane chat-offline): kiln.ui reads "ui": {"offlineChat": false} at the game's start
+  const e = schema.entries.find((x) => x.path === "ui.offlineChat");
+  expect(e).toBeDefined();
+  expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, true]);
+  expect(kilnGroupOf("ui.offlineChat")).toBe("kiln");
+  expect(KILN_GAME_PATHS.slice(KILN_GAME_PATHS.indexOf("ui.chatHistory"), KILN_GAME_PATHS.indexOf("ui.chatHistory") + 3))
+    .toEqual(["ui.chatHistory", "ui.chatCompletion", "ui.offlineChat"]);
+  expect(kilnLabels()["ui.offlineChat"]).toBe("Offline chat");
+  // the key and the default are kiln-ui's own (native/services/ui/chat_offline.cpp reads it with its default)
+  const native = readFileSync(join(import.meta.dirname, "..", "..", "native", "services", "ui", "chat_offline.cpp"), "utf8");
+  expect(native).toContain('chat_kiln_json_option("offlineChat", true)');
 });
 
 test("every row a section draws has its words in the index", () => {

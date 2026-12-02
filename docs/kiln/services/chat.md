@@ -204,6 +204,7 @@ of this is local: no network send, no Steam call.
   `Commands`' own wording, "Unknown command '/x'. Type /help for a list.", as a notice to them alone (never their line
   echoed). A changed counter (taken, or a later line was) stays silent. With `"unknownCommands": "reply"` Kiln.Chat
   replies itself, as on a server.
+- The launcher's Settings show the switch as "Offline chat" (Kiln's settings, In the game).
 - kiln.ui opens the chat only while Kiln.Chat can take a line (`OfflineChat.Ready`: kiln.chat is there and the hosted
   local player is in the world's chat players); otherwise, and on a game build `chat.ui.offline` was not measured on,
   an offline world keeps the game's behaviour (no chat). The player's switch: `"ui": {"offlineChat": false}`.
