@@ -92,7 +92,8 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 ```
 A `"server"` or `"client"` section overrides the top-level keys on that side (`config.cpp: apply_side`).
 
-On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. A launcher start
+On an unverified build, `ask` (the default) asks the player whether to load mods for this launch, with Yes as the
+default button (Enter continues with mods; 0.2.0-dev.32.9, `kUnverifiedPromptDefaultYes`). A launcher start
 whose Continue the player already pressed does not ask again (`kiln/unverified-start.json` plus a random per-launch
 command-line nonce, that start only). A leftover file cannot approve a later Steam Play start. The dedicated server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
 unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.8, `native/core/src/unverified_prompt.h`)

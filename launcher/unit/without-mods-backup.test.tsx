@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LaunchResult, SaveBackup } from "../src/api/commands";
 import { backupReasonText } from "../src/components/SaveBackups";
-import { BuildWarning } from "../src/components/SfiWarningDialog";
+import { BuildWarning, continueIsDefault, WarningButtons } from "../src/components/SfiWarningDialog";
 import { WithoutModsNote, withoutModsLines } from "../src/components/WithoutModsNote";
 import { t } from "../src/i18n";
 import en from "../src/i18n/en.json";
@@ -27,6 +27,21 @@ test("the unverified-build question says what a start without mods does", () => 
   const html = renderToStaticMarkup(<BuildWarning build="0123abcd" />);
   expect(html).toContain(t("gameStart.continueUnverified"));
   expect(html).toContain(LOSS);
+});
+
+test("the unverified-build question opens with Continue focused; every other start warning with Cancel", () => {
+  // owner 2026-12-01 (0.2.0-dev.32.9): Enter continues with mods, as Yes does in the game's own question
+  expect(continueIsDefault("unverified-build")).toBe(true);
+  expect(continueIsDefault("sfi")).toBe(false);
+  const focused = (html: string) => {
+    const buttons = [...html.matchAll(/<button[^>]*>/g)].map((m) => m[0]);
+    expect(buttons).toHaveLength(2);
+    return buttons.filter((b) => b.includes("data-autofocus")).map((b) => /data-testid="([^"]+)"/.exec(b)?.[1]);
+  };
+  expect(focused(renderToStaticMarkup(<WarningButtons kind="unverified-build" continueLabel="Continue" answer={() => {}} />)))
+    .toEqual(["sfi-warning-continue"]);
+  expect(focused(renderToStaticMarkup(<WarningButtons kind="sfi" continueLabel="Continue" answer={() => {}} />)))
+    .toEqual(["sfi-warning-cancel"]);
 });
 
 test("every locale has the new words, and none of them is English's", () => {

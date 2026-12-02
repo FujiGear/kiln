@@ -103,7 +103,9 @@ The exe's SHA-256 is in the sentence's hover, not in the sentence (0.2.0-dev.32.
 first 8 hex digits.
 
 The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
-the game with Kiln idle. A start from the launcher where you already pressed Continue tells the game, so it does
+the game with Kiln idle. Yes is the default answer in both places (0.2.0-dev.32.9; No and Cancel were before): the
+game's question opens with Yes focused and the launcher's with Continue focused, so Enter (or a controller's A)
+continues with mods. Escape and a click beside the launcher's dialog still cancel. A start from the launcher where you already pressed Continue tells the game, so it does
 not ask again; a start from Steam's Play button asks in the game. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
 idle on unverified builds. Dedicated servers warn and continue under the default.
 
