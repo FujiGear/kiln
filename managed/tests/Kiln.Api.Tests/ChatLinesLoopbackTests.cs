@@ -15,12 +15,15 @@ public sealed class ChatLinesLoopbackTests : KilnTest
     {
         public uint Peer = 0x81;
         public uint Entity;
+        public bool DropClientData;
         public readonly Queue<(uint From, byte[] Frame)> Inbox = new();
         public readonly List<(uint To, byte[] Frame)> Sent = [];
 
         public int Send(uint to, byte[] frame)
         {
             Sent.Add((to, frame));
+            if (DropClientData && to == NetNative.PeerServer && Wire.TryHeader(frame, out var type) && type == Wire.Type.Data)
+                return NetNative.Ok;
             if (to == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));
             else if (to == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));
             return NetNative.Ok;
@@ -116,6 +119,22 @@ public sealed class ChatLinesLoopbackTests : KilnTest
 
         // the connection goes: so do its Caps
         NetEngine.OnPeer(_loop.Peer, false);
+        Assert.Equal(ChatClientFeatures.None, ChatLinesNetwork.FeaturesOf(Guest.Entity));
+    }
+
+    [Fact]
+    public void A_reused_peer_id_does_not_inherit_the_previous_connections_caps()
+    {
+        ChatLinesNetwork.Start();
+        var old = Join();
+        ChatLinesNetwork.OnCaps(old, new ChatLinesCaps(1, ChatClientFeatures.Rich));
+        Assert.Equal(ChatClientFeatures.Rich, ChatLinesNetwork.FeaturesOf(Guest.Entity));
+        NetEngine.OnPeer(_loop.Peer, false);
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        _loop.DropClientData = true;  // a new Ready connection, before its first Caps reaches the server
+        var replacement = Join();
+        Assert.NotSame(old, replacement);
+        Assert.Equal(old.Id, replacement.Id);
         Assert.Equal(ChatClientFeatures.None, ChatLinesNetwork.FeaturesOf(Guest.Entity));
     }
 

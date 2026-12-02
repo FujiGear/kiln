@@ -20,7 +20,7 @@ internal static class ChatLinesNetwork
     private static readonly object Gate = new();
     private static NetChannel? _channel;
     private static bool _started, _ticking;
-    private static readonly Dictionary<uint, ChatClientFeatures> PeerFeatures = new();  // server: peer id -> its latest Caps
+    private static readonly Dictionary<NetPeer, ChatClientFeatures> PeerFeatures = new();  // server: this connection's latest Caps
     private static uint _lastChanges = uint.MaxValue;  // client: the ChatLinesClient change count Caps last reported
     private static int _seq;
 
@@ -75,10 +75,12 @@ internal static class ChatLinesNetwork
                 if (!_started)
                 {
                     _started = true;
-                    Network.Disconnected += static peer =>
+                    // Disconnected is client-only. The server's event carries the actual connection, so a delayed
+                    // departure cannot remove Caps belonging to a new connection that reused the same numeric id.
+                    Events.On<NetPeerLeftEvent>(static e =>
                     {
-                        lock (Gate) PeerFeatures.Remove(peer.Id);
-                    };
+                        lock (Gate) PeerFeatures.Remove(e.Peer);
+                    });
                 }
                 _channel = ch;
             }
@@ -124,7 +126,7 @@ internal static class ChatLinesNetwork
     // server, tick thread: a client's Caps; its player's id is the connection's, never anything in the message
     internal static void OnCaps(NetPeer peer, ChatLinesCaps caps)
     {
-        lock (Gate) PeerFeatures[peer.Id] = caps.Features;
+        lock (Gate) PeerFeatures[peer] = caps.Features;
     }
 
     /// <summary>What <paramref name="player"/>'s client draws, by its latest Caps (the hosted player: this process's own
@@ -135,7 +137,7 @@ internal static class ChatLinesNetwork
         var (hosting, local) = LocalState();
         if (hosting && player == local) return LocalFeatures() & ChatLinesCaps.Known;
         if (Network.PeerOf(player) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(ChannelName)) return ChatClientFeatures.None;
-        lock (Gate) return PeerFeatures.TryGetValue(peer.Id, out var f) ? f : ChatClientFeatures.None;
+        lock (Gate) return PeerFeatures.TryGetValue(peer, out var f) ? f : ChatClientFeatures.None;
     }
 
     /// <summary>Sends a RichLine body to <paramref name="player"/>'s client (in-process for the hosted player). False when
