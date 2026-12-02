@@ -53,6 +53,14 @@ the tool (client 26430625's item view, `docs/re/building.md` "In an inventory").
 
 The improved tools and a mod's clones of a shape are shown as the tool too, as the game shows them.
 
+**A copy of a tool is a tool of its own** (since 0.2.0-dev.32.9). A kiln.content item copies its base's flags, so the game
+named a copy of the Construction Hammer "Construction Hammer" in the action bar, the bag and the workbench, whatever its own
+name. Now, where the game would show a new item as its root base (the game item at the end of its `BaseOn` chain), it shows
+the new item itself: on a Kiln client the game's own screens (`content.shown_self*`, [content.md](../services/content.md#client-side-the-mod-is-side-both)),
+and `Items.ShownAs`, `ItemInfo.ShownAs` and `InventorySlot.DisplayName` everywhere. A copy of a shape still shows as the tool
+that picks it, a copy of the improved hammer as the Construction Hammer. A pick still replaces the tool in its slot with the
+picked shape (the game's building menu does that), and that shape shows as the Construction Hammer.
+
 **Two kinds of name.** `DisplayName` names the item itself; for what a player sees in a slot use `InventorySlot.DisplayName`
 or `InventorySlot.ShownItem`.
 

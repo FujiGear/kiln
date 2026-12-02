@@ -3,7 +3,7 @@
 # kiln.content: resource patches and Kiln's base rules (bootpatch_test.cpp, baserules_test.cpp, host); the game's own texts (text_test.cpp, host: the loca hook, text() and text_info() over a fake lookup); content transactions (txn_test.cpp, host: store.cpp over a made-up memory with failing writes); the hook on the
 # game's item lookup only when it is needed (itemfind_test.cpp, host: newcontent.cpp over a fake kiln.hooks table); a late
 # kitbash reference written only by the world that has the clone, a hosted server world's clone only in server Pre
-# (lateref_test.cpp, host, and under ThreadSanitizer); a mod's data packs following its load: a reload re-applies them, a
+# (lateref_test.cpp, host, and under ThreadSanitizer); a copy of a building tool shown as itself where the game names it after its root base (shown_self_test.cpp, host, and under ThreadSanitizer; lateref_test.cpp's last case: the clone's root record and the hooks' handlers); a mod's data packs following its load: a reload re-applies them, a
 # reload whose new files do not all read keeps them whole (packreload_test.cpp, host: content.cpp over the real packs.cpp and
 # store.cpp), and a pack that throws partway leaves nothing of its mod behind (packundo_test.cpp: newcontent.cpp's pack
 # journal; gdundo_test.cpp: gamedata's clones, config adds and other services' sections); a drop table patched before any caller walks it, whichever thread
@@ -26,6 +26,13 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/loot_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
 else
   echo "SKIP loot context signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+# Static input files only; shown_self_sigdb_test.py never launches or modifies an executable.
+echo "== shown_self_sigdb_test.py"
+if [[ -n ${KILN_SHOWN_CLIENT_EXES:-} ]]; then
+  python3 -I "$here/shown_self_sigdb_test.py"
+else
+  echo "SKIP shown-item swap sites: supply KILN_SHOWN_CLIENT_EXES (':'-separated static copies of the client exes)"
 fi
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
@@ -50,6 +57,7 @@ bash "$here/pending_test.sh"
 bash "$here/apply_report_test.sh"
 bash "$here/itemfind_test.sh"
 bash "$here/lateref_test.sh"
+bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
 bash "$here/packundo_test.sh"

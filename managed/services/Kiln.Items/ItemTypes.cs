@@ -162,13 +162,14 @@ public sealed record ItemInfo(
     /// itself, except for the items the game shows as a building tool, by their <see cref="Flags"/> as the game's item view
     /// reads them: a blueprint (a building or terrain shape, IsBlueprint) as the Construction Hammer, an Overgrowth brush as
     /// the Overgrowth Tool, a Decay shape as the Decay Tool, a Sparkworks item as the Sparkworks Tool, a villager (IsNpc) as
-    /// the Summoning Staff; the improved tools as their tool too, as the game shows them. A tool's slot holds the shape or
-    /// brush last picked with it, so this is what a player sees there (<see cref="InventorySlot.ShownItem"/>,
+    /// the Summoning Staff; the improved tools as their tool too, as the game shows them. A kiln.content copy of such a tool
+    /// (a new item whose root base the game would show it as) is shown as itself (since 0.2.0-dev.32.9). A tool's slot holds
+    /// the shape or brush last picked with it, so this is what a player sees there (<see cref="InventorySlot.ShownItem"/>,
     /// <see cref="InventorySlot.DisplayName"/>). <see cref="DisplayName"/> keeps naming this item itself; the name of the item
     /// shown is <c>Items.DisplayName(info.ShownAs)</c>. See <see cref="Items.ShownAs"/>.
     /// </summary>
     /// <remarks>Any thread; never waits.</remarks>
-    public ItemId ShownAs => new(ShownItems.ShownOf(Id.Value, Flags));
+    public ItemId ShownAs => new(ShownItems.AsShown(Id.Value, Flags));
 
     /// <summary>The same as <see cref="DisplayName"/>, never null (kept for mods built before 0.2.0-dev.31.35, when it was
     /// the catalog name or else the debug name).</summary>

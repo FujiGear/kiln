@@ -58,6 +58,7 @@ public sealed class ShownAsTests : IDisposable
         DisplayNames.EntryProvidersEnabled = false;
         ItemRegistryNames.ResetForTests();
         ShownItems.ResetForTests();
+        ContentNames.ResetForTests();
     }
 
     private static void KnowGameFlags() => ShownItems.FlagsOverride = id => GameFlags.TryGetValue(id, out var f) ? f : null;
@@ -162,6 +163,96 @@ public sealed class ShownAsTests : IDisposable
         Assert.Equal(Hammer, clone.ShownAs);
         Assert.Equal(DisplayNames.FromDebugName("Kiln_MyMod_Shape"), clone.DisplayName);
         Assert.Equal(DisplayNameSource.Derived, clone.DisplayNameSource);
+    }
+
+    [Fact]
+    public void A_copy_of_a_building_tool_is_shown_as_itself_where_the_game_would_show_its_base()
+    {
+        // item-clone-name (0.2.0-dev.32.9, belka_strelka): a kiln.content copy of the Construction Hammer keeps the hammer's
+        // IsBlueprint flag, so the game showed it as the hammer ("Construction Hammer" in the action bar, bag and workbench).
+        // kiln.content's client hooks show a new item the game would show as its root base (the game item at the end of its
+        // BaseOn chain) as itself; Items.ShownAs, ItemInfo.ShownAs and InventorySlot say the same.
+        var copy = new ItemId(0xf2b25a77);          // PropOrganizer_PropHammerCopy, BaseOn Tool_Quickbuilder_Hammer
+        var copyOfCopy = new ItemId(0x0a11c0de);    // BaseOn the copy
+        var shapeCopy = new ItemId(0x5aa9e000);     // BaseOn Blueprint_Terrain_05m
+        var improvedCopy = new ItemId(0x1aa9e001);  // BaseOn Tool_Quickbuilder_Hammer_Improved
+        var roots = new Dictionary<uint, uint>
+        {
+            [copy.Value] = Hammer.Value, [copyOfCopy.Value] = Hammer.Value, [shapeCopy.Value] = TerrainBlock.Value,
+            [improvedCopy.Value] = HammerImproved.Value,
+        };
+        DefinedNames.RootBaseOverride = id => roots.TryGetValue(id, out var r) ? r : null;
+        ShownItems.FlagsOverride = id => roots.ContainsKey(id) ? 0x8 : GameFlags.TryGetValue(id, out var f) ? f : null;
+        DefinedNames.Override = (id, _) => id == copy.Value ? "Prop Hammer" : null;
+
+        Assert.Equal(copy, Items.ShownAs(copy));
+        Assert.Equal(copyOfCopy, Items.ShownAs(copyOfCopy));
+        Assert.Equal(Hammer, Items.ShownAs(shapeCopy));                                // a copy of a shape: the tool that picks it
+        Assert.Equal(Hammer, Items.ShownAs(improvedCopy));                             // as the game shows the improved hammer
+        Assert.Equal(Hammer, Items.ShownAs(TerrainBlock));                             // the game's own items: unchanged
+        Assert.Equal(Hammer, Items.ShownAs(HammerImproved));
+        Assert.Equal(Hammer, Items.ShownAs(Hammer));
+        Assert.Equal(copy, Info(copy, "PropOrganizer_PropHammerCopy", null, 0x8).ShownAs);
+        Assert.Equal(Hammer, Info(shapeCopy, "Kiln_MyMod_Shape", null, 0x8).ShownAs);
+        Assert.Equal(copy, Slot(copy).ShownItem);
+        Assert.Equal("Prop Hammer", Slot(copy).DisplayName);
+        Assert.Equal("Construction Hammer", Slot(shapeCopy).DisplayName);
+
+        Assert.Equal(copy.Value, ShownItems.ShownOf(copy.Value, 0x8, Hammer.Value));    // the pure rule
+        Assert.Equal(Hammer.Value, ShownItems.ShownOf(copy.Value, 0x8, null));          // no root known: the game's table
+        Assert.Equal(Hammer.Value, ShownItems.ShownOf(shapeCopy.Value, 0x8, TerrainBlock.Value));
+        Assert.Equal(Logs.Value, ShownItems.ShownOf(Logs.Value, 0, Logs.Value));
+    }
+
+    [Fact]
+    public void Kiln_content_names_a_copy_s_root_base_through_the_new_items_it_copies()
+    {
+        // ContentNames.RootBaseOf (Kiln.Content), which DefinedNames finds by reflection: the game item at the end of the
+        // BaseOn chain kiln.content's definitions() listing gives ("baseGuid": the item each one was cloned from)
+        var hammerGuid = Guid.Parse("7c583d87-f300-4d17-a27e-9a77fbbfaeba");  // Tool_Quickbuilder_Hammer (a game item: not listed)
+        var copyGuid = Guid.Parse("5b0e3c7a-8f21-4d6e-9a43-2c71f08d5e19");    // PropOrganizer_PropHammerCopy
+        var copy2Guid = Guid.Parse("6c0ffee0-5a44-4c1b-9e0f-1c2d3e4f5a6c");   // a copy of the copy
+        var unbuiltGuid = Guid.Parse("0b7d2c1e-5a44-4c1b-9e0f-1c2d3e4f5a6b"); // in no world yet: no baseGuid
+        var recordedGuid = Guid.Parse("1d2c3b4a-5a44-4c1b-9e0f-1c2d3e4f5a6d"); // kiln.content's own record ("rootBase") wins
+        ContentNames.ListingOverride = () =>
+            "[{\"kind\":\"item\",\"guid\":\"" + copyGuid + "\",\"baseGuid\":\"" + hammerGuid + "\",\"definition\":{\"displayName\":\"Prop Hammer\"}}," +
+            "{\"kind\":\"item\",\"guid\":\"" + copy2Guid + "\",\"baseGuid\":\"" + copyGuid + "\"}," +
+            "{\"kind\":\"item\",\"guid\":\"" + unbuiltGuid + "\"}," +
+            "{\"kind\":\"item\",\"guid\":\"" + recordedGuid + "\",\"baseGuid\":\"" + copyGuid + "\",\"rootBase\":\"0x57855b62\"}]";
+        var copy = NewContent.IdOf(copyGuid);
+        Assert.NotNull(ContentNames.FindNow(copy));
+        Assert.Equal(Hammer.Value, NewContent.IdOf(hammerGuid));
+        Assert.Equal(Hammer.Value, ContentNames.RootBaseOf(copy));
+        Assert.Equal(Hammer.Value, ContentNames.RootBaseOf(NewContent.IdOf(copy2Guid)));
+        Assert.Null(ContentNames.RootBaseOf(NewContent.IdOf(unbuiltGuid)));
+        Assert.Null(ContentNames.RootBaseOf(Hammer.Value));                              // a game item has none
+        Assert.Equal(HammerImproved.Value, ContentNames.RootBaseOf(NewContent.IdOf(recordedGuid)));
+        Assert.Equal(Hammer.Value, DefinedNames.RootBaseOf(copy));
+        ShownItems.FlagsOverride = id => id == copy || id == Hammer.Value ? 0x8 : null;
+        Assert.Equal(new ItemId(copy), Items.ShownAs(new ItemId(copy)));
+    }
+
+    [Fact]
+    public void A_cached_definition_refreshes_its_root_after_construction_and_reload()
+    {
+        var guid = Guid.Parse("5b0e3c7a-8f21-4d6e-9a43-2c71f08d5e19");
+        var id = NewContent.IdOf(guid);
+        long now = 100;
+        ContentNames.Clock = () => Interlocked.Read(ref now);
+        string Listing(string? root) => "[{\"kind\":\"item\",\"guid\":\"" + guid + "\"" +
+            (root is null ? "" : ",\"rootBase\":\"" + root + "\"") + "}]";
+        var listing = Listing(null);  // listed before a world built its clone: a positive cache entry, but no root yet
+        ContentNames.ListingOverride = () => Volatile.Read(ref listing);
+        Assert.NotNull(ContentNames.FindNow(id));
+        Assert.Null(ContentNames.RootBaseOf(id));
+        Volatile.Write(ref listing, Listing("0x2950da8d"));
+        Interlocked.Add(ref now, ContentNames.Stale + 1);
+        Assert.True(SpinWait.SpinUntil(() => ContentNames.RootBaseOf(id) == Hammer.Value, TimeSpan.FromSeconds(5)),
+            "a cached definition must retry its root after the native clone is built");
+        Volatile.Write(ref listing, Listing("0x57855b62"));
+        Interlocked.Add(ref now, ContentNames.Stale + 1);
+        Assert.True(SpinWait.SpinUntil(() => ContentNames.RootBaseOf(id) == HammerImproved.Value, TimeSpan.FromSeconds(5)),
+            "a redefinition must refresh the cached root used by ShownAs");
     }
 
     [Fact]

@@ -18,6 +18,10 @@ internal static class ContentNames
         /// <summary>Its descriptions per language as the definition gives them (since 0.2.0-dev.31.13): the texts' and, as
         /// <c>"*"</c>, the definition's own <c>description</c>. An empty one is "no description" (not the base item's).</summary>
         public IReadOnlyDictionary<string, string> Descriptions { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The game item at the end of its BaseOn chain as kiln.content recorded it when it built the item
+        /// ("rootBase", since 0.2.0-dev.32.9: the client hooks on the game's shown-item swap decide by it); null until then.</summary>
+        public uint? RootBase { get; init; }
     }
 
     private static readonly object Gate = new();
@@ -40,14 +44,14 @@ internal static class ContentNames
 
     /// <summary>The definition of a new item with this id, or null (none, or the listing is being read: asked again, it
     /// answers). A miss reads the listing again in the background, at most every <see cref="Stale"/>.</summary>
-    public static Def? Find(uint id)
+    public static Def? Find(uint id, bool refresh = false)
     {
         lock (Gate)
         {
-            if (_defs.TryGetValue(id, out var d)) return d;
-            if (_reading == null && (_readAt == 0 || Clock() - _readAt >= Stale))
+            _defs.TryGetValue(id, out var d);
+            if ((d is null || refresh) && _reading == null && (_readAt == 0 || Clock() - _readAt >= Stale))
                 _reading = Task.Run(Read);
-            return null;
+            return d;
         }
     }
 
@@ -136,7 +140,7 @@ internal static class ContentNames
                     }
             }
             map[id] = new Def(id, guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
-                Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions };
+                Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")) };
         }
         return map;
     }
@@ -145,6 +149,10 @@ internal static class ContentNames
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static Guid? Ref(string? text) => Guid.TryParse(text, out var g) && g != Guid.Empty ? g : null;
+
+    private static uint? Hex(string? text) =>
+        text is { Length: > 2 } && text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+        uint.TryParse(text.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var v) && v != 0 ? v : null;
 
     /// <summary>A definition's name for a game language ("de-de"): that language, its primary language ("de"), every language
     /// ("*"), English ("en", "en-us"), then the display name; null when the definition names none (the item keeps its base
@@ -194,6 +202,30 @@ internal static class ContentNames
     /// ItemInfo resource, whose flags say what a slot holding it shows on a client that joined another's world. Null: no new
     /// item (yet) by this id. Never waits (a miss reads the listing again in the background, as <see cref="Find"/>).</summary>
     internal static Guid? GuidOf(uint id) => Find(id)?.Guid;
+
+    /// <summary>Kiln.Items' ShownItems asks this (by reflection, since 0.2.0-dev.32.9) for a new item's root base: the game item at
+    /// the end of its BaseOn chain, as kiln.content records it for the game's shown-item swap ("rootBase",
+    /// native/services/content/shown_self.h), else through the "baseGuid" of the new items it copies. Null: no new item (yet) by
+    /// this id, or its base not known yet. Never waits.</summary>
+    internal static uint? RootBaseOf(uint id)
+    {
+        // The listing can precede construction, and a reload can change the root of an already cached definition. Unlike
+        // immutable resource names, this metadata must refresh on a hit too (in the background, with the usual backoff).
+        var d = Find(id, refresh: true);
+        if (d?.RootBase is { } recorded) return recorded;  // kiln.content's own record, what its client hooks decide by
+        if (d?.BaseGuid is not { } b) return null;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            var baseId = NewContent.IdOf(b);
+            Def? next;
+            lock (Gate) _defs.TryGetValue(baseId, out next);  // no read for a game item's id: it is the root
+            if (next is null) return baseId;
+            if (next.RootBase is { } r) return r;
+            if (next.BaseGuid is not { } nb) return null;
+            b = nb;
+        }
+        return null;
+    }
 
     /// <summary>Kiln.Items' <c>Items.DisplayName</c> asks this (by reflection) for a new item's name: its definition's, else its
     /// base item's (a new item keeps the base's texts where its definition gives none). Null: no new item (yet) by this id.</summary>

@@ -714,6 +714,129 @@
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
     },
+    "content.shown_self": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/ItemShown",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5848"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the item view helper's answer for a new item the game swaps to its root base: present 0 (the callers show the item itself)",
+          "via": [
+            "content/ItemShown"
+          ],
+          "at": "native/services/content/newcontent.cpp:4342"
+        }
+      ],
+      "api": [
+        "NewContent",
+        "Items.ShownAs"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5848",
+        "native/services/content/newcontent.cpp:4342",
+        "native/services/content/newcontent.cpp:1998",
+        "native/services/content/shown_self.h:97"
+      ],
+      "confidence": "checked",
+      "note": "a copy of a building tool (the Construction Hammer) shows as itself in the item view helper's callers; the game's own items keep the game's answer"
+    },
+    "content.shown_self_tooltip": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/ItemShownTooltip",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5853"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the tooltip's looked-up tool ItemInfo (rsi) replaced by the item's own (r14) for a new item the game swaps to its root base",
+          "via": [
+            "content/ItemShownTooltip"
+          ],
+          "at": "native/services/content/newcontent.cpp:4357"
+        }
+      ],
+      "api": [
+        "NewContent",
+        "Items.ShownAs"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5853",
+        "native/services/content/newcontent.cpp:4357",
+        "native/services/content/newcontent.cpp:1998",
+        "native/services/content/shown_self.h:108"
+      ],
+      "confidence": "checked",
+      "note": "a copy of a building tool keeps its own name in the item tooltip; registers pinned by the sigdb pattern"
+    },
+    "content.shown_self_presentation": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/ItemShownPresentation",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5856"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the item presentation constructor's looked-up tool ItemInfo (rdi) replaced by the item's own (rsi) for a new item the game swaps to its root base",
+          "via": [
+            "content/ItemShownPresentation"
+          ],
+          "at": "native/services/content/newcontent.cpp:4365"
+        }
+      ],
+      "api": [
+        "NewContent",
+        "Items.ShownAs"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:5856",
+        "native/services/content/newcontent.cpp:4365",
+        "native/services/content/newcontent.cpp:1998",
+        "native/services/content/shown_self.h:108"
+      ],
+      "confidence": "checked",
+      "note": "a copy of a building tool keeps its own name in the item presentation (bag, workbench); registers pinned by the sigdb pattern"
+    },
     "content.stack_guard": {
       "kind": "sigdb-feature",
       "sides": [

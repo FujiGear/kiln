@@ -204,7 +204,8 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   picked with it (the Construction Hammer's slot holds e.g. `Blueprint_Terrain_05m`), and the game names and draws that slot
   as the tool. `Items.ShownAs(item)` and `ItemInfo.ShownAs` give the item shown (a shape: the Construction Hammer; a Decay
   shape: the Decay Tool; an Overgrowth brush: the Overgrowth Tool; a Sparkworks item: the Sparkworks Tool; a villager: the
-  Summoning Staff); `InventorySlot.DisplayName`, `InventorySlot.ShownItem` and `PlayerItem.DisplayName` follow it, and
+  Summoning Staff; a kiln.content copy of a tool the game would show as its root base, e.g. a copy of the Construction
+  Hammer: the copy itself, since 0.2.0-dev.32.9); `InventorySlot.DisplayName`, `InventorySlot.ShownItem` and `PlayerItem.DisplayName` follow it, and
   `ui.ItemIconAsShown(item)` draws it. `ItemInfo.DisplayName`, `Items.DisplayName`, `DisplayNameIn`, `Description` and the
   registries' entry names keep the item's own name, so every shape stays apart in catalogs and search; the shown item's name
   by id is `Items.DisplayName(Items.ShownAs(item))`. Give, take and move `InventorySlot.Item`. Table and sources:

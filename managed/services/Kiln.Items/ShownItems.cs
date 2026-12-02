@@ -10,6 +10,12 @@
 // improved form, a mod's clone); an item with none of them is shown as itself. tools/sigport/tests/test_items_shownas.py
 // checks the table against the client exe.
 //
+// A kiln.content copy of a building tool (since 0.2.0-dev.32.9, belka_strelka's copy of the Construction Hammer): the copy keeps
+// the tool's flag, and the game named it after its base until kiln.content's client hooks (content.shown_self*,
+// native/services/content/shown_self.h) showed a new item the game would show as its root base (the game item at the end of its
+// BaseOn chain) as itself. Of() and ItemInfo.ShownAs follow that rule: a copy of the hammer is shown as itself, a copy of a
+// shape as the hammer, a copy of the improved hammer as the hammer (as the game shows the improved one).
+//
 // Where the flags come from: the world's item registry (Items.Get: the game's items, new items, runtime clones) on the host;
 // without one (a client that joined another's world, the main menu) the item's own ItemInfo resource, `flags` at its
 // reflected offset, which every game client has: the client's item view reads the same flags from the same data, so a
@@ -48,8 +54,36 @@ internal static class ShownItems
         return id;
     }
 
+    /// <summary>The item shown for <paramref name="id"/> with <paramref name="flags"/> when <paramref name="rootBase"/> is its root
+    /// base (a kiln.content item's, else null): the table's item, but the item itself where that is its root base (pure;
+    /// host-tested).</summary>
+    internal static uint ShownOf(uint id, uint flags, uint? rootBase)
+    {
+        var shown = ShownOf(id, flags);
+        return shown != id && rootBase == shown ? id : shown;
+    }
+
+    /// <summary>The item shown for <paramref name="id"/> with <paramref name="flags"/>, a kiln.content item's root base asked
+    /// only when the table swaps it and the item is no game item (kiln.content's listing is read again on a miss, as
+    /// ItemNames.Known does). Any thread; never waits.</summary>
+    internal static uint AsShown(uint id, uint flags)
+    {
+        var shown = ShownOf(id, flags);
+        if (shown == id) return id;
+        uint? root = null;
+        try
+        {
+            if (GameNames.ItemGuid(new ItemId(id)) is null) root = DefinedNames.RootBaseOf(id);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            // the game's table
+        }
+        return ShownOf(id, flags, root);
+    }
+
     /// <summary>The item shown for <paramref name="id"/>; the id itself when its flags are not known.</summary>
-    internal static uint Of(uint id) => id == 0 || Flags(id) is not { } flags ? id : ShownOf(id, flags);
+    internal static uint Of(uint id) => id == 0 || Flags(id) is not { } flags ? id : AsShown(id, flags);
 
     /// <summary>The item's ItemFlag bits: the world's registry, else its ItemInfo resource; null when neither has it.</summary>
     internal static uint? Flags(uint id)

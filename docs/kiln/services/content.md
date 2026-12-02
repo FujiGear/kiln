@@ -8,7 +8,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`) |
+| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
 | C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
@@ -958,6 +958,24 @@ With `content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_
   comes from the base's references or `model` (kitbash).
 - **Names per language**: the hooks read the LocaPool's language (`content.loca_language`, log "loca on (per
   language)").
+- **A copy of a building tool keeps its own name** (since 0.2.0-dev.32.9; `content.shown_self`,
+  `content.shown_self_tooltip`, `content.shown_self_presentation`, log "a copy of a building tool shows as itself in the
+  item view on, the tooltip on, the item presentation on"). The game names and draws an item that carries a building-tool
+  flag as the tool the flag stands for (IsBlueprint: the Construction Hammer; the Overgrowth, Decay and Sparkworks tools;
+  IsNpc: the Summoning Staff), from the tool's id written into its code, in three places: the item view helper (the action
+  bar and other slots), the tooltip and the item presentation (bag, workbench). A copy keeps its base's flags, so a copy of
+  the Construction Hammer named "Prop Hammer" showed as "Construction Hammer" there, while its own texts were right. The
+  rule now: **where the game would show a new item as its root base** (the game item at the end of its `BaseOn` chain),
+  **it shows the new item itself**: a copy of the Construction Hammer, or a copy of that copy, has its own name,
+  description and icon in those screens; a copy of a building shape still shows as the tool that picks it, and a copy of
+  the improved hammer as the Construction Hammer (the game shows the improved hammer so). `Items.ShownAs` and
+  `InventorySlot.DisplayName` say the same (the managed root metadata refreshes in the background after construction or
+  reload). Two limits remain: **a pick replaces it** (the building menu puts the picked shape into the tool's slot; from then
+  on the slot holds that shape, which the game shows as the Construction Hammer: docs/re/building.md "The pick"), and
+  **the name hooks do not implement camera control**. Kiln writes `equipment.buildingCameraMode` (`Content.Items.Fields`
+  shows it), but the static review identified only an unreferenced leaf predicate reading it, not a live camera reader,
+  on clients 26430625 / 27054636 / 27063612 and server 27054986. Changing this field alone is not verified to control the
+  camera (docs/re/building.md "In an inventory").
 - **Crafting UI**: the client's unlocked-recipe lists (`unlocked_recipes_ui`) iterate the recipe resource's array, not
   the registry maps; the service's getter hook returns the array plus the new recipes, and resets the UI's cached
   knowledge version so the lists are rebuilt after recipes are added or removed.
@@ -1004,6 +1022,9 @@ Kiln.Content writes every definition (`NewContent.DefinitionsJson()`: items and 
 `{"format": 1, "written": "<RFC 3339>", "definitions": [ … ]}`). The Kiln Launcher's save editor names and draws mod items
 with it (docs/kiln/launcher/gameart.md). Lab (Kiln.Content with the export): 28 definitions written;
 newcontent-test 24 PASS / 0 FAIL, kitbash-test 24 PASS / 0 FAIL.
+An item built in a world also carries `"baseGuid"` (the item it was cloned from) and, since 0.2.0-dev.32.9, `"rootBase"`
+(`"0x…"`: the game item at the end of its `BaseOn` chain, the record kiln.content's client hooks on the game's shown-item swap
+decide by; Kiln.Items' `Items.ShownAs` reads it).
 
 ## Kitbash: new items made of loaded resources (v4)
 A new item is a clone of its `base` (behaviour, flags, category, stats). Its references can point at **anything the
