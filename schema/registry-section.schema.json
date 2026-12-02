@@ -1125,6 +1125,8 @@
             "fishing.veryHard.rodStrength",
             "fishing.veryHard.rodEndurance",
             "fishing.veryHard.quickTimeEvents",
+            "skillPoints.shroudRoot",
+            "skillPoints.elixirWell",
             "playerLevelMax",
             "shroudTime.base",
             "shroudTime.perFlameLevel"

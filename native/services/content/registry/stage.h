@@ -148,6 +148,8 @@ struct BootField {
     // G4: the entry's element in its resource's list (entries kind array: model::Place::element), whose rows' paths are the
     // element's; -1 for a single or resource entry (the paths are the resource's own)
     int32_t element = -1;
+    bool family = false;  // an expanded balance reward family: atomic as a group, before per-entry overrides
+    FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
 };
 struct BootResource {
     KilnAssetKey key{};

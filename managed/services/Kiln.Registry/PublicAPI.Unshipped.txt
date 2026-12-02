@@ -7,3 +7,13 @@
 [KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.get -> int
 [KILNX031]Kiln.Registry.KnowledgeRewardEntry.SkillPoints.set -> void
 [KILNX031]Kiln.Registry.RegistryStage.Knowledge.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.KnowledgeRewardEntry!>!
+[KILNX031]Kiln.Registry.BalanceEntry.SkillPoints.get -> Kiln.Registry.BalanceSkillPoints!
+[KILNX031]Kiln.Registry.BalanceSkillPoints
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.get -> int
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ElixirWell.set -> void
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.get -> int
+[KILNX031]Kiln.Registry.BalanceSkillPoints.ShroudRoot.set -> void
+[KILNX031]Kiln.Registry.KnowledgeRewardEntry.Kind.get -> Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardKind.ElixirWell = 1 -> Kiln.Registry.KnowledgeRewardKind
+[KILNX031]Kiln.Registry.KnowledgeRewardKind.ShroudRoot = 0 -> Kiln.Registry.KnowledgeRewardKind

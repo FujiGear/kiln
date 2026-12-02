@@ -86,7 +86,14 @@ const KilnApi* g_api = nullptr;
 bool path_exists(const std::string&) { return false; }
 std::string data_dir() { return {}; }
 double as_double(const KilnContentValue& v) { return v.type == KILN_CV_INT ? static_cast<double>(v.i) : v.f; }
-bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string*) {
+bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string* why) {
+    // Match refl.cpp's narrow integer checks: a reward amount is a byte, not a truncating memcpy.
+    if (f.vt == KILN_CV_INT && f.bytes > 0 && f.bytes < 8) {
+        const double n = as_double(v);
+        const double hi = std::ldexp(1.0, static_cast<int>(f.bytes * 8 - (f.is_signed ? 1 : 0)));
+        const double lo = f.is_signed ? -hi : 0;
+        if (!std::isfinite(n) || n < lo || n >= hi) return *why = "integer does not fit the reflected storage", false;
+    }
     if (f.vt == KILN_CV_TIME) {  // as refl.cpp: a time value's nanoseconds, else seconds as given
         const int64_t ns = v.type == KILN_CV_TIME && v.f == 0 ? v.i : static_cast<int64_t>(std::llround(as_double(v) * 1e9));
         std::memcpy(bytes, &ns, 8);

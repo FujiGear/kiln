@@ -1475,11 +1475,35 @@ void knowledge_rewards(const std::string& dir) {
     check(result.fields.at({"knowledge", "game:knowledge_00000063", "skillPoints"}).result == Value::integer(4), "well +1 at registry stage");
 }
 
+void balance_knowledge_families(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::GameKnowledgeResource", g(778), {{"skillPoints", json::array({
+        {{"knowledgeId", {{"id", {{"value", 11}}}}}, {"amount", 99}},
+        {{"knowledgeId", {{"id", {{"value", 22}}}}}, {"amount", 1}},
+        {{"knowledgeId", {{"id", {{"value", 33}}}}}, {"amount", 7}}})}});
+    f.view.add("keen::GameKnowledgeQueryResourceDb", g(779), {{"queries", json::array({
+        {{"actions", json::array({{{"type", "Knowledge"}, {"name", "additional_skillpoint_01"}, {"query", {{"knowledgeOrQueryId", {{"value", 11}}}}}},
+                                  {{"type", "Knowledge"}, {"name", "well_03"}, {"query", {{"knowledgeOrQueryId", {{"value", 22}}}}}}})}}})}});
+    check(f.val("knowledge", "game:knowledge_0000000b", "kind") == Value::text("shroudRoot"), "root classification is independent of its changed 99-point amount");
+    check(f.val("knowledge", "game:knowledge_00000016", "kind") == Value::text("elixirWell"), "one-point well stays a well");
+    check(f.val("knowledge", "game:knowledge_00000021", "kind") == Value::text("shroudRoot"), "unnamed legacy SkillPointUnlock stays a root");
+    check(f.val("balance", "game:balance", "skillPoints.shroudRoot") == Value::integer(99), "balance root reward is read from knowledge, not BalancingTable");
+    check(f.val("balance", "game:balance", "skillPoints.elixirWell") == Value::integer(1), "balance well reward uses named well flag, not amount");
+    Batch b; std::vector<Refusal> refused; std::string err;
+    const json doc = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"edits", json::array({
+        {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPoints.shroudRoot"}, {"op", 2}},
+        {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPoints.elixirWell"}, {"op", 4}}})}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "balance reward fields parse");
+    ModInput mod; mod.id = "testmod"; mod.batches.push_back(b);
+    const auto need = model::needs_of(f.schema, {mod});
+    check(need.fields.at("knowledge").count("kind") && need.fields.at("knowledge").count("skillPoints"), "a data-only balance pack prepares knowledge classification and per-entry bases too");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"knowledge_rewards", knowledge_rewards}, {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"balance_knowledge_families", balance_knowledge_families}, {"knowledge_rewards", knowledge_rewards}, {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

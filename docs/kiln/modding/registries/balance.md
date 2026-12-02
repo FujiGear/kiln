@@ -4,7 +4,7 @@
 
 The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).
 
-Schema version 0.1.4, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.5, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -34,6 +34,7 @@ Groups of fields:
 - `fishing.normal`: The fishing fight at the difficulty normal.
 - `fishing.hard`: The fishing fight at the difficulty hard.
 - `fishing.veryHard`: The fishing fight at the difficulty very hard.
+- `skillPoints`: Startup skill-point rewards for roots and wells. Per-entry knowledge reward edits take precedence.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -106,6 +107,8 @@ Groups of fields:
 | `fishing.veryHard.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
 | `fishing.veryHard.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
 | `fishing.veryHard.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
+| `skillPoints.shroudRoot` | int 0..255 | restart | number | 0.1.5 | mapped | restart | Skill points from every Shroud Root. Classified from the game data, never the current point amount. Per-entry knowledge.skillPoints edits win over this family setting. Relative operations apply to each reward independently. |
+| `skillPoints.elixirWell` | int 0..255 | restart | number | 0.1.5 | mapped | restart | Skill points from every Elixir Well. Classified from the game data, never the current point amount. Per-entry knowledge.skillPoints edits win over this family setting. Relative operations apply to each reward independently. |
 
 ## Other names
 
@@ -143,6 +146,30 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
   since 0.2.0-dev.32: Kiln writes its values through this registry's mapping when that gives the game the same bytes
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);
   [gear rules guide](../gear-rules.md)).
+
+### Root and well skill-point rewards
+
+`skillPoints.shroudRoot` and `skillPoints.elixirWell` apply to every reward of that family in the game's knowledge
+resource; `skillPointsPerLevel` controls levels. These are restart fields, applied to the served copy before the join check.
+For **2 / 4 / 3**, use the data-only `mods/samples/SkillPointRewards` pack:
+
+```json
+{"format":1,"registry":{"alter":[
+  {"registry":"balance","select":"game:balance","field":"skillPoints.shroudRoot","op":2},
+  {"registry":"balance","select":"game:balance","field":"skillPoints.elixirWell","op":4},
+  {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":3}
+]}}
+```
+
+Kind comes from the game's knowledge query names and flag ids, **not the current amount**: `additional_skillpoint_NN` and
+`plant_N` are roots, whole `well_NN` flags are wells. The unnamed legacy root entries remain roots. A `well_15.N` plant alias
+is not a whole-well reward. Changing the amounts in another loader does not change this classification.
+
+**Precedence:** family controls compose in normal mod order. Every per-entry `knowledge.skillPoints` edit is above the
+family controls for that entry, regardless of which pack comes first. Relative per-entry edits read the family result.
+A family operation is atomic: if any matching reward cannot hold its result, that family edit is refused, not half-applied.
+The family value is a representative reward value; use the knowledge view for authoritative per-entry values when they differ.
+Both server and clients need the same pack and a restart.
 
 ## Edit it from C#
 

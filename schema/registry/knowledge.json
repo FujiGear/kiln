@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "knowledge",
   "typeName": "KnowledgeReward",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Skill-point rewards attached to the character knowledge flags, including Shroud Roots and Elixir Wells. Values are served before the world loads and the join check runs.",
@@ -22,6 +22,18 @@
       "ops": "number",
       "doc": "Points contributed while the character owns this knowledge flag. Changing a reward recalculates existing characters too; lowering the total below their spent points can fail the join check. Kiln sums rewards in 32 bits.",
       "joinedClient": "restart"
+    },
+    "kind": {
+      "type": "enum",
+      "typeName": "KnowledgeRewardKind",
+      "values": [
+        "shroudRoot",
+        "elixirWell"
+      ],
+      "readOnly": true,
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The reward family from the game-authored knowledge names. Named whole wells are Elixir Wells; additional skill-point plants and the unnamed legacy root rewards are Shroud Roots. Independent of skillPoints."
     }
   },
   "entry": {

@@ -734,6 +734,36 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
 // copy holds now, written where it differs. *outcomes: what each field became (or why it was not written).
 size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
              std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    if (std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.family; })) {
+        // Family controls are a lower band than every per-entry override, irrespective of mod order. Each family is
+        // all-or-nothing: relative operations on unequal starting rewards must not leave a half-written family.
+        size_t written = 0;
+        std::set<FieldRef> done;
+        for (const auto& field : rb.fields) {
+            if (!field.family || !done.insert(field.field).second) continue;
+            stage::BootResource group = rb;
+            group.fields.clear();
+            for (auto f : rb.fields) if (f.family && f.field == field.field) { f.family = false; group.fields.push_back(std::move(f)); }
+            auto candidate = *copy;
+            std::vector<stage::BootOutcome> out;
+            std::vector<std::string> group_notes;
+            const size_t n = write(key, type_name, &candidate, group, &out, &group_notes);
+            const auto failed = std::find_if(out.begin(), out.end(), [](const auto& o) { return !o.ok; });
+            if (failed != out.end() || out.empty()) {
+                outcomes->push_back({field.field, false, {}, failed == out.end() ? "the reward family wrote no entries" : failed->why});
+            } else {
+                *copy = std::move(candidate); written += n;
+                auto control = out.front(); control.field = field.field;
+                outcomes->push_back(std::move(control));
+                for (auto& reward : out) if (!(reward.field == field.field)) outcomes->push_back(std::move(reward));
+                notes->insert(notes->end(), group_notes.begin(), group_notes.end());
+            }
+        }
+        stage::BootResource per_entry = rb;
+        std::erase_if(per_entry.fields, [](const auto& f) { return f.family; });
+        written += write(key, type_name, copy, per_entry, outcomes, notes);
+        return written;
+    }
     std::vector<const stage::BootField*> fields;
     for (const stage::BootField& f : rb.fields) {
         if (!side_available(f.spec.side, rb.side) || (f.reg && !side_available(f.reg->entries.side, rb.side))) {
@@ -759,7 +789,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
     for (const stage::BootField* fp : order) {
         const stage::BootField& f = *fp;
         stage::BootOutcome o;
-        o.field = f.field;
+        o.field = f.target.registry.empty() ? f.field : f.target;
         // An entry that is one element of its resource's list (entries kind array: the materials' configs, recipes): its rows'
         // paths are the element's, found under "<array>[<element>]." in the copy; a single or resource entry's are the
         // resource's own, as before.

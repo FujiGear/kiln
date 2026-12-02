@@ -120,8 +120,8 @@ int main() {
         // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields);
         // reg-abilities: abilities 0.1.2 (event lists); abil-range: abilities 0.1.3 (timing.* and length up to the keen::Time range);
         // cstock-live step 2: storage 0.1.1 (craftingStock applies now through the crafting stock overlay)
-        CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.4" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
-                            : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" || n == "storage" ? "0.1.1" : "0.1.0") &&
+        CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.5" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
+                            : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" || n == "storage" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }

@@ -20,6 +20,30 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);
   [gear rules guide](../gear-rules.md)).
 
+### Root and well skill-point rewards
+
+`skillPoints.shroudRoot` and `skillPoints.elixirWell` apply to every reward of that family in the game's knowledge
+resource; `skillPointsPerLevel` controls levels. These are restart fields, applied to the served copy before the join check.
+For **2 / 4 / 3**, use the data-only `mods/samples/SkillPointRewards` pack:
+
+```json
+{"format":1,"registry":{"alter":[
+  {"registry":"balance","select":"game:balance","field":"skillPoints.shroudRoot","op":2},
+  {"registry":"balance","select":"game:balance","field":"skillPoints.elixirWell","op":4},
+  {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":3}
+]}}
+```
+
+Kind comes from the game's knowledge query names and flag ids, **not the current amount**: `additional_skillpoint_NN` and
+`plant_N` are roots, whole `well_NN` flags are wells. The unnamed legacy root entries remain roots. A `well_15.N` plant alias
+is not a whole-well reward. Changing the amounts in another loader does not change this classification.
+
+**Precedence:** family controls compose in normal mod order. Every per-entry `knowledge.skillPoints` edit is above the
+family controls for that entry, regardless of which pack comes first. Relative per-entry edits read the family result.
+A family operation is atomic: if any matching reward cannot hold its result, that family edit is refused, not half-applied.
+The family value is a representative reward value; use the knowledge view for authoritative per-entry values when they differ.
+Both server and clients need the same pack and a restart.
+
 ## Edit it from C#
 
 ```csharp

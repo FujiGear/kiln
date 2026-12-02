@@ -622,6 +622,7 @@ struct Runner::Impl {
     std::vector<Refusal> pre_refused;
     std::vector<Refusal> outside;                    // every refusal made outside compose (the live back-end keeps them on a reload)
     std::map<FieldRef, FieldOutcome> boot_fields;    // restart fields as the boot back-end wrote them
+    std::map<FieldRef, Value> reward_values;         // implicit family targets and their later explicit writes, for resolved reads
     std::map<std::string, std::string> ids;
     std::map<std::string, uint32_t> nums;
     std::set<std::string> decoded;
@@ -2645,6 +2646,27 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (rows.empty()) continue;
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs->field(ref.field);
+        if (row->second.conv == "knowledgeRewards") {
+            const auto knowledge = d.rm.registries.find("knowledge");
+            const auto entries = base.registries.find("knowledge");
+            if (knowledge == d.rm.registries.end() || entries == base.registries.end()) continue;
+            const auto amount = knowledge->second.rows.find("skillPoints");
+            if (amount == knowledge->second.rows.end()) continue;
+            for (const auto& reward : entries->second) {
+                const auto kind = reward.fields.find("kind"), original = reward.fields.find("skillPoints");
+                if (kind == reward.fields.end() || kind->second.kind != Value::Text || kind->second.t != row->second.config || original == reward.fields.end()) continue;
+                const FieldRef target{"knowledge", reward.id, "skillPoints"};
+                const auto* location = place_of(target);
+                if (!location || element_of(target) < 0) continue;
+                const auto& [key, type] = *location;
+                auto resource = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &key, sizeof key) == 0; });
+                if (resource == boot.end()) { boot.push_back({key, type, {}, {}}); resource = boot.end() - 1; resource->side = d.env.side; }
+                auto family_rows = rows;
+                for (auto& writer : family_rows) writer.game_base = original->second;
+                resource->fields.push_back({ref, &knowledge->second, &amount->second, *f, std::move(family_rows), element_of(target), true, target});
+            }
+            continue;
+        }
         const auto& [ekey, etype] = *place_of(ref);
         auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &ekey, sizeof b.key) == 0; });
         if (it == boot.end()) {
@@ -2930,7 +2952,9 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             return d.personal_docs.count(who) != 0 || d.personal_edits.count({mod, source}) != 0;
         };
         auto personal_row = [&](const ChainRow& c) { return personal(c.mod, c.who, c.source); };
+        d.reward_values.clear();
         for (const BootOutcome& o : outcomes) {
+            if (o.ok && o.field.registry == "knowledge" && o.field.field == "skillPoints") d.reward_values[o.field] = o.written;
             auto fo = d.result.fields.find(o.field);
             if (fo == d.result.fields.end()) continue;
             if (o.ok) {
@@ -3513,6 +3537,7 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
     if (view == 2) {
         for (const EntryRef& e : d_->result.removed)
             if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
+        if (const auto it = d_->reward_values.find(ref); it != d_->reward_values.end()) return give(it->second);
         if (const auto it = d_->result.fields.find(ref); it != d_->result.fields.end()) return give(it->second.result);
         if (const auto entry = d_->result.definitions.find({registry, ref.id}); entry != d_->result.definitions.end()) {
             const auto value = entry->second.values.find(field);

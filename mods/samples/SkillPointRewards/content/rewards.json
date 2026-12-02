@@ -3,25 +3,15 @@
   "registry": {
     "alter": [
       {
-        "registry": "knowledge",
-        "select": {
-          "id": "*",
-          "where": {
-            "skillPoints": 1
-          }
-        },
-        "field": "skillPoints",
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPoints.shroudRoot",
         "op": 2
       },
       {
-        "registry": "knowledge",
-        "select": {
-          "id": "*",
-          "where": {
-            "skillPoints": 3
-          }
-        },
-        "field": "skillPoints",
+        "registry": "balance",
+        "select": "game:balance",
+        "field": "skillPoints.elixirWell",
         "op": 4
       },
       {

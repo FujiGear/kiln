@@ -26,9 +26,29 @@ public sealed partial class KnowledgeRewardEntry : IRegistryEntry
     /// <summary>Points contributed while the character owns this knowledge flag. Changing a reward recalculates existing characters too; lowering the total below their spent points can fail the join check. Kiln sums rewards in 32 bits.</summary>
     [RegistryField("knowledge.skillPoints", RegistryApplies.Restart, JoinedClient = "restart")]
     public int SkillPoints { get => RegistryCells.Int(_c, KnowledgeRewardFields.SkillPoints, _i); set => RegistryCells.Set(_c, KnowledgeRewardFields.SkillPoints, _i, value); }
+
+    /// <summary>The reward family from the game-authored knowledge names. Named whole wells are Elixir Wells; additional skill-point plants and the unnamed legacy root rewards are Shroud Roots. Independent of skillPoints.</summary>
+    [RegistryField("knowledge.kind", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public KnowledgeRewardKind Kind => (KnowledgeRewardKind)RegistryCells.Enum(_c, KnowledgeRewardFields.Kind, _i, KnowledgeRewardKindNames.All);
+}
+
+/// <summary>The reward family from the game-authored knowledge names. Named whole wells are Elixir Wells; additional skill-point plants and the unnamed legacy root rewards are Shroud Roots. Independent of skillPoints.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/knowledge.md")]
+public enum KnowledgeRewardKind
+{
+    /// <summary>shroudRoot</summary>
+    ShroudRoot = 0,
+    /// <summary>elixirWell</summary>
+    ElixirWell = 1,
+}
+
+internal static class KnowledgeRewardKindNames
+{
+    internal static readonly string[] All = { "shroudRoot", "elixirWell" };
 }
 
 internal static class KnowledgeRewardFields
 {
     internal const int SkillPoints = 0x00350001;
+    internal const int Kind = 0x00350002;
 }

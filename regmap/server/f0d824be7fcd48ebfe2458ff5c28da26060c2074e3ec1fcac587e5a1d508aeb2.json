@@ -1021,6 +1021,7 @@
     "keen::BuildingTerraformingConfig": "0xee1f5940",
     "keen::DefaultLootLabelCollectionResource": "0x8172ce2d",
     "keen::DefaultLootSettingsResource": "0xaea7808e",
+    "keen::GameKnowledgeQueryResourceDb": "0xb2fce251",
     "keen::GameKnowledgeResource": "0x736b333d",
     "keen::GameSettingsPresetsResource": "0x215742cf",
     "keen::ItemInfo": "0x07009d37",
@@ -1049,7 +1050,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof (2026-12-01 03:22:48Z): first build (no reflection diff); formulas 10/10; round trip 458/473 fields; ids 0 kept, 30798 added, 0 removed, 0 GUID changes; rows ok 457/473 (16 unproven); knowledge.skillPoints: reflected resource/entry/id/byte range checked on this exe; 2/4/3 served-copy rewards and actual LoginCheck lab, with a recipe record",
+  "proof": "kilnctl regproof (2026-12-01 03:22:48Z): first build (no reflection diff); formulas 10/10; round trip 458/473 fields; ids 0 kept, 30798 added, 0 removed, 0 GUID changes; rows ok 457/473 (16 unproven); knowledge.skillPoints: reflected resource/entry/id/byte range checked on this exe; 2/4/3 served-copy rewards and actual LoginCheck lab, with a recipe record; knowledge.kind and balance.skillPoints.{shroudRoot,elixirWell}: named-query links and backing byte range reflected on this exe, amount-independent classification; balance-only 2/4/3 served-copy rewards and actual LoginCheck lab on server 27054986 with a recipe record; other builds have matching resource/query layouts",
   "provenBy": "lab",
   "reasons": {
     "abilities.costs[].fuel": "no lab round trip of it on this build yet",
@@ -1070,7 +1071,7 @@
     "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "7e0b87a6ff99e3ffc25abf1580ce83d4f62a39a3185de6e21c294faf08c7e002",
+  "regmapDigest": "3746b259e2b08ae058e08dbc12489680d94243f075c5509cf36b6e32e7b50159",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -1168,6 +1169,8 @@
     "balance.rarityDurability.uncommon": "ok",
     "balance.salvage.end": "ok",
     "balance.salvage.start": "ok",
+    "balance.skillPoints.elixirWell": "ok",
+    "balance.skillPoints.shroudRoot": "ok",
     "balance.skillPointsPerLevel": "ok",
     "balance.socketChance.common": "ok",
     "balance.socketChance.epic": "ok",
@@ -1421,6 +1424,7 @@
     "items.staminaCost": "ok",
     "items.toolWear": "ok",
     "items.visualTemplate": "ok",
+    "knowledge.kind": "ok",
     "knowledge.skillPoints": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",

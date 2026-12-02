@@ -1119,7 +1119,7 @@
     },
     "balance": {
       "id": 5,
-      "version": "0.1.4",
+      "version": "0.1.5",
       "since": "0.1.0",
       "history": [
         {
@@ -1136,6 +1136,9 @@
         },
         {
           "version": "0.1.4"
+        },
+        {
+          "version": "0.1.5"
         }
       ],
       "fields": {
@@ -1825,6 +1828,28 @@
           "readOnly": false,
           "min": 0,
           "max": 1000
+        },
+        "skillPoints.shroudRoot": {
+          "id": 70,
+          "since": "0.1.5",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "restart",
+          "min": 0,
+          "max": 255
+        },
+        "skillPoints.elixirWell": {
+          "id": 71,
+          "since": "0.1.5",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "restart",
+          "min": 0,
+          "max": 255
         }
       },
       "retired": {}
@@ -8519,11 +8544,14 @@
     },
     "knowledge": {
       "id": 53,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -8537,6 +8565,19 @@
           "joinedClient": "restart",
           "min": 0,
           "max": 255
+        },
+        "kind": {
+          "id": 2,
+          "since": "0.1.1",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "values": [
+            "shroudRoot",
+            "elixirWell"
+          ]
         }
       },
       "retired": {}

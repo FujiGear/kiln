@@ -4,7 +4,7 @@
 
 Skill-point rewards attached to the character knowledge flags, including Shroud Roots and Elixir Wells. Values are served before the world loads and the join check runs.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.KnowledgeRewardEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.KnowledgeRewardEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -21,6 +21,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
 | `skillPoints` | int 0..255 | restart | number | 0.1.0 | mapped | restart | Points contributed while the character owns this knowledge flag. Changing a reward recalculates existing characters too; lowering the total below their spent points can fail the join check. Kiln sums rewards in 32 bits. |
+| `kind` | enum (shroudRoot, elixirWell) | restart | read-only | 0.1.1 | mapped | serverOnly | The reward family from the game-authored knowledge names. Named whole wells are Elixir Wells; additional skill-point plants and the unnamed legacy root rewards are Shroud Roots. Independent of skillPoints. |
 
 ## Entries
 
@@ -31,7 +32,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 ## Edit it from a data pack
 
 Use `registry.alter` with registry `knowledge`, field `skillPoints`, and a flag id such as `game:knowledge_00ec3c3e`.
-The ids are enumerated from this game build, not a fixed list. `*` selects every skill-point reward. Numeric operations
+The ids are enumerated from this game build, not a fixed list. The read-only `kind` is derived from the game's named knowledge queries, independent of the reward amount. `*` selects every skill-point reward. Numeric operations
 (`set`, `add`, `mul`, `min`, `max`) use the ordinary registry composition rules.
 
 ## Edit it from C#
@@ -44,7 +45,7 @@ The `knowledge` view lists this build's reward flags and their effective `skillP
 
 ## Worked example
 
-`mods/samples/SkillPointRewards` sets Shroud Roots to 2, Elixir Wells to 4, and level-ups to 3. It selects the vanilla reward amounts 1 and 3, and contains no flag list.
+`mods/samples/SkillPointRewards` uses `balance.skillPoints.shroudRoot = 2`, `balance.skillPoints.elixirWell = 4`, and `balance.skillPointsPerLevel = 3`. A per-entry `knowledge.skillPoints` edit always wins over these family controls, regardless of pack order. Several per-entry edits retain normal registry layering.
 
 ## In multiplayer
 

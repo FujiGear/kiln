@@ -447,3 +447,12 @@ something. It is not under `common/`, so it is not part of `regmapDigest`: an ed
 Deltas only (identifiers, never a list of the game's names or values); an empty or missing file is valid, and every name
 without a row is the derived one (`registry/views.h`). A file that does not read is not used (kiln.log says why). Shipped beside
 `common/` (tools/package/stage.sh, tools/deploy-server.sh) when it exists.
+
+### Skill-point family conversions
+
+`knowledgeKind` classifies `SkillPointUnlock` entries using `GameKnowledgeQueryResourceDb` action name/id links. Whole
+`well_NN` flags are wells; `additional_skillpoint_NN`, `plant_N`, and the unnamed legacy entries of the root-reward table
+are roots. Amounts are never classification inputs. `knowledgeRewards` is a balance family control whose storage is in
+`GameKnowledgeResource`, not `BalancingTable`: the stage expands its rows to the classified entries. The boot writer
+commits a family atomically, then applies all per-entry knowledge edits above it. Cached plans retain the knowledge
+entries and their places. The mapping proof checks both resources and their reflected member paths on each build.
