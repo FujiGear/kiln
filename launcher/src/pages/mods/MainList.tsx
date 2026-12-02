@@ -6,7 +6,8 @@
 // All on and All off live only in that menu (HadToRegister 12-01: "All off (35)" wrapped right above "Add mods" and one
 // misclick switched every mod off), with "Restore the mod set from before …" for the profile's last bulk switches
 // (shell/mods.ts keepModSet). The links never wrap one by one: what does not fit goes into the menu, Add mods never; the
-// menu's button then names them, with an ember dot, and pulses when one newly goes in (./barMore.tsx, HadToRegister 12-02).
+// menu's button then names them, with an ember dot, and a link that leaves or comes back flies: the genie (./barMore.tsx,
+// ./barGenie.ts; HadToRegister 12-02).
 // A bulk switch's Undo shows at once under the bar, and only there (HadToRegister 12-01). It scrolls inside the page.
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
@@ -40,7 +41,7 @@ import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { formatLocale, useT } from "../../i18n";
-import { MoreIcon, moreLabel, useMorePulse } from "./barMore";
+import { MoreDot, moreLabel, useBarGenie } from "./barMore";
 
 /** More rows than this: the filter shows. */
 const FILTER_FROM = 6;
@@ -365,7 +366,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
   const inMenu = links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b));
   const moreName = moreLabel(t, inMenu.map((l) => (l === "updates" ? t("mods.list.checkUpdates") : linkText(l))));
-  const morePulse = useMorePulse(links, inMenu);
+  const fxEl = useRef<HTMLCanvasElement>(null);
+  useBarGenie({ bar: barEl, acts: actsEl, measure: measureEl, fx: fxEl }, links, inline);
   const runUpdates = () => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); };
   const to: Record<Exclude<BarLink, "updates">, string> = { order: "/mods/order", engines: "/mods/engines", catalog: "/catalog" };
   const barLink = (l: BarLink): ReactNode => l === "updates"
@@ -416,6 +418,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
       <div ref={barEl} className="k-mods-bar">
+        <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
         {many && (
           <div className="k-mods-find">
             <WellInput label={t("mods.list.filter")} compact value={text} onChange={(e) => setText(e.target.value)} onClear={() => setText("")} wellStyle={{ flex: "1 1 130px", maxWidth: 250 }}
@@ -431,7 +434,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <FolderNotesButton gameId={game.id} />
           <RecentAddsButton />
           <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
-          {moreItems.length > 0 && <Menu label={moreName} icon={<MoreIcon inMenu={inMenu.length} pulse={morePulse.pulse} onPulseEnd={morePulse.done} />} buttonClass="k-mods-more" size="s" items={moreItems} />}
+          {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
         </div>
         <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
           {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}

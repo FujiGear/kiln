@@ -222,16 +222,18 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods-acts { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
 .k-mods-acts > * { flex: none; }
 .k-mods-measure { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; display: flex; gap: 14px; white-space: nowrap; }
-/* the More button with bar links in its menu (pages/mods/barMore.tsx): an ember dot, and twice an ember ring when a link
-   newly goes in; both over the button, so the bar's fit measures the same width */
+/* the More button with bar links in its menu (pages/mods/barMore.tsx): an ember dot over it, so the bar's fit measures
+   the same 32 px; held back while the first link's ember flies in, then it pops in */
 .k-mods-more { position: relative; }
-.k-more-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--k-ember-400); pointer-events: none; }
-.k-more-pulse { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; animation: k-more-pulse .75s ease-out 2; }
-@keyframes k-more-pulse {
-  0% { opacity: .95; box-shadow: 0 0 0 0 var(--k-ember-500), inset 0 0 0 1.5px var(--k-ember-400); }
-  100% { opacity: 0; box-shadow: 0 0 0 8px var(--k-ember-500), inset 0 0 0 1.5px var(--k-ember-400); }
-}
-@media (prefers-reduced-motion: reduce) { .k-more-pulse { display: none; } }
+.k-more-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--k-ember-500);
+  box-shadow: 0 0 8px var(--k-ember-500); pointer-events: none; transition: opacity .2s, transform .35s cubic-bezier(.3, 1.8, .5, 1); }
+.k-more-dot[data-wait] { opacity: 0; transform: scale(0); transition: none; }
+/* the genie (pages/mods/barGenie.ts): its canvas lies over the links' row only (BarGenie sizes it each frame), under the
+   links and the More button */
+.k-mods-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; visibility: hidden; }
+.k-mods-acts { position: relative; z-index: 1; }
+/* reduced motion: nothing flies and the dot is simply there (BarGenie ends a flight as it is turned on; this backs it up) */
+@media (prefers-reduced-motion: reduce) { .k-mods-fx { display: none; } .k-more-dot { transition: none; } }
 /* a bulk switch's Undo, at once, right under the bar it was made from */
 .k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
   background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }

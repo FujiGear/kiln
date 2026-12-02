@@ -1,10 +1,13 @@
 // The main list's More button while bar links are in its menu (HadToRegister 12-02): its name and tooltip say which
-// ("More: Engines, Catalog"), a small ember dot sits on it, and when a link newly goes into the menu it pulses twice in the
-// ember accent, then keeps the dot. Nothing extra while every link is on the bar; under prefers-reduced-motion the dot
-// without the pulse. Both are drawn over the button (absolute), so the bar's fit (MainList useBarFit) measures the same.
-import { MoreHorizontal } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+// ("More: Engines, Catalog") and a small ember dot sits on it. A link that leaves the bar or comes back flies: the
+// genie (./barGenie.ts), drawn on a canvas under the links' row (MainList renders it in the bar; BarGenie lays it over
+// the actions group each frame, so nothing is drawn over the filter row or the page). On arrival the button nudges and
+// glows once, then keeps its dot. Under prefers-reduced-motion: the dot and the name, nothing flies (turned on
+// mid-flight, every flight ends at once, and nothing plays again when motion comes back). The dot is drawn over the
+// button (absolute) and the nudge is a transform, so the bar's fit (MainList useBarFit) measures the same 32 px.
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { currentLocale, type TFunction } from "../../i18n";
+import { GenieEngine, GenieWatch, GLIDE, STAGGER_MS, withAlpha, type Box, type GenieHost, type Moves, type Palette, type Sprite } from "./barGenie";
 
 /** The More button's name (its tooltip and its menu's name too): the plain one with every link on the bar, else
  *  "More: …" naming the links in the menu, in the bar's order. */
@@ -13,66 +16,270 @@ export function moreLabel(t: TFunction, inMenu: readonly string[]): string {
   return t("mods.list.moreLinks", { links: new Intl.ListFormat(currentLocale(), { style: "short", type: "unit" }).format(inMenu) });
 }
 
-/** Follows the bar, one call per painted bar (`links`: the bar's links, `inMenu`: those in the menu), and says when the
- *  button pulses: a link is in the menu that was not at the last call. Not at the first call (the bar as it opened), not
- *  when links only came back to the bar or nothing changed, not when the bar's links themselves changed (the list's mods
- *  or the Nexus catalog came in: Check for updates shows with the first mod, so opening Play can push Catalog in), and
- *  never under reduced motion. */
-export function overflowWatch(): (links: readonly string[], inMenu: readonly string[], reducedMotion: boolean) => boolean {
-  let last: { links: string; inMenu: readonly string[] } | null = null;
-  return (links, inMenu, reducedMotion) => {
-    const before = last;
-    last = { links: links.join("\n"), inMenu: [...inMenu] };
-    return !reducedMotion && before !== null && before.links === last.links && inMenu.some((l) => !before.inMenu.includes(l));
-  };
+/** The ember dot on the More button, while bar links are in its menu. */
+export function MoreDot({ inMenu }: { inMenu: number }) {
+  return inMenu > 0 ? <span className="k-more-dot" aria-hidden="true" /> : null;
 }
 
 const MOTION = "(prefers-reduced-motion: reduce)";
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.(MOTION).matches;
+/** The canvas reaches this far above and below the links' row (the filter row is 6 px above it when the bar wraps). */
+const REACH = 3;
+/** Room around a link's text in its pictures (the ember glow of its letters). */
+const PAD = 6;
+/** The arrival's glow starts this long after the nudge. */
+const GLOW_DELAY = 260;
 
-export interface MorePulse {
-  /** Each pulse's own number: a new one starts the animation again. */
-  n: number;
-  /** One plays now. */
-  on: boolean;
+export interface GenieRefs {
+  bar: RefObject<HTMLDivElement | null>;
+  /** The actions group: the links (data-link) and the More button (.k-mods-more). */
+  acts: RefObject<HTMLDivElement | null>;
+  /** The hidden copies of every link (data-link), for their text and font. */
+  measure: RefObject<HTMLDivElement | null>;
+  fx: RefObject<HTMLCanvasElement | null>;
 }
 
-/** The pulse for the bar's `links` and those of them `inMenu` now. The bar fits itself one step per render before the
- *  frame is painted, and a link that just appeared can sit in the menu for one of those steps, so the bar is read once at
- *  the next frame: a step nobody saw, or a resize that changes nothing, does not pulse. */
-export function useMorePulse(links: readonly string[], inMenu: readonly string[]): { pulse: MorePulse; done: () => void } {
-  const all = links.join("\n"), key = inMenu.join("\n");
-  const watch = useRef<ReturnType<typeof overflowWatch> | null>(null);
-  const [pulse, setPulse] = useState<MorePulse>({ n: 0, on: false });
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      watch.current ??= overflowWatch();
-      if (watch.current(all ? all.split("\n") : [], key ? key.split("\n") : [], reducedMotion())) setPulse((p) => ({ n: p.n + 1, on: true }));
-      // every link back on the bar takes a pulse still playing with it (its end never comes)
-      else if (!key) setPulse((p) => (p.on ? { ...p, on: false } : p));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [all, key]);
-  const done = useCallback(() => setPulse((p) => (p.on ? { ...p, on: false } : p)), []);
-  // reduced motion turned on while a pulse plays: the CSS stops it (no end event comes), so it ends here, or turning
-  // motion back on would play it again
-  useEffect(() => {
-    const q = typeof window === "undefined" ? undefined : window.matchMedia?.(MOTION);
-    if (!q?.addEventListener) return;
-    const changed = () => { if (q.matches) done(); };
-    q.addEventListener("change", changed);
-    return () => q.removeEventListener("change", changed);
-  }, [done]);
-  return { pulse, done };
+const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
+
+/** The genie on one bar: what flies when (GenieWatch), the flights (GenieEngine), and the page side of both. Places are
+ *  kept relative to the bar, as last seen (a link that leaves is drawn from where it was), and turned into page
+ *  coordinates when drawn, so a list that scrolls or a bar that moves takes them along. */
+export class BarGenie implements GenieHost {
+  readonly watch = new GenieWatch();
+  readonly engine = new GenieEngine(this);
+  private places = new Map<string, Box>();
+  private baselines = new Map<string, number>();
+  private glides = new Map<string, Animation>();
+  private nudge: Animation | null = null;
+  private glow: Animation | null = null;
+  private settle = 0;
+  /** When the next link into the menu may set off: links leaving in one jump go one after another, also when the bar
+   *  fits itself over several commits (one link a commit). */
+  private nextInto = 0;
+
+  constructor(private refs: GenieRefs) {}
+
+  private linkEl(id: string) {
+    return this.refs.acts.current?.querySelector<HTMLElement>(`[data-link="${id}"]`) ?? null;
+  }
+  private moreEl() {
+    return this.refs.acts.current?.querySelector<HTMLElement>(".k-mods-more") ?? null;
+  }
+
+  /** A commit of the bar: flies what changed (when it is news), then notes where everything is. */
+  commit(links: readonly string[], inline: readonly string[]): void {
+    const moves = this.watch.commit({ links, inline }, reducedMotion());
+    if (this.watch.waiting && !this.settle) this.settle = requestAnimationFrame(() => { this.settle = 0; this.watch.painted(); });
+    if (moves.into.length || moves.out.length) this.play(moves, inline);
+    this.record();
+  }
+
+  /** Notes each bar link's place as seen now (a gliding link where it is drawn). */
+  record(): void {
+    const bar = this.refs.bar.current, acts = this.refs.acts.current;
+    if (!bar || !acts) return;
+    const b = bar.getBoundingClientRect();
+    for (const el of acts.querySelectorAll<HTMLElement>("[data-link]")) {
+      const id = el.dataset.link!, r = el.getBoundingClientRect();
+      this.places.set(id, { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height });
+      if (!this.baselines.has(id)) this.baselines.set(id, baselineIn(el));
+    }
+  }
+
+  private placed(id: string): (() => Box | null) | null {
+    const rel = this.places.get(id);
+    if (!rel) return null;
+    return () => {
+      const b = this.refs.bar.current?.getBoundingClientRect();
+      return b ? { ...rel, left: b.left + rel.left, top: b.top + rel.top } : null;
+    };
+  }
+
+  private play(moves: Moves, inline: readonly string[]): void {
+    // the links that stay wait, then glide from where they were seen
+    for (const id of inline) {
+      const el = this.linkEl(id), was = this.placed(id)?.();
+      if (!el || !was || moves.out.includes(id)) continue;
+      this.glides.get(id)?.cancel();
+      const dx = was.left - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 0.5) continue;
+      const a = el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { ...GLIDE, fill: "backwards" });
+      this.glides.set(id, a);
+      a.onfinish = () => { if (this.glides.get(id) === a) this.glides.delete(id); };
+    }
+    let flew = false;
+    for (const id of moves.into) {
+      const from = this.placed(id);
+      if (!from) continue;
+      const now = performance.now(), at = Math.max(now, this.nextInto);
+      this.nextInto = at + STAGGER_MS;
+      this.engine.fly(id, 1, from, at - now);
+      flew = true;
+    }
+    // the first link into an empty menu: the dot shows when its ember arrives
+    if (flew && moves.menuWasEmpty) {
+      const dot = this.refs.acts.current?.querySelector<HTMLElement>(".k-more-dot");
+      if (dot) dot.dataset.wait = "";
+    }
+    for (const id of moves.out) this.engine.fly(id, -1, () => this.link(id));
+  }
+
+  /** Reduced motion turned on, or the list goes: every flight, glide and glow ends now, the links and the dot show. */
+  still(): void {
+    this.engine.cancel();
+    for (const a of this.glides.values()) a.cancel();
+    this.glides.clear();
+    this.nudge?.cancel();
+    this.glow?.cancel();
+    this.nudge = this.glow = null;
+    const dot = this.refs.acts.current?.querySelector<HTMLElement>(".k-more-dot");
+    if (dot) delete dot.dataset.wait;
+  }
+
+  /** The list goes (also a StrictMode remount): `still`, and no frame is awaited any more. */
+  stop(): void {
+    this.still();
+    if (this.settle) cancelAnimationFrame(this.settle);
+    this.settle = 0;
+  }
+
+  // ---- GenieHost ----
+
+  more(): Box | null {
+    const el = this.moreEl();
+    return el ? boxOf(el.getBoundingClientRect()) : null;
+  }
+
+  link(id: string): Box | null {
+    const el = this.linkEl(id);
+    return el ? boxOf(el.getBoundingClientRect()) : null;
+  }
+
+  sprite(id: string, box: Box): Sprite | null {
+    const m = this.refs.measure.current?.querySelector<HTMLElement>(`[data-link="${id}"]`);
+    const text = m?.textContent;
+    if (!m || !text) return null;
+    const cs = getComputedStyle(m), tokens = getComputedStyle(this.refs.bar.current ?? m);
+    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const base = this.baselines.get(id) ?? baselineIn(m);
+    // the real link's underline: its colour, offset from the baseline, and thickness
+    const line = { color: cs.textDecorationColor, offset: parseFloat(cs.textUnderlineOffset) || 0, thick: parseFloat(cs.textDecorationThickness) || 1 };
+    const ember = tokens.getPropertyValue("--k-ember-300").trim(), glow = tokens.getPropertyValue("--k-ember-500").trim();
+    const dpr = window.devicePixelRatio || 1, w = box.width + PAD * 2, h = box.height + PAD * 2;
+    const paint = (color: string, lit: boolean) => {
+      const c = document.createElement("canvas");
+      c.width = Math.ceil(w * dpr);
+      c.height = Math.ceil(h * dpr);
+      const g = c.getContext("2d");
+      if (!g) return c;
+      g.scale(dpr, dpr);
+      g.font = font;
+      g.textBaseline = "alphabetic";
+      if (lit) { g.shadowColor = glow; g.shadowBlur = 3; }
+      g.fillStyle = color;
+      g.fillText(text, PAD, PAD + base);
+      g.shadowBlur = 0;
+      g.fillStyle = lit ? color : line.color;
+      g.fillRect(PAD, PAD + base + line.offset, g.measureText(text).width, line.thick);
+      return c;
+    };
+    return { w, h, plain: paint(cs.color, false), ember: paint(ember, true) };
+  }
+
+  palette(): Palette {
+    const s = getComputedStyle(this.refs.bar.current ?? document.documentElement);
+    const v = (name: string) => s.getPropertyValue(name).trim();
+    return { core: withAlpha(v("--k-ember-300"), 1), mid: withAlpha(v("--k-ember-400"), 0.85), edge: withAlpha(v("--k-ember-500"), 0) };
+  }
+
+  frame(draw: ((g: CanvasRenderingContext2D) => void) | null): void {
+    const c = this.refs.fx.current, acts = this.refs.acts.current;
+    if (!c) return;
+    if (!draw || !acts) {
+      if (c.width || c.height) { c.width = 0; c.height = 0; }
+      c.style.visibility = "hidden";
+      return;
+    }
+    // over the links' row only: the actions group's box in the bar, a little above and below
+    const w = acts.offsetWidth, h = acts.offsetHeight + REACH * 2;
+    Object.assign(c.style, { left: `${acts.offsetLeft}px`, top: `${acts.offsetTop - REACH}px`, width: `${w}px`, height: `${h}px`, visibility: "visible" });
+    const dpr = window.devicePixelRatio || 1, W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (c.width !== W) c.width = W;
+    if (c.height !== H) c.height = H;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const o = c.getBoundingClientRect();
+    g.setTransform(dpr, 0, 0, dpr, -o.left * dpr, -o.top * dpr);
+    draw(g);
+  }
+
+  hideLink(id: string): void {
+    const el = this.linkEl(id);
+    if (el) { el.style.transition = "none"; el.style.opacity = "0"; }
+  }
+
+  revealLink(id: string, ms: number): void {
+    const el = this.linkEl(id);
+    if (el) { el.style.transition = `opacity ${Math.round(ms)}ms linear`; el.style.opacity = "1"; }
+  }
+
+  showLink(id: string): void {
+    const el = this.linkEl(id);
+    if (el) { el.style.transition = ""; el.style.opacity = ""; }
+  }
+
+  arrive(): void {
+    const dot = this.refs.acts.current?.querySelector<HTMLElement>(".k-more-dot");
+    if (dot) delete dot.dataset.wait;
+    const btn = this.moreEl();
+    if (!btn?.animate) return;
+    const s = getComputedStyle(btn), lit = s.getPropertyValue("--k-ember-300").trim(), fire = s.getPropertyValue("--k-ember-500").trim(), color = s.color;
+    // a slight nudge for every ember that arrives
+    this.nudge?.cancel();
+    this.nudge = btn.animate([{ transform: "scale(1)", color }, { transform: "scale(1.06)", color: lit, offset: 0.4 }, { transform: "scale(1)", color }],
+      { duration: 320, easing: "cubic-bezier(.3,1.6,.5,1)" });
+    // one soft glow for embers arriving together: one not begun yet waits for the last of them, one glowing stays alone
+    const g = this.glow;
+    if (g && g.playState === "running" && Number(g.currentTime ?? 0) >= GLOW_DELAY) return;
+    g?.cancel();
+    const on = { background: withAlpha(fire, 0.08), boxShadow: `inset 0 0 0 1px ${withAlpha(fire, 0.33)}`, color: lit };
+    this.glow = btn.animate([{ ...on, offset: 0 }, { ...on, offset: 0.2 }, { background: withAlpha(fire, 0), boxShadow: `inset 0 0 0 1px ${withAlpha(fire, 0)}`, color, offset: 1 }],
+      { duration: 900, delay: GLOW_DELAY, easing: "ease-out" });
+  }
 }
 
-/** The More button's icon: the dots; with links in the menu, the ember dot, and the pulse while one plays. */
-export function MoreIcon({ inMenu, pulse, onPulseEnd }: { inMenu: number; pulse: MorePulse; onPulseEnd?: () => void }) {
-  return (
-    <>
-      <MoreHorizontal />
-      {inMenu > 0 && <span className="k-more-dot" aria-hidden="true" />}
-      {inMenu > 0 && pulse.on && <span key={pulse.n} className="k-more-pulse" aria-hidden="true" onAnimationEnd={onPulseEnd} />}
-    </>
-  );
+/** Where the text's baseline lies below `el`'s top: a zero-size inline box sits on it. */
+function baselineIn(el: HTMLElement): number {
+  const text = el.querySelector<HTMLElement>(".k-link") ?? el;
+  const probe = document.createElement("span");
+  probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+  text.appendChild(probe);
+  const at = probe.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  probe.remove();
+  return at;
+}
+
+/** The genie on MainList's bar: `links` the bar has, `inline` those on it now. */
+export function useBarGenie(refs: GenieRefs, links: readonly string[], inline: readonly string[]): void {
+  const genie = useRef<BarGenie | null>(null);
+  genie.current ??= new BarGenie(refs);
+  // every commit: a change of what is on the bar flies, and every place is noted (the bar's fit, declared before this,
+  // has only asked for its next step by then)
+  useLayoutEffect(() => genie.current!.commit(links, inline));
+  useEffect(() => {
+    const g = genie.current!, bar = refs.bar.current;
+    // the window moves: places as seen in each frame, for a link that leaves in the next one
+    const seen = typeof ResizeObserver === "undefined" || !bar ? null : new ResizeObserver(() => g.record());
+    if (bar) seen?.observe(bar);
+    const q = window.matchMedia?.(MOTION);
+    const changed = () => { if (q?.matches) g.still(); };
+    q?.addEventListener?.("change", changed);
+    return () => {
+      seen?.disconnect();
+      q?.removeEventListener?.("change", changed);
+      g.stop();
+    };
+  }, [refs.bar]);
 }
