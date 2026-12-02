@@ -31,10 +31,11 @@
  *   SENT       written into the local player's ClientPlayerInput (status().version); each input message carries it
  *   CONSUMED   final: the hosted server world's consumed version is the request's (a host only): the game's handler ran
  *              it, paid and applied, or refused (no Runes, no points, an unknown or unlinked node). Read the tree.
- *   APPLIED    final: the local player's skill data the server replicates (keen::ecs::PlayerSkillsUi) changed after the
- *              request was sent: the server took it (or something changed the tree at the same moment)
- *   DELIVERED  final: unchanged for KILN_SKILL_INPUT_HOLD_STEPS observation steps on a joined client, or 10 x that
- *              on a host, without confirmation (flag UNCONFIRMED). Despite its name, this proves neither message send
+ *   APPLIED    final, reserved for joined clients (not reached while joined requests are refused): the local player's skill
+ *              data the server replicates (keen::ecs::PlayerSkillsUi) changed after the request was sent: the server
+ *              took it (or something changed the tree at the same moment)
+ *   DELIVERED  final: on a host, unchanged for 10 x KILN_SKILL_INPUT_HOLD_STEPS observation steps without confirmation
+ *              (flag UNCONFIRMED; joined requests are refused). Despite its name, this proves neither message send
  *              nor delivery nor execution; it never allows a later request to replace the action.
  *   SUPERSEDED final: the player's own skill action replaced it in the input before it was confirmed, or the local
  *              player's input record changed (respawn); the server may or may not have run it: read the tree

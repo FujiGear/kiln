@@ -248,7 +248,8 @@ typedef struct KilnVec3 {
  * (<game>/kiln/plugins/kiln-*.dll), the profile's "plugin" entries (services/kiln_profile.h), then the plugin drop-ins
  * (the other DLLs in kiln/plugins: no profile, or profile dropins incl. "plugin"); each folder in file-name order; then
  * every on_ready in the same order. Everything runs on the main thread before the game's entry point, and only when
- * hooks are enabled (verified build or policy "any"). DLL mods without kiln_plugin_main: kiln_native.h. */
+ * hooks are enabled (a verified build, or an unverified one Kiln is allowed to run: policy "ask" answered Yes or on a
+ * dedicated server, or policy "any"). DLL mods without kiln_plugin_main: kiln_native.h. */
 typedef struct KilnPluginInfo {
     uint32_t size;
     KilnStr id;
@@ -270,7 +271,7 @@ typedef struct KilnPluginInfo {
      * Not called: a killed process (TerminateProcess, kill -9, a forced quit), a crash (also one the game catches and
      * ends with a non-zero exit code), safe idle, kiln_plugin_early (early plugins) and native mods (kiln_native.h).
      * Where: under Wine (Linux servers, Proton clients, the Steam Deck) it is on. On native Windows a plugin's is off
-     * by default in this release (not yet proven there; Kiln's own exit steps still run): kiln.json "unloadAtExit":
+     * by default (as of 0.2.0-dev.32.9; not yet proven there; Kiln's own exit steps still run): kiln.json "unloadAtExit":
      * "on" turns it on, "off" turns the whole exit link off everywhere (Kiln's own steps too), "auto" (the default) is
      * the rule above. kiln.log's "unload:" line at boot says which and why.
      * Test hosts may call it at any time. */

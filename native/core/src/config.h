@@ -80,7 +80,7 @@ bool launcher_allowed_unverified(const std::string& sha256, const std::string& l
 void apply_side(uint32_t side);  // KILN_SIDE_*: applies the side's section of kiln.json
 bool build_verified(uint32_t side, const std::string& sha256, std::string* note);
 
-// One entry of a build record's "holds" (docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5): something Kiln keeps off
+// One entry of a build record's "holds" (docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.6): something Kiln keeps off
 // on that exe although its names resolve, and the player-facing reason. A feature hold names a sigdb feature
 // ({"feature": ...}), a capability hold a kiln.caps row that is no sigdb feature ({"capability": ...}: a service's own
 // row, a managed row).

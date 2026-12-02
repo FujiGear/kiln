@@ -37,7 +37,9 @@
  * whether it runs right now), so a manifest can go on requiring the static one.
  *
  * The client gate (since 0.2.0-dev.28). Capabilities can be held for real-game confirmation
- * (native/core/gates/README.md); the list is empty in 0.2.0-dev.29. While such a name is held, the core's own report for it is
+ * (native/core/gates/README.md); the core's list holds only the release policy's kiln-sfi.sf18. Since 0.2.0-dev.32.6 a game
+ * build's record can also hold single features on that build, with a reason players read (docs/kiln/sigport.md). While
+ * such a name is held, the core's own report for it is
  * KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, text KILN_CAP_GATE_TEXT followed by the ids of the guided client
  * checks that open it; that is what every reader sees, whatever a service reports for the name, and KilnApi.feature()
  * answers false for it. kiln.json's "preview" (true, or a list of names) lifts it. A service whose slice is held
@@ -87,8 +89,9 @@ enum {
                                               version is below the minimum asked for, or its table is smaller) */
     KILN_CAP_REASON_WRONG_SIDE = 4,        /* "wrong-side": server only on a client, or client only on a server */
     KILN_CAP_REASON_NEEDS_KILN_CLIENT = 5, /* "needs-kiln-client": works only for players whose client runs Kiln */
-    KILN_CAP_REASON_POLICY = 6,            /* "policy": switched off by configuration or by the build policy (safe
-                                              idle on an unverified build, kiln.json, a service's own config) */
+    KILN_CAP_REASON_POLICY = 6,            /* "policy": switched off by configuration or by the build policy (an
+                                              unverified build that was declined or refused, a hold in the running exe's
+                                              build record, kiln.json, a service's own config) */
     KILN_CAP_REASON_FAULTED = 7,           /* "faulted": it was on and faulted, or its hook could not be installed */
     KILN_CAP_REASON_OFFLINE = 8,           /* "offline": no game in this process (the test kit, a tool) */
     KILN_CAP_REASON_SESSION = 9,           /* "session": waits for the session (no world yet, world data not loaded);

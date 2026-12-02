@@ -115,16 +115,16 @@ typedef struct KilnDamageStatus {
 
 typedef struct KilnCombatDamageApi {
     KilnServiceHeader header; /* { sizeof(KilnCombatDamageApi), KILN_COMBAT_DAMAGE_VERSION } */
-    /* tick. Sets the one dispatcher (fn NULL: none; hits are untouched from the next step on). The first non-NULL fn
-     * installs the mid links (checked: no thread of the game inside the bytes they replace); they stay for the
+    /* Sets the one dispatcher (fn NULL: none; hits are untouched from the next step on). Tick thread. The first non-NULL
+     * fn installs the mid links (checked: no thread of the game inside the bytes they replace); they stay for the
      * process and do nothing without a dispatcher. UNAVAILABLE: combat.damage_calc did not resolve, the conclusion
      * hook is not in, or a link could not be installed (status.detail says which); WRONG_THREAD: not the tick thread.
      * `fn`/`user` must stay valid until a call in flight returns after it was replaced. */
     KilnResult(KILN_CALL* set_dispatcher)(KilnDamageFn fn, void* user);
-    /* any thread. */
+    /* What the service is doing now: whether it is available and installed, its counters and why not. Any thread. */
     KilnResult(KILN_CALL* status)(KilnDamageStatus* out);
-    /* tick. Original post-armour type weights for a held combat event id, available only during the listener call.
-     * Copies KILN_DAMAGE_TYPES floats; NOT_FOUND when no applyDamage parts exist (e.g. Kiln true damage). Callers scale
+    /* Original post-armour type weights for a held combat event id, available only during the listener call. Tick
+     * thread. Copies KILN_DAMAGE_TYPES floats; NOT_FOUND when no applyDamage parts exist (e.g. Kiln true damage). Callers scale
      * them to the event's current amount; no field or stride of the existing kiln.combat event ABI changes. */
     KilnResult(KILN_CALL* event_parts)(uint64_t event_id, float* out, uint32_t count);
 } KilnCombatDamageApi;

@@ -30,7 +30,7 @@
 // policy, game test pending: <check ids>", whatever the name is otherwise (a sigdb feature, a service's row, a managed
 // row). It is the core's report of the highest kind, so nothing the core derives replaces it, and as an unavailable
 // report it is what a reader sees. A service may still report such a name pending: the held row hides it.
-// The running exe's build record holds (since 0.2.0-dev.32.5) are gate rows too, "game test pending: <the record's
+// The running exe's build record holds (since 0.2.0-dev.32.6) are gate rows too, "game test pending: <the record's
 // reason> (held on this game build)" (gates::set_build_holds, holds_changed()); a held sigdb feature is off in sigdb as
 // well, and its feature report says the same (feature_verdict).
 #include <algorithm>
@@ -1197,7 +1197,7 @@ void fragment_gone(std::string_view id) {
     }
 }
 
-// Boot handed the gate the running exe's build record holds (gates::set_build_holds, since 0.2.0-dev.32.5): their rows
+// Boot handed the gate the running exe's build record holds (gates::set_build_holds, since 0.2.0-dev.32.6): their rows
 // as the list's (ensure_gates_locked), also when a registry call built the gate rows before. Boot only adds holds.
 void holds_changed() {
     try {
