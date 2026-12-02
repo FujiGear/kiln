@@ -87,6 +87,12 @@ op and `/skill <player> unlock <node>` charge what the game's own unlock (its sk
 - **Behaviour change for mods:** a mod that unlocks for players under a `SkillCost` rule now spends their points at the
   rule's price (before: the game's price, so a factor below 1 made Kiln's unlock dearer than the skill screen). A mod that
   needs the game's price regardless calls it with `force` after its own check.
+- **A former shadow node becoming native:** `GameShadow` restores it through non-force `Unlock`, one level at a time,
+  at the **current** rule's price, not its old saved price. The node stops counting in the shadow table before this
+  starts; old discount rows do not count until the native level exists, and each restored level replaces its old row.
+  It is therefore not charged twice. With cost checks on, each level must fit the current budget; a level that does not
+  fit is refused, not forced back. As with any game unlock, free skills bypasses the budget check and can leave a tree
+  over budget; a zero-price node does not add spent points but may be taken in a tree already over budget.
 
 ### Restoring a build (`CheckBuild`)
 Since 0.2.0-dev.32.11. For respec and loadout mods: a supported, cheap, read-only check instead of
@@ -121,7 +127,9 @@ foreach (var node in check.Order)
   player's rules (see [Unlock's price](#unlocks-price)) must not pass the player's total; a node of price 0, and every
   step while the world's free-skills flag is on, is not checked (as in the game). `PointsNeeded` is what the player's spent
   points reach once the whole order ran, `NotEnoughPoints` the first step the check would refuse (since 0.2.0-dev.32.11;
-  before, the plan and `Unlock` counted the game's price).
+  before, the plan and `Unlock` counted the game's price). When the build needs no steps, unreadable points do not
+  prevent an OK answer: no `Unlock` cost check has to pass. In that case unreadable `PointsNeeded` and `PointsHave` are
+  both 0; this is not a check that the existing tree is within budget.
 - **Bounds:** tick thread, one copy of the list, one rebuild and one link check per pending node per pass (passes = the
   tree's depth from what the player has). The host test plans a 240-node, 20-deep tree in 21 passes; a pathological
   255-node chain takes 255 passes and about 32,000 link checks.

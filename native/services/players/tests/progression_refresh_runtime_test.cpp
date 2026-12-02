@@ -609,6 +609,25 @@ void unlock_under_a_factor_pays_the_rule_price() {
     teardown_plan();
 }
 
+void an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price() {
+    plan_fixture();
+    use_fake_skills();
+    points_total_is(3);
+    give_player_a();
+    fs.factor = 0.5f;
+    fake_skills.header.size = offsetof(KilnSkillsApi, cost_unlock);  // complete pre-32.11 table, no tail member
+    CHECK(unlock(0xb).status == KILN_OK && spent_now() == 3);
+    CHECK(fs.prices == 0 && fs.notes == 0 && fs.recorded == 0);  // never called the absent member
+    fake_skills.header.size = sizeof fake_skills;
+    fake_skills.cost_unlock = +[](uint32_t, KilnEntity, uint32_t, void*, int32_t, uint32_t*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;  // shadow hooks off: the game's own unlock has no rule either
+    };
+    const auto r = unlock(0xb);
+    CHECK(r.status == KILN_ERR_INVALID_ARGUMENT && std::strstr(r.reason, "needs 2 skill point(s), 0 available"));
+    CHECK(spent_now() == 3 && fs.recorded == 0);
+    teardown_plan();
+}
+
 void unlock_with_free_skills_skips_the_cost_check() {
     plan_fixture();
     use_fake_skills();
@@ -641,6 +660,7 @@ int runtime_tests() {
     plan_runtime_reads_a_copy();
     unlock_without_a_rule_is_the_game_price();
     unlock_under_a_factor_pays_the_rule_price();
+    an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price();
     unlock_with_free_skills_skips_the_cost_check();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;

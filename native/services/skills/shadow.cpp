@@ -426,15 +426,18 @@ bool hk_set(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
     t_pending.on = false;
     t_given_back.on = false;
     t_kiln_unlock.on = false;
+    // Attribution belongs to this invocation, like the consumed note: a downstream hook may re-enter a scoped query
+    // before the game's setter returns. Its scope changes must not lose this unlock's already-checked discount.
+    const uint64_t key = owner_of(unlocked);
+    const bool scoped = t_scope_key != 0;
     const bool ok = set_game(id, unlocked, unlock, tree);
     if (!ok || !g_cost_any.load(std::memory_order_relaxed)) return ok;
-    if (t_scope_key) {
+    if (scoped) {
         // kiln.progression's scoped calls write no record (its plan's scratch copy, a forced unlock, its lock), except
         // its own unlock that cost_unlock noted: recorded exactly as the game's unlock records the level it let through
-        if (!unlock || !(k.on && k.key == t_scope_key && k.node == id)) return ok;
+        if (!unlock || !(k.on && k.key == key && k.node == id)) return ok;
         p = k;
     }
-    const uint64_t key = owner_of(unlocked);
     if (!key) return ok;
     // the node's level now: the record's rows follow it (a row per level), so rows left by a reset or an unlearn the
     // hooks never saw (another world, a solo game) are replaced, never added to
@@ -1187,6 +1190,7 @@ uint64_t t_cost_seq() { return g_cost_seq.load(); }
 // unlock-pricing: Kiln's own unlock charges what the game's own unlock charges under the player's rules. The price and
 // the note come from unlock_note, the rule hk_reach applies to the game's unlock; hk_set records a noted level the same way.
 KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid) {
+    t_kiln_unlock.on = false;  // every request replaces the earlier note, including a refused request
     if (!paid || !e || !tree) return KILN_ERR_INVALID_ARGUMENT;
     const uint64_t key = key_of(world, e);
     if (note && t_scope_key != key) return KILN_ERR_INVALID_ARGUMENT;
@@ -1195,7 +1199,6 @@ KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree
     PendingUnlock p;
     const bool noted = unlock_note(key, node, tree, &p);
     *paid = static_cast<uint32_t>(price - (noted ? std::min(p.discount, price) : uint16_t{0}));
-    t_kiln_unlock.on = false;
     if (note && noted) t_kiln_unlock = p;
     return KILN_OK;
 }

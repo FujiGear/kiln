@@ -240,6 +240,14 @@ void test_points_follow_the_game_unlock_price() {
         const Outcome o = make({{10, 1}, {11, 3}, {12, 1}}, {}, 0, 9, ops, &order);
         CHECK(o.problem == kNotEnoughPoints && o.need == 10 && o.have == 9);
     }
+    // No Unlock calls are needed: unreadable points do not prevent restoring a build already held.
+    {
+        const FakeTree t = tree();
+        FakeOps ops{t, {{10, 1}}};
+        const Outcome o = make({{10, 1}}, {{10, 1}}, -1, -1, ops, &order);
+        CHECK(o.problem == kOk && order.empty() && o.need == 0 && o.have == 0);
+        CHECK(ops.sets == 0 && ops.rebuilds == 0);
+    }
     // a factor of 0.5: 1 + 3 x 1 + 2 = 6 of 9: ok, and Kiln's unlock passes every step at that price
     FakeTree half = tree();
     half.half();

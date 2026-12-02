@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 inline uint64_t GetTickCount64() { return 0; }  // the fake windows.h lacks it (login_waits only)
@@ -48,7 +49,12 @@ bool game_is(uint32_t id, const uint8_t* masks, void*) {
     const int at = index_of(id);
     return at >= 0 && (masks[at / 8] >> (at % 8)) & 1;
 }
+void (*during_set)() = nullptr;
 bool game_set(uint32_t id, uint8_t* list, bool unlock, void*) {
+    if (auto fn = during_set) {
+        during_set = nullptr;  // a downstream hook re-enters once, before the game's setter finishes
+        fn();
+    }
     if (!unlock || index_of(id) < 0) return false;
     int slot = -1, free = -1;
     for (int i = 0; i < 256; ++i) {
@@ -260,6 +266,139 @@ void refusals() {
     g_level.store(1);
 }
 
+void a_refused_price_request_clears_an_earlier_note() {
+    Player p;
+    for (int refusal = 0; refusal < 5; ++refusal) {
+        fresh(p, kPlayer);
+        CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+        t_scope(KILN_WORLD_SERVER, kPlayer);
+        uint32_t paid = 0;
+        CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, A, TREE, 1, &paid) == KILN_OK && paid == 1);
+        KilnResult rc = KILN_OK;
+        switch (refusal) {
+            case 0: rc = t_cost_unlock(KILN_WORLD_SERVER, kPlayer, B, TREE, 1, nullptr); break;
+            case 1: rc = t_cost_unlock(KILN_WORLD_SERVER, 0, B, TREE, 1, &paid); break;
+            case 2: rc = t_cost_unlock(KILN_WORLD_SERVER, kPlayer, B, nullptr, 1, &paid); break;
+            case 3: rc = t_cost_unlock(KILN_WORLD_SERVER, kOther, B, TREE, 1, &paid); break;
+            case 4:
+                g_level.store(0);
+                rc = t_cost_unlock(KILN_WORLD_SERVER, kPlayer, B, TREE, 1, &paid);
+                g_level.store(1);
+                break;
+        }
+        CHECK(rc == (refusal == 4 ? KILN_ERR_UNAVAILABLE : KILN_ERR_INVALID_ARGUMENT));
+        CHECK(!t_kiln_unlock.on);
+        CHECK(hk_set(A, p.list, true, TREE));  // not the unlock the refused request priced
+        t_scope(0, 0);
+        CHECK(rows(kPlayer).empty() && spent(p) == 2);
+    }
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+}
+
+void a_consumed_note_keeps_its_player_during_reentry() {
+    Player p;
+    fresh(p, kPlayer);
+    CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+    t_scope(KILN_WORLD_SERVER, kPlayer);
+    uint32_t paid = 0;
+    CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, A, TREE, 1, &paid) == KILN_OK && paid == 1);
+    during_set = +[] {
+        CHECK(!t_kiln_unlock.on);  // consumed before calling a downstream NodeSet hook
+        t_scope(KILN_WORLD_SERVER, kOther);
+        uint32_t other_price = 0;
+        CHECK(t_cost_unlock(KILN_WORLD_SERVER, kOther, B, TREE, 0, &other_price) == KILN_OK && other_price == 3);
+        t_scope(0, 0);
+    };
+    CHECK(hk_set(A, p.list, true, TREE));
+    t_scope(0, 0);
+    CHECK(rows(kPlayer) == (std::vector<std::pair<uint32_t, uint16_t>>{{A, 1}}));
+    CHECK(rows(kOther).empty() && spent(p) == 1);  // the checked price, not the undiscounted price
+    CHECK(!t_kiln_unlock.on);
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+}
+
+void a_recursive_setter_cannot_reuse_the_consumed_note() {
+    Player p;
+    fresh(p, kPlayer);
+    CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+    t_scope(KILN_WORLD_SERVER, kPlayer);
+    uint32_t paid = 0;
+    CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, A, TREE, 1, &paid) == KILN_OK);
+    static Player* target;
+    target = &p;
+    during_set = +[] {
+        CHECK(!t_kiln_unlock.on);
+        CHECK(hk_set(B, target->list, true, TREE));  // recursive NodeSet, no note of its own: full price
+    };
+    CHECK(hk_set(A, p.list, true, TREE));
+    t_scope(0, 0);
+    CHECK(rows(kPlayer) == (std::vector<std::pair<uint32_t, uint16_t>>{{A, 1}}));
+    CHECK(spent(p) == 1 + 3);
+    target = nullptr;
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+}
+
+void a_note_cannot_cross_a_node_player_world_or_thread() {
+    Player p, other;
+    uint32_t paid = 0;
+    for (int boundary = 0; boundary < 5; ++boundary) {
+        fresh(p, kPlayer);
+        CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+        t_scope(KILN_WORLD_SERVER, kPlayer);
+        CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, A, TREE, 1, &paid) == KILN_OK);
+        if (boundary == 0) {
+            CHECK(hk_set(B, p.list, true, TREE));  // another node consumes but never uses A's note
+            CHECK(hk_set(A, p.list, true, TREE));
+        } else if (boundary == 1) {
+            t_scope(KILN_WORLD_SERVER, kOther);
+            CHECK(hk_set(A, other.list, true, TREE));
+            CHECK(rows(kOther).empty());
+        } else if (boundary == 2) {
+            t_scope(KILN_WORLD_CLIENT, kPlayer);
+            CHECK(hk_set(A, p.list, true, TREE));
+            CHECK(!cost_of(key_of(KILN_WORLD_CLIENT, kPlayer)));
+        } else if (boundary == 3) {
+            bool ok = false;
+            std::thread worker([&] { ok = hk_set(A, p.list, true, TREE); });
+            worker.join();
+            CHECK(ok);  // the other thread had no note or scope
+        } else {
+            CHECK(!hk_set(0xffffffffu, p.list, true, TREE));  // a refused setter also consumes the note
+            CHECK(!t_kiln_unlock.on);
+            CHECK(hk_set(A, p.list, true, TREE));
+        }
+        t_scope(0, 0);
+        CHECK(rows(kPlayer).empty());
+    }
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+}
+
+void a_former_shadow_node_replaces_old_rows_at_the_current_factor() {
+    Player p;
+    fresh(p, kPlayer);  // B is native now: its old shadow levels no longer enter PointsSpent
+    const KilnSkillsPaid old[] = {{B, 3, 0}, {B, 3, 0}};  // two levels once taken for free
+    CHECK(t_cost_paid_set(KILN_WORLD_SERVER, kPlayer, old, 2) == KILN_OK);
+    CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+    CHECK(spent(p) == 0);  // old rows of a node not taken in this tree are not counted
+    const int32_t total = 4;
+    for (int step = 0; step < 3; ++step) {
+        t_scope(KILN_WORLD_SERVER, kPlayer);
+        uint32_t paid = 0;
+        CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, B, TREE, 1, &paid) == KILN_OK && paid == 2);
+        const int32_t before = spent(p);
+        if (before + paid <= static_cast<uint32_t>(total)) {
+            CHECK(hk_set(B, p.list, true, TREE));
+            CHECK(spent(p) == before + static_cast<int32_t>(paid));
+        } else {
+            CHECK(step == 2 && before == total);  // the next non-force Unlock refuses, no level or row added
+        }
+        t_scope(0, 0);
+    }
+    CHECK(rows(kPlayer) == (std::vector<std::pair<uint32_t, uint16_t>>{{B, 1}, {B, 1}}));
+    CHECK(spent(p) == total);
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+}
+
 void the_game_unlock_is_unchanged() {
     Player p;
     fresh(p, kPlayer);
@@ -280,6 +419,11 @@ int main() {
     a_factor_above_one_is_the_game_price();
     without_the_note_nothing_is_recorded();
     refusals();
+    a_refused_price_request_clears_an_earlier_note();
+    a_consumed_note_keeps_its_player_during_reentry();
+    a_recursive_setter_cannot_reuse_the_consumed_note();
+    a_note_cannot_cross_a_node_player_world_or_thread();
+    a_former_shadow_node_replaces_old_rows_at_the_current_factor();
     the_game_unlock_is_unchanged();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
