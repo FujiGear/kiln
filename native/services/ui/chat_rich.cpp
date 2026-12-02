@@ -20,6 +20,8 @@
 // {"chatRich": false} or KILN_CHAT_RICH=0; a build without chat.ui.rich (chat.ui.linecolor: only the line colours); the
 // crash guard (kiln/state/chat-rich.trying found at start: off for that start); a fault reading or writing the game's
 // line, or a frame not laid out as the build says (off for the process). Nothing of a line's text is ever logged.
+// Phase 5 (chat_colors.cpp, installed from here once rich lines are on): the 10 extra named colours and players' name
+// colours.
 #include <windows.h>
 
 #include <atomic>
@@ -35,6 +37,7 @@
 #include <thread>
 #include <vector>
 
+#include "chat_colors_api.h"
 #include "chat_rich_cache.h"
 #include "chat_rich_hooks.h"
 #include "chat_rich_markup.h"
@@ -270,6 +273,15 @@ void read_colours() {
     std::vector<uint8_t> res(len);
     if (a->resource_read(&keys[0], res.data(), res.size(), &len) != KILN_OK || len < bi.type_size)
         return final_without("keen::FbUiBundle unreadable");
+    // phase 5 (chat_colors.cpp): the extra styles the build's markup can resolve, their colours read below with the rest
+    struct TypesFields final : chat_colors::Fields {
+        const KilnTypesApi* tp;
+        const KilnType* bundle;
+        TypesFields(const KilnTypesApi* t, const KilnType* b) : tp(t), bundle(b) {}
+        bool offset(const std::string& path, uint64_t* at) const override { return field_offset(tp, bundle, path, at); }
+    };
+    const TypesFields fields(tp, bundle);
+    chat_colors_extend(v, chat_colors::Bundle{res.data(), len, &fields}, tp);
     auto byte_at = [&](const std::string& path, uint8_t* out) {
         uint64_t at = 0;
         if (!field_offset(tp, bundle, path, &at) || at >= len) return false;
@@ -405,6 +417,11 @@ bool colour_layout(std::string* why) {
 
 }  // namespace
 
+// For chat_colors.cpp (chat_colors_api.h): the final vocabulary, a request to read it, whether rich lines are on.
+std::shared_ptr<const cr::Vocabulary> chat_rich_vocabulary() { return vocabulary(); }
+void chat_rich_want_vocabulary() { g_put_seen.store(true, std::memory_order_relaxed); }
+bool chat_rich_live() { return g_rich_live.load(std::memory_order_acquire); }
+
 // game_install: rich lines on unless the player switched them off; everything checked before a hook goes in.
 bool chat_rich_install() {
     const int forced = env_switch("KILN_CHAT_RICH");
@@ -465,12 +482,14 @@ bool chat_rich_install() {
     logf(KILN_LOG_INFO, "ui: rich chat lines on (%s): %zu of the game's markup tags, %zu images; line colours %s%s",
          forced == 1 ? "KILN_CHAT_RICH=1" : "kiln.json ui.chatRich", tags, images, colours ? "on" : "off: ",
          colours ? "" : colour_why.c_str());
+    chat_colors_install();  // phase 5: the extra colours and players' name colours (chat_colors.cpp)
     return true;
 }
 
 // After each UI frame (game.cpp after_frame).
 void chat_rich_after_frame() {
     if (!g_installed.load(std::memory_order_acquire)) return;
+    chat_colors_after_frame();
     g_pins.frame();
     bool clear = false;
     {
@@ -487,6 +506,7 @@ void chat_rich_after_frame() {
 
 // on_unload: an orderly exit clears the crash guard's marker.
 void chat_rich_exit() {
+    chat_colors_exit();
     bool clear = false;
     {
         std::lock_guard lk(g_guard_mu);
@@ -532,9 +552,12 @@ KilnResult chat_lines_io(KilnUiChatLines* io) {
             return KILN_OK;
         }
         case KILN_UI_CHAT_LINES_FEATURES:
-            io->flags = cr::features(g_rich_live.load(std::memory_order_acquire), g_colour_live.load(std::memory_order_acquire));
-            io->changes = g_changes.load(std::memory_order_acquire);
+            // phase 5's name colours (chat_colors.cpp) add their flag; their changes count too
+            io->flags = cr::features(g_rich_live.load(std::memory_order_acquire), g_colour_live.load(std::memory_order_acquire)) |
+                        chat_colors_features();
+            io->changes = g_changes.load(std::memory_order_acquire) + chat_colors_changes();
             return KILN_OK;
+        case KILN_UI_CHAT_LINES_NAMES: return chat_colors_io(io);
         default:
             return KILN_ERR_INVALID_ARGUMENT;
     }
