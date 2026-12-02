@@ -90,7 +90,7 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
 - **Clicks** (`ClickAction`): `Run("/cmd ...")` (a command line, at most 256 bytes; the server checks the player's
   permissions as for a typed line), `Suggest(text)` (into the chat field), `Copy(text)` (clipboard), `OpenUrl("https://...")`
   (the client's Open/Copy/Cancel question with the address, https only; players can turn links off),
-  `Callback(click => ..., uses: 1, ttl: null)` (your code on the server, since 0.2.0-dev.32.12; see "Clickable lines").
+  `Callback(click => ..., uses: 1, ttl: null)` (your code on the server, since 0.2.0-dev.32.11; see "Clickable lines").
   Clicks need a client with clickable lines (`ChatClientFeatures.Click`).
 - **Limits per line:** depth 8, 256 pieces, 4096 UTF-8 bytes of text (1024 per piece), 16 click actions, hover text 512
   bytes. A builder that passes one throws `ArgumentException`; the plain line is cut to 1024 bytes like any line.
@@ -107,7 +107,7 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
   `ChatLogAdd` see that); tag2 is the only addition. `Chat.Diagnostics.LastLine().Tag2` reads it back when this build's
   sigdb has `chat/node.tag2`.
 
-## Clickable lines (since 0.2.0-dev.32.12)
+## Clickable lines (since 0.2.0-dev.32.11)
 GitHub issue 44 phase 3, the server's half. A rich line's click actions work for a reader whose Kiln client has clickable
 lines (its Caps says `Click`): the player opens the chat, points at the line (the hover text and what a click does show
 in a tooltip) and clicks it; a line with several actions opens a small menu of them. Nothing runs without that click.
@@ -160,7 +160,7 @@ Component: u8 kind (0 text, 1 item, 2 entity, 3 player, 4 key, 5 img), str text 
            u8 action index (0xFF none), varint child count, children
 Action:    u8 kind (0 run, 1 suggest, 2 copy, 3 url, 4 callback, 5 internal), str value (256 / 1024 / 4096 / 2048 / 256 / 256 B),
            u16 ttl seconds (0 unless callback)
-3 Click    C->S  u32 id (bit 31), u8 action index (< 16)    (since 0.2.0-dev.32.12; only for run and callback actions)
+3 Click    C->S  u32 id (bit 31), u8 action index (< 16)    (since 0.2.0-dev.32.11; only for run and callback actions)
 ```
 A callback's value is empty; internal action 5 has one value, `commands` (open the Kiln menu on Commands). A client ignores
 an action it does not know.

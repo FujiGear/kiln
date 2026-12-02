@@ -9,7 +9,7 @@
 namespace Kiln;
 
 /// <summary>A player clicked a <see cref="ClickAction.Callback"/>: handed to the callback on the tick thread, in the
-/// context of the mod that made it. Since 0.2.0-dev.32.12.</summary>
+/// context of the mod that made it. Since 0.2.0-dev.32.11.</summary>
 public sealed class ChatClick
 {
     internal ChatClick(ChatPlayer player, int usesLeft)

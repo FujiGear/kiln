@@ -172,7 +172,7 @@ public enum ClickKind
     Copy = 2,
     /// <summary>Opens an https address, after the client's own Open/Copy/Cancel question showing the address.</summary>
     OpenUrl = 3,
-    /// <summary>Runs a mod's code on the server (<see cref="ClickAction.Callback"/>). Since 0.2.0-dev.32.12.</summary>
+    /// <summary>Runs a mod's code on the server (<see cref="ClickAction.Callback"/>). Since 0.2.0-dev.32.11.</summary>
     Callback = 4,
 }
 
@@ -256,7 +256,7 @@ public sealed class ClickAction
     /// within <paramref name="ttl"/> (default 10 minutes); after that the button answers "This button has expired." A
     /// line sent to several players gives each of them their own uses. The callback is dropped when the mod unloads. Only
     /// readers whose Kiln client has clickable lines can click it; everyone else sees the text without it.
-    /// Since 0.2.0-dev.32.12.</summary>
+    /// Since 0.2.0-dev.32.11.</summary>
     /// <param name="onClick">What a click does. Exceptions go to the mod's log.</param>
     /// <param name="uses">Clicks per reader, 1-1000.</param>
     /// <param name="ttl">How long the line stays clickable, 1 second to 18 hours (65535 s); null: 10 minutes.</param>

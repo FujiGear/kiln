@@ -87,7 +87,7 @@ game. Online and in worlds you host for others nothing changes: the game's chat 
 How it works: [docs/re/chat-input.md](../re/chat-input.md#offline-worlds); the server side:
 [services/chat.md](services/chat.md#offline-worlds).
 
-## Clicking lines from the server (0.2.0-dev.32.12)
+## Clicking lines from the server (0.2.0-dev.32.11)
 On a Kiln server (and in worlds you host or play offline), mods can make their chat lines clickable. Open the chat and
 point at such a line: a tooltip says what a click does ("Click to run /home", "Click to copy", "Click to open a link to
 example.com"). Click it to do that; a line with several actions opens a small menu (Escape closes it).
