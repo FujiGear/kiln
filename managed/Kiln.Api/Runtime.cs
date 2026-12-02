@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>How severe a log line is: from <see cref="Error"/> (1, the most severe) to <see cref="Trace"/> (5, the
@@ -127,6 +128,26 @@ public static class Game
     [AnyThread]
     public static bool HasFeature(string name) => Capabilities.Is(name);
 
+    /// <summary>True when this code runs on the world's host: a game client that runs the world's server for a player of
+    /// its own (single player, or the host of a co-op game). False on a dedicated server (no player hosts it), on a client
+    /// that joined another machine's world, in the main menu or while loading, and where Kiln cannot tell (no kiln.client).
+    /// The same answer as <c>Client.IsHosting</c> (Kiln.Client), without that service. Any thread; the value can change
+    /// when a world starts or stops. Since 0.2.0-dev.32.11.</summary>
+    /// <remarks>For "is this player the host's own character", use <see cref="IsHostPlayer"/>.</remarks>
+    [AnyThread]
+    public static bool IsHost => HostState.Read() is { Host: true };
+
+    /// <summary>True when <paramref name="player"/> is the hosting player: the character of the game that runs this world
+    /// on a host (<see cref="IsHost"/>). False for every player on a dedicated server, on a joined client, in the menu, for
+    /// <see cref="EntityId.None"/>, and on a host until its own character is known (it spawned, and this game build can tell
+    /// its local player). On a host the server world and the client world give a player the same entity id, so a server
+    /// mod can pass the player it got from <c>NetContext.Player</c>, <c>Players</c> or a command. Any thread. Since
+    /// 0.2.0-dev.32.11.</summary>
+    /// <param name="player">The player's entity in the server world.</param>
+    [AnyThread]
+    public static bool IsHostPlayer(EntityId player) =>
+        !player.IsNone && HostState.Read() is { Host: true, LocalKnown: true } s && s.Local == player.Value;
+
     /// <summary>Throws unless this is the tick thread. In <see cref="Mod.OnBoot"/> (before the game's first tick, where
     /// Scheduler.Post cannot help) the message names the member and says to call it in OnLoad.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // frame 1 is the caller
@@ -216,6 +237,39 @@ internal interface IKilnBackend
 
     /// <summary>Revokes an owner made by <see cref="OwnerCreate"/>: everything registered with it comes off. The owner is dead afterwards.</summary>
     void OwnerRevoke(ulong owner) { }
+}
+
+/// <summary>Game.IsHost's read of kiln.client's state (native/core/abi/services/kiln_client.h), the one Kiln.Client's
+/// IsHosting and LocalPlayer read, so Kiln.Api answers without that service. Looked up on every read: a test or a
+/// backend swap never keeps a stale table, and the state call is one native read.</summary>
+internal static unsafe class HostState
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeState
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<NativeState*, int> State;
+    }
+
+    private const uint SideClient = 1, SessionHost = 2, FlagLocalPlayer = 1;
+
+    internal readonly record struct Answer(bool Host, uint Local, bool LocalKnown);
+
+    internal static Answer? Read()
+    {
+        var t = Services.Get<Table>("kiln.client", 1);
+        if (t == null || t->State == null) return null;
+        var s = new NativeState { Size = (uint)sizeof(NativeState) };
+        if (t->State(&s) != 0) return null;
+        return new Answer(s.Side == SideClient && s.Session == SessionHost, s.LocalPlayer, (s.Flags & FlagLocalPlayer) != 0);
+    }
 }
 
 internal static class Backend
