@@ -144,6 +144,13 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   if (c.festive) add("general", "look", "festive", t("settings.appearance.festive"), t("settings.appearance.festiveHint"), t("settings.appearance.festiveMore"), ["holiday", "winter", "snow", "season", "theme"]);
   add("general", "deck", "deck.startIn", t("deck.modeCard.startIn"), t("settings.rows.deck"), deckLine(info), ["Steam Deck", "Deck mode", "desktop", "SteamOS"]);
   if (info?.desktop) add("general", "computer", "desktop", t("settings.appearance.desktop"), t("settings.rows.desktop"), desktopHint(info.desktop), ["AppImage", "icon", "taskbar"]);
+  // (0.2.0-dev.32.9) the tray and desktop notifications (src-tauri/src/tray.rs, notify.rs): the desktop app (and the mock)
+  if (c.tauri || info?.mock) {
+    add("general", "tray", "trayOnClose", t("settings.tray.keep"), t("settings.rows.trayKeep"), t("settings.rows.trayKeepMore"),
+      ["tray", "system tray", "notification area", "background", "close", "minimize"]);
+    add("general", "tray", "desktopNotifications", t("settings.tray.notify"), t("settings.rows.trayNotify"), t("settings.rows.trayNotifyMore"),
+      ["notification", "notifications", "toast", "update", "alert"]);
+  }
 
   // Mods & profiles
   add("mods", "profiles", "profiles", t("profilesSettings.title"), t("profilesSettings.sub"),

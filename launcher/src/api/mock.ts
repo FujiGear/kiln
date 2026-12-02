@@ -25,6 +25,7 @@ import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
+import { trayMockHandlers, trayMockHooks } from "./mockTray";
 import { chainMockHandlers } from "./mockChain";
 import { crucibleMockHandlers } from "./mockCrucible";
 import { studioMockHandlers } from "./mockStudio";
@@ -72,14 +73,17 @@ const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
-/** `?peer=new|old|windows`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
+/** `?peer=new|old|windows|tray`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
  *  running", src/shell/AlreadyRunning.tsx): one that answers requests (0.2.0-dev.32.7 on), an older one the system can
- *  confirm (Linux: it may be ended after a confirmation), or an older one it cannot (Close it yourself, Try again). */
+ *  confirm (Linux: it may be ended after a confirmation), or an older one it cannot (Close it yourself, Try again); `tray`
+ *  (0.2.0-dev.32.9): one that answers and runs in the tray (Show it goes by itself). */
 const PEER_MODE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("peer") : null;
 const peer = {
   holds: PEER_MODE !== null,
   gone: false,
-  holder: PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
+  // the mock's own version (app_info): a launcher of this version in the tray comes forward by itself
+  holder: PEER_MODE === "tray" ? { pid: 4242, version: "0.2.0-dev", answers: true, canEnd: true, tray: true }
+    : PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
     : { pid: 4242, version: null, answers: false, canEnd: PEER_MODE !== "windows" },
 };
 /** Every URL app_open_url was asked to open (tests: `__kilnMock.opened()`). */
@@ -1265,7 +1269,7 @@ const assets = { root: "/home/player/.local/share/kiln", editor: { present: true
 /** runtime_install's versions (tests: `__kilnMock.installs()`). */
 const runtimeInstalls: string[] = [];
 let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, updateCheck: true, animatedFire: true,
-  addToActiveProfile: true, modFolderNotes: true, keepVersions: 1 };
+  addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, trayOnClose: false, desktopNotifications: true };
 // how the (Linux) launcher draws its window
 // `?render=software`: the fallback's restart; `?render=marker`: a later start, from the marker the fallback wrote
 /** `?ownFiles=uninstall.exe`: the launcher's own files an antivirus took (app_info.ownFilesMissing, inbox 92). */
@@ -2533,6 +2537,8 @@ Object.assign(handlers, communityMockHandlers({ emit: mockEmit, gameRunning: () 
 Object.assign(handlers, nexusMockHandlers(handlers, mockEmit, startTask, quickAdd));
 Object.assign(handlers, updatesMockHandlers(handlers, mockEmit));
 Object.assign(handlers, vendorMockHandlers(startTask, (id) => gameOf(id).kind));
+// the tray icon and desktop notifications (./mockTray.ts, `?tray=` and `?notify=` flags)
+Object.assign(handlers, trayMockHandlers(() => settings));
 Object.assign(handlers, chainMockHandlers({ profiles, library, reject }));
 Object.assign(handlers, dataFolderMockHandlers(startTask, (id) => tasks.get(id)));
 // Crucible packs (./mockCrucible.ts, `?crucible=` flags): a fake Crucible, an instance with an update waiting
@@ -2931,6 +2937,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
   },
   calls: () => [...commandCalls],
+  /** The tray and desktop notifications (./mockTray.ts). */
+  tray: trayMockHooks(mockEmit),
   /** `?peer=`: the other launcher closes by itself (its own window's close). */
   peerLeaves: () => { peer.gone = true; },
   /** "Open web panel": Kiln Web Admin on the mock server, the gateways (src/pages/servers/mockServers.ts). */

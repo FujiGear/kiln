@@ -3578,7 +3578,25 @@
     "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają.",
     "rows": {
       "steamcmd": "Instaluje i aktualizuje twoje serwery dedykowane.",
-      "steamcmdMore": "Program albo folder, w którym się znajduje: steamcmd.exe w Windows, steamcmd.sh lub steamcmd w Linuksie. Launcher sprawdza go przy zapisie i nie uruchamia niczego innego. Ustawia go tylko launcher: panel webowy serwera go pokazuje, ale nie może go zmienić. Puste: steamcmd z PATH."
+      "steamcmdMore": "Program albo folder, w którym się znajduje: steamcmd.exe w Windows, steamcmd.sh lub steamcmd w Linuksie. Launcher sprawdza go przy zapisie i nie uruchamia niczego innego. Ustawia go tylko launcher: panel webowy serwera go pokazuje, ale nie może go zmienić. Puste: steamcmd z PATH.",
+      "trayKeep": "Zamknięcie okna chowa Kiln w zasobniku. Zakończ z jego ikony.",
+      "trayKeepMore": "Kiln dalej sprawdza aktualizacje i pilnuje twoich serwerów. Ponowne uruchomienie Kiln przywraca okno.",
+      "trayNotify": "Tylko gdy Kiln jest ukryty, zminimalizowany lub za grą.",
+      "trayNotifyMore": "O aktualizacji Kiln, aktualizacjach modów, modach, które się nie uruchomiły, i wersji gry, której Kiln nie zweryfikował. Każde tylko raz. Kliknij, aby otworzyć Kiln w tym miejscu."
+    },
+    "groups": {
+      "tray": "Zasobnik i powiadomienia"
+    },
+    "tray": {
+      "keep": "Działaj w zasobniku po zamknięciu",
+      "notify": "Powiadomienia pulpitu",
+      "noTray": {
+        "gamescope": "Nie w trybie gry Steam Deck.",
+        "noHost": "Twój pulpit nie pokazuje ikon w zasobniku. W GNOME włącz rozszerzenie AppIndicator.",
+        "noLibrary": "W tym systemie brakuje libayatana-appindicator3, której potrzebuje zasobnik.",
+        "platform": "Nie w tym systemie."
+      },
+      "noNotify": "Ten system nie ma powiadomień pulpitu."
     }
   },
   "configEditor": {
@@ -4784,6 +4802,34 @@
     },
     "parts": {
       "unavailable": "komponent {name} jest niedostępny dla strony {side}"
+    },
+    "tray": {
+      "menu": {
+        "open": "Otwórz Kiln Launcher",
+        "play": "Graj",
+        "check": "Sprawdź aktualizacje",
+        "quit": "Zakończ"
+      },
+      "notify": {
+        "updateTitle": "Dostępna aktualizacja Kiln",
+        "updateBody": "Kiln {build} jest gotowy do instalacji.",
+        "readyTitle": "Aktualizacja Kiln gotowa",
+        "readyBody": "Kiln {build} jest pobrany. Uruchom launcher ponownie, aby dokończyć.",
+        "modsTitle": {
+          "one": "Nowa wersja {count} moda",
+          "few": "Nowe wersje {count} modów",
+          "many": "Nowe wersje {count} modów",
+          "other": "Nowe wersje {count} moda"
+        },
+        "more": {
+          "one": "i {count} inny",
+          "few": "i {count} inne",
+          "many": "i {count} innych",
+          "other": "i {count} innego"
+        },
+        "buildTitle": "Enshrouded został zaktualizowany",
+        "buildBody": "Kiln nie zweryfikował jeszcze tej wersji gry. Otwórz Kiln Launcher przed grą."
+      }
     }
   },
   "format": {

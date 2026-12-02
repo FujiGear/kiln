@@ -1,4 +1,5 @@
-// Settings > General: the launcher's language and Kiln's in the game, the fire, Steam Deck, the app menu entry.
+// Settings > General: the launcher's language and Kiln's in the game, the fire, Steam Deck, the app menu entry, the tray
+// and desktop notifications.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -12,6 +13,7 @@ import { applyLanguage, userLocalesKey, useUserLocales } from "../../../i18n/Lan
 import { Button, IconButton, PathText, Segmented, Select, Toggle, getPath, toast } from "../../../ui";
 import { Group, Hi, SettingRow, useSettingsView } from "../parts";
 import { setFestive, useFestiveSwitch } from "../../../shell/season";
+import { trayKey } from "../../../shell/trayNotify";
 
 export function GeneralSection() {
   return (
@@ -20,6 +22,7 @@ export function GeneralSection() {
       <LookGroup />
       <DeckGroup />
       <ComputerGroup />
+      <TrayGroup />
     </>
   );
 }
@@ -147,6 +150,51 @@ function ComputerGroup() {
       <SettingRow id="desktop" htmlFor="st-desktop"
         control={<Toggle id="st-desktop" checked={desktop.on && desktop.installed} disabled={!!desktop.integrator}
           onChange={(on) => void setDesktop(on)} />} />
+    </Group>
+  );
+}
+
+/** Why a row of the tray group is off on this system, in words (null: it is not). */
+export function trayBlocked(t: (key: string) => string, st: api.TrayStatus | undefined, row: "tray" | "notify"): string | null {
+  if (!st) return null;
+  // the keys written out, so the i18n check (scripts/i18n-check.ts --source) finds each one
+  if (row === "tray") {
+    if (st.tray) return null;
+    switch (st.noTray) {
+      case "gamescope": return t("settings.tray.noTray.gamescope");
+      case "noHost": return t("settings.tray.noTray.noHost");
+      case "noLibrary": return t("settings.tray.noTray.noLibrary");
+      default: return t("settings.tray.noTray.platform");
+    }
+  }
+  if (st.notifications) return null;
+  return st.noTray === "gamescope" ? t("settings.tray.noTray.gamescope") : t("settings.tray.noNotify");
+}
+
+/** (0.2.0-dev.32.9) "Keep running in the tray when closed" (off by default: closing has always quit the launcher) and
+ *  "Desktop notifications" (on by default: only while the launcher is out of sight, once per event). A system without a
+ *  tray (Steam Deck Game Mode, a desktop that shows no tray icons) or without notifications says so on the row, its
+ *  switch off; nothing else changes. src-tauri/src/tray.rs, notify.rs. */
+function TrayGroup() {
+  const t = useT();
+  const qc = useQueryClient();
+  const s = useSettings();
+  const status = useQuery({ queryKey: trayKey, queryFn: api.trayStatus, staleTime: 5_000 });
+  const st = status.data;
+  const noTray = trayBlocked(t, st, "tray");
+  const noNotify = trayBlocked(t, st, "notify");
+  const keep = s.data?.trayOnClose === true;
+  const notify = s.data?.desktopNotifications !== false;
+  const save = (change: Partial<api.LauncherSettings>) =>
+    saveSettings(qc, () => change).then(() => qc.invalidateQueries({ queryKey: trayKey }));
+  return (
+    <Group id="tray" items={["trayOnClose", "desktopNotifications"]} testId="tray-group">
+      <SettingRow id="trayOnClose" htmlFor="st-tray" hint={noTray ?? undefined} testId="tray-row"
+        control={<Toggle id="st-tray" checked={keep && !noTray} disabled={!s.data || !st || !!noTray}
+          onChange={(on) => void save({ trayOnClose: on })} />} />
+      <SettingRow id="desktopNotifications" htmlFor="st-notify" hint={noNotify ?? undefined} testId="notify-row"
+        control={<Toggle id="st-notify" checked={notify && !noNotify} disabled={!s.data || !st || !!noNotify}
+          onChange={(on) => void save({ desktopNotifications: on })} />} />
     </Group>
   );
 }

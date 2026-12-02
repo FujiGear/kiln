@@ -10,6 +10,9 @@
 //! - **Requests** ([`send`], [`take`], [`answer`], [`answered`]): `<pid>.request` says "show" or "quit"; the launcher it
 //!   names reads it (about twice a second), writes `<pid>.answer`, and then acts on it. A launcher older than
 //!   0.2.0-dev.32.7 has no presence and never answers.
+//! - **In the tray** ([`mark_tray`], 0.2.0-dev.32.9): `<pid>.tray` while the launcher runs with its window hidden in the
+//!   tray (closed with "Keep running in the tray when closed" on). A new start then brings it forward by itself instead
+//!   of asking ([`Holder::tray`]): to the player it is the launcher coming back, not a second one.
 //! - **Lock holders** ([`lock_holders`], Linux): the processes the kernel lists in `/proc/locks` for the inode of the data
 //!   folder's lock file ([`LockId`]: the very file this launcher holds locked, never what its path names now), each
 //!   confirmed by one of its open files being that file (`/proc/<pid>/fd`). Only such a process, of this user, whose
@@ -94,6 +97,10 @@ pub struct Holder {
     /// The OS confirms it holds the data folder's lock and runs the Kiln Launcher's program: it may be ended
     /// ([`terminate`]) after the player confirms.
     pub can_end: bool,
+    /// (0.2.0-dev.32.9) It answers and runs with its window hidden in the tray ([`mark_tray`]): a new start brings it
+    /// forward by itself. Absent from older launchers: false.
+    #[serde(default)]
+    pub tray: bool,
 }
 
 /// The base folder for peers folders: `$XDG_RUNTIME_DIR` (Linux, private to the user), else the temp folder (on Linux
@@ -224,7 +231,7 @@ fn same_file(f: &std::fs::File, p: &Path) -> bool {
 }
 
 fn remove_presence(dir: &Path, pid: u32) {
-    for ext in ["json", "request", "answer", "alive"] {
+    for ext in ["json", "request", "answer", "tray", "alive"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
 }
@@ -275,7 +282,8 @@ pub fn announce(dir: &Path, pid: u32, version: &str) -> Result<Announced> {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    for ext in ["request", "answer"] {
+    // what one that had this pid left (a crash): its requests, and its tray mark (a new launcher's window is shown)
+    for ext in ["request", "answer", "tray"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
     let presence = Presence { format: FORMAT, pid, version: version.into(), started: crate::util::now_rfc3339() };
@@ -375,6 +383,28 @@ pub fn answered(dir: &Path, pid: u32) -> Option<Request> {
     serde_json::from_slice(&read_small(&dir.join(format!("{pid}.answer")))?.0).ok()
 }
 
+/// (0.2.0-dev.32.9) This launcher (`pid`) runs with its window hidden in the tray (`on`), or shows it again: `<pid>.tray`
+/// is there or gone. Best effort: a launcher that cannot write it is asked as before.
+pub fn mark_tray(dir: &Path, pid: u32, on: bool) -> Result<()> {
+    let p = dir.join(format!("{pid}.tray"));
+    if !on {
+        return match std::fs::remove_file(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_at(&p, "removing")(e)),
+            _ => Ok(()),
+        };
+    }
+    ensure_dir(dir)?;
+    if in_tray(dir, pid) {
+        return Ok(());
+    }
+    crate::util::write_atomic_exclusive(&p, b"tray")
+}
+
+/// Whether the launcher `pid` marked itself as in the tray ([`mark_tray`]): a small regular file, never a link.
+fn in_tray(dir: &Path, pid: u32) -> bool {
+    read_small(&dir.join(format!("{pid}.tray"))).is_some()
+}
+
 /// The pids `/proc/locks` lists for the FLOCK locks on inode `ino` (granted locks only; a waiter's "->" line is skipped).
 /// The device column is not compared: on btrfs it is the file system's, not the subvolume's `st_dev`.
 pub fn parse_proc_locks(text: &str, ino: u64) -> Vec<u32> {
@@ -472,11 +502,11 @@ pub fn holders(lock: Option<LockId>, peers: &Path) -> Vec<Holder> {
         let Some(lock) = lock else { return Vec::new() };
         return lock_holders(lock).into_iter().filter(|&pid| same_user(pid) && is_kiln_launcher(pid)).map(|pid| {
             let p = presence(peers, pid);
-            Holder { pid, version: p.as_ref().map(|p| p.version.clone()), answers: p.is_some(), can_end: true }
+            Holder { pid, version: p.as_ref().map(|p| p.version.clone()), answers: p.is_some(), can_end: true, tray: p.is_some() && in_tray(peers, pid) }
         }).collect();
     }
     present(peers).into_iter().filter(|p| p.pid != me)
-        .map(|p| Holder { pid: p.pid, version: Some(p.version), answers: true, can_end: false }).collect()
+        .map(|p| Holder { tray: in_tray(peers, p.pid), pid: p.pid, version: Some(p.version), answers: true, can_end: false }).collect()
 }
 
 /// Whether `pid` still holds the data folder (Linux: the kernel's lock list; elsewhere: its presence is alive).
@@ -612,6 +642,42 @@ garbage
         assert!(presence(&dir, 77).is_none());
         assert!(present(&dir).is_empty());
         assert!(!dir.join("77.json").exists(), "the unlocked presence is cleaned up");
+    }
+
+    #[test]
+    fn a_launcher_in_the_tray_says_so_until_it_shows_its_window_or_ends() {
+        let t = tmp("tray");
+        let dir = peers(&t);
+        let a = announce(&dir, 321, "0.2.0-dev.32.9").unwrap();
+        assert!(!in_tray(&dir, 321));
+        mark_tray(&dir, 321, true).unwrap();
+        mark_tray(&dir, 321, true).unwrap();
+        assert!(in_tray(&dir, 321), "hidden in the tray (twice is once)");
+        mark_tray(&dir, 321, false).unwrap();
+        mark_tray(&dir, 321, false).unwrap();
+        assert!(!in_tray(&dir, 321), "its window is shown again");
+        mark_tray(&dir, 321, true).unwrap();
+        drop(a);
+        assert!(!dir.join("321.tray").exists(), "the mark goes with the presence");
+        // (review) a launcher that ended without its clean-up (a crash) left its mark: a new one with that pid is not in
+        // the tray
+        std::fs::write(dir.join("321.tray"), "tray").unwrap();
+        let b = announce(&dir, 321, "0.2.0-dev.32.9").unwrap();
+        assert!(!in_tray(&dir, 321), "a crashed launcher's mark is not the new one's");
+        drop(b);
+        // a link is no mark
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("5.tray")).unwrap();
+            std::fs::write(dir.join("elsewhere"), "tray").unwrap();
+            assert!(!in_tray(&dir, 5));
+        }
+    }
+
+    #[test]
+    fn an_older_holder_without_the_tray_field_reads_as_not_in_the_tray() {
+        let h: Holder = serde_json::from_str(r#"{"pid":7,"version":"0.2.0-dev.32.7","answers":true,"canEnd":false}"#).unwrap();
+        assert!(!h.tray);
     }
 
     #[test]

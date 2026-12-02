@@ -980,7 +980,7 @@ pub(crate) mod tests {
         let settings = root.join("settings.json");
         let set = |keep: u32| {
             let s = crate::commands::app::LauncherSettings { saves_keep: keep, ..Default::default() };
-            tauri::async_runtime::block_on(crate::commands::app::app_settings_set(s))
+            tauri::async_runtime::block_on(crate::commands::app::save_settings(s))
         };
         set(3).unwrap();
         let written = std::fs::read(&settings).unwrap();
@@ -1099,7 +1099,7 @@ pub(crate) mod tests {
             if m.starts_with("copying") && !self.tried {
                 self.tried = true;
                 let s = crate::commands::app::LauncherSettings { saves_keep: 9, ..Default::default() };
-                let e = tauri::async_runtime::block_on(crate::commands::app::app_settings_set(s)).unwrap_err();
+                let e = tauri::async_runtime::block_on(crate::commands::app::save_settings(s)).unwrap_err();
                 assert_eq!(e.code, ErrorCode::Busy, "a writing command during the move is refused");
                 assert!(crate::state::dirs().is_err() && crate::commands::app::begin_alone(|_| folder::current().held_error()).is_some());
             }
@@ -1674,7 +1674,7 @@ pub(crate) mod tests {
         assert_eq!(crate::state::dirs().unwrap_err().message, folder::UNDOING);
         let set = |keep: u32| {
             let s = crate::commands::app::LauncherSettings { saves_keep: keep, ..Default::default() };
-            tauri::async_runtime::block_on(crate::commands::app::app_settings_set(s))
+            tauri::async_runtime::block_on(crate::commands::app::save_settings(s))
         };
         assert_eq!(set(6).unwrap_err().code, ErrorCode::Busy, "a writer is refused");
         assert!(f.command_refusal("library_import").is_some() && f.command_refusal("task_cancel").is_none());

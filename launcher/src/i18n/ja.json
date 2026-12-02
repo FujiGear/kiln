@@ -3389,7 +3389,25 @@
     "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。",
     "rows": {
       "steamcmd": "専用サーバーのインストールと更新に使います。",
-      "steamcmdMore": "プログラム本体、またはそれがあるフォルダー（Windows では steamcmd.exe、Linux では steamcmd.sh または steamcmd）。保存時にランチャーが確認し、それ以外は実行しません。設定できるのはランチャーだけです。サーバーの Web パネルには表示されますが、変更はできません。空欄: PATH 上の steamcmd。"
+      "steamcmdMore": "プログラム本体、またはそれがあるフォルダー（Windows では steamcmd.exe、Linux では steamcmd.sh または steamcmd）。保存時にランチャーが確認し、それ以外は実行しません。設定できるのはランチャーだけです。サーバーの Web パネルには表示されますが、変更はできません。空欄: PATH 上の steamcmd。",
+      "trayKeep": "ウィンドウを閉じると Kiln はトレイに隠れます。終了はアイコンから。",
+      "trayKeepMore": "Kiln はアップデートの確認とサーバーの見守りを続けます。Kiln をもう一度起動するとウィンドウが戻ります。",
+      "trayNotify": "Kiln が隠れている、最小化されている、またはゲームの後ろにあるときだけ。",
+      "trayNotifyMore": "Kiln のアップデート、モッドのアップデート、起動しなかったモッド、Kiln が検証していないゲームバージョンについて。それぞれ一度だけ。クリックするとその画面で Kiln を開きます。"
+    },
+    "groups": {
+      "tray": "トレイと通知"
+    },
+    "tray": {
+      "keep": "閉じてもトレイで動作を続ける",
+      "notify": "デスクトップ通知",
+      "noTray": {
+        "gamescope": "Steam Deck のゲームモードでは使えません。",
+        "noHost": "デスクトップにトレイアイコンが表示されません。GNOME では AppIndicator 拡張機能を有効にしてください。",
+        "noLibrary": "トレイに必要な libayatana-appindicator3 がこのシステムにありません。",
+        "platform": "このシステムでは使えません。"
+      },
+      "noNotify": "このシステムにはデスクトップ通知がありません。"
     }
   },
   "configEditor": {
@@ -4499,6 +4517,28 @@
     },
     "parts": {
       "unavailable": "コンポーネント {name} は {side} 側では使えません"
+    },
+    "tray": {
+      "menu": {
+        "open": "Kiln Launcher を開く",
+        "play": "プレイ",
+        "check": "アップデートを確認",
+        "quit": "終了"
+      },
+      "notify": {
+        "updateTitle": "Kiln のアップデートがあります",
+        "updateBody": "Kiln {build} をインストールできます。",
+        "readyTitle": "Kiln のアップデートの準備完了",
+        "readyBody": "Kiln {build} をダウンロードしました。ランチャーを再起動すると完了します。",
+        "modsTitle": {
+          "other": "{count} 個のモッドに新しいバージョン"
+        },
+        "more": {
+          "other": "ほか {count} 個"
+        },
+        "buildTitle": "Enshrouded が更新されました",
+        "buildBody": "このゲームバージョンはまだ Kiln で検証されていません。プレイする前に Kiln Launcher を開いてください。"
+      }
     }
   },
   "format": {

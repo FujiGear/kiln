@@ -126,6 +126,16 @@ pub struct LauncherSettings {
     /// Only set here: nothing a server or a web panel says changes which program the launcher runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steamcmd_path: Option<String>,
+    /// (0.2.0-dev.32.9) "Keep running in the tray when closed" (Settings > General > Tray and notifications): closing the
+    /// window hides it while the system has a tray (crate::tray). Off by default: closing the window has always quit the
+    /// launcher, and a launcher that stays after its window is closed would surprise a player who did not ask for it.
+    #[serde(default)]
+    pub tray_on_close: bool,
+    /// (0.2.0-dev.32.9) "Desktop notifications" (Settings > General > Tray and notifications): a Kiln update, mod updates,
+    /// mods that did not start and an unverified game build are said as desktop notifications while the launcher is out
+    /// of sight, once each (crate::notify). On by default: they only come when the window cannot show them.
+    #[serde(default = "yes")]
+    pub desktop_notifications: bool,
 }
 
 impl Default for LauncherSettings {
@@ -148,6 +158,8 @@ impl Default for LauncherSettings {
             crucible_stats: true,
             dialog_folders: Default::default(),
             steamcmd_path: None,
+            tray_on_close: false,
+            desktop_notifications: true,
         }
     }
 }
@@ -515,7 +527,17 @@ pub fn check_steamcmd_setting(settings: &mut LauncherSettings) -> Result<(), Err
 }
 
 #[tauri::command]
-pub async fn app_settings_set(mut settings: LauncherSettings) -> Result<LauncherSettings, Error> {
+pub async fn app_settings_set(app: AppHandle, settings: LauncherSettings) -> Result<LauncherSettings, Error> {
+    let saved = save_settings(settings).await?;
+    // "Keep running in the tray when closed": the tray icon goes up or away at once (crate::tray; it waits for the main
+    // thread, so not on the async runtime)
+    let keep = saved.tray_on_close;
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::tray::apply(&app, keep)).await;
+    Ok(saved)
+}
+
+/// `app_settings_set`'s checks and the write (the tray apart).
+pub async fn save_settings(mut settings: LauncherSettings) -> Result<LauncherSettings, Error> {
     if settings.saves_keep == 0 || settings.saves_keep > 100 {
         return Err(Error::invalid("Keep between 1 and 100 save backups."));
     }
@@ -1366,5 +1388,19 @@ mod locale_tests {
         assert!(!serde_json::to_string(&s).unwrap().contains("language"));
         let s: LauncherSettings = serde_json::from_str(r#"{"language": "zh-CN"}"#).unwrap();
         assert_eq!(s.language.as_deref(), Some("zh-CN"));
+    }
+
+    /// (0.2.0-dev.32.9) A settings file from before the tray: closing still quits, notifications are on.
+    #[test]
+    fn the_tray_is_off_and_notifications_on_unless_the_player_says_otherwise() {
+        let s: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3}"#).unwrap();
+        assert!(!s.tray_on_close);
+        assert!(s.desktop_notifications);
+        let d = LauncherSettings::default();
+        assert!(!d.tray_on_close && d.desktop_notifications);
+        let s: LauncherSettings = serde_json::from_str(r#"{"trayOnClose": true, "desktopNotifications": false}"#).unwrap();
+        assert!(s.tray_on_close && !s.desktop_notifications);
+        let back = serde_json::to_value(&s).unwrap();
+        assert_eq!((back["trayOnClose"].as_bool(), back["desktopNotifications"].as_bool()), (Some(true), Some(false)));
     }
 }

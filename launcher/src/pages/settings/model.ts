@@ -44,6 +44,7 @@ export const GROUPS: GroupDef[] = [
   { id: "look", section: "general", title: () => t("settings.groups.look") },
   { id: "deck", section: "general", title: () => t("deck.modeCard.title") },
   { id: "computer", section: "general", title: () => t("settings.groups.computer"), when: (c) => !!c.info?.desktop },
+  { id: "tray", section: "general", title: () => t("settings.groups.tray"), when: (c) => c.tauri || !!c.info?.mock },
   { id: "profiles", section: "mods", title: () => t("profilesSettings.title") },
   { id: "crucible", section: "mods", title: () => t("crucible.profiles.cardTitle"), when: (c) => c.crucible },
   { id: "adding", section: "mods", title: () => t("settings.groups.adding") },
@@ -74,6 +75,7 @@ const ALIASES: Record<string, string> = {
   "data-folder": "library", data: "library", kept: "library", "kiln-json": "kilnjson", kilnJson: "kilnjson",
   appearance: "look", fire: "look", festive: "look", launcher: "adding", sandbox: "protection", render: "drawing", gameart: "art",
   upscaler: "upscaler", dlss: "graphics", discord: "community", privacy: "sends", dev: "developer",
+  notifications: "tray", notify: "tray", background: "tray",
 };
 
 /** Where an anchor (a URL hash without "#") points: a group (its section) or a section's top. */

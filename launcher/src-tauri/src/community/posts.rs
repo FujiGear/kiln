@@ -131,12 +131,9 @@ pub fn notify_report(app: &tauri::AppHandle, n: &kiln_manage::community::followe
 /// The launcher to the front at a report (a notification's Show).
 #[cfg(target_os = "linux")]
 fn to_report(app: &tauri::AppHandle, post: &str) {
-    use tauri::{Emitter, Manager};
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    use tauri::Emitter;
+    // also out of the tray (0.2.0-dev.32.9: the tray's state and the page's countdown follow)
+    crate::tray::show_window(app);
     let _ = app.emit(crate::commands::community::EVENT, crate::commands::community::CommunityEvent {
         kind: "show", post: Some(post.to_string()), title: None, url: None, by: None, anonymous: true, notify: false });
 }
@@ -146,6 +143,8 @@ fn to_report(app: &tauri::AppHandle, post: &str) {
 #[cfg(target_os = "linux")]
 fn show_then(title: &str, body: &str, label: &str, then: impl FnOnce()) {
     use std::process::Stdio;
+    // (review, 0.2.0-dev.32.9) a replier's name or a title stays text in the server's body markup
+    let body = &crate::notify::markup_text(body);
     if let Some(exe) = kiln_manage::util::which("notify-send") {
         let out = kiln_manage::hostenv::command(&exe)
             .args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", &format!("--action=go={label}"), "--wait", "--", title, body])
@@ -209,16 +208,17 @@ fn show(title: &str, body: &str, open: &str, url: &str) {
     let xml = format!(
         "<toast activationType=\"protocol\" launch=\"{u}\"><visual><binding template=\"ToastGeneric\"><text>{t}</text><text>{b}</text></binding></visual><actions><action content=\"{o}\" activationType=\"protocol\" arguments=\"{u}\"/></actions></toast>",
         u = x(url), t = x(title), b = x(body), o = x(open));
-    // PowerShell's own app id: a desktop app without a Start menu shortcut of its own may show toasts under it
-    let script = format!(
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+    // PowerShell's own app id: a desktop app without a Start menu shortcut of its own may show toasts under it.
+    // (review, 0.2.0-dev.32.9) The script is a constant and the XML reaches it as data (KILN_TOAST_XML): a replier's name
+    // or a post's title with a curly single quote (PowerShell ends '...' at U+2018..U+201B too) ran as script before.
+    const SCRIPT: &str = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; \
-         $d = New-Object Windows.Data.Xml.Dom.XmlDocument; $d.LoadXml('{}'); \
-         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($d))",
-        xml.replace('\'', "''"));
+         $d = New-Object Windows.Data.Xml.Dom.XmlDocument; $d.LoadXml($env:KILN_TOAST_XML); \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($d))";
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT])
+        .env("KILN_TOAST_XML", &xml)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
         .status();

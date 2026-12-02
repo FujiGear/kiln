@@ -4450,6 +4450,7 @@
     "groups": {
       "look": "Look",
       "computer": "On this computer",
+      "tray": "Tray and notifications",
       "adding": "Adding and removing mods",
       "kiln": "Kiln in the game",
       "kilnHint": "Also in the game's Kiln menu (Insert).",
@@ -4493,7 +4494,11 @@
       "noGpu": "For a window that stays black.",
       "x11": "Much faster on a HiDPI screen, less sharp.",
       "forceDmabuf": "For NVIDIA cards. Off by default.",
-      "sandbox": "Keep it on unless the window will not open."
+      "sandbox": "Keep it on unless the window will not open.",
+      "trayKeep": "Closing the window hides Kiln in the tray. Quit from its icon.",
+      "trayKeepMore": "Kiln keeps checking for updates and watching your servers. Starting Kiln again brings the window back.",
+      "trayNotify": "Only while Kiln is hidden, minimized or behind the game.",
+      "trayNotifyMore": "For a Kiln update, mod updates, mods that did not start and a game version Kiln has not verified. Each one once. Click one to open Kiln there."
     },
     "tag": {
       "nextStart": "next start",
@@ -4564,6 +4569,17 @@
         "testTimeout": "Time a mod test gets",
         "crashReports": "Crash reports"
       }
+    },
+    "tray": {
+      "keep": "Keep running in the tray when closed",
+      "notify": "Desktop notifications",
+      "noTray": {
+        "gamescope": "Not in Steam Deck Game Mode.",
+        "noHost": "Your desktop shows no tray icons. On GNOME, turn on the AppIndicator extension.",
+        "noLibrary": "This system lacks libayatana-appindicator3, which the tray needs.",
+        "platform": "Not on this system."
+      },
+      "noNotify": "This system has no desktop notifications."
     }
   },
   "configEditor": {
@@ -5786,6 +5802,30 @@
     },
     "parts": {
       "unavailable": "component {name} is unavailable for the {side} side"
+    },
+    "tray": {
+      "menu": {
+        "open": "Open Kiln Launcher",
+        "play": "Play",
+        "check": "Check for updates",
+        "quit": "Quit"
+      },
+      "notify": {
+        "updateTitle": "Kiln update available",
+        "updateBody": "Kiln {build} is ready to install.",
+        "readyTitle": "Kiln update ready",
+        "readyBody": "Kiln {build} is downloaded. Restart the launcher to finish.",
+        "modsTitle": {
+          "one": "New version for {count} mod",
+          "other": "New versions for {count} mods"
+        },
+        "more": {
+          "one": "{count} more",
+          "other": "{count} more"
+        },
+        "buildTitle": "Enshrouded was updated",
+        "buildBody": "Kiln has not verified this game version yet. Open Kiln Launcher before you play."
+      }
     }
   },
   "format": {

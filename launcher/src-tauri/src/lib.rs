@@ -20,6 +20,8 @@ pub mod distribution;
 pub mod events;
 /// (0.2.0-dev.32.3) One anonymous request per game start, in every build: the game-start count.
 pub mod game_start;
+/// (0.2.0-dev.32.9) Desktop notifications while the launcher is out of sight (once per event).
+pub mod notify;
 /// The launcher's own files next to it (a Windows install's exe and uninstaller), looked at once per start (dev.29.18).
 pub mod own_files;
 /// The process's data folder: found once, its lock, and the hold while a move runs (dev.26).
@@ -47,6 +49,8 @@ pub mod state;
 /// (0.2.0-dev.31.31) The launcher as the supervisor of the servers it starts: restarts on Kiln.Admin's marker and after
 /// crashes (kiln_manage::server::supervise), never after a Stop.
 pub mod supervise;
+/// (0.2.0-dev.32.9) The tray icon and "Keep running in the tray when closed".
+pub mod tray;
 pub mod watch;
 /// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
 /// dead page (0.2.0-dev.31.13).
@@ -100,10 +104,15 @@ pub fn run() {
             }
             Ok(())
         })
-        // the main window's close: Tauri holds it for the page's close guard; a dead or silent page must not keep the
-        // window open (webproc.rs)
+        // the main window's close: with "Keep running in the tray when closed" on and a tray there it only hides the window
+        // (tray.rs; the page's close guard sees it hidden and leaves it); else Tauri holds it for the page's close guard,
+        // and a dead or silent page must not keep the window open (webproc.rs)
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && window.label() == "main" {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event && window.label() == "main" {
+                if tray::close_requested(window) {
+                    api.prevent_close();
+                    return;
+                }
                 webproc::close_requested(tauri::Manager::app_handle(window));
             }
         })
@@ -441,7 +450,11 @@ pub fn run() {
             commands::sfi::launch_prepare,
             commands::sfi::launch_confirm,
             commands::sfi::launch_cancel,
-            commands::sfi::eml_data_base
+            commands::sfi::eml_data_base,
+            commands::tray::tray_status,
+            commands::tray::tray_menu,
+            commands::tray::tray_hidden,
+            commands::tray::tray_notify
         ]))
         .build(tauri::generate_context!())
         .expect("error while building the Kiln Launcher")
@@ -456,6 +469,8 @@ pub fn run() {
                 webproc::leaving();
                 peers::leaving();
                 watch::leaving();
+                // the notifications still waiting for a click: their PowerShell / notify-send end with the launcher
+                notify::leaving();
                 commands::admin::close_web_panel_tunnels();
                 leave_for_sure();
                 deck::gamepad::stop();
@@ -519,6 +534,8 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
     commands::crucible::start(app);
     // the AppImage's app menu entry and icons, so taskbars and docks show Kiln's icon (desktop.rs)
     std::thread::spawn(desktop::start);
+    // the tray icon, when "Keep running in the tray when closed" is on and the system has a tray (tray.rs)
+    tray::start(app);
     // self-update: the state for this start, then a check after 8 s and every 6 hours (crate::selfupdate)
     #[cfg(feature = "self-update")]
     selfupdate::start(app.clone());

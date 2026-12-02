@@ -3452,7 +3452,25 @@
     "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
     "rows": {
       "steamcmd": "Instala y actualiza tus servidores dedicados.",
-      "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH."
+      "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH.",
+      "trayKeep": "Cerrar la ventana oculta Kiln en la bandeja. Sal desde su icono.",
+      "trayKeepMore": "Kiln sigue buscando actualizaciones y vigilando tus servidores. Al abrir Kiln de nuevo vuelve la ventana.",
+      "trayNotify": "Solo mientras Kiln está oculto, minimizado o detrás del juego.",
+      "trayNotifyMore": "Para una actualización de Kiln, actualizaciones de mods, mods que no se iniciaron y una versión del juego que Kiln no ha verificado. Cada una una sola vez. Haz clic en una para abrir Kiln ahí."
+    },
+    "groups": {
+      "tray": "Bandeja y notificaciones"
+    },
+    "tray": {
+      "keep": "Seguir en la bandeja al cerrar",
+      "notify": "Notificaciones de escritorio",
+      "noTray": {
+        "gamescope": "No en el modo de juego de Steam Deck.",
+        "noHost": "Tu escritorio no muestra iconos en la bandeja. En GNOME, activa la extensión AppIndicator.",
+        "noLibrary": "A este sistema le falta libayatana-appindicator3, que la bandeja necesita.",
+        "platform": "No en este sistema."
+      },
+      "noNotify": "Este sistema no tiene notificaciones de escritorio."
     }
   },
   "configEditor": {
@@ -4594,6 +4612,30 @@
     },
     "parts": {
       "unavailable": "el componente {name} no está disponible para el lado {side}"
+    },
+    "tray": {
+      "menu": {
+        "open": "Abrir Kiln Launcher",
+        "play": "Jugar",
+        "check": "Buscar actualizaciones",
+        "quit": "Salir"
+      },
+      "notify": {
+        "updateTitle": "Actualización de Kiln disponible",
+        "updateBody": "Kiln {build} está listo para instalarse.",
+        "readyTitle": "Actualización de Kiln lista",
+        "readyBody": "Kiln {build} ya se descargó. Reinicia el launcher para terminar.",
+        "modsTitle": {
+          "one": "Nueva versión de {count} mod",
+          "other": "Nuevas versiones de {count} mods"
+        },
+        "more": {
+          "one": "{count} más",
+          "other": "{count} más"
+        },
+        "buildTitle": "Enshrouded se actualizó",
+        "buildBody": "Kiln aún no ha verificado esta versión del juego. Abre Kiln Launcher antes de jugar."
+      }
     }
   },
   "format": {

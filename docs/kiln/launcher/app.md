@@ -1294,6 +1294,66 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   another AppImage's entry, someone else's file kept, the XDG folders; the bundle's icon sizes; icon.ico's sizes).
   `bun test unit/settings-model.test.ts` covers the Settings line.
 
+## Tray and desktop notifications
+(0.2.0-dev.32.9; the owner, 12-01: a launcher that is hidden, minimised or closed to the background while the game runs
+must still offer its updates.) `launcher/src-tauri/src/tray.rs`, `notify.rs`; the page's side
+`launcher/src/shell/TrayHost.tsx`, `trayNotify.ts`. Settings > General > Tray and notifications has two switches:
+- **Keep running in the tray when closed** (`trayOnClose`, off by default). Closing the window has always quit the
+  launcher, and one that stays after its window is closed (holding the data folder, so the next start says it is already
+  running) would surprise a player who did not ask for it. On: the tray icon is up (Windows' notification area; Linux a
+  StatusNotifierItem through libayatana-appindicator3, which the AppImage and the deb bring) with Open Kiln Launcher,
+  Play, Check for updates and Quit (Windows: a left click opens the launcher too); closing the main window hides it
+  instead, before the close guard and the dead-page handling of webproc.rs. Everything else keeps running: the servers it
+  supervises, the watcher, the self-update's checks. Never hidden while the page's web process has ended or its fallback
+  screen is up, nor without an icon to come back through (Linux: a StatusNotifier host on the session bus, looked at again
+  at each close). Play and Check for updates bring the window forward and the page does them (Play's own checks and
+  dialogs); Quit quits as Deck's Quit does, and with unsaved work brings the window back and closes it the ordinary way so
+  the page asks. Another start while the window is hidden: the peers folder carries `<pid>.tray`
+  (kiln_manage::launcher_peers::mark_tray; set and cleared under one lock with the hidden flag, by every way the window
+  comes forward, links and a support reply's Show included; a crashed launcher's mark is cleared by the next `announce`
+  with its pid), so the new launcher's "already running" screen sends Show it by itself and quits: to the player, the
+  launcher comes back. Only for a launcher of the same version: another version's start (a newer download, an update's
+  restart) gets the screen as before, Show it focused. "Close it and continue" from another start still closes it (that
+  close never hides). A ready update's restart countdown waits while the window is hidden, and starts once it is shown
+  (any show: the tray, a notification, another start, a link); the page hears `kiln://tray` `hidden`/`shown` for this,
+  since WebView2 is not told its window is hidden. Linux: a window hidden in the tray whose tray went away (the bar
+  ended, the AppIndicator extension switched off) comes back by itself after two looks 5 s apart.
+- **Desktop notifications** (`desktopNotifications`, on by default). Only while the launcher is out of sight: the window
+  hidden in the tray, minimised, its page hidden (Wayland compositors do not say a window is minimised; the page may), or
+  without the focus while the game runs (behind it). Four events, each once per run (`tray_notify` decides each key once,
+  whatever the answer, so an event first seen in the window is never notified later, and switching notifications on
+  brings no old ones), at most 3 a minute: a Kiln update found or ready to restart (direct builds); mod updates the last
+  check found (one notification for the new ones together, each mod and version once); the mods that did not start at
+  the last start (the Play page's strip, its rules); a game version Kiln has not verified, only after the exe's build
+  changed from the one the page first saw (the watcher follows the game's exe and sends the status once the exe has
+  stayed as it is for 10 s and Steam's app manifest says it is done; a Steam verify of the same exe, or Kiln's own
+  install, is the same build and says nothing). A click (or the button) brings the window forward on Play,
+  with the update's notice open for a Kiln update. Shown with what the system has, as the support replies are: Linux
+  `notify-send` with actions (`--wait`; `default` is a click on the notification, `open` its button), without actions where
+  notify-send is older, else `gdbus` and no click; Windows a toast through Windows' own PowerShell (full path,
+  `-EncodedCommand`, no console window) under the launcher's AppUserModelID when its Start menu shortcut is there (else
+  PowerShell's), whose Activated event (while that PowerShell waits, 30 minutes; the toast expires with it) opens the
+  launcher. Tauri's notification plugin has no click on the desktop, so it is not used.
+  The words hold mod names from manifests and catalogs, so they are data only: the toast's script is a constant and the
+  escaped toast XML and app id reach it through `KILN_TOAST_XML` / `KILN_TOAST_APP` (PowerShell ends a '...' string at
+  U+2018..U+201B as well as at ', so quoting was not enough); Linux gets argument arrays and the line escaped for the
+  notification's markup; control characters and direction overrides are dropped. The processes that wait for a click
+  are bounded: at most 3 wait at once (a newer one ends the oldest's wait, its notification stays without its click),
+  each at most 30 minutes (notify-send is ended then: GNOME's list and mako keep a notification until it is dismissed),
+  all ended and reaped at the launcher's exit.
+- **No tray, no notifications**: Steam Deck Game Mode (gamescope) has neither, a Linux desktop without a StatusNotifier
+  host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without
+  notify-send and gdbus has no notifications, macOS neither. Then the row says why and its switch is off; closing quits as
+  before and nothing is shown.
+- **Tests**: `cargo test -p kiln-launcher --lib tray:: notify::` (which systems have a tray, when a close hides, each event
+  once, out of sight, the burst limit, the toast's constant script and escaped XML, the markup escaping, the waiting
+  processes' limit, room and exit, the menu's words against en.json), `cargo test -p kiln-manage
+  --lib launcher_peers` (the tray mark, a crashed launcher's mark), `bun test unit/tray-notify.test.ts
+  unit/close-guard.test.ts` (the four events, each once, a later mod check naming only new ones, the build notice only
+  after the exe changed, the close guard leaving a hidden window, a launcher of the same version in the tray coming
+  forward by itself), `bun x playwright test tests/tray-settings.spec.ts` (the switches, a desktop without a tray,
+  Game Mode, search, one notification out of sight and its click).
+
 ## `--selftest`
 `kiln-launcher --selftest [--out report.json] [--keep]` runs before `tauri::Builder` (no window), in a temp folder:
 data dirs + settings round trip; Steam discovery on a fake tree (schema/fixtures/vdf) + `game::add`; PE proxy

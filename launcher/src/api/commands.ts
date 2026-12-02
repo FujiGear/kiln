@@ -220,6 +220,13 @@ export interface LauncherSettings {
   /** (dev.31.31) Settings > Game & Kiln > SteamCMD: the SteamCMD that installs and updates the dedicated servers (the
    *  program; the backend checks it on save and keeps a folder's program); absent or null: `steamcmd` on PATH. */
   steamcmdPath?: string | null;
+  /** (0.2.0-dev.32.9) "Keep running in the tray when closed" (Settings > General): closing the window hides it while the
+   *  system has a tray (src-tauri/src/tray.rs). Default off; absent from an older backend: off. */
+  trayOnClose?: boolean;
+  /** (0.2.0-dev.32.9) "Desktop notifications" (Settings > General): a Kiln update, mod updates, mods that did not start
+   *  and an unverified game build, as desktop notifications while the launcher is out of sight (src-tauri/src/notify.rs).
+   *  Default on; absent: on. */
+  desktopNotifications?: boolean;
 }
 /** The most `keepVersions` may be (kiln_manage::kept::KEEP_MAX). */
 export const KEEP_MAX = 5;
@@ -1575,6 +1582,49 @@ export const appDialogDefault = (kind: string, fileName: string | null, preferre
 export const appDialogRemember = (kind: string, path: string, folder: boolean) => call<null>("app_dialog_remember", { kind, path, folder });
 /** Settings, "Kiln Launcher in the app menu" (Linux AppImage): writes or removes the entry and its icons. */
 export const appDesktopSet = (on: boolean) => call<DesktopInfo>("app_desktop_set", { on });
+
+// ---------------------------------------------------------------- tray and desktop notifications (0.2.0-dev.32.9)
+
+/** Why this system has no tray (src-tauri/src/tray.rs NoTray): Steam Deck Game Mode, no StatusNotifier host on a Linux
+ *  desktop (GNOME without the AppIndicator extension), no appindicator library, macOS. */
+export type NoTray = "gamescope" | "noHost" | "noLibrary" | "platform";
+/** `tray_status`: what Settings > General > Tray and notifications shows. */
+export interface TrayStatus {
+  /** A tray icon can be shown here. */
+  tray: boolean;
+  noTray?: NoTray;
+  /** Desktop notifications can be shown here (not in Game Mode; Linux needs notify-send or gdbus). */
+  notifications: boolean;
+  /** The icon is up now. */
+  active: boolean;
+  /** The window is hidden in the tray now. */
+  hidden: boolean;
+}
+/** The tray menu's words (en.json shell.tray.menu). */
+export interface TrayTexts { open: string; play: string; check: string; quit: string }
+/** What a notification is about, and so the page it opens (shell/trayNotify.ts routeOf). */
+export type NotifyTarget = "update" | "mods" | "start" | "build";
+/** One event that needs the player (`tray_notify`); `key` is the event's own: it is decided once. */
+export interface TrayNote {
+  key: string;
+  target: NotifyTarget;
+  title: string;
+  body: string;
+  /** The button's word. */
+  action: string;
+  /** document.visibilityState is "visible". */
+  pageVisible: boolean;
+  /** The game runs (a window without the focus is behind it). */
+  gameRunning: boolean;
+}
+/** What became of a note (src-tauri/src/notify.rs Verdict). */
+export type NotifyVerdict = "shown" | "again" | "inSight" | "off" | "unsupported" | "tooMany";
+export const trayStatus = () => call<TrayStatus>("tray_status");
+/** The tray menu's words and whether Play can start now. */
+export const trayMenu = (texts: TrayTexts, canPlay: boolean) => call<null>("tray_menu", { texts, canPlay });
+/** The window is hidden in the tray (shell/closeGuard.ts leaves such a window alone). */
+export const trayHidden = () => call<boolean>("tray_hidden");
+export const trayNotify = (note: TrayNote) => call<NotifyVerdict>("tray_notify", { note });
 /** Translation files a player put in the data folder's `locales/` (docs/kiln/translating.md): `<tag>.json` each, read
  *  at the start and on Settings' reload. `dir` is the folder (it need not exist). */
 export interface LocaleFiles {
@@ -2745,6 +2795,8 @@ export const COMMANDS = [
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
+  // the tray icon and desktop notifications
+  "tray_status", "tray_menu", "tray_hidden", "tray_notify",
 ] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
@@ -2774,6 +2826,10 @@ export interface KilnEvents {
   "kiln://community": { kind: "changed" | "reply" | "show"; post?: string; title?: string; url?: string; by?: string; anonymous?: boolean; notify?: boolean };
   /** A kiln://crucible/... link arrived: `count` wait in crucible_links (src/crucible/). */
   "kiln://crucible-link": { count: number };
+  /** (0.2.0-dev.32.9) The tray's menu or a notification's click (src-tauri/src/tray.rs): the window came forward;
+   *  `open` the page about `target` (none: as it was), `play` Play, `check` Check for updates. `hidden` / `shown`: the
+   *  window went into the tray or came back (shell/pageHidden.ts: WebView2 is not told it is hidden). */
+  "kiln://tray": { kind: "open" | "play" | "check" | "hidden" | "shown"; target?: NotifyTarget };
 }
 export type KilnEventName = keyof KilnEvents;
 
@@ -2785,7 +2841,11 @@ export async function onKilnEvent<E extends KilnEventName>(name: E, handler: (pa
 
 /** Another Kiln Launcher that holds the data folder (kiln_manage::launcher_peers::Holder). `answers`: it takes Show it and
  *  Close it requests (0.2.0-dev.32.7 on); `canEnd`: the system confirms it, so it may be ended after the player confirms. */
-export interface LauncherHolder { pid: number; version?: string | null; answers: boolean; canEnd: boolean }
+export interface LauncherHolder {
+  pid: number; version?: string | null; answers: boolean; canEnd: boolean;
+  /** (0.2.0-dev.32.9) It runs with its window hidden in the tray: a new start brings it forward by itself. */
+  tray?: boolean;
+}
 /** The start's gate. "elsewhere" (0.2.0-dev.32.7): another Kiln Launcher holds the data folder and this start waits for
  *  it ("Kiln Launcher is already running", src/shell/AlreadyRunning.tsx). */
 export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready" | "elsewhere"; reasons: string[]; canContinue?: boolean; holders?: LauncherHolder[] }

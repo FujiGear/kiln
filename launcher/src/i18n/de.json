@@ -3452,7 +3452,25 @@
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
     "rows": {
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
-      "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH."
+      "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH.",
+      "trayKeep": "Schließen versteckt Kiln in der Systemleiste. Beenden über das Symbol.",
+      "trayKeepMore": "Kiln sucht weiter nach Updates und überwacht deine Server. Startest du Kiln erneut, kommt das Fenster zurück.",
+      "trayNotify": "Nur wenn Kiln versteckt, minimiert oder hinter dem Spiel ist.",
+      "trayNotifyMore": "Für ein Kiln-Update, Mod-Updates, Mods, die nicht gestartet sind, und eine Spielversion, die Kiln noch nicht geprüft hat. Jedes nur einmal. Ein Klick öffnet Kiln an dieser Stelle."
+    },
+    "groups": {
+      "tray": "Systemleiste und Benachrichtigungen"
+    },
+    "tray": {
+      "keep": "Beim Schließen in der Systemleiste weiterlaufen",
+      "notify": "Desktop-Benachrichtigungen",
+      "noTray": {
+        "gamescope": "Nicht im Spielmodus des Steam Deck.",
+        "noHost": "Dein Desktop zeigt keine Symbole in der Systemleiste. Unter GNOME schalte die Erweiterung AppIndicator ein.",
+        "noLibrary": "Diesem System fehlt libayatana-appindicator3, das die Systemleiste braucht.",
+        "platform": "Nicht auf diesem System."
+      },
+      "noNotify": "Dieses System hat keine Desktop-Benachrichtigungen."
     }
   },
   "configEditor": {
@@ -4594,6 +4612,30 @@
     },
     "parts": {
       "unavailable": "Komponente {name} ist für die Seite {side} nicht verfügbar"
+    },
+    "tray": {
+      "menu": {
+        "open": "Kiln Launcher öffnen",
+        "play": "Spielen",
+        "check": "Nach Updates suchen",
+        "quit": "Beenden"
+      },
+      "notify": {
+        "updateTitle": "Kiln-Update verfügbar",
+        "updateBody": "Kiln {build} kann installiert werden.",
+        "readyTitle": "Kiln-Update bereit",
+        "readyBody": "Kiln {build} ist heruntergeladen. Starte den Launcher neu, um es abzuschließen.",
+        "modsTitle": {
+          "one": "Neue Version für {count} Mod",
+          "other": "Neue Versionen für {count} Mods"
+        },
+        "more": {
+          "one": "{count} weiterer",
+          "other": "{count} weitere"
+        },
+        "buildTitle": "Enshrouded wurde aktualisiert",
+        "buildBody": "Kiln hat diese Spielversion noch nicht geprüft. Öffne den Kiln Launcher, bevor du spielst."
+      }
     }
   },
   "format": {

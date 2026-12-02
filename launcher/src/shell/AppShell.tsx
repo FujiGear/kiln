@@ -21,6 +21,8 @@ import { DropAnywhere, ModpackDropOffer, useAddMods } from "./drop";
 import { ImportDetails, PickProfile } from "./importResult";
 import { NxmListener } from "./catalogInstall";
 import { ModUpdatesWatcher } from "./modUpdates";
+// the tray icon's menu and what it asks, the desktop notifications
+import { TrayHost } from "./TrayHost";
 import { InstallKilnModal, detectGames, useAutoDetect, useDetect, useInstallPrompt, useKilnInstall } from "./firstRun";
 import { clock, usePlayControl, type PlayControl } from "./play";
 import { applyingWord } from "./applying";
@@ -327,6 +329,7 @@ export function AppShell() {
       <PickProfile />
       <NxmListener />
       <ModUpdatesWatcher />
+      <TrayHost ctl={ctl} />
       <DataFolderNotice />
       <CommunityDesktopHost />
       <CrucibleHost />

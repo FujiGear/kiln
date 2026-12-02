@@ -69,12 +69,25 @@ fn act(app: &AppHandle, req: Request) {
             if req == Request::Quit { a.exit(0); }
             return;
         };
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        // as the window's own close: the page may still ask about unsaved work, in this window, now in front
-        if req == Request::Quit { let _ = w.close(); }
+        // shown, restored, focused: also out of the tray (crate::tray)
+        crate::tray::show_window(&a);
+        // as the window's own close: the page may still ask about unsaved work, in this window, now in front. The tray's
+        // Quit path: this close quits even with "Keep running in the tray when closed" on (the other launcher asked)
+        if req == Request::Quit {
+            crate::tray::quit_next_close();
+            let _ = w.close();
+        }
     });
+}
+
+/// (0.2.0-dev.32.9) This launcher runs with its window hidden in the tray (`on`), or shows it again: another start sees
+/// it (kiln_manage::launcher_peers::mark_tray) and brings this window forward by itself. Best effort.
+pub fn mark_tray(on: bool) {
+    let g = ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(a) = g.as_ref() else { return };
+    if let Err(e) = lp::mark_tray(a.dir(), a.pid(), on) {
+        eprintln!("launcher peers: {}", e.message);
+    }
 }
 
 /// At exit: the presence goes.

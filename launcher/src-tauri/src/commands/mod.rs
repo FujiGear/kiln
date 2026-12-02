@@ -36,6 +36,8 @@ pub mod crucible;
 pub mod studio;
 // the check before Play
 pub mod sfi;
+/// The tray icon and desktop notifications (0.2.0-dev.32.9).
+pub mod tray;
 
 /// A background task id; the task reports through `kiln://task`.
 pub type TaskId = String;
@@ -375,6 +377,10 @@ pub const NAMES: &[&str] = &[
     "launch_confirm",
     "launch_cancel",
     "eml_data_base",
+    "tray_status",
+    "tray_menu",
+    "tray_hidden",
+    "tray_notify",
 ];
 
 #[cfg(test)]

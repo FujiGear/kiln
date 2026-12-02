@@ -60,6 +60,38 @@ describe("the page answers the backend's close request first", () => {
   });
 });
 
+// (0.2.0-dev.32.9) "Keep running in the tray when closed": the backend hid the window before the page heard the close
+// (src-tauri/src/tray.rs); the page leaves it alone (no destroy, no question: nothing is lost)
+describe("a close the tray took", () => {
+  function deps(hidden: () => Promise<boolean>, by: Record<string, "editor" | "studio"> = {}) {
+    const said: string[] = [];
+    const d: CloseDeps = {
+      by, edits: { dirty: false, busy: false, name: null },
+      seen: async () => { said.push("seen"); },
+      ask: async () => { said.push("ask"); return true; },
+      destroy: async () => { said.push("destroy"); },
+      hidden,
+    };
+    let prevented = false;
+    return { d, said, e: { preventDefault: () => { prevented = true; } }, prevented: () => prevented };
+  }
+  test("hidden in the tray: the window stays, even with unsaved work", async () => {
+    const x = deps(async () => true, { a: "studio" });
+    await onCloseRequest(x.e, x.d);
+    expect(x.said).toEqual([]);
+    expect(x.prevented()).toBe(true);
+  });
+  test("not hidden (setting off, no tray), or the backend cannot say: the close as before", async () => {
+    const x = deps(async () => false);
+    await onCloseRequest(x.e, x.d);
+    expect(x.said).toEqual(["seen"]);
+    expect(x.prevented()).toBe(false);
+    const y = deps(() => Promise.reject(new Error("no ipc")));
+    await onCloseRequest(y.e, y.d);
+    expect(y.said).toEqual(["seen"]);
+  });
+});
+
 // (review, 0.2.0-dev.31.13) a live page that is slow to answer must not lose unsaved work: the backend hears whenever
 // closing would lose work, and then waits longer for the answer (src-tauri/src/webproc.rs, CLOSE_UNSAVED_WITHIN)
 describe("the page tells the backend when closing would lose work", () => {
