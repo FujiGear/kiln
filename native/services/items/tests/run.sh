@@ -29,6 +29,10 @@ bash "$here/xfer_logic_test.sh" || fail=1
 echo "== inventory_kinds_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_test.cpp" -o "$KILN_OUT/inventory_kinds_test" &&
   "$KILN_OUT/inventory_kinds_test" || fail=1
+# moves within one owner's pure part (slotmove_logic.h, KILN_ITEMS_MOVE_WITHIN, 0.2.0-dev.32.11) on the host (no Wine, no
+# game); the engine's side is items-move-test.exe's "within" cases (in its full run above, and its mode "within")
+echo "== slotmove_logic_test (host)"
+bash "$here/slotmove_logic_test.sh" || fail=1
 # where keen::ItemInfo keeps itemLevelRange per build (item_info.h, server 27054986) from a fake kiln.types
 echo "== item_info_test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/item_info_test.cpp" \

@@ -2455,10 +2455,337 @@ void checked_move_test() {
     check(pide_at(A, 0) == 3077 && item_at(B, 5) == IRON, "checked moves: the sword and the iron are where they were");
 }
 
+// ---------------------------------------------------------------------------------- moves within one owner ----
+// KILN_ITEMS_MOVE_WITHIN (since 0.2.0-dev.32.11, slotmove_logic.h): the engine against the fake world, with a slot transfer
+// that does what the game's does (docs/re/items.md section 25, server 26430253 0x1b4550): the same item and item entity
+// merge up to the max stack (an item with HasPIDE has no room); otherwise part of a stack onto an occupied cell is error
+// 0x15, and the whole stack (mode 0) or anything into an empty cell moves, swapping with what the destination held.
+uint32_t g_game_calls = 0;
+Result12* __fastcall fake_game_transfer(Result12* out, void*, uint64_t dst, uint64_t src, int32_t mode) {
+    std::memset(out, 0, 12);
+    ++g_game_calls;
+    if (dst == src) return out;
+    uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
+    uint8_t* s = stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src));
+    uint32_t si, sc, sp, di, dc, dp;
+    std::memcpy(&si, s, 4), std::memcpy(&sc, s + 4, 4), std::memcpy(&sp, s + 8, 4);
+    std::memcpy(&di, d, 4), std::memcpy(&dc, d + 4, 4), std::memcpy(&dp, d + 8, 4);
+    const bool s_empty = si == 0 || sc == 0, d_empty = di == 0 || dc == 0;
+    auto max_of = [](uint32_t item) { return static_cast<uint32_t>(*reinterpret_cast<uint16_t*>(g_item_bytes[item % 8] + 0x14)); };
+    auto has_pide = [](uint32_t item) { return (*reinterpret_cast<uint32_t*>(g_item_bytes[item % 8] + 0x5d8) & 2u) != 0; };
+    auto write = [](uint8_t* c, uint32_t item, uint32_t count, uint32_t pide) {
+        if (count == 0) item = pide = 0;
+        std::memcpy(c, &item, 4), std::memcpy(c + 4, &count, 4), std::memcpy(c + 8, &pide, 4);
+    };
+    if (si == di && sp == dp) {  // the merge path
+        if (s_empty) return out->error = 0x15, out;
+        const uint32_t room = has_pide(di) ? 0 : (max_of(di) > dc ? max_of(di) - dc : 0);
+        uint32_t n = std::min(sp ? 1u : sc, room);
+        if (mode == 1) n = std::min(n, sc / 2);
+        if (mode == 2) n = std::min(n, 1u);
+        if (n == 0) return out;
+        write(d, di, dc + n, dp);
+        write(s, si, sc - n, sp);
+        out->value = n;
+        return out;
+    }
+    if (mode != 0 && !s_empty && !d_empty) return out->error = 0x15, out;
+    uint32_t take = s_empty ? 0 : sp ? 1 : sc;
+    if (mode == 1) take = sc / 2;
+    if (mode == 2) take = std::min(take, 1u);
+    if (take == 0) return d_empty ? out : (out->error = 0x15, out);
+    const bool emptied = take == sc;
+    write(s, si, sc - take, sp);  // queued before the destination is looked at: an error after this leaves it taken
+    if (d_empty) {
+        write(d, si, take, sp);
+        out->value = take;
+        return out;
+    }
+    if (!emptied) return out->error = 0x15, out;
+    write(s, di, dc, dp);
+    write(d, si, take, sp);
+    out->value = take + dc;
+    return out;
+}
+// games that do something else (the after-check must roll each back)
+uint32_t g_fail_on_call = 0;
+Result12* __fastcall fake_game_transfer_fails(Result12* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) {
+    if (g_game_calls + 1 == g_fail_on_call) {  // the call that fails has already moved its item
+        fake_game_transfer(out, tx, dst, src, mode);
+        out->error = 0x27;
+        return out;
+    }
+    return fake_game_transfer(out, tx, dst, src, mode);
+}
+Result12* __fastcall fake_game_transfer_astray(Result12* out, void* tx, uint64_t, uint64_t src, int32_t mode) {
+    return fake_game_transfer(out, tx, KILN_SLOT_ID(A2, 7), src, mode);  // lands in another slot of the owner
+}
+Result12* __fastcall fake_game_transfer_copies(Result12* out, void*, uint64_t dst, uint64_t src, int32_t) {
+    std::memset(out, 0, 12);  // puts the stack into the destination and leaves the source as it was
+    std::memcpy(stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst)), stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src)), 12);
+    out->value = 1;
+    return out;
+}
+Result12* __fastcall fake_game_transfer_remakes(Result12* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) {
+    fake_game_transfer(out, tx, dst, src, mode);  // the gear arrives as a new item entity (destroyed and made again)
+    uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
+    const uint32_t fresh = 9999;
+    std::memcpy(d + 8, &fresh, 4);
+    return out;
+}
+
+void within_move_test() {
+    E.tx_ctor = &fake_tx_ctor;
+    E.tx_init = &fake_tx_init;
+    E.commit = &fake_tx_noop;
+    E.rollback = &fake_tx_rollback;
+    E.free_arrays = &fake_tx_noop;
+    E.slot_transfer = &fake_game_transfer;
+    E.instances_ok = true;
+    stamps().reset();
+    set_item(COIN, 999, false, 0, 11);
+    set_item(RING, 1, true, 37, 1);
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "within: usable transaction");
+    struct Req {
+        uint32_t owner;
+        uint64_t from, to;
+        uint32_t count;
+        KilnItemsSlotWitness src, dst;
+        uint32_t flags = 0;
+    };
+    auto witness = [](uint64_t slot) {
+        const uint32_t inv = KILN_SLOT_INVENTORY(slot), k = KILN_SLOT_INDEX(slot);
+        KilnItemsSlotWitness w{};
+        if (count_at(inv, k) == 0) return w;
+        w = {item_at(inv, k), count_at(inv, k), pide_at(inv, k), pide_at(inv, k) ? stamp_for(pide_at(inv, k), item_at(inv, k)) : 0u};
+        return w;
+    };
+    MoveJob last{};  // the request the last run() made
+    auto run = [&](uint32_t owner, uint64_t from, uint64_t to, uint32_t count, uint32_t flags = 0) {
+        MoveJob job{};
+        job.r.size = sizeof(KilnItemsMoveRequest);
+        job.r.kind = KILN_MOVE_STACK;
+        job.r.flags = KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_WITHIN | flags;
+        job.r.from = job.r.to = owner;
+        job.r.slot = from;
+        job.r.to_slot = to;
+        job.r.count = count;
+        job.source = witness(from);
+        job.destination = witness(to);
+        KilnItemsMoveResult r{};
+        unsigned long code = 0;
+        g_game_calls = 0;
+        check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &r, &code), "within: the move returned");
+        last = job;
+        return r;
+    };
+    auto rerun = [&](const MoveJob& job) {
+        KilnItemsMoveResult r{};
+        unsigned long code = 0;
+        g_game_calls = 0;
+        run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &r, &code);
+        return r;
+    };
+    auto untouched = [&](uint32_t owner, uint64_t from, uint64_t to, uint32_t count, int status, const char* what, uint32_t flags = 0) {
+        const auto before = g_comps;
+        const KilnItemsMoveResult r = run(owner, from, to, count, flags);
+        check(r.status == status && r.done == 0 && r.change_count == 0 && g_comps == before, what);
+        if (r.status != status) std::printf("  (status %d: %s)\n", r.status, r.message);
+        return r;
+    };
+    const uint64_t a0 = KILN_SLOT_ID(A, 0), a1 = KILN_SLOT_ID(A, 1), a2 = KILN_SLOT_ID(A, 2), a3 = KILN_SLOT_ID(A, 3),
+                   a4 = KILN_SLOT_ID(A, 4), b20 = KILN_SLOT_ID(A2, 0), b24 = KILN_SLOT_ID(A2, 4);
+
+    // ---- a chest: empty, merge (full room, part of the room, none), swap, part of a stack onto another item ----
+    reset_world();
+    put(A, 0, WOOD, 10);
+    KilnItemsMoveResult r = run(A, a0, a1, 10);
+    check(r.status == KILN_ITEMS_DONE && r.done == 10 && r.requested == 10 && r.stacks == 1 && r.change_count == 1 &&
+              r.changes[0].from_slot == a0 && r.changes[0].to_slot == a1 && r.changes[0].amount == 10 && r.changes[0].pide == 0 &&
+              count_at(A, 0) == 0 && item_at(A, 1) == WOOD && count_at(A, 1) == 10 && g_game_calls == 1,
+          "within: a whole stack into an empty slot of the same chest, one call of the game's transfer");
+    r = run(A, a1, a0, 3);
+    check(r.status == KILN_ITEMS_DONE && r.done == 3 && count_at(A, 1) == 7 && count_at(A, 0) == 3 && g_game_calls == 3,
+          "within: 3 of 10 into an empty slot, one item per call");
+    reset_world();
+    put(A, 0, WOOD, 10);
+    put(A, 2, WOOD, 245);
+    r = run(A, a0, a2, 10);
+    check(r.status == KILN_ITEMS_PARTIAL && r.done == 5 && r.requested == 10 && count_at(A, 2) == 250 && count_at(A, 0) == 5 &&
+              r.change_count == 1 && r.changes[0].amount == 5,
+          "within: a merge with room for 5 of 10 moves 5, the rest stays (Partial, as the game's drag)");
+    untouched(A, a0, a2, 5, KILN_ITEMS_NO_ROOM, "within: onto a full stack of the item: NoRoom, nothing moves");
+    put(A, 2, WOOD, 200);
+    r = run(A, a0, a2, 4);
+    check(r.status == KILN_ITEMS_DONE && r.done == 4 && count_at(A, 2) == 204 && count_at(A, 0) == 1, "within: 4 merged where there is room");
+    reset_world();
+    put(A, 0, WOOD, 10);
+    put(A, 3, IRON, 5);
+    r = run(A, a0, a3, 10);
+    check(r.status == KILN_ITEMS_DONE && r.done == 10 && r.stacks == 2 && r.change_count == 2 && item_at(A, 0) == IRON &&
+              count_at(A, 0) == 5 && item_at(A, 3) == WOOD && count_at(A, 3) == 10 && r.changes[1].from_slot == a3 &&
+              r.changes[1].to_slot == a0 && r.changes[1].item == IRON && r.changes[1].amount == 5 && g_game_calls == 1,
+          "within: a whole stack onto another item swaps the two (the game's own drag)");
+    untouched(A, a0, a3, 2, KILN_ITEMS_NO_ROOM, "within: part of a stack onto another item: NoRoom, nothing moves");
+    r = run(A, a3, b24, 10);
+    check(r.status == KILN_ITEMS_DONE && item_at(A2, 4) == WOOD && count_at(A2, 4) == 10 && count_at(A, 3) == 0,
+          "within: between two pages of one owner");
+
+    // ---- gear: never destroyed, swapped with its item entity, witnessed by its stamp ----
+    reset_world();
+    put(A, 4, SWORD, 1, 3077);
+    put(A2, 0, SWORD, 1, 3078);
+    const uint32_t s77 = stamp_for(3077, SWORD), s78 = stamp_for(3078, SWORD);
+    r = run(A, a4, b20, 1);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A2, 0) == 3077 && pide_at(A, 4) == 3078 && r.change_count == 2 &&
+              r.changes[0].pide == 3077 && r.changes[0].reserved == s77 && r.changes[1].pide == 3078 && r.changes[1].reserved == s78 &&
+              stamp_for(3077, SWORD) == s77,
+          "within: two swords swap, each keeps its item entity and stamp");
+    r = run(A, b20, a1, 1);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A, 1) == 3077 && count_at(A2, 0) == 0 && r.changes[0].reserved == s77,
+          "within: a sword into an empty slot is the same item entity there");
+    put(A, 0, IRON, 5);
+    r = run(A, a0, a1, 5);
+    check(r.status == KILN_ITEMS_DONE && pide_at(A, 0) == 3077 && item_at(A, 1) == IRON, "within: a stack onto gear swaps with it");
+
+    // ---- witnesses: either slot changed since the read; a request sent twice ----
+    reset_world();
+    put(A, 0, WOOD, 10);
+    put(A, 1, IRON, 5);
+    run(A, a0, a1, 10);  // ran: the swap
+    const MoveJob stale = last;
+    const auto before_twice = g_comps;
+    check(rerun(stale).status == KILN_ITEMS_SLOT_CHANGED && g_comps == before_twice, "within: the same request again: SlotChanged, it ran once");
+    reset_world();
+    put(A, 0, WOOD, 10);
+    MoveJob j{};
+    j.r.size = sizeof(KilnItemsMoveRequest);
+    j.r.kind = KILN_MOVE_STACK;
+    j.r.flags = KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_WITHIN;
+    j.r.from = j.r.to = A;
+    j.r.slot = a0;
+    j.r.to_slot = a1;
+    j.r.count = 10;
+    j.source = {WOOD, 10, 0, 0};
+    j.destination = {};
+    put(A, 1, IRON, 1);  // filled after the read
+    auto before = g_comps;
+    check(rerun(j).status == KILN_ITEMS_SLOT_CHANGED && g_comps == before, "within: a destination read empty and filled since: SlotChanged");
+    put(A, 1, 0, 0);
+    put(A, 0, WOOD, 9);
+    before = g_comps;
+    check(rerun(j).status == KILN_ITEMS_SLOT_CHANGED && g_comps == before, "within: a source whose count changed: SlotChanged");
+    reset_world();
+    put(A, 0, SWORD, 1, 3077);
+    put(A, 1, SWORD, 1, 3078);
+    j.source = {SWORD, 1, 3077, s77 + 1};
+    j.destination = {SWORD, 1, 3078, s78};
+    j.r.count = 1;
+    before = g_comps;
+    check(rerun(j).status == KILN_ITEMS_SLOT_CHANGED && g_comps == before, "within: the source gear's stamp differs: SlotChanged");
+    j.source.stamp = s77;
+    j.destination = {SWORD, 1, 3079, stamp_for(3079, SWORD)};
+    check(rerun(j).status == KILN_ITEMS_SLOT_CHANGED && g_comps == before, "within: the destination holds other gear now: SlotChanged");
+    j.destination = {SWORD, 1, 3078, s78};
+    check(rerun(j).status == KILN_ITEMS_DONE && pide_at(A, 1) == 3077, "within: both witnesses hold: the swap runs");
+
+    // ---- dry run, Silent ----
+    reset_world();
+    put(A, 0, WOOD, 10);
+    put(A, 2, WOOD, 245);
+    before = g_comps;
+    r = run(A, a0, a2, 10, KILN_ITEMS_MOVE_DRY_RUN);
+    check(r.status == KILN_ITEMS_PARTIAL && r.done == 5 && g_comps == before, "within: a dry run says what would move and changes nothing");
+    const int vanilla = g_vanilla_calls;
+    r = run(A, a0, a2, 10, KILN_ITEMS_MOVE_SILENT);
+    check(r.status == KILN_ITEMS_PARTIAL && r.done == 5 && count_at(A, 2) == 250 && g_vanilla_calls == vanilla,
+          "within: Silent is taken; no quick stack or move all runs");
+
+    // ---- a player (the #109 layout): backpack, worn backpack, action bar, equipment, selected and held cells, currency ----
+    reset_world();
+    make_player_q(true);
+    auto& sel = comp(T_SEL, Q, 216);
+    const uint32_t bow_page = QG2, hand_page = QBAR1;
+    std::memcpy(sel.data() + 12 * 8, &bow_page, 4);  // equipment entry 12 (the ranged weapon) names QG2:7: selected where it lies
+    sel[12 * 8 + 4] = 7;
+    std::memcpy(sel.data() + 0xa8, &hand_page, 4);    // the item in hand: QBAR1:0 (empty: bare hands on that cell)
+    sel[0xac] = 0;
+    put(QG1, 0, WOOD, 10);
+    put(QG1, 1, IRON, 5);
+    put(QBAR2, 3, IRON, 7);
+    put(QG2, 7, SWORD, 1, 3077);
+    put(QEQ2, 2, RING, 1, 3100);  // worn (an item entity id kiln.items stamps: 1024 and up)
+    put(QCUR, 0, COIN, 100);
+    put(QCUS, 0, IRON, 1);
+    r = run(Q, KILN_SLOT_ID(QG1, 0), KILN_SLOT_ID(QBP1, 3), 10);
+    check(r.status == KILN_ITEMS_DONE && item_at(QBP1, 3) == WOOD && count_at(QG1, 0) == 0, "within: a player: into the worn backpack's page");
+    r = run(Q, KILN_SLOT_ID(QBP1, 3), KILN_SLOT_ID(QG1, 1), 10);
+    check(r.status == KILN_ITEMS_DONE && item_at(QG1, 1) == WOOD && item_at(QBP1, 3) == IRON, "within: a player: a swap in the backpack");
+    untouched(Q, KILN_SLOT_ID(QBAR2, 3), KILN_SLOT_ID(QG1, 2), 7, KILN_ITEMS_REFUSED, "within: the action bar without ActionBar: Refused (source)");
+    untouched(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QBAR2, 4), 10, KILN_ITEMS_REFUSED, "within: the action bar without ActionBar: Refused (destination)");
+    r = run(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QBAR2, 3), 10, KILN_ITEMS_MOVE_ACTIONBAR);
+    check(r.status == KILN_ITEMS_DONE && item_at(QBAR2, 3) == WOOD && item_at(QG1, 1) == IRON && count_at(QG1, 1) == 7,
+          "within: with ActionBar the bar and the backpack swap, as in the game's inventory");
+    untouched(Q, KILN_SLOT_ID(QEQ2, 2), KILN_SLOT_ID(QG1, 3), 1, KILN_ITEMS_REFUSED, "within: a worn ring is no move (equipment page): Refused",
+              KILN_ITEMS_MOVE_ACTIONBAR);
+    untouched(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QEQ3, 5), 7, KILN_ITEMS_REFUSED, "within: into an equipment page: Refused");
+    untouched(Q, KILN_SLOT_ID(QG2, 7), KILN_SLOT_ID(QG1, 4), 1, KILN_ITEMS_REFUSED, "within: a bow selected where it lies: Refused",
+              KILN_ITEMS_MOVE_ACTIONBAR);
+    untouched(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QG2, 7), 7, KILN_ITEMS_REFUSED, "within: a swap onto the selected bow: Refused");
+    untouched(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QBAR1, 0), 7, KILN_ITEMS_REFUSED, "within: into the cell in hand (empty): Refused",
+              KILN_ITEMS_MOVE_ACTIONBAR);
+    r = run(Q, KILN_SLOT_ID(QCUR, 0), KILN_SLOT_ID(QCUR, 3), 40);
+    check(r.status == KILN_ITEMS_DONE && count_at(QCUR, 3) == 40 && count_at(QCUR, 0) == 60, "within: currency within the currency page");
+    untouched(Q, KILN_SLOT_ID(QG1, 1), KILN_SLOT_ID(QCUR, 5), 7, KILN_ITEMS_REFUSED, "within: iron onto a currency page: Refused");
+    untouched(Q, KILN_SLOT_ID(QCUS, 0), KILN_SLOT_ID(QG1, 5), 1, KILN_ITEMS_REFUSED, "within: a customization page: Refused");
+
+    // ---- a game that does something else: the after-check (or the error) rolls the whole transaction back ----
+    reset_world();
+    put(A, 0, WOOD, 10);
+    E.slot_transfer = &fake_game_transfer_fails;
+    g_fail_on_call = 3;
+    r = untouched(A, a0, a1, 5, KILN_ITEMS_REFUSED, "within: a game error on the third item: everything rolled back");
+    check(r.game_error == 0x27, "within: the game's error is in the result");
+    g_fail_on_call = 0;
+    E.slot_transfer = &fake_game_transfer_astray;
+    untouched(A, a0, a1, 10, KILN_ITEMS_REFUSED, "within: a stack that landed in another slot: rolled back");
+    E.slot_transfer = &fake_game_transfer_copies;
+    untouched(A, a0, a1, 10, KILN_ITEMS_REFUSED, "within: a copied stack (the source kept it): rolled back");
+    E.slot_transfer = &fake_transfer_eats;
+    untouched(A, a0, a1, 10, KILN_ITEMS_REFUSED, "within: a stack that left without arriving: rolled back");
+    put(A, 0, SWORD, 1, 3077);
+    E.slot_transfer = &fake_game_transfer_remakes;
+    untouched(A, a0, a1, 1, KILN_ITEMS_REFUSED, "within: gear that arrived as another item entity: rolled back");
+    E.slot_transfer = nullptr;
+    untouched(A, a0, a1, 1, KILN_ITEMS_UNAVAILABLE, "within: no slot transfer on this build: Unavailable");
+    E.slot_transfer = &fake_game_transfer;
+
+    // ---- the owner is a player storage: its filter and slot limits for each landing ----
+    static const StorageGuards guards{
+        +[](uint32_t e) { return e == B || e == B2; }, +[](uint32_t e) { return e == B; },
+        +[](uint32_t e, uint32_t item, bool, uint64_t slot) { return e != B || item == IRON || KILN_SLOT_INDEX(slot) < 2; },
+        +[](uint32_t, uint32_t) { return true; }};
+    storage_guards.store(&guards);
+    reset_world();
+    put(B, 0, WOOD, 10);
+    put(B, 5, IRON, 5);
+    untouched(B, KILN_SLOT_ID(B, 5), KILN_SLOT_ID(B, 0), 5, KILN_ITEMS_FILTERED, "within: a storage swap whose wood would land outside its limit: Filtered");
+    r = run(B, KILN_SLOT_ID(B, 0), KILN_SLOT_ID(B, 1), 10);
+    check(r.status == KILN_ITEMS_DONE && item_at(B, 1) == WOOD, "within: a storage move its filter allows");
+    storage_guards.store(nullptr);
+}
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
     if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "within") {
+        within_move_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "give-equip") { give_equip_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "review") {
@@ -2497,6 +2824,8 @@ int main(int argc, char** argv) {
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     checked_move_test();
+    setup_engine();
+    within_move_test();
     setup_engine();
     logic_tests();
     issue109_logic();

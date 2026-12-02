@@ -41,6 +41,7 @@
 #include "dyes.h"
 #include "instances.h"
 #include "moves.h"
+#include "slotmove_logic.h"  // moves within one owner (KILN_ITEMS_MOVE_WITHIN)
 #include "names.h"
 #include "rename.h"
 #include "pide.h"
@@ -1457,8 +1458,46 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     return KILN_OK;
 }
 
+// A move within one owner (KILN_ITEMS_MOVE_WITHIN, since 0.2.0-dev.32.11): its own check (slotmove_logic.h request_ok:
+// CHECKED with both witnesses, `to` == `from`, a destination slot), then the same queue as every move; the program runs it
+// as run_move_within_impl (engine.cpp). move_submit keeps refusing `to` == `from` for every other move.
+KilnResult move_within_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
+                              uint64_t* out_ticket, bool* caller_pending) {
+    if (!r || r->size < sizeof(KilnItemsCheckedMoveRequest)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto& checked = *reinterpret_cast<const KilnItemsCheckedMoveRequest*>(r);
+    if (!within::request_ok(checked, kMaxCount)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!E.move_ok || !E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
+    const int state = g_program.load();
+    if (state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN) return KILN_ERR_UNAVAILABLE;
+    MoveRequest q{};
+    q.ticket = g_next_ticket.fetch_add(1);
+    q.owner = owner;
+    q.job.r = *r;
+    q.job.r.size = sizeof(KilnItemsMoveRequest);
+    q.job.source = checked.source;
+    q.job.destination = checked.destination;
+    q.submitted = g_step.load();
+    {
+        std::lock_guard lock(g_mu);
+        if (g_move_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
+        g_move_pending.push_back(q);
+        if (done) {
+            Callback cb{};
+            cb.user = user;
+            cb.owner = owner;
+            cb.caller_pending = caller_pending;
+            cb.move_fn = done;
+            g_callbacks.emplace(q.ticket, cb);
+        }
+    }
+    if (out_ticket) *out_ticket = q.ticket;
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
                             uint64_t* out_ticket) {
+    if (r && r->size >= sizeof(KilnItemsMoveRequest) && (r->flags & KILN_ITEMS_MOVE_WITHIN))
+        return kiln::gate_items_front::move(owner, r, done, user, out_ticket, &move_within_submit);
     return kiln::gate_items_front::move(owner, r, done, user, out_ticket, &move_submit);
 }
 
@@ -1489,6 +1528,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->size = sizeof *out;
     out->moves = E.move_ok && g_program.load() == KILN_ITEMS_PROGRAM_RUNNING;
     out->names = E.names_ok && E.read_ok;
+    out->reserved |= KILN_ITEMS_HAS_MOVE_WITHIN;  // moves within one owner (0.2.0-dev.32.11); xfer_status ORs its own bits
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
     out->moves_done = g_moves_done.load();

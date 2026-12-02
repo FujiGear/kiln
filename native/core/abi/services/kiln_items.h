@@ -387,6 +387,25 @@ typedef struct KilnItemsCheckedMoveRequest {
     KilnItemsSlotWitness destination;
 } KilnItemsCheckedMoveRequest;
 
+/* Moves within one owner (since 0.2.0-dev.32.11; asked for by Flamebound Ledger): a checked move between two slots of
+ * one owner's inventories (a player's backpack, a chest), through the game's own slot transfer, the call a player's drag
+ * inside an inventory makes (docs/re/items.md section 25). Set KILN_ITEMS_MOVE_WITHIN with KILN_ITEMS_MOVE_CHECKED on a
+ * KILN_MOVE_STACK request (a KilnItemsCheckedMoveRequest): `to` is `from`, `slot` the source and `to_slot` the
+ * destination (another slot of the same owner), `count` 1 to the source witness' count, `destination` what the read saw
+ * there (all zeros: still empty). Allowed besides: DRY_RUN, ACTIONBAR, SILENT (it silences nothing: no transfer rule or
+ * report sees a one-stack move); EQUIPPED or any other bit is KILN_ERR_INVALID_ARGUMENT. Both witnesses are checked in
+ * the move's own transaction (SLOT_CHANGED). The destination decides, as in the game: empty: `count` move there; the
+ * same plain item: merged up to the max stack, the rest stays (PARTIAL; a full one NO_ROOM); another item or gear: the
+ * whole source stack swaps with it (DONE; `changes[1]` is the destination's stack going to the source slot, `stacks` 2),
+ * part of a stack is NO_ROOM. A person's cells: equipment, customization and unknown pages are REFUSED, a currency page
+ * takes only a currency item, the action bar only with ACTIONBAR, and every cell a SlotSelection names (worn or selected
+ * gear, the item in hand) is REFUSED (equip / give_equip move those). After the transfer, before the commit, the owner's
+ * pages are read again: anything but the planned result in the two slots, or any other slot changed, rolls back
+ * (REFUSED). A move within one owner is not a pickup: no PickupEvent, no knowledge. A define, not an enumerator, so
+ * `KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_WITHIN` mixes no two enumerations (deprecated in C++20). */
+#define KILN_ITEMS_MOVE_WITHIN 0x40u      /* STACK + CHECKED: `to` == `from`, a move between two slots of one owner */
+#define KILN_ITEMS_HAS_MOVE_WITHIN 0x08u  /* in KilnItemsStatus2.reserved: this kiln.items takes KILN_ITEMS_MOVE_WITHIN */
+
 /* KilnItemsStatus2.reserved bits. Older runtimes report zero and refuse the checked request flag. */
 #define KILN_ITEMS_HAS_CHECKED_MOVE 0x01u
 /* Since 0.2.0-dev.32.1 (EMBER #1): the game's sort (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM rules in
@@ -1431,9 +1450,10 @@ typedef struct KilnItemsApi {
     /* ---- v3: moves, names, transfer events (check header.size; KILN_ERR_UNAVAILABLE without the feature) ---- */
 
     /* Queues a move (see "moves"). *out_ticket (optional) = its ticket. Refused at once with KILN_ERR_INVALID_ARGUMENT
-     * (an entity 0, from == to, a bad kind / flags / slot / count, a non-zero `reserved`) or KILN_ERR_UNAVAILABLE
-     * (feature items.move off, 1024 requests waiting). Otherwise `done` runs once on the tick thread in Pre with the
-     * result (it may be NULL). cancel(ticket) and cancel_owner(owner) drop the callback. Any thread. */
+     * (an entity 0, from == to without KILN_ITEMS_MOVE_WITHIN, a bad kind / flags / slot / count, a non-zero
+     * `reserved`) or KILN_ERR_UNAVAILABLE (feature items.move off, 1024 requests waiting). Otherwise `done` runs once on
+     * the tick thread in Pre with the result (it may be NULL). cancel(ticket) and cancel_owner(owner) drop the callback.
+     * Any thread. */
     KilnResult(KILN_CALL* move)(KilnOwner owner, const KilnItemsMoveRequest* request, KilnItemsMoveDoneFn done,
                                 void* user, uint64_t* out_ticket);
 
