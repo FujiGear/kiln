@@ -125,9 +125,9 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   message), refused (with the reason the player sees) or failed. Without `OnResult` Kiln shows a refusal or a failure as a
   toast.
 - `MapActionRequest`: the action and mod, the asking player (`Player`, `PlayerName`, `AccountId`: from the connection,
-  never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, `FindGround()` (the ground
-  there in what the server has loaded, `queries.ground`) and `FindGroundAsync()` (loads the spot first, `Build.Load`,
-  within `TimeLeft` by default). `TimeLeft` is how long the client still waits for the answer (its 10 seconds less a
+  never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, `FindGround()` (the first
+  resolved downward voxel crossing there, `queries.ground`) and `FindGroundAsync()` (loads and retries unresolved
+  searches with `Build.Load`, within `TimeLeft` by default). `TimeLeft` is how long the client still waits for the answer (its 10 seconds less a
   second's margin): budget a handler that waits with it, as the sample's teleport does; past it the client has said
   "no answer" while the action's effects would still happen.
 - **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
@@ -137,6 +137,38 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   20 requests a player per 10 seconds, 10 seconds for an answer.
 - The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
   base up again from the marker's id and only accepts its own markers).
+
+### Ground-selection contract
+
+`MapActionRequest.FindGround(fromHeight = 1500)` searches the clicked x, z **downward**, from `fromHeight` to Y=-200.
+It does not search above the starting height. The result is a voxel crossing, not a guaranteed safe teleport destination:
+terrain and building voxels count (including roofs); props, colliders, headroom and room for the player are not checked.
+
+| What the search knows | What it returns |
+|---|---|
+| A downward ray from air hits solid at a positive distance, and all preceding segments are resolved | The first such crossing's position |
+| The origin is inside an occupied voxel (distance zero, or the hit is still at the origin) | Not that origin. Visit lower cells until air is reached, then find the first downward air-to-solid crossing. A floor under the starting slab can be returned; the slab's top above `fromHeight` cannot |
+| The whole range is clear, or stays inside solid down to the lower bound | `null`: there is no crossing in range |
+| Any segment before a candidate is unresolved (`NotLoaded`, `OutOfGrid`, `BudgetExceeded`, `FrameBudget`, or another refusal) | `null`, never a lower hit presented as the first surface |
+| Invalid/empty range, unavailable queries, or missing grid geometry needed to leave an occupied origin | `null` |
+
+Clear (`Ok` with no hit) is not the same as unresolved (`Ok = false`). In particular, an out-of-grid upper segment is
+**not** assumed to be empty high air. Where the caller knows an in-grid starting height, it can pass that height instead.
+Long clear segments keep their one-metre overlap; the final ray is clipped at Y=-200. Occupied cells are visited using
+`Build.Grid`'s cell size and origin, not whole ray-length jumps that could skip a single air cell between stacked slabs.
+No new public result type is needed: the nullable return remains the same, but the helper keeps clear and unresolved
+states separate internally. A mod needing the raw refusal reason can ask `Queries.GroundBelow` itself.
+
+`MapActionRequest.FindGroundAsync` uses the same selection rule. A resolved crossing returns immediately; a completely
+resolved range with no crossing returns `null` without loading or waiting. An unresolved search can ask `Build.Load`
+once for the bounded column, recheck from the top after loading, and wait for the ray cache on later mod steps. Budget
+refusals resume at the unqueried segment/cell on the next step rather than restarting an already clear prefix forever;
+loading that later becomes necessary still rechecks the prefix. There are at most 50 retries, bounded also by `timeout`
+(default `TimeLeft`). No mod context, a failed load, persistent unresolved data or an expired budget returns `null`.
+There is no extra ray scan after the deadline. Like every world query, the result is not an atomic snapshot across steps.
+
+These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
+zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
 
 ## Threads
 
@@ -183,7 +215,10 @@ Kiln, and nothing Kiln reads is written.
   found at once there, so `FindGroundAsync`'s load stage still did not run), and the `kiln:map` wire refused for a lab
   peer.
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe),
-  `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`.
+  `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`. That project's
+  `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
+  gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
+  async deadline. These are managed fake-world tests, not new in-game evidence.
 
 ## Later, without an API break
 

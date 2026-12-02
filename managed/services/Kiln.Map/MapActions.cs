@@ -74,58 +74,58 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// <summary>The transport's clock when the client stops waiting (0: not served by Kiln).</summary>
     internal long DeadlineMs { get; init; }
 
-    /// <summary>The ground at <see cref="Position"/> on the server world as far as it is loaded now: the first voxel surface
-    /// below <paramref name="fromHeight"/> (rays of <c>Queries.MaxRayLength</c> metres, one below the other, down to 200 m
-    /// under the sea; a segment that is not loaded, high air for one, is skipped), or null (no surface found in what is
-    /// loaded, or <c>queries.ground</c> is off). Tick thread (where the handler runs). <see cref="FindGroundAsync"/> loads
-    /// the spot first.</summary>
+    internal IMapGroundWorld? GroundWorld { get; init; }
+
+    /// <summary>The first downward air-to-solid voxel crossing below <paramref name="fromHeight"/>, down to Y=-200.
+    /// An occupied origin is not a surface: the search visits lower cells until it reaches air and can hit a floor.
+    /// A roof counts; no headroom or collider check is made. Null when no crossing exists in that range, a relevant
+    /// segment is unresolved (not loaded, outside the ray grid, or over budget), or the services are unavailable.
+    /// Unresolved upper segments never authorize a lower hit. Tick thread. <see cref="FindGroundAsync"/> can load and retry.</summary>
     public WorldPosition? FindGround(double fromHeight = 1500)
     {
-        try
-        {
-            var step = Queries.MaxRayLength;
-            for (var top = fromHeight; top > -200; top -= step - 1)
-            {
-                var hit = Queries.GroundBelow(new WorldPosition(Position.X, top, Position.Z), step);
-                if (hit.Ok && hit.Hit is { } h) return h.Position;
-            }
-            return null;
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
-        {
-            return null;
-        }
+        var search = new MapGroundSearch(Position, fromHeight, GroundWorld ?? new MapGroundWorld());
+        search.Scan();
+        return search.Ground;
     }
 
-    /// <summary><see cref="FindGround"/>, after asking the server to load the column under <see cref="Position"/>
-    /// (<c>Build.Load</c>) when nothing is found there yet: a spot far from every player is not loaded on a server. Null
-    /// when it did not load within <paramref name="timeout"/> (default <see cref="TimeLeft"/>, the time the client still
-    /// waits) or has no surface. Tick thread, from a mod's handler (it waits on that mod's steps).</summary>
+    /// <summary><see cref="FindGround"/>, with a bounded load/retry when the column is unresolved. Clear columns return
+    /// null without loading. Budget-exhausted searches resume on later mod steps; missing data asks <c>Build.Load</c>
+    /// once, then retries the rays' cell cache. Null after at most 50 retries or <paramref name="timeout"/> (default
+    /// <see cref="TimeLeft"/>), or when no crossing exists. Tick thread, from a mod's handler.</summary>
     public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
     {
-        if (FindGround(fromHeight) is { } now) return now;
-        var mod = ModContext.CurrentMod;
-        if (mod is null) return null;
+        var world = GroundWorld ?? new MapGroundWorld();
+        var search = new MapGroundSearch(Position, fromHeight, world);
+        search.Scan();
+        if (search.Finished) return search.Ground;
+        if (!world.CanWait) return null;
         var budget = timeout ?? TimeLeft;
         if (budget <= TimeSpan.Zero) return null;
-        var until = Environment.TickCount64 + (long)budget.TotalMilliseconds;
+        var until = world.NowMs + (long)budget.TotalMilliseconds;
+        var loaded = false;
         try
         {
-            var box = Build.BoxBetween(new WorldPosition(Position.X - 1, -200, Position.Z - 1),
-                new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1));
-            if (!await Build.Load(box, budget)) return null;
+            // The rays' own cell cache follows some steps after the tiles are there (services/queries.md).
+            for (var i = 0; i < 50 && world.NowMs < until; i++)
+            {
+                if (!loaded && search.Reason is not ("BudgetExceeded" or "FrameBudget"))
+                {
+                    loaded = true;
+                    if (!await world.Load(new WorldPosition(Position.X - 1, MapGroundSearch.MinHeight, Position.Z - 1),
+                        new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1), TimeSpan.FromMilliseconds(until - world.NowMs))) return null;
+                    search.Restart(); // streaming may reveal an earlier surface; recheck from the top
+                }
+                else await world.NextTick();
+                if (world.NowMs >= until) return null;
+                search.Scan();
+                if (search.Finished) return search.Ground;
+            }
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
         {
             return null;
         }
-        // the rays' own cell cache follows some steps after the tiles are there (docs/kiln/services/queries.md)
-        for (var i = 0; i < 50 && Environment.TickCount64 < until; i++)
-        {
-            if (FindGround(fromHeight) is { } g) return g;
-            await mod.Scheduler.NextTick();
-        }
-        return FindGround(fromHeight);
+        return null;
     }
 }
 

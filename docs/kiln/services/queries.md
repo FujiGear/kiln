@@ -44,6 +44,11 @@ A ray result (`VoxelRayResult`) is one of:
 | `true` | `null` | the whole segment was read and is clear |
 | `false` | `null` | nothing is known; `Reason` says why |
 
+An origin inside an occupied voxel is still a successful raw hit: its position can be the origin and its distance zero.
+That is not evidence of a downward air-to-solid surface or a safe landing. The map action's `FindGround` helper filters
+these hits and requires preceding segments to be resolved ([map.md](map.md#ground-selection-contract)); the raw ray's
+semantics do not change.
+
 Reasons of a refusal:
 
 | Reason | What to do |
