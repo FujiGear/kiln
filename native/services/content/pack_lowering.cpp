@@ -194,6 +194,46 @@ struct Out {
 };
 const char kStays[] = ": stays a data pack rule of the old path (below every registry edit, its op on the game's value): ";
 
+// "*" any run, "?" one character (lower case both)
+bool glob_match(const char* g, const char* s) {
+    for (; *g; ++g, ++s) {
+        if (*g == '*') {
+            for (;; ++s) {
+                if (glob_match(g + 1, s)) return true;
+                if (!*s) return false;
+            }
+        }
+        if (!*s || (*g != '?' && *g != *s)) return false;
+    }
+    return !*s;
+}
+
+// pack-own-items: whether sel names the mod's own added entries of registry: exactly or by glob, in either case inside its
+// "<mod>." namespace (before any wildcard, any case). Unprefixed names (even in an add list), game globs ("*", "Prop_*") and
+// Kiln ids are lowered as before. A loot entry is its item's: the loot registry's names are the items the mod adds too.
+bool own_entry(const Added& own, const std::string& registry, const std::string& mod, const std::string& sel) {
+    const std::string name = lower(sel);
+    const std::string prefix = lower(mod) + ".";
+    if (name.compare(0, prefix.size(), prefix) != 0 || name.find(':') != std::string::npos) return false;
+    const size_t wild = name.find_first_of("*?");
+    auto has = [&](const char* reg) {
+        const auto it = own.find(reg);
+        if (it == own.end()) return false;
+        if (wild == std::string::npos) return it->second.count(name) != 0;
+        return std::any_of(it->second.begin(), it->second.end(), [&](const std::string& n) { return glob_match(name.c_str(), n.c_str()); });
+    };
+    return has(registry.c_str()) || (registry == "loot" && has("items"));
+}
+const char* own_word(const std::string& registry) {
+    if (registry == "items" || registry == "loot") return "item";
+    if (registry == "recipes") return "recipe";
+    return "entry";
+}
+std::string own_why(const std::string& mod, const std::string& what, const std::string& name) {
+    return "it names " + mod + "'s own added " + what + " (\"" + name + "\"), a registry entry only from each world's begin (" + mod +
+           ":<name>, after the stage): the old path applies it to that " + what + ", as before the Gate";
+}
+
 void field_edit(Out* o, const char* registry, const std::string& sel, const std::string& field, const json& op) {
     o->edits.push_back({{"registry", registry}, {"select", {{"id", sel}}}, {"field", field}, {"op", op}});
 }
@@ -246,7 +286,7 @@ bool gear_key(Out* o, const std::string& sel, const std::string& k, const ojson&
 }
 
 // A recipe's inputs or outputs as the recipes registry's list (or its counts' op). false + *why: it stays.
-bool recipe_list(Out* o, const std::string& sel, const std::string& k, const ojson& v, std::string* why) {
+bool recipe_list(Out* o, const std::string& sel, const std::string& k, const ojson& v, const Added& own, const std::string& mod, std::string* why) {
     if (v.is_object()) {  // the pack scales the original amounts, each clamped to 1..65535
         json op = json::object();
         for (const auto& [x, n] : v.items())
@@ -267,6 +307,7 @@ bool recipe_list(Out* o, const std::string& sel, const std::string& k, const ojs
         if (!x.contains("item") || !x["item"].is_string()) return *why = "an entry needs \"item\"", false;
         const ojson cnt = x.contains("count") ? x["count"] : ojson(1);
         if (!cnt.is_number_integer()) return *why = "count must be a whole number", false;
+        if (own_entry(own, "items", mod, x["item"].get<std::string>())) return *why = own_why(mod, "item", x["item"].get<std::string>()), false;
         list.push_back({{"item", kiln_id_of(x["item"].get<std::string>())}, {"count", cnt.get<int64_t>()}});
     }
     o->edits.push_back({{"registry", "recipes"}, {"select", {{"id", sel}}}, {"field", k}, {"list", {{"replace", list}}}});
@@ -279,16 +320,38 @@ std::string kiln_id_of(const std::string& name) {
     return name.find(':') == std::string::npos ? "game:" + lower(name) : lower(name);
 }
 
+Added added_names(const ojson& doc) {
+    Added out;
+    if (!doc.is_object()) return out;
+    auto take = [&](const char* section, const char* registry) {
+        if (!doc.contains(section) || !doc[section].is_object() || !doc[section].contains("add") || !doc[section]["add"].is_array()) return;
+        for (const ojson& d : doc[section]["add"])
+            if (d.is_object() && d.contains("name") && d["name"].is_string() && !d["name"].get<std::string>().empty())
+                out[registry].insert(lower(d["name"].get<std::string>()));
+    };
+    for (const Section& sec : kSections) take(sec.name, sec.registry);
+    for (const FieldSection& sec : kFieldSections) take(sec.name, sec.registry);
+    return out;
+}
+
+void merge_added(Added* into, const Added& from) {
+    for (const auto& [reg, names] : from) (*into)[reg].insert(names.begin(), names.end());
+}
+
 bool reads_section(const std::string& s) {
     return std::any_of(std::begin(kSections), std::end(kSections), [&](const Section& x) { return s == x.name; }) ||
            std::any_of(std::begin(kFieldSections), std::end(kFieldSections), [&](const FieldSection& x) { return s == x.name; });
 }
 
-Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source, const FieldOf& field_of) {
+Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source, const FieldOf& field_of,
+              const Added* added) {
     Lowered L;
     L.rest = doc;
     if (!doc.is_object()) return L;
     Out o;
+    // pack-own-items: the entries this mod adds (this document's add lists and its other documents'), whose rules keep their path
+    Added own = added_names(doc);
+    if (added) merge_added(&own, *added);
     for (const Kept& k : kKeptSections)
         if (doc.contains(k.name) && doc[k.name].is_object() && !doc[k.name].empty()) o.kept.push_back(std::string(k.name) + kStays + k.why);
     // review of G4: buffs and skills, field by field (their registries take no raw path)
@@ -304,6 +367,11 @@ Lowered lower(const ojson& doc, const std::string& mod, const std::string& versi
             std::string id, why;
             if (sel == "add" || !body.is_object() || (!sel.empty() && sel[0] == '@')) {
                 if (sel == "add" && body.is_array()) o.kept.push_back(label + kStays + "a new entry is a definition (the registry's add, \"like\")");
+                left[sel] = body;
+                continue;
+            }
+            if (own_entry(own, sec.registry, mod, sel)) {
+                o.kept.push_back(label + kStays + own_why(mod, own_word(sec.registry), sel));
                 left[sel] = body;
                 continue;
             }
@@ -350,6 +418,11 @@ Lowered lower(const ojson& doc, const std::string& mod, const std::string& versi
                 continue;
             }
             std::string why;
+            if (own_entry(own, sec.registry, mod, sel)) {
+                o.kept.push_back(label + kStays + own_why(mod, own_word(sec.registry), sel));
+                left[sel] = body;
+                continue;
+            }
             if (!selector_ok(sel, &why)) {
                 o.kept.push_back(label + kStays + why);
                 left[sel] = body;
@@ -372,7 +445,7 @@ Lowered lower(const ojson& doc, const std::string& mod, const std::string& versi
                 if (!sec.raw && gear::is_gear_key(k)) {
                     done = gear_key(&o, sel, k, v, &kwhy);
                 } else if (std::string(sec.name) == "recipes" && (k == "inputs" || k == "outputs")) {
-                    done = recipe_list(&o, sel, k, v, &kwhy);
+                    done = recipe_list(&o, sel, k, v, own, mod, &kwhy);
                 } else if (std::string(sec.registry) == "items" && reference_key(k)) {
                     kwhy = "a reference (kitbash): references are not registry raw paths";
                 } else if (!raw_path(k)) {
