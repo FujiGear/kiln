@@ -6,7 +6,8 @@ read-only client exes; nothing is run and no file is changed.
     python3 -I native/core/tests/map_control_sigdb_test.py [client.exe ...]
 
 Without arguments it takes KILN_CLIENT_EXE and the three measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612) when they exist; a missing exe is skipped. Requires Capstone. Per exe:
+(26430625, 27054636, 27063612) when they exist; a missing exe is skipped, and with none the test is (Capstone is
+needed only when there is an exe). Per exe:
   1. the composed client set resolves map.close, map.tabs and map.open; each of their patterns matches exactly once;
      the build is in each feature's qualification and its measured constants are this exe's;
   2. ui/HudMenuCloseTest is `test bl, bl` right after `or bl, al` and a call of the tab-key function the
@@ -30,8 +31,6 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
-from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
-from capstone.x86 import X86_OP_IMM  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
@@ -223,6 +222,11 @@ def run(exe):
 exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +
                         [str(BIN / f'client-{b}/enshrouded.exe') for b in (26430625, 27054636, 27063612)]
                         if p and Path(p).is_file()]
+if not exes:  # a runner without the read-only exes (and maybe without Capstone): nothing to read
+    print('map control sigdb: no client exe, skipped')
+    sys.exit(0)
+from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
+from capstone.x86 import X86_OP_IMM  # noqa: E402
 seen = set()
 for exe in exes:
     if exe in seen:
