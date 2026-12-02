@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.38): part 2 of 4
+# Native ABI rows (mod API 0.2.39): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -281,10 +281,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_items_received.h — service `kiln.items.received`
 ### KilnItemsReceivedApi — 40 bytes
-- kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `upcoming`
-- kiln_items_received.h `KilnItemsReceivedApi.end` @16 `upcoming`
-- kiln_items_received.h `KilnItemsReceivedApi.status` @24 `upcoming`
-- kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `upcoming` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
+- kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `0.2.39`
+- kiln_items_received.h `KilnItemsReceivedApi.end` @16 `0.2.39`
+- kiln_items_received.h `KilnItemsReceivedApi.status` @24 `0.2.39`
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `0.2.39` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes
@@ -337,8 +337,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_map.h — service `kiln.map`
 ### KilnMapApi — 32 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
-- kiln_map.h `KilnMapApi.state` @16 `upcoming` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
-- kiln_map.h `KilnMapApi.request` @24 `upcoming` — Asks for 'req' (above).
+- kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
+- kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes

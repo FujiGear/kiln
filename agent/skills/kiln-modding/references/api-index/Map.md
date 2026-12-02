@@ -2,16 +2,16 @@
 
 ## Map `0.2.33` — The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the screen and the world) and the clicks on it.
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
-- `static CanControl(MapOperation operation) -> bool` `upcoming` — `operation` is available on this game build and Kiln.
-- `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `upcoming` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
+- `static CanControl(MapOperation operation) -> bool` `0.2.39` — `operation` is available on this game build and Kiln.
+- `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
-- `static Close() -> Task<MapControlResult>` `upcoming` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
-- `static Close(MapScreen screen) -> Task<MapControlResult>` `upcoming` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
-- `static ControlUnavailableReason(MapOperation operation) -> string` `upcoming` — Why `operation` is not available here ("" when it is).
+- `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
+- `static Close(MapScreen screen) -> Task<MapControlResult>` `0.2.39` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
+- `static ControlUnavailableReason(MapOperation operation) -> string` `0.2.39` — Why `operation` is not available here ("" when it is).
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
-- `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `upcoming` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
-- `static State { get; } -> MapState` `upcoming` — The map's screen state of the last UI frame (see `MapState`).
-- `static SwitchTab(MapMenuTab tab, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `upcoming` — Switches the in-game menu (also the map key's map) to `tab`, as the game's own tab keys do; with `screen` only while...
+- `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
+- `static State { get; } -> MapState` `0.2.39` — The map's screen state of the last UI frame (see `MapState`).
+- `static SwitchTab(MapMenuTab tab, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Switches the in-game menu (also the map key's map) to `tab`, as the game's own tab keys do; with `screen` only while...
 - `static View { get; } -> MapView?` — The map's view now, in the game window's client pixels, or null while it is not open (or not `Map.Available`).
 
 ## MapActionRequest `0.2.33` — A map action as the server got it: who asked, and the click's context.
@@ -66,10 +66,10 @@ enum: Left, Right, Middle, Back, Forward
 - `ReachedGame { get; init; } -> bool` — The game got this press as without Kiln.
 - `View { get; init; } -> MapView` — The map's view at the press.
 
-## MapControlRefusal `upcoming` — Why a map control did nothing.
+## MapControlRefusal `0.2.39` — Why a map control did nothing.
 enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, NotSeen, Closing, NotInGame, NotOnClient, WrongThread, QueueFull
 
-## MapControlResult `upcoming` — The end of a map control: done, or refused with the reason (nothing happened then).
+## MapControlResult `0.2.39` — The end of a map control: done, or refused with the reason (nothing happened then).
 - `MapControlResult(MapOperation Operation, MapControlRefusal Refusal, string Message)`
 - `Message { get; init; } -> string` — What happened, or why not, in words (never null).
 - `Ok { get; } -> bool` — It was done.
@@ -146,10 +146,10 @@ enum: Kiln
 - `Ok { get; } -> bool` — It was added.
 - `Reason { get; } -> string?` — Why not, or null.
 
-## MapMenuTab `upcoming` — A tab of the game's in-game menu (the tabbed screen the map is one tab of).
+## MapMenuTab `0.2.39` — A tab of the game's in-game menu (the tabbed screen the map is one tab of).
 enum: None, Map, Journal, Crafting, Inventory, Character, Skills, Social, Other
 
-## MapOperation `upcoming` — A map control operation.
+## MapOperation `0.2.39` — A map control operation.
 enum: Close, Open, SwitchTab, CenterOn
 
 ## MapPermission `0.2.33` — Who may run a map action: the check runs on the server before the handler, on the tick thread.
@@ -187,7 +187,7 @@ enum: Close, Open, SwitchTab, CenterOn
 - `Matches(MapClick click, string? modId) -> bool` — Whether a click at `click` is in this scope for the mod `modId` (the mod that registered it: "own" markers are its).
 - `static OwnMarkers(string? idPrefix = null) -> MapScope` — The registering mod's own markers (set by it on this client, or sent by its server half), optionally only those...
 
-## MapScreen `upcoming` — A handle of one showing of the map (or of the in-game menu): the client session and Kiln's counter of screens.
+## MapScreen `0.2.39` — A handle of one showing of the map (or of the in-game menu): the client session and Kiln's counter of screens.
 - `MapScreen()`
 - `MapScreen(ulong Session, ulong Generation)`
 - `Generation { get; init; } -> ulong` — Kiln's number of that showing (0: none).
@@ -195,10 +195,10 @@ enum: Close, Open, SwitchTab, CenterOn
 - `static None { get; } -> MapScreen` — No screen: a control given it acts on whatever shows when Kiln acts.
 - `Session { get; init; } -> ulong` — The client session it showed in.
 
-## MapScreenKind `upcoming` — How the game shows its world map.
+## MapScreenKind `0.2.39` — How the game shows its world map.
 enum: None, Standalone, MenuTab
 
-## MapState `upcoming` — The map's screen state of the last UI frame: whether the map shows and how, the in-game menu's tab, the map's centre and zoom, and the screen's handle.
+## MapState `0.2.39` — The map's screen state of the last UI frame: whether the map shows and how, the in-game menu's tab, the map's centre and zoom, and the screen's handle.
 - `MapState(bool IsOpen, MapScreenKind Screen, MapMenuTab Tab, MapScreen Handle)`
 - `CanZoom { get; init; } -> bool` — This game build's zoom steps are read here: `MapState.ZoomStep` while the map shows, and `Map.CenterOn` takes a zoom...
 - `Center { get; init; } -> WorldPosition?` — The world position at the middle of the map (height 0), or null while it does not show.
@@ -235,7 +235,7 @@ enum: None, Standalone, MenuTab
 - `MetresPerPixel { get; } -> double` — Metres per client pixel at this zoom.
 - `MetresToPixels(double metres) -> float` — The distance on the screen, in client pixels, of `metres` on the map at this zoom.
 - `PixelsPerMetre { get; } -> double` — Client pixels per metre at this zoom.
-- `Screen { get; } -> MapScreen` `upcoming` — The map's screen this view is of: a handle that `Map.Close` and the other map controls check, so they do nothing...
+- `Screen { get; } -> MapScreen` `0.2.39` — The map's screen this view is of: a handle that `Map.Close` and the other map controls check, so they do nothing...
 - `ScreenToWorld(Vector2 pixel) -> WorldPosition` — The world position under `pixel` (client pixels), anywhere on the plane, also off the map (height 0).
 - `TryScreenToWorld(Vector2 pixel, out WorldPosition world) -> bool` — The world position under `pixel` when it is on the map: inside `MapView.Visible` and inside the world.
 - `Visible { get; } -> MapRect` — Where the map shows, client pixels (the map's frame; the whole `MapView.WorldRect` where the game build gave Kiln no...

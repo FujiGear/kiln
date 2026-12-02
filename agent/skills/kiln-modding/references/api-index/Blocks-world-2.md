@@ -23,10 +23,10 @@
 ## SeatBlock — A seat: the game's sitting, and comfort of the chair category.
 - `Sits { get; init; } -> SpotBlock?` — Where the player sits.
 
-## SkillRespec `upcoming` — The game's skill reset's price data for respec and loadout mods: what the Flame Altar's reset would charge a player and where it would take it from, so a mod charges...
+## SkillRespec `0.2.39` — The game's skill reset's price data for respec and loadout mods: what the Flame Altar's reset would charge a player and where it would take it from, so a mod charges...
 - `static Price(EntityId player) -> SkillRespecPrice` — What the game's skill reset would charge `player` now, and the sources it would take it from in its own order...
 
-## SkillRespecPrice `upcoming` — What the game's skill reset (the Flame Altar's) would charge `SkillRespecPrice.Player` now and where it would take it from (`SkillRespec.Price`).
+## SkillRespecPrice `0.2.39` — What the game's skill reset (the Flame Altar's) would charge `SkillRespecPrice.Player` now and where it would take it from (`SkillRespec.Price`).
 - `SkillRespecPrice(EntityId Player, ItemId Item, int Count, int PointsSpent, bool? FreeSkills, IReadOnlyList<SkillRespecSource> Sources, bool BaseChestsPay, bool LinksPay, string Reason)`
 - `Affordable { get; } -> bool` — The sources cover `SkillRespecPrice.Count` (always for a count of 0).
 - `Available { get; } -> long` — What the sources hold together.
@@ -44,7 +44,7 @@
 - `Reason { get; init; } -> string` — Why there is no price (not a player in game, the skill points not readable yet); empty when there is.
 - `Sources { get; init; } -> IReadOnlyList<SkillRespecSource>` — The sources holding the item, in the order the game's payer takes from them: the bag, the Magic chests of the base...
 
-## SkillRespecSource `upcoming` — One place the game's skill reset takes its item from, and what it would take there for this price.
+## SkillRespecSource `0.2.39` — One place the game's skill reset takes its item from, and what it would take there for this price.
 - `SkillRespecSource()`
 - `SkillRespecSource(SkillRespecSourceKind Kind, EntityId Entity, long Holds, int Take)`
 - `DisplayName { get; } -> string` — The container's name, captured with the price: the game's renamed-container text, else its template's display name...
@@ -54,7 +54,7 @@
 - `Kind { get; init; } -> SkillRespecSourceKind` — The bag, a base chest or a respec link.
 - `Take { get; init; } -> int` — How many the game's payer would take from it for `SkillRespecPrice.Count`: the sources in order until the count is met.
 
-## SkillRespecSourceKind `upcoming` — Where the game's skill reset takes its item from (`SkillRespecSource.Kind`).
+## SkillRespecSourceKind `0.2.39` — Where the game's skill reset takes its item from (`SkillRespecSource.Kind`).
 enum: Bag, BaseChest, Link
 
 ## SpotBlock — Where on the thing the player sits or lies, in its own axes: metres from its origin, and which way they face, in degrees about the vertical (0: its +z).

@@ -81,15 +81,15 @@
 - `static Available { get; } -> bool` — True when health access works on this build and a server world runs.
 - `static Damage(EntityId target, int amount, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Deals `amount` damage to `target` as an engine hit from `attacker` (kill credit and XP go to the attacker when it is...
 - `static GetHealth(EntityId entity) -> Health?` — The entity's health, or null when it has none (props without Health, unknown ids).
-- `static GetMaxHealth(EntityId entity) -> MaxHealthResult` `upcoming` — The entity's maximum health with Kiln's raise of it (`MaxHealthResult.Natural`, `MaxHealthResult.Bonus`, the targets).
+- `static GetMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — The entity's maximum health with Kiln's raise of it (`MaxHealthResult.Natural`, `MaxHealthResult.Bonus`, the targets).
 - `static Heal(EntityId entity, int amount) -> int` — Heals up to max, silently (no HitEvent).
 - `static HitsAvailable { get; } -> bool` — True when Damage/Kill (the engine hit path) work.
 - `static IsInvulnerable(EntityId entity) -> bool` — Kiln god mode is on for the entity (`Combat.SetInvulnerable`, any mod).
 - `static IsSheltered(EntityId entity) -> bool` `0.2.34` — The player is sheltered now (`Combat.Shelter`, any mod).
 - `static Kill(EntityId target, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Kills `target` with a hit of exactly its current health (a killing blow; kill credit for `attacker`).
 - `static OnDamageCalculated(DamageCalculationHandler handler, int priority = 0) -> IDisposable` `0.2.37` — Runs `handler` once for every hit that lands, with the parts the game's damage computation built it from...
-- `static RaiseMaxHealth(EntityId entity, int atLeast) -> MaxHealthResult` `upcoming` — Raises `entity`'s maximum health to at least `atLeast`, server side, through the game's own max-health modifier (the...
-- `static ReleaseMaxHealth(EntityId entity) -> MaxHealthResult` `upcoming` — Ends the calling mod's `Combat.RaiseMaxHealth` of `entity`: its maximum falls back to another mod's raise or to its...
+- `static RaiseMaxHealth(EntityId entity, int atLeast) -> MaxHealthResult` `0.2.39` — Raises `entity`'s maximum health to at least `atLeast`, server side, through the game's own max-health modifier (the...
+- `static ReleaseMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — Ends the calling mod's `Combat.RaiseMaxHealth` of `entity`: its maximum falls back to another mod's raise or to its...
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
 - `static Shelter(EntityId player) -> IDisposable` `0.2.34` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
@@ -363,10 +363,10 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 ## HitState — Where a hit made by `Combat.Damage` or `Combat.Kill` stands.
 enum: Pending, Applied, Dropped
 
-## MaxHealthRefusal `upcoming` — Why `Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
+## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
 enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
 
-## MaxHealthResult `upcoming` — An entity's maximum health and Kiln's raise of it (`Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
+## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's raise of it (`Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`
 - `Bonus { get; init; } -> int` — What Kiln adds now: `Max - Natural`, 0 when the creature's own maximum is high enough.
 - `Current { get; init; } -> int` — Health now (after the call).

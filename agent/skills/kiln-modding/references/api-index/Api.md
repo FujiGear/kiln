@@ -423,8 +423,8 @@ enum: Default, Allow, Deny
 ## Game — Process-wide facts about the running server and Kiln.
 - `static AssertTickThread() -> void` — Throws unless this is the tick thread.
 - `static HasFeature(string name) -> bool` — Whether a Kiln capability (e.g. `"tick"`, `"log.mirror"`, `"items.fuel"`) works here: `Capabilities.Is`, which also...
-- `static IsHost { get; } -> bool` `upcoming` — True when this code runs on the world's host: a game client that runs the world's server for a player of its own...
-- `static IsHostPlayer(EntityId player) -> bool` `upcoming` — True when `player` is the hosting player: the character of the game that runs this world on a host (`Game.IsHost`).
+- `static IsHost { get; } -> bool` `0.2.39` — True when this code runs on the world's host: a game client that runs the world's server for a player of its own...
+- `static IsHostPlayer(EntityId player) -> bool` `0.2.39` — True when `player` is the hosting player: the character of the game that runs this world on a host (`Game.IsHost`).
 - `static IsTickThread { get; } -> bool` — True on the server-world tick thread, where game state may be touched.
 - `static KilnVersion { get; } -> string` — The version of the Kiln that is running.
 - `static Language { get; } -> string` — The language mod texts are shown in, as a lower-case tag: `"en-us"`, `"de-de"`, `"pt-br"` (the game's own language...
@@ -803,7 +803,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.38" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.39" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.

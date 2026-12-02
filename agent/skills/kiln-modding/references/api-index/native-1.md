@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.38): part 1 of 4
+# Native ABI rows (mod API 0.2.39): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -230,7 +230,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.send_by` @80 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner.
 - kiln_chat.h `KilnChatApi.say_by` @88 `0.2.33`
 - kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.33`
-- kiln_chat.h `KilnChatApi.send_tagged_by` @104 `upcoming` — since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2.
+- kiln_chat.h `KilnChatApi.send_tagged_by` @104 `0.2.39` — since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2.
 
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes
@@ -282,9 +282,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.heal_by` @136 `0.2.33`
 - kiln_combat.h `KilnCombatApi.attribute_set_by` @144 `0.2.33`
 - kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `0.2.33`
-- kiln_combat.h `KilnCombatApi.max_health_raise` @160 `upcoming` — since 0.2.0-dev.32.11 (appended; check header.size >= offsetof(KilnCombatApi, max_health_get) +...
-- kiln_combat.h `KilnCombatApi.max_health_release` @168 `upcoming`
-- kiln_combat.h `KilnCombatApi.max_health_get` @176 `upcoming`
+- kiln_combat.h `KilnCombatApi.max_health_raise` @160 `0.2.39` — since 0.2.0-dev.32.11 (appended; check header.size >= offsetof(KilnCombatApi, max_health_get) +...
+- kiln_combat.h `KilnCombatApi.max_health_release` @168 `0.2.39`
+- kiln_combat.h `KilnCombatApi.max_health_get` @176 `0.2.39`
 
 ## services/kiln_combat_damage.h — service `kiln.combat.damage`
 ### KilnCombatDamageApi — 32 bytes

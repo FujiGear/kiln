@@ -35,8 +35,8 @@
 ## Chat — The server's text chat (service `kiln.chat`): see players' lines (and drop them), send server lines.
 - `static Available { get; } -> bool` — True when the native service is loaded on this game build (capability `kiln.chat`).
 - `static Broadcast(string text) -> int` — Sends a server line to every connected player.
-- `static BroadcastRich(ChatText text) -> int` `upcoming` — Sends a rich server line to every connected player, each as `Chat.TellRich` decides for them.
-- `static ClientFeatures(EntityId player) -> ChatClientFeatures` `upcoming` — What `player`'s client says its chat draws (its latest `kiln:chatlines` Caps): none for a vanilla client, a Kiln...
+- `static BroadcastRich(ChatText text) -> int` `0.2.39` — Sends a rich server line to every connected player, each as `Chat.TellRich` decides for them.
+- `static ClientFeatures(EntityId player) -> ChatClientFeatures` `0.2.39` — What `player`'s client says its chat draws (its latest `kiln:chatlines` Caps): none for a vanilla client, a Kiln...
 - `static FindPlayer(EntityId entity) -> ChatPlayer?` — A connected player by entity id; null when the entity is none, not a connected player, or kiln.chat is not loaded.
 - `static FindPlayer(string name) -> ChatPlayer?` — A connected player by name: exact match (ignoring case) first, else a unique prefix.
 - `static Players { get; } -> IReadOnlyList<ChatPlayer>` — Connected players (including ones still loading, whose `ChatPlayer.Entity` is none).
@@ -47,25 +47,25 @@
 - `static Status { get; } -> ChatStatus` — The native chat service's counters; all zero or false when kiln.chat is not loaded.
 - `static Tell(EntityId player, string text) -> bool` — Sends a server line to one player.
 - `static TellIfOnline(PlayerRef player, string text) -> bool` `0.2.2` — Sends a server line to this person, if they are still in the session the ref was captured in (`PlayerRef.IsOnline`)...
-- `static TellRich(EntityId player, ChatText text) -> bool` `upcoming` — Sends a rich server line to one player: a player whose Kiln client draws rich lines sees its colours, styles...
-- `static TellRichIfOnline(PlayerRef player, ChatText text) -> bool` `upcoming` — As `Chat.TellRich`, to this person while they are in the session the ref was captured in (`Chat.TellIfOnline`).
+- `static TellRich(EntityId player, ChatText text) -> bool` `0.2.39` — Sends a rich server line to one player: a player whose Kiln client draws rich lines sees its colours, styles...
+- `static TellRichIfOnline(PlayerRef player, ChatText text) -> bool` `0.2.39` — As `Chat.TellRich`, to this person while they are in the session the ref was captured in (`Chat.TellIfOnline`).
 
 ## Chat.Diagnostics — Tools for tests: inject lines as if a player sent them, read the newest inbox line.
 - `static Inject(uint connection, string text) -> void` — Queues `text` as if the player with connection handle `connection` (0 = nobody) typed it.
 - `static LastLine() -> ChatLine?` — The newest line in the server's chat inbox, or null when it is empty.
 
-## Chat.Styles `upcoming` — How the calling mod's rich lines look.
+## Chat.Styles `0.2.39` — How the calling mod's rich lines look.
 - `static NameColor(PlayerRef player, TextColor color) -> void` — Draws `player`'s name in `color` in the game's chat, for every player whose Kiln client draws name colours...
 - `static NameColorOf(PlayerRef player) -> TextColor` — The colour `player`'s name is drawn in (`Styles.NameColor`, by any mod); `TextColor.Inherit` when none.
 - `static Prefix(ChatText? prefix) -> void` — Puts `prefix` in front of every rich line the calling mod sends (`Chat.TellRich`, `Chat.BroadcastRich`...
 
-## ChatClick `upcoming` — A player clicked a `ClickAction.Callback`: handed to the callback on the tick thread, in the context of the mod that made it.
+## ChatClick `0.2.39` — A player clicked a `ClickAction.Callback`: handed to the callback on the tick thread, in the context of the mod that made it.
 - `Player { get; } -> ChatPlayer` — The player who clicked, as the chat sees them (entity, name, connection, rights).
 - `PlayerName { get; } -> string` — The player's name as the chat shows it (never null; "Player" when the game gave none).
 - `PlayerRef { get; } -> PlayerRef` — The player as a `PlayerRef` (`PlayerRef.None` while still loading).
 - `UsesLeft { get; } -> int` — How many more times this player may click this button (0: this was the last).
 
-## ChatClientFeatures `upcoming` — What a client's chat can do, as it tells the server (`kiln:chatlines` Caps).
+## ChatClientFeatures `0.2.39` — What a client's chat can do, as it tells the server (`kiln:chatlines` Caps).
 enum: None, Rich, LineColor, Click, Log, NameColor
 
 ## ChatLine — The newest line in the server's chat inbox (diagnostics).
@@ -74,7 +74,7 @@ enum: None, Rich, LineColor, Click, Log, NameColor
 - `Account { get; init; } -> ulong` — The speaker's account id hash.
 - `Connection { get; init; } -> uint` — The speaker's connection handle.
 - `ReaderMask { get; init; } -> uint` — Bit r set: reader r will not be sent this line (done with it, or it was not addressed to that reader).
-- `Tag2 { get; init; } -> uint` `upcoming` — The line's tag2: a Kiln rich line's id (`0x80000000 | n`, the reader got its pieces on `kiln:chatlines`), 0 for any...
+- `Tag2 { get; init; } -> uint` `0.2.39` — The line's tag2: a Kiln rich line's id (`0x80000000 | n`, the reader got its pieces on `kiln:chatlines`), 0 for any...
 - `Text { get; init; } -> string` — The line's text.
 - `Type { get; init; } -> uint` — The game's type number of the line.
 
@@ -126,7 +126,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Sent { get; init; } -> ulong` — Server lines added, one per recipient.
 - `Subscribers { get; init; } -> int` — Subscribers to players' lines.
 
-## ChatText `upcoming` — Rich chat text: an immutable tree of pieces, each with a style, an optional click action and hover text.
+## ChatText `0.2.39` — Rich chat text: an immutable tree of pieces, each with a style, an optional click action and hover text.
 - `Append(ChatText text) -> ChatText` — This text followed by `text` (which takes this node's style, click and hover unless it sets its own).
 - `Append(string text) -> ChatText` — This text followed by a plain piece (`ChatText.Of`).
 - `Bold(bool on = true) -> ChatText` — This text bold (or not).
@@ -154,7 +154,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static TryParse(string markup, out ChatText text, out string? error) -> bool` — As `ChatText.Parse`, without throwing.
 - `Underline(bool on = true) -> ChatText` — This text underlined (or not).
 
-## ChatTextStyle `upcoming` — How a `ChatText` node looks.
+## ChatTextStyle `0.2.39` — How a `ChatText` node looks.
 - `ChatTextStyle()`
 - `ChatTextStyle(TextColor Color, bool Bold, bool Italic, bool Underline, bool Strikethrough)`
 - `Bold { get; init; } -> bool` — Bold.
@@ -167,7 +167,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `ChoiceAttribute(params string[] options)`
 - `Options { get; } -> string[]` — The values the parameter may take.
 
-## ClickAction `upcoming` — A click action of rich chat text.
+## ClickAction `0.2.39` — A click action of rich chat text.
 - `static Callback(Action<ChatClick> onClick, int uses = 1, TimeSpan? ttl = null) -> ClickAction` — Clicking runs `onClick` on the server, on the tick thread, in the calling mod's context, for the player who clicked...
 - `static Copy(string text) -> ClickAction` — Clicking copies `text` to the player's clipboard (at most 4096 UTF-8 bytes).
 - `Kind { get; } -> ClickKind` — What the click does.
@@ -176,7 +176,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static Suggest(string text) -> ClickAction` — Clicking puts `text` in the player's chat field (at most 1024 UTF-8 bytes).
 - `Value { get; } -> string` — The line, text or address.
 
-## ClickKind `upcoming` — What clicking a piece of rich text does (`ChatText.OnClick`).
+## ClickKind `0.2.39` — What clicking a piece of rich text does (`ChatText.OnClick`).
 enum: Run, Suggest, Copy, OpenUrl, Callback
 
 ## CommandAttribute — Declares a method as a command (or a subcommand: `[Command("zone create")]`).
@@ -202,7 +202,7 @@ enum: Run, Suggest, Copy, OpenUrl, Callback
 - `Count { get; } -> int` — How many arguments were given.
 - `Double(int index) -> double` — Argument `index` as a number (invariant culture, `1.5`).
 - `Fail(string message) -> void` — Ends the command with an error message: a refusal ("only a player in the world can do this") or a failure.
-- `FailRich(ChatText message) -> void` `upcoming` — As `CommandContext.Fail`, with a rich message: the source is told `message` (styled for a Kiln client that draws...
+- `FailRich(ChatText message) -> void` `0.2.39` — As `CommandContext.Fail`, with a rich message: the source is told `message` (styled for a Kiln client that draws...
 - `Get<T>(string name) -> T` — Typed commands: the value of argument `name` (see `ArgumentType.ValueType`; a `CommandContext.Player` also converts...
 - `GetOrDefault<T>(string name, T fallback) -> T` — Typed commands: the value of argument `name`, or `fallback` when it was not given or does not convert to `T`.
 - `Has(string name) -> bool` — Typed commands: whether argument `name` was given.
@@ -213,7 +213,7 @@ enum: Run, Suggest, Copy, OpenUrl, Callback
 - `Output { get; } -> IReadOnlyList<string>` — Lines sent back so far.
 - `Player(int index) -> ChatPlayer` — A connected player by entity id or (unique prefix of) name.
 - `Reply(string text) -> void` — Sends a line back to the source (a player gets it in chat).
-- `ReplyRich(ChatText text) -> void` `upcoming` — Sends a rich line back to the source (`Chat.TellRich`: a player whose Kiln client draws rich lines sees it styled...
+- `ReplyRich(ChatText text) -> void` `0.2.39` — Sends a rich line back to the source (`Chat.TellRich`: a player whose Kiln client draws rich lines sees it styled...
 - `Rest(int index) -> string` — The raw text from argument `index` to the end, as typed (quotes kept).
 - `Source { get; } -> CommandSource` — Who runs the command.
 - `TryGet<T>(string name, out T value) -> bool` — Typed commands: reads the value of argument `name` as `T` (see `CommandContext.Get`).
@@ -372,7 +372,7 @@ enum: Arbitrary, Nearest, Furthest, Random
 ## ServerLineStyle — How a server line looks in players' chat.
 enum: Notice, Spoken
 
-## TextColor `upcoming` — A colour of rich chat text: inherit (the default), one of 16 named colours (the reader's client picks how close it can draw it) or an exact RGB.
+## TextColor `0.2.39` — A colour of rich chat text: inherit (the default), one of 16 named colours (the reader's client picks how close it can draw it) or an exact RGB.
 - `TextColor()` — A colour from its wire value (see the remarks of `TextColor`).
 - `TextColor(uint value)` — A colour from its wire value (see the remarks of `TextColor`).
 - `static Aqua { get; } -> TextColor` — Named colour 11 (`&b`).
@@ -400,7 +400,7 @@ enum: Notice, Spoken
 - `static White { get; } -> TextColor` — Named colour 15 (`&f`).
 - `static Yellow { get; } -> TextColor` — Named colour 14 (`&e`).
 
-## TextKind `upcoming` — What a `ChatText` node shows.
+## TextKind `0.2.39` — What a `ChatText` node shows.
 enum: Text, Item, Player, Key, Image
 
 ## TimeOfDayAttribute — A double parameter that is a time of day in hours ("7:30", "7pm", "noon").
