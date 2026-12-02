@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -253,6 +254,83 @@ bool read_impact_pool(uint32_t kind, stats::ImpactPool* out) {
     return stats::impact_pool_sane(*out);
 }
 
+// ---- kiln.internal.tickstats (tickstats_internal.h): the sections Kiln's own services add to the server world's line ----
+// add/remove from any thread; the sections run once a minute on the server world's thread while its line is written.
+// g_section_calls is held while they run, so remove_section returns only when none of its calls is running.
+struct Section {
+    KilnHandle handle = 0;
+    KilnOwner owner = 0;
+    std::string key;
+    KilnTickStatsSectionFn fn = nullptr;
+    void* user = nullptr;
+};
+std::mutex g_section_calls;  // before g_sections_mu, never the other way round
+std::mutex g_sections_mu;
+std::vector<Section> g_sections;
+KilnHandle g_next_section = 1;
+constexpr size_t kSectionCap = 8192;  // one section's text at most (a larger one is left out of the line)
+
+KilnResult KILN_CALL tickstats_add(KilnOwner owner, const char* key, KilnTickStatsSectionFn fn, void* user, KilnHandle* out) {
+    if (!key || !fn || !out) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string k(key, strnlen(key, 64));
+    if (!stats::section_key_ok(k)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_sections_mu);
+    for (const Section& s : g_sections)
+        if (s.key == k) return KILN_ERR_INVALID_ARGUMENT;  // one section per key
+    Section s;
+    s.handle = g_next_section++;
+    s.owner = owner;
+    s.key = k;
+    s.fn = fn;
+    s.user = user;
+    g_sections.push_back(std::move(s));
+    *out = g_sections.back().handle;
+    KLOG_I("tick stats: section \"%s\" added by %s (on the server world's tick-stats.jsonl line)", k.c_str(),
+           reg::owner_name(owner).c_str());
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL tickstats_remove(KilnHandle handle) {
+    std::lock_guard calls(g_section_calls);  // waits for a line being written
+    std::lock_guard lock(g_sections_mu);
+    for (auto it = g_sections.begin(); it != g_sections.end(); ++it)
+        if (it->handle == handle) {
+            g_sections.erase(it);
+            return KILN_OK;
+        }
+    return KILN_ERR_NOT_FOUND;
+}
+
+const KilnTickStatsInternalApi kTickStatsInternal = {
+    {sizeof(KilnTickStatsInternalApi), KILN_TICKSTATS_INTERNAL_VERSION},
+    &tickstats_add,
+    &tickstats_remove,
+};
+
+// The sections for the server world's line (write_line), in the order they were added. A section that throws, returns
+// nothing or more than the buffer, or whose owner is gone, is left out; section_ok checks the text when it is written.
+void collect_sections(std::vector<std::pair<std::string, std::string>>& out) {
+    std::lock_guard calls(g_section_calls);
+    std::vector<Section> list;
+    {
+        std::lock_guard lock(g_sections_mu);
+        list = g_sections;
+    }
+    if (list.empty()) return;
+    std::string buf(kSectionCap, '\0');
+    for (const Section& s : list) {
+        if (s.owner && !reg::owner_alive(s.owner)) continue;
+        size_t n = 0;
+        try {
+            n = s.fn(buf.data(), buf.size(), s.user);
+        } catch (...) {
+            n = 0;
+        }
+        if (n == 0 || n > buf.size()) continue;
+        out.emplace_back(s.key, std::string(buf.data(), n));
+    }
+}
+
 // One tick-stats.jsonl line of the window (write_window), the kiln.tasks part collected here, once a minute, never on
 // a step.
 void write_line(Window& w, const stats::Subs& slots, const char* world, double span, size_t pre_subs, size_t post_subs,
@@ -310,6 +388,7 @@ void write_line(Window& w, const stats::Subs& slots, const char* world, double s
     }
     if (tasks != TasksPart::None) l.has_tasks = tasks_svc::tasks_window(kind, tasks == TasksPart::ApplyOnly, &l.tasks);
     l.has_impact = read_impact_pool(kind, &l.impact);
+    if (kind == KILN_WORLD_SERVER) collect_sections(l.sections);  // kiln.internal.tickstats: the server world's line only
     const std::string line = stats::format(l);
     {
         std::lock_guard lock(g_stats_mutex);
@@ -807,6 +886,9 @@ bool install() {
 
 bool installed() { return g_installed && !g_faulted.load(); }
 bool waits_jobs() { return g_wait_jobs != nullptr; }
+
+const KilnTickStatsInternalApi* tickstats_internal_table() { return &kTickStatsInternal; }
+
 StopDrain stop_drain(uint32_t kind) {
     return stop_drain_of(kind, image().side, installed(), lifecycle(), waits_jobs());
 }

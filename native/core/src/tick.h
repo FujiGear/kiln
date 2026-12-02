@@ -15,6 +15,7 @@
 #pragma once
 #include "common.h"
 #include "tick_drain.h"
+#include "tickstats_internal.h"
 
 namespace kiln::tick {
 
@@ -39,5 +40,8 @@ KilnResult session(KilnSessionInfo* out);
 // world.stop_drain.<kind> say it. Any thread.
 StopDrain stop_drain(uint32_t kind);
 bool waits_jobs();  // WaitWorldJobs resolved (tick.wait_jobs)
+// kiln.internal.tickstats (tickstats_internal.h): the core's table through which Kiln's services add sections to the
+// server world's tick-stats.jsonl line. api.cpp serves it to the services' KilnApi only.
+const KilnTickStatsInternalApi* tickstats_internal_table();
 
 }  // namespace kiln::tick

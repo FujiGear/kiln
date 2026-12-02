@@ -221,7 +221,58 @@ struct Line {
     bool has_total = false;
     Pcts total;
     double total_mean = 0;
+    // since 0.2.0-dev.32.9 (server-stall), the server world's sections from Kiln's own services (kiln.internal.tickstats,
+    // tickstats_internal.h), last, in the order they were added: `,"<key>":<object>` each. Only those section_ok passes;
+    // absent when none, so an older reader's line keeps its shape
+    std::vector<std::pair<std::string, std::string>> sections;
 };
+
+// The keys the line has of its own: a section may not take one.
+inline bool reserved_key(const std::string& k) {
+    static const char* const kOwn[] = {"time",  "world",      "steps",     "rate",   "clock_rate", "step_ms",
+                                       "pre_ms", "post_ms",   "interval_ms", "subs", "post_parts", "pre_parts",
+                                       "worst", "tasks",      "paused_ms", "impact", "total_ms"};
+    for (const char* o : kOwn)
+        if (k == o) return true;
+    return false;
+}
+
+// A section key: [a-z0-9_], 1 to 32 characters, none of the line's own.
+inline bool section_key_ok(const std::string& k) {
+    if (k.empty() || k.size() > 32 || reserved_key(k)) return false;
+    for (char c : k)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    return true;
+}
+
+// A section's text is one JSON object on one line: it starts with '{', its braces and brackets balance outside strings
+// and close only at its last character, strings end, and there is no control character. Not a full JSON parser: it keeps
+// a service's mistake (or a cut-off buffer) from breaking the line, whose older fields a reader must still get.
+inline bool section_json_ok(const std::string& s) {
+    if (s.size() < 2 || s.front() != '{' || s.back() != '}') return false;
+    std::vector<char> open;
+    bool in_str = false, esc = false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x20) return false;
+        if (in_str) {
+            if (esc) esc = false;
+            else if (c == '\\') esc = true;
+            else if (c == '"') in_str = false;
+            continue;
+        }
+        if (c == '"') in_str = true;
+        else if (c == '{' || c == '[') open.push_back(static_cast<char>(c));
+        else if (c == '}' || c == ']') {
+            if (open.empty() || open.back() != (c == '}' ? '{' : '[')) return false;
+            open.pop_back();
+            if (open.empty() && i + 1 != s.size()) return false;
+        }
+    }
+    return !in_str && open.empty();
+}
+
+inline bool section_ok(const std::string& key, const std::string& json) { return section_key_ok(key) && section_json_ok(json); }
 
 // Slots by owner name, in run order (an owner's first slot gives its place); one owner's subscribers add up.
 template <class NameOf>
@@ -435,6 +486,13 @@ inline std::string format(const Line& l) {
     if (l.has_total)
         appendf(out, ",\"total_ms\":{\"p50\":%.3f,\"p99\":%.3f,\"max\":%.3f,\"mean\":%.4f}", fin(l.total.p50), fin(l.total.p99),
                 fin(l.total.max), fin(l.total_mean));
+    for (const auto& [key, json] : l.sections) {
+        if (!section_ok(key, json)) continue;
+        out += ",\"";
+        out += key;
+        out += "\":";
+        out += json;
+    }
     out += "}\n";
     return out;
 }

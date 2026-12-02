@@ -298,6 +298,39 @@ int main(int argc, char** argv) {
               "total_ms: the inclusive step's p50, p99, max and mean");
     }
 
+    // ---- sections of Kiln's services (kiln.internal.tickstats, server-stall dev.32.9): last, only well-formed ones ----
+    {
+        Line l = base(nullptr);
+        l.has_total = true;
+        l.total = {2.5, 9.25, 31.0};
+        l.total_mean = 2.875;
+        const std::string plain = format(l);
+        check(plain.find("\"net\"") == std::string::npos, "no section: the old line unchanged");
+        l.sections.push_back({"net", "{\"pool\":{\"used\":20,\"cap\":2048},\"game\":{\"ack_full\":0}}"});
+        const std::string got = format(l);
+        check(got.size() > 2 && got.compare(0, plain.size() - 2, plain, 0, plain.size() - 2) == 0,
+              "a section comes after every older field, total_ms included");
+        check(got.find(",\"net\":{\"pool\":{\"used\":20,\"cap\":2048},\"game\":{\"ack_full\":0}}}\n") != std::string::npos,
+              "the section as its service wrote it, then the line's end");
+        Line bad = base(nullptr);
+        bad.sections = {{"net", "{\"a\":1"},          // cut off
+                        {"impact", "{\"a\":1}"},      // a key the line has of its own
+                        {"Net", "{\"a\":1}"},         // not [a-z0-9_]
+                        {"x", "{\"a\":1}{\"b\":2}"}, // two objects
+                        {"y", "{\"a\":\"line\nbreak\"}"}, // a control character
+                        {"z", "[1,2]"},                 // no object
+                        {"s", "{\"a\":\"}\"}"}};      // a brace inside a string is text: this one is fine
+        const std::string b = format(bad);
+        check(b.find("\"net\"") == std::string::npos && b.find("\"Net\"") == std::string::npos && b.find("\"x\"") == std::string::npos &&
+                  b.find("\"y\"") == std::string::npos && b.find("\"z\"") == std::string::npos &&
+                  b.find(",\"impact\":{\"a\"") == std::string::npos,
+              "a broken section is left out, the line keeps its older fields");
+        check(b.find(",\"s\":{\"a\":\"}\"}}\n") != std::string::npos, "a brace inside a string does not close the object");
+        check(section_key_ok("net") && section_key_ok("a_1") && !section_key_ok("") && !section_key_ok("total_ms") &&
+                  !section_key_ok(std::string(33, 'a')) && !section_key_ok("a-b"),
+              "section keys: [a-z0-9_], 1 to 32, none of the line's own");
+    }
+
     // ---- the tasks section (issue #49): appended last, absent without a pool ----
     {
         Line l = base(nullptr);
@@ -416,6 +449,15 @@ int main(int argc, char** argv) {
               pool.find("L\"impacts\"") != std::string::npos &&
               pool.find("stats::impact_pool_sane") != std::string::npos && pool.find("new ") == std::string::npos,
           "the pool read: no prediction world, guarded reads, kiln/control/impacts off, sane only, no allocation");
+
+    check(line.find("if (kind == KILN_WORLD_SERVER) collect_sections(l.sections);") != std::string::npos,
+          "the services' sections go on the server world's line only, when it is written");
+    const std::string coll = body("void collect_sections(");
+    check(coll.find("std::lock_guard calls(g_section_calls);") != std::string::npos && coll.find("reg::owner_alive") != std::string::npos &&
+              coll.find("catch (...)") != std::string::npos && coll.find("n > buf.size()") != std::string::npos,
+          "sections run under the call lock remove waits on, skip a gone owner, a throw and an overlong text");
+    const std::string rem = body("KilnResult KILN_CALL tickstats_remove(");
+    check(rem.find("std::lock_guard calls(g_section_calls);") != std::string::npos, "remove_section waits for a running line");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

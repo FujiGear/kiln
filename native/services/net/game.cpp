@@ -38,6 +38,27 @@ bool read_mem(uintptr_t address, void* out, size_t n) {
     }
 }
 
+bool read_packet_pool(uintptr_t gs, PacketPool* out) {
+    if (!valid_ptr(gs) || L.gs_session < 0 || L.session_provider < 0 || L.provider_online < 0 || L.online_pool < 0 ||
+        L.pool_used < 0 || L.pool_peak < 0 || L.pool_allocs < 0 || L.pool_capacity < 0 || L.pool_stride < 0)
+        return false;
+    uintptr_t session = 0, provider = 0, online = 0;
+    if (!read_mem(gs + static_cast<uintptr_t>(L.gs_session), &session, 8) || !valid_ptr(session) ||
+        !read_mem(session + static_cast<uintptr_t>(L.session_provider), &provider, 8) || !valid_ptr(provider) ||
+        !read_mem(provider + static_cast<uintptr_t>(L.provider_online), &online, 8) || !valid_ptr(online))
+        return false;
+    const uintptr_t pool = online + static_cast<uintptr_t>(L.online_pool);
+    PacketPool p{};
+    if (!read_mem(pool + static_cast<uintptr_t>(L.pool_used), &p.used, 4) ||
+        !read_mem(pool + static_cast<uintptr_t>(L.pool_peak), &p.peak, 4) ||
+        !read_mem(pool + static_cast<uintptr_t>(L.pool_allocs), &p.allocs, 8) ||
+        !read_mem(pool + static_cast<uintptr_t>(L.pool_capacity), &p.capacity, 4) ||
+        !read_mem(pool + static_cast<uintptr_t>(L.pool_stride), &p.stride, 4))
+        return false;
+    *out = p;
+    return true;
+}
+
 int read_machine_slots(uintptr_t gs, MachineSlot* out, int capacity) {
     if (!valid_ptr(gs) || L.gs_machines < 0 || L.machine_count <= 0) return -1;
     const int n = static_cast<int>(L.machine_count) < capacity ? static_cast<int>(L.machine_count) : capacity;

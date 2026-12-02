@@ -118,6 +118,71 @@ Read for the hung stop of 2026-11-25 (dev31 out/server-stop-hang). **[static]**:
   channel 12) for two minutes, until the process was killed. **[inferred]** The session waits on the two machines the
   online layer dropped while the pool was empty: the leave transition did not start. Not run.
 
+## The receive livelock (server d6037fd6 = 27054986, also f0d824be; 2026-12-01) **[static] [log]**
+Read for the owner's server stall of 2026-12-01 (dev32 out/server-stall/REPORT.md). Addresses d6037fd6 / f0d824be.
+
+- **The packet pool** **[static]**: the online object (`net/provider.online` = +8 of the session's provider wrapper,
+  itself at session + `net/session.provider` = +0x10) holds a fixed pool at online + 0x38 (`net/online.pool`), made at
+  `0x9df9ed` / `0x9cddbd` with a 0x2fc000-byte buffer of 0x5f8-byte elements: **2048 packets of 1500 bytes** plus a
+  28-byte header. The engine's pool (`net/PoolAlloc` `0x549580` / `0x545a00`): +0x10 free list, +0x18 u32 in use,
+  +0x1c u32 peak, +0x20 u64 allocations, +0x28 u32 capacity, +0x2c u32 stride, +0x30 u32 next unused. One allocation
+  function, `net/PacketPoolAlloc` (`0x9dd390` / `0x9cb760`, lock at online + 8), serves both users and logs "[online]
+  Could not allocate network packet, because packet pool is out of memory!" when it is empty:
+  - the session's sends (`0xa1ba80`: `net/OnlineAllocPacket` `0x9dd300`; a failure there logs "[session]
+    allocateNetworkPacket in online provider failed!");
+  - the provider's receive thread (`0x9f44f0`): one packet per Steam message (ISteamNetworkingMessages
+    ReceiveMessagesOnChannel, vtable +0xd8), pushed onto the provider's receive queue (lock +0x1f78, head +0x1fa8,
+    tail +0x1fb0, event +0x1f68). On an empty pool the message is dropped with only the pool line.
+- **The session thread's receive step** `net/SessionReceiveLoop` `0xa232b0` / `0xa116a0` (session in r15): takes the
+  provider's next packet without waiting (`0xa05fb0` -> provider vtable +0xf8, timeout 0), handles each sub-packet
+  (`0xa174f0`: acks, messages into sockets), frees the packet (`0x9e3680`) and loops; it returns only when no packet
+  waits (`jne` to its epilogue `0xa23541`). The session thread's tick (`0xa22a20`, end) calls it and only then the
+  command and send step `0xa23660` (acks, the world, kicks: `0xa1bc90`). **There is no bound and no time budget**:
+  when packets come in at least as fast as the thread handles them, it never returns and the session never sends.
+- **The ack list** **[static]**: machine + 0x398 is reset to a fixed array of 255 entries with no grow function
+  (`0xa09a02`: reserve 0xff, then the grow member set to 0). "Could not store acknowledge of packet id: %u (out of
+  memory)." (`0xa17df4`) = 255 of that machine's reliable packets came in while the session built nothing to that
+  machine (~4 s at a client's 60/s). Each such packet logs a line.
+- **The stats block** is printed from the GameServer thread (`0xa23cf0` -> `0xa1f570`, every 30 s) from values the
+  session thread's send step updates: while the session thread is stuck its machines' numbers stand still.
+- **What it looks like** **[log]** (2026-12-01 18:49 local, session 01:35): a 3.3 s freeze of the whole process
+  (host overloaded by builds, load 23-27), kneesocks reconnecting; Felup's ack list full at 01:35:05 and every one of
+  his packets after it (14,520 lines, ~60/s for 4.5 min, ids advancing), his replication heap unprunable, his client
+  world at 3 steps/s from 18:49 (no server data), kneesocks's new connection never past Steam auth ("Session failed
+  ... error 1000"); the pool empty from 01:36:10 (5,030 pool lines, every one from the receive path: no "[session]
+  allocateNetworkPacket" line, the session never tried to send); kneesocks's next join handled 24 s late (machine
+  added 01:37:27 for a peer the online layer had dropped at 01:37:03); Felup's stats frozen from 01:35:17. The game
+  never recovered: a full pool keeps the queue at 2048 (each freed packet is replaced by a new message), so the loop
+  always finds one. Restart only. The hung stop of 2026-11-25 above is the same state.
+- **Replication heap** **[static]** (for "Could not prune enough replication states for player %u!", `0x67cc40`):
+  each player's replication object keeps its entity states in a 7 MiB heap (player + 0x8da20, made with 0x700000 at
+  `0x623e22`, "EntityReplicationStates_%02u_C"); the prune frees cached states round robin until 2 MiB (100 KiB
+  with player + 0x8db98 set) are free and logs the line when a whole pass cannot: more than 5 MiB is held by states the
+  client has not acknowledged. A symptom of a client that stopped acking (lag, a stalled link), not a cause.
+- **Kiln's answer** (dev.32.9, kiln.net): the **receive budget**, two mid hooks on the dedicated server
+  (`net/SessionReceiveEntry` `0xa232d2`, `net/SessionReceiveNext` `0xa232f8`, feature `net.receive_budget`): a call
+  ends at the top of a turn after 512 packets, or after 25 ms once it handled 64, along the loop's own way out (rip =
+  `net/SessionReceiveExit`); no packet is held there (the turn before freed its own). Below either bound nothing
+  changes. Re-read for the review on d6037fd6: the take (`0xa05fb0`) and the free (`0x9e3680`) each take and drop
+  their own lock (`lock add [+0x10], 0x10000` ... `0x7fff0000`; the pool lock at online + 8 inside the free), so none is
+  held at the turn's top; the exit is the same epilogue the mode-0 test (`0xa232ea`) takes two instructions earlier,
+  with the same rsp; the caller (`0xa22a20`) ignores the step's return value and calls the send step right after it;
+  the session thread (`0xa1b830`) steps at most every 2 ms (`0xa249f0`: 0x1e8480 ns) and waits at most 5 ms
+  (0x4c4b40 ns, the clock `0x560ac0` is QPC in ns), and yields instead when a step overran, so after a cut the next
+  call starts at once and the rest of the queue waits only for the send step. The session can then send (its acks
+  too) while the pool still has free packets, so the clients have no reason to resend and the pool does not fill. It
+  frees the loop, **not the pool**: the receive thread takes a packet for every Steam message and drops a message only
+  when the pool is empty, so once incoming messages fill the pool every packet the loop frees is taken again before
+  the send step allocates (`0xa1ba80`), and those sends fail as before ("[session] allocateNetworkPacket in online
+  provider failed!"); the watch then says to restart. Keeping packets back for sends (a cap on the receive thread's
+  allocations) would be a hook on the receive thread, not part of the budget. kiln.net installs the budget only on the
+  builds its sigdb qualification names (`qualified/net.receive_budget`: f0d824be and d6037fd6); another build keeps
+  the game's own step until this is re-read on it. And the **watch**
+  (`net.packet_pool`): the pool read once per server frame, the game's trouble lines counted, a kiln.log warning when
+  the pool stays full or the ack lines stream, and the `net` section of tick-stats.jsonl. Host tests:
+  `native/services/net/tests/health_test.cpp`; definitions and the exact-build check:
+  `tools/sigport/tests/test_net_health.py`. Not reproduced with real clients (no client launches).
+
 ## Kiln's mod channel (design from the evidence)
 
 - **Channel**: game channel 12 on **machine** sockets in both directions. Channel 12 is the only game channel that

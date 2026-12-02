@@ -118,6 +118,56 @@
         {"pattern": "E8 ?? ?? ?? ?? 84 C0 75 ?? 48 8B 44 24 ?? 48 89 47 {net/rec.account:d8} 44 38 67 {net/rec.state:d8} 75"},
         {"pattern": "49 8D 46 {net/rec.name:d8} 41 B9 01 00 00 00 F2 0F 10 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? B1 03 F2 0F 11 45 ?? C7 44 24 ?? 27 00 00 00 48 89 5C 24 ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 41 8B 56 {net/rec.entity:d8} 45 33 C0"}
       ]
+    },
+    "net/PacketPoolAlloc": {
+      "comment": "server-stall (dev.32.9): the online layer's packet allocation (online, size): one packet of at most 1500 bytes from the fixed pool at online + net/online.pool, under the lock at online + 8; on an empty pool it logs '[online] Could not allocate network packet, because packet pool is out of memory!' and returns null. Both the session's sends and the Steam receive thread allocate here (docs/re/network.md 'The receive livelock'). d6037fd6 0x9dd390, f0d824be 0x9cb760",
+      "find": [
+        {"pattern": "4C 8B DC 49 89 53 10 57 48 81 EC 90 00 00 00 48 8B F9 48 81 FA DC 05 00 00 76 ?? 0F 10 05"}
+      ]
+    },
+    "@net.packet_pool": {
+      "comment": "the pool inside the online object, and the generic pool allocation it calls",
+      "find": [
+        {"scope": {"symbol": "net/PacketPoolAlloc", "size": 208}, "pattern": "48 8D 59 08 48 8B CB E8 ?? ?? ?? ?? 48 8D 4F {net/online.pool:d8} E8 {net/PoolAlloc:rel32} 48 8B F8"}
+      ]
+    },
+    "net/PoolAlloc": {
+      "comment": "the engine's fixed-size pool allocation (pool): pops the free list or the next unused element, counts the elements in use, their peak and every allocation; null when full. Its field offsets are the packet pool's",
+      "find": [
+        {"pattern": "48 8B 41 10 4C 8B C1 48 85 C0 74 ?? 48 8B 10 FF 41 {net/pool.used:d8} 48 89 51 10 8B 51 ?? 39 51 {net/pool.peak:d8} 0F 47 51 ?? 48 FF 41 {net/pool.allocs:d8} 89 51 ?? C3 8B 51 ?? 3B 51 {net/pool.capacity:d8} 73 ?? FF 41 ?? 8D 42 01 89 41 ?? 8B 49 ?? 41 39 48 ?? 41 0F 47 48 ?? 41 0F AF 50 {net/pool.stride:d8}"}
+      ]
+    },
+    "@net.session_provider": {
+      "comment": "the session's packet send (session in rcx): session + net/session.provider is the online provider wrapper the packet allocation takes; the wrapper's + net/provider.online is the online object",
+      "find": [
+        {"pattern": "48 8B 51 {net/session.provider:d8} 4D 8B C4 48 8D 4C 24 30 E8 {net/OnlineAllocPacket:rel32} 80 7C 24 30 00"},
+        {"scope": {"symbol": "net/OnlineAllocPacket", "size": 112}, "pattern": "48 8B 4E {net/provider.online:d8} 48 8B D5 E8 {net/PacketPoolAlloc:rel32} 33 C9 89 4F 04"}
+      ]
+    },
+    "net/SessionReceiveLoop": {
+      "comment": "server-stall (dev.32.9): the session thread's receive step (session in r15). It takes the provider's next received packet without waiting and handles it, again and again, and returns only when none waits; the session sends (acks, replication, kicks) only after it returns. When packets come in at least as fast as the thread handles them it never returns: the receive livelock of 2026-12-01 (docs/re/network.md 'The receive livelock'). kiln.net's receive budget ends a call after a bound (feature net.receive_budget). d6037fd6 0xa232b0, f0d824be 0xa116a0",
+      "find": [
+        {"pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 D0 48 81 EC 30 01 00 00 4C 8B F9 4C 89 AC 24 80 01 00 00 33 DB 0F 1F 40 00 0F 1F 84 00 00 00 00 00 41 0F B6 87 80 00 00 00 84 C0 0F 84 ?? ?? ?? ?? 3C 03 0F 85 ?? ?? ?? ?? 4D 8B 87 ?? ?? ?? ?? 48 8D 4D 98 49 8B 57 10 4C 8B CB E8 ?? ?? ?? ?? 38 5D 98 0F 85 {net/SessionReceiveExit:rel32}"}
+      ]
+    },
+    "net/SessionReceiveEntry": {
+      "comment": "mid site, once per call before the loop: xor ebx, ebx; nop (6 bytes, nothing IP-relative)",
+      "find": [
+        {"scope": {"symbol": "net/SessionReceiveLoop", "size": 64}, "pattern": "33 DB 0F 1F 40 00 0F 1F 84 00 00 00 00 00 41 0F B6 87 80 00 00 00"}
+      ]
+    },
+    "net/SessionReceiveNext": {
+      "comment": "mid site, at each turn of the loop in the online mode, before the take of the next packet: mov r8, [r15 + ...] (7 bytes, nothing IP-relative). No packet is held here: the turn before freed its own",
+      "find": [
+        {"scope": {"symbol": "net/SessionReceiveLoop", "size": 128}, "pattern": "4D 8B 87 ?? ?? ?? ?? 48 8D 4D 98 49 8B 57 10 4C 8B CB E8"}
+      ]
+    },
+    "@net.receive_exit": {
+      "comment": "the loop's own way out when no packet waits (the jne after the take): the function's epilogue, which restores r13 from the frame and pops what the prologue pushed; and each turn frees its packet before it jumps back",
+      "find": [
+        {"scope": {"symbol": "net/SessionReceiveExit", "size": 32}, "pattern": "4C 8B AC 24 80 01 00 00 48 81 C4 30 01 00 00 41 5F 41 5E 41 5C 5F 5E 5B 5D C3"},
+        {"scope": {"symbol": "net/SessionReceiveLoop", "size": 1024}, "pattern": "0F B6 87 80 00 00 00 84 C0 74 ?? 3C 03 75 ?? 49 8B 4F 10 49 8B D5 E8 ?? ?? ?? ?? 0F 10 05 ?? ?? ?? ?? 0F 11 45 18 E9"}
+      ]
     }
   },
   "constants": {
@@ -137,7 +187,15 @@
     "net/rec.peer": {"min_votes": 1},
     "net/rec.account": {"min_votes": 1},
     "net/rec.name": {"min_votes": 1},
-    "net/rec.entity": {"min_votes": 1}
+    "net/rec.entity": {"min_votes": 1},
+    "net/online.pool": {"min_votes": 1, "comment": "online object -> its packet pool (inline; 2048 packets of 1528 bytes on d6037fd6 and f0d824be)"},
+    "net/pool.used": {"min_votes": 1, "comment": "pool -> u32 elements in use"},
+    "net/pool.peak": {"min_votes": 1, "comment": "pool -> u32 the most ever in use"},
+    "net/pool.allocs": {"min_votes": 1, "comment": "pool -> u64 allocations ever"},
+    "net/pool.capacity": {"min_votes": 1, "comment": "pool -> u32 elements"},
+    "net/pool.stride": {"min_votes": 1, "comment": "pool -> u32 bytes per element"},
+    "net/session.provider": {"min_votes": 1, "comment": "session -> the online provider wrapper (the packet allocation's second argument)"},
+    "net/provider.online": {"min_votes": 1, "comment": "online provider wrapper -> the online object"}
   },
   "features": {
     "net.client_guard": {"symbols": ["net/CreateTemplateCall", "@net.create_fields"], "constants": ["net/create.entity", "net/create.parent"]},
@@ -155,6 +213,21 @@
                     "net/rec.name", "net/rec.entity"]
     },
     "net.kick": {"symbols": ["net/SendLoginResult"], "constants": ["net/gs.sockets"]},
-    "net.transport_take": {"symbols": ["net/ServerMachineRead"], "constants": ["net/channel"]}
+    "net.transport_take": {"symbols": ["net/ServerMachineRead"], "constants": ["net/channel"]},
+    "net.packet_pool": {"symbols": ["net/PacketPoolAlloc", "@net.packet_pool", "net/PoolAlloc", "@net.session_provider"],
+                        "constants": ["net/gs.session", "net/session.provider", "net/provider.online", "net/online.pool", "net/pool.used", "net/pool.peak",
+                                      "net/pool.allocs", "net/pool.capacity", "net/pool.stride"]},
+    "net.receive_budget": {
+      "symbols": ["net/SessionReceiveLoop", "net/SessionReceiveEntry", "net/SessionReceiveNext", "net/SessionReceiveExit", "@net.receive_exit"],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {"exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": {}},
+          {"exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": {}}
+        ],
+        "runtime_requirement": "kiln.net (init_health, through KilnApi.feature \"qualified/net.receive_budget\", since 0.2.0-dev.32.9) installs the receive budget only on these exact server SHAs. The budget sets rip on the game's session thread, and its safety rests on more than the patterns hold: the take (0xa05fb0) and the free (0x9e3680) each take and drop their own lock, the turn before the take has freed its packet and holds nothing, the caller (0xa22a20) ignores the step's return value and sends right after it, and the session thread's own loop (0xa1b830) calls the next step at once when a step overran. A new build stays on the game's own receive step until that is re-read on its exe and one entry is added here (and in test_net_health.py BUILDS, which checks each entry against its exe)."
+      }
+    }
   }
 }

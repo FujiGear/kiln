@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "game.h"
+#include "health.h"
 #include "outbound.h"
 #include "kiln_api.h"
 #include "lab.h"
@@ -58,6 +59,7 @@
 // Steam peer-to-peer messages (kiln_net.h, steam_messages.h)
 #include "../../core/src/launch_internal.h"  // kiln.internal.launch (Kiln-internal, the core's own)
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal, the core's own)
+#include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats (Kiln-internal, the core's own)
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"  // subscribe_owner_retiring: an owner's Steam leases close when it is revoked
 #include "steam_messages.h"
@@ -271,6 +273,19 @@ struct Counters {
 // The gate (nothing is sent once the game's shutdown begins, nor from the server world's stop to the next start) and the
 // server role's retry queue (frames the game refused for now, in order, at most kOutboxFrames and kRetryMs old).
 knet::Outbound g_out{kOutboxFrames, kRetryMs};
+
+// The watch over the game's network session (health.h; docs/re/network.md "The receive livelock"): the packet pool read
+// once per server frame (net.packet_pool), the game's trouble lines, Kiln's frames, the stall watchdog, the "net" section
+// of the server world's tick-stats.jsonl line; and the receive budget on the session thread's receive step
+// (net.receive_budget, dedicated server).
+knet::health::Watch g_health;
+knet::health::ReceiveBudget g_budget;
+bool g_have_pool = false;
+kiln::MidHook2 g_recv_entry;  // net/SessionReceiveEntry: a call of the receive step begins (session thread)
+kiln::MidHook2 g_recv_next;   // net/SessionReceiveNext: the loop is about to take its next packet (session thread)
+uintptr_t g_recv_exit = 0;    // net/SessionReceiveExit: the loop's own way out when no packet waits
+std::atomic<bool> g_budget_on{false};
+std::atomic<uint64_t> g_health_due_at{0};
 
 // One line of a peer's Kiln traffic, for the peer's DOWN and the world's stop (what Kiln sent a peer that went bad).
 void log_traffic(const Peer& p, const char* what) {
@@ -690,6 +705,23 @@ void note_kept_newer() {
     }
 }
 
+// Once per server frame (GameServer thread, inside ServerReceive): the packet pool and Kiln's own frame counters into the
+// watch (health.h). Four guarded pointer reads and five counter reads; nothing is allocated.
+void sample_health(uintptr_t gs) {
+    const uint64_t now = now_ms();
+    if (g_have_pool) {
+        knet::PacketPool p{};
+        if (knet::read_packet_pool(gs, &p)) g_health.pool(knet::health::PoolSample{p.used, p.peak, p.capacity, p.stride, p.allocs}, now);
+    }
+    knet::health::KilnTraffic t;
+    t.sent = C.tx_frames.load(std::memory_order_relaxed);
+    t.bytes = C.tx_bytes.load(std::memory_order_relaxed);
+    t.refused = C.send_failures.load(std::memory_order_relaxed);
+    t.dropped = C.dropped.load(std::memory_order_relaxed);
+    t.queued = g_out.pending();
+    g_health.kiln(t);
+}
+
 void drain_server(uintptr_t gs) {
     if (!gs) return;
     g_step.fetch_add(1, std::memory_order_acq_rel);  // see g_step
@@ -718,6 +750,7 @@ void drain_server(uintptr_t gs) {
             C.dropped.fetch_add(1);
         }
     }
+    sample_health(gs);
     if (world_down) return;
     flush_retry(gs);
     gate_pump(gs);
@@ -751,6 +784,27 @@ void hk_server_take(safetyhook::Context& ctx) {
     } catch (...) {
         C.dropped.fetch_add(1, std::memory_order_relaxed);
     }
+}
+
+// The receive budget (health.h ReceiveBudget; docs/re/network.md "The receive livelock"). The session thread's receive step
+// (net/SessionReceiveLoop) takes and handles received packets until none waits, and the session sends only after it
+// returns: when packets come in at least as fast as it handles them, it never returns and the session never sends again.
+// These two mid hooks end a call after 512 packets or 25 ms (at least 64 packets), at the top of a turn, where no packet is
+// held, along the loop's own way out (net/SessionReceiveExit, the epilogue it takes when nothing waits). Session thread;
+// they touch no game memory and call nothing.
+double qpc_ms() {
+    static const double freq = [] {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(f.QuadPart);
+    }();
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return static_cast<double>(c.QuadPart) * 1000.0 / freq;
+}
+void hk_recv_entry(safetyhook::Context&) { g_budget.begin(qpc_ms()); }
+void hk_recv_next(safetyhook::Context& ctx) {
+    if (g_budget.next(qpc_ms())) ctx.rip = g_recv_exit;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1093,10 +1147,20 @@ void watch_ending(uintptr_t gs) {
     for (KilnPeer peer : again) end_refused(gs, peer, "still connected after the game's session kick");
 }
 
+// The stall watchdog's lines (health.h Watch::due), at most every half second, on the tick thread.
+void health_due() {
+    const uint64_t now = now_ms();
+    if (now < g_health_due_at.load(std::memory_order_relaxed)) return;
+    g_health_due_at.store(now + 500, std::memory_order_relaxed);
+    for (const std::string& line : g_health.due(now, g_budget_on.load(std::memory_order_relaxed)))
+        logf(line.find("sends again") != std::string::npos ? KILN_LOG_INFO : KILN_LOG_WARN, "%s", line.c_str());
+}
+
 void KILN_CALL on_server_pre(const KilnTickInfo*, void*) {
     g_step.fetch_add(1, std::memory_order_acq_rel);  // see g_step
     assets_api();
     note_kept_newer();
+    health_due();
     std::vector<Event> events;
     {
         std::lock_guard<std::mutex> lk(g_mu);
@@ -1422,7 +1486,17 @@ void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
 // The game's shutdown line (Kiln's log thread, possibly late): the gate closes for good, in both roles. What waits is
 // dropped; channel 12 is still read and freed (the game never holds a Kiln frame), and nothing answers it.
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (!text.ptr || std::string_view(text.ptr, text.len).find(kShutdownLine) == std::string_view::npos) return;
+    if (!text.ptr) return;
+    // The game's own network trouble lines (health.h classify) go into the watch: the "net" section of tick-stats.jsonl and
+    // the stall watchdog count them. Server role only (a client's game log has its own lines).
+    if (g_server_role) {
+        const auto g = knet::health::classify(std::string_view(text.ptr, text.len));
+        if (g != knet::health::GameLine::None) {
+            g_health.line(g, now_ms());
+            return;
+        }
+    }
+    if (std::string_view(text.ptr, text.len).find(kShutdownLine) == std::string_view::npos) return;
     size_t dropped = 0;
     if (!g_out.begin_shutdown(&dropped)) return;
     size_t client = 0;
@@ -1933,6 +2007,94 @@ uint16_t lab_port_from_config() {
     return 0;
 }
 
+// config/network.json "receiveBudget" (default true), or the environment's KILN_NET_RECEIVE_BUDGET=0: the switch of the
+// receive budget, for a server owner who wants the game's own receive step back as it was.
+bool receive_budget_wanted() {
+    char env[8];
+    const DWORD n = GetEnvironmentVariableA("KILN_NET_RECEIVE_BUDGET", env, sizeof env);
+    if (n > 0 && n < sizeof env) return env[0] != '0';
+    try {
+        std::string dir = api_path(KILN_PATH_CONFIG);
+        if (dir.empty()) {
+            const std::string kiln = api_path(KILN_PATH_KILN);
+            if (kiln.empty()) return true;
+            dir = kiln + "\\config";
+        }
+        const std::filesystem::path p = std::filesystem::path(std::u8string(dir.begin(), dir.end())) / "network.json";
+        std::ifstream f(p);
+        if (!f) return true;
+        const auto j = nlohmann::json::parse(f, nullptr, false, true);
+        if (j.is_object() && j.contains("receiveBudget") && j["receiveBudget"].is_boolean()) return j["receiveBudget"].get<bool>();
+    } catch (...) {
+    }
+    return true;
+}
+
+// The "net" section of the server world's tick-stats.jsonl line (kiln.internal.tickstats): the window since the last line.
+// Tick thread, once a minute.
+size_t KILN_CALL net_tick_section(char* out, size_t cap, void*) {
+    try {
+        g_health.budget(g_budget.take(), g_budget_on.load(std::memory_order_relaxed));
+        const std::string s = g_health.section(now_ms());
+        if (s.empty() || s.size() > cap) return 0;
+        std::memcpy(out, s.data(), s.size());
+        return s.size();
+    } catch (...) {
+        return 0;
+    }
+}
+
+// The watch over the game's network session (health.h; docs/re/network.md "The receive livelock"), server role. Each piece
+// fails soft and kiln.log says which are on: the packet pool reading (net.packet_pool), the receive budget
+// (net.receive_budget, the dedicated server only) and the "net" section of tick-stats.jsonl.
+void init_health() {
+    g_have_pool = feat("net.packet_pool") && cst("net/gs.session", &L.gs_session) &&
+                  cst("net/session.provider", &L.session_provider) && cst("net/provider.online", &L.provider_online) &&
+                  cst("net/online.pool", &L.online_pool) && cst("net/pool.used", &L.pool_used) &&
+                  cst("net/pool.peak", &L.pool_peak) && cst("net/pool.allocs", &L.pool_allocs) &&
+                  cst("net/pool.capacity", &L.pool_capacity) && cst("net/pool.stride", &L.pool_stride);
+    const char* budget = "not on this build (sigdb net.receive_budget)";
+    uintptr_t entry = 0, next = 0, exit = 0;
+    if (g_side != 0) {
+        budget = "for the dedicated server only";
+    } else if (!receive_budget_wanted()) {
+        budget = "off (config/network.json \"receiveBudget\": false, or KILN_NET_RECEIVE_BUDGET=0)";
+    } else if (feat("net.receive_budget") && !feat("qualified/net.receive_budget")) {
+        // It sets rip on the game's session thread: matching patterns are not enough, the loop's locks and its free were
+        // read on each exe its sigdb qualification names (server.d/net.json). Another build keeps the game's own step.
+        budget = "off: not measured on this game build (sigdb net.receive_budget's qualification)";
+    } else if (feat("net.receive_budget") && sym("net/SessionReceiveEntry", &entry) && sym("net/SessionReceiveNext", &next) &&
+               sym("net/SessionReceiveExit", &exit) && exit) {
+        g_recv_exit = exit;
+        // The turn's hook only with the call's: without the start of each call the count would run across calls. Checked
+        // installs (no thread inside the bytes; kiln-net loads before the session thread starts, so nothing runs there).
+        if (g_recv_entry.install_checked(g_api, g_owner, entry, &hk_recv_entry, "net/SessionReceiveEntry"))
+            g_recv_next.install_checked(g_api, g_owner, next, &hk_recv_next, "net/SessionReceiveNext");
+        if (g_recv_entry && g_recv_next) {
+            g_budget_on.store(true, std::memory_order_relaxed);
+            budget = "on";
+        } else {
+            const char* why = !g_recv_entry ? g_recv_entry.error() : g_recv_next.error();
+            g_recv_next = {};
+            g_recv_entry = {};
+            logf(KILN_LOG_WARN, "net: the receive budget's hooks did not install (%s)", why ? why : "?");
+            budget = "off: its hooks did not install";
+        }
+    }
+    bool section = false;
+    const auto* ts = static_cast<const KilnTickStatsInternalApi*>(g_api->service(
+        KilnStr{KILN_TICKSTATS_INTERNAL_SERVICE, sizeof(KILN_TICKSTATS_INTERNAL_SERVICE) - 1}, KILN_TICKSTATS_INTERNAL_VERSION));
+    if (ts && ts->header.version == KILN_TICKSTATS_INTERNAL_VERSION &&
+        ts->header.size >= offsetof(KilnTickStatsInternalApi, add_section) + sizeof ts->add_section && ts->add_section) {
+        KilnHandle h = 0;
+        section = ts->add_section(g_owner, "net", &net_tick_section, nullptr, &h) == KILN_OK;
+    }
+    logf(KILN_LOG_INFO, "net: session watch: packet pool reading %s, receive budget %s (512 packets or 25 ms a call, rva 0x%llx), "
+         "tick-stats \"net\" section %s",
+         g_have_pool ? "on" : "off (sigdb net.packet_pool)", budget,
+         static_cast<unsigned long long>(g_budget_on.load() ? next - g_base : 0), section ? "on" : "off (no kiln.internal.tickstats)");
+}
+
 bool resolve_session_fns() {
     return sym("net/SessionRead", &F.read) && sym("net/SessionFree", &F.free) && sym("net/SessionAlloc", &F.alloc) &&
            sym("net/SessionCommit", &F.commit) && sym("net/SessionAbort", &F.abort) && cst("net/channel", &L.channel);
@@ -2017,6 +2179,7 @@ bool init_server_role() {
         g_server_take.install(g_api, g_owner, take, &hk_server_take, "net/ServerMachineRead");
     if (!g_server_take)
         logf(KILN_LOG_WARN, "net: no hold on channel 12 in the game's machine loop on this build: a Kiln frame that arrives while the loop runs is freed by the game");
+    init_health();
     logf(KILN_LOG_INFO, "net: server role on: after-sync hook rva 0x%llx (GameServer in r%d), channel %lld, players %s, kick %s, session kick %s, loop read %s",
          static_cast<unsigned long long>(after - g_base), g_gs_register, static_cast<long long>(L.channel),
          g_have_players ? "on" : "off", g_can_kick ? "on" : "off", g_can_disconnect ? "on" : "off", g_server_take ? "Kiln's" : "the game's");

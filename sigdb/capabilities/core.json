@@ -1614,10 +1614,26 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-260",
-        "native/core/src/api.cpp:350"
+        "native/core/src/api.cpp:354"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
+    },
+    "kiln.internal.tickstats": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.internal.tickstats",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/src/tickstats_internal.h:1-18",
+        "native/core/src/tickstats_internal.h:24"
+      ],
+      "confidence": "checked",
+      "note": "sections Kiln's own services add to the server world's tick-stats.jsonl line (kiln.net's net section): Kiln bookkeeping, no game access of its own"
     },
     "kiln.internal.worldstate": {
       "kind": "service",
@@ -2120,7 +2136,7 @@
       },
       "evidence": [
         "native/core/src/services/caps.cpp:1045-1050",
-        "native/services/net/net.cpp:2067-2072"
+        "native/services/net/net.cpp:2230-2235"
       ],
       "confidence": "checked",
       "note": "kiln.net's Steam peer-to-peer messages: Steam API calls, no game memory"
@@ -2321,14 +2337,14 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/core/src/tick.cpp:701 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
+          "native/core/src/tick.cpp:780 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
         ]
       },
       "hooks": [
         {
           "symbol": "SimStep",
           "mode": "steer",
-          "at": "native/core/src/tick.cpp:786"
+          "at": "native/core/src/tick.cpp:865"
         }
       ],
       "writes": [
@@ -2342,15 +2358,15 @@
             "storage.kind",
             "storage.clock"
           ],
-          "at": "native/core/src/tick.cpp:501"
+          "at": "native/core/src/tick.cpp:580"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:765-790",
-        "native/core/src/tick.cpp:699-705",
-        "native/core/src/tick.cpp:629-662",
-        "native/core/src/tick.cpp:501",
-        "native/core/src/tick.cpp:509"
+        "native/core/src/tick.cpp:844-869",
+        "native/core/src/tick.cpp:778-784",
+        "native/core/src/tick.cpp:708-741",
+        "native/core/src/tick.cpp:580",
+        "native/core/src/tick.cpp:588"
       ],
       "confidence": "checked",
       "note": "the detour passes SimStep its own arguments and returns its result, but it inserts every Pre/Post subscriber and the Gate's writes into the step: steer (the subscribers' own writes are their rows). storage.clock is read unguarded; storage.clock_period optional"
@@ -3902,7 +3918,7 @@
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
         "native/services/world/wraps.cpp:894-900",
-        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",
@@ -3926,7 +3942,7 @@
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
         "native/services/world/wraps.cpp:894-900",
-        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",
@@ -3950,7 +3966,7 @@
       "evidence": [
         "native/core/src/services/caps.cpp:421-430",
         "native/services/world/wraps.cpp:894-900",
-        "native/core/src/tick.cpp:810-812",
+        "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
       ],
       "confidence": "checked",

@@ -28,6 +28,10 @@ struct Layout {
     int64_t player_state_map = -1;      // a player's replication object -> entity id to state map
     int64_t create_entity = -1, create_parent = -1;  // create reader's frame: rbp + these
     int64_t gs_session = -1;            // GameServer -> the session (net.disconnect; the socket set's first word too)
+    // net.packet_pool (server-stall, dev.32.9): session -> provider wrapper -> online object -> its packet pool (inline), and
+    // the pool's counters (docs/re/network.md "The receive livelock")
+    int64_t session_provider = -1, provider_online = -1, online_pool = -1;
+    int64_t pool_used = -1, pool_peak = -1, pool_allocs = -1, pool_capacity = -1, pool_stride = -1;
 };
 
 struct Functions {
@@ -95,5 +99,14 @@ bool entity_template(uintptr_t storage, uint32_t id, uint8_t guid[16], uint32_t*
 
 // The state of `id` in a player's replication object, 0 if it has none. *flags = the state's flag byte.
 uintptr_t player_entity_state(uintptr_t player, uint32_t id, uint8_t* flags);
+
+// The online layer's packet pool of the GameServer `gs` (net.packet_pool): four guarded pointer reads and the pool's
+// counters, no lock (the counters are aligned words the game updates under its own lock: a reading may be a frame old,
+// never a torn pointer). False on a fault or without the layout.
+struct PacketPool {
+    uint32_t used, peak, capacity, stride;
+    uint64_t allocs;
+};
+bool read_packet_pool(uintptr_t gs, PacketPool* out);
 
 }  // namespace knet
