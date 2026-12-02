@@ -422,10 +422,12 @@ Events.On<ItemsReceivedEvent>(e =>
   with a chest) is an event whatever else left. A split, merge or sort inside one player's inventories, equip and unequip, a
   backpack swap and Kiln re-creating gear in place (`KILN_ITEMS_REPLACE`, sockets) are **no** event. A chest, a villager, a
   tamed animal or a player storage holder is no player. A character's inventory loaded at join is no event (no transaction).
+  An item a mod gave in place of another with `Items.Replace` **is** an event, also when it is the same item (below).
 - **Payload:** `Player`, `Item`, `DisplayName` (never null, as `ItemInfo.DisplayName`), `Count`, `Slot` (the first slot it
   arrived in), `ItemEntity` and `Ref` (gear: the item entity, the one the commit created for new gear), `Level` and
   `Rarity` (gear, read when posting; null for a stack or when `items.gear.read` is off), `Kind`, `Source`, `Pickup`, `Mod`,
-  `Step`.
+  `Step`, and since 0.2.0-dev.32.12 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
+  `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3212)).
 - **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
   corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
   named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
@@ -447,10 +449,58 @@ Events.On<ItemsReceivedEvent>(e =>
 - **Not covered:** items that change hands without an inventory transaction (none known); trading and quest rewards are
   covered as far as they pay through the game's inventory transaction, as the code read does (not seen in a lab yet).
 - C: `kiln.items.received` v1 (`kiln_items_received.h`): `listen(owner, fn, user, &handle)` (one batch of 72-byte
-  `KilnItemsReceived` rows per Pre), `end`, `status` (commits read, rows, dropped, truncated, faults, why it is off). Evidence:
-  `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions),
-  `move_test.cpp` mode `received` (the hook against the fake inventory world), `received_sigdb_test.py` (the five builds),
-  `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`.
+  `KilnItemsReceived` rows per Pre), `end`, `status` (commits read, rows, dropped, truncated, faults, why it is off). v2
+  (0.2.0-dev.32.12, check `header.size`): `listen_v2(owner, sizeof(KilnItemsReceivedV2), fn, user, &handle)`, 96-byte rows:
+  the v1 row, then `replaces`, `replaces_stamp`, `replaces_item`, `replaces_slot` (any other record size is refused). The
+  72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. Evidence:
+  `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions,
+  `received_logic_test.sh`), `move_test.cpp` mode `received` (the hook against the fake inventory world),
+  `received_sigdb_test.py` (the five builds), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs` and `ReplaceTests.cs`.
+
+## Replacing an item (since 0.2.0-dev.32.12)
+`Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one
+transaction: `old` (an `ItemInstanceRef`: an event's `Ref`, a slot's `Ref`, a give result's `ItemChange.Ref`, `Items.Held`)
+is taken out of its slot in `owner`'s inventories and the new item is created, in that slot when it fits there, otherwise in
+an empty one; or neither happens. The new item's `ItemsReceivedEvent` then names the old one in `Replaces`, so another mod can
+follow it: a looted piece to its levelled copy, its next tier, a re-rolled piece. Asked for by the owner for Auto Loot and Loot
+Leveler (2026-12-02), whose salvage rules must apply to provably looted gear only.
+
+```csharp
+if (Items.ReplacesAvailable)
+    _ = Items.Replace(player, looted, nextTier, gear: new Gear(Level: 30, Rarity: ItemRarity.Epic));
+
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (!e.Replaces.IsNone)
+        Log.Info($"{e.DisplayName} took the place of {e.ReplacesDisplayName} ({e.Replaces}), by {e.Mod}");
+});
+```
+
+- **What the link proves.** Kiln checks the old item twice, never trusting the mod's word: when the replacement runs, its
+  slot must be one of `owner`'s and hold exactly that item entity of that item, with Kiln's own stamp equal to the ref's (a
+  forged, stale or destroyed ref is `SlotChanged`, nothing changes); and when the transaction commits, the row is linked only
+  if the committed op list itself takes exactly that item entity (a removal, not a move) out of that slot of the same player
+  the new item arrived in. So `Replaces` is never a ref a mod made up, another player's item, or an item taken in an earlier
+  call. `Kind` is `Created`, `Mod` the replacing mod; the old item is gone (`IsAlive` false).
+- **What does not link.** A `Take` and then a `Give` (two transactions), Kiln's own re-creation of gear (`Gems.AddSocket`,
+  `KILN_ITEMS_REPLACE`: still no event at all), `Items.GiveEquip` with `Replaced.Take` (taking what is worn to make room is no
+  statement that the new piece is a copy of it), and moves (`MoveOptions.AsPickup` included: a move keeps its item entity).
+- **One for one.** `old` is gear (an item entity); a gear `item` comes as one piece (`count` 1, else `Refused`), a plain item
+  in any count (one event of the whole count, with the link). Worn or held gear and gear with a gem slot are `Refused`, as
+  for Kiln's re-creation: the old item entity is destroyed, a gem in it with it (owner question: an empty gem slot is refused
+  too). `GiveOptions.Notify` adds the game's "+N" popup and PickupEvent for the new item (a mod that reacts to pickups should
+  skip its own replacements); `DryRun` says what would happen; all or nothing and no merging always hold.
+- **Statuses:** a give's (`Done`, `SlotChanged`, `Refused`, `NoRoom`, `Unavailable`, `Invalid`, `Dropped`); only `Done`
+  changed anything. Runs in the next sim step in kiln.items' program, like a give.
+- `Items.ReplacesAvailable`: kiln.items with item instances (capability `items.instances`; the stamps are what the old item
+  is checked against) and a kiln.items that takes declared replacements (status2 bit `KILN_ITEMS_HAS_REPLACE_LINKED`; an older
+  Kiln: false, and `Replace` is `Unavailable`, "update Kiln", without sending anything).
+- C: a give with `KILN_ITEMS_REPLACE_LINKED` (0x4000) and a `KilnItemsReplaceRequest` (`kiln_items.h`: the `KilnItemsRequestEx`,
+  then `old_item` and `old_stamp`; `slot` and `pide` name the old item, `item`, `count` and the gear options the new one; an
+  older kiln.items refuses the flag). The link: `kiln.items.received` v2 (above). Tests: `move_test.cpp` modes `replace` (the
+  checks and the transaction) and `received` (the link through the hooked commit), `received_test.cpp` (the rule: refused
+  links), `Kiln.Items.Tests/ReplaceTests.cs`. Not seen in a real game yet (the game calls are those of Kiln's re-creation and
+  of items received, both lab-checked).
 
 ## Moves like a pickup (since 0.2.0-dev.32.11)
 `MoveOptions.AsPickup` makes a move commit the way the game's own loot-all does: with the game's pickup notice. The game then

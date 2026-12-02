@@ -271,36 +271,7 @@ public static unsafe partial class Items
         GiveOptions options = GiveOptions.None, SlotId? slot = null)
     {
         var r = NewRequest(target, item, count);
-        if (gear is { } g)
-        {
-            if (g.Level is { } lv)
-            {
-                if (lv is < 1 or > 255) return Invalid(target, item, count, "level must be 1-255");
-                r.Flags |= ItemsNative.Level;
-                r.Level = (uint)lv;
-            }
-            if (g.Rarity is { } ra)
-            {
-                r.Flags |= ItemsNative.Rarity;
-                r.Rarity = (byte)ra;
-            }
-            if (g.Unlocked is { } un)
-            {
-                if (un is < 0 or > 5 && un != 255)
-                    return Invalid(target, item, count, "unlocked upgrades must be 0-5, or 255 for all");
-                if (un > 0)
-                {
-                    r.Flags |= ItemsNative.Unlock;
-                    r.Unlock = un >= 5 ? (byte)255 : (byte)un;
-                }
-            }
-            if (g.GemSlot)
-            {
-                r.Flags |= ItemsNative.GemSlot;
-                // v7: gear other than weapons gets the slot when a mod allowed its kind (Gems.AllowSockets)
-                if (ItemSockets.AllowsGive(item)) r.Flags |= ItemsNative.GemSlotAny;
-            }
-        }
+        if (GearFlags(ref r, gear, item) is { } bad) return Invalid(target, item, count, bad);
         if (options.HasFlag(GiveOptions.Notify)) r.Flags |= ItemsNative.Notify;
         if (options.HasFlag(GiveOptions.AllOrNothing)) r.Flags |= ItemsNative.AllOrNothing;
         if (options.HasFlag(GiveOptions.NoMerge)) r.Flags |= ItemsNative.NoMerge;
@@ -431,6 +402,39 @@ public static unsafe partial class Items
         _ => new InvalidOperationException($"{api} failed ({rc})"),
     };
 
+    // A give's gear options on the request (Give, Replace); the reason when one is out of range (nothing is sent then).
+    private static string? GearFlags(ref ItemsNative.Request r, Gear? gear, ItemId item)
+    {
+        if (gear is not { } g) return null;
+        if (g.Level is { } lv)
+        {
+            if (lv is < 1 or > 255) return "level must be 1-255";
+            r.Flags |= ItemsNative.Level;
+            r.Level = (uint)lv;
+        }
+        if (g.Rarity is { } ra)
+        {
+            r.Flags |= ItemsNative.Rarity;
+            r.Rarity = (byte)ra;
+        }
+        if (g.Unlocked is { } un)
+        {
+            if (un is < 0 or > 5 && un != 255) return "unlocked upgrades must be 0-5, or 255 for all";
+            if (un > 0)
+            {
+                r.Flags |= ItemsNative.Unlock;
+                r.Unlock = un >= 5 ? (byte)255 : (byte)un;
+            }
+        }
+        if (g.GemSlot)
+        {
+            r.Flags |= ItemsNative.GemSlot;
+            // v7: gear other than weapons gets the slot when a mod allowed its kind (Gems.AllowSockets)
+            if (ItemSockets.AllowsGive(item)) r.Flags |= ItemsNative.GemSlotAny;
+        }
+        return null;
+    }
+
     private static ItemsNative.Request NewRequest(EntityId target, ItemId item, int count) => new()
     {
         Size = (uint)sizeof(ItemsNative.Request),
@@ -462,9 +466,15 @@ public static unsafe partial class Items
         SubmitEx(take, new ItemsNative.RequestEx { Base = r }, api);
 
     // v7: the request with its extension (Base.Size says which: the v1 size, or sizeof(RequestEx) for a dye / durability)
-    internal static Task<ItemsResult> SubmitEx(bool take, ItemsNative.RequestEx rx, string api)
+    internal static Task<ItemsResult> SubmitEx(bool take, ItemsNative.RequestEx rx, string api) => SubmitAt(take, &rx.Base, api);
+
+    // 0.2.0-dev.32.12: a give in place of one item (Base.Size = sizeof(ReplaceRequest), Flags with ReplaceLinked)
+    private static Task<ItemsResult> SubmitReplace(ItemsNative.ReplaceRequest rq, string api) => SubmitAt(false, &rq.Ex.Base, api);
+
+    // `request` is the start of the whole request its Size says (v1, RequestEx or ReplaceRequest), valid during the call
+    private static Task<ItemsResult> SubmitAt(bool take, ItemsNative.Request* request, string api)
     {
-        var r = rx.Base;
+        var r = *request;
         var t = Require(api);
         if (r.Count == 0) return Invalid(new EntityId(r.Entity), new ItemId(r.Item), 0, "count must be 1-100000");
         if (r.Entity == 0) return Invalid(default, new ItemId(r.Item), (int)r.Count, "no entity");
@@ -483,8 +493,8 @@ public static unsafe partial class Items
         ulong ticket = 0;
         var owner = Services.CallerOwner;
         var rc = take
-            ? t->Take(owner, &rx.Base, &OnDone, (void*)key, &ticket)
-            : t->Give(owner, &rx.Base, &OnDone, (void*)key, &ticket);
+            ? t->Take(owner, request, &OnDone, (void*)key, &ticket)
+            : t->Give(owner, request, &OnDone, (void*)key, &ticket);
         if (rc != ItemsNative.Ok)
         {
             lock (Gate) InFlight.Remove(key);

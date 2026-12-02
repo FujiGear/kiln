@@ -25,11 +25,11 @@ done
 # the transfer hooks' world check and the sort's kept slots (xfer_logic.h, EMBER #1) on the host (no Wine, no game)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
-# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11): which items of a committed transaction players
-# received, and from where, on fake transactions (no Wine, no game)
+# kiln.items.received's pure part (received_logic.h, 0.2.0-dev.32.11; the replaced item since 0.2.0-dev.32.12): which items
+# of a committed transaction players received, from where, and what a declared replacement took the place of, on fake
+# transactions (no Wine, no game)
 echo "== received_test (host)"
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
-  "$here/received_test.cpp" -o "$KILN_OUT/received_test" && "$KILN_OUT/received_test" || fail=1
+bash "$here/received_logic_test.sh" || fail=1
 # the items received / move like a pickup sigdb rows on read-only exe copies (never run); every copy given is checked
 echo "== received_sigdb_test.py"
 if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} ]]; then

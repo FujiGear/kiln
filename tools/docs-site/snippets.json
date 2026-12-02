@@ -55,8 +55,9 @@
       "30": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
-      "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
-      "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] }
+      "2": { "wrap": "method", "method": "public override void OnLoad()" },
+      "3": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
+      "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] }
     } },
     "docs/kiln/services/content.md": { "cover": "listed", "fences": {
       "1": { "wrap": "file" },

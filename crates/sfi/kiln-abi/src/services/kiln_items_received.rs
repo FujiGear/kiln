@@ -3,14 +3,16 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnItemsReceivedFn = Option<unsafe extern "C" fn(*const KilnItemsReceived, u32, *mut core::ffi::c_void)>;
+pub type KilnItemsReceivedV2Fn = Option<unsafe extern "C" fn(*const KilnItemsReceivedV2, u32, *mut core::ffi::c_void)>;
 pub const KILN_ITEMS_RECEIVED_SERVICE: &[u8] = b"kiln.items.received\0";
-pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 1;
+pub const KILN_ITEMS_RECEIVED_VERSION: u32 = 2;
 pub const KILN_RECEIVED_BY_KILN: i32 = 2;
 pub const KILN_RECEIVED_CREATED: i32 = 3;
 pub const KILN_RECEIVED_GEAR: i32 = 4;
 pub const KILN_RECEIVED_INVENTORY: i32 = 1;
 pub const KILN_RECEIVED_LEVEL: i32 = 8;
 pub const KILN_RECEIVED_PICKUP: i32 = 1;
+pub const KILN_RECEIVED_REPLACES: i32 = 16;
 pub const KILN_RECEIVED_UNKNOWN: i32 = 0;
 pub const KILN_RECEIVED_WORLD: i32 = 2;
 
@@ -37,6 +39,17 @@ pub struct KilnItemsReceived {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnItemsReceivedV2 {
+    pub row: KilnItemsReceived,
+    pub replaces: KilnEntity,
+    pub replaces_stamp: u32,
+    pub replaces_item: u32,
+    pub reserved: u32,
+    pub replaces_slot: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsReceivedStatus {
     pub size: u32,
     pub available: u8,
@@ -59,4 +72,5 @@ pub struct KilnItemsReceivedApi {
     pub listen: Option<unsafe extern "C" fn(KilnOwner, KilnItemsReceivedFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub end: Option<unsafe extern "C" fn(u64) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnItemsReceivedStatus) -> KilnResult>,
+    pub listen_v2: Option<unsafe extern "C" fn(KilnOwner, u32, KilnItemsReceivedV2Fn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
 }

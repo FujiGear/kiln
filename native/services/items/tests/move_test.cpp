@@ -1285,6 +1285,136 @@ void replace_test() {
     const auto bar = run_on(P, KILN_SLOT_ID(PBAR, 4), 66);
     check(r.status == KILN_ITEMS_DONE && pide_at(A, 5) != 65 && bar.status == KILN_ITEMS_DONE && pide_at(PBAR, 4) != 66,
           "replace guard: ordinary gear in a chest or on a player's action bar (not in hand) is still re-created");
+
+    // items-replaces (0.2.0-dev.32.12): KILN_ITEMS_REPLACE_LINKED, a replacement a mod declares (Items.Replace). The old
+    // item is named by its slot, item entity, item and Kiln's own stamp; the new item may be another item. Checked before
+    // the transaction, one transaction, both or neither, as REPLACE.
+    constexpr uint32_t SWORD2 = 12;  // the next tier: gear too (this mode's process only)
+    *reinterpret_cast<uint32_t*>(g_item_bytes[SWORD2 % 8] + 0x5d8) = 2;
+    *reinterpret_cast<uint16_t*>(g_item_bytes[SWORD2 % 8] + 0x14) = 1;
+    E.instances_ok = true;
+    stamps().reset();
+    reset_world();
+    auto linked = [&](uint32_t entity, uint64_t slot, uint32_t pide, uint32_t old_item, uint32_t stamp, uint32_t item,
+                      uint32_t count, uint32_t flags) {
+        g_ops.clear();
+        new (&tx) FakeTx();
+        g_oplist = reinterpret_cast<OpList*>(reinterpret_cast<uint8_t*>(&tx) + 0x100);
+        *g_oplist = {};
+        Job job;
+        job.r.size = sizeof(KilnItemsRequest);
+        job.r.flags = KILN_ITEMS_REPLACE_LINKED | flags;
+        job.r.entity = entity;
+        job.r.item = item;
+        job.r.count = count;
+        job.r.level = (flags & KILN_ITEMS_LEVEL) ? 30 : 0;
+        job.r.slot = slot;
+        job.r.pide = pide;
+        job.old_item = old_item;
+        job.old_stamp = stamp;
+        KilnItemsResult res{};
+        unsigned long code = 0;
+        check(run_job(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code), "replace linked: the job runs without a fault");
+        check(!replaced_tag_open(), "replace linked: no replacement tag is left open on the thread");
+        return res;
+    };
+    put(A, 2, SWORD, 1, 3100);
+    item_state(3100, 1u << 4);
+    const uint32_t s3100 = stamp_for(3100, SWORD);
+    g_next_pide = 4000;
+    r = linked(A, KILN_SLOT_ID(A, 2), 3100, SWORD, s3100, SWORD2, 1, 0);
+    check(s3100 != 0 && r.status == KILN_ITEMS_DONE && r.done == 1 && item_at(A, 2) == SWORD2 && pide_at(A, 2) == 4000 &&
+              r.change_count == 1 && r.changes[0].slot == KILN_SLOT_ID(A, 2) && r.changes[0].pide == 4000 &&
+              g_ops.size() == 2 * kOpStride && g_ops[0x26] == 1 && g_ops[kOpStride + 0x26] == 0,
+          "replace linked: another item in place of the sword, in its slot, one transaction (a take of 3100, a put)");
+    check(stamps().gone(3100) && stamp_for(3100, SWORD) == 0, "replace linked: the old item entity's stamp is a tombstone now");
+    put(A, 3, SWORD, 1, 3101);
+    item_state(3101, 1u << 4);
+    r = linked(A, KILN_SLOT_ID(A, 3), 3101, SWORD, stamp_for(3101, SWORD), SWORD, 1, KILN_ITEMS_LEVEL);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 3) == SWORD && pide_at(A, 3) == 4001 && stamps().gone(3101),
+          "replace linked: a levelled copy of the same item in its place");
+    // the stamp: Kiln's own of that item entity now, never the mod's word
+    put(A, 4, SWORD, 1, 3102);
+    item_state(3102, 1u << 4);
+    const uint32_t s3102 = stamp_for(3102, SWORD);
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102 + 1, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 4) == SWORD && pide_at(A, 4) == 3102 && g_ops.empty() &&
+              !stamps().gone(3102),
+          "replace linked: a forged stamp is refused before the transaction (SlotChanged), nothing changes");
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, 0, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 4) == 3102 && g_ops.empty(), "replace linked: stamp 0 is refused");
+    put(A, 5, SWORD, 1, 3100);  // the id of an item entity Kiln saw destroyed (a stale ref): its old stamp is a tombstone's
+    item_state(3100, 1u << 4);
+    r = linked(A, KILN_SLOT_ID(A, 5), 3100, SWORD, s3100, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 5) == SWORD && g_ops.empty(),
+          "replace linked: the stamp of an item entity Kiln saw destroyed is refused");
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD2, s3102, SWORD, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && pide_at(A, 4) == 3102 && g_ops.empty(),
+          "replace linked: the slot holds another item than the one named: refused");
+    // another holder's item: a slot of another entity (another player's, a chest's) is never this entity's
+    put(B, 1, SWORD, 1, 3103);
+    item_state(3103, 1u << 4);
+    r = linked(A, KILN_SLOT_ID(B, 1), 3103, SWORD, stamp_for(3103, SWORD), SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(B, 1) == SWORD && pide_at(B, 1) == 3103 && g_ops.empty() &&
+              !stamps().gone(3103),
+          "replace linked: an item in another holder's slot is refused, nothing changes there");
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, SWORD2, 2, 0);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 4) == 3102 && g_ops.empty(), "replace linked: two pieces of gear for one: refused");
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, SWORD2, 1, KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == SWORD && pide_at(A, 4) == 3102 && !stamps().gone(3102),
+          "replace linked: a dry run says it would work and changes nothing (the old stamp lives)");
+    g_add_fails = true;
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, SWORD2, 1, 0);
+    g_add_fails = false;
+    check(r.status == KILN_ITEMS_REFUSED && item_at(A, 4) == SWORD && pide_at(A, 4) == 3102 && !stamps().gone(3102),
+          "replace linked: the game refuses the new item: the take is rolled back with it");
+    item_state(3102, (1u << 4) | (1u << 8));
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_REFUSED && pide_at(A, 4) == 3102 && g_ops.empty(),
+          "replace linked: gear with a gem slot is refused, as REPLACE");
+    item_state(3102, 1u << 4);
+    put(A, 0, WOOD, 1);
+    r = linked(A, KILN_SLOT_ID(A, 0), 0, WOOD, 1, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 0) == WOOD && g_ops.empty(),
+          "replace linked: a plain stack (no item entity) is never replaced");
+    r = linked(A, KILN_SLOT_ID(A, 4), 3102, SWORD, s3102, WOOD, 3, 0);  // this fake addItems puts one item per slot
+    check(r.status == KILN_ITEMS_DONE && r.done == 3 && item_at(A, 4) == WOOD && stamps().gone(3102),
+          "replace linked: a plain item in place of gear (3 wood, the first in its slot)");
+    // submit's check of the request (items.cpp refuses anything else with KILN_ERR_INVALID_ARGUMENT before it is queued)
+    {
+        KilnItemsReplaceRequest q{};
+        q.ex.base.size = sizeof q;
+        q.ex.base.flags = KILN_ITEMS_REPLACE_LINKED;
+        q.ex.base.entity = A;
+        q.ex.base.item = SWORD2;
+        q.ex.base.count = 1;
+        q.ex.base.slot = KILN_SLOT_ID(A, 4);
+        q.ex.base.pide = 3102;
+        q.old_item = SWORD;
+        q.old_stamp = 99;
+        check(replace_linked_request_valid(&q.ex.base), "replace linked request: a whole request is valid");
+        auto refused = [&](auto change, const char* text) {
+            KilnItemsReplaceRequest b = q;
+            change(b);
+            check(!replace_linked_request_valid(&b.ex.base), text);
+        };
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.size = sizeof(KilnItemsRequestEx); },
+                "replace linked request: a request without the old item (an Ex size) is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.old_stamp = 0; }, "replace linked request: no stamp is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.old_item = 0; }, "replace linked request: no old item is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.slot = 0; }, "replace linked request: no slot is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.pide = 0; }, "replace linked request: no item entity is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.reserved[1] = 1; }, "replace linked request: a reserved word is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.reserved[0] = 1; }, "replace linked request: an Ex reserved word is refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE; }, "replace linked request: with REPLACE: refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_RECIPE; }, "replace linked request: with RECIPE: refused");
+    }
+    E.instances_ok = false;
+    put(A, 6, SWORD, 1, 3104);
+    item_state(3104, 1u << 4);
+    r = linked(A, KILN_SLOT_ID(A, 6), 3104, SWORD, 7, SWORD2, 1, 0);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 6) == 3104 && g_ops.empty(),
+          "replace linked: item instances off (no stamps to check): Unavailable, nothing changes");
 }
 
 // ---------------------------------------------------------------------------------------------- issue #109 ----
@@ -2913,6 +3043,53 @@ void KILN_CALL rx_listener2(const KilnItemsReceived* rows, uint32_t n, void*) {
     g_rx_got2.insert(g_rx_got2.end(), rows, rows + n);
 }
 
+// items-replaces: v2 rows, and the game's removeItems / addItems writing the op list where the hook reads it (a kind-1
+// take with its item entity, a kind-0 put of a created item whose item entity the slot holds from then on)
+std::vector<KilnItemsReceivedV2> g_rx_v2;
+void KILN_CALL rx_listener_v2(const KilnItemsReceivedV2* rows, uint32_t n, void*) { g_rx_v2.insert(g_rx_v2.end(), rows, rows + n); }
+const KilnItemsReceivedV2& rx2_at(size_t i) {
+    static const KilnItemsReceivedV2 none{};
+    return i < g_rx_v2.size() ? g_rx_v2[i] : none;
+}
+Result12* __fastcall rx_remove(Result12* out, void*, uint32_t owner, uint32_t item, uint64_t slot, uint32_t count) {
+    *out = {};
+    uint32_t links[16];
+    const uint32_t n = links_of(owner, links);
+    auto take_from = [&](uint32_t inv, uint32_t k) {
+        if (!count || item_at(inv, k) != item) return;
+        const uint32_t have = count_at(inv, k), pide = pide_at(inv, k), t = have < count ? have : count;
+        op_add(1, KILN_SLOT_ID(inv, k), item, t, pide);
+        g_rx_ops[g_rx_ops.size() - 0x34 + 0x30] = pide ? 1 : 0;
+        ops_publish();
+        put(inv, k, have - t ? item : 0, have - t, have - t ? pide : 0);
+        count -= t;
+    };
+    if (slot) take_from(KILN_SLOT_INVENTORY(slot), KILN_SLOT_INDEX(slot));
+    for (uint32_t i = 0; i < n; ++i)
+        for (uint32_t k = 0; k < 8; ++k) take_from(links[i], k);
+    out->value = count;
+    return out;
+}
+Result12* __fastcall rx_add(Result12* out, void*, uint32_t owner, uint64_t slot, uint32_t item, uint32_t count, OptU32*, OptU8*,
+                            OptF32*) {
+    *out = {};
+    uint32_t links[16];
+    const uint32_t n = links_of(owner, links);
+    const bool gear = (*reinterpret_cast<uint32_t*>(g_item_bytes[item % 8] + 0x5d8) & 2u) != 0;
+    auto put_into = [&](uint32_t inv, uint32_t k) {
+        if (!count || item_at(inv, k) != 0) return;
+        const uint32_t n1 = gear ? 1 : count;
+        op_add(0, KILN_SLOT_ID(inv, k), item, n1, 0);
+        put(inv, k, item, n1, gear ? g_next_pide++ : 0);
+        count -= n1;
+    };
+    if (slot) put_into(KILN_SLOT_INVENTORY(slot), KILN_SLOT_INDEX(slot));
+    for (uint32_t i = 0; i < n; ++i)
+        for (uint32_t k = 0; k < 8; ++k) put_into(links[i], k);
+    out->value = count;
+    return out;
+}
+
 void received_setup() {
     setup_engine();
     E.tx_ok = true;
@@ -3133,6 +3310,128 @@ void received_test() {
         E.commit(big->b);
         received_deliver();
         check(g_rx_got.empty(), "received without ItemState: iron moved from the worn backpack to the player's own page: no row");
+        received_world();
+    }
+
+    // 7d. (items-replaces, 0.2.0-dev.32.12) a replacement a mod declared (KILN_ITEMS_REPLACE_LINKED) through the hooked
+    // commit: the v2 row of the new item names the old one with the stamp Kiln checked; the v1 row has only the flag
+    {
+        received_world();
+        constexpr uint32_t SWORD2 = 12;
+        *reinterpret_cast<uint32_t*>(g_item_bytes[SWORD2 % 8] + 0x5d8) = 2;
+        *reinterpret_cast<uint16_t*>(g_item_bytes[SWORD2 % 8] + 0x14) = 1;
+        E.remove_items = &rx_remove;
+        E.add_items = &rx_add;
+        const bool instances_were = E.instances_ok;
+        E.instances_ok = true;
+        stamps().reset();
+        uint64_t v2 = 0;
+        check(kReceivedTable.header.size >= sizeof(KilnItemsReceivedApi) && kReceivedTable.listen_v2 != nullptr,
+              "received v2: the table has listen_v2");
+        if (kReceivedTable.listen_v2) {
+            check(kReceivedTable.listen_v2(46, sizeof(KilnItemsReceived), &rx_listener_v2, nullptr, &v2) == KILN_ERR_INVALID_ARGUMENT &&
+                      kReceivedTable.listen_v2(46, sizeof(KilnItemsReceivedV2) + 8, &rx_listener_v2, nullptr, &v2) == KILN_ERR_INVALID_ARGUMENT &&
+                      kReceivedTable.listen_v2(46, sizeof(KilnItemsReceivedV2), nullptr, nullptr, &v2) == KILN_ERR_INVALID_ARGUMENT,
+                  "received v2: listen_v2 refuses another record size and a null fn");
+            check(kReceivedTable.listen_v2(46, sizeof(KilnItemsReceivedV2), &rx_listener_v2, nullptr, &v2) == KILN_OK && v2 != 0,
+                  "received v2: listen_v2 with 96-byte rows");
+        }
+        auto give = [&](uint32_t flags, uint32_t item, uint64_t slot, uint32_t pide, uint32_t old_item, uint32_t stamp) {
+            Job job;
+            job.r.size = sizeof(KilnItemsRequest);
+            job.r.flags = flags;
+            job.r.entity = P;
+            job.r.item = item;
+            job.r.count = 1;
+            job.r.slot = slot;
+            job.r.pide = pide;
+            job.old_item = old_item;
+            job.old_stamp = stamp;
+            KilnItemsResult res{};
+            unsigned long code = 0;
+            g_rx_seen = RxCommitSeen{};
+            ReceivedTag request(66, 50);  // as the program opens it per request
+            check(run_job(access, job, big->b, &res, &code), "received v2: the give runs without a fault");
+            check(!replaced_tag_open(), "received v2: no replacement tag is left open after the commit");
+            return res;
+        };
+        put(P, 3, SWORD, 1, 3200);
+        comp(T_ITEMSTATE, 3200, kItemStateSize)[0x0E] = 1u << 4;
+        const uint32_t s3200 = stamp_for(3200, SWORD);
+        g_next_pide = 4100;
+        g_rx_got.clear();
+        g_rx_v2.clear();
+        KilnItemsResult res = give(KILN_ITEMS_REPLACE_LINKED, SWORD2, KILN_SLOT_ID(P, 3), 3200, SWORD, s3200);
+        received_deliver();
+        check(res.status == KILN_ITEMS_DONE && g_rx_seen.calls == 1 && item_at(P, 3) == SWORD2 && pide_at(P, 3) == 4100,
+              "received v2: the replacement commits once through the hook (the next tier in the sword's slot)");
+        check(g_rx_v2.size() == 1 && rx2_at(0).row.player == P && rx2_at(0).row.item == SWORD2 && rx2_at(0).row.pide == 4100 &&
+                  rx2_at(0).row.kind == KILN_RECEIVED_CREATED && rx2_at(0).row.owner == 66 && rx2_at(0).row.ticket == 50 &&
+                  (rx2_at(0).row.flags & (KILN_RECEIVED_REPLACES | KILN_RECEIVED_BY_KILN | KILN_RECEIVED_GEAR)) ==
+                      (KILN_RECEIVED_REPLACES | KILN_RECEIVED_BY_KILN | KILN_RECEIVED_GEAR),
+              "received v2: one row of the new piece, Created, the request's owner and ticket, REPLACES");
+        check(g_rx_v2.size() == 1 && rx2_at(0).replaces == 3200 && s3200 != 0 && rx2_at(0).replaces_stamp == s3200 &&
+                  rx2_at(0).replaces_item == SWORD && rx2_at(0).replaces_slot == KILN_SLOT_ID(P, 3) && rx2_at(0).reserved == 0,
+              "received v2: the row names the old item entity, the stamp Kiln checked, its item and slot");
+        check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).item == SWORD2 && (rx_at(g_rx_got, 0).flags & KILN_RECEIVED_REPLACES) &&
+                  rx_at(g_rx_got, 0).reserved0 == 0 && rx_at(g_rx_got, 0).reserved1 == 0,
+              "received v1: the same row, 72 bytes, the REPLACES flag only");
+        // a levelled copy of the same item: a row now, with the link
+        put(P, 4, SWORD, 1, 3201);
+        comp(T_ITEMSTATE, 3201, kItemStateSize)[0x0E] = 1u << 4;
+        g_rx_v2.clear();
+        res = give(KILN_ITEMS_REPLACE_LINKED, SWORD, KILN_SLOT_ID(P, 4), 3201, SWORD, stamp_for(3201, SWORD));
+        received_deliver();
+        check(res.status == KILN_ITEMS_DONE && g_rx_v2.size() == 1 && rx2_at(0).row.item == SWORD && rx2_at(0).row.pide == 4101 &&
+                  rx2_at(0).replaces == 3201 && (rx2_at(0).row.flags & KILN_RECEIVED_REPLACES),
+              "received v2: a copy of the same item in place of the old one: a row, with the link");
+        // Kiln's own re-creation (REPLACE): no row, as in 32.11
+        put(P, 5, SWORD, 1, 3202);
+        comp(T_ITEMSTATE, 3202, kItemStateSize)[0x0E] = 1u << 4;
+        g_rx_v2.clear();
+        g_rx_got.clear();
+        res = give(KILN_ITEMS_REPLACE, SWORD, KILN_SLOT_ID(P, 5), 3202, 0, 0);
+        received_deliver();
+        check(res.status == KILN_ITEMS_DONE && g_rx_seen.calls == 1 && g_rx_v2.empty() && g_rx_got.empty(),
+              "received v2: Kiln's own REPLACE re-creation: still no row");
+        // a plain give: a row, no link
+        g_rx_v2.clear();
+        res = give(0, SWORD2, 0, 0, 0, 0);
+        received_deliver();
+        check(res.status == KILN_ITEMS_DONE && g_rx_v2.size() == 1 && rx2_at(0).replaces == 0 && rx2_at(0).replaces_stamp == 0 &&
+                  rx2_at(0).replaces_slot == 0 && !(rx2_at(0).row.flags & KILN_RECEIVED_REPLACES),
+              "received v2: a plain give: a row without a link");
+        // refused before the transaction (a forged stamp), and a dry run: no commit, no row
+        put(P, 6, SWORD, 1, 3203);
+        comp(T_ITEMSTATE, 3203, kItemStateSize)[0x0E] = 1u << 4;
+        g_rx_v2.clear();
+        res = give(KILN_ITEMS_REPLACE_LINKED, SWORD2, KILN_SLOT_ID(P, 6), 3203, SWORD, stamp_for(3203, SWORD) + 5);
+        KilnItemsResult dry = give(KILN_ITEMS_REPLACE_LINKED | KILN_ITEMS_DRY_RUN, SWORD2, KILN_SLOT_ID(P, 6), 3203, SWORD,
+                                   stamp_for(3203, SWORD));
+        received_deliver();
+        check(res.status == KILN_ITEMS_SLOT_CHANGED && dry.status == KILN_ITEMS_DONE && g_rx_v2.empty() && pide_at(P, 6) == 3203,
+              "received v2: a forged stamp and a dry run: nothing committed, no row");
+        // a tag around a commit whose op list does not show the removal (another transaction of the same thread): no link
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(0, KILN_SLOT_ID(P, 7), SWORD2, 1, 0);
+        put(P, 7, SWORD2, 1, 0);
+        g_rx_create = {{KILN_SLOT_ID(P, 7), 4200}};
+        g_rx_v2.clear();
+        {
+            ReplacedTag forged(P, 3203, stamp_for(3203, SWORD), SWORD, KILN_SLOT_ID(P, 6), SWORD2);
+            E.commit(big->b);
+        }
+        g_rx_create.clear();
+        received_deliver();
+        check(g_rx_v2.size() == 1 && rx2_at(0).row.pide == 4200 && rx2_at(0).replaces == 0 && !(rx2_at(0).row.flags & KILN_RECEIVED_REPLACES) &&
+                  pide_at(P, 6) == 3203,
+              "received v2: a declaration whose take is not in the committed op list: no link");
+        if (v2) check(kReceivedTable.end(v2) == KILN_OK, "received v2: end ends a v2 listener");
+        E.instances_ok = instances_were;
+        E.remove_items = nullptr;
+        E.add_items = nullptr;
+        g_rx_got.clear();
         received_world();
     }
 

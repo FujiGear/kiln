@@ -139,6 +139,10 @@ static_assert(sizeof(KilnItemsGearRequest) == 40 && sizeof(KilnItemsGearState) =
               offsetof(KilnItemsGearResult, message) == 136 && sizeof(KilnItemsGearStatus) == 192);
 static_assert(sizeof(KilnItemsRequestEx) == 56 && offsetof(KilnItemsRequestEx, dye) == 40 &&
               offsetof(KilnItemsRequestEx, durability) == 44 && sizeof(KilnItemsSocketRoll) == 24);
+// 0.2.0-dev.32.12: the replacement a mod declares (KILN_ITEMS_REPLACE_LINKED)
+static_assert(sizeof(KilnItemsReplaceRequest) == 72 && offsetof(KilnItemsReplaceRequest, old_item) == 56 &&
+              offsetof(KilnItemsReplaceRequest, old_stamp) == 60 && offsetof(KilnItemsReplaceRequest, reserved) == 64);
+static_assert(KILN_ITEMS_REPLACE_LINKED == 0x4000u && KILN_ITEMS_HAS_REPLACE_LINKED == 0x10u);
 static_assert(sizeof(KilnSetRequestV1) == 56 && offsetof(KilnSetRequestV1, entries) == 16 && offsetof(KilnSetRequestV1, process_session) == 40);
 static_assert(sizeof(KilnSetSlotValueV1) == 32 && sizeof(KilnSetChangeV1) == 72);
 static_assert(sizeof(KilnSetResultV1) == 1760 && offsetof(KilnSetResultV1, ticket) == 16 && offsetof(KilnSetResultV1, player) == 48 &&
@@ -1242,14 +1246,20 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
                                   : (KILN_ITEMS_LEVEL | KILN_ITEMS_RARITY | KILN_ITEMS_ALL_OR_NOTHING |
                                      KILN_ITEMS_NOTIFY | KILN_ITEMS_NO_MERGE | KILN_ITEMS_DRY_RUN | KILN_ITEMS_RECIPE |
                                      KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT | KILN_ITEMS_GEM_SLOT_ANY |
-                                     KILN_ITEMS_REPLACE | KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY);
+                                     KILN_ITEMS_REPLACE | KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY |
+                                     KILN_ITEMS_REPLACE_LINKED);
     if (r->flags & ~allowed) return KILN_ERR_INVALID_ARGUMENT;
     // gear options at creation (pide.cpp): not with a recipe; `unlock` only with UNLOCK (1..5, 255 = all)
     if (!pide_request_valid(r->flags, r->unlock)) return KILN_ERR_INVALID_ARGUMENT;
-    // v7: DYE and DURABILITY read the Ex request; REPLACE names the one item entity it re-creates
-    const bool ex = (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
+    // v7: DYE and DURABILITY read the Ex request; REPLACE names the one item entity it re-creates. 0.2.0-dev.32.12:
+    // REPLACE_LINKED is always the KilnItemsReplaceRequest (an Ex request, then the old item and its stamp)
+    const bool linked = (r->flags & KILN_ITEMS_REPLACE_LINKED) != 0;
+    const bool ex = linked || (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
     const auto* rx = reinterpret_cast<const KilnItemsRequestEx*>(r);
     if (ex && (r->size < sizeof(KilnItemsRequestEx) || rx->reserved[0] || rx->reserved[1])) return KILN_ERR_INVALID_ARGUMENT;
+    const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
+    if (linked && !replace_linked_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
+    if (linked && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the old item is checked against
     if ((r->flags & KILN_ITEMS_DURABILITY) && !(rx->durability >= 0.0f && rx->durability <= 1.0f)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_REPLACE) &&
         (r->count != 1 || !r->slot || !r->pide || (r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_NO_MERGE))))
@@ -1276,6 +1286,10 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     if (ex) {
         q.job.dye = rx->dye;
         q.job.durability = rx->durability;
+    }
+    if (linked) {
+        q.job.old_item = rr->old_item;
+        q.job.old_stamp = rr->old_stamp;
     }
     q.submitted = g_step.load();
     {
@@ -1541,6 +1555,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
+    if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.12: give takes the declared replacement
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {

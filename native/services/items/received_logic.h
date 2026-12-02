@@ -9,6 +9,11 @@
 // the same transaction (a take, or the take half of a move). Gear first pairs by item entity: an item entity that left
 // and arrived in one player moved inside. Only a positive net is received; a piece of gear arriving with an item entity
 // that did not leave the player is received on its own, whatever else left.
+//
+// The replaced item (since 0.2.0-dev.32.12): when kiln.items declared a replacement for the transaction (Tx::replace,
+// KILN_ITEMS_REPLACE_LINKED) and the op list holds exactly one take (kind 1) of the declared item entity, item and slot,
+// in a slot of that same player, that take is paired off (it nets against nothing) and the created arrivals of the new item
+// in that player name it (Row::replaces, KILN_RECEIVED_REPLACES). Anything else: no link, classified as without one.
 #pragma once
 #include <cstdint>
 
@@ -35,6 +40,27 @@ struct Op {
     bool player = false;  // that holder is a player
 };
 
+// A replacement kiln.items declared for this transaction (KILN_ITEMS_REPLACE_LINKED, since 0.2.0-dev.32.12), as kiln.items
+// checked it before the transaction: the item entity it takes out of `slot` of `holder` (the request's entity), its
+// stamp and item, and the new item. Only a hint of what to look for: the link is made from the op list alone (classify).
+struct Replace {
+    uint32_t holder = 0;  // 0: none declared
+    uint32_t pide = 0;
+    uint32_t stamp = 0;
+    uint32_t item = 0;
+    uint64_t slot = 0;
+    uint32_t new_item = 0;
+};
+
+// The item a row replaced (KilnItemsReceivedV2's replaces fields); pide 0: none.
+struct Link {
+    uint32_t pide = 0;
+    uint32_t stamp = 0;
+    uint32_t item = 0;
+    uint64_t slot = 0;
+    bool operator==(const Link&) const = default;
+};
+
 // The transaction around the ops.
 struct Tx {
     uint32_t operator_entity = 0;  // tx operator (the PickupEvent's receiver)
@@ -44,6 +70,7 @@ struct Tx {
     KilnOwner owner = 0;           // kiln: its owner (0: Kiln's own, or not known)
     uint64_t ticket = 0;           // kiln: its ticket (0: not known)
     uint64_t step = 0;
+    Replace replace;               // kiln: a declared replacement (holder 0: none)
 };
 
 // One row, and the arrival op it came from: for a created stack the hook reads the slot after the commit (a piece of gear
@@ -52,6 +79,7 @@ struct Row {
     KilnItemsReceived r{};
     uint32_t op = 0;
     bool read_after = false;
+    Link replaces;  // the item it replaced (r.flags has KILN_RECEIVED_REPLACES); pide 0: none
 };
 
 struct Result {
@@ -62,6 +90,21 @@ struct Result {
 namespace detail {
 constexpr bool arrival(OpKind k) { return k == OpKind::PutNew || k == OpKind::PutMoved; }
 constexpr bool take(OpKind k) { return k == OpKind::Take || k == OpKind::TakeMoved; }
+
+// The op of a declared replacement's removal (KILN_ITEMS_REPLACE_LINKED): exactly one take (kind 1: removed, never a
+// take-for-move) of one item, the declared item entity and item, out of the declared slot, whose slot's holder (the hook's
+// own walk) is a player and the declared holder. -1: none, or more than one (not exact): then nothing is linked.
+inline int64_t replaced_take(const Op* ops, uint32_t n, const Replace& d) {
+    if (d.holder == 0 || d.pide == 0 || d.item == 0 || d.slot == 0 || d.new_item == 0) return -1;
+    int64_t found = -1;
+    for (uint32_t j = 0; j < n; ++j) {
+        const Op& t = ops[j];
+        if (t.kind != OpKind::Take || t.pide != d.pide) continue;
+        if (found >= 0 || t.slot != d.slot || t.item != d.item || t.amount != 1 || !t.player || t.holder != d.holder) return -1;
+        found = j;
+    }
+    return found;
+}
 }  // namespace detail
 
 // The rows of one transaction: ops[0..n) in the transaction's order, `used` a scratch of n flags (any content). Rows are
@@ -71,6 +114,15 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
     using namespace detail;
     Result out;
     for (uint32_t i = 0; i < n; ++i) used[i] = false;
+    // a declared replacement whose removal the op list shows exactly: that take is the new item's link and drops out of
+    // the net (a levelled copy of the same item is a row then); the created arrivals of the new item in that player carry
+    // the link (items-replaces, 0.2.0-dev.32.12)
+    const int64_t replaced = replaced_take(ops, n, tx.replace);
+    Link link;
+    if (replaced >= 0) {
+        used[replaced] = true;
+        link = Link{tx.replace.pide, tx.replace.stamp, tx.replace.item, tx.replace.slot};
+    }
     // an item entity that left and arrived in the same player moved inside: both sides drop out first
     for (uint32_t i = 0; i < n; ++i) {
         const Op& a = ops[i];
@@ -158,6 +210,10 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
                 r.kind = KILN_RECEIVED_UNKNOWN;
                 r.source = tx.source;
             }
+            if (link.pide && a.kind == OpKind::PutNew && player == tx.replace.holder && item == tx.replace.new_item) {
+                r.flags |= KILN_RECEIVED_REPLACES;
+                row.replaces = link;
+            }
             if (tx.pickup && tx.operator_entity == player) r.flags |= KILN_RECEIVED_PICKUP;
             if (tx.kiln) {
                 r.flags |= KILN_RECEIVED_BY_KILN;
@@ -186,7 +242,7 @@ inline uint32_t finish(Row* rows, uint32_t n) {
         for (uint32_t j = 0; j < w && !merged; ++j) {
             KilnItemsReceived& m = rows[j].r;
             if (m.pide || m.player != r.player || m.item != r.item || m.kind != r.kind || m.source != r.source ||
-                m.flags != r.flags)
+                m.flags != r.flags || !(rows[j].replaces == rows[i].replaces))
                 continue;
             m.count += r.count;
             merged = true;
