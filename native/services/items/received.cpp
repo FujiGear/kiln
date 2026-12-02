@@ -105,11 +105,16 @@ void fault(unsigned long code) {
     const uint64_t n = g_faults.fetch_add(1) + 1;
     if (n < kMaxFaults) return;
     if (g_off.exchange(true)) return;
-    g_on.store(false, std::memory_order_release);
     char b[160];
     std::snprintf(b, sizeof b, "turned off until a restart: reading the game's commit faulted %llu times (last 0x%08lx)",
                   static_cast<unsigned long long>(n), code);
-    set_detail(b);
+    {
+        // under g_mu, after g_off: a listen() in refresh_on_locked either saw g_off or is overwritten here
+        // (review-items-received: g_on stored outside the lock could be turned back on for good by a racing listen)
+        std::lock_guard lock(g_mu);
+        g_on.store(false, std::memory_order_release);
+        std::snprintf(g_detail, sizeof g_detail, "%s", b);
+    }
     items_log(KILN_LOG_ERROR, "items received: %s", b);
 }
 

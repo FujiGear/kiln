@@ -2861,6 +2861,43 @@ void received_test() {
     E.commit(big->b);
     received_deliver();
     check(g_rx_seen.calls == 1 && g_rx_calls2 == calls2, "received: no listener left: the hook passes the commit through");
+
+    // 12. (review-items-received) the off switch: faulted reads up to eight turn the event off until a restart; every
+    // commit still runs once, status says why, new listeners are refused, and the hook reads nothing more
+    uint64_t third = 0;
+    check(kReceivedTable.listen(44, &rx_listener2, nullptr, &third) == KILN_OK, "received: a listener before the faults");
+    int ran = 0;
+    for (int i = 0; i < 8; ++i) {
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(4, KILN_SLOT_ID(A2, 0), WOOD, 3, 0);
+        op_add(5, KILN_SLOT_ID(P, 7), WOOD, 3, 0);
+        g_rx_fault_owner_once = A2;
+        E.read_other = &rx_read_other;
+        g_rx_seen = RxCommitSeen{};
+        E.commit(big->b);
+        E.read_other = &fake_read_other;
+        ran += g_rx_seen.calls;
+    }
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(ran == 8 && kReceivedTable.status(&st) == KILN_OK && st.available == 0 && st.faults >= 8 &&
+              std::strstr(st.detail, "turned off") != nullptr,
+          "received: eight faulted reads: every commit ran once; status says off and why");
+    uint64_t refused = 0;
+    check(kReceivedTable.listen(45, &rx_listener2, nullptr, &refused) == KILN_ERR_UNAVAILABLE, "received: off: listen refused");
+    g_rx_got2.clear();
+    const uint64_t commits_before = st.commits;
+    rx_tx_ctor(big);
+    put_inventory_empty_state(*big);
+    op_add(0, KILN_SLOT_ID(P, 0), IRON, 1, 0);
+    g_rx_seen = RxCommitSeen{};
+    E.commit(big->b);
+    received_deliver();
+    st = KilnItemsReceivedStatus{};
+    st.size = sizeof st;
+    check(g_rx_seen.calls == 1 && g_rx_got2.empty() && kReceivedTable.status(&st) == KILN_OK && st.commits == commits_before,
+          "received: off: the hook passes the commit through unread, no row");
     delete big;
 }
 
