@@ -509,6 +509,7 @@
         "ModValues",
         "RenderSample",
         "ShaderSample",
+        "TalentLoadout",
         "UiSample",
         "VfxSample"
       ]
@@ -1401,7 +1402,7 @@
       "capabilities": [
         {
           "name": "identity.entities",
-          "members": 1
+          "members": 2
         }
       ],
       "samples": [
@@ -1515,6 +1516,10 @@
       ],
       "capabilities": [
         {
+          "name": "client.skill_input",
+          "members": 3
+        },
+        {
           "name": "identity.entities",
           "members": 5
         },
@@ -1524,7 +1529,8 @@
         }
       ],
       "samples": [
-        "SkillTreeSample"
+        "SkillTreeSample",
+        "TalentLoadout"
       ]
     },
     {
@@ -1778,6 +1784,7 @@
         "ShaderSample",
         "SkillTreeSample",
         "SlotMarks",
+        "TalentLoadout",
         "UiBlocks",
         "UiSample",
         "ValueBars",

@@ -14,6 +14,7 @@
     "Kiln.Build": [["world-edits", "World edits"], ["survivors", "Survivors, routines and NPC bodies"]],
     "Kiln.Chat": [["code-mods", "Code mods"], ["permissions", "Permissions"]],
     "Kiln.Client": [["building-input", "Building input: build as the local player"], ["drawing", "Drawing on screen and in the world"]],
+    "Kiln.Combat": [["damage", "Damage and attack speed"]],
     "Kiln.Content": [["data-packs", "Data packs"], ["new-items", "New items and recipes"], ["station-menus", "Station menus and inventory owners"]],
     "Kiln.Camera": [["camera", "Camera control"]],
     "Kiln.ModValues": [["mod-values", "Mod values: per-character counters and currencies"]],
@@ -23,9 +24,12 @@
     "Kiln.Creatures": [["creatures", "Creatures"], ["creature-ai", "Creature AI and behaviour"]],
     "Kiln.DevTools": [["dev-kit", "The dev kit"]],
     "Kiln.Eml": [["eml-shroudforge", "EML and ShroudForge mods"]],
+    "Kiln.Gate": [["gate", "The Gate: who owns a change"]],
     "Kiln.Gameplay": [["events", "Events"]],
     "Kiln.Hooks": [["hooks", "Hooks and patches"]],
     "Kiln.Items": [["inventory", "Inventory transfers"], ["new-items", "New items and recipes"], ["station-menus", "Station menus and inventory owners"]],
+    "Kiln.Map": [["map", "Map menus, markers and personal pins"]],
+    "Kiln.Markers": [["map", "Map menus, markers and personal pins"]],
     "Kiln.Network": [["network", "Network: channels and the join"], ["steam-messages", "Steam messages: your own peer-to-peer traffic"]],
     "Kiln.Permissions": [["permissions", "Permissions"]],
     "Kiln.Pets": [["pets", "Pets: owned creatures that follow you"], ["taming", "Taming: steps, costs and a pet at the end"]],
@@ -40,7 +44,7 @@
     "Kiln.Systems": [["world-programs", "ECS world programs"]],
     "Kiln.Taming": [["taming", "Taming: steps, costs and a pet at the end"]],
     "Kiln.Terrain": [["world-edits", "World edits"]],
-    "Kiln.Ui": [["game-ui", "Game UI"], ["ui-blocks", "UI as blocks"], ["ui-looks", "Looks, themes and fonts"], ["station-menus", "Station menus and inventory owners"]],
+    "Kiln.Ui": [["ui-kit", "UI kit for mods"], ["game-ui", "Game UI"], ["ui-blocks", "UI as blocks"], ["ui-looks", "Looks, themes and fonts"], ["station-menus", "Station menus and inventory owners"]],
     "Kiln.World": [["tasks-world", "World reads and writes from tasks"], ["events", "Events"]]
   }
 }
