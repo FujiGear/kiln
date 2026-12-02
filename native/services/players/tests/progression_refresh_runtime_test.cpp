@@ -343,7 +343,8 @@ void plan_runtime_reads_a_copy() {
     std::memset(plan_node_b, 0, sizeof plan_node_b);
     plan_node_a[kN_Cost] = 1, plan_node_a[kN_Type] = 3;
     plan_node_b[kN_Cost] = 2, plan_node_b[kN_Type] = 3, plan_node_b[kN_MaxLevel] = 3;
-    world_api.component = +[](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
+    world_api.component = +[](KilnEntity e, uint32_t hash, uint32_t* n) -> const void* {
+        if (e != 1) return nullptr;
         if (hash == H_LEVEL) return *n = kLevelSize, static_cast<const void*>(&level_block);
         if (hash == H_EXPERIENCE) return *n = kExperienceSize, static_cast<const void*>(&exp_block);
         if (hash == H_UNLOCKED) return *n = kUnlockedSize, static_cast<const void*>(plan_unlocked);
@@ -420,6 +421,25 @@ void plan_runtime_reads_a_copy() {
     CHECK(r.problem == KILN_PLAN_OK && r.steps == 2 && order[0] == 0xb && order[1] == 0xb);
     CHECK(r.need == 5 && r.have == 6);
     CHECK(std::memcmp(before, plan_unlocked, sizeof before) == 0);  // the player's own list: untouched
+    CHECK(marks == 0);  // the read did not announce any player-component write
+    // Replay the returned order through the production Unlock implementation, with force off, not just the pure model.
+    Comps player_comps{};
+    CHECK(comps_of(1, &player_comps));
+    const Ctx context{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge};
+    for (uint32_t i = 0; i < r.steps; ++i) {
+        Pending q{};
+        q.req.op = KILN_PROG_OP_UNLOCK;
+        q.req.node = order[i];
+        q.res.before = read(1, player_comps, context, 0);
+        apply_skill(q, player_comps, context, 1, nullptr, iterator);
+        CHECK(q.res.status == KILN_OK && q.res.applied == 1);
+    }
+    CHECK(read(1, player_comps, context, 0).points_spent == 5);
+    std::memcpy(plan_unlocked, before, sizeof before);
+    CHECK(t_plan(2, build, 2, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_NOT_A_PLAYER);
+    plan_unlocked[0] = 0;
+    CHECK(t_plan(1, build, 2, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_UNAVAILABLE);
+    plan_unlocked[0] = 1;
     // level 3 costs 7 of 6; a build without 0xa needs a reset first; too small an order buffer says how long
     const KilnSkillPlanEntry three[] = {{0xa, 1}, {0xb, 3}};
     CHECK(t_plan(1, three, 2, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_NOT_ENOUGH_POINTS && r.need == 7 && r.have == 6);
