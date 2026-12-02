@@ -42,7 +42,7 @@ Ember's loader can stay next to Kiln when it ships (on Wine with `WINEDLLOVERRID
 
 ## Coverage
 
-Ember's documented surface (README, `docs/usage.md`, module docs). "Kiln C# equivalent" is what a Kiln mod uses for
+Ember's documented surface (its README, `docs/usage.md` and module docs, in Ember's own repository). "Kiln C# equivalent" is what a Kiln mod uses for
 the same capability today.
 
 | Ember item | Kiln implementation | Kiln C# equivalent | Status / tested |

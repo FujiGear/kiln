@@ -2,7 +2,7 @@
 
 Kiln loads C# mods into the Enshrouded server and client. Each feature page says what has not been seen in a real game. This folder is the modder's guide; the
 framework's internals are in `docs/kiln/architecture.md`. What is available on a build, and each guided client check's last verdict, is in the
-generated [../status.generated.md](../status.generated.md); what has no API yet is in [limits.md](limits.md).
+generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-11-12, server build 26430253); what has no API yet is in [limits.md](limits.md).
 
 | Page | What |
 |---|---|

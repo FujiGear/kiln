@@ -1,6 +1,6 @@
 # ShroudForge mods on Kiln (design, licence boundary, API coverage)
 
-Owner: agent `sf` (2026-11-07). Players' guide: [shroudforge.md](shroudforge.md). Wiki note: [wiki-notes/sf.md](wiki-notes/sf.md).
+Players' guide: [shroudforge.md](shroudforge.md). Wiki note: [wiki-notes/sf.md](wiki-notes/sf.md).
 
 ShroudForge (SF, [bonsaibauer/shroudforge](https://github.com/bonsaibauer/shroudforge), MIT) is a
 mod loader for Enshrouded. Kiln started as a fork of it. SF mods are Lua packages: `mod.json` (EML's manifest),
@@ -8,8 +8,8 @@ mod loader for Enshrouded. Kiln started as a fork of it. SF mods are Lua package
 This page covers how SF loads, what conflicts with Kiln, the options and the chosen design, the licence boundary, and the
 coverage of SF's API under Kiln.
 
-**Decision (user, 2026-11-07).** Kiln officially forks ShroudForge: [frostdev-ops/shroudforge](https://github.com/frostdev-ops/shroudforge)
-branch `kiln`, based on upstream 1.7.9, with Kiln's layer in its `kiln/` folder so that upstream merges stay cheap. Kiln
+Kiln bundles its ShroudForge fork: [frostdev-ops/shroudforge](https://github.com/frostdev-ops/shroudforge).
+The fork keeps Kiln's layer in its `kiln/` folder so that upstream merges stay cheap. Kiln
 ships the runtime built from that fork **by default**, as a separate GPL-3 component in `kiln/plugins/shroudforge/`.
 When a player has ShroudForge installed, the same adapter can drive the player's copy instead. A setting toggles this,
 and a missing or broken copy falls back to the bundled one. Kiln's own `kiln-shroudforge.dll` stays MIT. Sections 5,
@@ -231,13 +231,13 @@ kiln-manage `tests/sf_startup.rs` (2 new), red before; native `run.py` `prepare-
 update or a real client.
 
 **A clean copy that carries an uninstalled mod's changes** (fork branch `kiln-dev31-stale-data`, `26b9fece`
-and its review to `a9dc2ad2`, 0.2.0-dev.31.16). HadToRegister (2026-11-25/26) saw props break on their own within 15 m, through walls, with
-20,000/200,000 damage numbers, for weeks, with Kiln Auto Loot off; Steam's "Verify integrity of game files" ended it.
-The cause was Auto Loot Plus (his first mod, long removed), whose Lua part creates an impact program
+and its review to `a9dc2ad2`, 0.2.0-dev.31.16). A stale working baseline can retain an uninstalled mod's changes:
+props broke within 15 m, through walls, with 20,000/200,000 damage numbers while Kiln Auto Loot was off. Steam's
+"Verify integrity of game files" ended it. The stale content was Auto Loot Plus, whose Lua part creates an impact program
 (`a5c0de5a-1e00-4d0d-9a11-0000000a5000`, `autosmash.impact`: every second, `ForEachEntityWithFactionInRange` over
 Environment within 15 m, `ApplyDamage`) and an aura template (`...0a5002`) in the game data. That program was in the
 working baseline, not only in the live files:
-- his game folder lists `enshrouded_055.dat` (3,977,216 bytes) and the empty `_056` to `_063` written 2026-11-13 15:18
+- the affected game folder lists `enshrouded_055.dat` (3,977,216 bytes) and the empty `_056` to `_063` written 2026-11-13 15:18
   and `_064` to `_127` written by the pass of 11-26 01:50. A pass's writer appends its containers after the
   baseline's, so the baseline (`enshrouded.kfc.bak`, `enshrouded.kfc_resources.bak`, both 2026-11-13 18:00) lists
   `_000` to `_063`: nine containers, one of them with 3.9 MB of content, that the game's own build (`_000` to `_054`,
@@ -591,8 +591,7 @@ next start run the pass. What differs between the two kinds of start for a mod: 
 startup Lua and rewrites the exports; the DLL Manager loads the same DLLs in the same order either way, after the
 pass, and everything else (Kiln's plugin step, Greeneye's mods, the host key feed) comes after it in both. A native
 DLL that trusts an export only when it was "written this launch" (Unified EML Tweaks' `ut_native.dll`: its mining fade,
-its keep-gear-levels list) therefore leaves those features off in a reused start. Found for HadToRegister's report
-(2026-11-30, `out/fix-eml-reuse`). Test: `tests/test-startup-pass.sh` (host).
+its keep-gear-levels list) therefore leaves those features off in a reused start. Test: `tests/test-startup-pass.sh` (host).
 
 Its early export runs preparation on the main thread while Kiln's gate holds the game entry point. Both runtime DLLs
 are validated before preparation. The `kiln.eml` v2 reservation prevents two startup KFC writers:
@@ -1049,7 +1048,7 @@ or an ambiguous normal baseline, no exact profile, discovery off, a profile erro
 data. The start itself ran discovery twice for the same exe (execution profile, then resource profile).
 
 **The fork** (branch `kiln-dev32.8-sf-guard` at `c5bee3b0`: two runtime commits and their docs; `kiln/README.md`
-"Profile selection without a loop"; its evidence file `docs/evidence/runtime/2026-12-01-sf-guard-profile-retry.en.md` is in the fork, not in this repository):
+"Profile selection without a loop") adds these rules:
 - `profiles/installed_profiles_memo.h`: `ReadInstalledProfiles` keeps its last read for the same process, target and
   image identity while the catalog is unchanged (the loader configuration and every profile file a read would parse,
   by path, size and time; discovery's own `beta_` output does not count), so discovery runs once per start.
@@ -1478,8 +1477,8 @@ what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
 - **Game profiles.** Upstream's client 27054636 and 27063612 profiles are Kiln's ports byte for byte. Its server 27054986
   profile differs from Kiln's port in two values: `ecsWriteLayout.executionModeOffset` (upstream 14776776, Kiln 14783944)
   and `systemDependencyLayout.recordBuilderRva` (upstream 6942464, Kiln 6958816). Upstream's are server 26430253's values,
-  unchanged. Kiln's are re-derived from the code that reads them (`docs/evidence/runtime/2026-12-01-port-server-27054986.en.md`
-  in the fork, not in this repository, lines 39 and 65). The fork keeps Kiln's file, which is byte-identical to `sigdb/engine/server/27054986.json`.
+  unchanged. Kiln's are re-derived from the code that reads them. The fork keeps Kiln's file, which is byte-identical to
+  `sigdb/engine/server/27054986.json`.
 - **Prop spawn and destroy.** Upstream #146 queries the command queues' pages before the Scene gate, so a spawn or a
   destroy no longer holds the game's frame for about 100 ms. Upstream #148 adds `runtime.world.entity.start_spawn` and
   `start_destroy`: the change runs on a background thread and the call returns a job. Both are in the bundled runtime.

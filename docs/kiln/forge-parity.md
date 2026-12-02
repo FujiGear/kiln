@@ -5,7 +5,7 @@ live), **partial**, **client** (built, needs a joined player or the running clie
 Details per area: `docs/kiln/modding/` (loader, MDK, testing), `docs/kiln/{events,config,commands,permissions}.md`,
 `docs/kiln/services/*.md`, `docs/kiln/{hooks,typegen,client,ui,network}.md`. What a given server or client build has
 available, and each guided client check's last verdict, is generated from Kiln's state files:
-[status.generated.md](status.generated.md).
+[status.generated.md](status.generated.md) (a snapshot of 2026-11-12, server build 26430253).
 
 ## Loading and tooling (FML, MDK)
 | Forge | Kiln | Status |
