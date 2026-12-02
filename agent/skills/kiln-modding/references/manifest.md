@@ -9,7 +9,8 @@ the project folder is validated and copied. JSON with `//` comments and trailing
   "name": "My Mod",
   "version": "1.4.0",        // required, semver
   "description": "…", "authors": ["…"], "license": "MIT", "url": "https://…",
-  "apiVersion": "0.2",       // required
+  "icon": "mod-icon.png",    // dev.32.2+: 256 x 256 sRGB PNG; this name at the mod root is found without the key
+  "apiVersion": "0.2.37",    // required: the lowest mod API the mod needs (that API or later)
   "side": "server",          // server (default) | client | both
   "clients": "none",         // none | kiln | mod (default: server -> none, client/both -> mod)
   "dependencies": {
@@ -24,6 +25,8 @@ the project folder is validated and copied. JSON with `//` comments and trailing
   "entryType": "MyMod.MyModClass",   // default: the only public Mod subclass
   "exports": ["MyMod.Api.dll"],      // assemblies dependents compile against
   "advanced": false,         // the Native tier (raw hooks, symbols, memory); dev.32+ also accepted as "native": true (the same setting; give one, or both with the same value). A Kiln before dev.32 warns about "native" and does not opt in: keep "advanced" for older Kilns
+  "gate": 1,                 // dev.32 (mod API 0.2.33)+: built for the Gate (generation 1: relative ops stack on the value beneath). Kiln.Sdk writes it; <KilnGate>0</KilnGate> keeps generation 0
+  "views": "prepare",        // dev.32+: "advanced" when the mod reads only advanced registry views (skips the preparation)
   "steamMessages": false,    // dev.30.3+: true = the mod opens its own Steam peer message leases (SteamMessages.Open throws without it)
   "tests": { "autoRun": true, "timeoutSeconds": 20 },
   "writes": ["Fuel"],        // dev.27+: component types written with World.Write/Update/WriteField/WriteAt (max 64)
@@ -32,6 +35,13 @@ the project folder is validated and copied. JSON with `//` comments and trailing
   "kilnBuild": { "version": "0.2.0-dev.29.19+…", "created": "…" }  // written by the build: the Kiln.Api it compiled against
 }
 ```
+`apiVersion` is a minimum when written as a bare version. Kiln.Sdk writes its own `KilnApiVersion`; a hand-written manifest
+states it. A mod using anything new in dev.32.9 (`Combat.OnDamageCalculated`, ActionSpeed categories, UiKit, ClientSkills
+requests or `NoClip.SetQuietly`) declares `"apiVersion": "0.2.37"`, so an older Kiln refuses it at load rather than failing
+at the first call. [versions.md](versions.md) maps API additions to builds; `kiln_versions` checks ranges.
+
+`icon` names a PNG within the mod folder; `mod-icon.png` at its root works without the key. See `docs/kiln/modding/mod-icons.md`.
+
 `updates` (dev.28+): `github` (`repository`, `tagPattern` default `v{version}`, `asset`, `channel` `stable` or
 `prerelease`) or `nexus` (`gameId` 5811, `modId`, `fileChainId`). The launcher and `kiln updates check` show a notice;
 nothing is downloaded or installed, and an unreadable value is a warning, never a load failure. Kiln.Sdk:

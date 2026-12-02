@@ -411,7 +411,7 @@ string table); the queue: `rename.cpp`; the game calls: `names.cpp`.
 
 Symbols: `items/WriteComponentTick` (captured at the rename handler's own call, `@items/RenameHandler.site`),
 `items/StringsInsert` and its two limits (`@items/StringsInsert.site`, `.fields`), with items.names' `items/SetString`
-and `items/AddComponent` (`sigdb/symbols/server.d/items.json`; both exact builds, client and server).
+and `items/AddComponent` (`sigdb/symbols/server.d/items.json`; client and server builds).
 
 ## Item instances (v4): one particular item
 Capability `items.instances` (sigdb feature of the same name: kiln.items v4 is there and its reads resolved). When it is

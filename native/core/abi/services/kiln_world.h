@@ -1397,8 +1397,9 @@ typedef struct KilnWorldApi {
                                                    KilnMutationReply* reply);
 
     /* ---- since 0.2.0-dev.32.9 (check header.size >= offsetof(KilnWorldApi, template_component) + sizeof(void*); the
-     * table is 672 bytes with it) ----
-     * The template value of component `hash` for the entity: the data its template gives every entity spawned from it,
+     * table is 672 bytes with it) ---- */
+
+    /* The template value of component `hash` for the entity: the data its template gives every entity spawned from it,
      * what the game's own programs read through a `tpl` slot (the game's GetTemplateComponent: the template resource's
      * data, shared and read-only), with the component type's reflected size (kiln.types) in *size. Server world, tick
      * thread or inside a Kiln program's update, and never inside a wrap stage, as component(). NULL (*size 0) when the

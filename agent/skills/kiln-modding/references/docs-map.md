@@ -11,7 +11,7 @@ This skill's own guides to the C# API, by area ([api.md](api.md) is the index): 
 type](api-contract.md#which-assembly-holds-a-type-kilnservices), [events, config, commands, players](api-events.md),
 [items and recipes](api-items.md), [gear and rarity](api-gear.md), [content, creatures, abilities](api-content.md),
 [world, block queries and building tools](api-world.md), [UI](api-ui.md), [network and client](api-network.md),
-[hooks and other engines](api-hooks.md); new in dev.32: [registries](api-registry.md), [pets](api-pets.md),
+[hooks and other engines](api-hooks.md); dev.32+: [registries](api-registry.md), [pets](api-pets.md),
 [taming](api-taming.md), [NPC speech and dialogue](api-npcs.md) (gear rules are a section of [api-gear.md](api-gear.md#gear-rules-on-the-registry-dev32),
 exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), baked terrain tiles of
 [api-world.md](api-world.md#terrain-overlays-and-the-baked-tiles-dev32-tooling)).
@@ -37,6 +37,9 @@ exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), bake
 | Game ids | `catalogs` |
 | Items, recipes, loot, drops | `data-packs` |
 | New items | `new-items` |
+| Bonuses on one item | `affixes` |
+| Cloth and bone chains | `model-physics` |
+| Station menus and inventory owners | `station-menus` |
 | Move gear with its state; equip, equipment sets; quick-stack rules; chest names | `inventory` |
 | Boot ECS declarations, client-world programs, wraps of the game's programs | `world-programs` |
 | Production stations, bases, Magic chests (dev.29.14+) | `stations` |
@@ -68,11 +71,11 @@ exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), bake
 | Building as the local player: select, place, remove, undo, dismantle (dev.30.3+) | `building-input` |
 | Mods of other engines (EML, EMF, closed DLL mods), chain loading | `other-mods`, `emf-mods`, `eml-shroudforge`, `more-frameworks`, `dinput8-chain` |
 | ShroudForge mods on Kiln's own interpreter (kiln mode, preview, dev.30.2) | `kiln-mode` |
-| Hooks, patches, typed hooks (advanced tier) | `hooks` |
+| Hooks, patches, typed hooks (Native tier) | `hooks` |
 | Forge concepts | `forge` |
 | Kiln's menus in the game, chat history, other mods' slash commands, graphics tools | `in-game` |
 | Stable names for game data; edit it from a data pack or `OnRegistry` (dev.31+, experimental) | `registries` |
-| The 12 dev.32 registries (creatures, skills, buffs, world rules, limits ...), views | `new-registries` |
+| Registry additions since dev.32 (creatures, skills, buffs, world rules, limits ...), views | `new-registries` |
 | How random loot rolls: rarity weights and levels, following a setting (`Registries.Reauthor`, dev.32) | `loot-rules` |
 | Pets: records, summon, orders, going down, revives (dev.32) | `pets` |
 | Taming in steps, exact costs, refunds, the game's own wildlife taming (dev.32) | `taming` |
@@ -82,6 +85,23 @@ exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), bake
 | Your own per-character values; camera; survivors and routines; sidecars (dev.31+) | `mod-values`, `camera`, `survivors`, `replication` |
 | ShroudForge and EML packages after a game update: effect replay (dev.32) | `eml-shroudforge` |
 | What works today, what a real game has shown | `status` |
+
+Author guides (pages in the repository's `docs/kiln/`; use these when a wiki summary is not enough):
+
+| Question | Page |
+|---|---|
+| Start here; the SDK, packages and templates | `modding/README.md`, `modding/mdk.md` |
+| CLI, lint, catalogs and editor setup | `modding/cli.md`, `modding/lint.md`, `modding/catalogs.md`, `modding/vscode.md` |
+| Blocks, including windows, HUD lines and key bindings | `modding/blocks.md`, `modding/ui-blocks.md` |
+| Quests and dialogue | `modding/quests.md` |
+| Models, cosmetics, surfaces and material tweaks | `modding/models.md`, `modding/cosmetics.md`, `modding/materials.md` |
+| Textures, texts, sounds, particle shaders and screen effects | `modding/textures.md`, `modding/texts.md`, `modding/sounds.md`, `modding/shaders.md`, `modding/screen-effects.md` |
+| Typed fields over the game's data (Advanced tier; prefer registry fields where available) | `modding/typed-fields.md` |
+| The snapshot read by OnBoot | `modding/boot-snapshot.md` |
+| Interaction offers on an entity | `modding/offers.md` |
+| Client hooks (Native tier); one DLL for Kiln and Ultimate ASI Loader | `modding/client-hooks.md`, `modding/native-asi.md`, `native-mods.md` |
+| Building as the local player | `modding/building-input.md` |
+| Porting Combat And Attack Tweaks: action speed and hold-to-repeat input | `modding/catt-action-speed.md`, `modding/catt-porting-input.md` |
 
 Core services and the mod lifecycle (pages in the repository's `docs/kiln/`):
 
@@ -99,6 +119,11 @@ Core services and the mod lifecycle (pages in the repository's `docs/kiln/`):
 | New nodes in the game's skill tree, Kiln talent trees | `services/skills.md` |
 | Levels, experience, skill points from code | `services/progression.md` |
 | The game's knowledge (quest steps, NPC rescues, dialogue heard): read, grant, revoke, watch; the vanilla journal; the client veto | `services/knowledge.md` |
+| World progress: flame, spires, shrines, bosses and quests | `services/world-progress.md` |
+| Gameplay events, interaction kinds and protection zones | `services/gameplay.md` |
+| Per-character mod data and what travels with a character | `services/character-data.md` |
+| The local player's crosshair hit | `services/client-crosshair.md` |
+| Native service contracts: spells and creatures, surfaces, VFX and screen effects | `services/gamedata.md`, `services/surfaces.md`, `services/vfx.md`, `services/vfx-cook.md`, `services/screen.md` |
 
 dev.26+ (pages in the repository's `docs/kiln/`):
 
@@ -139,9 +164,9 @@ dev.27+ (pages in the repository's `docs/kiln/`):
 | The test kit's fakes (spawn, chat, items, combat, time, world) | `modding/unit-tests.md` |
 | What a mod cannot do yet | `modding/limits.md` |
 
-dev.27+ samples: SavedData, AdminTools, CalmBell, QuietServer, Loadouts, SkyControl, AffixSword, EngineRoom (advanced).
+dev.27+ samples: SavedData, AdminTools, CalmBell, QuietServer, Loadouts, SkyControl, AffixSword, EngineRoom (Native tier).
 dev.27+ templates (`kiln new <name>` or `dotnet new kiln-<name>`): `events`, `saved-data`, `rules`, `network`,
-`screen-effect`, and advanced `hooks`, `shader`, `world-program`.
+`screen-effect`, `hooks` (Native tier), `shader`, `world-program`.
 
 dev.28+ and dev.29+ (pages in the repository's `docs/kiln/`):
 
@@ -166,8 +191,6 @@ dev.28+ and dev.29+ (pages in the repository's `docs/kiln/`):
 | Gems | `services/gems.md`, `services/gems-new.md`, `services/gems-forge.md`, `services/gems-sockets.md`, `ui-gemforge.md` |
 | Bases and stations | `services/stations.md` |
 | Item icons and names, looks and themes, fonts | `ui.md` |
-| dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu (KILNX033) | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
-| dev.32.9+: a mod window that looks exactly like Kiln's pages: `UiKit` (book and inspector split, `BookHead`, `InspectorTop`, `Divider`, `Pair`, `Hit`, `Tile`, `EmptyState`), `ModIcons.Image`, `UiGameArt.Image` (KILNX033) | `modding/ui-kit.md` |
 | The game's own texts (`Content.Text`) | `services/content.md` |
 | Kiln tasks, `WorldConcurrent` | `modding/tasks.md`, `services/tasks.md`, `services/world.md` |
 | Analyzers, retired KILNX003 | `modding/analyzers.md` |
@@ -218,7 +241,19 @@ dev.31+ (pages in the repository's `docs/kiln/`):
 | Survivors, villager routines, NPC bodies | `services/survivors.md`, `services/routines.md`, `modding/npc-blocks.md` |
 | NPC speech bubbles: Say, Suppress, Replace (`Kiln.Npcs`, dev.31.16+) | `services/npc-speech.md` |
 
-dev.32+ (pages in the repository's `docs/kiln/`; mod API 0.2.33 in the release, 0.2.27 in beta 1, 0.2.29 in beta 2):
+dev.31.30+ (pages in the repository's `docs/kiln/`):
+
+| Question | Page |
+|---|---|
+| Attack and action speed (`ActionSpeed`, mod API 0.2.28) | `modding/action-speed.md`, `services/combat.md` "Action speed" |
+| The game's own held and pressed actions (`GameInput`) | `modding/game-input.md`, `services/client-game-input.md` |
+| Direct-hit PvP (`PlayerHostility`); protecting a player from enemy targeting (`Combat.Shelter`, dev.32.1+) | `services/combat.md` |
+| Server windows (`ServerUi`), server-checked choices and secret fields | `services/server-ui.md` |
+| Notices on a player's screen, places and place-change events | `services/notices.md`, `services/places.md` |
+| Villager combat, bodies and moves | `services/villager-combat.md`, `services/villager-bodies.md`, `services/villager-moves.md` |
+| Names for players (`DisplayName`, dev.31.35+) | `modding/display-names.md` |
+
+dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 in dev.32, 0.2.37 in dev.32.9):
 
 | Question | Page |
 |---|---|
@@ -228,21 +263,54 @@ dev.32+ (pages in the repository's `docs/kiln/`; mod API 0.2.33 in the release, 
 | NPC dialogue: greeting picks, farewells, the menu's own line, talk pages (`Npcs.Farewells`, `MenuLine`, `MenuSay`, `Topics`) | `modding/npc-dialogue.md`, `services/npc-speech.md` |
 | Gear rules: `gear` and `gearRules`, the registry front-end, `front-ends.off` | `modding/gear-rules.md`, `services/content.md` "Gear rules on the registry" |
 | Terrain overlays, and the baked tiles (tools only; `terrain.baked` off) | `modding/terrain-tiles.md`, `services/terrain.md` |
-| The 12 new registries: creatures, arsenals, perks, skills, stations, buffs, abilities, world, difficulty, limits, lootRules, randomLoot | `modding/registries/README.md`, and each registry's page beside it (`modding/registries/creatures.md`, `modding/registries/lootRules.md`, ...) |
+| All data registries, client-owned and Gate kinds (including storage, materials, spawns and the later movement and client-look registries) | `modding/registries/README.md` "Every registry", and each page linked from its tables |
 | One read-only view over every registry and resource type (`RegistryViews`) | `modding/registries/views.md` |
 | `Registries.Reauthor`, the edit cap per call, ids of random loot tables | `modding/registries/README.md` "C# authoring", `modding/registries/randomLoot.md` |
 | What survives a game update: the stable, advanced and native tiers; `"native": true` | `modding/tiers.md` |
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
-| World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32 beta 2) | `services/map.md` |
+| World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+) | `services/map.md` |
 | Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`, KILNX032); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
 | A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets` | `modding/registries/declared.md` |
-| New capability rows (`pets.*`, `taming.*`, `items.costs.*`, `npcspeech.*`, `map.*`) | `services/caps.md` |
+| Running-world state through the Gate | `services/worldstate.md` |
+| dev.32.2+: personal map pins, saved with the character | `services/pins.md` |
+| dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu (KILNX033) | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
+| dev.32.9+: a mod window that looks exactly like Kiln's pages: `UiKit` (book and inspector split, `BookHead`, `InspectorTop`, `Divider`, `Pair`, `Hit`, `Tile`, `EmptyState`), `ModIcons.Image`, `UiGameArt.Image` (KILNX033) | `modding/ui-kit.md` |
+| dev.32.9+: change a hit's damage (`Combat.OnDamageCalculated`, `DamageCalculation`, `DamageByType`) | `services/combat.md` "Damage calculation"; sample CritMultiplies |
+| dev.32.9+: attack speed per weapon category and the game's combo hand-overs (`GameComboSpeed`) | `modding/action-speed.md`, `services/combat.md`; sample WeaponSpeeds |
+| dev.32.9+: talent changes through the player's own input (`ClientSkills`, hosted worlds only) | `services/skills.md` "From the local player's client"; sample TalentLoadout |
+| Capability rows and the reason an API is unavailable | `services/caps.md` |
 
-dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample (beta 2).
+dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample.
+dev.32.9+ samples: CritMultiplies, WeaponSpeeds, TalentLoadout.
 
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,
 NetSample, Claims. dev.20+: UiBlocks, WorldPrograms and the block templates in [setup.md](setup.md).
+
+
+Other author samples in `mods/samples/` (use `kiln_examples` to search them by task): AbilityBlocks, BaseStorage, BigCan,
+CameraSample, CosmeticSample, CreatureBlocks, DebugCounter, FrostboltBlock, FurnitureBlocks, ItemBlocks, ItemFallback,
+LightsOut, LootBlocks, MarkersSample, MaterialSample, MaterialTweaks, MenuBlocks, ModelPhysics, NpcBody, QuiverSample,
+RenderSample, ReplWatch, RoomyBases, RuleVukah, RulesSample, SampleFaulty, ShaderSample, SkillCosts, StationBlocks,
+SurfaceSample, SurvivorBeds, TypedFields, VillagerRoutine, WorkshopRegistry, WorldRules.
+
+Format references (pages in the repository's `docs/kiln/`; `kiln_schema` returns the matching schemas):
+
+| Format | Page |
+|---|---|
+| Mod manifest; native plugin manifest | `modding/schemas/kiln.mod.md`, `modding/schemas/native.md` |
+| Blocks; VFX blocks; tamings | `modding/schemas/kiln-blocks.md`, `modding/schemas/kiln-vfx.md`, `modding/schemas/kiln-taming.md` |
+| Data packs; talent trees; quests; mod values | `modding/schemas/content-pack.md`, `modding/schemas/skills.md`, `modding/schemas/kiln-quests.md`, `modding/schemas/kiln-mod-values.md` |
+| Assets; cook recipes; Impact natives | `modding/schemas/assets.md`, `modding/schemas/cook.md`, `modding/schemas/impact-natives.md` |
+| Boot ECS programs; player states; deferred NPC bodies; model physics | `modding/schemas/kiln-programs.md`, `modding/schemas/player-states.md`, `modding/schemas/npc-bodies.md`, `modding/schemas/physics.md` |
+| Schematics; modpacks | `modding/schemas/kschem-header.md`, `modding/schemas/kiln-modpack.md` |
+| Publishing config; release binding | `modding/schemas/kiln-publish.md`, `modding/schemas/kiln-release.md` |
+
+For native authors, `services/README.md` explains the service ABI and lifecycle, `services/boot.md` the boot generation,
+and `services/types.md` the reflected type tables. Loader integrations are in `services/eml-archive.md`,
+`services/eml-startup.md`, `services/eml-values.md`, `services/engine.md` and `services/launch.md`. Kiln's internal
+engine-call review checklist (`services/engine-call-recipes.md`) and pacing implementation (`services/pacing.md`)
+are framework-maintainer material, not mod entry points. Debugger acceptance evidence is in `modding/debugging-windows-matrix.md`.
 
 Kiln's reverse-engineering notes are for its own developers. Mods never need them. Don't copy addresses or offsets into mod code.

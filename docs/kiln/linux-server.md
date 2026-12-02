@@ -50,3 +50,4 @@ SteamCMD leaves them alone and `lab.sh new` skips them.
 |---|---|---|---|
 | 2026-11-03 | 26404334 (svn 1285601) | `c5c9fe50…` | first install; exe kept in `~/.local/state/kiln/exe-cache/` |
 | 2026-11-04 | 26430253 (svn 1287369) | `f0d824be…` | SteamCMD update (only `enshrouded_server.exe` and `enshrouded_server.kfc` changed); keep the old pair for A/B labs (replace both files in a new lab) |
+| 2026-12-01 | 27054986 (svn 1313305) | `d6037fd6…` | SteamCMD update (Patch #2); keep the 26430253 pair for A/B labs |

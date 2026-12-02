@@ -2,11 +2,12 @@
 
 Namespace `Kiln` for everything. Each service is its own assembly: list it in `KilnServices` ([setup.md](setup.md)), and
 [which assembly holds a type](api-contract.md#which-assembly-holds-a-type-kilnservices) says which entry a type needs.
-The guides below keep the how-to prose, rules and examples with the common signatures. **Every** public type and member, with
-the mod API that added it and the first sentence of its doc, is in [api-index/](api-index/INDEX.md): generated each release, one
+The guides below keep the how-to prose, rules and examples with the common signatures. Public types and members, with
+the mod API that added them and the first sentence of their doc, are in [api-index/](api-index/INDEX.md): generated each release, one
 file per assembly named by its `KilnServices` entry, and `native.md` for the native ABI rows. Grep it
 (`grep -rn "BlockAt" api-index/`) before you write a signature; the XML docs and the generated API reference
-([docs-map.md](docs-map.md)) have the long text. Talents, quests, NPCs and sounds:
+([docs-map.md](docs-map.md)) have the long text. The index leaves experimental API out: for registries, the Gate and the
+game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sounds:
 [quests-talents-sounds.md](quests-talents-sounds.md). Queries, terrain, refusable events, watches, stations and gems:
 [gameplay.md](gameplay.md). Kiln tasks: [tasks.md](tasks.md). OnBoot and resource patches: [boot.md](boot.md).
 
@@ -17,15 +18,20 @@ file per assembly named by its `KilnServices` entry, and `native.md` for the nat
 | Give, take, move and equip items, data kept on one item (`InstanceData`), affixes, a recipe's menu tab, knowledge tracking, ids of another loader, crafting from linked chests (`Crafting.AddSource`), **exact costs with receipts** (`ItemCosts`, dev.32) | [api-items.md](api-items.md) |
 | **Gear** (dev.30+): make an item Rare, enhancements and level, one item's power and armour, rarity upgrades and upgrade stations, rarity rolls, a type's damage and armour (`Content.Gear`, the `gear` section), gear rules on the registry (dev.32) | [api-gear.md](api-gear.md) |
 | Content registries and game data (items, recipes, buffs), creatures and variants, abilities and Impact natives, assets | [api-content.md](api-content.md) |
-| **Registries** (dev.32): the 17 registries (`items` to `randomLoot`), a data pack's `registry` section, `OnRegistry`, `Registries.Change`, **`Registries.Reauthor`**, the edit cap per call, `RegistryViews`, what a joined client sees | [api-registry.md](api-registry.md) |
+| **Registries** (dev.31 and dev.32): the registries (`items` to `randomLoot`, and the rest of the list in api-registry.md), a data pack's `registry` section, `OnRegistry`, `Registries.Change`, **`Registries.Reauthor`**, the edit cap per call, `RegistryViews`, what a joined client sees | [api-registry.md](api-registry.md) |
+| Live state through the Gate (`Gate.Read`, `Hold`, `Write`, `Act`; experimental KILNX032, dev.32) | `docs/kiln/services/gate.md` |
+| Names for players (`DisplayName`, `DisplayNameSource`; `Items.DisplayName` can return null) | [api-items.md](api-items.md#items); `docs/kiln/modding/display-names.md` |
 | **Pets** (dev.32): `PetBlock`, `Pets.Grant/Summon/Command/Revive`, going down, revive costs, PvP by your rule, the owner's bar | [api-pets.md](api-pets.md) |
 | **Taming** (dev.32): `TamingBlock`, `Taming.Begin/Advance`, steps with exact costs, refunds, the game's own taming | [api-taming.md](api-taming.md) |
 | **NPC speech and dialogue**: bubbles (`Npcs.Say`, dev.31.16+); dev.32+: greeting picks, farewells, the menu's line, talk pages (`Npcs.Topics`) | [api-npcs.md](api-npcs.md) |
+| Damage calculation (`Combat.OnDamageCalculated`, mod API 0.2.37); attack speed (`ActionSpeed`), per-category rates and `GameComboSpeed` | [api-world.md](api-world.md#damage-and-attack-speed-dev3130-dev329) |
+| Talent requests from the player's own input (`ClientSkills.Unlock`, `Unlearn`, `ResetAll`; mod API 0.2.37, hosted worlds only) | [quests-talents-sounds.md](quests-talents-sounds.md#talents-skillsjson-service-skills) |
 | Spawn, time, settings, combat, typed ECS reads, tracked world writes, terrain edits (overlays; baked tiles are tools only in dev.32), **block queries and breaking** (`Build.BlockAt`, `FindWall`, `BreakBox`), **building tools** | [api-world.md](api-world.md) |
+| The game look, UiKit (mod API 0.2.37), menu sections, widgets and mod icons | [api-ui.md](api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329) |
 | Menus, screens, HUD, key bindings (also controller keys), themes, item icons, values in the game's UI, the game's inventory slots, tooltip lines, outlines | [api-ui.md](api-ui.md) |
 | Network channels, Steam messages, the client (`BuildingInput`, `SteamGuard`) | [api-network.md](api-network.md) |
-| **World map** (dev.32 beta 2, `Kiln.Map`): `Map.Clicked` (any button, the world position, the Kiln marker under the cursor), `Map.View`, `MapMenu` entries in Kiln's popup, `MapActions.Handle` with a `MapPermission` you choose, `MapGameMenu.Rebind`/`Opening` | `docs/kiln/services/map.md`; sample `MapActionsSample` |
-| Hooks (advanced tier), another mod's DLL, native plugin rows, typed hooks, EML, EMF, other engines' mods | [api-hooks.md](api-hooks.md) |
+| **World map** (dev.32+, `Kiln.Map`): `Map.Clicked` (any button, the world position, the Kiln marker under the cursor), `Map.View`, `MapMenu` entries in Kiln's popup, `MapActions.Handle` with a `MapPermission` you choose, `MapGameMenu.Rebind`/`Opening` | `docs/kiln/services/map.md`; sample `MapActionsSample` |
+| Hooks (Native tier), another mod's DLL, native plugin rows, typed hooks, EML, EMF, other engines' mods | [api-hooks.md](api-hooks.md) |
 
 Where the sections of the old single page went (links to `api.md#...` land here):
 

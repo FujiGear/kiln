@@ -24,11 +24,71 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.
 - Combat: `Combat.GetHealth`, `SetHealth`, `Heal`, `await Combat.Damage(target, n, attacker)`, `Kill`,
-  `SetInvulnerable`; `EntityHurtEvent` (cancel, change `Amount`), `EntityDeathEvent`, ...
+  `SetInvulnerable`; `EntityHurtEvent` (cancel, change `Amount`), `EntityDeathEvent`, ... The parts of a hit, attack speed,
+  player against player and sheltering: [Damage and attack speed](#damage-and-attack-speed-dev3130-dev329).
 - Gameplay (dev.20+): `Offers.Add/Remove/IsActive/Status` puts an E prompt on a suitable world entity, owned by this mod;
   it needs collision and cannot already have a game/other-mod offer. Check availability/status; pending is not visible proof.
 - Gameplay: `InteractEvent`, `CraftEvent`, `LootEvent`, `TeleportEvent`, `NaturalSpawnEvent`,
   protection zones (`Gameplay.Protect`).
+
+## Damage and attack speed (dev.31.30+, dev.32.9)
+Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Action speed") and
+`docs/kiln/modding/action-speed.md` for the long text.
+
+**The parts of a hit (mod API 0.2.37).** `Combat.OnDamageCalculated((ref DamageCalculation hit) => ...)` runs once for every hit
+that lands, after the game has computed it and before it applies it, and returns an `IDisposable` (it also ends at unload;
+`priority`: higher runs first). Ask `Capabilities.Is("combat.damage_calc")` first: off, it throws `KilnUnavailableException`.
+```csharp
+// a crit multiplies every percent bonus: crit = hit x crit damage, the target's factors kept
+Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+{
+    if (!hit.GameCrit || hit.IsHealing || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
+    var total = 0f;
+    foreach (var t in DamageTypes.All)
+        total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
+    hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
+});
+```
+- **Read:** per damage type (`DamageType`: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Stone, Metal,
+  Explosion) as a `DamageVector`: `Raw` (the weapon's or spell's power), `Base` (times `StatScale`, `WeaponScale` and `AttackMod`:
+  the part a crit multiplies), `Hit` (plus every percent bonus), `PreTarget`, `Susceptible`, `Final` (after armour). Scalars and
+  flags: `CritChance`, `CritFactor`, `GameCrit`, `GameAmount`, `HitAmount`, `IsHealing`, `IsBlocked`, `TargetImmune`, `IsBackstab`,
+  `IsVisceral`, `Attacker`, `Target`; `TargetFactor(type)`, `Bonus(type)`, `BackstabBonus(type)`.
+- **Write:** `hit.Amount` (positive health points) and `hit.Crit`. Both start as the game made them; change nothing and the game's
+  result stands byte for byte. A target the game makes immune takes 0 whatever `Amount` says. The vectors stay the game's.
+- **Several mods** chain by priority; each sees what the one before left in `Amount` and `Crit`. A handler that throws is skipped for
+  that hit.
+- **Thread:** the handler runs on the game's worker thread that concludes the hit (not the tick thread): keep it short, block
+  nothing, and post tick-thread work with `Context.Scheduler.Post`. Registering it needs the tick thread. On a joined client the
+  handler is kept and never called. Not seen: `Combat.Damage` and `Kill` (Kiln's true damage), falls, drowning, regeneration.
+- **After the hit:** `EntityHurtEvent.DamageByType` (a `DamageAmounts`: `[type]`, `Total`, `Unattributed`) splits the landed hit by
+  type. Since 0.2.37 every landed damage tick raises `EntityHurtEvent` (before, only a zone spell's first tick did). A hurt handler
+  that cancels the hit has the last word. Sample `CritMultiplies`.
+
+**Attack and action speed (`ActionSpeed`, dev.31.30+, mod API 0.2.28).** One multiplier per player and `ActionKind` (`Melee`, `Bow`,
+`Tool`): `ActionSpeed.SetDefault(kind, m)` (every player), `Set(player, kind, m)`, `Clear`, `Get(player, kind)` (the effective value
+of every mod, on any side). 1.0 is the game's timing; the range is 0.5 to 10 (`Min`, `Max`; anything else throws
+`ArgumentOutOfRangeException`). Each mod keeps its own values and Kiln multiplies them. Only the server or host sets them, on the tick
+thread; Kiln sends the values to joined Kiln clients. Ask `ActionSpeed.Available` and read `ActionSpeed.Status.Reason`; capabilities
+`combat.action_speed`, `combat.bow_timing`, `combat.melee_sampling`. Above 2x Kiln fills the gaps between ticks itself
+(`ActionSpeed.MeleeSamplingAbove`): drop a contact sampler of your own when `Status.MeleeSampling` is true.
+- **Per weapon category (mod API 0.2.37):** `SetCategoryDefault(category, m)` / `ClearCategoryDefault`, `SetCategory(player, category,
+  m)` / `ClearCategory`, `GetCategory`, `GetEffective(player, kind, category)` (what an action of that kind with that weapon runs at),
+  `WeaponCategories` (the game's categories: `Name`, `DisplayName`, `Id`, once the item catalog was read) and
+  `WeaponCategoryOf(item)`. A category multiplies the kind's value. Name a `WeaponCategory` by the game's own name
+  (`new WeaponCategory("OneHandSword")`, also `GreatSword`, `Dagger`, `RangedBow`, ...; list them with `WeaponCategories`; case does not
+  matter; a name the game lacks changes nothing and kiln.log says so once). Set one in `OnLoad`: it applies once the categories are known.
+- **The game's speed skills** (Heavy Hitter, Swift Blades) are earlier combo hand-overs per weapon, not multipliers, so a copy made
+  with `ActionSpeed` gets close, not equal. `ActionSpeed.GameComboSpeedOf(player, weapon)` returns a `GameComboSpeed?` (a sealed class:
+  `Factor`, `Combo`, `DefaultCombo`, `Links`, `DefaultLinks`, `SkillNames`, `SkillNodes`) with what the player's own nodes do to that
+  weapon's combo; `GameComboSpeedWith(weapon, skillNodes)` asks about nodes you name. Both need the tick thread; the player's nodes
+  are read on the server or host. A mod can leave its copy off where the player has the original. Categories and combo reads need
+  `"apiVersion": "0.2.37"`. Sample `WeaponSpeeds`.
+
+**Player against player and shelter.** `PlayerHostility` (dev.31.33, mod API 0.2.30, server only): `SetGroup(player, n)`,
+`SetHostile(a, b)`, `ClearGroup`, `IsHostile`; direct hits only, and the game's armour, reactions and `EntityHurtEvent` apply.
+`Combat.Shelter(player)` (dev.32.1, mod API 0.2.34) makes a player no one's target until the handle is disposed; `Combat.IsSheltered`
+asks. Kiln provides the mechanism, where it applies is your mod's choice.
 
 ## Typed ECS reads (dev.26+; not seen by a player)
 `<KilnServices>Game</KilnServices>`, then `Kiln.Ecs` (Kiln.Game): a typed struct for every component and event of

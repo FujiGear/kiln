@@ -149,7 +149,7 @@ default) or `warn`. `load()` refuses an entry without `why`, with an unknown sec
 that lose one, warn-level names in each tool, and the repository's own records).
 
 ## Holds
-Since 0.2.0-dev.32.5 a build record (`sigdb/builds/<side>/<sha256>.json`) may say what Kiln keeps **off** on that exe
+Since 0.2.0-dev.32.6 a build record (`sigdb/builds/<side>/<sha256>.json`) may say what Kiln keeps **off** on that exe
 although its names resolve: a half-ported write, a write that depends on a layout nobody re-measured, a read that picks
 a write path. The core enforces it; no per-feature code guard is needed.
 
@@ -179,7 +179,7 @@ a write path. The core enforces it; no per-feature code guard is needed.
   without a reason holds with a default one, a bare string is a feature, an entry with both keys holds both. A feature
   name the definitions do not have is ignored with a warning; a capability hold that names a sigdb feature holds the
   feature. An unreadable record, or one for another exe or side, holds nothing (a warning).
-- **Older cores** (0.2.0-dev.32.4 and before) read only `verified` and `note`: they accept a record with `holds` and
+- **Older cores** (0.2.0-dev.32.5 and before) read only `verified` and `note`: they accept a record with `holds` and
   apply none of them. Records ship in the same runtime as the core; only a newer sigdb copied by hand into an older
   install meets that. **Older `build_record.py`** rebuilds a record on `--refresh` and drops the key: refresh a record
   that has holds with this version only.

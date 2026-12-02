@@ -21,7 +21,8 @@
  * by Kiln.ActionSpeed over kiln.net).
  *
  * Threads: set_rates and set_item_kinds on a world's thread outside its programs (the server tick thread, or the
- * client's main thread); status and item_kinds on any thread.
+ * client's main thread); status and item_kinds on any thread. set_class_rates as set_rates; weapon_classes on any thread;
+ * set_weapon_classes as set_item_kinds; combo_speed on the tick thread.
  * Melee contact sampling (SAMPLING, since 0.2.0-dev.31.31): while a player's effective melee rate is above 2.0
  * (Kiln.ActionSpeed.MeleeSamplingAbove), the authority (a dedicated server or a host) casts the game's own box collider
  * of the player's melee impact at up to 10 poses between two frames of the server world and hands the contacts to the
@@ -157,6 +158,7 @@ typedef struct KilnActionSpeedApi {
     KilnResult(KILN_CALL* set_item_kinds)(const KilnActionItemKind* items, uint32_t count);
 
     /* ---- weapon classes: appended since 0.2.0-dev.32.9 (version stays 1). Check header.size ---- */
+
     /* Replaces the class layer: `count` rows (count <= KILN_ACTION_CLASS_RATES_MAX; entity 0 or 1..1023, class
      * 1..KILN_ACTION_CLASSES, no (entity, class) twice). Rates are clamped to [MIN, MAX]; NaN or infinity is
      * KILN_ERR_INVALID_ARGUMENT. A class without a row has rate 1 for that entity, or the entity-0 row's. The first table
@@ -169,8 +171,9 @@ typedef struct KilnActionSpeedApi {
      * was read (a host or a server). */
     KilnResult(KILN_CALL* set_weapon_classes)(const KilnActionWeaponClass* classes, uint32_t count);
 
-    /* ---- the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1). Check header.size ----
-     * How much skill nodes shorten an item's light-attack combo in the game's own data (kiln#172: the game's speed skills,
+    /* ---- the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1). Check header.size ---- */
+
+    /* How much skill nodes shorten an item's light-attack combo in the game's own data (kiln#172: the game's speed skills,
      * Heavy Hitter and Swift Blades, are earlier combo hand-overs gated by the node, not a factor): the item's opener (its
      * first Primary sequence with no requirement and no skill gate), then each link's SetActionOportunity for Primary as
      * the game takes it with the input held (the first registered wins), until a sequence repeats; once with no node

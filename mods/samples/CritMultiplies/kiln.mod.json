@@ -2,7 +2,7 @@
   "id": "crit-multiplies",
   "name": "Crit multiplies every bonus sample",
   "version": "0.1.0",
-  "apiVersion": "0.2",
+  "apiVersion": "0.2.37",
   "license": "MIT",
   "entryAssembly": "CritMultiplies.dll",
   "side": "server",

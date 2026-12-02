@@ -1,13 +1,16 @@
 # Kiln architecture
 
-The client gate list is empty in 0.2.0-dev.29: every capability held in dev.28 is open, subject to its normal dependencies and side restrictions. The remaining 20 have not been confirmed in a real game; the [client pass](client-pass.md) records that confirmation work.
+Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the
+release policy's `kiln-sfi.sf18`. Since 0.2.0-dev.32.6 a game build's record can also hold single features on that build,
+with a reason players read ([sigport.md](sigport.md#holds)). Each release's notes list what a real game has not
+confirmed under "Not yet tried in a real game".
 
 
 ```
 enshrouded_server.exe / enshrouded.exe
  └─ imports DINPUT8 ──► <game>/dinput8.dll              native/proxy  (forwards to system dinput8)
-                          ├─ DllMain: play-once.ini, chain loading (kiln/chain.ini, dinput8-chain.ini)
-                          └─ entry gate ──► kiln/kiln-core.dll   native/core
+                          ├─ DllMain: play-once.ini, entry gate
+                          └─ entry gate ──► kiln/kiln-core.dll   native/core (build decision, then the chain)
                                               ├─ profile  kiln/profile.json → kiln.profile (mods, configDir, dataDir)
                                               ├─ native   native mods (native.json): early / boot / world phases
                                               ├─ image    exe sha256 + CodeView identity
@@ -25,19 +28,24 @@ enshrouded_server.exe / enshrouded.exe
 
 ## Boot
 1. The game loads `dinput8.dll` (Kiln's proxy) as a static import. Its `DllMain` reads and deletes
-   `kiln/play-once.ini` (vanilla: stop here), loads the chained DLLs (`kiln/chain.ini [chain]`, EMF's
-   `dinput8-chain.ini`, `kiln/chain.ini [profile]` = dllmain-phase native mods; [profiles.md](profiles.md)), then
-   overwrites the exe's entry point with a 14-byte jump and returns. Results go to `kiln/logs/proxy.log` and, in
-   `KilnBootInfo` (v3: also the length of shroudlink's client log before the chain), to the core. On a dedicated
-   server the gate first applies a staged Kiln update, if there is one ([staged-updates.md](staged-updates.md)).
+   `kiln/play-once.ini` (vanilla: stop here), then overwrites the exe's entry point with a 14-byte jump and returns.
+   Chain results go to `kiln/logs/proxy.log` and, in `KilnBootInfo` (v3: also the length of shroudlink's client log
+   before the chain), to the core. On a dedicated server the gate first applies a staged Kiln update, if there is one
+   ([staged-updates.md](staged-updates.md)).
 2. The jump lands in the proxy's gate on the main thread, before any game code. The gate restores the entry bytes,
-   loads `kiln/kiln-core.dll`, calls `kiln_boot` and then runs the entry point. An entry patch a chained DLL made is
-   what the gate restored, so it runs next (last in, first out); a DLL loaded during `kiln_boot` (`[late]`, a native
-   mod) may patch the entry point too, and its patch runs first. Any failure: the game runs vanilla.
+   loads `kiln/kiln-core.dll`, calls `kiln_boot` and then runs the entry point. `kiln_boot` decides about the game
+   build first (step 3). Only when mods are allowed does the proxy then load the chained DLLs (`kiln/chain.ini
+   [chain]`, EMF's `dinput8-chain.ini`, `kiln/chain.ini [profile]` = dllmain-phase native mods;
+   [profiles.md](profiles.md)), and the core later loads the `[late]` ones. A declined or `verified-only` start loads
+   none of them on an unverified build. Chained DLLs, `[late]` DLLs and native mods load during `kiln_boot`,
+   after the gate restores the entry bytes. An entry patch one of them makes runs next (last in, first out). A patch
+   into a DLL that unloaded is removed before the entry point runs. If the core cannot load, the proxy falls back
+   to the chain; an unreadable game image also retains that fallback.
    `KILN_DISABLE=1` skips Kiln (no chain either).
 3. `kiln_boot`: paths and log, staged mod updates (`kiln/staged`, [staged-updates.md](staged-updates.md)), `kiln.json`, the profile (`kiln.profile`: play-once, `kiln/profile.json` or the legacy
-   layout; sets `KILN_PATH_CONFIG`), image identity (13 ms to hash the exe), the build record, native mods `early`
-   ([native-mods.md](native-mods.md)), sigdb (12 ms for all symbols), policy decision, hooks (SimStep, log listener),
+   layout; sets `KILN_PATH_CONFIG`), image identity (13 ms to hash the exe), the build record, the policy decision (the unverified-build question on a
+   client), build-record holds, the proxy chain, native mods `early` ([native-mods.md](native-mods.md)), early plugins,
+   sigdb (12 ms for all symbols), hooks (SimStep, log listener),
    in-core services, service DLLs and plugins, native mods `boot` (and `world` armed), .NET (40 ms) and `Kiln.Host`
    (10 ms), then `kiln/state/boot.json`.
    **The boot phase** (since 0.2.0-dev.28; [modding/onboot.md](modding/onboot.md), [services/boot.md](services/boot.md))
@@ -83,7 +91,7 @@ apart). Since 0.2.0-dev.29.19 a server-world gap of a second or more that the wo
 single-player world stands still while the game's menu is open) goes into `paused_ms` (count, total, max), written only
 when there was one, and not into `interval_ms`: a stall shows as a long interval with `clock_rate` staying at 60 (the
 clock catches up), a pause as `paused_ms`. Since 0.2.0-dev.29.19 each server and client world line ends with `impact` (the game's impact memory pool: `used_pct`, `peak_pct`, `capacity_mib`, `live`, `live_peak`; [services/abilities.md](services/abilities.md#impact-memory-watch)). Since 0.2.0-dev.32.9 the server world's line ends with `net`, written by kiln.net through the core's
-`kiln.internal.tickstats` table (one section per service key, after every older field): `pool` (the game's network
+Kiln-internal `kiln.internal.tickstats` table (no mod or plugin can use it; one section per service key, after every older field): `pool` (the game's network
 packet pool: `used` now, `max` in the minute, the game's all-time `peak`, `cap`, `full_ms` at 98% or more,
 `allocs` in the minute), `game` (the game's own trouble lines in the minute: `pool_empty`, `ack_full`, `prune_fail`,
 `congestion`, `timeouts`, `session_failed`, `pending_full`), `recv` (the session thread's receive step under kiln.net's

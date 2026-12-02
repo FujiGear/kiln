@@ -11,10 +11,10 @@ public enum Persist
     /// item in a player's inventory in this world's record of the character.</summary>
     World = 0,
 
-    /// <summary>With the character, to other worlds (<see cref="CharacterData.Carried"/>). Not available in this release:
+    /// <summary>With the character, to other worlds (<see cref="CharacterData.Carried"/>). Always unavailable (reason <c>policy</c>):
     /// declaring such a key throws <see cref="KilnUnavailableException"/> (<c>saves.instance_data.carried</c>). Use
-    /// <see cref="World"/>: it keeps the value on this world's save, the item in a player's inventory included; data that
-    /// travels with a character between worlds is not available yet.</summary>
+    /// <see cref="World"/>: it keeps the value on this world's save, the item in a player's inventory included. Item data
+    /// that travels with a character between worlds has no API.</summary>
     Carried = 1,
 
     /// <summary>For this server session only: never written.</summary>
@@ -129,8 +129,8 @@ public static partial class InstanceData
     /// <exception cref="ArgumentException">An empty or too long name, an unknown <see cref="Kiln.Persist"/> or
     /// <see cref="InstanceSync"/>, a <see cref="InstanceKeyOptions.NearbyRadius"/> outside 1 to 256, an empty
     /// <see cref="InstanceKeyOptions.Items"/>, or a name the mod declared before with another type or other options.</exception>
-    /// <exception cref="KilnUnavailableException"><see cref="Kiln.Persist.Carried"/>: not available in this release
-    /// (<c>saves.instance_data.carried</c>).</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="Kiln.Persist.Carried"/>: always unavailable
+    /// (<c>saves.instance_data.carried</c>, reason <c>policy</c>).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code.</exception>
     [TickThreadOnly]
     public static InstanceKey<T> Key<T>(string name, InstanceKeyOptions? options = null) where T : class, new()

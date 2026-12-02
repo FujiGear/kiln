@@ -4,7 +4,7 @@ One table of capabilities for the whole process: a name with a state (available,
 a reason text and a source. The core fills it; services, plugins and Kiln's managed layer add rows. Mods read it as
 `Kiln.Capabilities`; the same table is written to `kiln/state/capabilities.json`.
 
-**Status (dev.26):** works on a test server (a dedicated lab server under Wine). Not run in a game client.
+**Status:** each row records what a running game has confirmed; the "Unconfirmed" column names remaining gaps.
 
 | Layer | Where |
 |---|---|
@@ -61,12 +61,13 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `unknown` | no row of this name; never stored, only `Capabilities.Get` answers it |
 
 ## The client gate (dev.28)
-A capability can be **held** until its guided client checks
-([client-pass.md](../client-pass.md)) have passed in a real game. The list is empty in 0.2.0-dev.29:
-all 22 capabilities held in 0.2.0-dev.28 are on now, subject to their normal dependencies and side restrictions.
-Opening the remaining 20 is an owner decision, not a real-game confirmation; their guided checks remain unconfirmed.
-Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `client.building_input` was held in
-0.2.0-dev.30.3's test builds and ships on ([client-building-input.md](client-building-input.md)).
+Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the
+release policy's `kiln-sfi.sf18` (since 0.2.0-dev.30.2). The 22 capabilities held in 0.2.0-dev.28 were opened in
+0.2.0-dev.29, subject to their normal dependencies and side restrictions (the [client pass](../client-pass.md) records
+those checks). `client.building_input` was held in 0.2.0-dev.30.3's test builds and ships on
+([client-building-input.md](client-building-input.md)). Since 0.2.0-dev.32.6 a game build's record can also hold single
+features on that build, with a reason players read ([sigport.md](../sigport.md#holds)). What a real game has not
+confirmed is listed in each release's notes under "Not yet tried in a real game".
 
 - **The list** is `native/core/gates/*.json` (one file per work area; `README.md` there has the format): a capability
   name, the ids of the checks that open it, optionally the one side it is held on. It is compiled into
@@ -80,12 +81,12 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
   no config key of a service's own, no sigdb overlay.
 - **Lifting it:** `"preview"` in `kiln.json`, at the top level or in a side section (which replaces the top-level
   one): `true` for every held capability, or a list of names. A name in the list that nothing holds is a warning in
-  `kiln.log`. No check of this release's guided pass needs a preview setting.
+  `kiln.log`.
   ```json
   { "preview": ["camera.fov"], "client": { "preview": true } }
   ```
 - **Opening a capability for good:** remove its entry from the list in the commit that records the passed checks.
-- **Held on one game build** (since 0.2.0-dev.32.5): the build record of the running exe can hold a sigdb feature or
+- **Held on one game build** (since 0.2.0-dev.32.6): the build record of the running exe can hold a sigdb feature or
   a capability row ([sigport.md](../sigport.md#holds)). Such a row is held the same way, with the text
   `game test pending: <the record's reason> (held on this game build)`; `"preview"` does not lift it, and a held
   sigdb feature is off in sigdb as well.
@@ -94,7 +95,7 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
 - Every sigdb feature, source `sigdb`. An unavailable one says `symbol-missing` with the symbol, `policy` in safe idle,
   or `faulted` for the `tick*` features and `world.lifecycle` when their hook is not installed or faulted. One the
   running exe's build record holds shows its held row instead (`policy`, source `core`, "game test pending: <reason>
-  (held on this game build)"; since 0.2.0-dev.32.5).
+  (held on this game build)"; since 0.2.0-dev.32.6).
 - Every in-core service and every published service, `kiln.<service>`, with `v<n>` as text.
 - `world.stop_drain.server`, `world.stop_drain.client`, `world.stop_drain.prediction` (since 0.2.0-dev.29): what the core
   guarantees about a world kind's jobs when it dispatches that world's `KILN_WORLD_STOPPING`. Available: drained by the
@@ -115,6 +116,10 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
   register at the first service tick. A source can still answer "not yet" for one entity: kiln.spawn's says so while
   the server world is still loading its save, and the call throws `KilnUnavailableException("identity.entities")`.
 
+- Each row's dependencies and safety class (1 read, 2 observe hook, 3 write or steering hook, 4 layout-dependent write) are
+  recorded in `sigdb/capabilities/` ([README](../../../sigdb/capabilities/README.md); since 0.2.0-dev.32.9). Nothing in
+  the core reads it yet; `tools/capdeps/capdeps.py` checks it.
+
 ## Rows added in dev.26
 | Row | Kind | Reported by | What it says |
 |---|---|---|---|
@@ -126,13 +131,13 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
 | `items.result_peek` | managed, static | Kiln.Items at its start | its table has `peek_result` (an older runtime's has not) |
 | `items.moves` | managed, session | Kiln.Items, refreshed every 25 steps | moves run right now: available while the `kiln_items` program runs in a server world, pending while it waits for one, unavailable when it broke |
 | `saves.instance_data` | managed, session | Kiln.Saves at its start and about once a second | `InstanceData` works: kiln.saves and an item source (`items.instances`, or kiln.spawn's) are here and the world's data is open; pending while it is not open (a hosted world before the game loads it) |
-| `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not in this release |
+| `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not supported |
 | `anim.player_states` | native, static | kiln.playeranim, decided before the mods load and never pending | mods' states in the player's animation graph ([playeranim.md](playeranim.md)) |
 | `anim.villager_states` | native, static (since 0.2.0-dev.31.33) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
 
-## Rows added in dev.27
+## Rows added in dev.27 (rules, time and items)
 | Row | Kind | Reported by | What it says |
 |---|---|---|---|
 | `rules.noclip` | sigdb feature | core; kiln.rules lowers it at the first world when its hook did not go in: `policy` when character flight's hooks are off (`rules.flight` did not resolve, or the Creative Mode mod runs), `faulted` when the hook could not be installed or the layout is not the expected one | NoClip works on this build and side (`NoClip.Available`, `PlayerRules.NoClip`; [rules.md](rules.md)). Whether one player gets it is still the server's `rules.json` and that player's game: `NoClip.Set` says |
@@ -149,7 +154,7 @@ start, so for a sigdb feature the check sees the sigdb verdict only, not a later
 after the first item block compiled), and `items.moves` and `saves.instance_data` depend on the session: a manifest
 naming one of them is refused, with the advice to check `Capabilities.Is` at run time.
 
-## Rows added in dev.27
+## Rows added in dev.27 (abilities, players, blocks, saves, world and assets)
 | Row | Kind | Reported by | What it says |
 |---|---|---|---|
 | `abilities.buffs` | managed, session | Kiln.Abilities, at its start (the first service tick; before dev.27's adoption: at its first use), at every call that needs it and about once a second | buffs removed (and applied) through the game's natives (`Abilities.RemoveBuff`, `Abilities.ApplyBuff`): needs kiln.abilities with its natives, programs and instance hooks (`abilities.natives`, `abilities.programs`, `abilities.instances`) and a kiln.spawn that takes extra components (`service-older` otherwise). Pending while no server world has set up the game's native and program registries (a client in its menu: mods load there, the world comes later) |
@@ -161,7 +166,6 @@ naming one of them is refused, with the advice to check `Capabilities.Is` at run
 | `blocks.affixes` | managed, session | Kiln.Blocks, at the first affix call and every 25 steps | affixes' rolls work (`Affixes.Roll`, `Of`, `Add`, `Set`, `Remove`; [modding/affixes.md](../modding/affixes.md)): follows `saves.instance_data`, with its reason as `needs saves.instance_data: ...` |
 | `blocks.affixes.effects` | managed, session | Kiln.Blocks, with the row above | worn and held affixes change stats, and `Affixes.StatOf` reads one: needs `blocks.affixes`, `abilities.programs`, `abilities.natives`, `items.instances`, kiln.assets, kiln.spawn with `spawn.destroy` (a stat change ends when its entity is destroyed: none starts without it), and a server world whose Impact program registry has taken Kiln's four affix programs (pending without a world, and until it has) |
 | `saves.instance_data.sync` | managed, static | Kiln.Saves, at its start | item data on players' games (`InstanceKeyOptions.Sync`, `InstanceData.Synced`): the channel `kiln:instance` can open in this process, which needs kiln.net (`service-missing`, or kiln.net's own reason, without it). On a server it says the values are sent; in a game that they can be received |
-
 | `world.tracked_writes` | managed, session | Kiln.World, right before the mods load, then every 25 steps | `World.Write`, `World.Update`, `World.WriteField`, `World.WriteAt` work: kiln.world v3 with the game's tracked write path (`world.programs`, `world.read_other`, `world.names`, and `items.fuel`'s symbols; `symbol-missing` naming the first that is off, `service-older` for a kiln.world without v3). Pending while the write program waits for a server world; `faulted` when the game did not take the program or one of the game's calls faulted. Available with the note "no loaded mod lists a component" when nothing is listed: every write then answers `NotDeclared` |
 | `world.component_bits` | sigdb feature | core | the game's per-component save and replication bits can be read (`WorldWriteResult.SaveTracked`, `.ReplicationTracked`, `World.WriteInfo`); off: those answers are null, the writes work the same |
 | `world.ecs_read` | native, static | kiln.world, in its `on_ready` | task-thread entity and component reads (`entity_open`, `ecs_snapshot`, `ecs_query` and the other ECS-read members, stable-copy and frame-quiet; [world.md](world.md#world-reads-from-task-threads)). Available on the exact builds (dedicated server 26430253, client 26430625) when the profile's entity table agrees with kiln.world's own resolution on the running exe; the text names the profile. Unavailable, `symbol-missing`, on every other build, the text naming the check that failed (no exact profile, no `kiln.internal.engine`, an incomplete read section, or the field the profile and kiln.world disagree on); `ecs_context_snapshot` still answers. Since 0.2.0-dev.30.3 it also covers `ecs_registration` (a world's component registration with its storage and template types) |
@@ -289,10 +293,11 @@ every row. Nothing in the launcher reads it yet; `tools/docs-site/status-tables.
 - Not run: a game client, native Windows.
 
 ## Rows added in dev.28
-Rows a dev.28 package adds, by service. The "Held by" column names no holds in this release:
-all holds were removed in 0.2.0-dev.29. Guided checks confirm behavior; they no longer open these rows.
+Rows a dev.28 package adds, by service. The "Held by" column names no holds:
+their dev.28 holds were removed in 0.2.0-dev.29. Release notes record remaining real-game checks. Build-record holds
+can still keep a feature off on one game build.
 
-The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below are client-only and require measured client build 26430625; a game update leaves them off until Kiln is updated. Hooks install on first use, including a slot read. Tool-wear hooks install on the first valid rule, rather than at startup. `mods.boot.vfx` is not in this build on a client (its row reads unavailable, `service-missing`): VFX and material files are built at start.
+The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below are client-only and require a client build whose verified build record qualifies them (26430625, and since 0.2.0-dev.32.8 the updated clients 27054636 and 27063612); on any other build they stay off until Kiln is updated. Hooks install on first use, including a slot read. Tool-wear hooks install on the first valid rule, rather than at startup. `mods.boot.vfx` is unavailable in 0.2.0-dev.32.9 on a client (its row reads unavailable, `service-missing`): VFX and material files are built at start.
 
 | Row | Kind | Reported by | Held by | What it says |
 |---|---|---|---|---|
@@ -392,7 +397,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `mods.boot.phase` | service row (session) | kiln.boot | - | Informational: `available` while a boot mod's OnBoot frame is open (the text names it), `pending` while the generation collects, `unavailable` (`policy`) once the phase is over or when this process has none (the text says why: safe idle, .NET off, no boot mod, or a configured client hold; this release holds none) |
 | `mods.boot.game_data` | service row | kiln.boot, at its start | - | `BootContext.GameData.Read` has a game-data snapshot of exactly this game build ([../modding/boot-gamedata.md](../modding/boot-gamedata.md)); `service-missing` with the command that makes one otherwise, `policy` in safe idle |
 | `mods.boot.client` | service row | kiln.boot, at its start | — | Boot mods on a game client (the hosted world and the client); `wrong-side` on a dedicated server, whose boot mods are `mods.boot` |
-| `mods.boot.vfx` | service row | kiln.boot, at its start | — | Staging VFX and materials into a client's boot generation. Not in this build: `unavailable` (`service-missing`) on a client, where VFX and material files are built at start; `wrong-side` on a dedicated server (it renders none: an empty plan) |
+| `mods.boot.vfx` | service row | kiln.boot, at its start | — | Staging VFX and materials into a client's boot generation. In 0.2.0-dev.32.9: `unavailable` (`service-missing`) on a client, where VFX and material files are built at start; `wrong-side` on a dedicated server (it renders none: an empty plan) |
 | `mods.boot.resource_patches` | native, static | kiln.content, at its start (and again with a note when a write of this start was not applied) | — | Fields of a game resource stated as resource patches (a boot mod's `OnBoot` or its blocks files) are written before the game reads its resources. Off without a boot phase in this process, and where kiln.assets' resources are off |
 | `kiln.ui.values` | service row | core | — | the in-core service is here (client only; on a server its init says no) |
 | `kiln.ui.item_detail` | service row (client), Since 0.2.0-dev.30.5 | core | — | Passive capture table v1 is present; not registered on a dedicated server. This does not mean any requested item has a cached panel |
@@ -666,7 +671,7 @@ Player storage ([service contract](player-storage.md), [guide](../modding/player
 | `client.game_input_sites` | sigdb feature (`client.d/client-game-input.json`), client only | core (sigdb) | - | the held item at kiln.client's observation of the local input writer, the input message's copy, the client world's clock, the action bits and the `NetworkRangedWeapon` fields resolved on this build; with `client.input_observation`, what `client.game_input` builds on |
 | `client.game_input` | core, static (it follows the producer) | core, from kiln.client.game_input's producer; checked again at every registry call | not yet observed in a running client | `GameInput` and `kiln.client.game_input` ([client-game-input.md](client-game-input.md)). Available on a game client with the service and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side` (a dedicated server), `policy` (safe idle), `service-missing`, `symbol-missing` (the text names what is missing), `faulted` (the first use's install failed for good) |
 | `client.skill_input_sites` | sigdb feature (`client.d/client-skill-input.json`), client only | core (sigdb) | - | the game's own stores of a skill action into the local player's `ClientPlayerInput` (the input action writer's unlock and unlearn blocks: `client/cpi.unlock_*`, the stamp `client/SkillActionStamp`) resolved on this build; with `client.input_observation`, what `client.skill_input` builds on |
-| `client.skill_input` | core, static (it follows the producer) | core, from kiln.client.skill_input's producer; checked again at every registry call | not yet observed in a running client | `ClientSkills.Unlock` / `Unlearn` / `ResetAll` and `kiln.client.skill_input` ([skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset)). Available on a game client with the service and both features: "the game's skill action stores are proven ... hooked at the first request", then "skill requests go out through the local player's input". Unavailable: `wrong-side` (a dedicated server), `policy` (safe idle), `service-missing`, `symbol-missing` (the text names what is missing), `faulted` (the first request's install or its kiln.types check failed for good) |
+| `client.skill_input` | core, static (it follows the producer) | core, from kiln.client.skill_input's producer; checked again at every registry call | not yet observed in a running client | `ClientSkills.Unlock` / `Unlearn` / `ResetAll` and `kiln.client.skill_input` ([skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset)). Available on a game client with the service and both features: "the game's skill action stores are proven ... hooked at the first request", then "skill requests go out through the local player's input". Unavailable: `wrong-side` (a dedicated server), `policy` (safe idle), `service-missing`, `session` (a joined client: no proven per-action acknowledgement yet), `symbol-missing` (the text names what is missing), `faulted` (the first request's install or its kiln.types check failed for good) |
 | `content.game_texts` | managed (since 0.2.0-dev.31.13, mod API 0.2.22) | Kiln.Content, at the first use of the members and every 25 steps: `wrong-side` on a dedicated server (its data has no texts); unavailable with the reason of `assets.resources` or `kiln.types` when one is off | `GameTextsTests`, `GameLookupsFakeTests` (host and kit; not seen in a game client yet) | the game's texts in any language it ships: `Content.TextLanguages`, `TryGetTexts`, `LoadTextsAsync`, `TextIn`, `Items.Description`, `Items.DisplayNameIn(item, language)` ([content.md](content.md#game-texts-in-any-language-since-020-dev3113)). On a server English comes from a Kiln catalog (`GameTextSource.KilnCatalog`) while the row stays `wrong-side` |
 | `content.voxel_materials` | managed (since 0.2.0-dev.31.13, mod API 0.2.22) | Kiln.Content, with `content.game_texts`: unavailable with the reason of `assets.resources` or `kiln.types` when one is off; both sides | `VoxelMaterialsTests` (host, and `RealGameData` against bytes extracted with tools/kfc), `GameLookupsFakeTests` | the game's voxel materials by cell id: `Content.TryGetVoxelMaterials`, `LoadVoxelMaterialsAsync` ([content.md](content.md#voxel-materials-by-cell-since-020-dev3113)). A registry that is not readable yet is a catalog's `Reason`, not the row |
 | `stations.client_view` | sigdb feature (`client.d/stations-client-view.json`), client only; lowered by kiln-items.dll on a layout mismatch or a fault | kiln.items (kiln-items.dll), its `kiln.stations.client` table | not yet observed in a running client | `ClientStations` (Kiln.Blocks) and `kiln.stations.client`: the game client's own station cache, read-only, also on a joined client ([stations.md](stations.md#on-a-joined-client-the-clients-own-station-view)). Off on a dedicated server and on a build sigdb does not qualify: every reader but `Available` / `Status` throws `KilnUnavailableException` naming the row |
@@ -747,3 +752,29 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|
 | `client.cursor_verdict` | sigdb feature (`client.d/client-input.json`), client only | core (sigdb); kiln.client reads it at its start for building input (kiln.log says which way, and why when off) | not yet observed in a running client | where the player's own cursor verdict sits in `ClientPlayerInput` (+872, +876) and that the server takes exactly four of its bits; on: a mod's placement through `building_input_submit` clears those four, so the player's crosshair no longer refuses it ([client-building-input.md](client-building-input.md#the-players-crosshair-since-020-dev322)); off: building input works as before, positions only, and `client.building_input` stays available |
+
+## Rows added in 0.2.0-dev.32.3 (entity screens opened by a mod)
+
+The rows below belong to [the game's screens about an entity](../ui.md#the-games-screens-about-an-entity-since-020-dev322). Kiln qualifies each
+per exact game build: the sigdb qualification of a feature names the builds and the values measured on each.
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `ui.entity_screens` | sigdb feature (`client.d/ui-entity-screens.json`), client only; since 0.2.0-dev.32.2 | core (sigdb); `Capabilities.Is(Ui.EntityScreensCapability)` reads it | static analysis and host tests only | the hook that lets `Ui.OpenEntityScreen` open the game's own screen about an entity: an NPC's or a station's crafting screen. Off on a client build with no qualification entry for it |
+| `ui.entity_screens.chest` | sigdb feature (the same file), client only | core (sigdb) | static analysis and host tests only | the chest screen's anchors and layout: a mod can open a chest's screen (`EntityScreenKind.StorageChest`). Needs `ui.entity_screens` and the server's yes (`ui.entity_check`) |
+| `ui.entity_screens.factory` | sigdb feature (the same file), client only | core (sigdb) | static analysis and host tests only | the factory screen (HUD 28, with the chest feature): a mod can open a station's production screen (`EntityScreenKind.Factory`), only while the player stands in the station's base |
+| `ui.entity_screens.altar` | sigdb feature (the same file), client only | core (sigdb) | static analysis and host tests only | the Flame Altar screen (HUD 12): a mod can open an altar's screen (`EntityScreenKind.FlameAltar`) |
+| `ui.entity_screens.view` | sigdb feature (the same file), client only | core (sigdb) | static analysis and host tests only | the client's own view of the press rules at the open: whether the entity offers an interaction, the lock's required item and permission, and the player's permissions. Kiln opens a screen only when this view and the server's answer agree |
+| `ui.entity_screens.view_item` | sigdb feature (the same file), client only | core (sigdb) | static analysis and host tests only | the client's copy of whether a lock's required item was used (`ClientInteractionLock.itemUsed`). Listed for client 26430625 only; on 27054636 and 27063612 the game has no such copy, so a chest, factory or altar whose lock needs an item stays closed (`Locked`) |
+| `ui.entity_check` | sigdb feature (`server.d/ui-entity-check.json`; the client's `client.d/ui-entity-check.json` serves a hosted world) | core (sigdb); `kiln.ui.entitycheck` | static analysis and host tests only | the server's half of an entity screen: the game's own target selection and lock checks run for this player and entity, and Kiln opens the screen only on their yes ([ui.md](../ui.md#the-games-screens-about-an-entity-since-020-dev322)). Off with a reason on a build with no qualification entry; every question is then answered `NotConfirmed` |
+
+## Rows added in 0.2.0-dev.32.9
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `combat.damage_calc` | sigdb feature (`server.d/combat-damage.json`, shared with the client) | core (sigdb); kiln-combat.dll reports it at load; Kiln.Combat lowers it without the native table | dedicated-server labs only; not tried on a hosting client | the damage calculation hook: `Combat.OnDamageCalculated` and `kiln.combat.damage` ([combat.md](combat.md#damage-calculation)). Off when the build's applyDamage sites or layout do not resolve, or the conclusion hook is missing (`symbol-missing`). An absent or older kiln-combat.dll lowers it with the service's reason or `service-older` |
+| `content.shown_self` | sigdb feature (`client.d/content.json`), client only | core (sigdb); kiln-content.dll installs its hook only when this resolved | not yet tried in a real game | the item view helper (action bar and other slots) shows a copy of a building tool as itself, not as its root base ([content.md](content.md)). Off: the game's own name and look for the copy |
+| `content.shown_self_tooltip` | sigdb feature (the same file), client only | core (sigdb); kiln-content.dll | not yet tried in a real game | the same for the item's tooltip |
+| `content.shown_self_presentation` | sigdb feature (the same file), client only | core (sigdb); kiln-content.dll | not yet tried in a real game | the same for the item presentation (bag, workbench) |
+| `net.receive_budget` | sigdb feature (`server.d/net.json`), dedicated server only | core (sigdb); kiln-net.dll also checks `qualified/net.receive_budget` at start | an idle lab boot on 27054986; not in a real stall | the sites for kiln.net's bound on one call of the game's receive step ([network.md](../network.md#the-games-session-watch-and-the-receive-budget)). The budget also needs a measured build (26430253 or 27054986), successful hook installation and its switch on (`"receiveBudget": false` in `config/network.json` or `KILN_NET_RECEIVE_BUDGET=0` turns it off). These extra checks do not lower this sigdb row: kiln.log's `net: session watch:` line reports the budget's actual state |
+| `net.packet_pool` | sigdb feature (`server.d/net.json`) | core (sigdb); kiln-net.dll reads it at its start | an idle lab boot on 27054986 | kiln.net's reading of the game's network packet pool, the session watch and the `net` section of tick-stats.jsonl. Off when the pool's symbols or layout constants do not resolve on this build (kiln.log: `packet pool reading off (sigdb net.packet_pool)`) |

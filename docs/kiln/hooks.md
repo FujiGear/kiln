@@ -2,8 +2,8 @@
 
 `kiln.hooks` is Kiln's Mixin / coremod / access-transformer layer: it lets an **advanced** mod hook and patch
 arbitrary game code safely. It is an in-core service (`native/core/src/services/hooks*.cpp`, header
-`native/core/abi/services/kiln_hooks.h`), so it is always present when hooks are enabled (verified build, or policy
-`any`); nothing is added to `KilnApi`. Managed mods use it through `Kiln.Hooks` (`managed/services/Kiln.Hooks/`).
+`native/core/abi/services/kiln_hooks.h`), so it is always present when hooks are enabled (a verified build, or an unverified one Kiln is allowed to run: policy `ask`
+answered Yes or on a dedicated server, or policy `any`); nothing is added to `KilnApi`. Managed mods use it through `Kiln.Hooks` (`managed/services/Kiln.Hooks/`).
 
 ## The gate
 Hooking and patching game code is powerful and build-specific, so only a mod whose `kiln.mod.json` has
@@ -21,7 +21,7 @@ calls internal paths behind them, so an ordinary mod that uses buffs or typed na
 `[UnmanagedCallersOnly]` callback must catch the gate's exception itself.
 
 ```json
-{ "id": "mycoremod", "name": "...", "version": "1.0.0", "apiVersion": "0.1", "entryAssembly": "MyCoremod.dll",
+{ "id": "mycoremod", "name": "...", "version": "1.0.0", "apiVersion": "0.2.37", "entryAssembly": "MyCoremod.dll",
   "side": "server", "advanced": true }
 ```
 
@@ -89,8 +89,9 @@ var at = creative.Find("48 8B ?? ?? 41 B8");            // survives an update of
   `Hooks.Module` throws `KilnUnavailableException`). Check it, or catch that exception and `MissingMethodException`,
   when your mod should also load on an older Kiln.
 
-**For XHL-Creative-Mode-Fix.** Its search patch called `Hooks.Mid(creativeBase + 0x15F5F7, ...)` with an absolute
-address inside `creative.dll`, which Kiln refused. Use `Hooks.Mid(Hooks.Module("creative.dll").At(0x15F5F7), ...)`
+### Hooking inside a mod's DLL: an absolute address is refused
+
+An absolute address inside another mod's DLL is refused. Use `Hooks.Mid(Hooks.Module("creative.dll").At(0x15F5F7), ...)`
 instead, or better a pattern: `Hooks.Mid(Hooks.FindInModule("creative.dll", "<bytes at that instruction>"), ...)`, so
 a Creative Mode update that moves the code does not break the search patch.
 
@@ -171,8 +172,8 @@ Hooks placed through `kiln.hooks` (managed `Hooks.*`, Kiln's services and core t
 priority and need no change.
 
 ## C table (`kiln_hooks.h`, v1 + v2)
-`image_base/image_size`, `symbol/constant`, `scan/scan_hole`, `load_symbols/unload_symbols`, `read/write/patch/
-unpatch`, `detour/mid/call_original/revoke/revoke_owner`, `stats`; v2 adds `raw_detour/caller/detour2/call_original2/mid2/map_json`;
-0.2.0-dev.29.19 adds `open_module/module_scan` (hooks inside another module). Detour handler:
+The table grows at the end (the version stays 2). Check `header.size` before reading an appended member. See the header
+and [services/hooks.md](services/hooks.md) for each group, including owned memory, original code, typed hooks and their
+safety checks, checked installation and hooks inside another module. Detour handler:
 `uintptr_t(KilnHookCall*, void*)`; mid handler: `void(KilnRegisters*, void*)` (`KilnRegisters` mirrors safetyhook's
 Context64). See the header for the full contract.

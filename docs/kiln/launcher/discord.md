@@ -2,8 +2,7 @@
 
 The launcher's optional Discord features: the Community page (desktop) and the Community tab (Steam Deck), signing in
 with Discord through frostdev.io, "Send to Kiln support", the player's support posts and their replies, known
-problems, the tester programme, and Rich Presence. Design: `/mnt/Dongus/kiln-wave/dev29/out/discord-prototype/`
-(PLAN.md, WIREFRAMES.md, DECISIONS.md). The privacy page that binds all of it: <https://frostdev.io/kiln/privacy>.
+problems, the tester programme, and Rich Presence. The privacy page that binds all of it: <https://frostdev.io/kiln/privacy>.
 
 Code: `launcher/src/community/` (the UI), `launcher/src/api/commands.ts` (the commands, "community"),
 `launcher/src/api/mockCommunity.ts` (the browser mock), `launcher/src-tauri/src/commands/community.rs` and
@@ -198,7 +197,7 @@ document does not change the hosted privacy page.
 ## The contract with the relay
 
 The relay runs on frostdev.io (the kilnbot repo). Its contract is the relay's own: `docs/relay-api.md` and
-`docs/relay-contract.json`. Since 0.2.0-dev.32.2, the launcher's copy has 44 endpoint examples, including the reports
+`docs/relay-contract.json` in the kilnbot repository. Since 0.2.0-dev.32.2, the launcher's copy has 44 endpoint examples, including the reports
 without Discord (43 are launcher calls; `/health` is not). This is how the launcher uses it. The launcher's tests talk
 to a fake relay on 127.0.0.1, never to frostdev.io. A copy of the examples is
 `crates/kiln-manage/src/community/relay-contract.json`; `community::contract` makes the launcher's call for each one

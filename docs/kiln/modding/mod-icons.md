@@ -58,6 +58,9 @@ A manifest that already has an icon field is read first, and `mod-icon.png` is t
 [KL503](lint.md#kl503-not-png) (not a PNG), [KL506](lint.md#kl506-mod-icon) (not 256 x 256, not sRGB, no transparency,
 or too large to be read).
 
+To draw your icon in your own window, use `ModIcons.Image(icon)` or `UiKit.ModPicture`
+([ui-kit.md](ui-kit.md#the-games-art-your-icon), since 0.2.0-dev.32.9).
+
 For tools: `kiln_manage::mod_icons` (Rust) and Kiln.Ui's `ModIcons` (C#, experimental KILNX033) apply these rules;
 `schema/fixtures/mod-icons/cases.json` holds the cases both are tested on. The emblems are in
 `launcher/src/assets/mod-icons/`.

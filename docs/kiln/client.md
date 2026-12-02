@@ -5,8 +5,9 @@ entry gate, core, symbol database, services, .NET host). When the client **hosts
 host), the game runs a full server world in the same process, and all of Kiln's server-side services work there. When
 it joins someone else's world, only the client world runs locally. RE evidence: `docs/re/client.md`.
 
-Status: **runtime-verified** on client build 26404966 (`sigdb/builds/client/ce6fdba6….json`,
-`"verified": true`): two launches through Steam (GE-Proton11-11), a new throwaway world
+Status: first measured on client build 26404966 (`sigdb/builds/client/ce6fdba6….json`, `"verified": true`; the numbers
+below are from it). The current clients, 27063612 and 27054636, are checked from the game's code only and have not run
+in a real game. **Runtime-verified** on 26404966: two launches through Steam (GE-Proton11-11), a new throwaway world
 hosted online (Host_Online) and offline (Host_Offline), two hosted sessions in one process, two clean exits. The server
 regression passes too: `build c5c9fe50…: verified`, all services load, tick-stats format unchanged. Not covered by
 these runs: joining a remote world (REMOTE), service write paths on the client, kiln.ui / kiln.net. Joined sessions ran
@@ -100,12 +101,12 @@ unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.
 says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
 saves. Only a start from Kiln's launcher backs up your saves first." `verified-only` on an unverified build is such a
 start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save (since
-0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). Top-level `"policy": "verified-only"` uses the new default, including files
-edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
+0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). A top-level `"policy": "verified-only"` now also means `ask` (kept for old
+files). Put the opt-out in the `client` or `server` section as above. The launcher saves the
 setting to the selected game's side. Verification and record holds still come from sigdb.
 
 `"preview"`: lifts the client gate ([services/caps.md](services/caps.md#the-client-gate-dev28)) for capabilities that
-are held until their game test (the list is empty in 0.2.0-dev.29): `true` for all of them, or a list of capability names. In a side section it
+are held until their game test (the core's list holds only `kiln-sfi.sf18`, a release-policy veto that `preview` does not lift): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
 `"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,
@@ -147,12 +148,13 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
     name, and `"remove": {"symbols": [], "constants": [], "features": []}` drops base entries.
   - `client.d/<name>.json` without `"extends"` is a standalone client definition (e.g. `net.json`, `ui.json`).
 - Overlays today: `assets`, `chat`, `content`, `emf`, `gameplay`, `pacing`, `quests`, `rules`, `saves`, `skills` and
-  `time` (`.json`; patterns that differ on the client). The newest client build record, 26430625
-  (`sigdb/builds/client/5d9ef2f1….json`, verified), has all 177 features of the composed client set on, `time.weather`
-  and `content.loot` included; on 26404966 (`ce6fdba6…`) `content.loot` was off. Per name the record says how far it
-  was seen: 106 features `lab` (loaded at the real-client boot of 2026-11-05 with Kiln's checks passing; only ui-test
-  ran there), 71 `static` (resolved offline only, among them every feature of audio, quests, rules, skills, pacing and
-  steamguard).
+  `time` (`.json`; patterns that differ on the client). The newest client build records are 27063612
+  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), both verified, with 360 features declared and
+  355 on (`net.client_guard`, `net.disconnect`, `stations.stock_ui`, `ui.ammo.reveal` and `ui.gemforge.sources` are off
+  on both). Both are static ports, ported and checked from the game's code, not seen in a real game ([release notes
+  0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
+  (`5d9ef2f1….json`, 352 features, `net.disconnect` off) is the last build seen in a real game: it booted in a real
+  client on 2026-11-05 with Kiln's checks passing; on 26404966 (`ce6fdba6…`) `content.loot` was off.
 - Tools:
   - `tools/sigport/sigdb_check.py sigdb/symbols/client.json <exe>` resolves exactly what the core will see.
   - `tools/sigport/sidecompare.py <server exe> <client exe>` compares the two sides function by function.

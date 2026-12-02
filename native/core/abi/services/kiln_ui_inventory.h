@@ -2,7 +2,7 @@
  * kiln.ui.inventory v2 (in-core service, client only, 0.2.0-dev.30): the game's own inventory slots as something a mod
  * can act on, and (v2) the game's backpack and chest screens as a place for a mod's panel. Built on kiln.ui.values' slot inspection (kiln_ui_values.h copy_slots: the slots the game drew in each
  * completed UI frame) and kiln.ui's presses (kiln_ui.h subscribe_pointer_press). docs/kiln/ui.md "The game's inventory
- * slots" is the author's page; /mnt/Dongus/kiln-wave/dev30/out/ui-hooks/DESIGN.md the design.
+ * slots" is the author's page; the design notes are kept with the dev.30 wave's evidence.
  *
  * Capability: ui.slots.click (a sigdb feature of the client exe: the slot sites of ui.slots.inspect and the play data's
  * HUD screen). Its hooks go in with the first click subscriber. Off: subscribe_clicks answers KILN_ERR_UNAVAILABLE and

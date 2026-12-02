@@ -1,6 +1,6 @@
 ---
 name: kiln-modding
-description: Build, test and debug Enshrouded mods with Kiln.Sdk, C# APIs, JSON blocks, data packs and assets. Use for Kiln mod projects, the kiln.mod.json manifest, the kiln CLI, local test servers, hot reload, lint and mod-load failures, game-data registries (creatures, loot odds, skills, world rules), pets, taming, NPC speech and dialogue, native (C++) plugins and hooks, and porting EMF, ShroudForge or EML mods to Kiln or running them beside it; not for Kiln launcher or framework internals. Missing APIs go to a request on GitHub (frostdev-ops/kiln) or the Kiln Discord; they usually ship within a day.
+description: Build, test and debug Enshrouded mods with Kiln.Sdk, C# APIs, JSON blocks, data packs and assets. Use for Kiln mod projects, the kiln.mod.json manifest, the kiln CLI, local test servers, hot reload, lint and mod-load failures, game-data registries (creatures, loot odds, skills, world rules), pets, taming, NPC speech and dialogue, native (C++) plugins and hooks, and porting EMF, ShroudForge or EML mods to Kiln or running them beside it; not for Kiln launcher or framework internals. Missing APIs go to a request on GitHub (frostdev-ops/kiln) or the Kiln Discord; the Kiln developers read them and many ship in the next patch.
 ---
 
 # Kiln modding
@@ -18,10 +18,16 @@ Enshrouded is a trademark of Keen Games GmbH. Kiln is unofficial.
 2. The current build, its mod API and the MDK to use are in [references/versions.md](references/versions.md), which also
    says which build added what and what a real game has shown. A mod can read the running Kiln's mod API at run time as
    `Mods.RuntimeApiVersion`. A mark like **dev.20+**, **dev.28+** or **dev.29.19+** means that runtime and its MDK or
-   newer; check the installed build (`Mods.RuntimeApiVersion`). Much of dev.28 to dev.29.19, and all of dev.32 (the registries, pets, taming, NPC dialogue, exact costs), ran only on test servers,
-   in host tests or under Wine: take the verification status from the release notes' "Checked" and "Not yet" text and never claim more.
+   newer; check the installed build (`Mods.RuntimeApiVersion`). Much of dev.28 to dev.29.19, and all of dev.32 to dev.32.9
+   (the registries, pets, taming, NPC dialogue, exact costs, damage, action speed, UiKit), ran only on test servers, in host
+   tests or under Wine, and the 32.4 to 32.8 client ports were checked from the game's code only: take the verification
+   status from the release notes' "Checked" and "Not yet" text and never claim more.
    Server/offline verification does not establish client rendering, input or multiplayer behavior. The official
    launcher has Nexus integration switched off: import downloaded archives by hand.
+   **A mod that calls an API newer than 0.2 declares the mod API that added it** (`"apiVersion": "0.2.37"`; a bare version
+   admits that API or a later one, so `"0.2"` loads on an older Kiln and fails at the first call). Kiln.Sdk writes its own
+   `KilnApiVersion`; a hand-written kiln.mod.json states it. The table is in [references/versions.md](references/versions.md);
+   `kiln_versions` says what a range accepts.
 3. Decide the side and what players need, before writing code:
    - `side`: `server` (default), `client`, or `both`;
    - `clients`: `none` (vanilla players can join), `kiln` (players need Kiln; the server sends definitions), or `mod`
@@ -37,18 +43,22 @@ Find the area first, then the guide: each one has the API, a copyable example an
 | a pet: a creature that follows a player, fights by your rules, goes down and is revived (dev.32+) | [references/api-pets.md](references/api-pets.md) |
 | a taming: steps, exact costs, refunds, a pet at the end; or the game's own wildlife taming (dev.32+) | [references/api-taming.md](references/api-taming.md) |
 | what a friendly NPC says: bubbles, greetings, farewells, the menu's line, talk pages (dev.31.16+, dev.32+) | [references/api-npcs.md](references/api-npcs.md) |
-| game data by stable names (dev.31+; twelve more registries in dev.32): creatures, arsenals, perks, skills, buffs, abilities, world rules, difficulty, limits, loot odds and levels, edits that follow a setting, read-only views of everything else | [references/api-registry.md](references/api-registry.md) |
+| game data by stable names (dev.31+; more registries in dev.32 and dev.32.2): creatures, arsenals, perks, skills, buffs, abilities, world rules, difficulty, limits, loot odds and levels, edits that follow a setting, read-only views of everything else | [references/api-registry.md](references/api-registry.md) |
 | a price paid exactly once from a slot you name, with a receipt (dev.32+) | [references/api-items.md](references/api-items.md#exact-costs-and-receipts-dev32) |
 | gear numbers, rarity, upgrades, gear rules (dev.30+, rules on the registry in dev.32) | [references/api-gear.md](references/api-gear.md) |
 | ground: overlays; the game's baked terrain tiles are tools only in dev.32 | [references/api-world.md](references/api-world.md#terrain-overlays-and-the-baked-tiles-dev32-tooling) |
+| attack and action speed (`ActionSpeed`, dev.31.30+); a hit's damage and speed per weapon class (`Combat.OnDamageCalculated`, categories; dev.32.9+) | [references/api-world.md](references/api-world.md#damage-and-attack-speed-dev3130-dev329) |
+| a window or page in the game's look, a section in Kiln's menu, a mod icon (dev.32.2+; `UiKit` dev.32.9+) | [references/api-ui.md](references/api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329) |
+| a talent change through the player's own input (`ClientSkills`, hosted worlds, dev.32.9) | [references/quests-talents-sounds.md](references/quests-talents-sounds.md#talents-skillsjson-service-skills) |
 | items, recipes, blocks, spells, props, NPCs, quests, UI, sounds | [references/docs-map.md](references/docs-map.md) (a question to a page) |
 
 ## Kiln MCP server
 
 Kiln has an MCP server with tools for this work: `kiln_api` (a type or member's signature, the mod API that added it, its
 capability rows), `kiln_search`, `kiln_examples`, `kiln_schema` and `kiln_validate` (kiln.mod.json, blocks, data packs),
-`kiln_capabilities`, `kiln_versions` (what an `apiVersion` or `kiln` range accepts), `kiln_explain_log`, `kiln_request_api`
-(drafts a request, posts nothing). Locally it also runs the `kiln` commands (`kiln_new`, `kiln_build`, `kiln_deploy`, ...).
+`kiln_api_list` (a service's types or a type's members), `kiln_capabilities`, `kiln_versions` (what an `apiVersion` or `kiln`
+range accepts), `kiln_release_notes`, `kiln_known_issues`, `kiln_explain_log`, `kiln_request_api` (drafts a request, posts
+nothing). Locally it also runs the `kiln` commands (`kiln_new`, `kiln_build`, `kiln_deploy`, ...).
 When it is connected, prefer it to grepping these references: its answers come from the release's data with links.
 
 - Claude Code: `claude mcp add --transport http kiln https://frostdev.io/kiln/mcp` (hosted, knowledge tools), or
@@ -77,13 +87,15 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
    (`Items.md` needs `Items`); a split file (`Blocks.md`) is a map of its parts. Each line has the signature, the mod API that
    added it and a summary. Never write a signature, an enum value or a result property from memory.
 4. **Check names**: `kiln catalog search`. Never guess game ids or field paths.
-5. **Build and deploy** to a local test server: `kiln build && kiln deploy`, then `kiln run`.
+5. **Build and deploy** to a local test server: `kiln build` (it cooks a stale recipe first, which writes receipts into the game
+   folder; `--no-cook` skips that for a code-only change) and `kiln deploy`, then `kiln run`.
 6. **Check the log**: `kiln logs --mod <id>` for `mod <id> <version> loaded in … ms`, or the reason it didn't load.
 7. **Hot reload** after each change: `kiln deploy --reload`.
 8. **Test** in the server with `[KilnTest]` methods: `kiln test`. dev.26+: the same methods offline under `dotnet test`
    (`Kiln.TestKit`), and `[ClientCheck]` for what a player must see. [references/testing.md](references/testing.md).
-9. **Package**: `kiln pack`. dev.28+: `kiln publish` makes a GitHub release in steps you confirm, and `updates` in the
-   manifest gives players update notices ([references/devkit.md](references/devkit.md)).
+9. **Package**: ship a `mod-icon.png` (256 x 256 sRGB PNG, transparent) at the mod root (dev.32.2+;
+   `docs/kiln/modding/mod-icons.md`), then `kiln pack`. dev.28+: `kiln publish` makes a GitHub release in steps you confirm,
+   and `updates` in the manifest gives players update notices ([references/devkit.md](references/devkit.md)).
 
 `--json` on any `kiln` command gives one JSON document; exit 0 ok, 1 failure, 2 usage.
 [references/devkit.md](references/devkit.md).
@@ -123,11 +135,42 @@ Never deploy to a server players are using. Use a separate local test server.
   state that change while a world runs (dev.32+): `Registries.Reauthor()` (check its result), never from inside `OnRegistry`, and read
   your inputs first (the pass runs off the tick). `restart` fields (`balance`, `world`, `difficulty`, `limits`) are `GameStart`
   only and both sides need the same values. [references/api-registry.md](references/api-registry.md).
+- **Tiers (dev.32).** Prefer the Stable tier: registry fields, typed blocks and Kiln's services by Kiln name; Kiln keeps their
+  mapping up to date across game updates. Names of the game's own (data pack sections with game paths, `Content.Items.Get(x).Set(...)`,
+  `ContentEntry` paths, resource patches) are the Advanced tier: no opt-in, and KILN124 (info) names the registry field that covers
+  a path. Hooks, symbols and raw memory are the Native tier, opted into with `"native": true` (or the older `"advanced": true`):
+  the mod's own risk on every game update. `docs/kiln/modding/tiers.md`.
+- **Live state: the Gate (dev.32, mod API 0.2.33, experimental `KILNX032`).** Values go through registries by Kiln field; live
+  state through `Kiln.Gate` (`GateField<T>`, `Gate.Read`, `Hold`, `Write`, `Act`): journaled, and given back when the mod
+  unloads. Game memory read or written by address outside it draws KILN140 (info). Kiln.Sdk stamps `"gate": 1` into the manifest:
+  a generation-1 mod's relative ops (`mul`, `add`, `raiseOnly`, `lowerOnly`) stack on the value beneath them in load order,
+  above every older mod; an older mod (generation 0) computes its data-pack and `Content.*` ops on the game's value.
+  `<KilnGate>0</KilnGate>` keeps generation 0, `{"mul": 4, "base": "game"}` asks a generation-1 op for the game's value, and
+  KILN141 names an op whose base moved. `docs/kiln/services/gate.md`, `docs/kiln/modding/manifest.md` ("gate").
+- **Damage and attack speed (dev.31.30+; categories and damage dev.32.9, mod API 0.2.37).** `Combat.OnDamageCalculated` hands a
+  mod every part of a hit and takes a final `Amount` and `Crit`. Its handler runs on the game's worker thread that concludes the
+  hit, not the tick thread: keep it short, block nothing, post tick-thread work with `Context.Scheduler.Post`. It never runs on a
+  joined client. `ActionSpeed` sets speed per kind and, since 0.2.37, per weapon category. The game's speed skills are combo
+  hand-overs, not multipliers. [references/api-world.md](references/api-world.md#damage-and-attack-speed-dev3130-dev329).
+- **Mod UI (dev.32.2+, mod API 0.2.35; `UiKit` dev.32.9+, 0.2.37).** A `Ui.Window` or `Ui.Screen` of a mod built for 0.2.35 or
+  later wears the game's look. Leave `Style` at `UiStyle.Player` and set no theme of your own: a custom `UiThemeSpec` (or
+  `Style = UiStyle.Kiln`) takes the frame away. For a page that looks like Kiln's own, use `UiKit` (book and inspector, rows,
+  tiles, item slots, empty states) over the widget set (`ui.ActionButton`, `ListRow`, `UiScrollList`, ...). Both are experimental:
+  `<NoWarn>$(NoWarn);KILNX033</NoWarn>`. Show names, never an id line under one (an id only on hover or in a raw view), and give a
+  choice as a picker (`Dropdown`, `Toggle`, item slots), not a text field. Never ship the game's art: the font, textures and sounds
+  are read from the player's own game. [references/api-ui.md](references/api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329).
+- **Names for players (dev.31.35+, mod API 0.2.32).** Every Kiln type that names a game thing a player sees has a `DisplayName`: a
+  string, never null or empty, never a bare debug name. `DisplayNameSource` (`Game`, `Catalog`, `Mod`, `Derived`) says where it
+  came from; test `!= Derived` where you tested null before. `DisplayNameIn(language)` asks for another language. Show the name,
+  not an id. For what a player sees in a slot use `InventorySlot.DisplayName` (a building tool's slot shows the tool).
+  `Items.DisplayName(id)` is the call that can return null: since dev.32.9 it does for the 244 items named only by a debug name
+  (character looks, test items), so fall back to `ItemInfo.DisplayName` when you need a string. `docs/kiln/modding/display-names.md`.
 - **Pets, taming and exact costs (dev.32+).** Server, tick thread, `await` the result; every action takes a fresh
   `PetRequest.New()` or `TamingRequest.New(progress.Token)` (the token of the last answer). Kiln keeps records, bodies,
-  receipts and timeouts; you choose the creature, the steps, the cost, who fights whom and when a pet attacks. Only enemy
-  creatures that walk are pets. A refusal is a result: decide by `r.Refusal` (`PetRefusal`, `TamingRefusal`), never by the
-  `Reason` text. Never resubmit an uncertain receipt.
+  receipts and timeouts; you choose the creature, the steps, the cost, who fights whom and when a pet attacks. Enemies,
+  wildlife and farm animals that walk can be pets (wildlife and farm pets follow and stay but never fight: an attack order is
+  `CannotFight`); flyers and bosses are refused (`CreatureUnsupported`). A refusal is a result: decide by `r.Refusal`
+  (`PetRefusal`, `TamingRefusal`), never by the `Reason` text. Never resubmit an uncertain receipt.
   [references/api-pets.md](references/api-pets.md), [references/api-taming.md](references/api-taming.md).
 - **NPC lines (dev.31.16+, dev.32+).** The host decides, Kiln clients show it; do not guard `Npcs.*` calls with `Npcs.Available`.
   Lines are up to 200 characters (2048 bytes for all languages of a line); at most 16 topics per NPC across mods; the menu parts need
@@ -139,7 +182,8 @@ Never deploy to a server players are using. Use a separate local test server.
   does, and KILN121 warns when a `[RequiresCapability]` member is used with nothing asking first. A mod that cannot work
   without a row names it in `KilnFeatures` (`tasks.pool`), so Kiln does not load it where the row is off.
 - **Player input and Steam (dev.30.3+).** `BuildingInput` sends the local player's own building input (the server
-  still checks permissions, resources and range; game client 26430625, not checked in a real game yet). `SteamMessages` is Steam
+  still checks permissions, resources and range; not checked in a real game yet). `BuildingInput.Available` (capability
+  `client.building_input`) says whether this game build has it. `SteamMessages` is Steam
   peer-to-peer outside the game's connection (`Open` needs `"steamMessages": true` in kiln.mod.json); prefer Kiln.Network
   channels. Ask `Available` first. [references/api-network.md](references/api-network.md#client).
 - **Creative effects.** Use tick-thread `Creative.SetEffect(player, name, on)` only for Creative's own active set;
@@ -163,18 +207,20 @@ planned release: `docs/kiln/modding/limits.md`.
 ## Checks before you call it done
 
 - `kiln build` passes with no `KILN0xx` errors and no `KILN1xx` warnings you didn't mean.
-- `kiln lint` is clean (with a catalog: `kiln catalog build`).
+- `kiln lint` is clean (with a catalog: `kiln catalog build`), and reports no KL506 (the mod icon).
+- Read the info hints too: KILN124 and KILN125 name a registry field that covers an old data path or a hook; KILN141 names a
+  relative op whose base moved.
 - The log shows the mod loaded, no `[E] [mod:<id>]` lines and no data-pack problems.
 - `kiln test` passes, also after a hot reload.
 - `echo "reload-test <id> 10" > kiln/control/rt.cmd` reports no leaked load contexts.
-- An advanced mod: `kiln/state/hooks.json` shows your link on the right function (and `linkSlots.used` does not grow on each
+- A Native-tier mod: `kiln/state/hooks.json` shows your link on the right function (and `linkSlots.used` does not grow on each
   command), and kiln.log has no `hooks:` warning you didn't expect.
 
 ## When something isn't documented
 
 Don't guess at game internals. Read the wiki and the XML docs that ship with Kiln.Api. If a service doesn't offer what you need,
 say so instead of patching game memory, and ask for it. Wrapping one of the game's own ECS programs (`Kiln.Systems`, dev.29+) is a typed
-service, not the advanced tier: [references/world-programs.md](references/world-programs.md). Low-level hooks are for mods that opt into the advanced tier (`"advanced": true`);
+service, not the Native tier: [references/world-programs.md](references/world-programs.md). Low-level hooks are for mods that opt into the Native tier (`"native": true`, or the older `"advanced": true`);
 the short rules (kiln.hooks v2: link order, `caller()`, link slots, `hooks.json`; dev.29.19+ hooks inside another mod's DLL
 (`Hooks.Module`) and, for native plugins, the game's original code; closed DLL mods and `[late]`; EML, EMF and Enshrouded
 ModLoader notes) are in [api-hooks.md](references/api-hooks.md).
@@ -182,6 +228,6 @@ ModLoader notes) are in [api-hooks.md](references/api-hooks.md).
 **Missing API or functionality? Request it.** When Kiln has no service, event, field or block for what the mod needs, help
 the user file a request instead of building a workaround: a GitHub issue at https://github.com/frostdev-ops/kiln/issues,
 or a post in the Kiln Discord's #mod-dev (https://discord.gg/7pjr8SMTfU). Say what the mod is trying to do, which API you
-looked for, the call you would like to make (a short C# sketch helps), and the Kiln version. Requests are typically
-accepted and published in a Kiln update within a day, so the real API usually arrives sooner than a workaround would be
-finished, and it grows the framework for every mod.
+looked for, the call you would like to make (a short C# sketch helps), and the Kiln version. Requests are read by the
+Kiln developers and many ship in the next patch, so the real API often arrives sooner than a workaround would be finished, and
+it grows the framework for every mod.

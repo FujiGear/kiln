@@ -401,7 +401,7 @@ see the game unchanged. Native: in-core `kiln.ui.values` (`native/core/abi/servi
 resolve. They are on in every game since 0.2.0-dev.29, subject to their dependencies, but none has been confirmed
 in a real game by the checks above ([services/caps.md](services/caps.md#the-client-gate-dev28)).
 
-These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They need a client build with a verified build record (sigdb/builds): every offset, size and stride of the game's UI memory they read is measured on that build (a capture in its code, or a value a pattern of the feature pins), and the record's holds keep off whatever Kiln has not re-checked there ([sigport.md](sigport.md#holds)). Client builds 26430625 and, since 0.2.0-dev.32.7, 27054636; after a game update they are off until Kiln has such a record for the new build. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
+These six rows exist only on a game client, never on a dedicated server. Their hooks install on first use by a mod (including a slot snapshot read), then remain installed for the process. They need a client build with a verified build record (sigdb/builds): every offset, size and stride of the game's UI memory they read is measured on that build (a capture in its code, or a value a pattern of the feature pins), and the record's holds keep off whatever Kiln has not re-checked there ([sigport.md](sigport.md#holds)). Client builds 26430625 and, since 0.2.0-dev.32.8, 27054636 and 27063612; after a game update they are off until Kiln has such a record for the new build. Slot collection continues after its last consumer leaves. Providers run synchronously with no enforced time budget: a slow or hanging provider can freeze the game.
 
 **A provider** (`UiBarProvider`) gets the context, the item (`UiItemView`) and the value as the earlier providers left
 it, and answers `UiProviderDecision.Pass`, `.Replace(new UiBarEdit(...))` (only its non-null fields change) or
@@ -1750,26 +1750,11 @@ details) and its developer tools do. The player's setting `blurBehindMenus` (Kil
 draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
 
 ### Commands: the command browser (since 0.2.0-dev.32.4)
-By bisdat (PR #169, kiln#44). The commands of Kiln and Kiln mods (Kiln.Commands; other loaders' chat commands are not
-listed) that the server lets this player use, from kiln:commands ([services/chat.md](services/chat.md#command-browser-kilncommands)),
-in the Kiln menu's **Commands** section (`ShellSection.Commands`, Kiln's own, after Server under the rail's Game menu
-caption, the game's chat-text icon). It is on the rail only while the game is in a world (hosting or joined): the main
-menu's rail stays the six, and leaving the world while it shows shows Mods. No public API, no setting.
-
-The page (`PageCommands.cs`) has the Mods page's two panes:
-- the list: COMMANDS and the count, the search (names, aliases, descriptions and mod names; Ctrl+F and Y focus it, Esc
-  clears a term), the mod picker (All, then each mod by its display name, with counts), a line in the warning colour
-  when the server shortened its list, library rows (the owning mod's icon where this game has that Kiln mod, else
-  Kiln's emblem; `/name`; the one-line description), the range counter and **Refresh** (greyed for 2 s after each
-  request; **Retry** after no answer);
-- the framed detail: the mod's name over `/name`, the description, the aliases, each usage line with **Copy** and
-  **Use**, and the arguments as facts (`<amount> whole number 1..1000 · Optional · Default: 10`), a choice's values as
-  chips.
-
-No permission node, mod id or level appears anywhere (the mod id only groups). Server text is drawn as sent, as plain
-text, never as a widget label. Empty states: no world, a server that does not share its list ("This server doesn't
-share its command list; /help still works"), waiting, no answer (with Retry), no match. The texts are Kiln's
-(`commands.*`, in every language Kiln ships).
+The Kiln menu's **Commands** section lists the commands the server lets this player use. Player instructions are in
+[the Kiln menu](kiln-menu.md#commands-in-a-world); the channel and permission-filtered payload are in
+[services/chat.md](services/chat.md#command-browser-kilncommands). `ShellSection.Commands` is Kiln's own section, after
+Server under the rail's Game caption, and is present only in a world. Leaving the world while it is open shows Mods.
+The page adds no public API or setting; commands registered through Kiln.Commands appear without extra registration.
 
 The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
 the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
@@ -1783,8 +1768,8 @@ it takes the held line once, only into an empty, validated, focused chat editor 
 the held line and is kept. Op 3's text and revision guard, the UI-thread edit and its read-back remain the final
 authority. A disconnect, a world change and the 30 s expiry drop the held line. No native hook or ABI is added.
 
-Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), today's three-column browser shows in the
-section instead.
+Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), the section shows the three-column browser
+of 0.2.0-dev.32.4 (mods and counts, search and rows, details) instead.
 
 Not yet tried in a real game (host tests and the UI preview's shell scenes `commands`, `commands-controller`,
 `commands-shortened` and `commands-unsupported` only): the section with a real server's list, admin and non-admin
@@ -2432,8 +2417,8 @@ catch (KilnUnavailableException e)
   not. The first read schedules Kiln's two hooks for the next post-frame UI tick; it never patches on the caller's
   thread. Requests can queue while installation is pending; a refused install faults their tasks with the native
   reason. Native: kiln-core's `kiln.ui.confirm` v1
-  (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on the client build
-  the dialog was measured on (26430625) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
+  (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on a client build whose verified build record qualifies the
+  dialog (measured: sigdb `ui.confirm`, clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
   `NotSupportedException`) with kiln-core's reason.
 - **One at a time.** The game's dialog is one window, so one question shows at a time; the others wait in order, at
   most 64 waiting (every mod together; one more throws `InvalidOperationException`). A question waits while the game
@@ -2493,9 +2478,9 @@ catch (KilnUnavailableException e)
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
   `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
-  since 0.2.0-dev.32.6, 27054636; the builds and each one's values are the sigdb qualification, data checked by
-  `sigdb::qualified`) only. On 27054636 a chest, factory or altar whose lock needs an item stays closed (`Locked`): that
-  build has no client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
+  since 0.2.0-dev.32.6, 27054636; since 0.2.0-dev.32.8, 27063612; the builds and each one's values are the sigdb
+  qualification, data checked by `sigdb::qualified`) only. On 27054636 and 27063612 a chest, factory or altar whose lock
+  needs an item stays closed (`Locked`): Kiln has no measured client copy of the lock's item state there and does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
@@ -2554,6 +2539,11 @@ catch (KilnUnavailableException e)
   user group's permissions, and a required item was used on the lock (the game's own replicated data, the same the HUD
   reads). The client may lag the server by a moment, so a disagreement waits a few frames, then ends with the client's
   reason (`NotOffered`, `NoPermission`, `Locked`). Stricter than either alone, never weaker.
+- **Client capabilities.** Each kind has its own row: `ui.entity_screens.chest`, `ui.entity_screens.factory` or
+  `ui.entity_screens.altar`. All three also need `ui.entity_screens.view`, the client's own offered-interaction and
+  permission checks. `ui.entity_screens.view_item` says whether Kiln can read the client's replicated item-used state
+  of a lock (`ClientInteractionLock.itemUsed`). It is qualified only on client 26430625. Without it, a lock requiring
+  an item is refused (`Locked`) even after the server's yes; other locks still use the normal checks.
 - **Refusals** (results, as above): `NotOffered` (no interaction now, or it opens another screen or none),
   `NotAnAltar` (an altar asked for something else), `Locked`, `NoPermission`, `NotConfirmed` (the game's target selection
   refused it, with the server's words, no answer came in about 10 seconds, or its yes came later than 2 seconds after
@@ -2586,13 +2576,17 @@ catch (KilnUnavailableException e)
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
   `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
-  27054986 (since 0.2.0-dev.32.4) and client builds 26430625 and 27054636 (hosting; 27054636 since 0.2.0-dev.32.6)
-  only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 (since 0.2.0-dev.32.6) and 27063612
+  (since 0.2.0-dev.32.8), for hosting only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
   `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
+- **Client-side capability rows:** `ui.entity_screens.view` qualifies the client's own interaction offer and permission
+  checks. `ui.entity_screens.view_item` qualifies its copy of whether a lock's required item was used. Only client
+  26430625 has the latter qualification: 27054636 and 27063612 lack that measured copy, so a chest, factory or altar
+  whose lock needs an item stays closed (`Locked`), even after the server's yes.
   Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
 
-Not verified in a real game yet (static analysis of clients 26430625 and 27054636 and servers 26430253 and 27054986,
-and host tests only):
+Not verified in a real game (static analysis of clients 26430625, 27054636 and 27063612 and servers 26430253 and
+27054986, and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
 - a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
   host, near and far; the server's answer time;
@@ -2634,6 +2628,8 @@ Since 0.2.0-dev.32.2 (`KILNX033`): the widget set Kiln's menu is drawn with, for
 (`native/core/abi/services/kiln_ui_widgets.h`). Since 0.2.0-dev.32.9 the table also has `item_slot_look` (the item slot
 drawn only, for a page that handles its slots' drag and drop; managed: `UiKit.ItemSlot`) and `hint_bar_size` (the hint
 bar's size, to share a foot with a message; managed: `ui.MeasureHintBar`): check `header.size` before calling them.
+`KilnUiSlotLook` is 72 bytes: `look` is a mask of `KILN_UI_SLOT_HOVERED`, `_PRESSED`, `_FOCUSED`, `_SELECTED` and
+`_DISABLED`; `corner` draws a count or a short word on a dark plate in the bottom right.
 
 ## Working on Kiln's UI (contributors)
 

@@ -85,10 +85,12 @@ internal static unsafe class ClientSkillsNative
 }
 
 /// <summary>
-/// The local player's skill tree as the game client itself holds it, read-only: the tree's layout (every node, its
-/// position on the skill screen, its links), the player's unlocked nodes and levels, and their skill points. For a player
-/// who joined someone else's world, where <see cref="Progression"/> has no server world; it works the same on a hosting
-/// player's own client. Since 0.2.0-dev.31.13, mod API 0.2.22. Thanks XHL.
+/// The local player's skill tree as the game client itself holds it: the tree's layout (every node, its position on the
+/// skill screen, its links), the player's unlocked nodes and levels, and their skill points. Reads work for a player who
+/// joined someone else's world, where <see cref="Progression"/> has no server world, and the same on a hosting player's
+/// own client (since 0.2.0-dev.31.13, mod API 0.2.22). Since 0.2.0-dev.32.9, mod API 0.2.37, a mod can also ask the server
+/// to change the tree (<see cref="Unlock"/>, <see cref="Unlearn"/>, <see cref="ResetAll"/>), in a hosted world.
+/// Thanks XHL.
 /// </summary>
 /// <remarks>
 /// <para><b>Where it comes from.</b> The client's own world: the skill tree it loaded (with the nodes mods add) and what the
@@ -96,17 +98,19 @@ internal static unsafe class ClientSkillsNative
 /// unlock masks and levels), with the screen's skill points (spent: the game's own sum; available: total minus spent).
 /// Shadow nodes (past the game's caps, <see cref="GameTree"/>) read as the table the server sent their client.</para>
 /// <para><b>Stale.</b> What the server changes (an unlock, a respec, a level-up's points) shows on the client's next update
-/// of its player, as on the game's own screen; nothing here asks the server.</para>
+/// of its player, as on the game's own screen; reading the tree does not ask the server.</para>
 /// <para><b>Threads.</b> Any thread: every read answers from the copy of the client world's last step. The first read
 /// after a pause of 5 seconds starts the copying and answers from the previous copy (or none yet: null, empty). The reads
 /// write and send nothing.</para>
 /// <para><b>Changing the tree</b> (since 0.2.0-dev.32.9, mod API 0.2.37): <see cref="Unlock"/>, <see cref="Unlearn"/> and
-/// <see cref="ResetAll"/> send one request through the local player's own input, exactly as the game's skill screens do,
-/// hosted or joined; the server checks it and pays the Runes as for the player's own click (row
-/// <see cref="RequestCapability"/>). A server mod changes trees with <see cref="Progression"/> instead.</para>
+/// <see cref="ResetAll"/> send one request through the local player's own input, exactly as the game's skill screens do;
+/// the server checks it and pays the Runes as for the player's own click (row <see cref="RequestCapability"/>). Hosted
+/// worlds only: a joined client's request is unavailable until Kiln has a proven per-action acknowledgement for it
+/// (<see cref="CanRequest"/> is false; <c>Capabilities.Why</c> of the row says why). A server mod changes trees with <see cref="Progression"/> instead.</para>
 /// <para><b>Off.</b> <see cref="Capability"/> (<c>skills.client_view</c>) is off on a dedicated server, on a game build
-/// whose screen data sigdb does not qualify, and after a fault; then every member but <see cref="Available"/> throws
-/// <see cref="KilnUnavailableException"/> naming it.</para>
+/// whose screen data sigdb does not qualify, and after a fault; then tree reads other than <see cref="Available"/> throw
+/// <see cref="KilnUnavailableException"/> naming it. Requests have their own row, <see cref="RequestCapability"/>;
+/// <see cref="CanRequest"/> never throws.</para>
 /// </remarks>
 public static unsafe partial class ClientSkills
 {

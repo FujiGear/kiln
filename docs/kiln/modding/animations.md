@@ -18,8 +18,8 @@ Status:
   them at the default tolerance, stays within 0.12 degrees and 1.2 mm on 99% of clips (worst position 13.6 mm, on one clip of 155
   joints), and its files are about 7% larger than the game's. A creature authored in Blender and exported by its glTF exporter,
   cooked and decoded again, matches Blender's own evaluation within 0.6 mm (`tools/animcook/tests/run_blender_check.py`).
-- **Proven in a client:** a mod's own skinned held model with its own skeleton, clip and graph, drawn in a real client and
-  seen by the owner on 2026-11-11: Kiln Equipment's Sunspire, a skinned model on a 2-joint skeleton with a looping clip and a
+- **Proven in a client:** a mod's own skinned held model with its own skeleton, clip and graph, drawn in a real client
+  on 2026-11-11: Kiln Equipment's Sunspire, a skinned model on a 2-joint skeleton with a looping clip and a
   one-state graph, in a copy of `Visuals_Staff_01_Magic_Basic01`. A dedicated server does not run the graph of a held
   model; what it needs of such a model is in [models.md](models.md#on-a-dedicated-server).
 - **States added to the player's graph:** proven on a dedicated server, not yet seen in a client: see
@@ -514,8 +514,8 @@ A copied client folder also holds the models; a server skips them by their type.
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
-- `Define(PlayerAnimState)`: a state from code. It can never change the running game, and in this release it is not
-  built: the result is `Refused`, "definitions from code are not available in this build; write the state in
+- `Define(PlayerAnimState)`: definitions from code are not supported and cannot change the running game. The result
+  is `Refused`, with the reason "definitions from code are not available in this build; write the state in
   assets/player-states.json". Put your states in the file.
 
 ### Limits

@@ -12,7 +12,7 @@ Kiln build, the game build (`kiln/state/boot.json`), Windows or Proton version a
 kiln.log, and for a client it still renders and takes input.
 
 ## Targets
-| Id | Target | Machine (owner's pass) |
+| Id | Target | Machine |
 |---|---|---|
 | WS | Windows dedicated server | W (kiln-win1) |
 | WC | Windows game client | W |

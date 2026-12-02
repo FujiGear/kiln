@@ -71,9 +71,9 @@ private string Scan(CommandContext c, Player player)
   `Changed`, `Busy`, `Unsupported`. A miss never throws.
 - Writes: `TryCompareExchange<T>(entity, component, expected, desired)`, made under the engine's write gate between
   frames; `WritePolicy(component)` says whether a type can be written; `CanWrite`. In tick code it is always busy.
-- Works only on the two game builds Kiln has exact profiles for (server 26430253, client 26430625). Elsewhere
-  `IsAvailable` is false and every call answers `Unavailable` (rows `world.ecs_read`, `world.ecs_write`). Always have a
-  tick fallback: `WorldConcurrent.OrOnTick(ctx, offTick, onTick)`.
+- `WorldConcurrent.IsAvailable` (rows `world.ecs_read`, `world.ecs_write`) says whether this build has the exact profile
+  needed here. Without it every call answers `Unavailable`; [versions.md](versions.md) lists the builds Kiln is measured on.
+  Always have a tick fallback: `WorldConcurrent.OrOnTick(ctx, offTick, onTick)`.
 - Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental). First shipped in dev.29.18 with the
   `KILNX003` opt-in; neither mod nor test projects need it now. Old suppressions are harmless.
   Threading, bounds and capability checks are unchanged; unrelated experimental APIs retain their opt-ins.

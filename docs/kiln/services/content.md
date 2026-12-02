@@ -70,13 +70,13 @@ in mod load order and file-name order inside a mod. A pack follows its mod: unlo
   on the game's original value (`raiseOnly`: never below the game's value), never on what another pack, a registry edit or
   other code made of it ([registries README](../modding/registries/README.md#stages-and-conflicts)). The game's original value
   is what lies below every pack: the game's own, or, where effect replay replays a ShroudForge or EML package, the package's
-  recorded value in its place (next release: a layer of kiln.content's in a band below every pack, as the package's archive
-  value was the game's original; [registries README](../modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-since-020-dev32)).
+  recorded value in its place, as a layer of kiln.content's in a band below every pack (since 0.2.0-dev.32;
+  [registries README](../modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-since-020-dev32)).
   Two owners giving one field different values is a conflict:
   logged (`conflict: items Material_T1_Twigs.maxStackSize: pack … sets 600, bigstacks … sets 1000 (the later one wins: …)`)
   and listed in `Content.PackReport()`. A clone's definition and its own mod's later changes to it are not: the definition is
   the clone's starting value (a block writes `none` until a game VFX's name is known, then a rule writes that VFX). Nor is a
-  replayed package's stand-in and a pack or code over it (next release): the stand-in is the game's original value there, as the
+  replayed package's stand-in and a pack or code over it: the stand-in is the game's original value there, as the
   package's archive value was, and the registry's report names both. Problems (unknown field, value out of range, selector matching nothing) are
   logged per file and never stop the other entries.
 
@@ -663,7 +663,7 @@ public override void OnLoad()   // register early: the registries take them when
         Inputs = [("Kiln_Sample_FrostShard", 3), ("Material_T1_Twigs", 2)],
         Outputs = [("Kiln_Sample_FrostEdge", 1)],
         Duration = null,                                             // the template's
-        Unlock = RecipeUnlock.Always,                                // no knowledge needed (see below)
+        Unlock = RecipeUnlock.Always,                                // no knowledge needed; listed once the character picked up an ingredient (see below)
     });
 }
 ```
@@ -698,10 +698,9 @@ public override void OnLoad()   // register early: the registries take them when
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:
-  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe once the player knows one
-    of its ingredients (its rule for recipes without a requirement). A new item counts as known (it has no item
-    knowledge record, and the game treats an item without one as known: docs/re/content.md 8.4), so recipes made only
-    of new items are listed too (NewItems' Frost Mail: 4 Frost Shards). The "crafted once" query is cleared too.
+  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe only after the character
+    has picked up one of its ingredients in that world (its rule for recipes without a requirement). This applies to
+    recipes made only of new items too. The "crafted once" query is cleared too.
   - `LikeBase`: the base recipe's requirement (EMF saw a copied requirement keep a recipe hidden: some unlocks are
     tied to the original recipe).
   The server never checks knowledge (EMF), so unlocking is only about what the client lists.
@@ -1366,10 +1365,10 @@ if (materials?.PlacedBy(heldItem) is { } placed) Log.Info($"{placed.Name}: 1 {It
   trader `0xc4acc104`, the Chinese-new-year trader `0x8554479a`). A trade offer is a new recipe with
   `"station": "0xc4acc104"`; the server's craft handler checks no workshop (docs/re/content.md 8.4), so the server side
   works like any recipe; whether the trader's screen lists it is a client check.
-- **Knowledge**: nothing to do. A new item has no `ItemKnowledge` record, and an item without one counts as known
-  (docs/re/content.md 8.4; the earlier note here was wrong): requirement-less recipes whose ingredients are only new
-  items are listed (`Unlock = Always`), and names / descriptions show at once. There is no item codex; collection
-  shelves sort by `collectionInfo`, which the clone has (and `model` brings).
+- **Knowledge**: names and descriptions show at once; a new item needs no `ItemKnowledge` record for them.
+  Requirement-less recipes whose ingredients are only new items are listed once the character has picked up one
+  ingredient in that world (`Unlock = Always`). There is no item codex; collection shelves sort by `collectionInfo`,
+  which the clone has (and `model` brings).
 - C#: `ItemDefinition.Loot = new ItemLoot { Like = "...", StackMin = 2, StackMax = 4 }`,
   `Drops = [new ItemDrop("<table GUID>|like:<item>") { CountMin = 3, CountMax = 3, Chance = 1, Weight = 1 }]`.
 - `info()` / `NewContent.InfoJson()` `loot`: `{on, rolls, extended, items, getter: {count, newAtTheEnd, lootFind}}`

@@ -33,8 +33,8 @@ on an older Kiln checks `hooks == nullptr` and turns its feature off.
 ### Early plugins
 
 A plugin that exports `kiln_plugin_early` runs before sigdb and the services start (docs: [../engines/README.md](../engines/README.md)).
-Since dev.21 the core makes `kiln.hooks` v2 answer `api->service()` for such a plugin already, when the build is verified or
-the policy is `any` (the same condition as for hooks at all). The registry is ready; `scan` reads the exe file's code.
+Since dev.21 the core makes `kiln.hooks` v2 answer `api->service()` for such a plugin already, when hooks are enabled (a verified
+build, or an unverified one Kiln is allowed to run: policy `ask` answered Yes or on a dedicated server, or policy `any`). The registry is ready; `scan` reads the exe file's code.
 Links an early plugin places are ordinary links. If the start then turns out to be safe idle (no sigdb definitions), the
 service goes away again for later callers and the early links stay. `kiln-shroudforge` uses this to hand ShroudForge's
 native runtime its six engine hooks ([../shroudforge-compat.md](../shroudforge-compat.md#engine-hooks-through-kilnhooks)).
@@ -417,6 +417,15 @@ Otherwise nothing is written, there is no fallback to an unchecked patch, and th
 (102): a later attempt may succeed, and kiln.log says which threads (`checked installation refused, nothing written:
 ...`). A target that already has its detour needs no patch, so a further link goes in as with `detour_typed`. Managed
 typed hooks use only this member.
+
+The typed-safety extension (since 0.2.0-dev.29; check `header.size` for each member) lets a caller validate its own
+compiled descriptor and choose when to install:
+
+| Member | What it says |
+|---|---|
+| `validate_typed(symbol, expected_address, expected_revision, sig)` | Checks this compiled descriptor against the current resolver descriptor and original image bytes. Refuses a changed address or revision with `KILN_ERR_UNAVAILABLE`; no hook is installed. |
+| `sig_status(symbol, &address, &revision)` | Reads the current resolver, never a saved report. The revision changes when a fragment is replaced or unloaded; a missing descriptor, mismatch or unknown signature returns its reason. |
+| `typed_install_ready()` | `2`: no live world; `1`: the current authoritative or joined-client Pre thread; `0`: not now. With a live world, pace first detours over several ticks: each stops the game's other threads for its check. |
 
 **C#** (`KilnServices` `Hooks;Sigs`, advanced mods only): one generated class per descriptor,
 `Kiln.Sigs.<Area>.<Name>` (the area is the symbol's part before `/` in Pascal case; `Core` for a symbol without one).
