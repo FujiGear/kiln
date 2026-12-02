@@ -138,10 +138,16 @@ public sealed unsafe class ClientSkillRequestTests : IDisposable
         Assert.Equal(ClientSkillRequestState.Sent, req.State);
         Assert.Equal(9u, _statusId);
         Assert.False(req.IsFinal);
-        Assert.Equal((106u, 3, true), (req.Version, req.Messages, req.ConfirmedByHost));
+        Assert.Equal((106u, 3, false), (req.Version, req.Messages, req.ConfirmedByHost));
         _status.State = 3;
         Assert.Equal(ClientSkillRequestState.Consumed, req.State);
         Assert.True(req.IsFinal);
+        Assert.True(req.ConfirmedByHost);
+        _status.State = 6;
+        Assert.False(req.ConfirmedByHost);  // a superseded request can have run, including on a host
+        _status.State = 5;
+        _status.Flags = 3;
+        Assert.False(req.ConfirmedByHost);  // HOST is a source flag, not confirmation of this request
         _status.State = 42;  // a newer native state this Kiln.Skills does not know
         Assert.Equal(ClientSkillRequestState.Unknown, req.State);
         _cancelled = 1;
@@ -191,6 +197,17 @@ public sealed unsafe class ClientSkillRequestTests : IDisposable
         Backend.Current = new FakeBackend(this);  // a new backend: the table is looked up again
         Assert.False(ClientSkills.CanRequest);
         Assert.Throws<KilnUnavailableException>(() => ClientSkills.Unlearn(5));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_table_missing_a_required_callback_is_unavailable(bool missingStatus)
+    {
+        if (missingStatus) _table->GetStatus = null;
+        else _table->CancelFn = null;
+        Assert.False(ClientSkills.CanRequest);
+        Assert.Throws<KilnUnavailableException>(() => ClientSkills.Unlock(5));
     }
 
     [Fact]

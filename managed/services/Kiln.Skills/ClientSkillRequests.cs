@@ -47,13 +47,13 @@ public enum ClientSkillRequestState : uint
     /// it (or something else changed the tree at the same moment).</summary>
     Applied = 4,
 
-    /// <summary>Carried by <see cref="ClientSkills.RequestHoldMessages"/> input messages (about a second) without a
-    /// confirmation: a joined client cannot see whether the server ran it (the server does not send that back), so a
-    /// refused request (no Runes, no points) ends here. Read the tree.</summary>
+    /// <summary>Unchanged for <see cref="ClientSkills.RequestHoldMessages"/> observation steps on a joined client (ten
+    /// times that on a host), without confirmation. Despite its name, delivery and execution are unknown. It does not
+    /// permit replacing the action with another request. Read the tree.</summary>
     Delivered = 5,
 
     /// <summary>The player's own skill action replaced it in the input before it was confirmed (or the player respawned).
-    /// On a host it surely did not run; on a joined client it may have. Read the tree and ask again if needed.</summary>
+    /// It may or may not have run, including on a host if the consumed-version sample was missed. Read the tree.</summary>
     Superseded = 6,
 
     /// <summary>Still queued after <see cref="ClientSkills.RequestQueueMilliseconds"/>.</summary>
@@ -150,14 +150,21 @@ public sealed unsafe class ClientSkillRequest
     [AnyThread]
     public uint Version => Read().Version;
 
-    /// <summary>Input messages that carried it so far.</summary>
+    /// <summary>Distinct input observation steps since writing, not a count of delivered network messages.</summary>
     [AnyThread]
     public int Messages => (int)Read().Steps;
 
-    /// <summary>True when the hosted world's server confirmed it (a host): <see cref="ClientSkillRequestState.Consumed"/>
-    /// and <see cref="ClientSkillRequestState.Superseded"/> are then exact.</summary>
+    /// <summary>True only when the hosted server confirmed this request's version and its state is
+    /// <see cref="ClientSkillRequestState.Consumed"/>. Merely reading a host sample is not confirmation.</summary>
     [AnyThread]
-    public bool ConfirmedByHost => (Read().Flags & ClientSkillInputNative.FlagHost) != 0;
+    public bool ConfirmedByHost
+    {
+        get
+        {
+            var s = Read();
+            return s.State == (uint)ClientSkillRequestState.Consumed && (s.Flags & ClientSkillInputNative.FlagHost) != 0;
+        }
+    }
 
     /// <summary>Cancels the request while it is still queued (the mod's latest). A sent request cannot be called back.</summary>
     /// <returns>True when it was queued and is now <see cref="ClientSkillRequestState.Cancelled"/>.</returns>
@@ -181,8 +188,8 @@ public static unsafe partial class ClientSkills
     /// observation and the build's reflection). Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     public const string RequestCapability = "client.skill_input";
 
-    /// <summary>Input messages a request (or the player's own last skill action) must stand unchanged before Kiln goes on
-    /// without a confirmation: about a second at 60 steps a second. Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
+    /// <summary>Base observation grace (a host waits ten times this before ending unconfirmed). This is not an acknowledgement
+    /// and never permits overwriting an action. Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     public const int RequestHoldMessages = 60;
 
     /// <summary>A request still queued after this many milliseconds ends <see cref="ClientSkillRequestState.TimedOut"/>.
@@ -198,7 +205,8 @@ public static unsafe partial class ClientSkills
     /// does: through the player's own input, checked by the server (points, links). Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     /// <param name="node">The node's id (<see cref="ClientSkillNode.Id"/>); not 0.</param>
     /// <returns>Queued, or refused with the reason. Follow <see cref="ClientSkillRequest.State"/> until it is final, then
-    /// read the tree.</returns>
+    /// read the tree. Joined requests are currently unavailable: they lack a proven per-action acknowledgement path.
+    /// Hosted worlds support chaining with exact consumed-version confirmation.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is 0.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="RequestCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
@@ -302,7 +310,8 @@ internal static unsafe class ClientSkillInputNative
             var backend = Backend.Current;
             if (_found is { } found && ReferenceEquals(found.Backend, backend)) return (Table*)found.Table;
             var t = (Table*)SkillsInternals.Service(Service, Version);
-            if (t == null || t->Header.Size < (uint)sizeof(Table) || t->Submit == null) return null;
+            if (t == null || t->Header.Size < (uint)sizeof(Table) || t->Submit == null || t->GetStatus == null || t->CancelFn == null)
+                return null;
             _found = new Found(backend, (nint)t);
             return t;
         }
