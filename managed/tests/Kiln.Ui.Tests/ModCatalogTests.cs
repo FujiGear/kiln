@@ -415,6 +415,66 @@ public sealed class ModCatalogTests : IDisposable
         Assert.Equal(EngineHealth.Problem, s.Engines.Single(e => e.Kind == "shroudforge").Health);
     }
 
+    // ---- sf-remove-ghost (#bug-reports, 32.10): a ShroudForge mod switched off, then Removed in the launcher, stayed in
+    // the in-game Mods list as Off with "Switched off in ShroudForge's settings (the mod's extended.mod.json). Switch it
+    // on below." Activation keeps Kiln's copy of a mod the profile no longer lists in ShroudForge's mods folder, switched
+    // off, as the holder of its settings (kiln-manage engine_mods::place_with); the page listed it as the player's own ----
+
+    /// <summary>A ShroudForge package in ShroudForge's mods folder, with Kiln's marker when <paramref name="kilns"/>.</summary>
+    private string SfCopy(string id, bool on, bool kilns)
+    {
+        var folder = Dir("mods", id);
+        File.WriteAllText(Path.Combine(folder, "mod.json"), $$"""{"id":"{{id}}","name":"Name {{id}}","version":"1.1.0","capabilities":["patch"]}""");
+        File.WriteAllText(Path.Combine(folder, "extended.mod.json"), "{\n  \"schemaVersion\": 1,\n  \"enabled\": " + (on ? "true" : "false") + "\n}\n");
+        if (kilns)
+            File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), JsonSerializer.Serialize(new { format = 1, kind = "shroudforge", id, version = "1.1.0", hash = UtHash }));
+        return folder;
+    }
+
+    /// <summary>The launcher's receipts (kiln-manage engine_mods::Placement in kiln/state/library-placements.json) for
+    /// these folders, by the path the launcher wrote (on Linux a Linux path; the game under Proton sees Z:\...).</summary>
+    private void Receipts(params (string Path, string Id)[] copies) => Write("library-placements.json", copies.Select(c => new
+    {
+        path = c.Path, marker = new { format = 1, kind = "shroudforge", id = c.Id, version = "1.1.0", hash = UtHash },
+        files = new Dictionary<string, string> { ["mod.json"] = "x" },
+    }).ToArray());
+
+    [Theory]
+    [InlineData("hosted")]
+    [InlineData("self-hosted")]
+    public void A_removed_shroudforge_mods_switched_off_kiln_copy_is_no_row(string mode)
+    {
+        var mods = Dir("mods");
+        var kept = SfCopy("kept-off", on: false, kilns: true);        // in the profile, switched off there
+        var removed = SfCopy("altar-cleanup", on: false, kilns: true); // Removed: Kiln's copy stays, off, holding its settings
+        var spelled = SfCopy("building-tools", on: false, kilns: true);
+        var runs = SfCopy("still-on", on: true, kilns: true);          // activation could not switch it off: it runs
+        var noReceipt = SfCopy("marker-only", on: false, kilns: true); // a marker alone is no proof of Kiln's copy
+        var hand = SfCopy("hand-made", on: false, kilns: false);       // the player's own folder
+        Profile(new() { ["shroudforge"] = [new { id = "kept-off", version = "1.1.0", path = kept, enabled = false }] });
+        // the receipt of building-tools as the player's launcher wrote it on Windows (ShroudForge's verbatim spelling of
+        // its mods folder), here of another case: matched by folder and parent name
+        Receipts((kept, "kept-off"), (removed, "altar-cleanup"), (@"\\?\D:\Steam\steamapps\common\Enshrouded\MODS\building-tools", "building-tools"), (runs, "still-on"));
+        Write("shroudforge.json", new { pid = Pid, mode, menu = mode == "hosted" ? "kiln" : null, runtime = "running", modsDir = mods, startupPrepared = true });
+        SfRuntimeActive("still-on");
+        var s = Read();
+
+        Assert.DoesNotContain(s.Mods, m => m.Folder is { } f && (ModCatalog.SamePath(f, removed) || ModCatalog.SamePath(f, spelled)));
+        Assert.DoesNotContain(s.Mods, m => m.Id is "altar-cleanup" or "building-tools");
+        // the profile's own off mod keeps its row and switch
+        Assert.Equal(ModRunState.Disabled, Mod(s, "shroudforge", "kept-off").State);
+        // a copy whose switch is on runs, whatever the profile says: it shows
+        Assert.NotEqual(ModRunState.Disabled, Mod(s, "shroudforge", "still-on").State);
+        // without Kiln's receipt the folder is the player's: listed, with its switch, as before
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "marker-only").Source, Mod(s, "shroudforge", "marker-only").State));
+        Assert.Equal(("folder", ModRunState.Disabled), (Mod(s, "shroudforge", "hand-made").Source, Mod(s, "shroudforge", "hand-made").State));
+        Assert.Equal(4, s.Mods.Count(m => m.Engine == "shroudforge"));
+        // nothing on disk changed: the copy and its settings stay for the mod's return
+        Assert.True(File.Exists(Path.Combine(removed, "extended.mod.json")));
+        Assert.True(File.Exists(Path.Combine(noReceipt, ".kiln-library.json")));
+        Assert.True(Directory.Exists(hand));
+    }
+
     // ---- inbox 84: in Copy path mode a ShroudForge profile entry names Kiln's second copy under kiln/profiles/, which
     // ShroudForge never reads; the row is the copy ShroudForge runs (in <game>/mods), and a setting written there sticks ----
 

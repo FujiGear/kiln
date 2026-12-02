@@ -563,6 +563,40 @@ public sealed class SfiCatalogTests : IDisposable
         Assert.Equal(0, SfRootHits());
     }
 
+    /// <summary>sf-remove-ghost: Kiln's copy of a ShroudForge mod the profile no longer lists (Removed in the launcher), kept
+    /// switched off in the mods root as the holder of its settings (kiln-manage engine_mods::place_with), is no row in a
+    /// kiln-backend start either, unless the interpreter's record still has something to say about it (it runs, or a save
+    /// warning). A player's folder and a marker without Kiln's receipt still show.</summary>
+    [Fact]
+    public void A_removed_mods_switched_off_kiln_copy_is_no_row()
+    {
+        var removed = Package(Path.Combine(Mods, "altar-cleanup"), "altar-cleanup", on: false, marker: "shroudforge");
+        var warned = Package(Path.Combine(Mods, "warned"), "warned", on: false, marker: "shroudforge");
+        var noReceipt = Package(Path.Combine(Mods, "marker-only"), "marker-only", on: false, marker: "shroudforge");
+        Package(Path.Combine(Mods, "hand"), "hand", on: false);
+        Profile();
+        WriteRaw("library-placements.json", JsonSerializer.Serialize(new[] { removed, warned }.Select(p => new
+        {
+            path = p, marker = new { format = 1, kind = "shroudforge", id = Path.GetFileName(p), version = "1.0.0", hash = "kdh1:" + new string('0', 64) },
+            files = new Dictionary<string, string>(),
+        })));
+        SfStatus("kiln");
+        var warning = new JsonObject { ["revision"] = 1, ["trigger"] = "save-sensitive-off", ["presence"] = "not-applied", ["saveSensitive"] = true, ["text"] = "Warned is off. Do not save." };
+        WriteSfi(Record("running", [Pkg("altar-cleanup", intent: "absent", lua: "not-needed", runtime: false, epoch: null),
+            Pkg("warned", intent: "absent", lua: "not-needed", runtime: false, epoch: null, warning: warning, sensitive: true)]));
+        var s = Read();
+        Assert.DoesNotContain(s.Mods, m => m.Id == "altar-cleanup");
+        Assert.Contains("Do not save", Row(s, "shroudforge", "warned").Reason);
+        Assert.Equal("folder", Row(s, "shroudforge", "marker-only").Source);
+        Assert.Equal("folder", Row(s, "shroudforge", "hand").Source);
+        // before the interpreter has reported: no row either
+        File.Delete(Path.Combine(State, "sfi.json"));
+        SfiState.ResetForTests();
+        Assert.DoesNotContain(Read().Mods, m => m.Id is "altar-cleanup" or "warned");
+        Assert.True(File.Exists(Path.Combine(removed, "extended.mod.json")));
+        Assert.True(Directory.Exists(noReceipt));
+    }
+
     /// <summary>A planned kiln start that finds ShroudForge's own loader shows only that state: no row counts as the
     /// interpreter's, whatever a kiln record says.</summary>
     [Fact]
