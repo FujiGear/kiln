@@ -826,6 +826,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.hooks | unavailable | `kiln.hooks` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.item_costs | unavailable | `kiln.item_costs` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.items.layout | unavailable | `kiln.items.layout` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.items.received | unavailable | `kiln.items.received` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.jump | unavailable | `kiln.jump` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.knowledge | unavailable | `kiln.knowledge` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.labbot | unavailable | `kiln.labbot` | no fake: the service finds no native table, so its own Available is false and its row says offline |
