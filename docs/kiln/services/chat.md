@@ -140,6 +140,10 @@ Chat.TellRich(player, ChatText.Of("Your reward is ready: ")
   connection leaves. A Click on a line that connection was not sent, on another reader's line, past the line's action list
   or on a client-only action is dropped (one log line per connection, no text logged). A hosted world's own player clicks
   through the same handler, in-process.
+- **`/help` in pages.** A player whose client draws and clicks rich lines (`Rich | Click`) gets `/help` as pages: a header,
+  8 commands (click one to put it in the chat field), and `[< prev] [next >]` (they run `/help N`) and `[browse]` (opens the
+  Kiln menu on Commands). `/help N` shows page N for them. Everyone else (vanilla clients, other loaders, a Kiln without
+  clickable lines, the console) gets `/help` exactly as before, and `/help 2` stays an unknown command for them.
 
 ### kiln:chatlines (version 1)
 An optional channel (`required: false`, `maxMessageBytes: 32 * 1024`), opened with `kiln:chat` (the server console's start,
@@ -170,7 +174,7 @@ channel becomes ready and whenever its features change. The client side hands a 
 Tests: `Kiln.Api.Tests` `TextModelTests`, `TextParseTests`, `ChatLinesProtocolTests` (round trips, every cap, the shared byte
 vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byte, settings, prefixes, the hosted player),
 `ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine), `ChatClickServerTests` (tokens, uses, ttl,
-rates, refusals, callbacks once, the hosted click); `Kiln.Ui.Tests`
+rates, refusals, callbacks once, the hosted click, `/help` pages and the unchanged `/help`); `Kiln.Ui.Tests`
 `ChatLineActionsTests` (the client's actions, the links switch, the popup); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
 without rich chat gets the string line).
 

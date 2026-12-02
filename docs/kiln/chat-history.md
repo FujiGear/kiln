@@ -99,6 +99,7 @@ example.com"). Click it to do that; a line with several actions opens a small me
   `kiln/kiln.json`.
 - Mods' own buttons (a "[Claim]" button) run the mod's code on the server. A button that was already used, or is old,
   answers "This button has expired."
+- `/help` shows pages with `[< prev]`, `[next >]` and `[browse]` (the Kiln menu's Commands); `/help 2` jumps to page 2.
 
 Players on other clients (vanilla, other loaders) see the same lines as plain text, as before.
 
