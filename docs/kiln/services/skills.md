@@ -421,7 +421,9 @@ Skills.Lock / Respec / Grant(tree, h, points) / Points(tree, h) / State(tree, h)
   at once, with "The game is paused: this applies when you resume.", and the queued request applies at the first step after the
   pause. The attribute on the character screen moves then. In a joined game the pause menu stops nothing and it applies at once.
 - **Chat** (vanilla players too): `/talents` (trees and points), `/talents <tree>` (nodes), `/talents <tree> unlock|lock
-  <node>`, `/talents <tree> respec`. Admins: `/talents <tree> grant <points> [player]`.
+  <node>`, `/talents <tree> respec`. Admins: `/talents <tree> grant <points> [player]` (the console, admin tools, and
+  players with the game's admin bit while the row `players.admin_rights` is on; 0.2.0-dev.32.9: a tool without admin
+  rights no longer grants).
 - `side: "both"`, `clients: "mod"` (the client draws the tree from the same definition and icons).
 
 ## C (native plugins)

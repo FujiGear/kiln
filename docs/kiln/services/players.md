@@ -20,7 +20,7 @@
 | `Entity` | the player's entity: **1..16** on this build (= slot + 1); stable while they stay, reused after they leave |
 | `Name` | the platform name, as the chat and the game log show it |
 | `SteamId` | SteamID64 (from the game log); 0 when unknown |
-| `IsAdmin` | the game's own admin bit (it gates the admin client's actions). `IsAdminKnown` says whether it was readable |
+| `IsAdmin` | the game's own admin bit (it gates the admin client's actions). `IsAdminKnown` says whether it was readable. A decision on a write by it waits for the row `players.admin_rights` (0.2.0-dev.32.9: EMF's admin commands and `/talents grant` do) |
 | `Position` | `WorldPosition?` in metres (x east, y up, z north) |
 | `Permissions` | the user group's rights: `KickBan`, `AccessInventories`, `EditBase`, `EditWorld`, `ExtendBase`, `ReceiveExp` (`Can(...)`) |
 | `State` | `Joining`, `InGame`, `Leaving` |
@@ -139,7 +139,11 @@ Kiln.Players follows [the API contract](../modding/contract.md). `Players` and `
 - **Capabilities.** `kiln.players`, `kiln.progression`, `kiln.playerstate` (the core's rows) and the sigdb features
   each serves, lowered at Kiln.Players' start (the first service tick) when that table is missing;
   `players.positions` (managed, session: `Players.PositionOf` works now, pending without a server world);
-  `players.aim` (reported with them); `players.kick` and `players.bans` are Kiln.Network's rows (above).
+  `players.aim` (reported with them); `players.kick` and `players.bans` are Kiln.Network's rows (above);
+  `players.admin_rights` (0.2.0-dev.32.9, reported by the native kiln.players at its start): whether the game's admin bit
+  may decide a write. `players.admin` reads and reports the bit; EMF's admin commands and mod messages and
+  `/talents grant` give admin rights by it only while `players.admin_rights` is on. A mod that lets `IsAdmin` choose a
+  write can ask `Capabilities.Is("players.admin_rights")` the same way.
 - **Errors.** Without kiln.players the reads (`All`, `Connected`, `Count`, `Find`, `FindBySteamId`, `IsPlayer`,
   `PositionOf`, `Joined`, `Left`) throw `KilnUnavailableException` naming `kiln.players`; `PositionOf` without
   positions names `players.positions`; `Progression`'s calls name `kiln.progression`. All three are

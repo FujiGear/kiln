@@ -270,7 +270,8 @@ EMF mods register commands (`tp`, `herald.say`, `raids.status`, ...). On Kiln th
   only that player sees (`[EMF] ...`).
   - **Who may run them:** commands a mod marks for players (`EMF_COMMAND_PLAYERS`: `/home`, `/unstuck`,
     `/players`, `/sleep.status`, ...) are for everyone. Every other command is for admins only.
-  - **Admins:** players with the game's admin flag, accounts listed in `[chat] admins=0x...` in
+  - **Admins:** players with the game's admin flag while Kiln's row `players.admin_rights` is on (0.2.0-dev.32.9;
+    the same rule gives a mod message its `from.admin`), accounts listed in `[chat] admins=0x...` in
     `<configDir>/emf/emf_core.ini` (EMF's own `<game>/emf/emf_core.ini` is read when that file is missing), or
     everyone with `everyone=1`.
   - `[chat] deny=...` takes players' commands away from non-admins. Non-admins may send at most 5 commands in 10 s.

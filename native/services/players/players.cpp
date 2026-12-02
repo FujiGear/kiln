@@ -16,6 +16,7 @@
 #include <array>
 #include <atomic>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -31,6 +32,7 @@
 #include "gate_players_live.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_players.h"
+#include "services/kiln_caps.h"
 
 namespace {
 
@@ -935,6 +937,38 @@ bool kiln::players::in_game(KilnEntity entity) {
     return false;
 }
 
+// (0.2.0-dev.32.9, owner 12-01: split players.admin into the read and the writes it steers) The row players.admin_rights:
+// whether the game's admin bit may decide who makes a write. players.admin only reads and reports the bit (Player.IsAdmin,
+// class 1); a write chosen by it waits for this row, class 3 in sigdb/capabilities/players.json, so a build-record hold of
+// this name (or, later, a port that cannot prove the read's layout) keeps those writes off while the bit is still
+// reported: EMF's admin commands and mod messages (kiln-emf commands.cpp game_admin) and Kiln.Skills' /talents grant.
+// Kiln.Gameplay's zones and protected objects that let admins in are their own rows' writes (kiln.gameplay,
+// kiln.gameplay.protect). On while the bit can be read; otherwise off with players.admin's reason.
+constexpr char kAdminRightsRow[] = "players.admin_rights";
+void report_admin_rights() {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    const KilnStr row{kAdminRightsRow, sizeof(kAdminRightsRow) - 1};
+    if (L.admin) {
+        static constexpr char kOn[] = "the game's admin bit decides admin-only writes (EMF admin commands, /talents grant)";
+        caps->report(g_owner, row, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{kOn, sizeof(kOn) - 1});
+        return;
+    }
+    uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    std::string text = "players.admin is off: the game's admin bit cannot be read";
+    KilnCapRow feature{};
+    feature.size = sizeof feature;
+    if (caps->find && caps->find(KilnStr{"players.admin", 13}, &feature) == KILN_OK && feature.state == KILN_CAP_UNAVAILABLE &&
+        feature.reason != KILN_CAP_REASON_NONE && feature.reason != KILN_CAP_REASON_UNKNOWN) {
+        reason = feature.reason;
+        if (feature.text.ptr && feature.text.len) text.append(" (").append(feature.text.ptr, feature.text.len).append(")");
+    } else if (g_api->feature(KilnStr{"players.admin", 13})) {
+        reason = KILN_CAP_REASON_FAULTED;
+        text = "the game's admin bit cannot be read: hooking players/RegisterSingleton failed or its layout failed its checks";
+    }
+    caps->report(g_owner, row, KILN_CAP_UNAVAILABLE, reason, KilnStr{text.data(), text.size()});
+}
+
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
@@ -974,6 +1008,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         L.records = false;
         L.admin = false;
     }
+    report_admin_rights();
     KilnHandle h = 0;
     g_log_ok = api->subscribe_log(owner, &on_log, nullptr, &h) == KILN_OK;
     api->subscribe_world(owner, &on_world, nullptr, &h);

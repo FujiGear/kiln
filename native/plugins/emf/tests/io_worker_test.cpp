@@ -240,6 +240,15 @@ void no_disk_on_tick(const std::string& dir) {
     check(admin.find("read_config()") == std::string::npos, "commands_is_admin does not read emf_core.ini");
     const std::string chat = body_of(commands, "bool KILN_CALL on_chat_line(");
     check(!chat.empty() && chat.find("read_config()") == std::string::npos, "on_chat_line does not read emf_core.ini");
+    // (0.2.0-dev.32.9) the game's admin bit gives admin rights only while kiln.players' row players.admin_rights is on:
+    // the chat commands and the mod messages' from.admin (commands_is_admin) both decide through game_admin
+    const std::string bit = body_of(commands, "bool game_admin(uint32_t entity) {");
+    check(bit.find("p.is_admin && admin_rights_on()") != std::string::npos, "game_admin needs players.admin_rights");
+    const std::string rights = body_of(commands, "bool admin_rights_on() {");
+    check(rights.find("find(kstr(\"players.admin_rights\"), &r) == KILN_OK && r.state == KILN_CAP_AVAILABLE") != std::string::npos,
+          "admin_rights_on is the row's state, and no row is no rights");
+    check(admin.find("return game_admin(entity);") != std::string::npos && chat.find("game_admin(msg->sender.entity)") != std::string::npos,
+          "commands_is_admin and the chat path read the bit only through game_admin");
 }
 
 }  // namespace

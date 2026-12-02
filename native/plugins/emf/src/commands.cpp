@@ -228,11 +228,21 @@ void read_config() {
          n.everyone ? 1 : 0, n.deny.size(), path_utf8(f).c_str());
 }
 
+// The game's admin bit gives admin rights (commands, mod messages' from.admin) only while kiln.players' row
+// players.admin_rights is on (0.2.0-dev.32.9): players.admin is the read, which still reports the bit; a write it chooses
+// waits for this class-3 row (sigdb/capabilities/players.json), a build-record hold of it included. No row: no rights.
+bool admin_rights_on() {
+    KilnCapRow r{};
+    r.size = sizeof r;
+    return S.caps && S.caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) && S.caps->find &&
+           S.caps->find(kstr("players.admin_rights"), &r) == KILN_OK && r.state == KILN_CAP_AVAILABLE;
+}
+
 bool game_admin(uint32_t entity) {
     if (!S.players || !entity) return false;
     KilnPlayer p{};
     p.size = sizeof p;
-    return S.players->get(entity, &p) == KILN_OK && (p.flags & KILN_PLAYER_HAS_ADMIN) && p.is_admin;
+    return S.players->get(entity, &p) == KILN_OK && (p.flags & KILN_PLAYER_HAS_ADMIN) && p.is_admin && admin_rights_on();
 }
 
 // ---------------------------------------------------------------------------------------------- parsing -------

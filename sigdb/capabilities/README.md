@@ -48,8 +48,9 @@ The class follows the data flow, not the call. Unknown means 3.
 3. **Write or steering hook**, or a read that chooses a write path (ShroudLink's `plain()` deciding which `give()` runs is
    a write; ui.entity_screens.view_item's item-used byte deciding whether a locked screen opens). A read whose value a
    write row also uses stays a read when that write row lists it as an input (chat.players under chat.send;
-   players.admin, the game's admin bit, under the zones and protected objects that let admins in: kiln.gameplay and
-   kiln.gameplay.protect name it, with the decision as one of their writes).
+   players.admin, the game's admin bit, under the writes it chooses: players.admin_rights, the row EMF's admin commands
+   and mod messages and Kiln.Skills' /talents grant check in code, and the zones and protected objects that let admins
+   in, kiln.gameplay and kiln.gameplay.protect; each names it, with the decision as one of its writes).
 4. **Layout-dependent write**: a write through a struct offset or size (ItemInfo +4, DynamicAggro's size).
 
 A service row (`kiln.<service>`) carries the highest class of what its table does: an available table lets every caller
