@@ -145,6 +145,38 @@ public sealed class ApiScanSourceTests
     }
 
     [Theory]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.Value", true)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)System.Threading.Volatile.Read(ref _table).Value", true)]
+    [InlineData("new(() => { _ = Services.Get<Table>(\"kiln.lazy\", 1); return (nint)1; })", "(Table*)_table.Value", false)]
+    [InlineData("new(() => Services.Get<Table>(\"kiln.lazy\", 1) == null ? (nint)1 : (nint)2)", "(Table*)_table.Value", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.GetHashCode()", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)(_table.IsValueCreated ? 1 : 2)", false)]
+    [InlineData("new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)(_table.Value + 1)", false)]
+    [InlineData("new(() => (nint)1), _other = new(() => (nint)Services.Get<Table>(\"kiln.lazy\", 1))", "(Table*)_table.Value", false)]
+    public void Lazy_guard_requires_the_service_result_to_be_the_tested_pointer(string initializer, string pointer, bool guard)
+    {
+        var tree = CSharpSyntaxTree.ParseText($$"""
+            namespace Kiln;
+            public static unsafe class Services { public static T* Get<T>(string name, int version) where T : unmanaged => null; }
+            public static unsafe class LazySvc
+            {
+                private struct Table { public int X; }
+                private static System.Lazy<nint> _table = {{initializer}};
+                private static Table* T => {{pointer}};
+                public static bool Available => T != null;
+            }
+            """, cancellationToken: TestContext.Current.CancellationToken);
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var compilation = CSharpCompilation.Create("Kiln.LazySvc", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+        var model = compilation.GetSemanticModel(tree);
+        var available = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<PropertyDeclarationSyntax>()
+            .Single(p => p.Identifier.ValueText == "Available");
+        Assert.Equal(guard, ApiScanGuards.Read(model, available, TestContext.Current.CancellationToken) is not null);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Sources_follow_compile_removals_and_linked_release_inputs(bool underBinParent)
