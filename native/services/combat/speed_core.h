@@ -251,7 +251,7 @@ public:
             for (uint32_t j = 0; j < count; ++j)
                 if (rows[j].entity == e) {
                     const float r = clamp_rate(rows[j].rate);
-                    cs->rate[rows[j].weapon_class].store(bits(r), std::memory_order_relaxed);
+                    cs->rate[rows[j].weapon_class].store((static_cast<uint64_t>(e) << 32) | bits(r), std::memory_order_relaxed);
                     mask |= 1u << (rows[j].weapon_class - 1);
                     scaling |= r != 1.0f;
                 }
@@ -270,8 +270,12 @@ public:
         if (klass < 1 || klass > kClasses || !is_player(entity)) return 1.0f;
         for (const auto& cs : class_slots_)
             if (cs.entity.load(std::memory_order_acquire) == entity) {
-                if (cs.own[0].load(std::memory_order_relaxed) >> (klass - 1) & 1)
-                    return from_bits(cs.rate[klass].load(std::memory_order_relaxed));
+                if (cs.own[0].load(std::memory_order_relaxed) >> (klass - 1) & 1) {
+                    const uint64_t row = cs.rate[klass].load(std::memory_order_relaxed);
+                    // A worker may have read the entity just before a departure reused this slot. Read its owner
+                    // together with the rate, so that race can never apply a different player's multiplier.
+                    if (static_cast<uint32_t>(row >> 32) == entity) return from_bits(static_cast<uint32_t>(row));
+                }
                 break;
             }
         return from_bits(class_defaults_[klass].load(std::memory_order_relaxed));
@@ -304,10 +308,7 @@ private:
     struct ClassSlot {
         std::atomic<uint32_t> entity{0};
         std::atomic<uint32_t> own[1] = {0};  // bit c-1: the entity has its own row for class c
-        std::atomic<uint32_t> rate[kClasses + 1];
-        ClassSlot() {
-            for (auto& r : rate) r.store(kOneBits, std::memory_order_relaxed);
-        }
+        std::atomic<uint64_t> rate[kClasses + 1] = {};  // owner in the high word, float bits in the low word
     };
     // scaling and melee_fast from both layers (under mu_)
     void refresh_locked() {

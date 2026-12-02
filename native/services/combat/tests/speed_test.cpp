@@ -790,6 +790,27 @@ static void weapon_classes() {
     CHECK(kc::sampler::sampled(t, 12) && !kc::sampler::sampled(t, 13));
     CHECK(t.set_classes(nullptr, 0, &any) && !any && !t.scaling() && !t.melee_fast());
 
+    // A worker must never see a different player's rate when a departing player's class slot is reused.
+    {
+        RateTable concurrent;
+        const KilnActionClassRate first[] = {{1, kGreatSword, {}, 2.0f}};
+        const KilnActionClassRate second[] = {{2, kGreatSword, {}, 4.0f}};
+        std::atomic<bool> stop{false}, wrong{false};
+        std::thread reader([&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                const float r = concurrent.class_rate(1, kGreatSword);
+                if (r != 1.0f && r != 2.0f) wrong.store(true, std::memory_order_relaxed);
+            }
+        });
+        for (int i = 0; i < 100'000 && !wrong.load(std::memory_order_relaxed); ++i) {
+            concurrent.set_classes(first, 1, &any);
+            concurrent.set_classes(second, 1, &any);
+        }
+        stop.store(true, std::memory_order_relaxed);
+        reader.join();
+        CHECK(!wrong.load());
+    }
+
     // the item list carries each item's class; a bad class is refused
     ItemKinds items;
     const KilnActionItemKind list[] = {{0x51, KILN_ACTION_MELEE, kOneHandSword, {}}, {0x52, KILN_ACTION_MELEE, kGreatSword, {}},
@@ -898,6 +919,7 @@ static void class_parser() {
     CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
     bad = b, bad[0x18 + 88 + 0x54] = 10;
     CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
+    CHECK(cats.empty());  // read_classes must not mistake a partially parsed, refused registry for a usable one
     bad = b, std::memset(bad.data() + 0x18, 0, 16);
     CHECK(!parse_categories(bad.data(), bad.size(), L, &cats, &why));
     CHECK(!parse_categories(b.data(), 0x14, L, &cats, &why));

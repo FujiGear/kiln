@@ -67,6 +67,7 @@ inline bool parse_categories(const uint8_t* d, size_t n, const RegistryLayout& L
     const int64_t at = static_cast<int64_t>(L.categories) + rel;
     if (at < 0 || static_cast<uint64_t>(at) > n || count > 1024 || count > (n - static_cast<size_t>(at)) / L.elem_size)
         return *why = "the category array is outside the resource", false;
+    std::vector<Category> parsed;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t* e = d + static_cast<size_t>(at) + static_cast<size_t>(i) * L.elem_size;
         Category c;
@@ -75,10 +76,11 @@ inline bool parse_categories(const uint8_t* d, size_t n, const RegistryLayout& L
         if (!c.id) return *why = "a category has no GUID", false;
         if (c.type >= kMaxClasses) return *why = "a category's type is past Kiln's " + std::to_string(kMaxClasses) + " classes", false;
         c.klass = static_cast<uint8_t>(c.type + 1);
-        for (const Category& o : *out)
+        for (const Category& o : parsed)
             if (o.id == c.id || o.type == c.type) return *why = "two categories share an id or a type", false;
-        out->push_back(c);
+        parsed.push_back(c);
     }
+    out->swap(parsed);  // a refused registry never exposes its partial prefix to read_classes
     return true;
 }
 
