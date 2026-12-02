@@ -138,6 +138,8 @@ bash "$here/chat_offline_test.sh"
 # Issue 44: history draft, commands-only persistence policy, sensitive text, UTF-8.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/chat_history_test.cpp" -o "$out/chat_history_test"
 "$out/chat_history_test"
+# Issue 44 phase 2: rich chat lines (decoder, markup, cache, crash guard, the two hooks over a fake frame)
+bash "$here/chat_rich_test.sh"
 # Issue 44: chat-history.json's format, and its writer thread (the UI thread never waits for the disk; chat_store.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../third_party" "$here/chat_store_test.cpp" \
     -o "$out/chat_store_test"

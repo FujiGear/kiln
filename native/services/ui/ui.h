@@ -134,6 +134,12 @@ bool chat_offline_install();                       // game_install: feature chat
 KilnResult chat_offline_io(KilnUiChatSearch* io);  // Kiln.Ui's private ops 4 and 5 on the chat_search slot
 bool chat_offline_op(uint32_t operation);          // one of those ops
 
+// ---- chat_rich.cpp (GitHub issue 44 phase 2: Kiln's rich lines in the game's chat) ----
+bool chat_rich_install();        // game_install: the two mid hooks in the chat line renderer, unless switched off
+void chat_rich_after_frame();    // game's UI thread, after each UI frame: pins, crash guard, the style colours' read
+void chat_rich_exit();           // on_unload: the crash guard's marker goes
+KilnResult chat_lines_io(KilnUiChatLines* io);  // internal Kiln.Ui RichLine feed and Caps flags, NOT a game call
+
 // The window procedure's one hook point for the game's chat field (input.cpp calls it on the window thread, before
 // Kiln's own key handling). Set by chat_input_probe_install while chat history or its diagnostic runs; null otherwise,
 // and in the input.cpp host harnesses, which do not link chat_input_probe.cpp.

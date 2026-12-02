@@ -1,25 +1,49 @@
 // SPDX-License-Identifier: MIT
-// STUB of lane chat-rich-native's client seam (out/chat-design/WIRE-DECISIONS.md, "Client seam"): the same signatures, no
-// renderer behind them. Lane chat-rich-native adds the real file at this path; at merge take that file. kiln:chatlines'
-// channel code (ChatLinesNetwork) calls only Deliver and Features.
+// GitHub #44 phase 2: the client end of kiln:chatlines (out/chat-design/DESIGN.md 3 and 7; WIRE-DECISIONS.md). The channel
+// code (lane chat-rich-server, Kiln.Chat) hands every RichLine body it receives here, and asks here which features to
+// announce in Caps; Kiln.Ui (lane chat-rich-native) is the sink: it passes the bytes to kiln.ui's native renderer, which
+// decodes and checks them itself, and reads the renderer's flags back. Internal only: no mod sees it.
 namespace Kiln;
 
 internal static class ChatLinesClient
 {
-    /// <summary>The link of a line delivered in-process (a hosted world's own player: no network).</summary>
+    /// <summary>The link of a hosted world's own lines (Kiln.Chat's server runs in this process: no network peer).</summary>
     internal static readonly object Hosted = new();
 
-    /// <summary>A RichLine for this client: <paramref name="richLineBody"/> is the message body as on the wire (from the
-    /// RichLine's u32 id on); <paramref name="link"/> is the server's <see cref="NetPeer"/> or <see cref="Hosted"/>.</summary>
-    internal static void Deliver(object? link, ReadOnlySpan<byte> richLineBody)
+    /// <summary>What Kiln.Ui provides (<see cref="Sink"/>).</summary>
+    internal interface ISink
     {
-        // no renderer in this build: the line stays plain
+        bool Deliver(object? link, ReadOnlySpan<byte> richLineBody);
+        ChatClientFeatures Features(out uint changes);
     }
 
-    /// <summary>What this client's chat draws now; <paramref name="changes"/> moves whenever that changes.</summary>
+    private static ISink? _sink;
+
+    /// <summary>Set by Kiln.Ui at start (client only); null on a dedicated server or without kiln.ui.</summary>
+    internal static ISink? Sink
+    {
+        get => Volatile.Read(ref _sink);
+        set => Volatile.Write(ref _sink, value);
+    }
+
+    /// <summary>One RichLine (kiln:chatlines message 2): <paramref name="richLineBody"/> is the message's bytes after the
+    /// channel's message id, starting with the line's u32 id, exactly as received; <paramref name="link"/> the server
+    /// <see cref="NetPeer"/> it came from, or <see cref="Hosted"/> for in-process delivery. A new link forgets the old one's
+    /// lines. False: no renderer, rich lines off, or a body the renderer refused (its line then shows as plain text).
+    /// Any thread.</summary>
+    internal static bool Deliver(object? link, ReadOnlySpan<byte> richLineBody) => Sink?.Deliver(link, richLineBody) ?? false;
+
+    /// <summary>What this client's chat can show now, for Caps (kiln:chatlines message 1); <paramref name="changes"/>
+    /// moves whenever that changes (a fault, the crash guard), so the channel sends Caps again. None without a renderer.
+    /// Any thread.</summary>
     internal static ChatClientFeatures Features(out uint changes)
     {
-        changes = 0;
-        return ChatClientFeatures.None;
+        var sink = Sink;
+        if (sink is null)
+        {
+            changes = 0;
+            return ChatClientFeatures.None;
+        }
+        return sink.Features(out changes);
     }
 }

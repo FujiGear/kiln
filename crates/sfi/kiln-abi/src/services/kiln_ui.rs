@@ -19,6 +19,13 @@ pub const KILN_CRAFTMENU_VERSION: u32 = 1;
 pub const KILN_UI_AMD_UPSCALER_AUTO: i32 = 0;
 pub const KILN_UI_AMD_UPSCALER_FSR3: i32 = 1;
 pub const KILN_UI_AMD_UPSCALER_FSR4: i32 = 2;
+pub const KILN_UI_CHAT_FEATURE_CLICK: i32 = 4;
+pub const KILN_UI_CHAT_FEATURE_LINECOLOR: i32 = 2;
+pub const KILN_UI_CHAT_FEATURE_LOG: i32 = 8;
+pub const KILN_UI_CHAT_FEATURE_RICH: i32 = 1;
+pub const KILN_UI_CHAT_LINES_FEATURES: i32 = 3;
+pub const KILN_UI_CHAT_LINES_PUT: i32 = 1;
+pub const KILN_UI_CHAT_LINES_RESET: i32 = 2;
 pub const KILN_UI_CHAT_SEARCH_ROWS: i32 = 10;
 pub const KILN_UI_CHILD_ALWAYS_PADDING: i32 = 2;
 pub const KILN_UI_CHILD_AUTO_RESIZE_Y: i32 = 32;
@@ -725,6 +732,20 @@ pub struct KilnUiPointer {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiChatLines {
+    pub size: u32,
+    pub operation: u32,
+    pub link: u32,
+    pub flags: u32,
+    pub changes: u32,
+    pub data_len: u32,
+    pub data: *const u8,
+    pub reason: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnUiStatus) -> KilnResult>,
@@ -864,6 +885,7 @@ pub struct KilnUiApi {
     pub popups: Option<unsafe extern "C" fn(*mut KilnUiPopups) -> KilnResult>,
     pub window_state: Option<unsafe extern "C" fn(KilnStr, *mut KilnUiWindowState) -> bool>,
     pub claim_back: Option<unsafe extern "C" fn() -> KilnResult>,
+    pub chat_lines: Option<unsafe extern "C" fn(*mut KilnUiChatLines) -> KilnResult>,
 }
 
 #[repr(C)]
