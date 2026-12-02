@@ -98,14 +98,17 @@ internal static unsafe class ClientSkillsNative
 /// <para><b>Stale.</b> What the server changes (an unlock, a respec, a level-up's points) shows on the client's next update
 /// of its player, as on the game's own screen; nothing here asks the server.</para>
 /// <para><b>Threads.</b> Any thread: every read answers from the copy of the client world's last step. The first read
-/// after a pause of 5 seconds starts the copying and answers from the previous copy (or none yet: null, empty). Nothing here
-/// writes or sends anything: unlocking is still the game's own screen or your server half's
-/// (<see cref="Progression"/>).</para>
+/// after a pause of 5 seconds starts the copying and answers from the previous copy (or none yet: null, empty). The reads
+/// write and send nothing.</para>
+/// <para><b>Changing the tree</b> (since 0.2.0-dev.32.9, mod API 0.2.37): <see cref="Unlock"/>, <see cref="Unlearn"/> and
+/// <see cref="ResetAll"/> send one request through the local player's own input, exactly as the game's skill screens do,
+/// hosted or joined; the server checks it and pays the Runes as for the player's own click (row
+/// <see cref="RequestCapability"/>). A server mod changes trees with <see cref="Progression"/> instead.</para>
 /// <para><b>Off.</b> <see cref="Capability"/> (<c>skills.client_view</c>) is off on a dedicated server, on a game build
 /// whose screen data sigdb does not qualify, and after a fault; then every member but <see cref="Available"/> throws
 /// <see cref="KilnUnavailableException"/> naming it.</para>
 /// </remarks>
-public static unsafe class ClientSkills
+public static unsafe partial class ClientSkills
 {
     /// <summary>The capability row: the client's skill tree can be read here (sigdb feature, since 0.2.0-dev.31.13, mod
     /// API 0.2.22).</summary>

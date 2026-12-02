@@ -14,6 +14,8 @@
     <!-- Kiln.Sdk's bake (managed/Kiln.Sdk/bake) takes the game-tree nodes a mod's code defines at build: GameTreeBake.cs. -->
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />
     <InternalsVisibleTo Include="Kiln.Sdk.Tests" />
+    <!-- ClientSkillRequestTests: the kiln.client.skill_input binding byte for byte -->
+    <InternalsVisibleTo Include="Kiln.Players.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
