@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.map v2's map control (GitHub issue 178, map-178): close the world map with the game's own close, open it, read and switch the menu's tab. Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/map.md \"Closing, opening and the menu's tabs\"; proofs: native/core/tests/map_control_sigdb_test.py. One HUD menu (window HudMenuStateHolder) draws every tabbed HUD screen (InGameMenu, Map, Journal, Character, PlayerCrafting, Backpack, SkillTree, Social); its tab is a u64 in GameUiData (map/menu.tab) and tab map/tab.map calls the map menu. At the end of its frame bl = back pressed | the shown tab's key; test bl, bl decides the game's own close (the menu's state, sound, fade, then toggleHudScreen to the return screen and its UI-state reset). Kiln answers that decision (map.close), makes the game's tab-key write at the menu's tab read (map.tabs), and opens with toggleHudScreen at GameUiFrame's insertion point (map.open; ui/ConfirmFrameInsert, ui/ConfirmUiApp and ui/EntityScreenToggle are ui-confirm.json's and ui-entity-screens.json's).",
+  "comment": "kiln.map v2's map control (GitHub issue 178, map-178): close the world map with the game's own close, open it, read and switch the menu's tab. Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/map.md \"Closing, opening and the menu's tabs\"; proofs: native/core/tests/map_control_sigdb_test.py. One HUD menu (window HudMenuStateHolder) draws every tabbed HUD screen (InGameMenu, Map, Journal, Character, PlayerCrafting, Backpack, SkillTree, Social); its tab is a u64 in GameUiData (map/menu.tab) and tab map/tab.map calls the map menu. At the end of its frame bl = back pressed | the shown tab's key; test bl, bl decides the game's own close (the menu's state, sound, fade, then toggleHudScreen to the return screen and its UI-state reset). Kiln answers that decision (map.close), makes the game's tab-key write at the menu's tab read (map.tabs), and opens with toggleHudScreen at GameUiFrame's insertion point (map.open; ui/ConfirmFrameInsert, ui/ConfirmUiApp and ui/EntityScreenToggle are ui-confirm.json's and ui-entity-screens.json's). Centre and zoom (map-178-center): the map's own focus ui/MapViewFocus(view, const float2* point, bool cursor) (26430625 0xd91440, 27054636 0xdaab40, 27063612 0xdaaa30; the map's input handler calls it for a marker with the point in the map's metres, y down): it folds the zoom pivot (the game's recentre leaf), makes the view's centre fields agree, sets the base point and starts a glide from the old centre (map/view.focus_time = the UI time); the view update then glides and clamps to the map. The zoom buttons (0xd51ff0 / 0xd6aec0 / 0xd6ad70) step the index behind map/view.zoom_index (0..map/view.step_count - 1, the scales at map/view.steps), set map/view.zoom_mode = 1, map/view.zoom_time = now and map/view.zoom_from = the zoom; kiln.map calls the focus and makes the same zoom writes from its MapCanvasDraw link (map.center, map.zoom).",
   "symbols": {
     "ui/HudMenuCloseTest": {
       "comment": "The HUD menu's close decision: test bl, bl right after bl |= the tab keys' answer (26430625 0xbe9ed6, 27054636 0xbf48d8, 27063612 0xbf4878); its set branch writes the menu state's {shown 0, closing 1} (mov word [r14|r15 + 8], 0x100). kiln.map's mid sets bl = 1 for one frame to close with the game's own close. The mid's window (test, je, mov rcx [rip], lea; 18 bytes) is whole instructions with no branch into it.",
@@ -26,6 +26,43 @@
       "find": [
         {
           "pattern": "45 33 C9 41 B0 01 B2 ?? E8 ?? ?? ?? ?? 84 C0 B9 {map/tab.none:d32} BB {map/tab.inventory:d32} 41 B0 01 0F 44 D9 B2 ?? 45 33 C9 48 8B CF E8 ?? ?? ?? ?? 84 C0 B9 {map/tab.character:d32} 41 B0 01 B2 ?? 0F 45 D9 45 33 C9 48 8B CF E8 ?? ?? ?? ?? 84 C0 B9 {map/tab.crafting:d32} 41 B0 01 B2 ?? 0F 45 D9 45 33 C9 48 8B CF E8 ?? ?? ?? ?? 84 C0 B9 {map/tab.journal:d32} 41 B0 01 B2 ?? 0F 45 D9 45 33 C9 48 8B CF E8 ?? ?? ?? ?? B9 {map/tab.map:d32} 84 C0 44 0F B6 C1 B2 ?? 0F 45 D9 45 33 C9 48 8B CF E8 ?? ?? ?? ?? 84 C0 B9 {map/tab.skills:d32} 0F 45 D9"
+        }
+      ]
+    },
+    "ui/MapViewFocus": {
+      "comment": "The map view's focus on a point (26430625 0xd91440, 27054636 0xdaab40, 27063612 0xdaaa30): void(view*, const float2* point, bool cursor), point in the map's metres (x, size.z - z). Unless a pad drives the UI it calls the recentre leaf (the zoom pivot folded into the centre), writes the current centre to every centre field of the build (+0x20, +0x30, +0x1a8 and on 26430625 +0x1b0), the glide's offset (old centre - point), the base +0x30 = point (and the cursor +0x28 when `cursor`), and @ui/MapViewFocus.time. Callers: the map's input handler (a marker's locate), the marker buttons, MapCanvas on 26430625.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B D9 41 0F B6 F0 48 8B 0D ?? ?? ?? ?? 48 8B FA E8 ?? ?? ?? ?? 84 C0 75 08 48 8B CB E8 ?? ?? ?? ?? F3 0F"
+        }
+      ]
+    },
+    "@ui/MapViewFocus.time": {
+      "comment": "ui/MapViewFocus's last write: map/view.focus_time = the UI time (the glide's start, 650 ms), right before it returns.",
+      "find": [
+        {
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 74 24 40 48 8B 08 48 89 8B {map/view.focus_time:d32} 48 8B 5C 24 38 48 83 C4 20 5F C3",
+          "scope": {
+            "symbol": "ui/MapViewFocus",
+            "size": 256
+          }
+        }
+      ]
+    },
+    "@ui/MapZoomStep.fields": {
+      "comment": "The map's zoom buttons (26430625 0xd51ff0, 27054636 0xd6aec0, 27063612 0xd6ad70; the canvas input calls it): it does nothing with fewer than 2 steps (map/view.step_count, a byte), keeps the index nearest the zoom while map/view.zoom_mode is 0 (the wheel's), steps the index behind the pointer at map/view.zoom_index (u64) by one per button within 0..count - 1, sets map/view.zoom_mode = 1 and starts the zoom's animation: map/view.zoom_time = the UI time, map/view.zoom_from = the zoom (+0x10). Four parts of the one function: its head, the mode test with the scales' array map/view.steps (floats), the nearest-step write, the animation start.",
+      "find": [
+        {
+          "pattern": "48 8B 51 18 48 8B F9 48 8D 4D D7 E8 ?? ?? ?? ?? 0F B6 47 {map/view.step_count:d8} 40 32 F6 3C 01 0F 86"
+        },
+        {
+          "pattern": "38 B7 {map/view.zoom_mode:d32} 75 ?? F3 0F 10 15 ?? ?? ?? ?? 48 8D 57 {map/view.steps:d8} F3 0F 10 1D"
+        },
+        {
+          "pattern": "F3 0F 59 47 ?? F3 0F 10 4F 10 F3 0F 5C C8 0F 28 C1 0F 57 C3 F3 0F 5F C8 0F 2F D1 76 ?? 48 8B 87 {map/view.zoom_index:d32} 0F 28 D1 48 89 08"
+        },
+        {
+          "pattern": "48 8B 08 8B 47 10 48 89 4F {map/view.zoom_time:d8} 89 87 {map/view.zoom_from:d32} F2 0F 11 87 A8 01 00 00"
         }
       ]
     }
@@ -56,6 +93,27 @@
       "min_votes": 1
     },
     "map/tab.skills": {
+      "min_votes": 1
+    },
+    "map/view.focus_time": {
+      "min_votes": 1
+    },
+    "map/view.step_count": {
+      "min_votes": 1
+    },
+    "map/view.steps": {
+      "min_votes": 1
+    },
+    "map/view.zoom_index": {
+      "min_votes": 1
+    },
+    "map/view.zoom_mode": {
+      "min_votes": 1
+    },
+    "map/view.zoom_from": {
+      "min_votes": 1
+    },
+    "map/view.zoom_time": {
       "min_votes": 1
     }
   },
@@ -185,6 +243,117 @@
           }
         ],
         "runtime_requirement": "kiln.map's open (ui_map.cpp) requires one of these client SHAs as well as its anchors (toggleHudScreen, UiApp, GameUiFrame's insertion point); map_control_sigdb_test.py checks each build."
+      }
+    },
+    "map.center": {
+      "symbols": [
+        "ui/MapViewFocus",
+        "@ui/MapViewFocus.time",
+        "ui/MapCanvasDraw",
+        "ui/GameUiFrame"
+      ],
+      "constants": [
+        "map/view.size",
+        "map/view.focus_time"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.size": 56
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.size": 56
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.size": 56
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.map's centre (ui_map.cpp, CENTER) calls ui/MapViewFocus from its MapCanvasDraw link and requires one of these client SHAs and their measured values (sigdb::qualified); map_control_sigdb_test.py checks each build's focus, its callers' point and the view update that reads it."
+      }
+    },
+    "map.zoom": {
+      "symbols": [
+        "@ui/MapZoomStep.fields",
+        "ui/MapViewFocus",
+        "@ui/MapViewFocus.time",
+        "ui/MapCanvasDraw",
+        "ui/GameUiFrame"
+      ],
+      "constants": [
+        "map/view.zoom",
+        "map/view.step_count",
+        "map/view.steps",
+        "map/view.zoom_index",
+        "map/view.zoom_mode",
+        "map/view.zoom_from",
+        "map/view.zoom_time",
+        "map/view.focus_time"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.step_count": 84,
+              "map/view.steps": 64,
+              "map/view.zoom": 16,
+              "map/view.zoom_from": 568,
+              "map/view.zoom_index": 600,
+              "map/view.zoom_mode": 592,
+              "map/view.zoom_time": 8
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.step_count": 84,
+              "map/view.steps": 64,
+              "map/view.zoom": 16,
+              "map/view.zoom_from": 528,
+              "map/view.zoom_index": 560,
+              "map/view.zoom_mode": 552,
+              "map/view.zoom_time": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/view.focus_time": 416,
+              "map/view.step_count": 84,
+              "map/view.steps": 64,
+              "map/view.zoom": 16,
+              "map/view.zoom_from": 528,
+              "map/view.zoom_index": 560,
+              "map/view.zoom_mode": 552,
+              "map/view.zoom_time": 8
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.map's zoom steps (ui_map.cpp: the state's step and count, CENTER's zoom_step) require one of these client SHAs and their measured values (constants, decimal); map_control_sigdb_test.py checks the zoom buttons' writes and the view update's reads on each build."
       }
     }
   }
