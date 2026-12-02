@@ -50,59 +50,59 @@
           "kiln.internal.tickstats"
         ],
         "literals": [
-          "native/services/net/net.cpp:2339 the game channel must be mode 3 ('reliable + large')"
+          "native/services/net/net.cpp:2343 the game channel must be mode 3 ('reliable + large')"
         ]
       },
       "hooks": [
         {
           "symbol": "net/ClientReceive",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2192"
+          "at": "native/services/net/net.cpp:2196"
         },
         {
           "symbol": "net/ClientGameplayReady",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2199"
+          "at": "native/services/net/net.cpp:2203"
         },
         {
           "symbol": "net/ClientMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2206"
+          "at": "native/services/net/net.cpp:2210"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2105"
+          "at": "native/services/net/net.cpp:2109"
         },
         {
           "symbol": "net/MachineLogin",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2123"
+          "at": "native/services/net/net.cpp:2127"
         },
         {
           "symbol": "net/ReplicationEnqueue",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2132"
+          "at": "native/services/net/net.cpp:2136"
         },
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2160"
+          "at": "native/services/net/net.cpp:2164"
         },
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2175"
+          "at": "native/services/net/net.cpp:2179"
         },
         {
           "symbol": "net/SessionReceiveEntry",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2067"
+          "at": "native/services/net/net.cpp:2071"
         },
         {
           "symbol": "net/SessionReceiveNext",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2068"
+          "at": "native/services/net/net.cpp:2072"
         }
       ],
       "writes": [
@@ -155,7 +155,7 @@
             "@net.create_fields"
           ],
           "literals": [
-            "native/services/net/net.cpp:2104 resume offset 0x11 after CreateTemplateCall"
+            "native/services/net/net.cpp:2108 resume offset 0x11 after CreateTemplateCall"
           ],
           "at": "native/services/net/net.cpp:1367-1395"
         },
@@ -179,8 +179,8 @@
       ],
       "evidence": [
         "native/services/net/net.cpp:1965-1971",
-        "native/services/net/net.cpp:2094-2217",
-        "native/services/net/net.cpp:2319-2378"
+        "native/services/net/net.cpp:2098-2221",
+        "native/services/net/net.cpp:2323-2382"
       ],
       "confidence": "checked",
       "note": "also hosts Steam peer-to-peer messages (net.steam_messages, steam_api64 exports only, no game memory) and a lab transport (127.0.0.1, labPort); net/SessionFree and net/SessionAbort are captures, named here by the symbols that capture them (@net.free_call / @net.client_read, @net.abort_call)"
@@ -236,7 +236,7 @@
         {
           "symbol": "net/ClientReceive",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2192"
+          "at": "native/services/net/net.cpp:2196"
         }
       ],
       "writes": [
@@ -289,7 +289,7 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2185-2193",
+        "native/services/net/net.cpp:2189-2197",
         "native/services/net/net.cpp:1409-1437",
         "native/services/net/game.cpp:129-141",
         "native/services/net/session_io.cpp:41-57"
@@ -313,7 +313,7 @@
         {
           "symbol": "net/ClientGameplayReady",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2199"
+          "at": "native/services/net/net.cpp:2203"
         }
       ],
       "writes": [
@@ -335,7 +335,7 @@
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2197-2200",
+        "native/services/net/net.cpp:2201-2204",
         "native/services/net/net.cpp:1315-1334"
       ],
       "confidence": "checked",
@@ -357,7 +357,7 @@
         {
           "symbol": "net/ClientMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2206"
+          "at": "native/services/net/net.cpp:2210"
         }
       ],
       "writes": [
@@ -379,7 +379,7 @@
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2203-2208",
+        "native/services/net/net.cpp:2207-2212",
         "native/services/net/net.cpp:1394-1407"
       ],
       "confidence": "checked"
@@ -413,7 +413,7 @@
         "KilnNetGateInfo.caps (KILN_NET_GATE_CAN_DISCONNECT)"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2156-2159",
+        "native/services/net/net.cpp:2160-2163",
         "native/services/net/net.cpp:470-504",
         "native/services/net/game.cpp:247-258"
       ],
@@ -432,7 +432,7 @@
         {
           "symbol": "net/MachineLogin",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2123"
+          "at": "native/services/net/net.cpp:2127"
         }
       ],
       "writes": [
@@ -453,7 +453,7 @@
         "KilnNetApi.gate_release"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2120-2125",
+        "native/services/net/net.cpp:2124-2129",
         "native/services/net/net.cpp:507-567",
         "native/services/net/game.cpp:260-271"
       ],
@@ -503,14 +503,14 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/net/net.cpp:2144 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
+          "native/services/net/net.cpp:2148 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2160"
+          "at": "native/services/net/net.cpp:2164"
         }
       ],
       "writes": [
@@ -566,7 +566,7 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2139-2183",
+        "native/services/net/net.cpp:2143-2187",
         "native/services/net/net.cpp:725-763",
         "native/services/net/game.cpp:61-125"
       ],
@@ -589,7 +589,7 @@
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2175"
+          "at": "native/services/net/net.cpp:2179"
         }
       ],
       "writes": [
@@ -611,7 +611,7 @@
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2172-2179",
+        "native/services/net/net.cpp:2176-2183",
         "native/services/net/net.cpp:773-810"
       ],
       "confidence": "checked"
@@ -642,7 +642,7 @@
         "Players.Kick"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2156",
+        "native/services/net/net.cpp:2160",
         "native/services/net/net.cpp:1674-1708",
         "native/services/net/game.cpp:235-245"
       ],
@@ -683,7 +683,7 @@
         "KilnNetApi.peer_of_entity"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2150-2155",
+        "native/services/net/net.cpp:2154-2159",
         "native/services/net/game.cpp:76-101"
       ],
       "confidence": "checked",
@@ -705,12 +705,12 @@
         {
           "symbol": "net/SessionReceiveEntry",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2067"
+          "at": "native/services/net/net.cpp:2071"
         },
         {
           "symbol": "net/SessionReceiveNext",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2068"
+          "at": "native/services/net/net.cpp:2072"
         }
       ],
       "writes": [
@@ -729,12 +729,12 @@
       ],
       "evidence": [
         "native/services/net/net.cpp:789-808",
-        "native/services/net/net.cpp:2056-2081",
+        "native/services/net/net.cpp:2056-2085",
         "native/services/net/health.cpp:31-79",
         "docs/re/network.md:121-171"
       ],
       "confidence": "checked",
-      "note": "dedicated server only (kiln.net installs it when g_side is the server); config/network.json receiveBudget false or KILN_NET_RECEIVE_BUDGET=0 turns it off. Breaks the game's receive livelock of 2026-12-01 (docs/re/network.md 'The receive livelock'); below its bounds the game's loop runs unchanged"
+      "note": "dedicated server only (kiln.net installs it when g_side is the server), and only on the exact server builds its sigdb qualification names (KilnApi.feature qualified/net.receive_budget; server.d/net.json): it sets rip on the game's session thread, so a port alone never turns it on, and a new build keeps the game's own receive step until it is re-read and added. config/network.json receiveBudget false or KILN_NET_RECEIVE_BUDGET=0 turns it off. Ends the loop that never returned in the receive livelock of 2026-12-01 (docs/re/network.md 'The receive livelock'); it frees the loop, not the packet pool, so once the pool is full the session's sends can still find no packet. Below its bounds the game's loop runs unchanged"
     },
     "net.transport": {
       "kind": "sigdb-feature",
@@ -745,14 +745,14 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/net/net.cpp:2144 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
+          "native/services/net/net.cpp:2148 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2160"
+          "at": "native/services/net/net.cpp:2164"
         }
       ],
       "writes": [
@@ -808,7 +808,7 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2139-2183",
+        "native/services/net/net.cpp:2143-2187",
         "native/services/net/net.cpp:725-763",
         "native/services/net/game.cpp:61-125"
       ],
@@ -831,7 +831,7 @@
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2175"
+          "at": "native/services/net/net.cpp:2179"
         }
       ],
       "writes": [
@@ -853,7 +853,7 @@
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2172-2179",
+        "native/services/net/net.cpp:2176-2183",
         "native/services/net/net.cpp:773-810"
       ],
       "confidence": "checked"
@@ -879,7 +879,7 @@
         {
           "symbol": "net/ReplicationEnqueue",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2132"
+          "at": "native/services/net/net.cpp:2136"
         }
       ],
       "writes": [
@@ -922,7 +922,7 @@
         "KilnNetApi.entity_withheld"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2126-2134",
+        "native/services/net/net.cpp:2130-2138",
         "native/services/net/net.cpp:570-683",
         "native/services/net/net.cpp:325-355",
         "native/services/net/game.cpp:273-322"

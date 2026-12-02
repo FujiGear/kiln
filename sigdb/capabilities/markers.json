@@ -536,7 +536,7 @@
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2103"
+          "at": "native/services/net/net.cpp:2107"
         }
       ],
       "writes": [
@@ -550,13 +550,13 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2102 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2106 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2102"
+          "at": "native/services/net/net.cpp:2106"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2098-2106",
+        "native/services/net/net.cpp:2102-2110",
         "native/services/net/net.cpp:1367-1384"
       ],
       "confidence": "checked",
@@ -570,7 +570,7 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2107-2116",
+        "native/services/net/net.cpp:2111-2120",
         "sigdb/symbols/client.d/net.json:283"
       ],
       "confidence": "checked",

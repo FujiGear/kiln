@@ -2059,6 +2059,10 @@ void init_health() {
         budget = "for the dedicated server only";
     } else if (!receive_budget_wanted()) {
         budget = "off (config/network.json \"receiveBudget\": false, or KILN_NET_RECEIVE_BUDGET=0)";
+    } else if (feat("net.receive_budget") && !feat("qualified/net.receive_budget")) {
+        // It sets rip on the game's session thread: matching patterns are not enough, the loop's locks and its free were
+        // read on each exe its sigdb qualification names (server.d/net.json). Another build keeps the game's own step.
+        budget = "off: not measured on this game build (sigdb net.receive_budget's qualification)";
     } else if (feat("net.receive_budget") && sym("net/SessionReceiveEntry", &entry) && sym("net/SessionReceiveNext", &next) &&
                sym("net/SessionReceiveExit", &exit) && exit) {
         g_recv_exit = exit;

@@ -32,13 +32,13 @@ CLIENT_FRAGMENT = ROOT / "sigdb/symbols/client.d/net.json"
 # The reviewed places per server build.
 BUILDS = {
     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": {  # 27054986 (live since 2026-12-01)
-        "env": "KILN_NET_SERVER_EXE_27054986",
+        "env": "KILN_NET_SERVER_EXE_27054986", "steam": 27054986,
         "PacketPoolAlloc": 0x9DD390, "PoolAlloc": 0x549580, "OnlineAllocPacket": 0x9DD300,
         "SessionReceiveLoop": 0xA232B0, "SessionReceiveEntry": 0xA232D2, "SessionReceiveNext": 0xA232F8,
         "SessionReceiveExit": 0xA23541, "provider_receive": 0xA05FB0, "free_packet": 0x9E3680, "pool_made": 0x9DF9ED,
     },
     "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": {  # 26430253
-        "env": "KILN_NET_SERVER_EXE",
+        "env": "KILN_NET_SERVER_EXE", "steam": 26430253,
         "PacketPoolAlloc": 0x9CB760, "PoolAlloc": 0x545A00, "OnlineAllocPacket": 0x9CB6D0,
         "SessionReceiveLoop": 0xA116A0, "SessionReceiveEntry": 0xA116C2, "SessionReceiveNext": 0xA116E8,
         "SessionReceiveExit": 0xA11931, "provider_receive": None, "free_packet": None, "pool_made": 0x9CDDBD,
@@ -66,6 +66,27 @@ class Definitions(unittest.TestCase):
         for feature in ("net.transport", "net.players", "net.kick", "net.transport_take"):
             for name in f["net.packet_pool"]["symbols"] + f["net.receive_budget"]["symbols"]:
                 self.assertNotIn(name, f[feature]["symbols"], feature)
+
+    def test_the_budget_is_qualified_on_exactly_the_measured_builds(self):
+        # kiln.net installs the receive budget only where KilnApi.feature("qualified/net.receive_budget") is true: the
+        # feature on, not held, and the running exe one of its qualification's builds (sigdb::qualified). It sets rip on
+        # the game's session thread, so patterns that match on a new build are not enough: the builds are exactly the ones
+        # this test measures (ServerBuild below), and nothing about a build is compiled into kiln-net.
+        gate = self.doc["features"]["net.receive_budget"]["qualification"]
+        self.assertEqual(("server", "static"), (gate["side"], gate["level"]))
+        builds = {b["exe_sha256"]: b for b in gate["builds"]}
+        self.assertEqual(len(builds), len(gate["builds"]))
+        self.assertEqual(set(BUILDS), set(builds))
+        self.assertEqual({sha: want["steam"] for sha, want in BUILDS.items()},
+                         {sha: b["steam_build"] for sha, b in builds.items()})
+        # the feature has no constants: an entry measures the exe alone
+        self.assertNotIn("constants", self.doc["features"]["net.receive_budget"])
+        self.assertTrue(all(b.get("constants", {}) == {} for b in gate["builds"]))
+        self.assertNotIn("qualification", self.doc["features"]["net.packet_pool"])  # guarded reads: on wherever they resolve
+        import re
+        source = (ROOT / "native/services/net/net.cpp").read_text(encoding="utf-8")
+        self.assertIn('feat("qualified/net.receive_budget")', source)
+        self.assertEqual([], re.findall(r"[0-9a-f]{64}", source), "no exe SHA in kiln-net")
 
     def test_the_client_does_not_get_them(self):
         # client.d/net.json stands alone (no "extends"): a hosting client keeps the game's own receive step
