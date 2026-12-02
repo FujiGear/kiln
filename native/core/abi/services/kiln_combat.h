@@ -360,7 +360,7 @@ typedef struct KilnCombatApi {
      * game's enemy scaling re-bases the current value to its own base it is put back at its share of the maximum.
      * release: `owner`'s raise ends; the maximum falls back to the next raise or to its natural value at once. OK also
      * when the owner had none (own_target 0). release_owner (above) ends all of an owner's raises at the next Pre.
-     * get: the values; owner may be 0 (own_target 0). */
+     * get: the values of any entity with Health, players too (no raise); owner may be 0 (own_target 0). */
     KilnResult(KILN_CALL* max_health_raise)(KilnOwner owner, KilnEntity entity, int32_t at_least, KilnMaxHealth* out);
     KilnResult(KILN_CALL* max_health_release)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);
     KilnResult(KILN_CALL* max_health_get)(KilnOwner owner, KilnEntity entity, KilnMaxHealth* out);

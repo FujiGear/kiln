@@ -2111,6 +2111,7 @@ void max_health_pre() {
             ++c_mh_gone;
             continue;
         }
+        if (p.remade) LOGI("max health: entity %u: its Health_Max_Adder holds less than Kiln's share (%d < %d): the game re-made its health; raised again", e, r.adder, en->applied);
         if (p.set_current) LOGI("max health: entity %u: the game re-based its health (base %d -> %d): current %d -> %d of %d", e,
                                 en->last_base, r.base, r.current, p.current, p.natural + p.bonus);
         if (mh_carry(e, p, comp) != KILN_OK) g_mh_book.erase(e);
@@ -2119,7 +2120,7 @@ void max_health_pre() {
 }
 
 // The common start of the three functions: arguments, availability, thread. Fills out->refusal.
-KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool need_owner) {
+KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool write) {
     if (!out || out->size < sizeof(KilnMaxHealth)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
     *out = KilnMaxHealth{};
@@ -2131,8 +2132,8 @@ KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool need
     if (!g_health_ok) return refuse(KILN_MAX_HEALTH_REFUSAL_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
     if (!world() || !registry() || g_attr_state.load(std::memory_order_acquire) != 1)
         return refuse(KILN_MAX_HEALTH_REFUSAL_NO_WORLD, KILN_ERR_UNAVAILABLE);
-    if ((need_owner && !owner) || !e) return refuse(KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT);
-    if (is_player_id(e)) return refuse(KILN_MAX_HEALTH_REFUSAL_PLAYER, KILN_ERR_INVALID_ARGUMENT);
+    if ((write && !owner) || !e) return refuse(KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT);
+    if (write && is_player_id(e)) return refuse(KILN_MAX_HEALTH_REFUSAL_PLAYER, KILN_ERR_INVALID_ARGUMENT);  // get reads players
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     return KILN_OK;
 }
