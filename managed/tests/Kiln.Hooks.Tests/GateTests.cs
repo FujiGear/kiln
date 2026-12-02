@@ -56,7 +56,18 @@ public sealed class GateTests
         });
         TestMods.As(Advanced, () =>
         {
-            // past the gate: this test host is no game process, so the exe view is unavailable (not the gate's text)
+            if (OperatingSystem.IsWindows())
+            {
+                // past the gate: the Windows test host is a real PE process that ASLR relocated, so the exe view is
+                // available (a mapped ImageBase the loader rewrote is not a different build); 0x1000 is outside it
+                Assert.True(OriginalCode.Available);
+                Assert.Throws<ArgumentOutOfRangeException>(() => OriginalCode.Read(0x1000, 4));
+                Assert.Throws<KeyNotFoundException>(() => OriginalCode.FindUnique("48 8B"));
+                Assert.False(OriginalCode.TryFindUnique("48 8B", out _, out var many));
+                Assert.EndsWith("matches; narrow it", many);
+                return;
+            }
+            // past the gate: this test host is no Windows process, so the exe view is unavailable (not the gate's text)
             var read = Assert.Throws<InvalidOperationException>(() => OriginalCode.Read(0x1000, 4));
             Assert.StartsWith("OriginalCode: the exe could not be read", read.Message);
             Assert.Throws<KeyNotFoundException>(() => OriginalCode.FindUnique("48 8B"));

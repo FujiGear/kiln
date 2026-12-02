@@ -184,7 +184,9 @@ public sealed class PeCode
     public static PeCode Parse(ReadOnlySpan<byte> file, ulong loadedBase) => ParseCore(file, loadedBase, default, false);
 
     /// <summary>Like <see cref="Parse(ReadOnlySpan{byte}, ulong)"/>, requiring all mapped PE headers to match the
-    /// file before using its bytes. This detects a different executable build at the same file path.</summary>
+    /// file before using its bytes. This detects a different executable build at the same file path. The optional
+    /// header's ImageBase is the one exception: it may be the file's preferred base or <paramref name="loadedBase"/>,
+    /// because Windows writes the actual base there when ASLR relocates the image.</summary>
     public static PeCode Parse(ReadOnlySpan<byte> file, ulong loadedBase, ReadOnlySpan<byte> mappedHeaders)
         => ParseCore(file, loadedBase, mappedHeaders, true);
 
@@ -206,7 +208,7 @@ public sealed class PeCode
         if (sections == 0 || headerSize < secEnd || imageSize < headerSize || loadedBase > ulong.MaxValue - imageSize)
             throw new FormatException("invalid image or header size");
         Range(file, 0, headerSize);
-        if (verifyHeaders && (mappedHeaders.Length != headerSize || !file[..(int)headerSize].SequenceEqual(mappedHeaders)))
+        if (verifyHeaders && !HeadersMatch(file[..(int)headerSize], mappedHeaders, (int)opt + 24, preferred, loadedBase))
             throw new FormatException("the executable file headers differ from the running image");
         var secs = new List<Section>(sections);
         for (int i = 0; i < sections; ++i)
@@ -302,6 +304,17 @@ public sealed class PeCode
                 at = end;
             }
         return new PeCode(text.Va, bytes);
+    }
+
+    // When ASLR moves the image, the Windows loader writes the actual base into the mapped optional header's ImageBase.
+    // That field may hold the file's preferred base or the loaded base; every other header byte must be identical.
+    static bool HeadersMatch(ReadOnlySpan<byte> file, ReadOnlySpan<byte> mapped, int imageBaseAt, ulong preferred, ulong loadedBase)
+    {
+        if (mapped.Length != file.Length) return false;
+        ulong mappedBase = BinaryPrimitives.ReadUInt64LittleEndian(mapped[imageBaseAt..]);
+        if (mappedBase != preferred && mappedBase != loadedBase) return false;
+        return file[..imageBaseAt].SequenceEqual(mapped[..imageBaseAt]) &&
+               file[(imageBaseAt + 8)..].SequenceEqual(mapped[(imageBaseAt + 8)..]);
     }
 
     /// <summary>The bytes at <paramref name="rva"/> (relative to the image base); false outside .text.</summary>
