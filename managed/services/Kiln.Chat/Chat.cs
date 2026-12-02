@@ -318,6 +318,26 @@ public static unsafe partial class Chat
         return any;
     }
 
+    /// <summary>A notice to one player without <see cref="ServerPrefix"/>: the offline chat's own text, shown to the
+    /// player who sent it (<see cref="OfflineChat"/>). False when they are not connected or the game did not address
+    /// the line to them. Tick thread only.</summary>
+    internal static bool Notice(EntityId player, string text)
+    {
+        var t = Require();
+        Services.RequireTickThread("Chat.Notice");
+        if (player.IsNone) return false;
+        var any = false;
+        foreach (var line in Lines("", text))
+        {
+            uint delivered = 0;
+            var rc = SendRaw(t, player.Value, line, &delivered);
+            if (rc == NotFound) return false;
+            Check(rc, "Chat.Notice");
+            any |= delivered > 0;
+        }
+        return any;
+    }
+
     /// <summary>Sends a server line to this person, if they are still in the session the ref was captured in
     /// (<see cref="PlayerRef.IsOnline"/>): a ref kept across an <c>await</c> or a timer never reaches whoever has that
     /// entity slot now. Returns false when they left, or the ref has no stamped session entity (call
@@ -472,6 +492,7 @@ public static unsafe partial class Chat
             // The service fills the sender from the connection record; without one only the handle is set.
             var player = m->Sender.Entity != 0 || m->Sender.Name[0] != 0 ? Convert(&m->Sender) : null;
             var message = new ChatMessage(m->Id, player, m->Sender.Connection, text, Commands.IsCommandLine(text));
+            OfflineChat.Seen(message);  // an offline line naming no Kiln command: was anyone's? (OfflineChat.Pump)
             return Dispatch(message) ? (byte)1 : (byte)0;
         }
         catch (Exception e)

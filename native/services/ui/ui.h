@@ -127,6 +127,12 @@ void chat_input_frame_end(uintptr_t sys10);  // game's UI thread, focus and nati
 void chat_input_exit();           // on_unload: writes the history file still pending, stops its writer thread
 KilnResult chat_completion_io(KilnUiChatCompletion* io);  // internal managed snapshot/selection/replacement, NOT game call
 KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snapshot/mouse selection, NOT a game call
+int chat_env_switch(const char* name);            // an environment switch: 1 or 0, else -1 (chat_input_probe.cpp)
+bool chat_kiln_json_option(const char* key, bool fallback);  // kiln.json "ui": {key: bool}, read now (chat_setting.h)
+// ---- chat_offline.cpp (lane chat-offline: the game's own chat in an offline world) ----
+bool chat_offline_install();                       // game_install: feature chat.ui.offline, its three mid hooks
+KilnResult chat_offline_io(KilnUiChatSearch* io);  // Kiln.Ui's private ops 4 and 5 on the chat_search slot
+bool chat_offline_op(uint32_t operation);          // one of those ops
 
 // The window procedure's one hook point for the game's chat field (input.cpp calls it on the window thread, before
 // Kiln's own key handling). Set by chat_input_probe_install while chat history or its diagnostic runs; null otherwise,

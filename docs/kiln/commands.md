@@ -174,9 +174,10 @@ hosting a co-op world, or a world played offline. `Creative.Set(player, on)` doe
   `on` restores the captured entry preset values, **not** hard-coded full-strength defaults; `off` withdraws Creative's
   grant, not other owners' grants. Unknown, excluded or denied `on` requests do not mutate the set.
 - Who may: admins (the server user group's kick/ban right, or a permissions.json rule). In a world a game hosts, the
-  host's group has every right, so the host may. A world played offline has no chat: put the line in a console file
-  (`kiln/control/console/<name>.cmd` in the game folder), whose lines run as the host's character with the console's
-  rights (see "Console folder" above).
+  host's group has every right, so the host may. In a world played offline the game's chat works since
+  0.2.0-dev.32.11 ([Offline worlds](chat-history.md#offline-worlds)); a console file (`kiln/control/console/<name>.cmd`
+  in the game folder) works too, its lines run as the host's character with the console's rights (see "Console folder"
+  above).
 - What it gives (Kiln's preset): the game's building fly mode anywhere (the character lands where the flight ends),
   building outside bases and in no-build zones, near enemies and in the Shroud, free building (dismantling gives
   nothing back), tools that break blocks and terrain in one hit, no damage, health, stamina and mana kept full, water

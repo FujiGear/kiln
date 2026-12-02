@@ -797,6 +797,34 @@ internal static unsafe class UiNative
         return slot(&request) == Ok;
     }
 
+    /// <summary>What kiln.ui's offline chat says (lane chat-offline): the game said "offline session" a moment ago, and
+    /// how many lines wait.</summary>
+    internal readonly record struct ChatOfflineState(bool OfflineSession, uint Waiting);
+
+    /// <summary>The offline chat's op 4 on the chat_search slot (kiln.ui's chat_offline.h): whether Kiln.Chat can take a
+    /// line now. kiln.ui opens the game's chat offline only while this is true. Null: kiln.ui has no offline chat here
+    /// (an older kiln.ui, a game build it was not measured on, or the player switched it off).</summary>
+    internal static ChatOfflineState? ChatOfflineReady(bool ready)
+    {
+        var slot = ChatSearchSlot;
+        if (slot == null) return null;
+        var io = new ChatSearch { Size = (uint)sizeof(ChatSearch), Operation = 4, Active = ready ? 1u : 0u };
+        return slot(&io) == Ok && io.Field == 1 ? new ChatOfflineState(io.Revision == 1, io.Total) : null;
+    }
+
+    /// <summary>The offline chat's op 5: the oldest line the player sent in the game's chat of an offline world (the
+    /// game itself sends nothing there). False when none waits.</summary>
+    internal static bool ChatOfflineTake(out string text)
+    {
+        text = "";
+        var slot = ChatSearchSlot;
+        if (slot == null) return false;
+        var io = new ChatSearch { Size = (uint)sizeof(ChatSearch), Operation = 5 };
+        if (slot(&io) != Ok || io.Count != 1 || io.QueryLen == 0 || io.QueryLen > 1024) return false;
+        text = System.Text.Encoding.UTF8.GetString(io.Lines, (int)io.QueryLen);
+        return true;
+    }
+
     internal static string ChatSearchQuery(in ChatSearch snapshot)
     {
         if (snapshot.QueryLen > 256) return "";

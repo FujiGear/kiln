@@ -983,8 +983,7 @@ public static class Commands
         Entry? entry;
         lock (Lock) ByName.TryGetValue(label, out entry);
         if (entry is null)
-            return new CommandResult(label, false, false, false, $"Unknown command '{Prefix}{label}'. Type {Prefix}help for a list.",
-                Array.Empty<string>(), false);
+            return new CommandResult(label, false, false, false, UnknownText(label), Array.Empty<string>(), false);
         if (!Allowed(source, entry.Info))
             return new CommandResult(label, true, true, false, $"You may not use {Prefix}{entry.Info.Name}.", Array.Empty<string>(), false);
 
@@ -1123,10 +1122,17 @@ public static class Commands
         return !result.KeepLine;
     }
 
+    /// <summary>Kiln's answer to a command name it does not know ("Unknown command '/x'. Type /help for a list.").</summary>
+    internal static string UnknownText(string label) => $"Unknown command '{Prefix}{label}'. Type {Prefix}help for a list.";
+
+    /// <summary>The name a command line starts with (no prefix); empty for an empty line.</summary>
+    internal static string LineName(string text) =>
+        CommandLine.Tokenize(text.StartsWith(Prefix, StringComparison.Ordinal) ? text[Prefix.Length..] : text).FirstOrDefault().Text ?? "";
+
     /// <summary>The command line names no Kiln command (name or alias) and unknown commands pass through.</summary>
     internal static bool PassesThrough(string text)
     {
-        var name = CommandLine.Tokenize(text.StartsWith(Prefix, StringComparison.Ordinal) ? text[Prefix.Length..] : text).FirstOrDefault().Text ?? "";
+        var name = LineName(text);
         bool known;
         lock (Lock) known = ByName.ContainsKey(name);
         return !known && UnknownCommands == UnknownCommandPolicy.PassThrough;
