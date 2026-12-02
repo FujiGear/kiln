@@ -179,7 +179,7 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
         ammo::after(call->ammo_frame,call->groups,call->access);
         // Blueprint category10 + BuildTool3 + vanilla TerrainMaterials selects group2 before Overgrowth flags.
         // The other six groups (arrows, spells, wall, roof, vanilla Overgrowth, bait) remain untouched.
-        if(call->groups&&call->family&&!filter_selector_view(call->groups+2,call->family->materials))clear_selector_view(call->groups+2);
+        if(call->groups&&call->family&&ammo::legacy_layout()&&!filter_selector_view(call->groups+2,call->family->materials))clear_selector_view(call->groups+2);
     }
     selector_calls.pop();
 }
@@ -307,11 +307,9 @@ bool install(kiln::RawHook& hook,const char* symbol,const char* pattern,void* fu
 bool install_selector() {
     constexpr char fn_symbol[]="tools/MaterialSelector",body_symbol[]="tools/MaterialSelectorBody",done_symbol[]="tools/MaterialSelectorDone";
     uintptr_t fn=0,body=0,done=0;
-    if(api->symbol({fn_symbol,sizeof fn_symbol-1},&fn)!=KILN_OK||!fn||api->symbol({body_symbol,sizeof body_symbol-1},&body)!=KILN_OK||
-       api->symbol({done_symbol,sizeof done_symbol-1},&done)!=KILN_OK||body<=fn||body-fn>=0x40||done<=body||done-fn>=0xb3c||
-       !qualify(fn,"48 89 5C 24 08 44 88 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 90 01 00 00 33 ED 4C 8D B9 38 06 00 00 48 8B DA 44 8B F5")||
-       !qualify(body,"4C 8D B9 38 06 00 00 48 8B DA 44 8B F5")||
-       !qualify(done,"48 8B 9C 24 D0 01 00 00 48 81 C4 90 01 00 00 41 5F 41 5E 41 5D 41 5C 5F 5E 5D C3"))return false;
+    if(!api->feature||!api->feature({"qualified/ui.ammo.list",22})||
+       api->symbol({fn_symbol,sizeof fn_symbol-1},&fn)!=KILN_OK||!fn||api->symbol({body_symbol,sizeof body_symbol-1},&body)!=KILN_OK||
+       api->symbol({done_symbol,sizeof done_symbol-1},&done)!=KILN_OK||body<=fn||done<=body)return false;
     if(!selector_done_hook.install_checked(api,child,done,&selector_done,done_symbol))return false;
     if(selector_body_hook.install_checked(api,child,body,&selector_body,body_symbol))return true;
     selector_done_hook.revoke();return false;
@@ -438,17 +436,18 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     // server 27054986 (d6037fd6): TerrainConfigLookup is the same code but for addresses (the server installs only that hook)
     const bool server=build.side==KILN_SIDE_SERVER&&(std::strcmp(build.exe_sha256,"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2")==0||
         std::strcmp(build.exe_sha256,"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605")==0);
-    if(!client&&!server)return;
+    const bool ammo_client=build.side==KILN_SIDE_CLIENT&&ammo::setup_layout();
+    if(!client&&!server&&!ammo_client)return;
     child=api->owner_create({"kiln.tools.presentation",23});
     if(!child||child==parent){child=0;return;} // Never hook or revoke under the service's parent owner.
     if(hooks->subscribe_owner_retiring(child,&owner_retiring,nullptr,&retiring)!=KILN_OK){api->owner_revoke(child);child=0;return;}
-    const bool lookup_ok=install(lookup_hook,"tools/TerrainConfigLookup","4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00",reinterpret_cast<void*>(&lookup));
+    const bool lookup_ok=(client||server)&&install(lookup_hook,"tools/TerrainConfigLookup","4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00",reinterpret_cast<void*>(&lookup));
     kiln_tools_report_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,lookup_ok);
     if(client) {
         kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW,install(preview_hook,"tools/MaterialPreview","48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00",reinterpret_cast<void*>(&preview)));
         kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY,install(identity_hook,"tools/RootIdentity","48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00",reinterpret_cast<void*>(&identity)));
         const bool held_ready=held_observer.start(api,child);
-        kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,held_ready&&install_selector());
+        kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,held_ready&&ammo_client&&install_selector());
         if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER))ammo::start();
         brush_trace.reset();trace_published={}; // before the frame hook can count
         kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,held_ready&&install_brush_frame());
@@ -459,6 +458,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
             else trace_tick_handle=0;
         }
     }
+    if(ammo_client&&!client&&install_selector())ammo::start();
     if(!client) {kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,0);kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,0);}
 }
 void kiln_tools_presentation_uninstall() {

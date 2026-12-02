@@ -19,5 +19,6 @@ void stop();
 bool start();
 bool available();
 bool failed();
+bool legacy_layout();
 extern const KilnUiAmmoApi table;
 } }

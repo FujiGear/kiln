@@ -37,6 +37,7 @@ class AmmoQualification(unittest.TestCase):
         for name,rva in EXPECTED.items():
             for strategy in self.doc["symbols"].get(name,{"find":[]})["find"]:
                 hits = self.resolver.scan(parse(strategy["pattern"])[0], self.resolver.text_lo, self.resolver.text_hi, limit=100)
+                if not hits: continue # another measured build's alternative
                 self.assertEqual(hits,[rva-strategy.get("offset",0)],name)
                 print(f"{name}: one exact-build match at {rva:#x}",flush=True)
         symbols,constants,features=self.resolver.run()
@@ -47,20 +48,8 @@ class AmmoQualification(unittest.TestCase):
             self.assertEqual(constants[name]["value"],value,name)
         self.assertTrue(features["ui.ammo.list"] and features["ui.ammo.pick"] and features["ui.ammo.reveal"])
         self.assertTrue(features["ui.ammo.cursor"] and features["ui.ammo.trace"])
-        source=(ROOT/"native/services/tools/ammo_runtime.inl").read_text()
-        for name,rva in EXPECTED.items():
-            if name=="tools/MaterialSelector": continue
-            if name in ("ui/AmmoFinalizer","ui/AmmoPick"):
-                pattern=source.split(',"'+name+'","',1)[1].split('"',1)[0]
-                rx,_,length=parse(pattern)
-                self.assertIsNotNone(rx.fullmatch(self.image.img[rva:rva+length]))
-        # The two new hooks qualify the same bytes sigdb declares (their patterns are constants in the runtime).
-        for name,constant in (("ui/AmmoSelectAction","action_pattern"),("ui/AmmoListDraw","draw_pattern")):
-            text=source.split("constexpr char "+constant+"[]=",1)[1].split(";",1)[0]
-            pattern="".join(re.findall(r'"([^"]*)"',text))
-            self.assertEqual(pattern,self.doc["symbols"][name]["find"][0]["pattern"],name)
-            rx,_,length=parse(pattern)
-            self.assertIsNotNone(rx.fullmatch(self.image.img[EXPECTED[name]:EXPECTED[name]+length]),name)
+        # The complete sync contract is now in sigdb, with per-build field captures, not copied into C++.
+        self.assertIn("{ui/ammo.group_selected:d32}",self.doc["symbols"]["ui/AmmoSelectAction"]["find"][0]["pattern"])
 
     def test_request_convergence_and_no_hidden_call_patch(self):
         image=self.image.img
@@ -76,7 +65,7 @@ class AmmoQualification(unittest.TestCase):
         self.assertEqual(bytes(image[0x40c198:0x40c1a7]),bytes.fromhex('8b82980000004289841940060000c3'))
         source=(ROOT/"native/services/tools/hooks/presentation.cpp").read_text()
         # the selector's two halves are mid hooks inside it (install_selector), never a detour on its entry
-        self.assertEqual(source.count('held_ready&&install_selector()'),1)
+        self.assertEqual(source.count('held_ready&&ammo_client&&install_selector()'),1)
         self.assertNotIn('selector_hook',source)
         self.assertIn('"tools/MaterialSelectorBody"',source);self.assertIn('"tools/MaterialSelectorDone"',source)
         self.assertNotIn('0x40f046',source)

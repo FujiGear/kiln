@@ -281,8 +281,33 @@ Static qualification and portable fixtures do not establish actual menu renderin
 
 #### HUD ammunition and spell lists on the same selector (0.2.0-dev.30.6, `kiln.ui.ammo`) **[dec]**
 
-Static qualification on the exact client 26430625 (`5d9ef2f1…`), read-only; no client run. Served by kiln-tools as
-`kiln.ui.ammo` (`native/core/abi/services/kiln_ui_ammo.h`; managed `Ui.AmmoList`).
+Static qualification on clients 26430625 (`5d9ef2f1…`), 27054636 (`9dc2f50d…`) and 27063612 (`20f1d447…`), read-only;
+no client run. Served by kiln-tools as `kiln.ui.ammo` (`native/core/abi/services/kiln_ui_ammo.h`; managed `Ui.AmmoList`).
+
+Issue 176 re-port: the newer clients grew the selector's inline row buffer. The header and 24-byte row contract are
+unchanged, but the group stride is `0xa20` instead of `0x648`: selected index `0xa00` (was `0x628`), valid byte `0xa08`
+(was `0x630`), mode `0xa10` (was `0x638`), pending item/version `0xa14/0xa18` (was `0x63c/0x640`), active group after
+seven groups `0x46e0` (was `0x2bf8`). All are captured by sigdb, not new literals in the adapter. The selector mids stay
+at entry `+0x23/+0xa8a`, with unchanged RCX/RDX/R8 inputs, RSI group identity and RSP pairing; the return paths and
+switch targets are checked on each image. Unrelated tool adapters retain their old qualification.
+
+| Seam | 26430625 | 27054636 | 27063612 |
+|---|---|---|---|
+| Selector builder | `0x40e5d0` | `0x413780` | `0x413780` |
+| Finalizer / pick | `0x40dfe0 / 0x40c150` | `0x413190 / 0x411300` | `0x413190 / 0x411300` |
+| Cycle / selection sync | `0x40c320 / 0x40cf00` | `0x4114d0 / 0x4120b0` | `0x4114d0 / 0x4120b0` |
+| Absolute / cycle pick returns | `0x3afa7a / 0x3afb07` | both `0x3b441b` | both `0x3b441b` |
+| HUD watcher / reveal read | `0xb35d7d / 0xbe603f` | `0xb3c6cd / 0xbf082f` | `0xb3c66d / 0xbf07cf` |
+
+On the newer clients the absolute and relative user wishes converge before one native pick call; the automatic
+`SelectInventoryStockItemEvent` wish still has its own return, `0x2bfc66`. The groups stay at play data `+0x14fd0` and
+the stock-cycle count at `+0x2fe8`; the reveal timestamp moved from `+0x31b48` to `+0x320b0`. The two timestamp captures
+and three independent groups captures agree. `ammo_builds_test.py` checks every applicable pattern is unique, all
+six newer-client direct pick calls (seven on the old client), both wrapping cycle directions, and the unchanged
+catalog/backpack contracts. `ammo_layout.cpp` exercises Replace rows, picks both ways and an updated consumable count
+with the expanded layout. The ABI fingerprint pass agrees across builds for the finalizer and selection sync; its
+jump-table/truncation limits mean it is not a complete proof for the builder, pick or HUD draw, whose relevant paths
+are checked by the disassembly tests. The details below describe the original client unless stated otherwise.
 
 - The existing builder `0x40e5d0` is extended (no second hook on it; its two halves are mid hooks inside it since 0.2.0-dev.31.13, 1.2.2). Mod rows enter only as owned copies of a
   published snapshot; the builder never calls managed code.

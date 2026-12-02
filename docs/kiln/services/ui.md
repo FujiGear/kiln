@@ -375,6 +375,14 @@ existing checked list-builder chain, client only. Managed: `Ui.AmmoList` (Kiln.U
 [../ui.md](../ui.md#the-huds-ammunition-and-spell-lists-020-dev306). Capabilities `ui.ammo.list` and `ui.ammo.pick`
 ([caps.md](caps.md)). The game's hooks read only owned immutable snapshots; nothing calls into a mod from a hook.
 
+Issue 176 restores this adapter on client builds **27054636 and 27063612**, alongside 26430625. The selector's
+expanded inline storage moved its stride and selection fields; the adapter now reads those from the build's sigdb
+captures and requires the measured `qualified/ui.ammo.list` and `qualified/ui.ammo.pick` contracts. Both direct
+selection and scrolling use the newer clients' shared native pick call, including the HUD reveal. This does not
+re-enable unrelated building-tool presentation adapters. Qualification is static plus host fixtures, not an in-game
+confirmation. The provider still owns spell counts and item swaps: publish the updated count after a cast, and handle
+`Ui.AmmoList.Picked` to perform the storage swap; the selector itself moves no items.
+
 | Member | Thread | What it does |
 |---|---|---|
 | `publish(owner, KilnUiAmmoPublish*)` | client main / UI | Copies up to 64 `KilnUiAmmoRow` rows (`item`, shown `count`, `flags` 0, `row`: the publisher's key, echoed in picks) for one kind (`KUA_KIND_ARROW` 1, `KUA_KIND_SPELL` 2) with `KUA_MODE_APPEND` 1 or `KUA_MODE_REPLACE` 2; `KUA_MODE_GAME` 0 clears. `serial` and `session` must be the context's. `KILN_ERR_INVALID_ARGUMENT`: a malformed, duplicate or unknown item (not of that kind in the client's catalog), more than 64 rows, a stale serial or session; `KUA_ERR_BUSY` (200): another owner holds the kind; `KILN_ERR_NOT_FOUND`: no context yet; `KILN_ERR_UNAVAILABLE`: the row is off. A `REPLACE` snapshot is also drawn over the game's newer builds of its list in the same client session, generation, local player and held item, as if made for them, until the owner publishes or clears that kind again, retires, or the world stops, at most 1 s from the first such build; then the game's own rows show until the next publication, and `kiln.log` says so once at info level (`ui.ammo: the spell list shows the game's own rows: ...`). `APPEND` snapshots apply to their own serial only (since 0.2.0-dev.31.21, GitHub issue 151). |

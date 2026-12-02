@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1579,
-    "constants": 1510,
+    "symbols": 1581,
+    "constants": 1517,
     "features": 360
   },
   "features": {
@@ -314,7 +314,7 @@
     "ui.ammo.cursor": true,
     "ui.ammo.list": true,
     "ui.ammo.pick": true,
-    "ui.ammo.reveal": false,
+    "ui.ammo.reveal": true,
     "ui.ammo.trace": true,
     "ui.character_preview_backend": true,
     "ui.chest.buttons": true,
@@ -1157,7 +1157,9 @@
     "types/ProgramRunner": "0x9b5750",
     "ui/ActionRow": "0xcffcb0",
     "ui/ActionRowEnd": "0xcffe9c",
+    "ui/AmmoCycle": "0x4114d0",
     "ui/AmmoCycleEventCount": "0x2bffd7",
+    "ui/AmmoCycleReturn": "0x3b441b",
     "ui/AmmoCycleWatch": "0xb3c6cd",
     "ui/AmmoEventWishReturn": "0x2bfc66",
     "ui/AmmoFinalizer": "0x413190",
@@ -1167,6 +1169,7 @@
     "ui/AmmoListRevealRead": "0xbf082f",
     "ui/AmmoPick": "0x411300",
     "ui/AmmoSelectAction": "0x4120b0",
+    "ui/AmmoSelectReturn": "0x3b441b",
     "ui/CenterMessagePush": "0xdac370",
     "ui/ChestFooter": "0xc47850",
     "ui/ChestWindow": "0xba7ca0",
@@ -2623,6 +2626,14 @@
     "types/events.map": "0xe189b8",
     "types/events.streams": "0x7b9e58",
     "ui/ammo.cycle_count": "0x2fe8",
+    "ui/ammo.group_active": "0x46e0",
+    "ui/ammo.group_mode": "0xa10",
+    "ui/ammo.group_selected": "0xa00",
+    "ui/ammo.group_stride": "0xa20",
+    "ui/ammo.group_valid": "0xa08",
+    "ui/ammo.groups": "0x14fd0",
+    "ui/ammo.pending_item": "0xa14",
+    "ui/ammo.pending_version": "0xa18",
     "ui/ammo.reveal_time": "0x320b0",
     "ui/balancing.rootData": "0x20",
     "ui/balancing.waterChargeAmount": "0xfc",
@@ -6920,6 +6931,8 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@ui/AmmoGroupLayout": "static",
+        "@ui/AmmoPickLayout": "static",
         "tools/BrushQuery": "static",
         "tools/BrushQueryFrame": "static",
         "tools/MaterialPreview": "static",
@@ -6928,9 +6941,9 @@
         "tools/MaterialSelectorDone": "static",
         "tools/RootIdentity": "static",
         "tools/TerrainConfigLookup": "static",
-        "ui/AmmoCycle": "unresolved",
+        "ui/AmmoCycle": "static",
         "ui/AmmoCycleEventCount": "static",
-        "ui/AmmoCycleReturn": "unresolved",
+        "ui/AmmoCycleReturn": "static",
         "ui/AmmoCycleWatch": "static",
         "ui/AmmoEventWishReturn": "static",
         "ui/AmmoFinalizer": "static",
@@ -6940,11 +6953,18 @@
         "ui/AmmoListRevealRead": "static",
         "ui/AmmoPick": "static",
         "ui/AmmoSelectAction": "static",
-        "ui/AmmoSelectReturn": "unresolved"
+        "ui/AmmoSelectReturn": "static"
       },
       "constants": {
         "ui/ammo.cycle_count": "static",
-        "ui/ammo.groups": "unresolved",
+        "ui/ammo.group_active": "static",
+        "ui/ammo.group_mode": "static",
+        "ui/ammo.group_selected": "static",
+        "ui/ammo.group_stride": "static",
+        "ui/ammo.group_valid": "static",
+        "ui/ammo.groups": "static",
+        "ui/ammo.pending_item": "static",
+        "ui/ammo.pending_version": "static",
         "ui/ammo.reveal_time": "static"
       },
       "features": {
@@ -6956,15 +6976,8 @@
         "ui.ammo.cursor": "static",
         "ui.ammo.list": "static",
         "ui.ammo.pick": "static",
-        "ui.ammo.reveal": "unresolved",
+        "ui.ammo.reveal": "static",
         "ui.ammo.trace": "static"
-      },
-      "unresolved": {
-        "ui.ammo.reveal": "needs ui/AmmoCycle, ui/AmmoCycleReturn, ui/AmmoSelectReturn, ui/ammo.groups",
-        "ui/AmmoCycle": "ui/AmmoCycle.find[0]: 0 matches",
-        "ui/AmmoCycleReturn": "ui/AmmoCycleReturn.find[0]: 0 matches",
-        "ui/AmmoSelectReturn": "ui/AmmoSelectReturn.find[0]: 0 matches",
-        "ui/ammo.groups": "1 captures, need 3"
       }
     },
     "tools_area": {

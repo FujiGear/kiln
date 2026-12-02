@@ -25,6 +25,8 @@ uint64_t KILN_CALL world_session(uint32_t){return 0;}
 KilnResult KILN_CALL entity_open(KilnOwner,uint64_t,uint32_t,uint64_t,KilnEntity,KilnObjectRef*){return KILN_ERR_UNAVAILABLE;}
 KilnResult KILN_CALL snapshot(KilnOwner,const KilnObjectRef*,uint32_t,void*,uint32_t,uint32_t*){return KILN_ERR_UNAVAILABLE;}
 bool drained=false,observer_tick=false,observer_world=false;
+const char* reported_sha="5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+bool expanded=false;
 unsigned hook_retirements=0,owner_retirements=0;
 std::string text(KilnStr s) {return {s.ptr,s.len};}
 void record(const char* s) {events.emplace_back(s);}
@@ -37,7 +39,7 @@ void bytes(const char* name,uintptr_t address,const char* pattern) {
 }
 KilnResult KILN_CALL build(KilnBuildInfo* out) {
     *out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->verified=1;out->hooks_enabled=1;
-    std::strcpy(out->exe_sha256,"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77");return KILN_OK;
+    std::strcpy(out->exe_sha256,reported_sha);return KILN_OK;
 }
 const void* KILN_CALL service(KilnStr name,uint32_t) {
     const auto s=text(name);if(s==KILN_HOOKS_SERVICE)return &hooks;if(s==KILN_CLIENT_SERVICE)return &client;if(s==KILN_WORLD_SERVICE)return &world_service;return nullptr;
@@ -61,7 +63,7 @@ KilnResult KILN_CALL raw(KilnOwner owner,uintptr_t target,const KilnHookOrder*,v
     *original=reinterpret_cast<void*>(target);*out=target;return KILN_OK;
 }
 KilnResult KILN_CALL mid(KilnOwner owner,uintptr_t target,const KilnHookOrder*,KilnMidFn,void*,KilnHandle* out,uint32_t* unchecked) {
-    CHECK(owner==child);CHECK(observer_tick&&observer_world);hooked.push_back(target);
+    CHECK(owner==child);CHECK(expanded||(observer_tick&&observer_world));hooked.push_back(target);
     bool known=false;
     for(const auto& [name,address]:addresses)if(address==target&&name!="frame prefix"){events.push_back(name);known=true;}
     CHECK(known);*out=target;*unchecked=0;return KILN_OK;
@@ -73,12 +75,17 @@ KilnResult KILN_CALL revoke_hooks(KilnOwner owner) {
     ++hook_retirements;record("presentation hooks retired");return KILN_OK;
 }
 void KILN_CALL revoke_owner(KilnOwner owner) {CHECK(owner==child&&hook_retirements==1);++owner_retirements;record("presentation owner retired");}
-bool KILN_CALL feature(KilnStr name) {return text(name)=="world.lifecycle";}
+bool KILN_CALL feature(KilnStr name) {return text(name)=="world.lifecycle"||text(name)=="qualified/ui.ammo.list"||text(name)=="qualified/ui.ammo.pick";}
+KilnResult KILN_CALL constant(KilnStr name,int64_t* out) {
+    const std::map<std::string,int64_t> values{{"ui/ammo.group_stride",expanded?0xa20:0x648},{"ui/ammo.group_selected",expanded?0xa00:0x628},
+        {"ui/ammo.group_valid",expanded?0xa08:0x630},{"ui/ammo.group_active",expanded?0x46e0:0x2bf8}};
+    const auto i=values.find(text(name));if(i==values.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
+}
 KilnResult KILN_CALL world(KilnOwner owner,KilnWorldEventFn,void*,KilnHandle* out) {
     CHECK(owner==parent||owner==child);*out=owner==parent?1:3;
     if(owner==child){observer_world=true;record("held world");}return KILN_OK;
 }
-KilnResult KILN_CALL tick(KilnOwner owner,int32_t phase,KilnTickFn,void*,KilnHandle* out) {CHECK(owner==parent&&phase==KILN_TICK_PRE);*out=2;return KILN_OK;}
+KilnResult KILN_CALL tick(KilnOwner owner,int32_t phase,KilnTickFn,void*,KilnHandle* out) {CHECK((owner==parent||(expanded&&owner==child))&&phase==KILN_TICK_PRE);*out=2;return KILN_OK;}
 KilnResult KILN_CALL unsubscribe(KilnHandle handle) {
     if(handle==3){CHECK(drained);observer_world=false;record("held world stopped");}return KILN_OK;
 }
@@ -132,8 +139,9 @@ extern "C" bool kiln_tools_payment_install(const KilnApi*,KilnOwner) {fixture::r
 extern "C" void kiln_tools_payment_uninstall() {CHECK(fixture::drained);fixture::record("stop payment");}
 bool kiln_tools_history_install(const KilnApi*,KilnOwner) {fixture::record("history");return true;}
 void kiln_tools_history_uninstall() {CHECK(fixture::drained);fixture::record("stop history");}
-int main() {
+int main(int argc,char** argv) {
     using namespace fixture;
+    if(argc>1){reported_sha=argv[1];expanded=true;}
     bytes("tools/TerrainConfigLookup",0x10000,"4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00");
     bytes("tools/MaterialPreview",0x20000,"48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00");
     bytes("tools/RootIdentity",0x30000,"48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00");
@@ -158,10 +166,10 @@ int main() {
     client.on_client_thread=&client_thread;client.client_world=&client_world;
     KilnApi host{};host.size=sizeof host;host.abi_version=KILN_ABI_VERSION;host.register_service=&register_service;
     host.service=&service;host.build_info=&build;host.symbol=&symbol;host.owner_create=&owner_create;host.owner_revoke=&revoke_owner;
-    host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
+    host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
     info.on_ready(nullptr);
-    for(auto id:{KILN_TOOL_HOOK_MATERIAL_LOOKUP,KILN_TOOL_HOOK_SELECTOR_BUILDER,KILN_TOOL_HOOK_PREVIEW,KILN_TOOL_HOOK_BRUSH_PICKER,KILN_TOOL_HOOK_IDENTITY})CHECK(kiln_tools_hook_installed(id));
+    for(auto id:{KILN_TOOL_HOOK_MATERIAL_LOOKUP,KILN_TOOL_HOOK_SELECTOR_BUILDER,KILN_TOOL_HOOK_PREVIEW,KILN_TOOL_HOOK_BRUSH_PICKER,KILN_TOOL_HOOK_IDENTITY})CHECK(kiln_tools_hook_installed(id)==!expanded);
     // XHL, 2026-11-25: kiln-tools hooked the selector's entry when it loaded, 4 s before Building Tools scans for it, so its
     // full material list and partial area actions stayed off. The selector's two halves are inside the function now.
     CHECK(bt_finds_stocks());
@@ -169,12 +177,20 @@ int main() {
     CHECK(position("impact")<position("area")&&position("area")<position("carve"));
     CHECK(position("carve")<position("payment")&&position("payment")<position("history"));
     CHECK(position("history")<position("presentation child"));
-    CHECK(position("retiring subscription")<position("tools/TerrainConfigLookup"));
-    CHECK(position("tools/TerrainConfigLookup")<position("tools/MaterialPreview"));
-    // the second half first: a call already inside the body when they go in finds no first half and stays the game's
-    CHECK(position("held Post")<position("tools/MaterialSelectorDone")&&position("tools/MaterialSelectorDone")<position("tools/MaterialSelectorBody"));
-    CHECK(position("tools/MaterialSelectorBody")<position("tools/BrushQueryFrame"));
-    CHECK(position("tools/MaterialSelectorBody")<position("ui/AmmoFinalizer")&&position("ui/AmmoFinalizer")<position("ui/AmmoPick"));
+    if(!expanded) {
+        CHECK(position("retiring subscription")<position("tools/TerrainConfigLookup"));
+        CHECK(position("tools/TerrainConfigLookup")<position("tools/MaterialPreview"));
+        // the second half first: a call already inside the body when they go in finds no first half and stays the game's
+        CHECK(position("held Post")<position("tools/MaterialSelectorDone")&&position("tools/MaterialSelectorDone")<position("tools/MaterialSelectorBody"));
+        CHECK(position("tools/MaterialSelectorBody")<position("tools/BrushQueryFrame"));
+        CHECK(position("tools/MaterialSelectorBody")<position("ui/AmmoFinalizer")&&position("ui/AmmoFinalizer")<position("ui/AmmoPick"));
+    } else {
+        KilnUiAmmoContext context{};context.size=sizeof context;
+        CHECK(kiln_tools_ammo_api()->context(child,KUA_KIND_SPELL,&context)!=KILN_ERR_UNAVAILABLE);
+        CHECK(hooked.size()==4); // only the selector mids, finalizer and pick, never unrelated legacy tool hooks
+        CHECK(position("tools/MaterialSelectorDone")<position("tools/MaterialSelectorBody"));
+        CHECK(position("tools/MaterialSelectorBody")<position("ui/AmmoFinalizer"));
+    }
     const auto installed=events.size();info.on_unload(nullptr);
     CHECK(events.size()==installed+1&&events.back()=="close and drain");CHECK(!hook_retirements&&!owner_retirements&&observer_tick&&observer_world);
     drained=true;info.on_unload(nullptr);

@@ -57,6 +57,29 @@ constexpr auto hold_limit=std::chrono::milliseconds(1000);
 struct Hold {uintptr_t group{};uint32_t item{},session{},generation{},player{};KilnOwner owner{};std::chrono::steady_clock::time_point since{};};
 Hold holds[2];
 std::atomic<bool> holding{}; // any hold: the sync hook's one load while none is
+// The header and SelectorRow are unchanged on the measured clients; the inline storage and tail are not.
+// Defaults support the old-layout host fixtures. Production must load the qualified build's captures before hooking.
+struct Layout {
+    size_t stride{sizeof(SelectorGroup)},selected{offsetof(SelectorGroup,selected)},valid{offsetof(SelectorGroup,has_selected)},
+        active{sizeof(SelectorGroup)*7};
+} layout;
+bool legacy_layout() {return layout.stride==sizeof(SelectorGroup);}
+bool setup_layout() {
+    if(!api||!api->constant||!api->feature||!api->feature({"qualified/ui.ammo.list",22})||
+       !api->feature({"qualified/ui.ammo.pick",22}))return false;
+    int64_t stride=0,selected=0,valid=0,active=0;
+    if(api->constant({"ui/ammo.group_stride",20},&stride)!=KILN_OK||
+       api->constant({"ui/ammo.group_selected",22},&selected)!=KILN_OK||
+       api->constant({"ui/ammo.group_valid",19},&valid)!=KILN_OK||
+       api->constant({"ui/ammo.group_active",20},&active)!=KILN_OK||stride<=0||selected<0||
+       valid<selected+int64_t(sizeof(uint64_t))||valid>=stride||active/7!=stride||active%7)return false;
+    layout={size_t(stride),size_t(selected),size_t(valid),size_t(active)};return true;
+}
+SelectorGroup* group_at(SelectorGroup* groups,unsigned i) {
+    return reinterpret_cast<SelectorGroup*>(reinterpret_cast<uint8_t*>(groups)+i*layout.stride);
+}
+void* selected_cell(const SelectorGroup* group) {return reinterpret_cast<uint8_t*>(const_cast<SelectorGroup*>(group))+layout.selected;}
+void* valid_cell(const SelectorGroup* group) {return reinterpret_cast<uint8_t*>(const_cast<SelectorGroup*>(group))+layout.valid;}
 bool state(KilnClientState& out);
 void drop_hold(unsigned i) {holds[i]={};holding.store(holds[0].item||holds[1].item,std::memory_order_release);}
 // Caller holds the mutex. The item Kiln holds list i's cursor on in group, or 0. A hold past hold_limit or of another
@@ -107,14 +130,14 @@ bool live_owner(KilnOwner owner) {
 template<class T> bool read(T& out,const void* p){return copy_game_value(&out,p,sizeof out);}
 uint32_t selection(const SelectorGroup* group) {
     SelectorGroup head{}; // Copy only the scalar fields we use, not arbitrary game capacity.
-    if(!group||!copy_game_value(&head,group,24)||!read(head.selected,&group->selected)||!read(head.has_selected,&group->has_selected)||
+    if(!group||!copy_game_value(&head,group,24)||!read(head.selected,selected_cell(group))||!read(head.has_selected,valid_cell(group))||
        !head.has_selected||head.selected>=head.count||head.count>4096||!head.data)return 0;
     uint32_t item=0;return read(item,&head.data[head.selected].item)?item:0;
 }
 // The trace's view of a group's selection: the valid flag, the index, the row count and that row's item (guarded reads).
 AmmoCursor cursor(const SelectorGroup* group) {
     AmmoCursor c{};SelectorGroup head{};uint8_t valid=0;
-    if(!group||!copy_game_value(&head,group,24)||!read(head.selected,&group->selected)||!read(valid,&group->has_selected)||
+    if(!group||!copy_game_value(&head,group,24)||!read(head.selected,selected_cell(group))||!read(valid,valid_cell(group))||
        head.count>4096||(head.count&&!head.data))return c;
     c.readable=true;c.valid=valid!=0;c.index=head.selected;c.count=head.count;
     if(c.index<c.count&&!read(c.item,&head.data[c.index].item))c.readable=false;
@@ -126,10 +149,10 @@ bool write_rows(SelectorGroup* group,const SelectorRow* rows,uint32_t count,uint
     if(count&&!copy_game_value(data,rows,sizeof(SelectorRow)*count))return false;
     uint64_t n=count,at=0;uint8_t found=0;
     for(uint32_t i=0;i<count;++i)if(rows[i].item==selected){at=i;found=1;break;}
-    return copy_game_value(&group->count,&n,8)&&copy_game_value(&group->selected,&at,8)&&copy_game_value(&group->has_selected,&found,1);
+    return copy_game_value(&group->count,&n,8)&&copy_game_value(selected_cell(group),&at,8)&&copy_game_value(valid_cell(group),&found,1);
 }
 void fault(SelectorGroup* group) {
-    if(group)clear_selector_view(group);faulted.store(true,std::memory_order_release);
+    if(group)write_rows(group,nullptr,0,0);faulted.store(true,std::memory_order_release);
 }
 // Bindings outlive the session: vanilla enumeration keeps unmatched rows (count zeroed), so a synthetic row stays in
 // its group until that group's next build removes it, and its pick stays suppressed (stale: no event) until then.
@@ -180,21 +203,21 @@ bool copy_catalog(void* access,uint32_t session) {
 }
 Frame::Frame(SelectorGroup* groups,void*,uint8_t only) {
     ++builder_depth;
-    uint8_t active=7;if(groups&&only)read(active,reinterpret_cast<const uint8_t*>(groups)+0x2bf8);
+    uint8_t active=7;if(groups&&only)read(active,reinterpret_cast<const uint8_t*>(groups)+layout.active);
     const bool tracing=trace.on();
     if(tracing&&groups&&!only)trace_groups.store(reinterpret_cast<uintptr_t>(groups),std::memory_order_relaxed);
     std::lock_guard lock(mutex);
     for(unsigned i=0;i<2;++i) {
         rebuild[i]=groups&&(!only||active==i);if(!rebuild[i])continue;
-        if(tracing)entry[i]=cursor(groups+i);
+        if(tracing)entry[i]=cursor(group_at(groups,i));
         publication[i]=publications[i];
-        const auto old=bindings.find(reinterpret_cast<uintptr_t>(groups+i));
-        if(publication[i]||old!=bindings.end())selected[i]=selection(groups+i);
+        const auto old=bindings.find(reinterpret_cast<uintptr_t>(group_at(groups,i)));
+        if(publication[i]||old!=bindings.end())selected[i]=selection(group_at(groups,i));
         // A pick Kiln holds (holds above) wins over what the game's selection sync left in the group since the last build.
-        if(old!=bindings.end())if(const uint32_t h=held(i,reinterpret_cast<uintptr_t>(groups+i)))selected[i]=h;
+        if(old!=bindings.end())if(const uint32_t h=held(i,reinterpret_cast<uintptr_t>(group_at(groups,i))))selected[i]=h;
         if(old!=bindings.end()) {
             // Remove last frame's injected rows before vanilla enumeration can accumulate them as stock.
-            if(!write_rows(groups+i,old->second.original.rows.data(),old->second.original.value.game_count,selected[i]))fault(groups+i);
+            if(!write_rows(group_at(groups,i),old->second.original.rows.data(),old->second.original.value.game_count,selected[i]))fault(group_at(groups,i));
             bindings.erase(old);
         }
     }
@@ -248,7 +271,7 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
         Observation next{};next.value.size=sizeof next.value;next.value.kind=i?KUA_KIND_SPELL:KUA_KIND_ARROW;
         next.value.session=before.client_session;next.value.local_player=before.local_player;next.value.held_item=held;next.generation=before.generation;
         SelectorRow* data=nullptr;uint64_t count=0,capacity=0;
-        if(!read(data,&groups[i].data)||!read(count,&groups[i].count)||!read(capacity,&groups[i].capacity)||count>capacity||count>4096||(!data&&count)) {fault(nullptr);continue;}
+        if(!read(data,&group_at(groups,i)->data)||!read(count,&group_at(groups,i)->count)||!read(capacity,&group_at(groups,i)->capacity)||count>capacity||count>4096||(!data&&count)) {fault(nullptr);continue;}
         next.value.game_count=uint32_t(std::min<uint64_t>(count,KUA_CAPACITY));
         if(next.value.game_count&&!copy_game_value(next.rows.data(),data,next.value.game_count*sizeof(SelectorRow))){fault(nullptr);continue;}
         for(uint32_t r=0;r<next.value.game_count;++r)std::fill(next.rows[r].source.begin()+5,next.rows[r].source.end(),0);
@@ -266,8 +289,8 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
         for(uint32_t r=0;r<next.value.game_count;++r)next.value.game_rows[r]={next.rows[r].item,uint32_t(std::min<uint64_t>(next.rows[r].count,UINT32_MAX)),0,r};
         previous=next;
         if(trace.on()) {
-            note.armed=true;note.group=groups+i;note.e.stage=AmmoTraceStage::Build;note.e.kind=uint8_t(i);note.e.at[0]=frame.entry[i];
-            note.e.at[1]=cursor(groups+i);note.e.revision=next.value.game_serial;note.e.rows=AmmoTraceRows::Game;
+            note.armed=true;note.group=group_at(groups,i);note.e.stage=AmmoTraceStage::Build;note.e.kind=uint8_t(i);note.e.at[0]=frame.entry[i];
+            note.e.at[1]=cursor(group_at(groups,i));note.e.revision=next.value.game_serial;note.e.rows=AmmoTraceRows::Game;
         }
         const auto& p=frame.publication[i];
         if(!known||!p||p!=publications[i]||p->session!=next.value.session) {
@@ -280,7 +303,7 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
                 p->held!=next.value.held_item||p->serial>next.value.game_serial?AmmoRowsWhy::Context:AmmoRowsWhy::KeepEnded;
             continue;
         }
-        auto composed=compose_ammo(next.rows.data(),next.value.game_count,p->rows.data(),p->count,p->mode,frame.selected[i]?frame.selected[i]:selection(groups+i));
+        auto composed=compose_ammo(next.rows.data(),next.value.game_count,p->rows.data(),p->count,p->mode,frame.selected[i]?frame.selected[i]:selection(group_at(groups,i)));
         if(composed.count>capacity){composed.count=uint32_t(std::min<uint64_t>(capacity,KUA_CAPACITY));composed.truncated=true;}
         if(bindings.size()>=16) {
             // Only an earlier session's binding may make room; a current one still guards rows drawn this session.
@@ -301,17 +324,17 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
         }
         // Reserve suppression bookkeeping before the first game write. Allocation failure must leave vanilla
         // rows, never a synthetic row whose later equip request has no binding to intercept.
-        const auto [bound,inserted]=bindings.emplace(reinterpret_cast<uintptr_t>(groups+i),Binding{previous,p,std::move(composed)});
+        const auto [bound,inserted]=bindings.emplace(reinterpret_cast<uintptr_t>(group_at(groups,i)),Binding{previous,p,std::move(composed)});
         if(!inserted){fault(nullptr);note.e.why=AmmoRowsWhy::Fault;continue;}
         const auto& output=bound->second.composed;
-        uint32_t want=frame.selected[i]?frame.selected[i]:selection(groups+i);
+        uint32_t want=frame.selected[i]?frame.selected[i]:selection(group_at(groups,i));
         // A cursor whose item these rows no longer list (another publication, a held pick it dropped) takes the game's own
         // selection, not none: without a valid selection the HUD draws its remembered index (docs/re/building.md).
         if(want&&std::none_of(output.rows.begin(),output.rows.begin()+output.count,[&](const SelectorRow& r){return r.item==want;})) {
-            if(holds[i].item==want&&holds[i].group==reinterpret_cast<uintptr_t>(groups+i))drop_hold(i);
-            want=selection(groups+i);
+            if(holds[i].item==want&&holds[i].group==reinterpret_cast<uintptr_t>(group_at(groups,i)))drop_hold(i);
+            want=selection(group_at(groups,i));
         }
-        if(!write_rows(groups+i,output.rows.data(),output.count,want)){fault(groups+i);note.e.why=AmmoRowsWhy::Fault;continue;}
+        if(!write_rows(group_at(groups,i),output.rows.data(),output.count,want)){fault(group_at(groups,i));note.e.why=AmmoRowsWhy::Fault;continue;}
         if(output.truncated)previous.value.reason=KUA_REASON_LIMIT;
         note.e.rows=p->serial==next.value.game_serial?AmmoTraceRows::Current:AmmoTraceRows::Kept;note.e.shown=p->serial;
         if(note.e.rows==AmmoTraceRows::Kept)note.e.kept_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-keeps[i].since).count();
@@ -365,7 +388,7 @@ bool select_identity(SelectorGroup* group,uint32_t selected) {
         uint32_t item=0;if(!read(item,&data[r].item)){fault(nullptr);return false;}
         if(item==selected) {
             const uint8_t yes=1;
-            if(!copy_game_value(&group->selected,&r,8)||!copy_game_value(&group->has_selected,&yes,1)){fault(group);return false;}
+            if(!copy_game_value(selected_cell(group),&r,8)||!copy_game_value(valid_cell(group),&yes,1)){fault(group);return false;}
             return true;
         }
     }
@@ -448,10 +471,9 @@ bool reveal_setup(uintptr_t pick) {
 }
 // Caller holds the mutex; a synthetic pick of category's row was just queued.
 void reveal(SelectorGroup* groups,uint8_t category) {
-    static_assert(sizeof(SelectorGroup)*7==0x2bf8);
     const uintptr_t at=reinterpret_cast<uintptr_t>(groups);
     uint8_t active=7;
-    if(at<uintptr_t(reveal_sites.groups)||!read(active,reinterpret_cast<const uint8_t*>(groups)+0x2bf8)||active!=category)return;
+    if(at<uintptr_t(reveal_sites.groups)||!read(active,reinterpret_cast<const uint8_t*>(groups)+layout.active)||active!=category)return;
     auto* count=reinterpret_cast<uint32_t*>(at-uintptr_t(reveal_sites.groups)+uintptr_t(reveal_sites.count));
     uint32_t n=0;if(!read(n,count))return;
     ++n;copy_game_value(count,&n,sizeof n);
@@ -469,7 +491,7 @@ void KILN_CALL pick(SelectorGroup* groups,void* input,uint8_t category,uint32_t 
         ~PickNote() {if(armed)try{e.at[0]=cursor(group);trace.pick(e,std::chrono::steady_clock::now());}catch(...){}}
     } note;
     if(tracing) {
-        note.armed=true;note.group=groups+category;note.e.kind=category;note.e.item=item;note.e.route=AmmoPickRoute::Dropped;
+        note.armed=true;note.group=group_at(groups,category);note.e.kind=category;note.e.item=item;note.e.route=AmmoPickRoute::Dropped;
         note.e.site=!from||!reveal_sites.cycle?AmmoPickSite::Unknown:from==reveal_sites.cycle?AmmoPickSite::Cycle:
             from==reveal_sites.select?AmmoPickSite::Select:AmmoPickSite::Game;
     }
@@ -477,7 +499,7 @@ void KILN_CALL pick(SelectorGroup* groups,void* input,uint8_t category,uint32_t 
     bool provided=false,bound=false;int stocked=-1; // stocked: the index of the bound game row of the item with stock
     uint64_t stock=0; // the game's count of the item: the bound row's, or without a binding the row the group shows now
     if(groups&&category<2) {
-        std::lock_guard lock(mutex);const auto b=bindings.find(reinterpret_cast<uintptr_t>(groups+category));
+        std::lock_guard lock(mutex);const auto b=bindings.find(reinterpret_cast<uintptr_t>(group_at(groups,category)));
         if(b!=bindings.end()) {
             for(uint32_t i=0;i<b->second.composed.count;++i)if(b->second.composed.rows[i].item==item){p=b->second.publication;original=b->second.original;bound=true;break;}
         } else if(available()&&publications[category]&&observations[category].value.game_serial&&publications[category]->session==observations[category].value.session) {
@@ -493,7 +515,7 @@ void KILN_CALL pick(SelectorGroup* groups,void* input,uint8_t category,uint32_t 
         if(provided&&bound)for(uint32_t j=0;j<original.value.game_count;++j)if(original.rows[j].item==item&&original.rows[j].count){stocked=int(j);stock=original.rows[j].count;break;}
         if(provided&&!bound) {
             // Without a binding only the game's row as the group shows it counts: none (or unreadable), the game's as before.
-            if(!shown_count(groups+category,item,stock))provided=false;
+            if(!shown_count(group_at(groups,category),item,stock))provided=false;
         }
     }
     // A pick that goes to the game ends a held pick of that list: the game's own pending pick holds the cursor now.
@@ -529,14 +551,14 @@ void KILN_CALL pick(SelectorGroup* groups,void* input,uint8_t category,uint32_t 
     if(actual==1){vanilla(count,before.client_steps,Backpack::Held);return;}
     if(actual<0)return;
     std::lock_guard lock(mutex);
-    if(publications[category]!=p||!available()||!select_identity(groups+category,item))return;
+    if(publications[category]!=p||!available()||!select_identity(group_at(groups,category),item))return;
     if(pending.size()==KUA_CAPACITY)pending.pop_front();
     pending.emplace_back(p->owner,KilnUiAmmoPick{sizeof(KilnUiAmmoPick),p->kind,item,picked.count,picked.row,before.client_session,before.client_steps});
     note.e.route=AmmoPickRoute::Mod;
     // Kiln holds this pick's cursor over the game's selection sync until the mod's swap reaches the game (holds above). A
     // repeat of the held item keeps its start, so the game's own automatic picks of it cannot hold it longer.
     {
-        auto& h=holds[category];const auto g=reinterpret_cast<uintptr_t>(groups+category);
+        auto& h=holds[category];const auto g=reinterpret_cast<uintptr_t>(group_at(groups,category));
         if(h.item!=item||h.group!=g||h.session!=before.client_session||h.generation!=before.generation||h.player!=before.local_player)
             h={g,item,before.client_session,before.generation,before.local_player,p->owner,std::chrono::steady_clock::now()};
         holding.store(true,std::memory_order_release);
@@ -553,20 +575,20 @@ void KILN_CALL finalizer(SelectorGroup* groups,void* a,void* b,void* c,void* d,v
     const bool tracing=trace.on()&&groups&&!builder_depth;AmmoTraceEvent notes[2]{};
     if(groups&&!builder_depth) {
         std::lock_guard lock(mutex);
-        for(unsigned i=0;i<2;++i)if(bindings.contains(reinterpret_cast<uintptr_t>(groups+i))) {
-            selected[i]=selection(groups+i);
-            if(tracing){notes[i].stage=AmmoTraceStage::Final;notes[i].kind=uint8_t(i);notes[i].at[0]=cursor(groups+i);}
+        for(unsigned i=0;i<2;++i)if(bindings.contains(reinterpret_cast<uintptr_t>(group_at(groups,i)))) {
+            selected[i]=selection(group_at(groups,i));
+            if(tracing){notes[i].stage=AmmoTraceStage::Final;notes[i].kind=uint8_t(i);notes[i].at[0]=cursor(group_at(groups,i));}
         }
     }
     finalizer_hook.call<void>(groups,a,b,c,d,e);
     if(groups)for(unsigned i=0;i<2;++i)if(selected[i]) {
-        if(tracing)notes[i].at[1]=cursor(groups+i);
+        if(tracing)notes[i].at[1]=cursor(group_at(groups,i));
         {
-            std::lock_guard lock(mutex);const auto at=bindings.find(reinterpret_cast<uintptr_t>(groups+i));
+            std::lock_guard lock(mutex);const auto at=bindings.find(reinterpret_cast<uintptr_t>(group_at(groups,i)));
             if(at==bindings.end())continue;
-            select_identity(groups+i,selected[i]);
+            select_identity(group_at(groups,i),selected[i]);
         }
-        if(tracing){notes[i].at[2]=cursor(groups+i);trace.record(notes[i],std::chrono::steady_clock::now());}
+        if(tracing){notes[i].at[2]=cursor(group_at(groups,i));trace.record(notes[i],std::chrono::steady_clock::now());}
     }
 }
 // ui/AmmoSelectAction (0x40cf00, out, group, category, ...): client_cycle_inventory_stock's selection sync of the HUD's
@@ -610,8 +632,8 @@ void KILN_CALL draw(SelectorGroup* group) {
             SelectorRow* data=nullptr;if(index<c.count&&read(data,&group->data)&&data)read(e.at[0].item,&data[index].item);
         }
         const auto base=trace_groups.load(std::memory_order_relaxed),at=reinterpret_cast<uintptr_t>(group);
-        if(base&&at>=base&&(at-base)%sizeof(SelectorGroup)==0&&(at-base)/sizeof(SelectorGroup)<2) {
-            e.kind=uint8_t((at-base)/sizeof(SelectorGroup));trace.record(e,std::chrono::steady_clock::now());
+        if(base&&at>=base&&(at-base)%layout.stride==0&&(at-base)/layout.stride<2) {
+            e.kind=uint8_t((at-base)/layout.stride);trace.record(e,std::chrono::steady_clock::now());
         }
     } catch(...) {}
     draw_hook.call<void>(group);
@@ -672,14 +694,15 @@ void retire(KilnOwner owner) {
     for(unsigned i=0;i<2;++i)if(holds[i].item&&holds[i].owner==owner)drop_hold(i);
     pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& p){return p.first==owner;}),pending.end());
 }
-// The selection action's whole body as the game wrote it: reconciliation, the row lookup, the selection write, result 4.
-constexpr char action_pattern[]="48 89 5C 24 08 57 48 83 EC 50 48 8B 84 24 98 00 00 00 4D 8B D1 4C 8B 8C 24 90 00 00 00 48 8B FA 44 88 44 24 30 "
-    "48 8B D9 4C 8B 84 24 88 00 00 00 49 8B CA 48 89 54 24 28 48 8B 94 24 80 00 00 00 48 89 44 24 20 E8 ?? ?? ?? ?? 85 C0 74 4A 44 8B C0 "
-    "48 8D 4C 24 40 48 8B D7 E8 ?? ?? ?? ?? 80 7C 24 40 00 75 33 80 BF 30 06 00 00 00 75 07 C6 87 30 06 00 00 01 48 8B 44 24 48 48 89 87 "
-    "28 06 00 00 33 C0 48 89 43 04 48 8B C3 C6 03 04";
-constexpr char draw_pattern[]="48 89 4C 24 08 55 56 57 41 54 48 8D AC 24 68 F6 FF FF 48 81 EC 98 0A 00 00 48 8B 05 ?? ?? ?? ?? 33 FF 4C 8B E1 "
-    "48 8B 90 D0 00 00 00 48 8B 32 48 85 F6 75 04 8B F7 EB 04 48 8B 76 38 C7 45 80 06 00 0A 00";
+// Discovery and the original register/layout contracts live together in sigdb, not duplicated game bytes here.
+// RawHook still uses the managed hook chain; the two selector mids use install_checked.
+bool install_ammo(kiln::RawHook& hook,const char* symbol,void* function) {
+    uintptr_t address=0;
+    return api->symbol({symbol,std::strlen(symbol)},&address)==KILN_OK&&address&&
+        hook.install(api,child,address,function,symbol);
+}
 bool start() {
+    // The installer loaded layout before either selector mid could run. Do not rewrite it under those hooks.
     client=static_cast<const KilnClientApi*>(api->service({KILN_CLIENT_SERVICE,sizeof(KILN_CLIENT_SERVICE)-1},KILN_CLIENT_VERSION));
     world_api=static_cast<const KilnWorldApi*>(api->service({KILN_WORLD_SERVICE,sizeof(KILN_WORLD_SERVICE)-1},KILN_WORLD_VERSION));
     if(!client||client->header.size<offsetof(KilnClientApi,client_world)+sizeof(client->client_world)||!client->state||!client->on_client_thread||!client->subscribe_tick||!client->unsubscribe||
@@ -692,8 +715,8 @@ bool start() {
     uint8_t call[5]{};int32_t rel=0;
     if(hooks->read_original(lookup+21,call,5)!=KILN_OK||call[0]!=0xe8)return false;
     std::memcpy(&rel,call+1,4);if(int64_t(lookup)+26+rel!=int64_t(map))return false;
-    const bool final=install(finalizer_hook,"ui/AmmoFinalizer","48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 4C 8B 6D 50 49 8B F1 4C 8B 65 58",reinterpret_cast<void*>(&finalizer));
-    const bool pick_ok=install(pick_hook,"ui/AmmoPick","4C 8B D9 41 80 F8 07 0F 83 91 00 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C0 8B 84 81 F0 C1 40 00 48 03 C1 FF E0",reinterpret_cast<void*>(&pick));
+    const bool final=install_ammo(finalizer_hook,"ui/AmmoFinalizer",reinterpret_cast<void*>(&finalizer));
+    const bool pick_ok=install_ammo(pick_hook,"ui/AmmoPick",reinterpret_cast<void*>(&pick));
     uintptr_t pick_at=0;
     if(final&&pick_ok&&api->symbol({"ui/AmmoPick",11},&pick_at)==KILN_OK&&!reveal_setup(pick_at)&&api->log) {
         constexpr char line[]="ui.ammo: picks of mod rows do not show the HUD list again on this game build (the stock-cycle reveal is not qualified)";
@@ -701,13 +724,13 @@ bool start() {
     }
     // The game's selection sync (holds above). Without it only a build puts a held pick back, so the HUD can show the
     // equipped item between the sync and the next build, as before.
-    if(final&&pick_ok&&!install(action_hook,"ui/AmmoSelectAction",action_pattern,reinterpret_cast<void*>(&select_action))&&api->log) {
+    if(final&&pick_ok&&(!api->feature({"ui.ammo.cursor",14})||!install_ammo(action_hook,"ui/AmmoSelectAction",reinterpret_cast<void*>(&select_action)))&&api->log) {
         constexpr char line[]="ui.ammo: after a pick of a mod row the HUD list can show the equipped item again until the mod's swap arrives on "
             "this game build (the game's selection sync, ui/AmmoSelectAction, is not qualified)";
         api->log(parent_owner,KILN_LOG_INFO,{line,sizeof line-1});
     }
     if(final&&pick_ok&&trace.on()&&api->log) {
-        const bool drawn=install(draw_hook,"ui/AmmoListDraw",draw_pattern,reinterpret_cast<void*>(&draw));
+        const bool drawn=api->feature({"ui.ammo.trace",13})&&install_ammo(draw_hook,"ui/AmmoListDraw",reinterpret_cast<void*>(&draw));
         const std::string line=std::string("ui.ammo: the pick trace is on (kiln.json \"ui\": {\"ammoTrace\": true} or KILN_AMMO_TRACE=1): ")+
             "\"ui.ammo trace:\" lines for 2 s after each pick of an arrow or spell row"+(drawn?"":
             "; the HUD list draw is not traced on this game build (ui/AmmoListDraw is not qualified), so every frame number is 0");
