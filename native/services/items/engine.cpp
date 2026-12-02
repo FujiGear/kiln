@@ -1046,12 +1046,16 @@ LedgerTotals fill_changes(KilnItemsMoveResult* res, const std::vector<PageSet>& 
 // operator (PickupEvent's receiver), `from` as the source, and for a player the knowledge queue (item-obtained knowledge).
 // Only the commit's event step reads them: the move itself ran with operator 0 and no flags like every move, and a move
 // that does not commit is never armed (InventoryRollback runs the event step too, with the knowledge queue as it is).
+// Only a move into a player is armed (a player entity, as GiveOptions.Notify and the game's own knowledge step test it,
+// whose InventorySetup has the IsPlayer flag, as items received tells a player): the game never names a chest as a
+// PickupEvent's receiver, so a move into anything else stays a plain move (review-items-received).
 void arm_pickup(const Access& a, uint8_t* tx, KilnEntity from, KilnEntity to) {
-    if (!E.pickup_move_ok) return;
+    uint8_t setup = 0;
+    if (!E.pickup_move_ok || to < 1 || to > kMaxPlayer || !setup_flags(a, to, &setup) || !(setup & 1u)) return;
     tx[E.tx_flags] |= E.tx_pickup;
     std::memcpy(tx + E.tx_operator, &to, sizeof to);
     std::memcpy(tx + E.tx_source, &from, sizeof from);
-    if (to >= 1 && to <= kMaxPlayer && a.knowledge) std::memcpy(tx + E.tx_knowledge, &a.knowledge, sizeof a.knowledge);
+    if (a.knowledge) std::memcpy(tx + E.tx_knowledge, &a.knowledge, sizeof a.knowledge);
 }
 
 void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {

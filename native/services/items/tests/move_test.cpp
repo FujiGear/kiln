@@ -2695,6 +2695,19 @@ void received_test() {
           "as pickup into a full backpack: NoRoom, no commit, nothing armed, no row");
     check(total(IRON, {P}) == 800, "as pickup into a full backpack: the player's stacks are untouched");
 
+    // 4b. (review-items-received) like a pickup out of the player into a chest: the move commits as a plain move; the
+    // notice is only armed for a player (as GiveOptions.Notify): the game itself never names a chest as a PickupEvent's
+    // receiver
+    g_rx_got.clear();
+    received_world();
+    put(P, 0, WOOD, 5);
+    KilnItemsMoveResult rc = move(P, KILN_SLOT_ID(P, 0), A, 0, KILN_ITEMS_MOVE_AS_PICKUP);
+    received_deliver();
+    check(rc.status == KILN_ITEMS_DONE && rc.done == 5 && g_rx_seen.calls == 1 && total(WOOD, {A, A2}) == 5,
+          "as pickup into a chest: the move itself commits (5 wood into the chest)");
+    check(g_rx_seen.flags == 0 && g_rx_seen.op == 0 && g_rx_seen.source == 0 && g_rx_seen.knowledge == nullptr,
+          "as pickup into a chest: not armed (flags 0, operator 0, source 0, no knowledge queue)");
+
     // 5. a transaction the commit rolls back by itself (its rollback bit): no row, the commit still runs once
     g_rx_got.clear();
     received_world();
