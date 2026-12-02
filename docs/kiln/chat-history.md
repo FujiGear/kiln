@@ -71,8 +71,9 @@ goes over a network and nothing is sent through Steam.
 - **Mods' messages** to you (Kiln mods' `Chat.Tell`, `Chat.Broadcast`, command replies, EMF mods' chat messages) show
   in the chat, as in a hosted world.
 - History, Ctrl+R, Tab completion and the command browser work as online.
-- A `/` line that names no Kiln command goes on to the game as typed, as on a server; the game does not show typed
-  lines offline, so you see nothing for it.
+- A `/` line that names no Kiln command goes on as typed, as on a server, so another loader's command (an EMF mod's)
+  still works. When nothing took it, you get Kiln's "Unknown command '/x'. Type /help for a list." (only you); your
+  line itself is not shown.
 - The Social tab's chat stays the game's: offline the game does not open the Social screen.
 - The game's "Hide text chat" option still hides it.
 

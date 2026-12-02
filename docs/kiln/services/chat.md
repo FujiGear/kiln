@@ -198,6 +198,12 @@ of this is local: no network send, no Steam call.
   speaker it knows: Kiln's server lines are notices spoken by their recipient, so `Chat.Tell`, `Broadcast`, command
   replies and EMF mods' `chat_tell` show offline unchanged. Typed lines (`Chat.Say`, a slash line no one consumed) do
   not show offline.
+- A slash line naming no Kiln command (under the default `unknownCommands: passThrough`) is injected as typed, so
+  kiln.chat's other subscribers (kiln-emf) may take it. Only kiln.chat knows whether one did: OfflineChat notes its
+  Consumed counter when the line reaches Kiln.Chat and looks again on the next service tick; unchanged, the player gets
+  `Commands`' own wording, "Unknown command '/x'. Type /help for a list.", as a notice to them alone (never their line
+  echoed). A changed counter (taken, or a later line was) stays silent. With `"unknownCommands": "reply"` Kiln.Chat
+  replies itself, as on a server.
 - kiln.ui opens the chat only while Kiln.Chat can take a line (`OfflineChat.Ready`: kiln.chat is there and the hosted
   local player is in the world's chat players); otherwise, and on a game build `chat.ui.offline` was not measured on,
   an offline world keeps the game's behaviour (no chat). The player's switch: `"ui": {"offlineChat": false}`.

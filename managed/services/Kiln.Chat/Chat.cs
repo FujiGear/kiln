@@ -492,6 +492,7 @@ public static unsafe partial class Chat
             // The service fills the sender from the connection record; without one only the handle is set.
             var player = m->Sender.Entity != 0 || m->Sender.Name[0] != 0 ? Convert(&m->Sender) : null;
             var message = new ChatMessage(m->Id, player, m->Sender.Connection, text, Commands.IsCommandLine(text));
+            OfflineChat.Seen(message);  // an offline line naming no Kiln command: was anyone's? (OfflineChat.Pump)
             return Dispatch(message) ? (byte)1 : (byte)0;
         }
         catch (Exception e)
