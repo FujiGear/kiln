@@ -18,6 +18,9 @@ namespace Kiln.SettingsFormFaultTests;
 
 public sealed class LanternConfig
 {
+    [Range(1, 10, SoftMax = true)]
+    public int Lanterns { get; set; } = 3;
+
     public bool Lit { get; set; } = true;
 }
 
@@ -36,6 +39,16 @@ public sealed unsafe class SettingsFormFaultTests : IDisposable
         while ((nuint)len < cap && buf[len] != 0) len++;
         lock (Fields) Fields.Add((id.ToString(), Encoding.UTF8.GetString(buf, len)));
         return 0;
+    }
+
+    private static bool _clickBack;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte BackLink(NativeStr label, byte selected, uint flags, float w, float h)
+    {
+        if (!_clickBack || label.ToString() != "##kiln.settings.back") return 0;
+        _clickBack = false;
+        return 1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -57,6 +70,8 @@ public sealed unsafe class SettingsFormFaultTests : IDisposable
     public SettingsFormFaultTests()
     {
         FakeUiTable.Install();
+        _clickBack = false;
+        FakeUiTable.Table->Base.SelectableEx = &BackLink;
         var size = sizeof(WidgetsNative.Table2);
         _table = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)size);
         _table->Header = new ServiceHeader { Size = (uint)size, Version = 1 };
@@ -161,6 +176,49 @@ public sealed unsafe class SettingsFormFaultTests : IDisposable
     }
 
     [Fact]
+    public void Opening_a_form_inspects_its_first_unitless_soft_range_slider_without_pointer_input()
+    {
+        var (nav, ctx) = Shell();
+        var page = new PageSettings();
+        var first = SettingsOwners.Source(Other)!.Owner().Fields[0];
+        Assert.Equal((Config.All.Single(f => f.ModId == Other).Id + "/lanterns", "", true), (first.Key, first.Unit, first.SoftMax));
+        Assert.Null(page.Inspected);
+        Assert.True(page.Open("owner:" + Other, ctx));
+        Frame(page, ctx, 1000);  // no pointer movement, scrolling or explicit inspector selection
+        Assert.Equal(first.Key, page.Inspected);
+        Assert.Equal("3", Exact());
+        Assert.Null(page.Failed);
+        Assert.Equal("owner:" + Other, nav.Route);
+        Assert.Equal(0, Logged("threw"));
+        Assert.IsType<PageSettings>(KilnShell.PageFor(ShellSection.Settings));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("%")]
+    [InlineData("°")]
+    [InlineData("m")]
+    [InlineData("ms")]
+    [InlineData("fps")]
+    [InlineData("0")]
+    [InlineData(".")]
+    public void Every_config_unit_keeps_the_previous_exact_text_or_is_safe_when_empty(string? unit)
+    {
+        foreach (var digits in new[] { -1, 0, 1, 3, 6, 7 })
+        foreach (var value in new[] { -180.0, 0.0, 85.5, double.NaN, double.PositiveInfinity })
+        {
+            var f = new SettingField { Key = "r", Label = "Radius", Kind = SettingControl.Slider,
+                Unit = SettingsText.UnitSuffix(unit), Digits = digits };
+            var previous = SettingsText.Value(f, value);
+            if (f.Unit.Length > 0) previous = previous.Replace(f.Unit, "", StringComparison.Ordinal);
+            Assert.Equal(previous, SettingsText.Exact(f, value));
+            Assert.Equal(SettingsText.Exact(f, value), SettingsText.Exact(f with { Unit = null! }, value));
+        }
+    }
+
+    [Fact]
     public void An_exact_value_is_the_number_without_its_unit()
     {
         var f = new SettingField { Key = "r", Label = "Radius", Kind = SettingControl.Slider, Min = 40, Max = 240, SoftMax = true };
@@ -230,6 +288,49 @@ public sealed unsafe class SettingsFormFaultTests : IDisposable
         Frame(page, ctx, 7100);
         Assert.Null(page.Failed);
         Assert.Equal(1, Logged("broke while read"));                // once for the owner, however often
+    }
+
+    [Fact]
+    public void A_form_that_always_throws_while_drawing_shows_a_note_and_a_working_back_link_without_retrying_each_frame()
+    {
+        var (nav, ctx) = Shell();
+        var page = new PageSettings();
+        var broken = new BrokenNotes(SettingsOwners.Source(Mod)!);
+        page.SourceOf = id => id == Mod ? broken : SettingsOwners.Source(id);
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        Frame(page, ctx, 1000);  // throws inside the form's nested panels, not while choosing the page or reading its owner
+        Assert.Equal("owner:" + Mod, page.Failed);
+        for (var i = 1; i <= 180; i++) Frame(page, ctx, 1000 + i * 16.7);
+        Assert.Equal(1, broken.Calls);
+        Assert.Equal(1, Logged("broke while drawing"));
+        Assert.NotEqual("settingspage.form_failed", KilnText.T("settingspage.form_failed"));  // English is embedded, never a raw key
+        _clickBack = true;
+        Frame(page, ctx, 4100);
+        Assert.False(_clickBack);  // clicked the real note's link, not a direct route mutation
+        Assert.Equal("", nav.Route);
+        Frame(page, ctx, 4200);  // the directory still draws after the form failed
+        Assert.Null(page.Failed);
+        Assert.True(page.Open("owner:" + Other, ctx));
+        Frame(page, ctx, 4300);
+        Assert.Null(page.Failed);
+        Assert.Equal("3", Exact());
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        Frame(page, ctx, 4400);
+        Assert.Equal("owner:" + Mod, page.Failed);
+        Assert.Equal(2, broken.Calls);  // only the explicit new selection retries the broken form
+        Assert.Equal(1, Logged("broke while drawing"));
+    }
+
+    private sealed class BrokenNotes(ISettingsSource inner) : ISettingsSource
+    {
+        public int Calls;
+        public SettingsOwner Owner() => inner.Owner();
+        public bool Set(string key, object value) => inner.Set(key, value);
+        public IReadOnlyList<string> Notes()
+        {
+            Calls++;
+            throw new InvalidOperationException("the mod's form broke while drawing");
+        }
     }
 
     private sealed class Flaky(ISettingsSource inner, Func<bool> fail) : ISettingsSource

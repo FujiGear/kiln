@@ -501,6 +501,7 @@ internal static partial class KilnShell
 
     private static void OpenNow(double now, MenuHost host)
     {
+        Array.Clear(Faulted);  // try each page again on a new menu visit; another throw falls back and logs once again
         var want = Volatile.Read(ref _request);
         Nav.Open(want is null ? null : Resolve(want));
         Motion.Open(now, _t);
@@ -589,8 +590,8 @@ internal static partial class KilnShell
         catch (Exception) { }  // said above
     }
 
-    // A page lane's page that throws (in any member): today's page takes its section over for the session, at its root
-    // (the routes were the faulted page's), logged once. Today's own pages do not throw here (ShellLegacyPage).
+    // A page lane's page that throws (in any member): today's page takes its section over until the menu opens again, at its
+    // root (the routes were the faulted page's), logged once per open. Today's own pages do not throw here (ShellLegacyPage).
     // A mod's section whose page throws here (Kiln's code around the mod's: the mod's own throws are caught in ModMenuPage) goes
     // for the session, as when its Draw throws.
     private static void PageFault(ShellSection section, IKilnPage page, string what, Exception e)
@@ -603,7 +604,7 @@ internal static partial class KilnShell
         if (page is ShellLegacyPage || (int)section is < 0 or >= ShellNav.Count || Faulted[(int)section]) return;
         Faulted[(int)section] = true;
         if (Nav.Section == section) Nav.PopToRoot();
-        UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} page threw ({what}) and is replaced by the previous one for this session: {e}");
+        UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} page threw ({what}) and is replaced by the previous one until the menu is opened again: {e}");
     }
 
     // A request from code (Request) or the old Mods request (ShroudForge's F9: ModManagerHost.Page.Request).

@@ -677,3 +677,109 @@ public sealed class PageHiddenTests : IDisposable
         Assert.Equal((1, 1), (settings.Hidden, mods.Hidden));
     }
 }
+
+// The production open, close and page-draw paths over fake kiln.ui: a section's fallback lasts only until the next open.
+[Collection(Kiln.FakeUi.UiSerial.Name)]
+public sealed class PageFaultTests : IDisposable
+{
+    private const System.Reflection.BindingFlags PrivateStatic = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly Kiln.FakeUi.FakeUiTable.Backend _backend = new();
+    private readonly UiDraw _ui = new();
+    private readonly IKilnPage?[] _pages;
+    private readonly IKilnPage? _previousPage;
+    private readonly bool[] _faulted, _previousFaults;
+
+    public PageFaultTests()
+    {
+        Kiln.FakeUi.FakeUiTable.Install();
+        Backend.Current = _backend;
+        UiNative.ResetForTests();
+        KilnShell.ResetForTests();
+        _ = KilnShell.Provided(ShellSection.Settings);  // make the pages before substituting this test's section page
+        _pages = (IKilnPage?[])typeof(KilnShell).GetField("_pages", PrivateStatic)!.GetValue(null)!;
+        _previousPage = _pages[(int)ShellSection.Settings];
+        _faulted = (bool[])typeof(KilnShell).GetField("Faulted", PrivateStatic)!.GetValue(null)!;
+        _previousFaults = (bool[])_faulted.Clone();
+        Array.Clear(_faulted);
+    }
+
+    public void Dispose()
+    {
+        _pages[(int)ShellSection.Settings] = _previousPage;
+        _previousFaults.CopyTo(_faulted, 0);
+        KilnShell.ResetForTests();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        Kiln.FakeUi.FakeUiTable.Free();
+    }
+
+    // Exercise the actual lifecycle methods without drawing the shell's unrelated header, rail and footer.
+    private static void Call(string name, params object?[] args)
+    {
+        try { typeof(KilnShell).GetMethod(name, PrivateStatic)!.Invoke(null, args); }
+        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is { } inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+    }
+
+    private int Logged()
+    {
+        lock (_backend.Logs) return _backend.Logs.Count(l => l.Contains("Settings page threw", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(1)]  // a one-off failure: the page draws again after closing and reopening
+    [InlineData(2)]  // it throws again: fall back and log once again, not every frame of that open
+    public void A_faulted_section_is_retried_on_menu_reopen_and_logs_once_per_open(int failures)
+    {
+        var page = new ThrowingPage(failures);
+        _pages[(int)ShellSection.Settings] = page;
+        var other = KilnShell.PageFor(ShellSection.Mods);
+        for (var opening = 0; opening <= failures; opening++)
+        {
+            Call("OpenNow", opening * 1000.0, MenuHost.Standalone);
+            KilnShell.Nav.Go(ShellSection.Settings);
+            Assert.Same(page, KilnShell.PageFor(ShellSection.Settings));
+            KilnShell.Nav.Push("owner:lantern-keeper");
+            Call("DrawPage", _ui, KilnShell.PageFor(ShellSection.Settings), ShellSection.Settings);
+            Assert.Equal(opening + 1, page.Draws);
+            if (opening < failures)
+            {
+                var fallback = Assert.IsType<ShellLegacyPage>(KilnShell.PageFor(ShellSection.Settings));
+                Assert.Equal("", KilnShell.Nav.Route);  // the existing in-frame fallback forgets the failed page's routes
+                for (var frame = 0; frame < 180; frame++)
+                    Assert.Same(fallback, KilnShell.PageFor(ShellSection.Settings));
+                // A second fault reported later in this same frame still must not log again.
+                Call("PageFault", ShellSection.Settings, page, "Hints", new InvalidOperationException("still broken"));
+                Assert.Equal(opening + 1, Logged());
+            }
+            else
+            {
+                Assert.Same(page, KilnShell.PageFor(ShellSection.Settings));
+                Assert.Equal("owner:lantern-keeper", KilnShell.Nav.Route);
+                Assert.Equal(failures, Logged());
+            }
+            Assert.Same(other, KilnShell.PageFor(ShellSection.Mods));
+            Call("CloseNow", opening * 1000.0 + 500, false);
+            Assert.False(KilnShell.Nav.IsOpen);
+        }
+    }
+
+    private sealed class ThrowingPage(int failures) : IKilnPage
+    {
+        public int Draws;
+        public ShellSection Section => ShellSection.Settings;
+        public int Badge => 0;
+        public void Draw(UiDraw ui, ShellPageContext ctx)
+        {
+            Draws++;
+            if (Draws <= failures) throw new InvalidOperationException("the section failed while drawing");
+        }
+        public bool Back(ShellPageContext ctx) => false;
+        public void Hints(ShellHintList hints, ShellPageContext ctx) { }
+        public bool Open(string target, ShellPageContext ctx) => false;
+    }
+}
