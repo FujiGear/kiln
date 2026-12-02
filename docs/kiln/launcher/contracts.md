@@ -1803,6 +1803,10 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | crucible | `crucible_links` | - | string[] (kiln:// links that arrived; drained) |
 | crucible | `crucible_resume` | - | `{firstStart, code, packWaiting}` (asked once at start: come back after installing Kiln; only `packWaiting` lets the start read the clipboard) |
 | crucible | `crucible_clipboard` | - | `string \| null`: the clipboard's text, read by the backend (arboard; never `navigator.clipboard`, which makes WebView2 ask the player), only when it may be a Crucible code or link (Got a code?, its Paste, a waiting pack); never logged |
+| datapack | `datapack_links` | - | `string[]` (data pack links waiting for review, drained) |
+| datapack | `datapack_preview` | link | `{id, name, version, sections: {name, count, all}[], manifest, changes}`. `manifest` and `changes` are the exact read-only JSON for `kiln.mod.json` and `content/changes.json`. Both are validated before review. |
+| datapack | `datapack_target` | gameId, id | `{kind, profileId, profileName, previous}` where kind is `active`, `resume`, `new`, or `library` |
+| datapack | `datapack_add` | gameId, link, target | `TaskId` → `AddReport` after the player confirms. A changed destination or previous version requires another review. |
 | studio | `studio_list` | - | `StudioSummary[]` ([pack-studio.md](pack-studio.md)) |
 | studio | `studio_create` | request: {name, from?, id?} | `Studio` {dir, source, mods, credits, profileName, layerFiles} |
 | studio | `studio_get` / `studio_delete` | packId (, gameId? for delete: a loaded test instance goes back to the pack's profile) | `Studio` / null |
@@ -1865,10 +1869,22 @@ it (held in memory, `kiln://nxm` once the data folder's gates open); another gam
 before Kiln and the process exits. URL invocations accept exactly `--nxm <link>` or one bare link, without additional
 launcher options; malformed invocations exit 1.
 
-`kiln-launcher --link <kiln://crucible/...>` (what Kiln registers for kiln:// while Crucible is on) or a bare `kiln://`
+`kiln-launcher --link <kiln://…>` (what Kiln registers for kiln://) or a bare `kiln://`
 argument: the link is queued in `<data>/crucible/inbox/` and handed to the launcher that runs (this process exits), or
-this process starts with it (held in memory, `kiln://crucible-link` once the gates open); the same strict argument shape
+this process starts with it (held in memory until the gates open). It accepts the same strict argument shape
 as nxm.
+
+The data pack generator sends `kiln://datapack/v1/<payload>`. The unpadded base64url payload is a single gzip member
+containing UTF-8 JSON with `manifest` and `pack` strings holding the JSON files. The link is limited to 8 KiB and
+the decoded JSON to 512 KiB (bounded streaming; at most 1032 decoded bytes per compressed byte). Trailing data,
+multiple gzip members, non-canonical base64url, duplicate JSON keys and unknown envelope/manifest/schema keys are
+refused. The content JSON is limited to 64 levels and 16384 values. The regular Kiln validator checks both files
+before review and checks the staged mod again before Add. No URL is fetched.
+The review shows the exact manifest and `content/changes.json` as escaped read-only text. Only an explicit Add or
+Update writes them, via an exclusively created temporary folder and atomic file/library/profile writes. IDs must be
+safe directory components on Windows and Linux (no device names or trailing dots); library links/reparse points and
+case aliases are refused. A changed destination or previous profile entry (including a same-version hash change)
+requires another review. The normal add flow keeps other versions in the content-addressed Library.
 
 ## 10. Events
 Emitted with `app.emit(name, payload)`; `launcher/src/api/commands.ts` exports `KilnEvents` with the payload types.
@@ -1886,6 +1902,7 @@ Emitted with `app.emit(name, payload)`; `launcher/src/api/commands.ts` exports `
 | `kiln://gamepad` | `{kind: 'button', button: 'a'\|'b'\|'x'\|'y'\|'lb'\|'rb'\|'lt'\|'rt'\|'select'\|'start'\|'guide'\|'ls'\|'rs'\|'up'\|'down'\|'left'\|'right', pressed, repeat, device} \| {kind: 'axis', axis: 'rx'\|'ry', value: -1..1, device} \| {kind: 'connected', device, name, vendor, product} \| {kind: 'disconnected', device, name}` (the Deck UI's native reader while `deck_gamepad(true)`: directions merge the D-pad and the left stick and repeat while held (`repeat: true`); the right stick is sent for scrolling, at most ~25 a second, then one 0; [deck.md](deck.md)) |
 | `kiln://nxm` | `{count}` (an Enshrouded Mod Manager Download link arrived; `count` links wait in `nexus_links`; the window comes to the front) |
 | `kiln://crucible-link` | `{count}` (a kiln:// Crucible link arrived; `crucible_links` hands them over; the window comes to the front) |
+| `kiln://datapack-link` | `{count}` (a data pack is waiting for review in `datapack_links`) |
 | `kiln://mod-updates` | `CheckReport` (the result of every `updates_check`, also the daily one) |
 | `kiln://community` | `{kind: 'changed'\|'reply', post?, title?, url?, by?}` (the Discord features: something the Community page shows changed, or Kiln support replied to a post; [discord.md](discord.md)) |
 | `kiln://activation` | `{gameId}` (a profile was written again without `profile_activate`: after `profile_save`, `profile_revert` or `chain_set_late`, a change of `profile.json` outside the launcher, the watcher's start-up pass, `profile_ensure_default`; its `Activation` waits until the window takes it with `activation_notices`, which the launcher also calls once its listener is up) |

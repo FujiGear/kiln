@@ -349,7 +349,7 @@ static HELD: Mutex<Option<String>> = Mutex::new(None);
 /// without it, as before.
 pub fn link_entry(url: &str) -> bool {
     if !links::accepted(url) {
-        launcher_log("crucible", "a kiln:// link that is not a Crucible link was refused");
+        launcher_log("links", "an unsupported kiln:// link was refused");
         return true;
     }
     if let Some(d) = crate::folder::handoff_dirs() {
@@ -447,42 +447,48 @@ fn keep(got: Vec<String>) -> usize {
     l.len()
 }
 
-/// The window gets the links: `kiln://crucible-link` says how many wait, and it comes to the front.
+/// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
-    let count = keep(got);
-    let _ = app.emit(LINK_EVENT, serde_json::json!({ "count": count }));
+    let (datapacks, crucible): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
+    if !crucible.is_empty() {
+        let count = keep(crucible);
+        let _ = app.emit(LINK_EVENT, serde_json::json!({ "count": count }));
+    }
+    if !datapacks.is_empty() {
+        super::datapack::hold(app, datapacks);
+    }
     // also out of the tray (0.2.0-dev.32.9: the tray's state and the page's countdown follow)
     crate::tray::show_window(app);
 }
 
 /// Starts (once, when the gate opens): the link this process was started with goes to the window, the instance lock,
-/// the kiln:// registration while Crucible is on, and the links thread: the inbox is read only by the launcher that
+/// the kiln:// registration, and the links thread: the inbox is read only by the launcher that
 /// holds the lock (a second window never takes a link the other one was given), and a second window takes the lock
 /// over once that launcher ended ([`reader`]).
 pub fn start(app: &AppHandle) {
     let _ = VERSION.set(app.package_info().version.to_string());
     let open = gate_open();
     if let Some(url) = open.held {
-        launcher_log("crucible", "the Crucible link this launcher was started with goes to the window");
+        launcher_log("links", "the link this launcher was started with goes to the window");
         to_window(app, vec![url]);
     }
     if !open.folder {
         return;
     }
-    if service().is_ok_and(|(ep, _)| ep.enabled() && !ep.dev)
+    if service().is_ok_and(|(ep, _)| !ep.dev)
         && let Ok(exe) = launcher_exe()
     {
         match links::register(&exe) {
-            Ok(true) => launcher_log("crucible", "registered for kiln:// links"),
+            Ok(true) => launcher_log("links", "registered for kiln:// links"),
             Ok(false) => {}
-            Err(e) => launcher_log("crucible", &format!("kiln:// links not registered: {}", e.message)),
+            Err(e) => launcher_log("links", &format!("kiln:// links not registered: {}", e.message)),
         }
     }
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("crucible links".into()).spawn(move || loop {
+    let _ = std::thread::Builder::new().name("kiln links".into()).spawn(move || loop {
         let got = links_round();
         if !got.is_empty() {
-            launcher_log("crucible", &format!("{} Crucible link(s) arrived from another start", got.len()));
+            launcher_log("links", &format!("{} Kiln link(s) arrived from another start", got.len()));
             to_window(&app, got);
         }
         std::thread::sleep(std::time::Duration::from_millis(500));

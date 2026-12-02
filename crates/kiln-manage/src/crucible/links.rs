@@ -1,5 +1,5 @@
-//! kiln:// links: `kiln://crucible/<CODE>` and `kiln://crucible/pack/<slug>` (the pack page's "Open in Kiln", the
-//! share card). The system starts the launcher with `--link <url>`. When a launcher already runs (it holds
+//! kiln:// links for Crucible and the website's data pack generator. The system starts the launcher with
+//! `--link <url>`. When a launcher already runs (it holds
 //! `<data>/crucible/instance.lock`, [`find_instance`]) that process puts the link into `<data>/crucible/inbox/` and ends;
 //! else it starts with the link held in memory until its window is up (the launcher's commands/crucible.rs). The running
 //! launcher takes the inbox every half second.
@@ -10,6 +10,7 @@
 
 use crate::paths::DataDirs;
 use crate::{Error, Result};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const SCHEME: &str = "kiln";
@@ -18,9 +19,19 @@ pub const DESKTOP_ID: &str = "kiln-launcher-links.desktop";
 /// The argument the registration passes before the link.
 pub const ARG: &str = "--link";
 
-/// A link this launcher takes: kiln:// naming something [`super::parse_target`] reads, at most 300 characters.
+const CRUCIBLE_MAX_BYTES: usize = 300;
+#[cfg(feature = "datapack-links")]
+const INBOX_MAX_BYTES: usize = crate::datapack::MAX_LINK_BYTES;
+#[cfg(not(feature = "datapack-links"))]
+const INBOX_MAX_BYTES: usize = CRUCIBLE_MAX_BYTES;
+
+/// A supported kiln:// link small enough for the launcher inbox.
 pub fn accepted(url: &str) -> bool {
-    url.len() <= 300
+    #[cfg(feature = "datapack-links")]
+    if crate::datapack::accepted(url) {
+        return true;
+    }
+    url.len() <= CRUCIBLE_MAX_BYTES
         && url.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("kiln://"))
         && url.bytes().all(|b| (0x21..=0x7e).contains(&b))
         && super::parse_target(&format!("kiln://{}", &url[7..])).is_some()
@@ -33,7 +44,7 @@ fn inbox(dirs: &DataDirs) -> PathBuf {
 /// Queues a link for the running launcher (or this one, once its window is up).
 pub fn queue(dirs: &DataDirs, url: &str) -> Result<PathBuf> {
     if !accepted(url) {
-        return Err(Error::invalid("not a Crucible link"));
+        return Err(Error::invalid("unsupported Kiln link"));
     }
     let dir = inbox(dirs);
     std::fs::create_dir_all(&dir).map_err(crate::util::io_at(&dir, "creating"))?;
@@ -52,12 +63,13 @@ pub fn take(dirs: &DataDirs) -> Vec<String> {
     let mut out = Vec::new();
     for p in files {
         let ok = std::fs::symlink_metadata(&p).is_ok_and(|m| {
-            m.is_file() && m.len() <= 300 && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() < 3600)
+            m.is_file() && m.len() <= INBOX_MAX_BYTES as u64 && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() < 3600)
         });
-        let text = if ok { std::fs::read_to_string(&p).ok() } else { None };
+        let mut text = String::new();
+        let read = ok && std::fs::File::open(&p).and_then(|file| file.take(INBOX_MAX_BYTES as u64 + 1).read_to_string(&mut text)).is_ok();
         let _ = std::fs::remove_file(&p);
-        if let Some(t) = text.map(|t| t.trim().to_string()).filter(|t| accepted(t)) {
-            out.push(t);
+        if read && text.len() <= INBOX_MAX_BYTES && accepted(text.trim()) {
+            out.push(text.trim().to_owned());
         }
     }
     out
@@ -201,13 +213,13 @@ pub fn desktop_entry(exe: &Path) -> Result<String> {
         return Err(Error::invalid("launcher path must be an absolute path without control characters"));
     }
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=Kiln Launcher (Crucible links)\nComment=Open Crucible modpacks in the Kiln Launcher\n\
+        "[Desktop Entry]\nType=Application\nName=Kiln Launcher\nComment=Open Kiln links in the launcher\n\
          Exec={} {ARG} %u\nIcon=kiln-launcher\nTerminal=false\nNoDisplay=true\nMimeType={MIME};\n",
         crate::nexus::handler::exec_quote(&exe.display().to_string())
     ))
 }
 
-/// Registers the launcher for kiln:// links (idempotent; called at start while Crucible is on).
+/// Registers the launcher for kiln:// links (idempotent).
 #[cfg(target_os = "linux")]
 pub fn register(exe: &Path) -> Result<bool> {
     let data = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| crate::util::home().join(".local/share"));

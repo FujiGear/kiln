@@ -2795,6 +2795,7 @@ export const COMMANDS = [
   "community_report_send_anonymous", "community_reports", "community_reports_refresh", "community_report_seen", "community_report_notify", "community_report_delete", "community_report_forget",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
+  "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
@@ -2833,6 +2834,7 @@ export interface KilnEvents {
    *  `open` the page about `target` (none: as it was), `play` Play, `check` Check for updates. `hidden` / `shown`: the
    *  window went into the tray or came back (shell/pageHidden.ts: WebView2 is not told it is hidden). */
   "kiln://tray": { kind: "open" | "play" | "check" | "hidden" | "shown"; target?: NotifyTarget };
+  "kiln://datapack-link": { count: number };
 }
 export type KilnEventName = keyof KilnEvents;
 
@@ -3375,6 +3377,13 @@ export const crucibleTrust = () => call<CrucibleTrust[]>("crucible_trust");
 export const crucibleTrustSet = (id: string, name: string, trusted: boolean) => call<null>("crucible_trust_set", { id, name, trusted });
 /** kiln:// links that arrived (drained); "kiln://crucible-link" {count} says one did. */
 export const crucibleLinks = () => call<string[]>("crucible_links");
+
+export interface DatapackPreview { id: string; name: string; version: string; sections: { name: string; count: number; all: boolean }[]; manifest: string; changes: string }
+export interface DatapackTarget { kind: "active" | "resume" | "new" | "library"; profileId: ProfileId | null; profileName: string | null; previous: ProfileMod | null }
+export const datapackLinks = () => call<string[]>("datapack_links");
+export const datapackPreview = (link: string) => call<DatapackPreview>("datapack_preview", { link });
+export const datapackTarget = (gameId: GameId, id: string) => call<DatapackTarget>("datapack_target", { gameId, id });
+export const datapackAdd = (gameId: GameId, link: string, target: DatapackTarget) => call<TaskId>("datapack_add", { gameId, link, target });
 /** Asked once at start: a code the download carried, else whether a pack page's download left a pack waiting (then
  *  the UI looks at the clipboard once, through crucibleClipboard). */
 export const crucibleResume = () => call<CrucibleResume>("crucible_resume");

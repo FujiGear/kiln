@@ -13,6 +13,7 @@ default = []
 zip = ["dep:zip"]                       # bundle, modpack: read/write zips
 sevenz = ["dep:sevenz-rust2"]           # library: read .7z packages (pure Rust)
 http = ["dep:ureq", "dep:ring", "dep:base64"] # modpack: https download; crucible: Ed25519 index signatures (ring is ureq's TLS crypto already)
+datapack-links = ["zip", "dep:base64", "dep:flate2"] # launcher: receive generated content packs from the website
 admin = ["dep:hmac", "dep:getrandom"]   # admin: KAP/1 handshake MAC, nonces
 web-panel = ["admin", "server", "dep:rustls", "dep:base64"] # launcher: "Open web panel" (per-server loopback origins, pinned gateway, bootstrap page)
 jsonc = ["dep:jsonc-parser"]            # config, jsonc: value edits that keep comments

@@ -2,6 +2,33 @@
   "language": {
     "name": "English"
   },
+  "datapackImport": {
+    "title": "Add data pack",
+    "loading": "Reading the data pack…",
+    "add": "Add pack",
+    "update": "Update pack",
+    "adding": "Adding…",
+    "active": "Active profile · {name}",
+    "resume": "Kiln will reactivate {name} and add the pack there.",
+    "new": "Kiln will create the {name} profile and add the pack there.",
+    "library": "Kiln will save the pack to the Library. You can add it to a profile later.",
+    "saveToLibrary": "Save to Library",
+    "currentVersion": "Currently in this profile · {version}",
+    "all": "Affects every entry",
+    "moreSections": "{count} more in the JSON below",
+    "viewJson": "View data pack JSON",
+    "section": {
+      "items": "Items", "recipes": "Recipes", "loot": "Random loot", "drops": "Drop tables",
+      "gear": "Gear", "gearRules": "Gear rules", "templates": "Templates", "creatures": "Creatures",
+      "buffs": "Buffs", "perks": "Perks", "skills": "Skills", "sequences": "Sequences", "arsenals": "Arsenals",
+      "itemdata": "Item data", "registry": "Progression and other registry settings", "abilities": "Abilities", "options": "Pack options"
+    },
+    "findGame": "Set up Enshrouded in Kiln before adding this pack.",
+    "installKiln": "Install Kiln in Enshrouded before adding this pack.",
+    "addedTo": "{name} is ready in {profile}.",
+    "addedToLibrary": "{name} was saved to the Library.",
+    "restart": "The changes apply the next time you start Enshrouded."
+  },
   "kwDeck": {
     "readOnly": "Your role may look at these but not change them.",
     "map": {
