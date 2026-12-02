@@ -187,6 +187,78 @@ public sealed record ProgressionStatus(
     int KnowledgeEntries, int KnowledgePlusOne, int LevelCap, int SkillPointsPerLevel, int Pending, ulong Submitted,
     ulong Applied, ulong Failed, ulong ProgramUpdates, string Reason);
 
+/// <summary>One node of a skill build: the node and the level the build has it at. Since 0.2.0-dev.32.11.</summary>
+/// <param name="Id">The node's id (<see cref="SkillNode.Id"/>).</param>
+/// <param name="Level">1 for a plain node; 1..<see cref="SkillNode.MaxLevel"/> for a node with levels.</param>
+public readonly record struct SkillBuildNode(uint Id, int Level)
+{
+    /// <summary>The name players see for the node, as <see cref="SkillNode.DisplayName"/>; never null or empty.</summary>
+    public string DisplayName => DisplayNames.SkillNode(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
+}
+
+/// <summary>Why a build cannot be restored with <see cref="Progression.Unlock"/> (<see cref="SkillBuildCheck.Problem"/>).
+/// Since 0.2.0-dev.32.11.</summary>
+public enum SkillBuildProblem
+{
+    /// <summary>The build can be restored: <see cref="SkillBuildCheck.Order"/> says how.</summary>
+    None = 0,
+    /// <summary>The entity is not a player in game.</summary>
+    NotAPlayer = 1,
+    /// <summary>The game has not set this player's tree up yet, the skill points did not read, or a game function faulted:
+    /// try again on a later step.</summary>
+    Unavailable = 2,
+    /// <summary><see cref="SkillBuildCheck.Node"/> is not in the skill tree (a mod that added it is gone?).</summary>
+    UnknownNode = 3,
+    /// <summary><see cref="SkillBuildCheck.Node"/> is listed twice.</summary>
+    DuplicateNode = 4,
+    /// <summary><see cref="SkillBuildCheck.Level"/> is outside 1..<see cref="SkillBuildCheck.MaxLevel"/> (1 for a plain node).</summary>
+    BadLevel = 5,
+    /// <summary><see cref="SkillBuildCheck.Node"/> is a Kiln shadow node (a mod's node past the game's 256) that the build
+    /// raises: the check plans the game's own node list only.</summary>
+    ShadowNode = 6,
+    /// <summary>The player's tree is not part of the build: they have <see cref="SkillBuildCheck.Node"/> at
+    /// <see cref="SkillBuildCheck.CurrentLevel"/> and the build has it at <see cref="SkillBuildCheck.Level"/> (0: not at all).
+    /// Unlocks only add: the tree must be reset first (the game's Flame Altar, or <see cref="Progression.Respec"/>).</summary>
+    NeedsReset = 7,
+    /// <summary>The game's own link check cannot reach <see cref="SkillBuildCheck.Node"/> from what the player has plus the
+    /// rest of the build (0: the game's whole-tree check refused the result).</summary>
+    NotConnected = 8,
+    /// <summary>The build costs more than the player's points: <see cref="SkillBuildCheck.PointsNeeded"/> of
+    /// <see cref="SkillBuildCheck.PointsHave"/>.</summary>
+    NotEnoughPoints = 9,
+    /// <summary>The game's node list is full.</summary>
+    ListFull = 10,
+}
+
+/// <summary>What <see cref="Progression.CheckBuild"/> found: the build can be restored (<see cref="Ok"/>, with an
+/// <see cref="Order"/>), or the first reason it cannot. Since 0.2.0-dev.32.11.</summary>
+/// <param name="Player">The player checked.</param>
+/// <param name="Problem">The first reason the build cannot be restored; <see cref="SkillBuildProblem.None"/> when it can.</param>
+/// <param name="Node">The node the problem is about; 0 when none.</param>
+/// <param name="Level">The build's level of <paramref name="Node"/> (NeedsReset: 0 when the build lacks it).</param>
+/// <param name="CurrentLevel">NeedsReset: the player's level of <paramref name="Node"/> now.</param>
+/// <param name="MaxLevel">BadLevel: the node's highest level (0: a plain node, level 1 only).</param>
+/// <param name="PointsNeeded">The points the player's spent points reach once the order ran (what they spent now plus the
+/// game's price of each step); 0 when the check stopped before the points.</param>
+/// <param name="PointsHave">The player's skill points in all; 0 when the check stopped before the points.</param>
+/// <param name="Order">When <see cref="Ok"/>: one node id per <see cref="Progression.Unlock"/> call (a node with levels
+/// once per level), in an order where each call passes without force; empty when the player has the build already.
+/// Empty when not <see cref="Ok"/>.</param>
+/// <param name="Reason">The problem in words; empty when <see cref="Ok"/>.</param>
+public sealed record SkillBuildCheck(EntityId Player, SkillBuildProblem Problem, uint Node, int Level, int CurrentLevel,
+    int MaxLevel, int PointsNeeded, int PointsHave, IReadOnlyList<uint> Order, string Reason) : IKilnResult
+{
+    /// <summary>The build can be restored with <see cref="Order"/>.</summary>
+    public bool Ok => Problem == SkillBuildProblem.None;
+    string? IKilnResult.Reason => Ok ? null : Reason;
+    /// <summary>The name players see for <see cref="Node"/>; never null ("" when the problem names no node).</summary>
+    public string NodeDisplayName => Node == 0 ? "" : DisplayNames.SkillNode(Node).Name;
+    /// <summary>The outcome on one line, for a log.</summary>
+    public override string ToString() => Ok ? $"build ok: {Order.Count} unlock(s), {PointsNeeded} of {PointsHave} points" : $"build: {Reason}";
+}
+
 /// <summary>A player's progression (<see cref="Player.Progression"/>): reads and the changes an admin needs.</summary>
 /// <remarks>Reads: on the tick thread live, elsewhere the last snapshot (every 8 steps). Changes are applied in the next
 /// server-world step by the game's own code paths; the task completes on the tick thread two steps later with what
@@ -338,6 +410,28 @@ public static unsafe class Progression
         public fixed uint Storage[4];
         public uint SetId, SetValue, Root;
         public fixed int Slots[4];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePlanEntry
+    {
+        public uint Node, Level;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePlanResult
+    {
+        public uint Size, Problem, Node, Level, Current, MaxLevel;
+        public long Need, Have;
+        public uint Steps, Reserved;
+    }
+
+    // since 0.2.0-dev.32.11: the table's tail after lab_player (header.size says whether it is there)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableTail
+    {
+        public Table Head;
+        public delegate* unmanaged[Cdecl]<uint, NativePlanEntry*, uint, NativePlanResult*, uint*, uint, int> Plan;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -572,6 +666,111 @@ public static unsafe class Progression
     /// <param name="entity">The player's entity.</param>
     [RequiresCapability(PlayersCaps.Progression)]
     public static Task<ProgressionResult> Respec(EntityId entity) => Submit(ProgressionOp.Respec, entity, 0, 0, 0, 0);
+
+    /// <summary>The most nodes <see cref="CheckBuild"/> takes.</summary>
+    public const int MaxBuildNodes = 512;
+
+    /// <summary>Test seam: answers CheckBuild's native call (build, result, order) instead of kiln.progression.</summary>
+    internal static Func<uint, NativePlanEntry[], (int Rc, NativePlanResult Result, uint[] Order)>? PlanHook;
+
+    /// <summary>Can <paramref name="player"/>'s skill tree be raised to <paramref name="build"/> with
+    /// <see cref="Unlock"/> (without force), and in which order: a supported, read-only check for respec and loadout mods.
+    /// It answers OK with <see cref="SkillBuildCheck.Order"/> (call <see cref="Unlock"/> once per entry, in that order, each
+    /// after the last one completed), or the first reason it cannot (<see cref="SkillBuildCheck.Problem"/>: an unknown node,
+    /// a level outside 1..MaxLevel, a tree that needs a reset first, a node the game's own link check cannot reach, not enough
+    /// skill points). Since 0.2.0-dev.32.11.</summary>
+    /// <remarks>
+    /// <para>The links are the game's own: kiln.progression runs the game's link check and node setter on a copy of the
+    /// player's node list (the player's own is never written) and the game's whole-tree check on the result. The points are
+    /// the check <see cref="Unlock"/> makes: what the player has spent now (with Kiln shadow nodes and skill-cost discounts,
+    /// as <see cref="ProgressionSnapshot.SkillPointsSpent"/>) plus the game's price of each step; Kiln's own unlock pays the
+    /// game's price under a <c>PlayerRules.SkillCost</c> factor too.</para>
+    /// <para>Changes nothing. Tick thread of the server world; one copy of the list and one pass of the game's link check
+    /// per tree depth (well under a millisecond for the game's tree). The answer is for now: run the order at once, and
+    /// stop at the first failed <see cref="Unlock"/> (the player may have changed the tree meanwhile).</para>
+    /// <para>Roots may be listed (they need nothing); Kiln shadow nodes (past the game's 256) the build raises are not
+    /// planned (<see cref="SkillBuildProblem.ShadowNode"/>).</para>
+    /// </remarks>
+    /// <param name="player">The player's entity.</param>
+    /// <param name="build">The build: each node once, with its level.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="build"/> is null.</exception>
+    /// <exception cref="ArgumentException">More than <see cref="MaxBuildNodes"/> nodes.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException">kiln.progression, or its plan member (an older native), is not here, or
+    /// the skill tree does not work on this build.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(PlayersCaps.Progression)]
+    public static SkillBuildCheck CheckBuild(EntityId player, IReadOnlyList<SkillBuildNode> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        if (build.Count > MaxBuildNodes) throw new ArgumentException($"a build has at most {MaxBuildNodes} nodes", nameof(build));
+        var entries = new NativePlanEntry[build.Count];
+        for (var i = 0; i < entries.Length; i++)
+            entries[i] = new NativePlanEntry { Node = build[i].Id, Level = build[i].Level < 0 ? 0u : (uint)build[i].Level };
+        int rc;
+        NativePlanResult r;
+        uint[] order;
+        if (PlanHook is { } hook)
+        {
+            Services.RequireTickThread("Progression.CheckBuild");
+            (rc, r, order) = hook(player.Value, entries);
+        }
+        else
+        {
+            var t = Require(nameof(CheckBuild));
+            if (t->Header.Size < (uint)sizeof(TableTail) || ((TableTail*)t)->Plan == null)
+                throw PlayersCaps.Off(PlayersCaps.Progression, "Progression.CheckBuild: this kiln-players.dll has no build check (older native)");
+            Services.RequireTickThread("Progression.CheckBuild");
+            order = new uint[2048];
+            r = new NativePlanResult { Size = (uint)sizeof(NativePlanResult) };
+            fixed (NativePlanEntry* pe = entries)
+            fixed (uint* po = order)
+                rc = ((TableTail*)t)->Plan(player.Value, pe, (uint)entries.Length, &r, po, (uint)order.Length);
+        }
+        return BuildCheck(player, rc, r, order);
+    }
+
+    /// <summary>The managed answer for a native plan call.</summary>
+    internal static SkillBuildCheck BuildCheck(EntityId player, int rc, NativePlanResult r, uint[] order)
+    {
+        if (rc == WrongThread) throw new InvalidOperationException("Progression.CheckBuild: call it on the tick thread");
+        if (rc == Unavailable) throw PlayersCaps.Off(PlayersCaps.Progression, "Progression.CheckBuild: the skill tree does not work on this build (see Progression.Status)");
+        if (rc == InvalidArgument) throw new ArgumentException("Progression.CheckBuild: kiln.progression refused the arguments");
+        if (rc == BufferTooSmall) throw new InvalidOperationException($"Progression.CheckBuild: a plan of {r.Steps} steps is longer than the game's tree allows");
+        if (rc != Ok) throw new InvalidOperationException($"Progression.CheckBuild: kiln.progression returned {rc}");
+        var problem = (SkillBuildProblem)r.Problem;
+        if (!Enum.IsDefined(problem)) problem = SkillBuildProblem.Unavailable;
+        var ok = problem == SkillBuildProblem.None;
+        static int Clamp(long v) => (int)Math.Clamp(v, int.MinValue, int.MaxValue);
+        IReadOnlyList<uint> steps = ok ? order.AsSpan(0, (int)Math.Min(r.Steps, (uint)order.Length)).ToArray() : [];
+        return new SkillBuildCheck(player, problem, r.Node, (int)r.Level, (int)r.Current, (int)r.MaxLevel, Clamp(r.Need),
+            Clamp(r.Have), steps, ok ? "" : PlanReason(problem, r));
+    }
+
+    private static string PlanReason(SkillBuildProblem p, NativePlanResult r)
+    {
+        var node = r.Node == 0 ? "" : $"{DisplayNames.SkillNode(r.Node).Name} (0x{r.Node:x8})";
+        return p switch
+        {
+            SkillBuildProblem.NotAPlayer => "that entity is not a player in game",
+            SkillBuildProblem.Unavailable => "the player's skill tree cannot be read right now (not set up yet, or a read failed); try again later",
+            SkillBuildProblem.UnknownNode => $"node 0x{r.Node:x8} is not in the skill tree",
+            SkillBuildProblem.DuplicateNode => $"{node} is listed twice",
+            SkillBuildProblem.BadLevel => r.MaxLevel == 0
+                ? $"{node} has one level; the build says {r.Level}"
+                : $"{node} has levels 1 to {r.MaxLevel}; the build says {r.Level}",
+            SkillBuildProblem.ShadowNode => $"{node} is a Kiln node past the game's 256, which this check does not plan",
+            SkillBuildProblem.NeedsReset => r.Level == 0
+                ? $"the player has {node} and the build does not: reset the skill tree first"
+                : $"the player has {node} at level {r.Current} and the build at {r.Level}: reset the skill tree first",
+            SkillBuildProblem.NotConnected => r.Node == 0
+                ? "the game's own check does not accept the finished tree (not linked to a root)"
+                : $"{node} is not linked to the rest of the build or the player's tree",
+            SkillBuildProblem.NotEnoughPoints => $"the build needs {r.Need} skill points; the player has {r.Have}",
+            SkillBuildProblem.ListFull => $"the game's node list is full at {node}",
+            _ => "unknown",
+        };
+    }
 
     // ---- requests ----
     private static readonly object Lock_ = new();

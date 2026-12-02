@@ -205,6 +205,38 @@ typedef struct KilnAttrProbe {
     int32_t slots[4];     /* out: storage slot of level, experience, granted, needed (-1: not in this component) */
 } KilnAttrProbe;
 
+/* plan(), since 0.2.0-dev.32.11 (respec-apis): can this player's tree be raised to a build with Kiln's own unlock
+ * (submit KILN_PROG_OP_UNLOCK without KILN_PROG_FORCE), and in which order. Read-only: the game's own link check and node
+ * setter run on a copy of the player's node list, never on the player. problem (KILN_PLAN_*) names the first reason it
+ * cannot; on KILN_PLAN_OK `order` holds one node id per unlock request, in an order each request passes. */
+enum {
+    KILN_PLAN_OK = 0,
+    KILN_PLAN_NOT_A_PLAYER = 1,     /* not a player in game */
+    KILN_PLAN_UNAVAILABLE = 2,      /* the tree is not set up yet, the points did not read, or a game function faulted */
+    KILN_PLAN_UNKNOWN_NODE = 3,     /* node */
+    KILN_PLAN_DUPLICATE = 4,        /* node: listed twice */
+    KILN_PLAN_BAD_LEVEL = 5,        /* node, level, max_level: a plain node needs 1, a node with levels 1..max_level */
+    KILN_PLAN_SHADOW_NODE = 6,      /* node: a Kiln shadow node (past the game's 256) the build raises: not planned */
+    KILN_PLAN_NEEDS_RESET = 7,      /* node, current, level: the player has more of it than the build (level 0: not in it) */
+    KILN_PLAN_NOT_CONNECTED = 8,    /* node: the game's link check cannot reach it (0: the game's whole-tree check refused) */
+    KILN_PLAN_NOT_ENOUGH_POINTS = 9, /* need, have */
+    KILN_PLAN_LIST_FULL = 10,       /* node: the game's node list is full */
+};
+#define KILN_PLAN_MAX_BUILD 512u
+typedef struct KilnSkillPlanEntry {
+    uint32_t node;
+    uint32_t level;    /* 1 for a plain node, 1..maxLevel for a node with levels */
+} KilnSkillPlanEntry;
+typedef struct KilnSkillPlanResult {
+    uint32_t size;     /* set before calling: sizeof(KilnSkillPlanResult) */
+    uint32_t problem;  /* KILN_PLAN_* */
+    uint32_t node, level, current, max_level;
+    int64_t need;      /* points the player's spent points reach after the plan (start + the game's price of each step) */
+    int64_t have;      /* the player's skill points in all */
+    uint32_t steps;    /* unlock requests in the plan (on OK: all of them, also when `order` was too small) */
+    uint32_t reserved;
+} KilnSkillPlanResult;
+
 typedef struct KilnProgressionApi {
     KilnServiceHeader header; /* { sizeof(KilnProgressionApi), KILN_PROGRESSION_VERSION } */
     KilnResult(KILN_CALL* status)(KilnProgressionStatus* out);
@@ -232,9 +264,17 @@ typedef struct KilnProgressionApi {
     KilnResult(KILN_CALL* attr_probe)(KilnAttrProbe* probe);
     /* Lab: this entity (a player template, no client) counts as a player in game for get, nodes, submit; 0 ends it. */
     KilnResult(KILN_CALL* lab_player)(KilnEntity entity);
+    /* ---- since 0.2.0-dev.32.11 (header.size tells) ---- */
+    /* Tick thread: see KilnSkillPlanResult. KILN_OK with out->problem for every answer about the build;
+     * INVALID_ARGUMENT (null, count > KILN_PLAN_MAX_BUILD, out->size), UNAVAILABLE (the skill tree does not work on this
+     * build), WRONG_THREAD, BUFFER_TOO_SMALL (an OK plan longer than order_capacity: out->steps says how long). */
+    KilnResult(KILN_CALL* plan)(KilnEntity entity, const KilnSkillPlanEntry* build, uint32_t count, KilnSkillPlanResult* out,
+                                uint32_t* order, uint32_t order_capacity);
 } KilnProgressionApi;
 
 #ifdef __cplusplus
 }
+static_assert(sizeof(KilnSkillPlanEntry) == 8, "KilnSkillPlanEntry layout");
+static_assert(sizeof(KilnSkillPlanResult) == 48, "KilnSkillPlanResult layout");
 #endif
 #endif

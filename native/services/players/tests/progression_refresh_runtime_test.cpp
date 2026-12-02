@@ -330,6 +330,113 @@ void changed_rewards_grant_points_not_flags() {
     s_know = s_queue = -1;
     g_know.clear();
 }
+// respec-apis: t_plan runs the game's functions on a copy of the player's UnlockedSkillNodes and leaves the player's alone.
+// The fake "game": node 0xa (index 0, cost 1) hangs on a root, 0xb (index 1, cost 2, 3 levels) on 0xa.
+alignas(8) uint8_t plan_unlocked[kUnlockedSize];
+uint8_t plan_node_a[kNodeSize], plan_node_b[kNodeSize];
+int plan_index(uint32_t id) { return id == 0xa ? 0 : id == 0xb ? 1 : -1; }
+void plan_runtime_reads_a_copy() {
+    reset_runtime();
+    std::memset(plan_unlocked, 0, sizeof plan_unlocked);
+    plan_unlocked[0] = 1;  // initialized
+    std::memset(plan_node_a, 0, sizeof plan_node_a);
+    std::memset(plan_node_b, 0, sizeof plan_node_b);
+    plan_node_a[kN_Cost] = 1, plan_node_a[kN_Type] = 3;
+    plan_node_b[kN_Cost] = 2, plan_node_b[kN_Type] = 3, plan_node_b[kN_MaxLevel] = 3;
+    world_api.component = +[](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
+        if (hash == H_LEVEL) return *n = kLevelSize, static_cast<const void*>(&level_block);
+        if (hash == H_EXPERIENCE) return *n = kExperienceSize, static_cast<const void*>(&exp_block);
+        if (hash == H_UNLOCKED) return *n = kUnlockedSize, static_cast<const void*>(plan_unlocked);
+        return nullptr;
+    };
+    api.service = +[](KilnStr, uint32_t) -> const void* { return nullptr; };
+    F.node_by_id = +[](uint32_t id, void*) -> uint8_t* { return id == 0xa ? plan_node_a : id == 0xb ? plan_node_b : nullptr; };
+    F.ui_rebuild = +[](void* ui, const void* unlocked, void*) {
+        auto* u = static_cast<const uint8_t*>(unlocked);
+        uint64_t mask = 0;
+        auto* levels = static_cast<uint8_t*>(ui) + kUi_Levels;
+        for (size_t i = 0; i < kU_Count; ++i) {
+            uint32_t id;
+            std::memcpy(&id, u + kU_Known + i * 4, 4);
+            const int at = plan_index(id);
+            const uint8_t lv = id == 0xb ? static_cast<uint8_t>(u[kU_Levels + i] >> 5) : 1;
+            if (at >= 0 && lv) mask |= uint64_t{1} << at, levels[at] = lv;
+        }
+        std::memcpy(ui, &mask, 8);
+        return true;
+    };
+    F.reachable = +[](uint32_t id, const void* ui, void*) {
+        uint64_t mask;
+        std::memcpy(&mask, ui, 8);
+        return id == 0xa || (id == 0xb && (mask & 1));
+    };
+    F.node_set = +[](uint32_t id, void* unlocked, bool unlock, void*) {
+        auto* u = static_cast<uint8_t*>(unlocked);
+        if (!unlock) return false;
+        int slot = -1, free = -1;
+        for (size_t i = 0; i < kU_Count; ++i) {
+            uint32_t v;
+            std::memcpy(&v, u + kU_Known + i * 4, 4);
+            if (v == id) slot = static_cast<int>(i);
+            if (!v && free < 0) free = static_cast<int>(i);
+        }
+        if (slot < 0) {
+            if (free < 0) return false;
+            slot = free;
+            std::memcpy(u + kU_Known + slot * 4, &id, 4);
+            if (id != 0xb) return true;
+        }
+        if (id != 0xb || (u[kU_Levels + slot] >> 5) >= 3) return false;
+        u[kU_Levels + slot] = static_cast<uint8_t>(u[kU_Levels + slot] + 0x20);
+        return true;
+    };
+    F.connected = +[](const void*, void*) { return true; };
+    F.points_spent = +[](const void* masks, const void* levels, void*) -> int32_t {
+        uint64_t mask;
+        std::memcpy(&mask, masks, 8);
+        return static_cast<int32_t>((mask & 1) + ((mask & 2) ? 2 * static_cast<const uint8_t*>(levels)[1] : 0));
+    };
+    F.points_total = +[](void* out, void*, void*, uint32_t, uint32_t) -> void* {
+        static_cast<uint8_t*>(out)[0] = 0;
+        const uint32_t total = 6;
+        std::memcpy(static_cast<uint8_t*>(out) + 8, &total, 4);
+        return out;
+    };
+    g_skills_ok = true;
+    g_know_ok = false;  // the givable points are not part of the plan
+    g_w.world = api.server_world();
+    g_w.looked = true;
+    g_w.tree = &bal_token, g_w.knowledge = &bal_token, g_w.attr_reg = &reg_token, g_w.balancing = &bal_token;
+    // the player has 0xa: raising 0xb to 2 costs 4 more of 6 (1 spent)
+    const uint32_t a = 0xa;
+    std::memcpy(plan_unlocked + kU_Known, &a, 4);
+    uint8_t before[kUnlockedSize];
+    std::memcpy(before, plan_unlocked, sizeof before);
+    const KilnSkillPlanEntry build[] = {{0xb, 2}, {0xa, 1}};
+    KilnSkillPlanResult r{};
+    r.size = sizeof r;
+    uint32_t order[8] = {};
+    CHECK(t_plan(1, build, 2, &r, order, 8) == KILN_OK);
+    CHECK(r.problem == KILN_PLAN_OK && r.steps == 2 && order[0] == 0xb && order[1] == 0xb);
+    CHECK(r.need == 5 && r.have == 6);
+    CHECK(std::memcmp(before, plan_unlocked, sizeof before) == 0);  // the player's own list: untouched
+    // level 3 costs 7 of 6; a build without 0xa needs a reset first; too small an order buffer says how long
+    const KilnSkillPlanEntry three[] = {{0xa, 1}, {0xb, 3}};
+    CHECK(t_plan(1, three, 2, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_NOT_ENOUGH_POINTS && r.need == 7 && r.have == 6);
+    const KilnSkillPlanEntry without[] = {{0xb, 1}};
+    CHECK(t_plan(1, without, 1, &r, order, 8) == KILN_OK && r.problem == KILN_PLAN_NEEDS_RESET && r.node == 0xa && r.current == 1);
+    CHECK(t_plan(1, build, 2, &r, order, 1) == KILN_ERR_BUFFER_TOO_SMALL && r.steps == 2);
+    CHECK(std::memcmp(before, plan_unlocked, sizeof before) == 0);
+    // not on the tick thread, a bad size: refused before anything is read
+    api.on_tick_thread = +[] { return false; };
+    CHECK(t_plan(1, build, 2, &r, order, 8) == KILN_ERR_WRONG_THREAD);
+    api.on_tick_thread = +[] { return true; };
+    r.size = 8;
+    CHECK(t_plan(1, build, 2, &r, order, 8) == KILN_ERR_INVALID_ARGUMENT);
+    world_api.component = nullptr;
+    g_skills_ok = false;
+    g_w = World{};
+}
 }  // namespace
 int runtime_tests() {
     widening_layout_does_not_need_grant_or_singleton_wrapper();
@@ -341,6 +448,7 @@ int runtime_tests() {
     fault_after_an_earlier_slice_keeps_the_revision(KILN_WRAP_BUDGET);
     production_wrap_and_program_do_not_both_refresh();
     refused_and_pending_stages_use_the_program();
+    plan_runtime_reads_a_copy();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }
