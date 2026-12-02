@@ -186,6 +186,10 @@ constexpr uint32_t kOpBits = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN
 // The mouse buttons a CLOSE waits for (left, right, middle, the two side buttons).
 // kiln-game-value: not a game value: Win32 virtual-key codes
 constexpr uint32_t kMouseKeys[] = {0x01, 0x02, 0x04, 0x05, 0x06};
+// Kiln's close keeps presses only while UI frames come: a published state older than this (no UI frame any more: the
+// frame link went off after a fault, the game stalls) keeps none, so presses are never kept for ever.
+// kiln-game-value: not a game value: Kiln's own bound in milliseconds
+constexpr uint64_t kKilnClosingStaleMs = 2000;
 constexpr const char* kTabNames[] = {"no tab", "Map",       "Journal", "Crafting", "Inventory",
                                      "Character", "Skills", "Social",  "another tab"};
 
@@ -237,6 +241,7 @@ struct Track {
 Track g_tr;
 uint64_t g_generations = 0;
 KilnMapState g_state_latest{};  // under map_mu
+uint64_t g_state_ms = 0;        // under map_mu: when it was published (tick_ms)
 
 uint64_t session_now() {
     ClientNow now{};
@@ -567,6 +572,7 @@ void control_after_frame(const MapCollect& c) {
     {
         std::lock_guard lk(map_mu());
         g_state_latest = st;
+        g_state_ms = env().tick_ms ? env().tick_ms() : 0;
     }
     for (Ended& e : ended) {
         if (env().owner_alive && !env().owner_alive(e.owner)) continue;
@@ -764,6 +770,8 @@ KilnResult KILN_CALL map_state(KilnMapState* out) {
         {
             std::lock_guard lk(map_mu());
             st = g_state_latest;
+            const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
+            if (now > g_state_ms + kKilnClosingStaleMs) st.flags &= ~uint32_t{KILN_MAP_STATE_KILN_CLOSING};
         }
         st.size = sizeof st;
         std::string why;
@@ -854,6 +862,7 @@ void map_reset_for_tests() {
         std::lock_guard lk(map_mu());
         g_map_latest = KilnMapView{};
         g_state_latest = KilnMapState{};
+        g_state_ms = 0;
     }
     std::lock_guard lk(ctl_mu());
     g_reqs.clear();

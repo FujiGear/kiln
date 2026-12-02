@@ -373,6 +373,20 @@ void close_returns_to_another_screen() {
     CHECK(!(state_now().flags & KILN_MAP_STATE_KILN_CLOSING),
           "kiln.types without InGame: the close still ends when the game leaves the menu's HUD screen");
     huds["InGame"] = kInGame;
+
+    // no UI frame comes any more (the frame link off after a fault, the game stalled): presses are not kept for ever
+    reset();
+    state_now();
+    g_ui = Ui{kMap, true, kTabMap};
+    frame(g);
+    ask(KILN_MAP_OP_CLOSE, &id);
+    frame(g);
+    CHECK(state_now().flags & KILN_MAP_STATE_KILN_CLOSING, "(set up: Kiln's close runs)");
+    fake::ticks += 1000;
+    CHECK(state_now().flags & KILN_MAP_STATE_KILN_CLOSING, "a UI frame 1 s ago: still Kiln's close");
+    fake::ticks += 1001;
+    CHECK(!(state_now().flags & KILN_MAP_STATE_KILN_CLOSING) && (state_now().flags & KILN_MAP_STATE_CLOSING),
+          "no UI frame for over 2 s: presses are no longer kept (the rest of the state stays as it was)");
 }
 
 void close_waits_for_the_mouse() {

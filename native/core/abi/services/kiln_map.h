@@ -111,7 +111,8 @@ enum {
     KILN_MAP_STATE_OPEN = 1u,         /* the last UI frame drew the map */
     KILN_MAP_STATE_MENU = 2u,         /* the last UI frame drew the game's tabbed menu (tab is set) */
     KILN_MAP_STATE_CLOSING = 4u,      /* the menu decided to close (Escape, its tab key, or Kiln's CLOSE) and fades */
-    KILN_MAP_STATE_KILN_CLOSING = 8u, /* Kiln's CLOSE runs: mouse presses are kept from the game until it ends */
+    KILN_MAP_STATE_KILN_CLOSING = 8u, /* Kiln's CLOSE runs: mouse presses are kept from the game until it ends (never
+                                         once no UI frame came for 2 s) */
     KILN_MAP_STATE_IN_GAME = 16u,     /* the game's InGame HUD shows (no screen over the game) */
 };
 
