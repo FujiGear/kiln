@@ -14,7 +14,7 @@ internal static class ChatConfig
     private static DateTime _stamp;
     private static UnknownCommandPolicy? _unknownCommands;
     private static bool? _rich, _plainClickHints;
-    private static IReadOnlyDictionary<string, Text>? _prefixes;
+    private static IReadOnlyDictionary<string, ChatText>? _prefixes;
 
     public static string? FilePath
     {
@@ -71,9 +71,9 @@ internal static class ChatConfig
         }
     }
 
-    /// <summary>The file's <c>"prefixes"</c>: mod id (or "kiln") -> the prefix of its rich lines (markup, Text.Parse);
+    /// <summary>The file's <c>"prefixes"</c>: mod id (or "kiln") -> the prefix of its rich lines (markup, ChatText.Parse);
     /// null when it doesn't say.</summary>
-    public static IReadOnlyDictionary<string, Text>? Prefixes
+    public static IReadOnlyDictionary<string, ChatText>? Prefixes
     {
         get
         {
@@ -147,12 +147,12 @@ internal static class ChatConfig
 
     /// <summary>The rich-line keys of a chat.json root (GitHub issue 44 phase 2): <c>"rich"</c>, <c>"plainClickHints"</c>
     /// (booleans) and <c>"prefixes"</c> (an object of mod id -> markup). A bad value is reported and left out.</summary>
-    internal static (bool? Rich, bool? PlainClickHints, IReadOnlyDictionary<string, Text>? Prefixes) ParseRich(JsonElement root,
+    internal static (bool? Rich, bool? PlainClickHints, IReadOnlyDictionary<string, ChatText>? Prefixes) ParseRich(JsonElement root,
         out List<string> errors)
     {
         errors = [];
         bool? rich = null, hints = null;
-        Dictionary<string, Text>? prefixes = null;
+        Dictionary<string, ChatText>? prefixes = null;
         if (root.ValueKind != JsonValueKind.Object) return (null, null, null);
         foreach (var p in root.EnumerateObject())
         {
@@ -173,11 +173,11 @@ internal static class ChatConfig
                         errors.Add("prefixes must be an object of mod id -> markup; ignored");
                         break;
                     }
-                    prefixes = new Dictionary<string, Text>(StringComparer.OrdinalIgnoreCase);
+                    prefixes = new Dictionary<string, ChatText>(StringComparer.OrdinalIgnoreCase);
                     foreach (var e in p.Value.EnumerateObject())
                     {
                         if (e.Value.ValueKind != JsonValueKind.String) errors.Add($"prefixes.{e.Name} must be a string; ignored");
-                        else if (!Text.TryParse(e.Value.GetString()!, out var t, out var why)) errors.Add($"prefixes.{e.Name}: {why}; ignored");
+                        else if (!ChatText.TryParse(e.Value.GetString()!, out var t, out var why)) errors.Add($"prefixes.{e.Name}: {why}; ignored");
                         else prefixes[e.Name] = t;
                     }
                     break;

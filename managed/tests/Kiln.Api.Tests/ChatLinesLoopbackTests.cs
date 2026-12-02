@@ -106,7 +106,7 @@ public sealed class ChatLinesLoopbackTests : KilnTest
         Assert.Equal(ChatClientFeatures.Rich | ChatClientFeatures.Click, ChatLinesNetwork.FeaturesOf(Guest.Entity));
         Assert.Equal(ChatClientFeatures.None, ChatLinesNetwork.FeaturesOf(new EntityId(13)));  // another player: not this peer's
 
-        var body = ChatLinesCodec.Write(new ChatRichLine(0x80000007, ChatLineCategory.System, "kiln", Text.Parse("<gold>hello</gold>")));
+        var body = ChatLinesCodec.Write(new ChatRichLine(0x80000007, ChatLineCategory.System, "kiln", ChatText.Parse("<gold>hello</gold>")));
         var sent = _loop.Sent.Count;
         Assert.True(ChatLinesNetwork.Deliver(Guest.Entity, body));
         var frame = Assert.Single(_loop.Sent.Skip(sent));

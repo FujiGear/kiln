@@ -28,7 +28,7 @@ public enum ChatClientFeatures
 {
     /// <summary>Nothing rich: plain lines only (vanilla clients, other loaders, a Kiln without rich chat or with it off).</summary>
     None = 0,
-    /// <summary>Rich lines (<see cref="Text"/>): styled pieces, images.</summary>
+    /// <summary>Rich lines (<see cref="ChatText"/>): styled pieces, images.</summary>
     Rich = 1,
     /// <summary>A rich line's exact colour on the whole line.</summary>
     LineColor = 2,
@@ -69,7 +69,7 @@ internal sealed record ChatLinesCaps(byte Version, ChatClientFeatures Features)
 
 /// <summary>RichLine (2, server to client): the components of the chat line whose tag2 is <see cref="Id"/>. Sent to that
 /// reader just before the line itself, in the same tick.</summary>
-internal sealed record ChatRichLine(uint Id, ChatLineCategory Category, string Owner, Text Root)
+internal sealed record ChatRichLine(uint Id, ChatLineCategory Category, string Owner, ChatText Root)
 {
     internal const ushort MessageId = 2;
 
@@ -110,7 +110,7 @@ internal static class ChatLinesCodec
         return w.ToArray();
     }
 
-    private static void Component(NetWriter w, Text t, List<ClickAction> actions, int depth, ref int nodes)
+    private static void Component(NetWriter w, ChatText t, List<ClickAction> actions, int depth, ref int nodes)
     {
         if (depth > TextLimits.Depth) throw new NetFormatException("chatlines: nested too deep");
         if (++nodes > TextLimits.Nodes) throw new NetFormatException("chatlines: too many components");
@@ -235,12 +235,12 @@ internal static class ChatLinesCodec
     }
 
     // An entity component (kind 2) has no factory in this Kiln: it reads as a name piece (its text is the name).
-    private static Text Build(Pending p, ClickAction[] actions)
+    private static ChatText Build(Pending p, ClickAction[] actions)
     {
         var kind = p.Kind == 2 ? TextKind.Player : (TextKind)p.Kind;
-        var t = Text.Piece(kind, p.Text).With(p.Style);
+        var t = ChatText.Piece(kind, p.Text).With(p.Style);
         if (p.Action != NoAction) t = t.OnClick(actions[p.Action]);
-        if (p.Hover.Length > 0) t = t.OnHover(Text.Of(p.Hover));
+        if (p.Hover.Length > 0) t = t.OnHover(ChatText.Of(p.Hover));
         foreach (var c in p.Children) t = t.Append(Build(c, actions));
         return t;
     }
@@ -285,15 +285,15 @@ internal static class ChatLinesCodec
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     });
 
-    internal static string ToJson(Text t) => JsonSerializer.Serialize(ToDto(t), Json.TextJson);
+    internal static string ToJson(ChatText t) => JsonSerializer.Serialize(ToDto(t), Json.TextJson);
 
-    internal static Text FromJson(string json)
+    internal static ChatText FromJson(string json)
     {
         var dto = JsonSerializer.Deserialize(json, Json.TextJson) ?? throw new FormatException("null text");
         return FromDto(dto, 1);
     }
 
-    private static TextJson ToDto(Text t) => new()
+    private static TextJson ToDto(ChatText t) => new()
     {
         Kind = t.Kind == TextKind.Text ? null : t.Kind.ToString().ToLowerInvariant(),
         Text = t.Content.Length == 0 ? null : t.Content,
@@ -307,7 +307,7 @@ internal static class ChatLinesCodec
         Children = t.Children.Count == 0 ? null : t.Children.Select(ToDto).ToList(),
     };
 
-    private static Text FromDto(TextJson d, int depth)
+    private static ChatText FromDto(TextJson d, int depth)
     {
         if (depth > TextLimits.Depth) throw new FormatException("text nested too deep");
         var kind = d.Kind switch
@@ -321,7 +321,7 @@ internal static class ChatLinesCodec
         };
         var color = TextColor.Inherit;
         if (d.Color is { } c && !TextColor.TryParse(c, out color)) throw new FormatException($"'{c}' is not a colour");
-        var t = Text.Piece(kind, d.Text ?? "").With(new ChatTextStyle(color, d.Bold == true, d.Italic == true, d.Underline == true, d.Strikethrough == true));
+        var t = ChatText.Piece(kind, d.Text ?? "").With(new ChatTextStyle(color, d.Bold == true, d.Italic == true, d.Underline == true, d.Strikethrough == true));
         if (d.Click is { } k)
         {
             t = t.OnClick(k.Kind switch

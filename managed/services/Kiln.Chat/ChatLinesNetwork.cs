@@ -187,7 +187,7 @@ internal static class ChatLinesNetwork
 
 /// <summary>The per-recipient decision of a rich line (DESIGN 4.1 "Send path"): a recipient whose client draws rich lines
 /// gets the RichLine on kiln:chatlines, then the line itself with tag2 = its id; anyone else gets exactly the line
-/// <see cref="Chat.Tell(EntityId, string)"/> would send for <see cref="Text.Plain"/> (tag2 0).</summary>
+/// <see cref="Chat.Tell(EntityId, string)"/> would send for <see cref="ChatText.Plain"/> (tag2 0).</summary>
 internal static class ChatRichSend
 {
     /// <summary>The native calls (kiln.chat; a fake in tests).</summary>
@@ -221,9 +221,9 @@ internal static class ChatRichSend
     internal readonly record struct Sent(uint To, string Line, uint Tag2, int Rc, uint Delivered);
 
     /// <summary>The whole line: the server prefix, the mod's prefix, the text; and its plain form with the click hints.</summary>
-    internal static (Text Rich, string Plain) Compose(Text text, string? ownerId)
+    internal static (ChatText Rich, string Plain) Compose(ChatText text, string? ownerId)
     {
-        var rich = Text.Empty;
+        var rich = ChatText.Empty;
         if (Chat.ServerPrefix.Length > 0) rich = rich.Append(Chat.ServerPrefix);
         if (Chat.PrefixOf(ownerId) is { } prefix) rich = rich.Append(prefix);
         rich = rich.Append(text);
@@ -235,7 +235,7 @@ internal static class ChatRichSend
         return (rich, modPrefix + plain);
     }
 
-    private static IEnumerable<string> Runs(Text t)
+    private static IEnumerable<string> Runs(ChatText t)
     {
         if (t.Click is { Kind: ClickKind.Run } c) yield return c.Value;
         foreach (var child in t.Children)
@@ -247,7 +247,7 @@ internal static class ChatRichSend
 
     /// <summary>Sends <paramref name="text"/> to one player. Returns the lines sent (empty when there was nothing to send).
     /// <paramref name="rich"/>: may this line go rich at all (server setting, line style, a send_tagged_by).</summary>
-    internal static List<Sent> Tell(ILineOut o, IRichOut net, EntityId player, Text text, ChatLineCategory category, string? ownerId,
+    internal static List<Sent> Tell(ILineOut o, IRichOut net, EntityId player, ChatText text, ChatLineCategory category, string? ownerId,
         bool rich)
     {
         var (full, plain) = Compose(text, ownerId);

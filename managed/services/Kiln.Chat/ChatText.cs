@@ -6,19 +6,19 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>What a <see cref="Text"/> node shows. Since 0.2.0-dev.32.11.</summary>
+/// <summary>What a <see cref="ChatText"/> node shows. Since 0.2.0-dev.32.11.</summary>
 public enum TextKind
 {
-    /// <summary>Its <see cref="Text.Content"/> as it is (and then its children).</summary>
+    /// <summary>Its <see cref="ChatText.Content"/> as it is (and then its children).</summary>
     Text = 0,
-    /// <summary>An item's name (<see cref="Text.Item"/>): <see cref="Text.Content"/> holds the name the server resolved.</summary>
+    /// <summary>An item's name (<see cref="ChatText.Item"/>): <see cref="ChatText.Content"/> holds the name the server resolved.</summary>
     Item = 1,
-    /// <summary>A player's name (<see cref="Text.Player"/>): <see cref="Text.Content"/> holds the name.</summary>
+    /// <summary>A player's name (<see cref="ChatText.Player"/>): <see cref="ChatText.Content"/> holds the name.</summary>
     Player = 3,
-    /// <summary>A key binding's label (<see cref="Text.Key"/>), resolved by the reader's client: <see cref="Text.Content"/>
+    /// <summary>A key binding's label (<see cref="ChatText.Key"/>), resolved by the reader's client: <see cref="ChatText.Content"/>
     /// holds the binding's id. Plain text shows it as <c>[id]</c>.</summary>
     Key = 4,
-    /// <summary>One of the game's small UI images by name (<see cref="Text.Image"/>). Clients that do not know the name
+    /// <summary>One of the game's small UI images by name (<see cref="ChatText.Image"/>). Clients that do not know the name
     /// leave it out; plain text has nothing for it.</summary>
     Image = 5,
 }
@@ -146,7 +146,7 @@ public readonly record struct TextColor
     }
 }
 
-/// <summary>How a <see cref="Text"/> node looks. A style a node turns on applies to it and to its children; a child cannot
+/// <summary>How a <see cref="ChatText"/> node looks. A style a node turns on applies to it and to its children; a child cannot
 /// turn its parent's style off (start a new piece instead). Since 0.2.0-dev.32.11.</summary>
 /// <param name="Color">Its colour; <see cref="TextColor.Inherit"/> takes the parent's.</param>
 /// <param name="Bold">Bold.</param>
@@ -161,7 +161,7 @@ public readonly record struct ChatTextStyle(TextColor Color, bool Bold, bool Ita
         new(color, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
 }
 
-/// <summary>What clicking a piece of rich text does (<see cref="Text.OnClick"/>). Since 0.2.0-dev.32.11.</summary>
+/// <summary>What clicking a piece of rich text does (<see cref="ChatText.OnClick"/>). Since 0.2.0-dev.32.11.</summary>
 public enum ClickKind
 {
     /// <summary>Runs the line as if the player typed it (a command: it starts with <see cref="Commands.Prefix"/>).</summary>
@@ -261,24 +261,24 @@ internal static class TextLimits
 /// <summary>
 /// Rich chat text: an immutable tree of pieces, each with a style, an optional click action and hover text. Build it
 /// with <see cref="Of"/>, <see cref="Parse"/> (a MiniMessage-like markup) or <see cref="Legacy"/> (<c>&amp;</c> codes),
-/// and the builder methods, each of which returns a new <see cref="Text"/>; send it with
-/// <see cref="Chat.TellRich(EntityId, Text)"/>, <see cref="Chat.BroadcastRich(Text)"/> or <see cref="CommandContext.ReplyRich(Text)"/>.
+/// and the builder methods, each of which returns a new <see cref="ChatText"/>; send it with
+/// <see cref="Chat.TellRich(EntityId, ChatText)"/>, <see cref="Chat.BroadcastRich(ChatText)"/> or <see cref="CommandContext.ReplyRich(ChatText)"/>.
 /// Since 0.2.0-dev.32.11.
 /// </summary>
 /// <remarks>
-/// <para>One <see cref="Text"/> is one chat line: line breaks, tabs and other control characters become spaces.</para>
+/// <para>One <see cref="ChatText"/> is one chat line: line breaks, tabs and other control characters become spaces.</para>
 /// <para>Who sees what: a player whose Kiln client draws rich lines gets the pieces (colours, bold, italic, images, click
 /// and hover); everybody else, vanilla clients and other loaders included, gets <see cref="Plain"/>, the line as it would
 /// have been sent as a string.</para>
 /// <para>Limits per line: depth 8, 256 pieces, 4096 UTF-8 bytes of text (1024 per piece), 16 click actions, hover text of
 /// 512 bytes. A builder that would pass one throws <see cref="ArgumentException"/>; <see cref="TryParse"/> returns the error.</para>
-/// <para>Any thread. Text a player typed is never parsed as markup by Kiln.</para>
+/// <para>Any thread. ChatText a player typed is never parsed as markup by Kiln.</para>
 /// </remarks>
-public sealed class Text
+public sealed class ChatText
 {
-    private static readonly IReadOnlyList<Text> NoChildren = Array.Empty<Text>();
+    private static readonly IReadOnlyList<ChatText> NoChildren = Array.Empty<ChatText>();
 
-    private Text(TextKind kind, string content, ChatTextStyle style, ClickAction? click, Text? hover, IReadOnlyList<Text> children)
+    private ChatText(TextKind kind, string content, ChatTextStyle style, ClickAction? click, ChatText? hover, IReadOnlyList<ChatText> children)
     {
         Kind = kind;
         Content = content;
@@ -310,7 +310,7 @@ public sealed class Text
     internal int Actions { get; }
 
     /// <summary>No text.</summary>
-    public static Text Empty { get; } = new(TextKind.Text, "", default, null, null, NoChildren);
+    public static ChatText Empty { get; } = new(TextKind.Text, "", default, null, null, NoChildren);
 
     /// <summary>What this node shows.</summary>
     public TextKind Kind { get; }
@@ -320,7 +320,7 @@ public sealed class Text
     public string Content { get; }
 
     /// <summary>The pieces after <see cref="Content"/>, which take this node's style, click and hover unless they set their own.</summary>
-    public IReadOnlyList<Text> Children { get; }
+    public IReadOnlyList<ChatText> Children { get; }
 
     /// <summary>This node's style.</summary>
     public ChatTextStyle Style { get; }
@@ -330,7 +330,7 @@ public sealed class Text
 
     /// <summary>The text shown when the pointer rests on this node, or null (a child without one takes its parent's).
     /// Readers show it as plain text.</summary>
-    public Text? Hover { get; }
+    public ChatText? Hover { get; }
 
     /// <summary>The line as plain text, as every reader without rich chat sees it: the pieces' text in order, a key
     /// binding as <c>[id]</c>, images left out.</summary>
@@ -357,15 +357,15 @@ public sealed class Text
 
     /// <summary>A piece of text. Control characters become spaces.</summary>
     /// <exception cref="ArgumentException">More than 1024 UTF-8 bytes, or not valid Unicode.</exception>
-    public static Text Of(string text) => Piece(TextKind.Text, text ?? "");
+    public static ChatText Of(string text) => Piece(TextKind.Text, text ?? "");
 
-    internal static Text Piece(TextKind kind, string text)
+    internal static ChatText Piece(TextKind kind, string text)
     {
         var clean = Clean(text);
         var n = TextLimits.Utf8Length(clean);
         if (n < 0) throw new ArgumentException("not valid Unicode (an unpaired surrogate)", nameof(text));
         if (n > TextLimits.PieceBytes) throw new ArgumentException($"a piece of text is at most {TextLimits.PieceBytes} UTF-8 bytes, not {n}", nameof(text));
-        return new Text(kind, clean, default, null, null, NoChildren);
+        return new ChatText(kind, clean, default, null, null, NoChildren);
     }
 
     private static string Clean(string text)
@@ -384,7 +384,7 @@ public sealed class Text
     /// <c>&lt;/color&gt;</c>, <c>&lt;/b&gt;</c>, <c>&lt;/click&gt;</c>), at <c>&lt;reset&gt;</c> or at the end.
     /// <c>\&lt;</c> is a literal <c>&lt;</c> and <c>\\</c> a backslash; a <c>&lt;</c> not followed by a tag name is text.</summary>
     /// <exception cref="FormatException">The markup is not valid; the message names the position.</exception>
-    public static Text Parse(string markup) =>
+    public static ChatText Parse(string markup) =>
         TryParse(markup, out var text, out var error) ? text : throw new FormatException(error);
 
     /// <summary>As <see cref="Parse"/>, without throwing.</summary>
@@ -392,24 +392,24 @@ public sealed class Text
     /// <param name="text">The text, or <see cref="Empty"/> when the markup is not valid.</param>
     /// <param name="error">Null, or what is wrong and at which position (0-based, in UTF-16 code units).</param>
     /// <returns>True when the markup is valid.</returns>
-    public static bool TryParse(string markup, out Text text, out string? error) => TextMarkup.TryParse(markup ?? "", out text, out error);
+    public static bool TryParse(string markup, out ChatText text, out string? error) => TextMarkup.TryParse(markup ?? "", out text, out error);
 
     /// <summary>Reads <c>&amp;</c> codes: <c>&amp;0</c>-<c>&amp;9</c>, <c>&amp;a</c>-<c>&amp;f</c> (colours, which also
     /// end bold and the rest), <c>&amp;l</c> bold, <c>&amp;o</c> italic, <c>&amp;n</c> underline, <c>&amp;m</c> strikethrough,
     /// <c>&amp;r</c> reset; <c>&amp;&amp;</c> is a literal <c>&amp;</c>; any other <c>&amp;</c> is text.</summary>
     /// <exception cref="ArgumentException">The text passes a limit.</exception>
-    public static Text Legacy(string codes) => TextMarkup.Legacy(codes ?? "");
+    public static ChatText Legacy(string codes) => TextMarkup.Legacy(codes ?? "");
 
     /// <summary>An item's name for players (its <c>DisplayName</c>: the game's text, Kiln's shipped name, the mod's name,
     /// else one made from its id). Never empty.</summary>
-    public static Text Item(ItemId item)
+    public static ChatText Item(ItemId item)
     {
         var name = DisplayNames.Item(item.Value, null).Name;
         return Piece(TextKind.Item, string.IsNullOrEmpty(name) ? DisplayNames.NoItem : name);
     }
 
     /// <summary>A player's name: their name in game now, else "Player". Tick thread for a name in game.</summary>
-    public static Text Player(PlayerRef player)
+    public static ChatText Player(PlayerRef player)
     {
         string? name = null;
         try
@@ -427,7 +427,7 @@ public sealed class Text
     /// <summary>A key binding's label as the reader's client has it bound (<c>kiln.commands</c>, a mod's binding id); plain
     /// text shows <c>[id]</c>.</summary>
     /// <exception cref="ArgumentException">Not a binding id (letters, digits, <c>._-</c>, 1-64 characters).</exception>
-    public static Text Key(string bindingId)
+    public static ChatText Key(string bindingId)
     {
         if (!IsName(bindingId, 64, extra: "._-")) throw new ArgumentException($"'{bindingId}' is not a key binding id", nameof(bindingId));
         return Piece(TextKind.Key, bindingId);
@@ -436,7 +436,7 @@ public sealed class Text
     /// <summary>One of the game's small UI images by its markup name (<c>info_circle</c>, <c>warning_triangle</c>,
     /// <c>external_link</c>, <c>edit</c>, ...). A client that does not know the name leaves it out.</summary>
     /// <exception cref="ArgumentException">Not a name (lower-case letters, digits, <c>_</c>, 1-48 characters).</exception>
-    public static Text Image(string legacyName)
+    public static ChatText Image(string legacyName)
     {
         if (!IsName(legacyName, 48, extra: "_") || legacyName.Any(char.IsUpper))
             throw new ArgumentException($"'{legacyName}' is not an image name", nameof(legacyName));
@@ -448,51 +448,51 @@ public sealed class Text
 
     /// <summary>This text followed by <paramref name="text"/> (which takes this node's style, click and hover unless it sets its own).</summary>
     /// <exception cref="ArgumentException">The result passes a limit.</exception>
-    public Text Append(Text text)
+    public ChatText Append(ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return new Text(Kind, Content, Style, Click, Hover, [.. Children, text]);
+        return new ChatText(Kind, Content, Style, Click, Hover, [.. Children, text]);
     }
 
     /// <summary>This text followed by a plain piece (<see cref="Of"/>).</summary>
-    public Text Append(string text) => Append(Of(text));
+    public ChatText Append(string text) => Append(Of(text));
 
-    internal static Text Node(ChatTextStyle style, ClickAction? click, Text? hover, IReadOnlyList<Text> children) =>
+    internal static ChatText Node(ChatTextStyle style, ClickAction? click, ChatText? hover, IReadOnlyList<ChatText> children) =>
         new(TextKind.Text, "", style, click, hover, children.Count == 0 ? NoChildren : children.ToArray());
 
-    internal Text With(ChatTextStyle style) => new(Kind, Content, style, Click, Hover, Children);
+    internal ChatText With(ChatTextStyle style) => new(Kind, Content, style, Click, Hover, Children);
 
     /// <summary>This text in <paramref name="color"/>.</summary>
-    public Text Color(TextColor color) => With(Style with { Color = color });
+    public ChatText Color(TextColor color) => With(Style with { Color = color });
 
     /// <summary>This text bold (or not).</summary>
-    public Text Bold(bool on = true) => With(Style with { Bold = on });
+    public ChatText Bold(bool on = true) => With(Style with { Bold = on });
 
     /// <summary>This text italic (or not).</summary>
-    public Text Italic(bool on = true) => With(Style with { Italic = on });
+    public ChatText Italic(bool on = true) => With(Style with { Italic = on });
 
     /// <summary>This text underlined (or not).</summary>
-    public Text Underline(bool on = true) => With(Style with { Underline = on });
+    public ChatText Underline(bool on = true) => With(Style with { Underline = on });
 
     /// <summary>This text struck through (or not).</summary>
-    public Text Strikethrough(bool on = true) => With(Style with { Strikethrough = on });
+    public ChatText Strikethrough(bool on = true) => With(Style with { Strikethrough = on });
 
     /// <summary>Clicking this text does <paramref name="action"/>.</summary>
     /// <exception cref="ArgumentException">The line would have more than 16 click actions.</exception>
-    public Text OnClick(ClickAction action)
+    public ChatText OnClick(ClickAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        return new Text(Kind, Content, Style, action, Hover, Children);
+        return new ChatText(Kind, Content, Style, action, Hover, Children);
     }
 
     /// <summary>Resting the pointer on this text shows <paramref name="text"/> (as plain text, at most 512 UTF-8 bytes).</summary>
     /// <exception cref="ArgumentException">The hover text is longer than 512 bytes.</exception>
-    public Text OnHover(Text text)
+    public ChatText OnHover(ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (TextLimits.Utf8Length(text.Plain) is var n && n > TextLimits.HoverBytes)
             throw new ArgumentException($"hover text is at most {TextLimits.HoverBytes} UTF-8 bytes, not {n}", nameof(text));
-        return new Text(Kind, Content, Style, Click, text, Children);
+        return new ChatText(Kind, Content, Style, Click, text, Children);
     }
 
     /// <summary>The text as markup that <see cref="Parse"/> reads back to the same text.</summary>

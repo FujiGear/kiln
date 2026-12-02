@@ -55,15 +55,15 @@ public sealed class ChatFakeTests
     public void RichLinesReachAKilnWithoutRichChatAsTheSameLineAStringSends()
     {
         // issue 44 phase 2: this kiln.chat has no send_tagged_by (the kit's fake, like an older kiln-chat.dll) and no player
-        // said its chat draws rich lines, so Text sends are the string sends of Text.Plain, byte for byte
+        // said its chat draws rich lines, so ChatText sends are the string sends of ChatText.Plain, byte for byte
         var (kiln, ada, bo) = Start();
         using var _ = kiln;
-        var text = Text.Parse("<gold><b>[Loot]</b></gold> a <click:run:'/loot claim'>chest</click>");
+        var text = ChatText.Parse("<gold><b>[Loot]</b></gold> a <click:run:'/loot claim'>chest</click>");
         Assert.True(kiln.Run(() => Chat.TellRich(bo.Entity, text)));
         Assert.True(kiln.Run(() => Chat.Tell(bo.Entity, text.Plain + " (/loot claim)")));
         Assert.Equal(Texts(bo)[^2], Texts(bo)[^1]);
         Assert.Equal("[Server] [Loot] a chest (/loot claim)", Texts(bo)[^1]);
-        Assert.Equal(2, kiln.Run(() => Chat.BroadcastRich(Text.Of("all of you"))));
+        Assert.Equal(2, kiln.Run(() => Chat.BroadcastRich(ChatText.Of("all of you"))));
         Assert.Equal("[Server] all of you", Texts(ada)[^1]);
         Assert.Equal("[Server] all of you", Texts(bo)[^1]);
         Assert.Equal(ChatClientFeatures.None, kiln.Run(() => Chat.ClientFeatures(bo.Entity)));

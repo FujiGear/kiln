@@ -54,33 +54,33 @@ entity slot now; `(PlayerRef)chatPlayer` gives the person behind a `ChatPlayer`.
 dispatch that then posts `ChatMessageEvent`, which starts canceled when one of them canceled the line.
 
 ## Rich text (since 0.2.0-dev.32.11)
-GitHub issue 44 phase 2. A server line can be a `Text`: styled pieces with colours, bold/italic, the game's small images,
+GitHub issue 44 phase 2. A server line can be a `ChatText`: styled pieces with colours, bold/italic, the game's small images,
 and click and hover actions. A player whose Kiln client draws rich lines sees them; **everyone else gets the plain line,
-byte for byte the line a string send of `Text.Plain` makes** (vanilla clients, other loaders, a Kiln without rich chat or
+byte for byte the line a string send of `ChatText.Plain` makes** (vanilla clients, other loaders, a Kiln without rich chat or
 with it off, an older `kiln-chat.dll`). The members have names of their own (`TellRich`, `BroadcastRich`,
 `TellRichIfOnline`, `ReplyRich`, `FailRich`): a method group released in dev.26 gains no overload (the contract), so
 `Chat.Tell` and the others stay single-shaped.
 ```csharp
-var line = Text.Parse("<gold><b>[Loot]</b></gold> You found <click:run:'/loot claim'><hover:'Claim it'>a chest</hover></click>!");
+var line = ChatText.Parse("<gold><b>[Loot]</b></gold> You found <click:run:'/loot claim'><hover:'Claim it'>a chest</hover></click>!");
 Chat.TellRich(player, line);               // tick thread; false: not connected (TellRichIfOnline for a PlayerRef)
-Chat.BroadcastRich(Text.Legacy("&6Gold &lbold&r plain"));
-ctx.ReplyRich(Text.Of("done").Color(TextColor.Green));  // in a command; ctx.FailRich(Text) ends it with a rich error
-Chat.Styles.Prefix(Text.Parse("<aqua>[MyMod]</aqua> "));  // in front of every rich line this mod sends
+Chat.BroadcastRich(ChatText.Legacy("&6Gold &lbold&r plain"));
+ctx.ReplyRich(ChatText.Of("done").Color(TextColor.Green));  // in a command; ctx.FailRich(ChatText) ends it with a rich error
+Chat.Styles.Prefix(ChatText.Parse("<aqua>[MyMod]</aqua> "));  // in front of every rich line this mod sends
 ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | Click | Log, from the player's client
 ```
-- **The model.** `Text` is immutable: `Text.Of`, `Text.Item(ItemId)` (the item's DisplayName), `Text.Player(PlayerRef)`
-  (the player's name, else "Player"), `Text.Key(bindingId)` (the reader's own key label; plain `[id]`),
-  `Text.Image(name)` (`info_circle`, `warning_triangle`, `external_link`, `edit`, ...; a client that does not know the
+- **The model.** `ChatText` is immutable (not `Text`: every mod's `Mod` class has a `Text(key)` method for its own texts): `ChatText.Of`, `ChatText.Item(ItemId)` (the item's DisplayName), `ChatText.Player(PlayerRef)`
+  (the player's name, else "Player"), `ChatText.Key(bindingId)` (the reader's own key label; plain `[id]`),
+  `ChatText.Image(name)` (`info_circle`, `warning_triangle`, `external_link`, `edit`, ...; a client that does not know the
   name leaves it out), then `Append`, `Color(TextColor)`, `Bold`, `Italic`, `Underline`, `Strikethrough`,
-  `OnClick(ClickAction)`, `OnHover(Text)`; `Plain`, `Kind`, `Content`, `Children`, `Style` (`ChatTextStyle`), `Click`,
+  `OnClick(ClickAction)`, `OnHover(ChatText)`; `Plain`, `Kind`, `Content`, `Children`, `Style` (`ChatTextStyle`), `Click`,
   `Hover`; `ToMarkup()` writes markup `Parse` reads back. Children take their parent's style, click and hover. One
-  `Text` is one line: line breaks become spaces. `TextColor`: `Inherit`, 16 named colours (`Black` ... `White`, the
+  `ChatText` is one line: line breaks become spaces. `TextColor`: `Inherit`, 16 named colours (`Black` ... `White`, the
   `&0`-`&f` order; the reader's client draws the nearest colour it has) or `TextColor.FromRgb(r, g, b)`.
-- **Markup** (`Text.Parse`, `Text.TryParse` with the error and its position): `<red>`, `<#ff8800>`, `<color:gold>`,
+- **Markup** (`ChatText.Parse`, `ChatText.TryParse` with the error and its position): `<red>`, `<#ff8800>`, `<color:gold>`,
   `<b>`, `<i>`, `<u>`, `<s>`, `<reset>`, `<click:run|suggest|copy|url:'value'>`, `<hover:'text'>`, `<item:ID>`,
   `<key:binding>`, `<img:name>`; close with `</red>`, `</color>`, `</b>`, `</click>`, ... (or not: the end closes
   them); `\<` is a literal `<`, `\\` a backslash, and a `<` not followed by a tag name is text. An unknown tag is an
-  error. `Text.Legacy`: `&0`-`&f` (which also end bold and the rest), `&l`, `&o`, `&n`, `&m`, `&r`, `&&`. Kiln never
+  error. `ChatText.Legacy`: `&0`-`&f` (which also end bold and the rest), `&l`, `&o`, `&n`, `&m`, `&r`, `&&`. Kiln never
   parses what a player typed.
 - **Clicks** (`ClickAction`): `Run("/cmd ...")` (a command line, at most 256 bytes; the server checks the player's
   permissions as for a typed line), `Suggest(text)` (into the chat field), `Copy(text)` (clipboard), `OpenUrl("https://...")`
@@ -227,7 +227,7 @@ are ignored; read when first needed and again whenever the file changes, so an e
 
 | `rich` | `true`, `false` | `true` | `false`: every line goes plain to everyone (no `kiln:chatlines` RichLine). Since 0.2.0-dev.32.11. |
 | `plainClickHints` | `true`, `false` | `true` | A rich line's plain text ends with each run click's command in brackets, " (/home)". Since 0.2.0-dev.32.11. |
-| `prefixes` | `{ "<mod id>": "<markup>" }` | none | The prefix of a mod's rich lines (`Text.Parse` markup; `"kiln"` for Kiln's own), over the mod's own `Chat.Styles.Prefix`. String sends are not changed. Since 0.2.0-dev.32.11. |
+| `prefixes` | `{ "<mod id>": "<markup>" }` | none | The prefix of a mod's rich lines (`ChatText.Parse` markup; `"kiln"` for Kiln's own), over the mod's own `Chat.Styles.Prefix`. String sends are not changed. Since 0.2.0-dev.32.11. |
 
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.

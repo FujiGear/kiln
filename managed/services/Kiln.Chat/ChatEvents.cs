@@ -8,7 +8,7 @@ namespace Kiln;
 /// </summary>
 /// <remarks>
 /// <para>Cancel: nobody sees the line, not even the sender, and no command runs.</para>
-/// <para><see cref="Text"/> may be changed. The game's chat hook can only pass a line on unchanged or drop it, so a
+/// <para><see cref="ChatText"/> may be changed. The game's chat hook can only pass a line on unchanged or drop it, so a
 /// changed line is dropped and said again by the sender (<see cref="Chat.Say"/>): everyone sees "&lt;sender&gt;: new
 /// text". That needs the sender's entity; without one (a line from a player still loading) the original line is passed
 /// on and a warning is logged. If the original was a command line, the changed text runs as the command instead.</para>
@@ -37,7 +37,7 @@ public sealed class ChatMessageEvent : CancelableEvent
     /// <summary>The original line starts with the command prefix.</summary>
     public bool IsCommand => Message.IsCommand;
 
-    /// <summary>True when a handler changed <see cref="Text"/> from the line as typed.</summary>
+    /// <summary>True when a handler changed <see cref="ChatText"/> from the line as typed.</summary>
     public bool TextChanged => !string.Equals(Text, Message.Text, StringComparison.Ordinal);
 }
 

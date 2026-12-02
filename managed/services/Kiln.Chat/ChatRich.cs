@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Chat's rich lines (GitHub issue 44 phase 2): TellRich / TellRichIfOnline / BroadcastRich with a Text, the clients' features, mod
+// Kiln.Chat's rich lines (GitHub issue 44 phase 2): TellRich / TellRichIfOnline / BroadcastRich with a ChatText, the clients' features, mod
 // prefixes. The per-recipient decision is ChatRichSend (ChatLinesNetwork.cs); docs/kiln/services/chat.md "Rich text".
 namespace Kiln;
 
@@ -41,13 +41,13 @@ public static unsafe partial class Chat
 
     /// <summary>Sends a rich server line to one player: a player whose Kiln client draws rich lines sees its colours,
     /// styles, images, hover and clicks; anyone else (vanilla clients, other loaders, Kilns without rich chat) gets
-    /// <see cref="Text.Plain"/> exactly as <see cref="Tell(EntityId, string)"/> would send it. The line has
+    /// <see cref="ChatText.Plain"/> exactly as <see cref="Tell(EntityId, string)"/> would send it. The line has
     /// <see cref="ServerPrefix"/> and the calling mod's prefix (<see cref="Styles.Prefix"/>, <c>chat.json</c>
     /// <c>"prefixes"</c>) in front. Returns false when the player is not connected. Tick thread only. Since 0.2.0-dev.32.11.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
-    public static bool TellRich(EntityId player, Text text)
+    public static bool TellRich(EntityId player, ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var t = Require();
@@ -56,15 +56,15 @@ public static unsafe partial class Chat
         return SendRich(t, player, text, CategoryOfCaller());
     }
 
-    /// <summary>A command's rich reply (category "command reply"): <see cref="TellRich(EntityId, Text)"/>.</summary>
-    internal static bool TellReply(EntityId player, Text text)
+    /// <summary>A command's rich reply (category "command reply"): <see cref="TellRich(EntityId, ChatText)"/>.</summary>
+    internal static bool TellReply(EntityId player, ChatText text)
     {
         var t = Require();
         Services.RequireTickThread("CommandContext.Reply");
         return !player.IsNone && SendRich(t, player, text, ChatLineCategory.CommandReply);
     }
 
-    internal static bool SendRich(Table* t, EntityId player, Text text, ChatLineCategory category)
+    internal static bool SendRich(Table* t, EntityId player, ChatText text, ChatLineCategory category)
     {
         var owner = ModCalls.Caller?.Info.Id;
         if (ServerLines == ServerLineStyle.Spoken) return Spoken(t, player, ChatRichSend.Compose(text, owner).Plain);
@@ -79,11 +79,11 @@ public static unsafe partial class Chat
         return any;
     }
 
-    /// <summary>As <see cref="TellRich(EntityId, Text)"/>, to this person while they are in the session the ref was captured
+    /// <summary>As <see cref="TellRich(EntityId, ChatText)"/>, to this person while they are in the session the ref was captured
     /// in (<see cref="TellIfOnline(PlayerRef, string)"/>). Tick thread only. Since 0.2.0-dev.32.11.</summary>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
-    public static bool TellRichIfOnline(PlayerRef player, Text text)
+    public static bool TellRichIfOnline(PlayerRef player, ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
         Require();
@@ -91,14 +91,14 @@ public static unsafe partial class Chat
         return player.IsOnline && TellRich(player.Entity.Id, text);
     }
 
-    /// <summary>Sends a rich server line to every connected player, each as <see cref="TellRich(EntityId, Text)"/> decides for
+    /// <summary>Sends a rich server line to every connected player, each as <see cref="TellRich(EntityId, ChatText)"/> decides for
     /// them. While no connected player's client draws rich lines, it is the one call <see cref="Broadcast(string)"/> makes
-    /// for <see cref="Text.Plain"/>. Returns how many were addressed. Tick thread only. Since 0.2.0-dev.32.11.</summary>
+    /// for <see cref="ChatText.Plain"/>. Returns how many were addressed. Tick thread only. Since 0.2.0-dev.32.11.</summary>
     /// <remarks>A rich broadcast is sent player by player: a player still loading (no entity yet) gets no copy of it,
     /// where a plain broadcast's line waits in the inbox for them.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
-    public static int BroadcastRich(Text text)
+    public static int BroadcastRich(ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var t = Require();
@@ -136,11 +136,11 @@ public static unsafe partial class Chat
     public static ChatClientFeatures ClientFeatures(EntityId player) => ChatLinesNetwork.FeaturesOf(player);
 
     private static readonly object PrefixLock = new();
-    private static readonly Dictionary<string, Text> ModPrefixes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ChatText> ModPrefixes = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The prefix of <paramref name="modId"/>'s rich lines: the server's <c>chat.json</c> <c>"prefixes"</c>
     /// entry, else the mod's own (<see cref="Styles.Prefix"/>), else null.</summary>
-    internal static Text? PrefixOf(string? modId)
+    internal static ChatText? PrefixOf(string? modId)
     {
         var key = modId ?? "kiln";
         if (ChatConfig.Prefixes is { } config && config.TryGetValue(key, out var fromConfig)) return fromConfig;
@@ -153,8 +153,8 @@ public static unsafe partial class Chat
         /// <summary>Puts <paramref name="prefix"/> in front of every rich line the calling mod sends (<see cref="TellRich"/>,
         /// <see cref="BroadcastRich"/>, <see cref="CommandContext.ReplyRich"/>), after <see cref="ServerPrefix"/>; null removes it.
         /// The server's <c>chat.json</c> <c>"prefixes"</c> entry for the mod wins over it. Kept until the mod unloads.</summary>
-        /// <example><code>Chat.Styles.Prefix(Text.Parse("&lt;gold&gt;[Loot]&lt;/gold&gt; "));</code></example>
-        public static void Prefix(Text? prefix)
+        /// <example><code>Chat.Styles.Prefix(ChatText.Parse("&lt;gold&gt;[Loot]&lt;/gold&gt; "));</code></example>
+        public static void Prefix(ChatText? prefix)
         {
             var mod = ModCalls.Caller;
             var key = mod?.Info.Id ?? "kiln";

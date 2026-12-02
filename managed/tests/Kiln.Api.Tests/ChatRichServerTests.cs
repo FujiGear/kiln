@@ -67,10 +67,10 @@ public sealed class ChatRichServerTests : KilnTest
         base.Dispose();
     }
 
-    private static Text Line() =>
-        Text.Parse("<gold><b>[Loot]</b></gold> You found <click:run:'/loot claim'><hover:'Claim it'>a chest</hover></click>!");
+    private static ChatText Line() =>
+        ChatText.Parse("<gold><b>[Loot]</b></gold> You found <click:run:'/loot claim'><hover:'Claim it'>a chest</hover></click>!");
 
-    private List<ChatRichSend.Sent> Tell(FakeLines o, EntityId to, Text t, string? owner = null, bool rich = true) =>
+    private List<ChatRichSend.Sent> Tell(FakeLines o, EntityId to, ChatText t, string? owner = null, bool rich = true) =>
         ChatRichSend.Tell(o, _net, to, t, ChatLineCategory.Mod, owner, rich);
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class ChatRichServerTests : KilnTest
                      new string('w', 1000) + "<b>" + new string('é', 20) + "</b>" })
         {
             var o = new FakeLines();
-            var t = Text.Parse(markup);
+            var t = ChatText.Parse(markup);
             Tell(o, Vanilla, t);
             Assert.Empty(_net.Delivered);
             // what Chat.Tell(player, t.Plain) sends: Chat.Lines(ServerPrefix, text), the same bytes
@@ -106,7 +106,7 @@ public sealed class ChatRichServerTests : KilnTest
         }
         // nothing to send: nothing sent, as for a blank string
         var blank = new FakeLines();
-        Assert.Empty(Tell(blank, Vanilla, Text.Of("   ")));
+        Assert.Empty(Tell(blank, Vanilla, ChatText.Of("   ")));
         Assert.Empty(blank.Calls);
     }
 
@@ -132,8 +132,8 @@ public sealed class ChatRichServerTests : KilnTest
     [Fact]
     public void A_line_too_big_for_the_wire_goes_plain()
     {
-        var t = Text.Empty;
-        for (var i = 0; i < 6; i++) t = t.Append(Text.Of("x").OnClick(ClickAction.Copy(new string((char)('a' + i), 4000))));
+        var t = ChatText.Empty;
+        for (var i = 0; i < 6; i++) t = t.Append(ChatText.Of("x").OnClick(ClickAction.Copy(new string((char)('a' + i), 4000))));
         var o = new FakeLines();
         Tell(o, Rich, t);
         Assert.Empty(_net.Delivered);
@@ -162,9 +162,9 @@ public sealed class ChatRichServerTests : KilnTest
             """{ "plainClickHints": false, "prefixes": { "loot-mod": "<gold>[Loot]</gold> ", "bad": "<nope>" }, "rich": "yes" }""");
         ChatConfig.ResetForTests();
         var o = new FakeLines();
-        Tell(o, Vanilla, Text.Of("hi").OnClick(ClickAction.Run("/hi")), "loot-mod");
+        Tell(o, Vanilla, ChatText.Of("hi").OnClick(ClickAction.Run("/hi")), "loot-mod");
         Assert.Equal("[Server] [Loot] hi", Assert.Single(o.Calls).Line);  // the mod's prefix, no click hint
-        Tell(o, Rich, Text.Of("hi"), "loot-mod");
+        Tell(o, Rich, ChatText.Of("hi"), "loot-mod");
         Assert.Equal("[Server] [Loot] hi", ChatLinesCodec.Read(Assert.Single(_net.Delivered).Body).Root.Plain);
         Assert.Contains(Backend.Lines, l => l.Contains("prefixes.bad", StringComparison.Ordinal));
         Assert.Contains(Backend.Lines, l => l.Contains("rich must be true or false", StringComparison.Ordinal));
@@ -178,7 +178,7 @@ public sealed class ChatRichServerTests : KilnTest
     public void A_mods_own_prefix_until_the_server_names_one()
     {
         var mod = NewMod("loot-mod");
-        As(mod, () => Chat.Styles.Prefix(Text.Parse("<aqua>[L]</aqua> ")));
+        As(mod, () => Chat.Styles.Prefix(ChatText.Parse("<aqua>[L]</aqua> ")));
         Assert.Equal("[L] ", Chat.PrefixOf("loot-mod")!.Plain);
         Assert.Null(Chat.PrefixOf("other"));
         As(mod, () => Chat.Styles.Prefix(null));
@@ -211,8 +211,8 @@ public sealed class ChatRichServerTests : KilnTest
     {
         As(NewMod("rich-cmds"), () =>
         {
-            Commands.Register("rich-ok", c => c.ReplyRich(Text.Parse("<green>done</green> <b>now</b>")));
-            Commands.Register("rich-no", c => c.FailRich(Text.Parse("<red>no</red> way")));
+            Commands.Register("rich-ok", c => c.ReplyRich(ChatText.Parse("<green>done</green> <b>now</b>")));
+            Commands.Register("rich-no", c => c.FailRich(ChatText.Parse("<red>no</red> way")));
         });
         var ok = Commands.Execute(CommandSource.Console, "rich-ok");
         Assert.Equal(["done now"], ok.Output);

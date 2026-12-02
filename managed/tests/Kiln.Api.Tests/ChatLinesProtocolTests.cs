@@ -13,15 +13,15 @@ public sealed class ChatLinesProtocolTests : KilnTest
     internal const string VectorHex =
         "0100008002046b696c6e0001410f06000002016800050101490056341201000100030150000000000000020004016b0000000000000300050465646974000000000000040000015a00000000000005000600022f72000001017300000201630000030c68747470733a2f2f782e696f000004005802050662726f7773650000";
 
-    internal static Text VectorText() =>
-        Text.Of("A").Color(TextColor.Gold).Bold().Italic().Underline().Strikethrough().OnHover(Text.Of("h")).OnClick(ClickAction.Run("/r"))
-            .Append(Text.Piece(TextKind.Item, "I").Color(TextColor.FromRgb(0x12, 0x34, 0x56)).OnClick(ClickAction.Suggest("s")))
-            .Append(Text.Piece(TextKind.Player, "P").OnClick(ClickAction.Copy("c")))
-            .Append(Text.Key("k").OnClick(ClickAction.OpenUrl("https://x.io")))
-            .Append(Text.Image("edit").OnClick(new ClickAction(ClickAction.WireCallback, "", 600)))
-            .Append(Text.Of("Z").OnClick(new ClickAction(ClickAction.WireInternal, "browse")));
+    internal static ChatText VectorText() =>
+        ChatText.Of("A").Color(TextColor.Gold).Bold().Italic().Underline().Strikethrough().OnHover(ChatText.Of("h")).OnClick(ClickAction.Run("/r"))
+            .Append(ChatText.Piece(TextKind.Item, "I").Color(TextColor.FromRgb(0x12, 0x34, 0x56)).OnClick(ClickAction.Suggest("s")))
+            .Append(ChatText.Piece(TextKind.Player, "P").OnClick(ClickAction.Copy("c")))
+            .Append(ChatText.Key("k").OnClick(ClickAction.OpenUrl("https://x.io")))
+            .Append(ChatText.Image("edit").OnClick(new ClickAction(ClickAction.WireCallback, "", 600)))
+            .Append(ChatText.Of("Z").OnClick(new ClickAction(ClickAction.WireInternal, "browse")));
 
-    private static byte[] Encode(Text root, uint id = 0x80000001, string owner = "kiln") =>
+    private static byte[] Encode(ChatText root, uint id = 0x80000001, string owner = "kiln") =>
         ChatLinesCodec.Write(new ChatRichLine(id, ChatLineCategory.CommandReply, owner, root));
 
     private static ChatRichLine Decode(byte[] body) => ChatLinesCodec.Read(body);
@@ -42,7 +42,7 @@ public sealed class ChatLinesProtocolTests : KilnTest
     public void A_line_round_trips_with_shared_actions_written_once()
     {
         var run = ClickAction.Run("/help");
-        var t = Text.Parse("<gold>[Loot]</gold> ").Append(Text.Of("a").OnClick(run)).Append(Text.Of("b").OnClick(run));
+        var t = ChatText.Parse("<gold>[Loot]</gold> ").Append(ChatText.Of("a").OnClick(run)).Append(ChatText.Of("b").OnClick(run));
         var body = Encode(t);
         var back = Decode(body);
         Assert.Equal(ChatLinesCodec.ToJson(t), ChatLinesCodec.ToJson(back.Root));
@@ -54,7 +54,7 @@ public sealed class ChatLinesProtocolTests : KilnTest
     [Fact]
     public void Up_to_three_zero_bytes_of_frame_padding_are_taken_anything_else_is_refused()
     {
-        var body = Encode(Text.Of("x"));
+        var body = Encode(ChatText.Of("x"));
         foreach (var pad in new[] { 1, 2, 3 }) Decode([.. body, .. new byte[pad]]);
         Assert.Throws<NetFormatException>(() => Decode([.. body, .. new byte[4]]));
         Assert.Throws<NetFormatException>(() => Decode([.. body, 1]));
@@ -64,7 +64,7 @@ public sealed class ChatLinesProtocolTests : KilnTest
     [Fact]
     public void The_decoder_refuses_every_cap_and_malformed_field()
     {
-        var good = Encode(Text.Of("ab"));
+        var good = Encode(ChatText.Of("ab"));
         // layout: id(4) cat(1) owner(1+4) | kind(1) text(1+2) flags(1) colour(4) hover(1) action(1) children(1) | count(1)
         const int kind = 10, text = 12, flags = 14, colour = 15, action = 20;
         byte[] With(int at, params byte[] v)
@@ -122,8 +122,8 @@ public sealed class ChatLinesProtocolTests : KilnTest
     [Fact]
     public void The_encoder_refuses_a_line_over_16_KiB_so_it_goes_plain()
     {
-        var t = Text.Empty;
-        for (var i = 0; i < 6; i++) t = t.Append(Text.Of("x").OnClick(ClickAction.Copy(new string((char)('a' + i), 4000))));
+        var t = ChatText.Empty;
+        for (var i = 0; i < 6; i++) t = t.Append(ChatText.Of("x").OnClick(ClickAction.Copy(new string((char)('a' + i), 4000))));
         Assert.Throws<NetFormatException>(() => Encode(t));
     }
 

@@ -249,8 +249,8 @@ public sealed class CommandInfo
 /// source.</summary>
 public sealed class CommandException(string message) : Exception(message)
 {
-    /// <summary>The message as rich text (<see cref="CommandContext.FailRich(Text)"/>); null for a plain one.</summary>
-    internal Text? Rich { get; init; }
+    /// <summary>The message as rich text (<see cref="CommandContext.FailRich(ChatText)"/>); null for a plain one.</summary>
+    internal ChatText? Rich { get; init; }
 }
 
 /// <summary>Runs a command. Throw a <see cref="CommandException"/> (or call <see cref="CommandContext.Fail"/>) to end with an error message for the source.</summary>
@@ -426,12 +426,12 @@ public sealed class CommandContext
         }
     }
 
-    /// <summary>Sends a rich line back to the source (<see cref="Chat.TellRich(EntityId, Text)"/>: a player whose Kiln client
-    /// draws rich lines sees it styled, anyone else its <see cref="Text.Plain"/>). <see cref="Output"/> gets the plain
+    /// <summary>Sends a rich line back to the source (<see cref="Chat.TellRich(EntityId, ChatText)"/>: a player whose Kiln client
+    /// draws rich lines sees it styled, anyone else its <see cref="ChatText.Plain"/>). <see cref="Output"/> gets the plain
     /// text. Since 0.2.0-dev.32.11.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     [TickThreadOnly]
-    public void ReplyRich(Text text)
+    public void ReplyRich(ChatText text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var lines = Chat.Lines("", text.Plain).ToList();
@@ -448,7 +448,7 @@ public sealed class CommandContext
     /// for a Kiln client that draws rich lines), the result's error and the log line are its plain text. Since
     /// 0.2.0-dev.32.11.</summary>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-    public void FailRich(Text message)
+    public void FailRich(ChatText message)
     {
         ArgumentNullException.ThrowIfNull(message);
         throw new CommandException(message.Plain) { Rich = message };
@@ -528,8 +528,8 @@ public sealed class CommandResult : IKilnResult
     public IReadOnlyList<string> Output { get; }
     internal bool KeepLine { get; }
 
-    /// <summary>The handler's <see cref="CommandContext.FailRich(Text)"/> message, else null (<see cref="Error"/> is its plain text).</summary>
-    internal Text? RichError { get; init; }
+    /// <summary>The handler's <see cref="CommandContext.FailRich(ChatText)"/> message, else null (<see cref="Error"/> is its plain text).</summary>
+    internal ChatText? RichError { get; init; }
 
     /// <summary>The mod whose command ran (null: Kiln's), for a rich error's prefix.</summary>
     internal ModContext? Owner { get; init; }
@@ -1059,7 +1059,7 @@ public static class Commands
             handler = parsed.Node.Handler;
         }
         string? err = null;
-        Text? richErr = null;
+        ChatText? richErr = null;
         var invoked = ModCalls.Invoke(entry.Owner, () =>
         {
             try { handler!(ctx); }
@@ -1166,7 +1166,7 @@ public static class Commands
         {
             try
             {
-                // a FailRich(Text): rich, with the prefix of the command's mod (as its replies)
+                // a FailRich(ChatText): rich, with the prefix of the command's mod (as its replies)
                 if (result.RichError is { } rich) ModCalls.Invoke(result.Owner, () => Chat.TellReply(source.Player, rich), "command error");
                 else Chat.Tell(source.Player, result.Error);
             }

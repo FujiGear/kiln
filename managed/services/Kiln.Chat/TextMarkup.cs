@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Text.Parse / TryParse (a MiniMessage-like subset), Text.Legacy (& codes) and Text.ToMarkup. The grammar is in Text.Parse's
+// ChatText.Parse / TryParse (a MiniMessage-like subset), ChatText.Legacy (& codes) and ChatText.ToMarkup. The grammar is in ChatText.Parse's
 // documentation and docs/kiln/services/chat.md "Rich text".
 using System.Globalization;
 using System.Text;
@@ -8,22 +8,22 @@ namespace Kiln;
 
 internal static class TextMarkup
 {
-    private sealed class Frame(string name, ChatTextStyle style, ClickAction? click, Text? hover)
+    private sealed class Frame(string name, ChatTextStyle style, ClickAction? click, ChatText? hover)
     {
         public readonly string Name = name;  // "", "color", "bold", "italic", "underlined", "strikethrough", "click", "hover"
         public readonly ChatTextStyle Style = style;
         public readonly ClickAction? Click = click;
-        public readonly Text? Hover = hover;
-        public readonly List<Text> Children = [];
+        public readonly ChatText? Hover = hover;
+        public readonly List<ChatText> Children = [];
     }
 
     private sealed class ParseError(string message) : Exception(message);
 
-    internal static bool TryParse(string markup, out Text text, out string? error) => TryParse(markup, 0, out text, out error);
+    internal static bool TryParse(string markup, out ChatText text, out string? error) => TryParse(markup, 0, out text, out error);
 
-    private static bool TryParse(string markup, int nesting, out Text text, out string? error)
+    private static bool TryParse(string markup, int nesting, out ChatText text, out string? error)
     {
-        text = Text.Empty;
+        text = ChatText.Empty;
         error = null;
         try
         {
@@ -43,7 +43,7 @@ internal static class TextMarkup
         }
     }
 
-    private static Text ParseOrThrow(string s, int nesting)
+    private static ChatText ParseOrThrow(string s, int nesting)
     {
         var stack = new List<Frame> { new("", default, null, null) };
         var buf = new StringBuilder();
@@ -52,7 +52,7 @@ internal static class TextMarkup
         void Flush()
         {
             if (buf.Length == 0) return;
-            try { stack[^1].Children.Add(Text.Of(buf.ToString())); }
+            try { stack[^1].Children.Add(ChatText.Of(buf.ToString())); }
             catch (ArgumentException e) { throw new ParseError($"{e.Message} (text at {bufStart})"); }
             buf.Clear();
         }
@@ -61,7 +61,7 @@ internal static class TextMarkup
         {
             var f = stack[^1];
             stack.RemoveAt(stack.Count - 1);
-            stack[^1].Children.Add(Text.Node(f.Style, f.Click, f.Hover, f.Children));
+            stack[^1].Children.Add(ChatText.Node(f.Style, f.Click, f.Hover, f.Children));
         }
 
         var i = 0;
@@ -93,9 +93,9 @@ internal static class TextMarkup
         var root = stack[0].Children;
         return root.Count switch
         {
-            0 => Text.Empty,
+            0 => ChatText.Empty,
             1 => root[0],
-            _ => Text.Node(default, null, null, root),
+            _ => ChatText.Node(default, null, null, root),
         };
     }
 
@@ -232,20 +232,20 @@ internal static class TextMarkup
             case "item":
             {
                 if (args.Count != 1 || !TryItem(args[0], out var item)) throw new ParseError($"<{body}> at {start}: item:<id> (a number or 0x hex)");
-                top.Children.Add(Text.Item(item));
+                top.Children.Add(ChatText.Item(item));
                 return;
             }
             case "key":
             {
-                if (args.Count != 1 || !Text.IsName(args[0], 64, "._-")) throw new ParseError($"<{body}> at {start}: key:<binding id>");
-                top.Children.Add(Text.Key(args[0]));
+                if (args.Count != 1 || !ChatText.IsName(args[0], 64, "._-")) throw new ParseError($"<{body}> at {start}: key:<binding id>");
+                top.Children.Add(ChatText.Key(args[0]));
                 return;
             }
             case "img":
             {
-                if (args.Count != 1 || !Text.IsName(args[0], 48, "_") || args[0].Any(char.IsUpper))
+                if (args.Count != 1 || !ChatText.IsName(args[0], 48, "_") || args[0].Any(char.IsUpper))
                     throw new ParseError($"<{body}> at {start}: img:<name> (lower-case letters, digits, _)");
-                top.Children.Add(Text.Image(args[0]));
+                top.Children.Add(ChatText.Image(args[0]));
                 return;
             }
             default:
@@ -308,16 +308,16 @@ internal static class TextMarkup
 
     // ---- & codes ----
 
-    internal static Text Legacy(string s)
+    internal static ChatText Legacy(string s)
     {
-        var pieces = new List<Text>();
+        var pieces = new List<ChatText>();
         var style = default(ChatTextStyle);
         var buf = new StringBuilder();
 
         void Flush()
         {
             if (buf.Length == 0) return;
-            pieces.Add(Text.Of(buf.ToString()).With(style));
+            pieces.Add(ChatText.Of(buf.ToString()).With(style));
             buf.Clear();
         }
 
@@ -356,22 +356,22 @@ internal static class TextMarkup
         Flush();
         return pieces.Count switch
         {
-            0 => Text.Empty,
+            0 => ChatText.Empty,
             1 => pieces[0],
-            _ => Text.Node(default, null, null, pieces),
+            _ => ChatText.Node(default, null, null, pieces),
         };
     }
 
     // ---- writing ----
 
-    internal static string Write(Text t)
+    internal static string Write(ChatText t)
     {
         var sb = new StringBuilder();
         Write(t, sb);
         return sb.ToString();
     }
 
-    private static void Write(Text t, StringBuilder sb)
+    private static void Write(ChatText t, StringBuilder sb)
     {
         var closes = new Stack<string>();
         void Push(string tag, string close)
