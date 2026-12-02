@@ -6,10 +6,13 @@
 #pragma once
 #include <windows.h>
 
+#include <cstring>
+
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"
 #include "services/kiln_hooks.h"
+#include "services/kiln_spawn.h"
 
 namespace hooks_shim {
 
@@ -30,7 +33,12 @@ inline KilnResult KILN_CALL raw_detour(KilnOwner, uintptr_t target, const KilnHo
 inline uintptr_t KILN_CALL caller(KilnHandle) { return 0; }
 inline KilnResult KILN_CALL revoke(KilnHandle) { return KILN_OK; }
 
-inline const void* KILN_CALL service(KilnStr, uint32_t) {
+// What service("kiln.spawn") answers (move_test's received v3: a fake kiln.spawn with origin); null: no kiln.spawn.
+inline const void* spawn_table = nullptr;
+
+inline const void* KILN_CALL service(KilnStr name, uint32_t) {
+    if (name.ptr && name.len == sizeof(KILN_SPAWN_SERVICE) - 1 && std::memcmp(name.ptr, KILN_SPAWN_SERVICE, name.len) == 0)
+        return spawn_table;
     static KilnHooksApi table = [] {
         KilnHooksApi t{};
         t.header = {sizeof t, KILN_HOOKS_VERSION};

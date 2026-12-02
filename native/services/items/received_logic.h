@@ -14,10 +14,17 @@
 // KILN_ITEMS_REPLACE_LINKED) and the op list holds exactly one take (kind 1) of the declared item entity, item and slot,
 // in a slot of that same player, that take is paired off (it nets against nothing) and the created arrivals of the new item
 // in that player name it (Row::replaces, KILN_RECEIVED_REPLACES). Anything else: no link, classified as without one.
+//
+// The source's origin (since 0.2.0-dev.32.12): received.cpp asks kiln.spawn's origin() about the source of the WORLD rows
+// inside the commit (the loose entity is still there); origin_from() turns the answer into the rows' origin: MOD only for
+// a checked Kiln spawn (SPAWNED), else UNKNOWN; apply_origin() puts it on the WORLD rows of that source only. Never GAME.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include "../../core/abi/services/kiln_items_received.h"
+#include "../../core/abi/services/kiln_spawn.h"
 
 namespace kitems::received {
 
@@ -73,6 +80,17 @@ struct Tx {
     Replace replace;               // kiln: a declared replacement (holder 0: none)
 };
 
+// Who made a WORLD row's source (KilnItemsReceivedV3's source fields, since 0.2.0-dev.32.12). code UNKNOWN: the rest is 0.
+struct Origin {
+    uint32_t code = KILN_RECEIVED_ORIGIN_UNKNOWN;
+    KilnOwner owner = 0;
+    uint64_t stamp = 0;
+    char mod[64] = {};
+    bool operator==(const Origin& o) const {
+        return code == o.code && owner == o.owner && stamp == o.stamp && std::strncmp(mod, o.mod, sizeof mod) == 0;
+    }
+};
+
 // One row, and the arrival op it came from: for a created stack the hook reads the slot after the commit (a piece of gear
 // has its item entity then).
 struct Row {
@@ -80,6 +98,7 @@ struct Row {
     uint32_t op = 0;
     bool read_after = false;
     Link replaces;  // the item it replaced (r.flags has KILN_RECEIVED_REPLACES); pide 0: none
+    Origin origin;  // WORLD rows: who made the source (apply_origin); UNKNOWN otherwise
 };
 
 struct Result {
@@ -226,9 +245,63 @@ inline Result classify(const Op* ops, uint32_t n, const Tx& tx, Row* rows, uint3
     return out;
 }
 
+// The entity whose origin the rows need: the source of the WORLD rows (each names the transaction's source); 0: no WORLD
+// row (nothing to ask).
+inline uint32_t world_source(const Row* rows, uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i)
+        if (rows[i].r.kind == KILN_RECEIVED_WORLD && rows[i].r.source) return rows[i].r.source;
+    return 0;
+}
+
+// kiln.spawn's origin() answer as the rows' origin: MOD with the owner, stamp and mod only for KILN_OK with state SPAWNED
+// (checked: the entity under the id was the one Kiln made); NONE, GONE, UNCHECKED, an error: UNKNOWN. Never GAME.
+inline Origin origin_from(KilnResult rc, const KilnSpawnOrigin& o) {
+    Origin out;
+    if (rc != KILN_OK || o.state != KILN_SPAWN_ORIGIN_SPAWNED) return out;
+    out.code = KILN_RECEIVED_ORIGIN_MOD;
+    out.owner = o.owner;
+    out.stamp = o.stamp;
+    size_t n = 0;
+    while (n < sizeof out.mod - 1 && n < sizeof o.mod && o.mod[n]) ++n;
+    std::memcpy(out.mod, o.mod, n);
+    out.mod[n] = 0;
+    return out;
+}
+
+// Puts `o` on the WORLD rows whose source is `source`; every other row keeps UNKNOWN (an INVENTORY row's source is a holder,
+// a CREATED row has none).
+inline void apply_origin(Row* rows, uint32_t n, uint32_t source, const Origin& o) {
+    if (!source) return;
+    for (uint32_t i = 0; i < n; ++i)
+        if (rows[i].r.kind == KILN_RECEIVED_WORLD && rows[i].r.source == source) rows[i].origin = o;
+}
+
+// The record queued for a row (received.cpp queue): the v2 row (the replaced item only with its flag), then its origin.
+inline KilnItemsReceivedV3 to_v3(const Row& row) {
+    KilnItemsReceivedV3 v{};
+    v.v2.row = row.r;
+    const Link& l = row.replaces;
+    if (l.pide && (v.v2.row.flags & KILN_RECEIVED_REPLACES)) {
+        v.v2.replaces = l.pide;
+        v.v2.replaces_stamp = l.stamp;
+        v.v2.replaces_item = l.item;
+        v.v2.replaces_slot = l.slot;
+    } else {
+        v.v2.row.flags &= ~static_cast<uint32_t>(KILN_RECEIVED_REPLACES);
+    }
+    if (row.r.kind == KILN_RECEIVED_WORLD && row.origin.code != KILN_RECEIVED_ORIGIN_UNKNOWN) {
+        v.source_origin = row.origin.code;
+        v.source_owner = row.origin.owner;
+        v.source_stamp = row.origin.stamp;
+        std::memcpy(v.source_mod, row.origin.mod, sizeof v.source_mod);
+        v.source_mod[sizeof v.source_mod - 1] = 0;
+    }
+    return v;
+}
+
 // After the hook read the item entities a commit created (rows with read_after: pide set when the slot now holds gear of
-// that item): gear rows get the GEAR flag, and plain rows of one player, item, kind, source and flags merge into the first
-// of them (its slot), counts added. Returns the rows left; order kept.
+// that item): gear rows get the GEAR flag, and plain rows of one player, item, kind, source, flags, link and origin merge
+// into the first of them (its slot), counts added. Returns the rows left; order kept.
 inline uint32_t finish(Row* rows, uint32_t n) {
     uint32_t w = 0;
     for (uint32_t i = 0; i < n; ++i) {
@@ -242,7 +315,7 @@ inline uint32_t finish(Row* rows, uint32_t n) {
         for (uint32_t j = 0; j < w && !merged; ++j) {
             KilnItemsReceived& m = rows[j].r;
             if (m.pide || m.player != r.player || m.item != r.item || m.kind != r.kind || m.source != r.source ||
-                m.flags != r.flags || !(rows[j].replaces == rows[i].replaces))
+                m.flags != r.flags || !(rows[j].replaces == rows[i].replaces) || !(rows[j].origin == rows[i].origin))
                 continue;
             m.count += r.count;
             merged = true;

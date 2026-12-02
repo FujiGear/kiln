@@ -2,9 +2,12 @@
 // Host test of kiln.items.received's pure part (received_logic.h): fake committed transactions as the commit hook reads
 // them (op list, holders, pickup bit, operator, source) and the rows they make. No game, no Wine:
 //   g++ -std=c++20 -Wall -Wextra -I native/core/abi native/services/items/tests/received_test.cpp && ./a.out
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 #include "../received_logic.h"
@@ -418,6 +421,89 @@ int main() {
         check(finish(two, 2) == 2 && two[0].r.count == 2 && two[1].r.count == 3, "rows with different links do not merge");
     }
     check(sizeof(KilnItemsReceivedV2) == 96, "the v2 row is 96 bytes");
+    // 32. the source's origin (v3, 0.2.0-dev.32.12): kiln.spawn's answer for the WORLD rows' source, on those rows only
+    {
+        KilnSpawnOrigin spawned{};
+        spawned.size = sizeof spawned;
+        spawned.state = KILN_SPAWN_ORIGIN_SPAWNED;
+        spawned.owner = 91;
+        spawned.stamp = (3ull << 60) | 1000000000123ull;
+        spawned.flags = KILN_SPAWN_NO_TRACK;
+        std::snprintf(spawned.mod, sizeof spawned.mod, "emf:big_loot");
+        const Origin mod = origin_from(KILN_OK, spawned);
+        check(mod.code == KILN_RECEIVED_ORIGIN_MOD && mod.owner == 91 && mod.stamp == spawned.stamp &&
+                  std::string(mod.mod) == "emf:big_loot",
+              "origin: a checked Kiln spawn (KILN_OK, SPAWNED) is MOD with its owner, stamp and mod");
+        bool never_mod = true;
+        const uint32_t states[] = {KILN_SPAWN_ORIGIN_NONE, KILN_SPAWN_ORIGIN_GONE, KILN_SPAWN_ORIGIN_UNCHECKED, 7u};
+        for (uint32_t state : states) {
+            KilnSpawnOrigin o = spawned;
+            o.state = state;
+            for (KilnResult rc : {KILN_OK, KILN_ERR_NOT_FOUND, KILN_ERR_UNAVAILABLE}) {
+                const Origin x = origin_from(rc, o);
+                never_mod = never_mod && x == Origin{} && x.code == KILN_RECEIVED_ORIGIN_UNKNOWN;
+            }
+        }
+        for (KilnResult rc : {KILN_ERR_NOT_FOUND, KILN_ERR_UNAVAILABLE, KILN_ERR_INTERNAL}) never_mod = never_mod && origin_from(rc, spawned) == Origin{};
+        check(never_mod, "origin: NONE, GONE, UNCHECKED, an unknown state or any error: UNKNOWN with nothing else set (never GAME)");
+        KilnSpawnOrigin unterminated = spawned;
+        std::memset(unterminated.mod, 'x', sizeof unterminated.mod);
+        const Origin clipped = origin_from(KILN_OK, unterminated);
+        check(std::strlen(clipped.mod) == sizeof clipped.mod - 1, "origin: a mod id without its NUL is cut, never read past");
+
+        // a pickup of a Kiln-spawned loose item and, in the same transaction, a take out of a chest (the same id as the
+        // source would not matter: only WORLD rows of that source get it)
+        auto r = run({put_new(P, slot(P, 2), WOOD, 5), take_moved(C, slot(C, 0), IRON, 2), put_moved(P, slot(P, 3), IRON, 2)},
+                     game_tx(P, 900, true));
+        check(r.rows.size() == 2 && at(r, 0).kind == KILN_RECEIVED_WORLD && at(r, 1).kind == KILN_RECEIVED_INVENTORY,
+              "origin: a World row and an Inventory row");
+        check(world_source(r.rows.data(), 2) == 900, "origin: the source to ask about is the World rows' (the drop)");
+        apply_origin(r.rows.data(), 2, 900, mod);
+        check(r.rows[0].origin == mod && r.rows[1].origin == Origin{}, "origin: the World row gets it, the Inventory row stays UNKNOWN");
+        apply_origin(r.rows.data(), 2, 901, Origin{});
+        check(r.rows[0].origin == mod, "origin: another source's answer does not touch the row");
+        auto chest = run({take_moved(C, slot(C, 0), IRON, 2), put_moved(P, slot(P, 3), IRON, 2)}, game_tx(P, C, true));
+        check(world_source(chest.rows.data(), static_cast<uint32_t>(chest.rows.size())) == 0,
+              "origin: no World row (a chest take whose source is the chest): nothing to ask");
+        apply_origin(chest.rows.data(), static_cast<uint32_t>(chest.rows.size()), C, mod);
+        check(chest.rows.size() == 1 && chest.rows[0].origin == Origin{}, "origin: an Inventory row with that source stays UNKNOWN");
+        auto crafted = run({put_new(P, slot(P, 1), PLANK, 4)}, game_tx());
+        check(world_source(crafted.rows.data(), 1) == 0 && crafted.rows[0].origin == Origin{}, "origin: a Created row: nothing to ask, UNKNOWN");
+
+        // the v3 record
+        const KilnItemsReceivedV3 v = to_v3(r.rows[0]);
+        check(v.source_origin == KILN_RECEIVED_ORIGIN_MOD && v.source_owner == 91 && v.source_stamp == spawned.stamp &&
+                  std::string(v.source_mod) == "emf:big_loot" && v.reserved == 0 && v.v2.row.kind == KILN_RECEIVED_WORLD &&
+                  v.v2.row.source == 900 && v.v2.row.count == 5,
+              "v3: the World row's record carries the v2 row and its origin");
+        const KilnItemsReceivedV3 u = to_v3(r.rows[1]);
+        check(u.source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && u.source_owner == 0 && u.source_stamp == 0 && u.source_mod[0] == 0,
+              "v3: the Inventory row's record says UNKNOWN, nothing else");
+        Row forged = r.rows[1];
+        forged.r.kind = KILN_RECEIVED_INVENTORY;
+        forged.origin = mod;  // never set by apply_origin; to_v3 still writes only what a World row may carry
+        check(to_v3(forged).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && to_v3(forged).source_mod[0] == 0,
+              "v3: a row that is not World never carries an origin");
+        check(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3, source_origin) == 96 &&
+                  offsetof(KilnItemsReceivedV3, source_mod) == 120 && sizeof(KilnItemsReceivedApi) == 48 &&
+                  offsetof(KilnItemsReceivedApi, listen_v3) == 40,
+              "v3: the row is 184 bytes (origin at 96, mod at 120); the table 48 (listen_v3 at 40)");
+
+        // finish() keeps rows of different origins apart
+        Row a{}, b{};
+        a.r.player = b.r.player = P;
+        a.r.item = b.r.item = WOOD;
+        a.r.kind = b.r.kind = KILN_RECEIVED_WORLD;
+        a.r.source = b.r.source = 900;
+        a.r.count = 2;
+        b.r.count = 3;
+        a.origin = mod;
+        Row two[2] = {a, b};
+        check(finish(two, 2) == 2 && two[0].origin == mod && two[1].origin == Origin{}, "finish: rows of different origins do not merge");
+        b.origin = mod;
+        Row same[2] = {a, b};
+        check(finish(same, 2) == 1 && same[0].r.count == 5 && same[0].origin == mod, "finish: rows of the same origin merge");
+    }
     std::printf("received logic: %d passed, %d failed\n", passes, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

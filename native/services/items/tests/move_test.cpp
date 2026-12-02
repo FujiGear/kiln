@@ -3436,6 +3436,38 @@ Result12* __fastcall rx_add(Result12* out, void*, uint32_t owner, uint64_t slot,
     return out;
 }
 
+// v3 (0.2.0-dev.32.12): a fake kiln.spawn (hooks_shim::spawn_table) whose origin() answers from g_rx_made, and a v3 listener
+std::map<uint32_t, KilnSpawnOrigin> g_rx_made;
+int g_rx_asked = 0;
+bool g_rx_origin_fault_once = false;
+KilnResult KILN_CALL rx_origin(KilnEntity e, KilnSpawnOrigin* out) {
+    ++g_rx_asked;
+    if (g_rx_origin_fault_once) {
+        g_rx_origin_fault_once = false;
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+    }
+    const uint32_t size = out->size;
+    const auto it = g_rx_made.find(e);
+    *out = it == g_rx_made.end() ? KilnSpawnOrigin{} : it->second;
+    out->size = size;
+    return out->state == KILN_SPAWN_ORIGIN_SPAWNED ? KILN_OK : out->state == KILN_SPAWN_ORIGIN_UNCHECKED ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
+}
+uint32_t KILN_CALL rx_spawn_caps() { return KILN_SPAWN_CAP_COMPONENTS | KILN_SPAWN_CAP_ORIGIN; }
+KilnSpawnApi rx_spawn_table() {
+    KilnSpawnApi t{};
+    t.header = {sizeof t, KILN_SPAWN_VERSION};
+    t.capabilities = &rx_spawn_caps;
+    t.origin = &rx_origin;
+    return t;
+}
+const KilnSpawnApi g_rx_spawn = rx_spawn_table();
+std::vector<KilnItemsReceivedV3> g_rx_v3;
+void KILN_CALL rx_listener_v3(const KilnItemsReceivedV3* rows, uint32_t n, void*) { g_rx_v3.insert(g_rx_v3.end(), rows, rows + n); }
+const KilnItemsReceivedV3& rx3_at(size_t i) {
+    static const KilnItemsReceivedV3 none{};
+    return i < g_rx_v3.size() ? g_rx_v3[i] : none;
+}
+
 void received_setup() {
     setup_engine();
     E.tx_ok = true;
@@ -3777,6 +3809,98 @@ void received_test() {
         E.instances_ok = instances_were;
         E.remove_items = nullptr;
         E.add_items = nullptr;
+        g_rx_got.clear();
+        received_world();
+    }
+
+    // 7d. v3 (0.2.0-dev.32.12): who made a WORLD row's source, asked of kiln.spawn's origin() inside the commit (before the
+    // original runs: the loose entity is there), once per transaction with a WORLD row; listen_v3 gets it, listen the same
+    // rows' first 72 bytes
+    {
+        received_world();
+        g_rx_got.clear();
+        KilnSpawnOrigin made{};
+        made.size = sizeof made;
+        made.state = KILN_SPAWN_ORIGIN_SPAWNED;
+        made.stamp = (3ull << 60) | 1000000000042ull;
+        made.flags = KILN_SPAWN_NO_TRACK;
+        std::snprintf(made.mod, sizeof made.mod, "emf:loot_rain");
+        KilnSpawnOrigin gone = made;
+        gone.state = KILN_SPAWN_ORIGIN_GONE;
+        g_rx_made = {{3460, made}, {3461, gone}};
+        hooks_shim::spawn_table = &g_rx_spawn;
+        uint64_t v3 = 0;
+        check(kReceivedTable.header.size >= sizeof(KilnItemsReceivedApi) && kReceivedTable.listen_v3 != nullptr,
+              "received v3: the table has listen_v3");
+        check(kReceivedTable.listen_v3(47, sizeof(KilnItemsReceivedV2), &rx_listener_v3, nullptr, &v3) == KILN_ERR_INVALID_ARGUMENT &&
+                  kReceivedTable.listen_v3(47, sizeof(KilnItemsReceivedV3) + 8, &rx_listener_v3, nullptr, &v3) == KILN_ERR_INVALID_ARGUMENT &&
+                  kReceivedTable.listen_v3(47, sizeof(KilnItemsReceivedV3), nullptr, nullptr, &v3) == KILN_ERR_INVALID_ARGUMENT,
+              "received v3: listen_v3 refuses another record size and a null fn");
+        check(kReceivedTable.listen_v3(47, sizeof(KilnItemsReceivedV3), &rx_listener_v3, nullptr, &v3) == KILN_OK && v3 != 0,
+              "received v3: listen_v3 with 184-byte rows");
+        KilnItemsReceivedStatus s3{};
+        s3.size = sizeof s3;
+        check(kReceivedTable.status(&s3) == KILN_OK && (s3.reserved2 & KILN_RECEIVED_HAS_SOURCE_ORIGIN) != 0,
+              "received v3: status says the rows can name the source's maker (kiln.spawn with origin, CAP_ORIGIN)");
+        auto pickup = [&](uint32_t source) {
+            rx_tx_ctor(big);
+            put_inventory_empty_state(*big);
+            op_add(0, KILN_SLOT_ID(P, 1), WOOD, 2, 0);
+            big->b[0xB0] = 1;
+            std::memcpy(big->b + 0xE0, &P, 4);
+            std::memcpy(big->b + 0xE4, &source, 4);
+            g_rx_seen = RxCommitSeen{};
+            E.commit(big->b);
+            received_deliver();
+        };
+        g_rx_v3.clear();
+        g_rx_asked = 0;
+        pickup(3460);
+        check(g_rx_seen.calls == 1 && g_rx_asked == 1 && g_rx_v3.size() == 1 && rx3_at(0).v2.row.kind == KILN_RECEIVED_WORLD &&
+                  rx3_at(0).v2.row.source == 3460 && rx3_at(0).v2.row.count == 2 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_MOD &&
+                  std::string(rx3_at(0).source_mod) == "emf:loot_rain" && rx3_at(0).source_stamp == made.stamp && rx3_at(0).source_owner == 0,
+              "received v3: a pickup of a Kiln-spawned loose item: World, MOD with the spawn's mod and stamp (kiln.spawn asked once)");
+        check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).source == 3460 && rx_at(g_rx_got, 0).kind == KILN_RECEIVED_WORLD,
+              "received v3: the v1 listener gets the same row (its first 72 bytes)");
+        for (uint32_t source : {3461u, 3462u}) {
+            g_rx_v3.clear();
+            pickup(source);
+            check(g_rx_v3.size() == 1 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && rx3_at(0).source_mod[0] == 0 &&
+                      rx3_at(0).source_owner == 0 && rx3_at(0).source_stamp == 0,
+                  source == 3461 ? "received v3: a source kiln.spawn made but that is gone (GONE): UNKNOWN"
+                                 : "received v3: a source kiln.spawn never made (the game's, another loader's): UNKNOWN");
+        }
+        g_rx_v3.clear();
+        g_rx_asked = 0;
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(0, KILN_SLOT_ID(P, 2), IRON, 1, 0);
+        E.commit(big->b);
+        received_deliver();
+        check(g_rx_asked == 0 && g_rx_v3.size() == 1 && rx3_at(0).v2.row.kind == KILN_RECEIVED_CREATED &&
+                  rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN,
+              "received v3: a Created row: kiln.spawn is not asked, UNKNOWN");
+        KilnItemsReceivedStatus before{};
+        before.size = sizeof before;
+        kReceivedTable.status(&before);
+        g_rx_v3.clear();
+        g_rx_origin_fault_once = true;
+        pickup(3460);
+        KilnItemsReceivedStatus after{};
+        after.size = sizeof after;
+        check(g_rx_seen.calls == 1 && g_rx_v3.size() == 1 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN &&
+                  kReceivedTable.status(&after) == KILN_OK && after.faults == before.faults && after.available == 1,
+              "received v3: a fault inside kiln.spawn's origin: the commit ran once, the row says UNKNOWN, the hook's faults untouched");
+        kitems::rcv::g_spawn.store(nullptr);  // no kiln.spawn
+        hooks_shim::spawn_table = nullptr;
+        g_rx_v3.clear();
+        pickup(3460);
+        s3 = KilnItemsReceivedStatus{};
+        s3.size = sizeof s3;
+        check(g_rx_v3.size() == 1 && rx3_at(0).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && kReceivedTable.status(&s3) == KILN_OK &&
+                  (s3.reserved2 & KILN_RECEIVED_HAS_SOURCE_ORIGIN) == 0,
+              "received v3: no kiln.spawn: UNKNOWN, and status says the rows cannot name it");
+        check(kReceivedTable.end(v3) == KILN_OK, "received v3: end ends a v3 listener");
         g_rx_got.clear();
         received_world();
     }
