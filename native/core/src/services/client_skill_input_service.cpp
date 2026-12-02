@@ -33,6 +33,7 @@
 #include "client_skill_input.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_client_skill_input.h"
+#include "services/kiln_ui.h"
 #include "service.h"
 
 namespace kiln::game_input_seh {
@@ -51,6 +52,12 @@ si::Sites g_sites{};
 void* g_get_component = nullptr;
 si::Layout g_layout{};  // the bound layout (the installer fills it; read by the producer's game reads and the server Pre)
 std::atomic<bool> g_live{false};
+
+bool is_remote() {
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    return tick::session(&s) == KILN_OK && s.state == KILN_SESSION_REMOTE;
+}
 
 uint32_t live_client_session() {
     KilnSessionInfo s{};
@@ -73,17 +80,43 @@ bool skills(void*, uintptr_t world, KilnEntity entity, void* dst, size_t n) {
         return false;
     return guard::copy(dst, c, n);
 }
-const si::Game kGame{&read, &write, &skills, nullptr};
+const KilnUiApi* g_ui = nullptr;  // immutable after the installer publishes g_live
+bool ready(void*, uintptr_t world, KilnEntity entity) {
+    KilnUiScreen screen{};
+    screen.size = sizeof screen;
+    if (!g_ui || !live_client_session() || world != worldinfo::world(KILN_WORLD_CLIENT) ||
+        g_ui->screen(&screen) != KILN_OK || !screen.available || screen.ui_state != KILN_UI_STATE_PLAY ||
+        screen.hud_screen != g_layout.hud_in_game)
+        return false;
+    uintptr_t actor = 0, teleport = 0;
+    uint64_t state = 0;
+    if (!game_input_seh::get_component(g_get_component, world, g_layout.actor_hash, entity, &actor) || !actor ||
+        !guard::copy(&state, actor + g_layout.actor_state, sizeof state) || (state & g_layout.blocked_states) ||
+        !(state & g_layout.ready_state) ||
+        !game_input_seh::get_component(g_get_component, world, g_layout.teleport_hash, entity, &teleport) || teleport)
+        return false;
+    return true;
+}
+const si::Game kGame{&read, &write, &skills, nullptr, &ready};
 
 // kiln.client's observation, for the local player only (client_input.cpp's visit).
 void on_visit(uintptr_t record, uintptr_t, uintptr_t world, KilnEntity entity, uint32_t session, uint32_t step) {
-    si::observe({record, world, entity, session, step}, kGame);
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    if (tick::session(&s) != KILN_OK || s.sessions[KILN_WORLD_CLIENT] != session ||
+        s.worlds[KILN_WORLD_CLIENT] != world || (s.state != KILN_SESSION_HOST && s.state != KILN_SESSION_REMOTE))
+        return;
+    si::observe({record, world, entity, session, step, s.state == KILN_SESSION_HOST}, kGame);
 }
 
 // ---- a host's confirmation: the hosted server world's consumed version, on its own thread ----
 bool g_consumed_logged = false;
 void KILN_CALL on_server_pre(const KilnTickInfo*, void*) {
     if (!g_live.load(std::memory_order_acquire) || !g_layout.consumed_hash) return;
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (tick::session(&session) != KILN_OK || session.state != KILN_SESSION_HOST ||
+        !session.sessions[KILN_WORLD_CLIENT]) return;
     KilnEntity entity = 0;
     if (!si::wanted(&entity)) return;
     const uintptr_t world = worldinfo::world(KILN_WORLD_SERVER);
@@ -94,13 +127,12 @@ void KILN_CALL on_server_pre(const KilnTickInfo*, void*) {
         si::consumed_gone();
         if (!g_consumed_logged) {
             g_consumed_logged = true;
-            KLOG_W("client.skill_input: the hosted world's ServerConsumedPlayerInput of entity %u could not be read: a "
-                   "request is confirmed from the replicated skill data, or after %u messages",
-                   entity, si::kHoldSteps);
+            KLOG_W("client.skill_input: the hosted world's ServerConsumedPlayerInput of entity %u could not be read: "
+                   "queued requests never replace a nonzero action without its consumed version", entity);
         }
         return;
     }
-    si::publish_consumed(entity, version);
+    si::publish_consumed(entity, version, session.sessions[KILN_WORLD_CLIENT]);
 }
 
 // ---- kiln.log: each request's states, from the client world's Pre ----
@@ -114,6 +146,7 @@ const char* op_name(uint32_t op) {
 }
 uint32_t g_logged_id = 0, g_logged_state = 0;
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    si::remote_session(is_remote());
     if (!g_live.load(std::memory_order_acquire)) return;
     KilnSkillInputStatus s{};
     const uint32_t id = si::peek(&s);
@@ -122,19 +155,20 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     g_logged_state = s.state;
     switch (s.state) {
         case KILN_SKILL_INPUT_QUEUED:
-            KLOG_I("client.skill_input: request %u queued: %s node 0x%x", id, op_name(s.op), s.node);
+            KLOG_I("client.skill_input: request %u queued: %s node 0x%x (waiting for safe gameplay and an empty or "
+                   "host-acknowledged action)", id, op_name(s.op), s.node);
             break;
         case KILN_SKILL_INPUT_SENT:
             KLOG_I("client.skill_input: request %u sent: %s node 0x%x in player %u's input, version %u", id, op_name(s.op),
                    s.node, s.player, s.version);
             break;
         default:
-            KLOG_I("client.skill_input: request %u %s: %s node 0x%x, version %u, after %u input message(s), %llu ms%s", id,
+            KLOG_I("client.skill_input: request %u %s: %s node 0x%x, version %u, after %u input observation step(s), %llu ms%s", id,
                    state_name(s.state), op_name(s.op), s.node, s.version, s.steps, static_cast<unsigned long long>(s.age_ms),
                    s.state == KILN_SKILL_INPUT_CONSUMED  ? " (the hosted world consumed it)"
                    : s.state == KILN_SKILL_INPUT_APPLIED ? " (the replicated skill data changed)"
-                   : (s.flags & KILN_SKILL_INPUT_UNCONFIRMED) ? " (the hosted world never consumed it)"
-                   : s.state == KILN_SKILL_INPUT_DELIVERED ? " (no confirmation on a joined client: read the tree)"
+                   : (s.flags & KILN_SKILL_INPUT_UNCONFIRMED) ? " (unconfirmed: delivery/execution are unknown; read the tree)"
+                   : s.state == KILN_SKILL_INPUT_DELIVERED ? " (unconfirmed: read the tree)"
                    : s.state == KILN_SKILL_INPUT_SUPERSEDED ? " (the player's own skill action replaced it)"
                                                             : "");
             break;
@@ -143,7 +177,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
-    if (ev->kind == KILN_WORLD_CLIENT) si::session_ended(ev->session);
+    if (ev->kind == KILN_WORLD_CLIENT) {
+        si::session_ended(ev->session);
+        si::remote_session(false);
+    }
     if (ev->kind == KILN_WORLD_SERVER) si::consumed_gone();
 }
 
@@ -153,6 +190,13 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { si::owner_gone(owner)
 // reflection first (kiln.types loads after kiln.client: read here, at the first request), then the observation link
 // (shared with building input and game input; it may be in already).
 si::Install install_producer(si::Layout* layout, const char** why) {
+    const auto* ui = static_cast<const KilnUiApi*>(
+        api()->service(KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, 1));
+    if (!ui || ui->header.size < offsetof(KilnUiApi, screen) + sizeof(ui->screen) || !ui->screen ||
+        !sigdb::feature("ui.screens")) {
+        *why = "kiln.ui screen state (ui.screens) is required to keep skill writes out of menus and loading screens";
+        return si::Install::Failed;
+    }
     static si::Layout named{};  // under the install mutex; filled once
     static bool have = false;
     if (!have) {
@@ -180,6 +224,7 @@ si::Install install_producer(si::Layout* layout, const char** why) {
     }
     *layout = named;
     g_layout = named;
+    g_ui = ui;
     client_input::set_skill_consumer(&on_visit);
     g_live.store(true, std::memory_order_release);
     KLOG_I("client.skill_input: bound at its first request (the local input observation)");
@@ -226,7 +271,9 @@ void ready_producer() {
 }
 
 si::Env env_for(KilnOwner owner) {
-    return {image().side == KILN_SIDE_CLIENT, hooks_enabled(), reg::owner_alive(owner), live_client_session(), &reg::owner_alive};
+    const bool remote = is_remote();
+    si::remote_session(remote);
+    return {image().side == KILN_SIDE_CLIENT, hooks_enabled(), reg::owner_alive(owner), live_client_session(), &reg::owner_alive, remote};
 }
 
 KilnResult KILN_CALL c_submit(KilnOwner owner, uint64_t expected_session, const KilnSkillInputRequest* request,

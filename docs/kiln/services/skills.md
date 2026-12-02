@@ -324,7 +324,10 @@ build, a fault), every member but `Available` throws `KilnUnavailableException` 
 `ClientSkills.Unlock(node)`, `ClientSkills.Unlearn(node)` and `ClientSkills.ResetAll()` (since 0.2.0-dev.32.9, mod API
 0.2.37, `Kiln.Skills`; native `kiln.client.skill_input` v1 in kiln-core, `native/core/abi/services/kiln_client_skill_input.h`)
 send one skill request for the local player **through the player's own input, exactly as the game's skill screens send
-it**, hosting or joined. The server, hosted or dedicated, handles it as the player's own click: it checks the node, its
+it**. Hosted worlds support successive requests with exact consumed-version confirmation. Joined requests are unavailable
+(row `client.skill_input`, reason `session`): they lack the per-action acknowledgement required for safe writes.
+**Joined talent-loadout application is not supported yet.**
+The server, hosted or dedicated, handles a sent request as the player's own click: it checks the node, its
 links and the skill points, and pays the Runes an unlearn or a reset costs from the bag, the base's chests (and Kiln's
 respec sources), or refuses. Kiln adds no rule: what to unlock is the mod's choice (a talent loadout manager, kiln#175).
 This is the path for a real player; `GameTree.GameRequest` refuses a player with a client (the game's queued input replaces
@@ -334,8 +337,8 @@ a server-side write) and stays a clientless lab tool.
 |---|---|
 | `ClientSkills.CanRequest` | a game client whose build Kiln proved the path on (row `client.skill_input`); never throws |
 | `Unlock(node)`, `Unlearn(node)`, `ResetAll()` | queue one request: `ClientSkillRequestResult` `Ok`, `Reason`, `Refusal` (`Busy`, `Stale`, `ModUnloaded`, `Rejected`), `Request`; node 0 throws; the row off throws `KilnUnavailableException` |
-| `ClientSkillRequest` | `Id`, `Action`, `Node`, `State`, `IsFinal`, `Version` (what Kiln wrote), `Messages` (input messages that carried it), `ConfirmedByHost`, `Cancel()` (queued only) |
-| `RequestHoldMessages` 60, `RequestQueueMilliseconds` 10000 | the hold without a confirmation (about a second) and the queue's timeout |
+| `ClientSkillRequest` | `Id`, `Action`, `Node`, `State`, `IsFinal`, `Version` (what Kiln wrote), `Messages` (distinct observation steps since writing, not proof of delivery), `ConfirmedByHost` (only `Consumed`), `Cancel()` (queued only) |
+| `RequestHoldMessages` 60, `RequestQueueMilliseconds` 10000 | observation grace without confirmation (not an acknowledgement) and the queue's timeout |
 
 **One request at a time for the whole client** (every mod shares it): wait until `IsFinal`, then send the next one. A final
 state is never "unlocked": read the tree (`ClientSkills.Find`, `Unlocked`) afterwards; the client shows the server's tree a
@@ -347,8 +350,8 @@ few steps late.
 | `Sent` | in the local player's input; every input message carries it |
 | `Consumed` | a host: the hosted world's server ran it (its consumed version is the request's): paid and done, or refused |
 | `Applied` | a joined client: the skill data the server sends back (`PlayerSkillsUi`) changed after the request went out |
-| `Delivered` | carried by 60 input messages without a confirmation: on a joined client the server does not send back whether it ran an action, so a refused request (no Runes, no points, an unlinked node) ends here |
-| `Superseded` | the player's own skill action replaced it before it was confirmed (or the player respawned); on a host it surely did not run, on a joined client it may have |
+| `Delivered` | unchanged for 60 observation steps on a joined client (600 on a host), without confirmation; despite its name, delivery and execution remain unknown and it does not authorize replacing the action |
+| `Superseded` | the player's own skill action replaced it before confirmation (or the player respawned); it may or may not have run, including on a host if the consumed-version sample was missed |
 | `TimedOut`, `Cancelled` | queued too long; cancelled while queued, its mod unloaded, its client world stopped |
 
 How it works (the evidence: [docs/re/abilities.md, "The client side of a skill request"](../../re/abilities.md#the-client-side-of-a-skill-request)):
@@ -360,9 +363,14 @@ version differs from the one it consumed last (it stores the version even when i
 fields at kiln.client's observation of the local input writer (the point building input and game input use), right before
 the step's message copies the record, with the version **the step before**: a number the game never stamps (its next stamp
 is this step's), so the player's own click in the same frame and Kiln's request never share a version (the server would
-drop the second). It writes only while the record's last action is settled: on a host once the hosted world consumed it, on
-a joined client once it stood 60 messages, or when it is Kiln's own settled request; then it never writes that request
-again, so nothing runs twice. The offsets come from the build's reflection (kiln.types), checked against sigdb's captures
+drop the second). It writes only while the record's last action is zero or a fresh consumed-version sample from the
+same hosted session equals it. Even an empty hosted record waits for that sample before choosing its version. Sixty local visits are not an acknowledgement: a stalled server can drop the older queued
+inputs and take only the newest. Neither `Applied` (an uncorrelated skill-data change) nor `Delivered` permits replacing
+an action. Joined submits refuse before installing any hook or writing anything. Host/joined mode comes from the live session, never from the presence of a fresh sample. The producer also
+waits for a matching live client world, kiln.ui's `Play`/`InGame` screen, a living/ready `NetworkActor` (not `Dead` or
+`Spawning`), and no `Teleport` component. Its offsets, component hashes and enum values come from kiln.types by name;
+missing reflection or UI screen support keeps this producer unavailable. It never writes a request twice.
+The action offsets come from the build's reflection (kiln.types), checked against sigdb's captures
 of the game's own stores (`client.d/client-skill-input.json`, feature `client.skill_input_sites`), and the stamp's getter
 must be the one the observation reads; a build where any of that does not hold leaves the row off with the reason, and
 nothing is written.
@@ -372,6 +380,7 @@ nothing is written.
 // (the server unlocks a node only next to one the player has: apply in passes until a pass changes nothing)
 async Task Apply(IReadOnlySet<uint> saved)
 {
+    if (!Client.IsHosting) { Log.Info("Joined loadouts need a safe acknowledgement path first."); return; }
     if (!ClientSkills.CanRequest) { Log.Info(Capabilities.Why(ClientSkills.RequestCapability)); return; }
     await Done(ClientSkills.ResetAll());
     for (var pass = 0; pass < 12; pass++)

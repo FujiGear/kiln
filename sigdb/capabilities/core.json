@@ -461,6 +461,8 @@
           "client.skill_input_sites",
           "client.local_player",
           "kiln.types",
+          "kiln.ui",
+          "ui.screens",
           "tick"
         ],
         "symbols": [
@@ -509,7 +511,7 @@
         "native/core/src/services/client_skill_input.cpp:454-470"
       ],
       "confidence": "checked",
-      "note": "the offsets are sigdb's captures of the game's own stores (client.skill_input_sites), checked against kiln.types' ClientPlayerInput.data.unlockSkillAction at the first request; also reads (read only, GetComponent) the hosted world's ServerConsumedPlayerInput.consumedUnlockSkillAction on the server thread and the client world's PlayerSkillsUi, both by their kiln.types hash and layout"
+      "note": "the action offsets are sigdb captures checked against kiln.types at first request. A nonzero action is replaced only with an exact same-session hosted consumed version; joined sessions are unavailable with a session reason until a real acknowledgement path is proven. The write gate needs kiln.ui Play/InGame, reflected NetworkActor.currentState and named Dead/Spawning/IsReadyForGameplay bits, and no Teleport. Component hashes/layouts/enums come from kiln.types; PlayerSkillsUi changes and observation counts are not acknowledgements"
     },
     "client.skill_input_sites": {
       "kind": "sigdb-feature",

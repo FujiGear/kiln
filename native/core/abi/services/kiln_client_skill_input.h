@@ -18,10 +18,12 @@
  * action's fields and then a new version: the client world's previous step (the step counter minus one). The game never
  * stamps that number again (its next stamp is this step's), and the record shows it stamped nothing at the previous
  * step, so the player's own action of this frame and Kiln's never share a version (the server would drop the second).
- * A request waits, unwritten, while the player's own last skill action may not have reached the server yet: on a host
- * until the hosted server world's consumed version equals it; on a joined client until it has stood unchanged for
- * KILN_SKILL_INPUT_HOLD_STEPS input messages (or it is Kiln's own last request, settled). One action per step; one
- * request at a time for the whole client.
+ * A request waits, unwritten, while the previous action is unacknowledged: a nonzero action may be replaced only when
+ * the hosted server world's consumed version equals it. Local observation counts and PlayerSkillsUi changes are NOT
+ * acknowledgements. Even an empty hosted record waits for a fresh consumed-version sample before choosing a version. Joined requests
+ * are unavailable (capability reason session) until a real per-action acknowledgement path is proven.
+ * Writes also wait for a live matching client world, the InGame HUD, a living/ready NetworkActor and no Teleport.
+ * Missing reflection or kiln.ui screen support leaves the producer unavailable. One request at a time for the client.
  *
  * Request life (status().state):
  *   QUEUED     waiting for the input path (the player's own pending action, the first visit, blocked input);
@@ -31,22 +33,22 @@
  *              it, paid and applied, or refused (no Runes, no points, an unknown or unlinked node). Read the tree.
  *   APPLIED    final: the local player's skill data the server replicates (keen::ecs::PlayerSkillsUi) changed after the
  *              request was sent: the server took it (or something changed the tree at the same moment)
- *   DELIVERED  final: carried unchanged by KILN_SKILL_INPUT_HOLD_STEPS input messages without a confirmation: a joined
- *              client cannot see the server's consumed version (it is not replicated), so a refused request (no Runes)
- *              ends here; on a host only when the hosted world's version was not readable, or after 10 x the hold
- *              (flag UNCONFIRMED)
+ *   DELIVERED  final: unchanged for KILN_SKILL_INPUT_HOLD_STEPS observation steps on a joined client, or 10 x that
+ *              on a host, without confirmation (flag UNCONFIRMED). Despite its name, this proves neither message send
+ *              nor delivery nor execution; it never allows a later request to replace the action.
  *   SUPERSEDED final: the player's own skill action replaced it in the input before it was confirmed, or the local
  *              player's input record changed (respawn); the server may or may not have run it: read the tree
  *   TIMEOUT    final: still queued after KILN_SKILL_INPUT_QUEUE_MS
  *   CANCELLED  final: cancelled while queued, its owner revoked while queued, its client world stopped, the producer
  *              was rebound, or a guarded copy faulted
- * A final request frees the slot. Nothing Kiln wrote is ever written again: a request is sent at most once, and the
- * server runs a version at most once.
+ * A final request frees the caller's slot, not permission to overwrite an unacknowledged action. Nothing Kiln wrote
+ * is ever written again: a request is written at most once. An immediately following player click can supersede it.
  *
  * Refusals of submit, in order: KILN_ERR_INVALID_ARGUMENT (no record or out, a short record, owner 0); KILN_ERR_REVOKED;
  * KILN_ERR_UNAVAILABLE (a dedicated server, safe idle, or this build's path is not proven: no observation point, the
  * game's skill action stores not found by sigdb client.skill_input_sites, or their offsets or the stamp's getter not the
- * ones the build's reflection and observation name; capability client.skill_input says which); KILN_ERR_INVALID_ARGUMENT
+ * ones the build's reflection and observation name; or a joined session without a proven acknowledgement path;
+ * capability client.skill_input says which); KILN_ERR_INVALID_ARGUMENT
  * (op above 2, UNLOCK or UNLEARN without a node, RESET with one, reserved not 0); KILN_SKILL_INPUT_ERR_STALE (no live
  * client world, or expected_session names another); the first install (KILN_ERR_UNAVAILABLE when it fails);
  * KILN_SKILL_INPUT_ERR_BUSY (a request of any owner is open).
@@ -65,8 +67,8 @@ extern "C" {
 #define KILN_CLIENT_SKILL_INPUT_SERVICE "kiln.client.skill_input"
 #define KILN_CLIENT_SKILL_INPUT_VERSION 1u
 
-/* Input messages (client world steps, about 1 s at 60 Hz) an action must stand unchanged in the input before Kiln
- * replaces it without a confirmation, and a sent request without one ends DELIVERED. */
+/* Base observation grace; a host waits ten times this before ending DELIVERED without confirmation.
+ * These are not transport acknowledgements and never permit replacing the action. */
 #define KILN_SKILL_INPUT_HOLD_STEPS 60u
 /* A request still queued after this long ends TIMEOUT. */
 #define KILN_SKILL_INPUT_QUEUE_MS 10000u
@@ -95,7 +97,7 @@ enum {
 /* KilnSkillInputStatus.flags */
 enum {
     KILN_SKILL_INPUT_HOST = 1u,        /* the hosted server world's consumed version was read for this request */
-    KILN_SKILL_INPUT_UNCONFIRMED = 2u, /* DELIVERED on a host whose consumed version never matched */
+    KILN_SKILL_INPUT_UNCONFIRMED = 2u, /* DELIVERED without a consumed-version confirmation */
 };
 
 #define KILN_SKILL_INPUT_ERR_BUSY 200  /* a request (of any owner) is open */
@@ -116,7 +118,7 @@ typedef struct KilnSkillInputStatus {
     KilnEntity player; /* the local player it was written for (0 before SENT) */
     uint32_t version;  /* the unlockSkillAction version Kiln wrote (0 before SENT) */
     uint32_t flags;    /* KILN_SKILL_INPUT_HOST, _UNCONFIRMED */
-    uint32_t steps;    /* input messages that carried it so far */
+    uint32_t steps;    /* distinct input observation steps since writing; not a delivery count */
     uint64_t age_ms;   /* since submit */
 } KilnSkillInputStatus;
 

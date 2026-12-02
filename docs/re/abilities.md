@@ -537,7 +537,8 @@ over read-only copies, the build records, `sigdb/types/client`; `out/skills-clie
   builds, 952 on 26430625) out of the record; so every later message carries the action with the same version until the
   next one replaces it. The server (`players/InputApply`, above) takes one queued input per step, the newest older one
   when it is behind (older ones are dropped), and the handler runs a version once. An action replaced in the record before
-  any message with it was applied never runs; one that stood longer runs exactly once.
+  any message with it was applied never runs. Standing unchanged for any fixed number of local observations does not
+  prove delivery or consumption: on resumption after a long stall the server can discard every older queued input.
 - **No per-action consumed version comes back** **[refl]**: `network_consumed_player_input` copies only
   `ServerConsumedPlayerInput.inputConsumer` (digital consumption) into `NetworkConsumedPlayerInput`, which adds no field;
   the per-action `consumed*` versions stay on the server. `player_skilltree` is host-only (flags `0x210`): a joined
@@ -551,9 +552,17 @@ over read-only copies, the build records, `sigdb/types/client`; `out/skills-clie
   drop the second action as already consumed.
 - **On a hosting client** the message goes to the in-process server world through the same receive/apply path, so the
   same rules hold and the hosted world's consumed version confirms exactly.
-- **Not seen yet:** no client ran this; the blocked-input case (the writer is skipped while `0x1037b60` says input is
-  blocked, so no observation happens: the request waits) and the event writer's timing relative to the frame were not
-  traced further.
+- **Review correction (review-skills-client-request)** **[dis] [host test]**: `NetworkConsumedPlayerInput` inherits
+  only the 24-byte `BaseServerConsumedPlayerInput.inputConsumer` (digital consumption), not an input tick or action
+  receipt. A joined client's 60-visit wait cannot protect the player's previous action. The regression holds the server
+  for 70 visits, then resumes its newest-input selection: the old producer loses the player's click. Kiln now replaces
+  a nonzero action only with an exact, same-session hosted consumed-version sample; joined requests are unavailable with the missing-acknowledgement reason. `Applied` is only a hint and `Delivered` is unconfirmed, not permission to overwrite. Joined loadout chaining
+  needs a real acknowledgement path, not a longer timeout.
+- **Write gate:** the producer checks the matching live client session/world, kiln.ui's Play/InGame screen, the reflected
+  `NetworkActor.currentState` (`Dead`, `Spawning`, `IsReadyForGameplay` by enum name) and absence of `Teleport`. A missing
+  source refuses the producer; a temporarily unsafe state waits without writing and invalidates the previous idle visit.
+- **Not seen yet:** no client ran this. Screen-state freshness, life/teleport replication and real networking remain
+  client-test obligations; the static trace and host stand-in are not runtime proof.
 
 **Why not grow the components:**
 - PlayerSkillsUi and UnlockedSkillNodes are fixed-size reflected components, replicated (the network serializer

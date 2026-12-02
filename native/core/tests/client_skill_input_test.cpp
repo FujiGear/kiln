@@ -52,6 +52,7 @@ struct FType {
     uint32_t size = 0, hash = 0;
     uint8_t kind = KILN_TYPE_STRUCT;
     std::vector<FField> fields;
+    std::vector<std::pair<std::string, int64_t>> values;
 };
 struct Catalog {
     std::map<std::string, std::unique_ptr<FType>> types;
@@ -87,7 +88,7 @@ KilnResult KILN_CALL info(const KilnType* type, KilnTypeInfo* out) {
     out->type_size = t->size;
     out->kind = t->kind;
     out->hash = t->hash;
-    out->field_count = t->kind == KILN_TYPE_STRUCT ? static_cast<uint32_t>(t->fields.size()) : 0;
+    out->field_count = static_cast<uint32_t>(t->kind == KILN_TYPE_STRUCT ? t->fields.size() : t->values.size());
     return KILN_OK;
 }
 KilnResult KILN_CALL field(const KilnType* type, uint32_t i, KilnTypeField* out) {
@@ -101,6 +102,13 @@ KilnResult KILN_CALL field(const KilnType* type, uint32_t i, KilnTypeField* out)
     out->offset = f.offset;
     return KILN_OK;
 }
+KilnResult KILN_CALL enum_value(const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) {
+    const FType* t = of(type);
+    if (!t || i >= t->values.size()) return KILN_ERR_NOT_FOUND;
+    *name = {t->values[i].first.data(), t->values[i].first.size()};
+    *value = t->values[i].second;
+    return KILN_OK;
+}
 KilnTypesApi api_of(Catalog* c) {
     g_cat = c;
     KilnTypesApi a{};
@@ -108,6 +116,7 @@ KilnTypesApi api_of(Catalog* c) {
     a.type_by_name = &by_name;
     a.type_info = &info;
     a.type_field = &field;
+    a.type_enum = &enum_value;
     return a;
 }
 
@@ -137,6 +146,12 @@ Catalog catalog(const Shape& s) {
     if (s.skills)
         c.add("keen::ecs::PlayerSkillsUi", 136, KILN_TYPE_STRUCT,
               {{"unlockLevel", "keen::ecs::SkillLevelArray", 32}, {"changeCount", "keen::uint8", 132}}, 0x075026BE);
+    c.add("keen::actor::StateMask", 8, KILN_TYPE_U64);
+    c.add("keen::ecs::NetworkActor", 208, KILN_TYPE_STRUCT,
+          {{"currentState", "keen::actor::StateMask", 32}}, 0x1a146dec);
+    c.add("keen::ecs::Teleport", 80, KILN_TYPE_STRUCT, {}, 0x23384d40);
+    c.add("keen::actor::StateFlag", 1, KILN_TYPE_ENUM).values = {{"Dead", 7}, {"Spawning", 12}, {"IsReadyForGameplay", 50}};
+    c.add("keen::HudScreenType", 1, KILN_TYPE_ENUM).values = {{"InGame", 1}};
     return c;
 }
 constexpr si::Sites kSites{0x178, 0x17c, 0x17d, 0x180, 0x9c4040, 0x9c4040};
@@ -155,8 +170,10 @@ bool load_dump(const std::string& path, Catalog* c) {
         const uint32_t size = t.value("size", 0u);
         // the fake has no typedef targets: a typedef becomes a primitive of its size (only structs are followed by name)
         if (kind == KILN_TYPE_TYPEDEF) kind = size == 1 ? KILN_TYPE_U8 : size == 2 ? KILN_TYPE_U16 : size == 4 ? KILN_TYPE_U32 : KILN_TYPE_U64;
-        c->add(t.value("qualifiedName", ""), size, kind, std::move(fields),
-               static_cast<uint32_t>(std::stoul(t.value("hash", std::string("0")), nullptr, 16)));
+        auto& added = c->add(t.value("qualifiedName", ""), size, kind, std::move(fields),
+                            static_cast<uint32_t>(std::stoul(t.value("hash", std::string("0")), nullptr, 16)));
+        for (const auto& v : t.value("values", nlohmann::json::array()))
+            added.values.push_back({v.value("name", ""), v.value("value", int64_t{0})});
     }
     return true;
 }
@@ -213,8 +230,23 @@ void layouts(const std::string& repo) {
     t = api_of(&c);
     l = {};
     why = si::resolve(&t, kSites, &l, &cw, &sw);
-    check(!why && l.version == 0x180 && !l.consumed_hash && !l.skills_hash && !cw.empty() && !sw.empty(),
-          "without ServerConsumedPlayerInput / PlayerSkillsUi: the request path stays, those two confirmations are off with a reason");
+    check(why && std::strstr(why, "ServerConsumedPlayerInput"),
+          "without the hosted consumed-version layout the write path refuses rather than timing out silently");
+    c = catalog(Shape{});
+    c.types["keen::ecs::NetworkActor"]->fields[0].offset = 40;
+    c.types["keen::actor::StateFlag"]->values = {{"Dead", 9}, {"Spawning", 14}, {"IsReadyForGameplay", 52}};
+    c.types["keen::HudScreenType"]->values = {{"InGame", 3}};
+    t = api_of(&c);
+    why = si::resolve(&t, kSites, &l, &cw, &sw);
+    check(!why && l.actor_state == 40 && l.blocked_states == ((uint64_t{1} << 9) | (uint64_t{1} << 14)) &&
+              l.ready_state == (uint64_t{1} << 52) && l.hud_in_game == 3,
+          "the write gate follows moved NetworkActor.currentState and renumbered actor/HUD enums");
+    c.types.erase("keen::ecs::NetworkActor");
+    check(si::resolve(&t, kSites, &l, &cw, &sw) != nullptr, "missing life-state reflection disables only skill input");
+    c = catalog(Shape{});
+    c.types["keen::actor::StateFlag"]->values.clear();
+    t = api_of(&c);
+    check(si::resolve(&t, kSites, &l, &cw, &sw) != nullptr, "missing actor-state names refuse rather than guessing bits");
     // the three builds' own type tables
     const char* const dumps[][2] = {{"26430625", "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"},
                                     {"27054636", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"},
@@ -274,6 +306,7 @@ struct World {
     std::deque<std::pair<int, std::vector<uint8_t>>> to_client;
     uint8_t client_skills[136] = {};
     bool fault_write = false;
+    bool gameplay_ready = true;
 
     Action in_record() const {
         Action a;
@@ -304,12 +337,13 @@ struct World {
         std::memcpy(dst, static_cast<World*>(ctx)->client_skills, n);
         return true;
     }
-    si::Game game() { return {&read, &write, &skills, this}; }
+    static bool ready(void* ctx, uintptr_t, KilnEntity) { return static_cast<World*>(ctx)->gameplay_ready; }
+    si::Game game() { return {&read, &write, &skills, this, &ready}; }
 
     // One client frame (and one server step: both run at 60 Hz here).
     void frame(bool visit = true) {
         ++step;
-        if (visit) si::observe({reinterpret_cast<uintptr_t>(record), 0x5000, entity, session, step}, game());
+        if (visit) si::observe({reinterpret_cast<uintptr_t>(record), 0x5000, entity, session, step, host}, game());
         wire.push_back({server_step + latency, {step, in_record()}});  // the input message copies the record
         if (!ui_events.empty()) {                                    // the input action writer, after the message
             Action a = ui_events.back();
@@ -333,7 +367,7 @@ struct World {
         }
         if (host && consumed_known) {
             KilnEntity e = 0;
-            if (si::wanted(&e) && e == entity) si::publish_consumed(entity, consumed);
+            if (si::wanted(&e) && e == entity) si::publish_consumed(entity, consumed, session);
         }
         if (skip > 0 && std::uniform_real_distribution<>(0, 1)(rng) < skip) return;  // this step falls behind
         // InputApply: the newest entry not applied yet (the one of this tick when it is there: the same, in order)
@@ -419,33 +453,14 @@ void one_request() {
           std::to_string(w.runs.size()) + " runs");
     check(w.in_record().version == sent.version && si::stats().written == 1, "Kiln wrote it once and never again");
 
-    // a joined client: APPLIED when the replicated skill data changes
-    fresh();
-    World j;
-    j.host = false;
-    j.consumed_known = false;
-    for (int i = 0; i < 5; ++i) j.frame();
-    const uint32_t id2 = submit(KILN_SKILL_INPUT_UNLEARN, 0x1234);
-    const uint32_t s2 = run_until_final(j, id2);
-    check(s2 == KILN_SKILL_INPUT_APPLIED && !(status(id2).flags & KILN_SKILL_INPUT_HOST) && j.runs.size() == 1 &&
-              j.runs[0].a.skill == 0x1234 && j.runs[0].a.unlearn == 1 && j.runs[0].a.reset == 0,
-          "a joined client: APPLIED when the player's replicated PlayerSkillsUi changes; unlearn written as unlearn 1, reset 0",
-          name(s2));
-    check(status(id2).steps < si::kHoldSteps, "APPLIED long before the hold (latency + replication)", std::to_string(status(id2).steps));
+    // A joined session cannot send safely without a per-action acknowledgement. Refuse before installing/writing.
+    auto joined_env = env();
+    joined_env.remote = true;
+    KilnSkillInputRequest q{sizeof q, KILN_SKILL_INPUT_RESET, 0, 0};
+    uint32_t joined_id = 42;
+    check(si::submit(joined_env, 11, 0, &q, &joined_id) == KILN_ERR_UNAVAILABLE && joined_id == 0,
+          "joined requests are unavailable rather than guessing delivery from local observation counts");
 
-    // a joined client, refused by the server (no Runes): DELIVERED after the hold, the handler ran once
-    fresh();
-    World r;
-    r.host = false;
-    r.consumed_known = false;
-    r.refuse = true;
-    for (int i = 0; i < 5; ++i) r.frame();
-    const uint32_t id3 = submit(KILN_SKILL_INPUT_RESET, 0);
-    const uint32_t s3 = run_until_final(r, id3);
-    check(s3 == KILN_SKILL_INPUT_DELIVERED && status(id3).steps >= si::kHoldSteps && r.runs.size() == 1 &&
-              r.runs[0].a == Action{0, 0, 1, status(id3).version},
-          "a joined client, refused: DELIVERED after KILN_SKILL_INPUT_HOLD_STEPS messages; reset written as skill 0, reset 1",
-          name(s3));
 }
 
 void the_players_action() {
@@ -467,6 +482,13 @@ void the_players_action() {
             if (status(id).state != KILN_SKILL_INPUT_QUEUED) written_at = w.server_step;
         }
         const Action ui = w.ui_written.back();
+        if (!host) {
+            check(status(id).state == KILN_SKILL_INPUT_QUEUED && w.runs_of(ui) == 1 && si::stats().written == 0,
+                  "a joined client preserves the player's action without a per-action acknowledgement");
+            g_now.fetch_add(si::kQueueMs + 1);
+            check(status(id).state == KILN_SKILL_INPUT_TIMEOUT, "an unacknowledged joined action times out without overwriting input");
+            continue;
+        }
         const bool ui_ran_first = w.runs.size() >= 1 && w.runs[0].a == ui && w.runs[0].server_step <= static_cast<int>(written_at);
         check(ui_ran_first, host ? "a host: the request waits until the hosted world consumed the player's own action"
                                  : "a joined client: the request waits while the player's own action stands less than the hold",
@@ -508,10 +530,106 @@ void the_players_action() {
     }
 }
 
+void review_regressions() {
+    // A fixed number of local visits proves nothing about a paused/lagging server. InputApply may drop all but
+    // the newest input on resumption. Kiln must not erase an unacknowledged player action, even after 60 visits.
+    for (bool host : {false, true}) {
+        fresh();
+        World w;
+        w.host = host;
+        w.consumed_known = false;
+        w.skip = 1.0;
+        w.ui_events.push_back({0xaabb, 0, 0, 0});
+        w.frame();
+        const Action ui = w.in_record();
+        const uint32_t id = submit(KILN_SKILL_INPUT_UNLOCK, 0xccdd);
+        for (uint32_t i = 0; i < si::kHoldSteps + 10; ++i) w.frame();
+        check(status(id).state == KILN_SKILL_INPUT_QUEUED && w.in_record() == ui && si::stats().written == 0,
+              host ? "a host without a fresh consumed sample never falls back to the joined 60-visit guess"
+                   : "a joined client's 60 local visits cannot erase an unacknowledged player click");
+        w.skip = 0;
+        for (int i = 0; i < 20; ++i) w.frame();
+        check(w.runs_of(ui) == 1, "after a server stall the player's original action still runs exactly once");
+    }
+    fresh();
+    World joined;
+    joined.skip = 1.0;
+    const uint32_t first = submit(KILN_SKILL_INPUT_UNLOCK, 0x1122);
+    joined.frame();
+    joined.frame();
+    joined.consumed_known = false;
+    check(run_until_final(joined, first, 700) == KILN_SKILL_INPUT_DELIVERED, "an unconfirmed sent request eventually frees the caller's slot");
+    const Action sent = joined.in_record();
+    const uint32_t next = submit(KILN_SKILL_INPUT_UNLOCK, 0x3344);
+    for (int i = 0; i < 70; ++i) joined.frame();
+    check(status(next).state == KILN_SKILL_INPUT_QUEUED && joined.in_record() == sent && si::stats().written == 1,
+          "DELIVERED is not an acknowledgement: the next unconfirmed host request cannot erase the first");
+    joined.skip = 0;
+    for (int i = 0; i < 20; ++i) joined.frame();
+    check(joined.runs_of(sent) == 1, "the delayed first hosted request still reaches the server once");
+
+    fresh();
+    World rebuilt;
+    rebuilt.consumed_known = false;
+    const uint32_t rebuilt_id = submit(KILN_SKILL_INPUT_UNLOCK, 0x5566);
+    rebuilt.frame();
+    si::publish_consumed(rebuilt.entity, rebuilt.step, rebuilt.session);
+    rebuilt.frame();  // a rebuilt record can be zero while the hosted server still has an older record's consumed version
+    check(status(rebuilt_id).state == KILN_SKILL_INPUT_QUEUED && si::stats().written == 0,
+          "a rebuilt zero-version record cannot reuse a version the hosted server already consumed");
+
+    // An old hosted world's publication must not confirm an equal version in a new session with reused entity ids.
+    fresh();
+    si::session_ended(3);
+    World changed;
+    changed.session = 4;
+    changed.consumed_known = false;
+    KilnSkillInputRequest q{sizeof q, KILN_SKILL_INPUT_UNLOCK, 0x7788, 0};
+    uint32_t changed_id = 0;
+    si::submit(env(4), 11, 0, &q, &changed_id);
+    changed.frame();
+    si::publish_consumed(changed.entity, 0, 4);
+    changed.frame();
+    si::publish_consumed(changed.entity, status(changed_id).version, 3);
+    changed.frame();
+    check(status(changed_id).state == KILN_SKILL_INPUT_SENT,
+          "an old session's consumed version cannot confirm a new request with the same entity and version");
+
+    fresh();
+    World no_sample;
+    no_sample.consumed_known = false;
+    const uint32_t empty_id = submit(KILN_SKILL_INPUT_UNLOCK, 0x8899);
+    no_sample.frame();
+    no_sample.frame();
+    check(status(empty_id).state == KILN_SKILL_INPUT_QUEUED && si::stats().written == 0,
+          "even an empty hosted record waits for a fresh consumed sample before choosing a version");
+    fresh();
+    auto remote = env();
+    remote.remote = true;
+    uint32_t refused_id = 0;
+    check(si::submit(remote, 11, 0, &q, &refused_id) == KILN_ERR_UNAVAILABLE && refused_id == 0,
+          "a joined session without a proven acknowledgement path refuses before writing or installing");
+
+    // No writing in a menu, dead, loading, teleporting, or when those facts are unknown. The service supplies the
+    // readiness check from live session/UI/component facts; a closed gate also invalidates the record's idle history.
+    fresh();
+    World w;
+    w.gameplay_ready = false;
+    const uint32_t id = submit(KILN_SKILL_INPUT_RESET, 0);
+    for (int i = 0; i < 4; ++i) w.frame();
+    check(status(id).state == KILN_SKILL_INPUT_QUEUED && si::stats().written == 0,
+          "a closed gameplay gate (menu/dead/load/teleport/unknown) writes nothing");
+    w.gameplay_ready = true;
+    w.frame();
+    check(status(id).state == KILN_SKILL_INPUT_QUEUED, "the first safe visit only observes after the gameplay gate reopens");
+    w.frame();
+    check(status(id).state == KILN_SKILL_INPUT_SENT, "the second safe visit may send after the gate reopens");
+}
+
 void loadout_chain() {
     // a talent loadout: reset, then five unlocks, each submitted when the one before is final; a host and a joined client,
     // a server that falls behind now and then, and a player who clicks now and then
-    for (bool host : {true, false}) {
+    for (bool host : {true}) {
         for (double skip : {0.0, 0.3}) {
             fresh();
             World w;
@@ -556,8 +674,8 @@ void random_worlds() {
         World w;
         w.rng.seed(seed);
         std::mt19937 r(seed * 31);
-        w.host = seed % 2;
-        w.consumed_known = w.host;
+        w.host = true;
+        w.consumed_known = true;
         w.latency = static_cast<int>(r() % 13);
         w.skip = (r() % 41) / 100.0;
         w.refuse = seed % 5 == 0;
@@ -773,6 +891,7 @@ int main(int argc, char** argv) {
     layouts(repo);
     one_request();
     the_players_action();
+    review_regressions();
     loadout_chain();
     random_worlds();
     members();

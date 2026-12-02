@@ -8,6 +8,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "kiln_game_enum.hpp"
+
 namespace kiln::skill_input {
 namespace {
 
@@ -44,18 +46,19 @@ std::atomic<uint64_t (*)()> g_clock{&steady_ms};
 std::mutex g_mu;  // the slot; never held across a call out of this file but the Game's copies
 Request g_req;
 uint32_t g_next_id = 0, g_ended = 0;
-uint32_t g_settled = 0;  // the last version known to have reached the server (Kiln's own, ended CONSUMED / APPLIED /
-                         // DELIVERED); 0: none
 Layout g_layout{};
 std::atomic<bool> g_bound{false};
 std::atomic<const char*> g_why{kUnbound};
 std::atomic<uint64_t> g_skipped{0}, g_faults{0}, g_installs{0}, g_written{0}, g_generation{1};
 std::mutex g_install_mu;
 std::atomic<Installer> g_installer{nullptr};
-std::atomic<bool> g_install_failed{false};
+std::atomic<bool> g_install_failed{false}, g_remote{false};
+constexpr const char* kRemote = "joined skill requests are unavailable: no per-action acknowledgement path is proven; "
+                                "only hosted worlds can safely replace pending skill input";
 
 // The hosted server world's consumed version (publish_consumed, its thread) and the sent version it watches for.
 std::atomic<KilnEntity> g_watch_entity{0};  // the local player's entity while a request is open, else 0
+std::atomic<uint32_t> g_watch_session{0}, g_consumed_session{0};  // client session of the watch / consumed sample
 std::atomic<uint32_t> g_watch_version{0};   // a sent request's version, else 0
 std::atomic<uint32_t> g_watch_hit{0};       // set to g_watch_version when a published consumed version equalled it
 std::atomic<uint64_t> g_consumed{0};        // entity << 32 | version, the newest published
@@ -67,10 +70,6 @@ bool open(const Request& r) { return r.state == KILN_SKILL_INPUT_QUEUED || r.sta
 
 void finish(Request& r, uint32_t state) {
     r.state = state;
-    if (state == KILN_SKILL_INPUT_CONSUMED || state == KILN_SKILL_INPUT_APPLIED || state == KILN_SKILL_INPUT_DELIVERED)
-        g_settled = (r.flags & KILN_SKILL_INPUT_UNCONFIRMED) ? 0 : r.version;
-    else if (r.version)
-        g_settled = 0;  // a sent request of unknown fate: nothing is known settled
     g_watch_entity.store(0, std::memory_order_release);
     g_watch_version.store(0, std::memory_order_release);
 }
@@ -80,8 +79,9 @@ void expire(Request& r, uint64_t now) {
 }
 
 // The hosted world's newest consumed version of `entity`, when fresh.
-bool hosted_consumed(KilnEntity entity, uint64_t now, uint32_t* version) {
+bool hosted_consumed(KilnEntity entity, uint32_t session, uint64_t now, uint32_t* version) {
     const uint64_t at = g_consumed_ms.load(std::memory_order_acquire);
+    if (g_consumed_session.load(std::memory_order_acquire) != session) return false;
     const uint64_t word = g_consumed.load(std::memory_order_acquire);
     if (!at || now < at || now - at > kConsumedFreshMs || static_cast<KilnEntity>(word >> 32) != entity) return false;
     *version = static_cast<uint32_t>(word);
@@ -97,10 +97,10 @@ bool read_skills(const Game& g, const Layout& l, const Observation& o, uint8_t* 
 }
 
 // The record's action is settled: unchanged since the last visit, and it reached the server (or there is none).
-bool settled(const Request& r, uint32_t current, bool host, uint32_t consumed) {
-    if (current == 0 || current == g_settled) return true;
-    if (host) return consumed == current;
-    return r.stable >= kHoldSteps;
+bool settled(uint32_t current, bool confirmed, uint32_t consumed) {
+    // Observation visits are not acknowledgements. A stalled server can skip every message carrying the previous
+    // action. PlayerSkillsUi changes are not correlated to a request either. Never replace an unacknowledged action.
+    return current == 0 || (confirmed && consumed == current);
 }
 
 // One visit to the request's player's input. g_mu is held.
@@ -111,8 +111,9 @@ void visit(const Observation& o, const Game& g, const Layout& l, Request& r, uin
         return finish(r, KILN_SKILL_INPUT_CANCELLED);
     }
     uint32_t consumed = 0;
-    const bool host = l.consumed_hash && hosted_consumed(o.entity, now, &consumed);
-    if (host) r.flags |= KILN_SKILL_INPUT_HOST;
+    const bool confirmed = o.hosted && l.consumed_hash && hosted_consumed(o.entity, o.session, now, &consumed);
+    const bool host = o.hosted;
+    if (confirmed) r.flags |= KILN_SKILL_INPUT_HOST;
     if (r.state == KILN_SKILL_INPUT_SENT) {
         if (o.record != r.record || o.entity != r.player) return finish(r, KILN_SKILL_INPUT_SUPERSEDED);  // a respawn
         ++r.steps;
@@ -123,17 +124,21 @@ void visit(const Observation& o, const Game& g, const Layout& l, Request& r, uin
             // its consumed version is the replacing one, Kiln's can never run; until then a message with it may still.
             if (!host) return finish(r, KILN_SKILL_INPUT_SUPERSEDED);
             if (!r.replaced_by) r.replaced_by = current;
-            if (consumed == r.replaced_by || r.steps >= kHostMaxSteps) return finish(r, KILN_SKILL_INPUT_SUPERSEDED);
+            if ((confirmed && consumed == r.replaced_by) || r.steps >= kHostMaxSteps)
+                return finish(r, KILN_SKILL_INPUT_SUPERSEDED);
             return;
         }
         // A host has the exact answer (CONSUMED above); the replicated skill data is a joined client's only sign.
-        if (r.skills_known && !(r.flags & KILN_SKILL_INPUT_HOST)) {
+        if (r.skills_known && !host) {
             uint8_t now_skills[kMaxSkills];
             if (read_skills(g, l, o, now_skills) && std::memcmp(now_skills, r.skills, l.skills_size) != 0)
                 return finish(r, KILN_SKILL_INPUT_APPLIED);
         }
-        if (!(r.flags & KILN_SKILL_INPUT_HOST) && r.steps >= kHoldSteps) return finish(r, KILN_SKILL_INPUT_DELIVERED);
-        if ((r.flags & KILN_SKILL_INPUT_HOST) && r.steps >= kHostMaxSteps) {
+        if (!host && r.steps >= kHoldSteps) {
+            r.flags |= KILN_SKILL_INPUT_UNCONFIRMED;
+            return finish(r, KILN_SKILL_INPUT_DELIVERED);
+        }
+        if (host && r.steps >= kHostMaxSteps) {
             r.flags |= KILN_SKILL_INPUT_UNCONFIRMED;
             return finish(r, KILN_SKILL_INPUT_DELIVERED);
         }
@@ -148,12 +153,12 @@ void visit(const Observation& o, const Game& g, const Layout& l, Request& r, uin
         return;
     }
     ++r.stable;
-    if (!settled(r, current, host, consumed)) return;
+    if (!host || !confirmed || !settled(current, confirmed, consumed)) return;
     // The game's action writer of the frame before stamped nothing (the record did not change), and every stamp it gives
     // from now on is this step or later: the step before is a version no player action can ever carry, above every one
     // the record held.
     const uint32_t version = o.step - 1;
-    if (o.step < 2 || version <= current) return;  // a counter Kiln does not understand: keep waiting (TIMEOUT)
+    if (o.step < 2 || version <= current || (confirmed && version <= consumed)) return;  // never reuse a consumed version
     r.skills_known = read_skills(g, l, o, r.skills);
     const uint32_t skill = r.op == KILN_SKILL_INPUT_RESET ? 0 : r.node;
     const uint8_t unlearn = r.op == KILN_SKILL_INPUT_UNLEARN, reset = r.op == KILN_SKILL_INPUT_RESET;
@@ -251,7 +256,7 @@ bool struct_of(const KilnTypesApi* t, std::string_view type, uint32_t* size, uin
 }  // namespace
 
 const char* resolve(const KilnTypesApi* t, const Sites& s, Layout* out, std::string* consumed_why, std::string* skills_why) {
-    if (!t || !t->type_by_name || !t->type_info || !t->type_field)
+    if (!t || !t->type_by_name || !t->type_info || !t->type_field || !t->type_enum)
         return "kiln.types is not loaded: this build's reflection (where the skill action lies in the local player's input) "
                "cannot be read";
     if (!s.step_of || !s.stamp) return "the observation's version getter (client/WorldStepOf) or the skill action's stamp is not resolved";
@@ -291,6 +296,22 @@ const char* resolve(const KilnTypesApi* t, const Sites& s, Layout* out, std::str
                "version) are not where this build's reflection puts ClientPlayerInput.data.unlockSkillAction";
     if (l.reset != l.unlearn + 1)
         return "resetAllSkills is not the byte after unlearnSkill (the game's unlearn writes both in one 16-bit store)";
+    // The write gate also comes from this build, never assumed enum bits or component offsets.
+    uint32_t teleport_size = 0;
+    if (!struct_of(t, "keen::ecs::NetworkActor", &l.actor_size, &l.actor_hash) || !l.actor_hash ||
+        !field_of(t, "keen::ecs::NetworkActor", "currentState", &at, &n, nullptr) || n != sizeof(uint64_t) ||
+        at + n > l.actor_size || !struct_of(t, "keen::ecs::Teleport", &teleport_size, &l.teleport_hash) || !l.teleport_hash)
+        return "this build lacks NetworkActor.currentState or the Teleport component needed to gate skill writes";
+    l.actor_state = static_cast<uint32_t>(at);
+    const int64_t dead = game_enum::value(t, "keen::actor::StateFlag", "Dead");
+    const int64_t spawning = game_enum::value(t, "keen::actor::StateFlag", "Spawning");
+    const int64_t ready = game_enum::value(t, "keen::actor::StateFlag", "IsReadyForGameplay");
+    const int64_t hud = game_enum::value(t, "keen::HudScreenType", "InGame");
+    if (dead < 0 || dead >= 64 || spawning < 0 || spawning >= 64 || ready < 0 || ready >= 64 || hud < 0 || hud > 255)
+        return "this build lacks the named Dead/Spawning/IsReadyForGameplay states or InGame HUD needed to gate skill writes";
+    l.blocked_states = (uint64_t{1} << dead) | (uint64_t{1} << spawning);
+    l.ready_state = uint64_t{1} << ready;
+    l.hud_in_game = static_cast<uint8_t>(hud);
     // Optional: the hosted world's consumed version, and the replicated skill data.
     consumed_why->clear();
     skills_why->clear();
@@ -306,6 +327,8 @@ const char* resolve(const KilnTypesApi* t, const Sites& s, Layout* out, std::str
         l.consumed_size = csize;
         l.consumed_at = static_cast<uint32_t>(at + data);
     }
+    if (!l.consumed_hash)
+        return "this build lacks ServerConsumedPlayerInput.consumedUnlockSkillAction.version, required for safe hosted requests";
     uint32_t ssize = 0, shash = 0;
     if (!struct_of(t, "keen::ecs::PlayerSkillsUi", &ssize, &shash) || !shash)
         *skills_why = "this build's reflection has no keen::ecs::PlayerSkillsUi (or no type hash for it)";
@@ -323,7 +346,8 @@ KilnResult submit(const Env& env, KilnOwner owner, uint64_t expected_session, co
     if (!request || !request_id || request->size < sizeof(KilnSkillInputRequest) || owner == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (!env.owner_alive) return KILN_ERR_REVOKED;
     const bool bound_now = g_bound.load(std::memory_order_acquire);
-    if (!env.client_side || !env.hooks || (!bound_now && !g_installer.load(std::memory_order_acquire))) return KILN_ERR_UNAVAILABLE;
+    if (!env.client_side || !env.hooks || env.remote ||
+        (!bound_now && !g_installer.load(std::memory_order_acquire))) return KILN_ERR_UNAVAILABLE;
     const KilnSkillInputRequest q = *request;
     if (q.op > KILN_SKILL_INPUT_RESET || q.reserved || (q.op == KILN_SKILL_INPUT_RESET) != (q.node == 0))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -414,7 +438,6 @@ KilnResult cancel(const Env& env, KilnOwner owner, uint32_t request_id, uint32_t
 void bind(const Layout* layout) {
     std::lock_guard lock(g_mu);
     if (open(g_req)) finish(g_req, KILN_SKILL_INPUT_CANCELLED);
-    g_settled = 0;
     if (layout) g_layout = *layout;
     g_bound.store(layout != nullptr, std::memory_order_release);
     changed();
@@ -444,12 +467,21 @@ bool install_failed() { return g_install_failed.load(std::memory_order_acquire);
 bool usable(const char** why, bool* installed) {
     const bool now = g_bound.load(std::memory_order_acquire);
     if (installed) *installed = now;
+    if (g_remote.load(std::memory_order_acquire)) {
+        if (why) *why = kRemote;
+        return false;
+    }
     if (now || g_installer.load(std::memory_order_acquire)) return true;
     if (why) *why = g_why.load(std::memory_order_acquire);
     return false;
 }
 
 uint64_t generation() { return g_generation.load(std::memory_order_acquire); }
+
+void remote_session(bool remote) {
+    if (g_remote.exchange(remote, std::memory_order_acq_rel) != remote) changed();
+}
+bool remote_session() { return g_remote.load(std::memory_order_acquire); }
 
 void observe(const Observation& o, const Game& g) {
     std::unique_lock lock(g_mu, std::try_to_lock);
@@ -464,7 +496,13 @@ void observe(const Observation& o, const Game& g) {
     if (!open(r) || o.session != r.session) return;
     if (r.last_step == o.step && r.seen) return;  // one count per step
     r.last_step = o.step;
+    g_watch_session.store(o.session, std::memory_order_release);
     g_watch_entity.store(o.entity, std::memory_order_release);
+    if (r.state == KILN_SKILL_INPUT_QUEUED && (!g.ready || !g.ready(g.ctx, o.world, o.entity))) {
+        r.seen = false;
+        r.stable = 0;
+        return;
+    }
     visit(o, g, g_layout, r, now);
 }
 
@@ -475,11 +513,13 @@ bool wanted(KilnEntity* entity) {
     return true;
 }
 
-void publish_consumed(KilnEntity entity, uint32_t version) {
+void publish_consumed(KilnEntity entity, uint32_t version, uint32_t client_session) {
     g_consumed.store(static_cast<uint64_t>(entity) << 32 | version, std::memory_order_release);
+    g_consumed_session.store(client_session, std::memory_order_release);
     g_consumed_ms.store(now_ms(), std::memory_order_release);
     const uint32_t watch = g_watch_version.load(std::memory_order_acquire);
-    if (watch && version == watch && entity == g_watch_entity.load(std::memory_order_acquire))
+    if (watch && version == watch && client_session == g_watch_session.load(std::memory_order_acquire) &&
+        entity == g_watch_entity.load(std::memory_order_acquire))
         g_watch_hit.store(watch, std::memory_order_release);
 }
 
@@ -489,7 +529,6 @@ void session_ended(uint32_t session) {
     std::lock_guard lock(g_mu);
     if (session > g_ended) g_ended = session;
     if (open(g_req) && g_req.session <= session) finish(g_req, KILN_SKILL_INPUT_CANCELLED);
-    g_settled = 0;
 }
 
 void owner_gone(KilnOwner owner) {
@@ -509,11 +548,12 @@ void reset_for_tests() {
     std::lock_guard install(g_install_mu);
     g_installer.store(nullptr, std::memory_order_release);
     g_install_failed.store(false, std::memory_order_release);
+    g_remote.store(false, std::memory_order_release);
     g_installs.store(0, std::memory_order_relaxed);
     changed();
     std::lock_guard lock(g_mu);
     g_req = {};
-    g_next_id = g_ended = g_settled = 0;
+    g_next_id = g_ended = 0;
     g_layout = {};
     g_bound.store(false, std::memory_order_release);
     g_why.store(kUnbound, std::memory_order_release);
@@ -523,6 +563,8 @@ void reset_for_tests() {
     g_watch_entity.store(0, std::memory_order_relaxed);
     g_watch_version.store(0, std::memory_order_relaxed);
     g_watch_hit.store(0, std::memory_order_relaxed);
+    g_watch_session.store(0, std::memory_order_relaxed);
+    g_consumed_session.store(0, std::memory_order_relaxed);
     g_consumed.store(0, std::memory_order_relaxed);
     g_consumed_ms.store(0, std::memory_order_relaxed);
 }

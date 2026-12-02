@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // TalentLoadout: ClientSkills.Unlock and ResetAll, the game's own skill requests sent for the local player
-// (docs/kiln/services/skills.md, "From the local player's client"). Client only; hosting or joined.
+// (docs/kiln/services/skills.md, "From the local player's client"). Hosted client only: joined clients lack the
+// acknowledgement required to safely chain requests; never start a destructive reset there.
 //   Ctrl+Shift+7   saves the nodes your character has (kiln/data/talentloadout/loadout.txt)
 //   Ctrl+Shift+8   resets the tree, then unlocks the saved nodes again
 // What to take from it:
@@ -45,6 +46,11 @@ public sealed class TalentLoadoutMod : Mod
     private async Task Apply()
     {
         if (_busy) return;
+        if (!Client.IsHosting)
+        {
+            Log.Info("TalentLoadout: apply needs a hosted world; joined skill requests have no safe acknowledgement path yet");
+            return;
+        }
         if (!ClientSkills.CanRequest || !ClientSkills.Available)
         {
             Log.Info($"TalentLoadout: skill requests are off here: {Capabilities.Why(ClientSkills.RequestCapability)}");
@@ -61,12 +67,14 @@ public sealed class TalentLoadoutMod : Mod
         {
             var reset = await Send(ClientSkills.ResetAll());
             Log.Info($"TalentLoadout: reset {reset}; {ClientSkills.Unlocked.Count} node(s) left");
+            if (reset != ClientSkillRequestState.Consumed) return;
             for (var pass = 1; pass <= MaxPasses; pass++)
             {
                 var have = ClientSkills.Unlocked.Select(n => n.Id).ToHashSet();
                 var missing = wanted.Where(id => !have.Contains(id)).ToList();
                 if (missing.Count == 0) break;
-                foreach (var id in missing) await Send(ClientSkills.Unlock(id));
+                foreach (var id in missing)
+                    if (await Send(ClientSkills.Unlock(id)) != ClientSkillRequestState.Consumed) return;
                 var gained = ClientSkills.Unlocked.Count(n => wanted.Contains(n.Id)) - have.Count(wanted.Contains);
                 Log.Info($"TalentLoadout: pass {pass}: {missing.Count} asked, {gained} unlocked");
                 if (gained == 0) break;  // the rest needs points, or a node the loadout does not have

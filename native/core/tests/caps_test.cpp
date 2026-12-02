@@ -856,6 +856,12 @@ void core_rows(const std::filesystem::path& dir) {
         CHECK(si::submit({true, true, true, 3, nullptr}, 7, 0, &q, &id) == KILN_OK && id, "skill input: the first submit installs and queues");
         CHECK(is("client.skill_input", A, 0) && get("client.skill_input").text.find("is hooked") != std::string::npos,
               "skill input: installed after the rows were built: the row follows (%s)", get("client.skill_input").text.c_str());
+        si::remote_session(true);
+        CHECK(is("client.skill_input", U, KILN_CAP_REASON_SESSION) &&
+                  get("client.skill_input").text.find("acknowledgement") != std::string::npos,
+              "skill input: a joined session is unavailable with the missing-acknowledgement reason");
+        si::remote_session(false);
+        CHECK(is("client.skill_input", A, 0), "skill input: leaving the joined session restores the hosted path");
         si::reset_for_tests();
         si::set_installer(+[](si::Layout*, const char** w) { *w = "the test install failed"; return si::Install::Failed; });
         caps::core_rows(true, true, "");

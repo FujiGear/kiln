@@ -607,7 +607,8 @@ void set_skill_input_locked(std::vector<Event>& ev) {
         : !g_skill_input_service.load(std::memory_order_acquire)
             ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.client.skill_input did not start"}
         : !producer ? Verdict{KILN_CAP_UNAVAILABLE,
-                              static_cast<uint32_t>(skill_input::install_failed() ? KILN_CAP_REASON_FAULTED
+                              static_cast<uint32_t>(skill_input::remote_session() ? KILN_CAP_REASON_SESSION
+                                                    : skill_input::install_failed() ? KILN_CAP_REASON_FAULTED
                                                                                   : KILN_CAP_REASON_SYMBOL_MISSING),
                               why ? why : ""}
         : installed ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
