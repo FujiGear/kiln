@@ -31,10 +31,12 @@
  * selected; the game then reads the entity's workshop itself) and looks in the first such update after a UI frame:
  * OPENED when the game shows that screen about that entity with its workshop and, for NPC_CRAFTING and STATION_CRAFTING
  * (since 0.2.0-dev.32.11, kiln#179), when kiln.ui saw the game's crafting-menu builder draw that workshop in a UI frame
- * after the ask (the crafting model the screen draws from); NOT_OPENED with why (KILN_UI_ENTITY_SCREEN_WHY_*) otherwise,
+ * after the ask (the crafting model the screen draws from; a menu kiln.ui still showed from before the ask does not
+ * count, so this look may wait a few UI frames); NOT_OPENED with why (KILN_UI_ENTITY_SCREEN_WHY_*) otherwise,
  * also when either step does not come within KILN_UI_ENTITY_SCREENS_FRAMES UI frames. A crafting screen the game set up
  * but did not draw (NO_CRAFTING_MENU), or one left up without a workshop, is put back with the game's own back (the HUD
- * screen setter with InGame) before the answer. The game draws an NPC's crafting screen only when it comes from that
+ * screen setter with InGame) before the answer, unless that screen about the entity was already up before the request
+ * (the player's own: Kiln leaves it). The game draws an NPC's crafting screen only when it comes from that
  * NPC's dialog: Kiln marks the open as one (the UI's record of the previous HUD screen, read by the game's NPC window;
  * sigdb feature ui.entity_screens.npc) so that the game's own NPC window draws it. The screen stays the game's: the
  * player's back, another screen or the entity leaving the client's world closes it as usual.

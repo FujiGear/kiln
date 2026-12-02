@@ -28,8 +28,8 @@
 //                               the request is looked at: OPENED when screen, target and a workshop are there and (the
 //                               two crafting kinds, kiln#179) kiln.ui saw the game's crafting-menu builder draw that
 //                               workshop in a UI frame after the ask; a crafting screen the game left up undrawn is put
-//                               back (the setter with InGame) and answered NOT_OPENED. The hook reads rsi and changes no
-//                               register.
+//                               back (the setter with InGame; not a screen that was already up before the ask) and
+//                               answered NOT_OPENED. The hook reads rsi and changes no register.
 //   mid  ui/EntityNpcGate       (NPC_CRAFTING only, feature ui.entity_screens.npc; kiln#179) the game's NPC window (called
 //                               by PlayStateUi every UI frame; the only caller that has the HUD dispatcher draw HUD 27,
 //                               which it draws for mode 2 only) draws HUD 27 only when the UI's record of the previous
@@ -37,9 +37,10 @@
 //                               window's gate (r15 = the UI's play data, rcx = that record, which the UI's HUD tracker
 //                               keeps and writes only when the HUD changes) Kiln marks its asked NPC request's screen as
 //                               one that came from the dialog (writes NpcDialog, the value the gate compares with, into
-//                               the record) when the play data shows HUD 27 with the request's target. The game's NPC
-//                               window then draws it as for the player's own: its dispatcher call, NpcCase, the
-//                               crafting menu. No other register or byte is changed.
+//                               the record) when, at the window's first run after the ask, the play data shows HUD 27
+//                               with the request's target (else nothing; either way that request's mark is spent). The
+//                               game's NPC window then draws it as for the player's own: its dispatcher call, NpcCase,
+//                               the crafting menu. No other register or byte is changed.
 //   call ui/EntityScreenSetter  the game's HUD screen setter (0x1221d00): void(play, HudScreenType), a leaf that writes
 //                               only the current and return screen bytes; called under a structured-exception guard.
 //   tick kiln.ui's UI tick      after the game's UI frame: installs the hook (first use only schedules it), asks the
@@ -113,11 +114,14 @@ constexpr const char* kNpcFields[] = {"ui/entity_npc.hud", "ui/entity_npc.npc", 
 // The two crafting kinds are answered from kiln.ui's view of the game's crafting menu (its hook on the menu builder,
 // sigdb feature ui.crafting): the model the screen draws from.
 constexpr const char* kCraftingRow = "ui.crafting";
-// kiln.ui reports a crafting menu for 3 UI frames after its builder ran (native/services/ui/game.cpp after_frame). A
-// look waits at most this many UI frames after the ask for kiln.ui's screen of a later frame (its frame counter moves
-// once per UI frame, as this service's UI tick): kiln.ui without a screen, or one that does not move, answers
-// NO_CRAFTING_MENU (the screen put back) well within KILN_UI_ENTITY_SCREENS_FRAMES.
-constexpr uint32_t kModelWait = 8;  // not a game value: Kiln's own bound
+// kiln.ui reports a crafting menu for kMenuFrames UI frames after its builder last ran (native/services/ui/game.cpp
+// after_frame): a menu of the screen's workshop that kiln.ui still showed at the ask may be that older one until
+// kMenuFrames frames after the ask (review-npc-craft-179). A look waits at most kModelWait UI frames after the ask for
+// kiln.ui's screen of a frame that can show this request's menu (its frame counter moves once per UI frame, as this
+// service's UI tick): kiln.ui without a screen, or one that does not move, answers NO_CRAFTING_MENU (the screen put
+// back) well within KILN_UI_ENTITY_SCREENS_FRAMES.
+constexpr uint64_t kMenuFrames = 3;  // not a game value: kiln.ui's own debounce
+constexpr uint32_t kModelWait = 8;   // not a game value: Kiln's own bound
 
 // v2: each kind's own fields (an independent sigdb feature each; a factory needs the chest's too)
 constexpr const char* kChestRow = "ui.entity_screens.chest";
@@ -179,6 +183,8 @@ struct Request {
     uint8_t server = 0;        // v2: 0 the server not asked yet, 1 asked (its answer waits), 2 its yes
     double asked_ms = 0;       // v2: when the server was asked (now_ms); its yes opens only within YES_MS of it
     uint64_t ask_frame = 0;    // crafting kinds: kiln.ui's last completed UI frame when the game was asked
+    uint32_t ask_menu = 0;     // crafting kinds: the workshop of the crafting menu kiln.ui still showed then (0: none)
+    bool was_up = false;       // crafting kinds: the same screen about the entity was up before the ask (not Kiln's)
 };
 struct Ended {
     KilnOwner owner = 0;
@@ -195,8 +201,9 @@ struct State {
     std::string reason;
     KilnUiEntityScreenAskFn ask = nullptr;  // v2: the link to the server (Kiln.Ui's)
     void* ask_user = nullptr;
-    // NPC crafting (kiln#179): the NPC screen the game was asked for last, until the NPC window's gate marked it as
-    // one that came from the dialog. A cancel keeps it (the asked screen stays as the game has it: drawn).
+    // NPC crafting (kiln#179): the NPC screen the game was asked for last, until the NPC window's first run after the
+    // ask (its gate marks it as one that came from the dialog while it is up) or its look. A cancel keeps it (the asked
+    // screen stays as the game has it: drawn).
     bool npc_armed = false;
     uint32_t npc_target = 0;
     uint64_t npc_session = 0;
@@ -349,10 +356,14 @@ uint32_t look(const Request& h, uint8_t hud, uint32_t target, uint32_t workshop)
 }
 
 // A crafting kind's model (kiln#179): the game's crafting-menu builder drew the screen's workshop in a UI frame after the
-// ask, as kiln.ui saw it (its last completed screen `ui`, `have` false without one). kWaitModel: no later frame seen yet.
+// ask, as kiln.ui saw it (its last completed screen `ui`, `have` false without one). Its menu of another workshop (or
+// none) at the ask means any later frame's menu of this workshop is a builder run after the ask; its menu of this
+// workshop at the ask counts only kMenuFrames frames later, when kiln.ui no longer shows a run before the ask.
+// kWaitModel: no such frame seen yet.
 constexpr uint32_t kWaitModel = ~0u;
 uint32_t model(const Request& h, const KilnUiScreen& ui, bool have, uint32_t workshop) {
-    if (have && ui.frame > h.ask_frame) {
+    const uint64_t first = h.ask_frame + (h.ask_menu && h.ask_menu == workshop ? kMenuFrames : 1);
+    if (have && ui.frame >= first) {
         const bool drawn = ui.ui_state == KILN_UI_STATE_PLAY && ui.hud_screen == h.hud &&
                            ui.crafting == KILN_UI_CRAFTING_MENU && ui.station == workshop;
         return drawn ? KILN_UI_ENTITY_SCREEN_WHY_NONE : KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU;
@@ -505,8 +516,9 @@ void merge(uintptr_t play) {
                 if (why == KILN_UI_ENTITY_SCREEN_WHY_NONE) why = model(h, ui, have_ui, workshop);
                 if (why == kWaitModel) return;  // kiln.ui has not shown a UI frame after the ask yet (bounded)
                 // the game left the requested screen up about the entity without drawing it (no crafting menu, or no
-                // workshop and nobody closed it): Kiln puts the HUD back before it answers
-                revert = why != KILN_UI_ENTITY_SCREEN_WHY_NONE && hud == h.hud && target == h.target;
+                // workshop and nobody closed it): Kiln puts the HUD back before it answers, unless that screen was up
+                // before the ask (the player's own: Kiln's setter changed nothing; review-npc-craft-179)
+                revert = why != KILN_UI_ENTITY_SCREEN_WHY_NONE && hud == h.hud && target == h.target && !h.was_up;
             }
             if (h.kind == KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) g->npc_armed = false;  // looked at: the gate's part is over
             if (!revert) {
@@ -582,6 +594,8 @@ void merge(uintptr_t play) {
     h.play = play;
     h.frames = 0;
     h.ask_frame = have_ui ? ui.frame : 0;  // its look counts only kiln.ui's frames after this one
+    h.ask_menu = have_ui && ui.crafting == KILN_UI_CRAFTING_MENU ? ui.station : 0;
+    h.was_up = hud == h.hud && target == h.target;  // what this update showed before Kiln's writes
     if (h.kind == KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) {  // the NPC window's gate marks it in the next UI frame
         g->npc_armed = true;
         g->npc_target = h.target;
@@ -609,10 +623,12 @@ void KILN_CALL on_merge(KilnRegisters* r, void*) {
 // ---- the game's NPC window (UI frame, kiln#179) ----
 
 // The NPC window's gate, every UI frame in a world, before the game reads the UI's record of the previous HUD screen
-// (r15 = the UI's play data, rcx = the record). For the NPC screen the game was asked for last (armed at the ask), when
-// the play data shows NpcCrafting about its entity: the record is made NpcDialog (the game's own path to an NPC's
-// crafting screen is its dialog) and the arm is spent. The UI's HUD tracker writes the record only when the HUD changes,
-// so it stays until the player leaves the screen. Changes no register.
+// (r15 = the UI's play data, rcx = the record). For the NPC screen the game was asked for last (armed at the ask), the
+// window's first run after the ask decides, and the arm is spent: when the play data shows NpcCrafting about its entity
+// in its world, the record is made NpcDialog (the game's own path to an NPC's crafting screen is its dialog); otherwise
+// the asked screen is gone, and a later HUD 27 about the entity is not Kiln's request (review-npc-craft-179). The UI's
+// HUD tracker writes the record only when the HUD changes, so it stays until the player leaves the screen. Changes no
+// register.
 void npc_gate(uintptr_t play, uintptr_t record) {
     uint32_t want = 0;
     uint64_t session = 0;
@@ -625,15 +641,16 @@ void npc_gate(uintptr_t play, uintptr_t record) {
     const Layout& l = g_layout;
     uint8_t hud = 0, before = 0;
     uint32_t target = 0;
-    if (!game_read(play + l.hud, &hud) || hud != kHudNpcCrafting) return;
-    if (!game_read(play + l.target, &target) || target != want) return;
+    if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target)) return;  // no play data (its null state)
     ClientNow c{};
-    if (!env().client || !env().client(&c) || !c.local_player || c.session != session) return;  // another world's
-    const bool mark = game_read(record, &before) && before != l.dialog;  // not from the dialog yet (and readable)
-    if (mark && (!env().write || !env().write(record, &l.dialog, sizeof l.dialog))) {
-        off(KILN_UI_ENTITY_SCREEN_FAILED, "writing the game's UI record of the previous HUD screen faulted inside Kiln's "
-                                          "call");
-        return;
+    const bool here = env().client && env().client(&c) && c.local_player && c.session == session;  // not another world's
+    if (here && hud == kHudNpcCrafting && target == want) {
+        const bool mark = game_read(record, &before) && before != l.dialog;  // not from the dialog yet (and readable)
+        if (mark && (!env().write || !env().write(record, &l.dialog, sizeof l.dialog))) {
+            off(KILN_UI_ENTITY_SCREEN_FAILED, "writing the game's UI record of the previous HUD screen faulted inside "
+                                              "Kiln's call");
+            return;
+        }
     }
     std::lock_guard lk(g->mu);
     if (g->npc_target == want && g->npc_session == session) g->npc_armed = false;  // not re-armed meanwhile

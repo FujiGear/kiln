@@ -2537,7 +2537,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/core/src/services/ui_native_entity_screens.cpp:96 0 / 51 (HudScreenType None, NoUi: no HUD to open in)"
+          "native/core/src/services/ui_native_entity_screens.cpp:97 0 / 51 (HudScreenType None, NoUi: no HUD to open in)"
         ],
         "capabilities": [
           "ui.crafting"
@@ -2547,16 +2547,16 @@
         {
           "symbol": "ui/EntityScreenMerge",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:864"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:881"
         }
       ],
       "writes": [
         {
           "what": "the local player's play data: workshop cleared, target set to the entity, then the game's HUD screen setter called with NpcCrafting or StationBasedCrafting; a crafting screen the game left up without its crafting menu put back with the setter's InGame (kiln#179)",
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:96 25 / 27 (HudScreenType StationBasedCrafting, NpcCrafting)"
+            "native/core/src/services/ui_native_entity_screens.cpp:97 25 / 27 (HudScreenType StationBasedCrafting, NpcCrafting)"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:554-574",
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:566-586",
           "via": [
             "ui/EntityScreenMerge",
             "ui/EntityScreenSetter"
@@ -2574,12 +2574,12 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:67",
         "native/core/src/services/ui_native_entity_screens.cpp:23-32",
-        "native/core/src/services/ui_native_entity_screens.cpp:96-120",
-        "native/core/src/services/ui_native_entity_screens.cpp:354-362",
-        "native/core/src/services/ui_native_entity_screens.cpp:483-509",
-        "native/core/src/services/ui_native_entity_screens.cpp:554-574",
-        "native/core/src/services/ui_native_entity_screens.cpp:729-800",
-        "native/core/src/services/ui_native_entity_screens.cpp:853-866"
+        "native/core/src/services/ui_native_entity_screens.cpp:97-124",
+        "native/core/src/services/ui_native_entity_screens.cpp:364-373",
+        "native/core/src/services/ui_native_entity_screens.cpp:494-521",
+        "native/core/src/services/ui_native_entity_screens.cpp:566-586",
+        "native/core/src/services/ui_native_entity_screens.cpp:746-817",
+        "native/core/src/services/ui_native_entity_screens.cpp:870-883"
       ],
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level. The two crafting kinds answer OPENED only when kiln.ui's view of the game's crafting menu (ui.crafting) shows the builder drawing the entity's workshop after the ask (kiln#179); without that view neither kind is offered."
@@ -2601,9 +2601,9 @@
         {
           "what": "ui.entity_screens' open path for a Flame Altar after the server's yes (HUD setter with FlameAltar)",
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:99 12 (HudScreenType FlameAltar)"
+            "native/core/src/services/ui_native_entity_screens.cpp:100 12 (HudScreenType FlameAltar)"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:569",
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:581",
           "via": [
             "ui/EntityScreenMerge",
             "ui/EntityScreenSetter"
@@ -2619,11 +2619,11 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:662",
-        "native/core/src/services/ui_native_entity_screens.cpp:386-387",
-        "native/core/src/services/ui_native_entity_screens.cpp:406-408",
-        "native/core/src/services/ui_native_entity_screens.cpp:815-818",
-        "native/core/src/services/ui_native_entity_screens.cpp:125-137",
-        "native/core/src/services/ui_native_entity_screens.cpp:764-770"
+        "native/core/src/services/ui_native_entity_screens.cpp:397-398",
+        "native/core/src/services/ui_native_entity_screens.cpp:417-419",
+        "native/core/src/services/ui_native_entity_screens.cpp:832-835",
+        "native/core/src/services/ui_native_entity_screens.cpp:129-141",
+        "native/core/src/services/ui_native_entity_screens.cpp:781-787"
       ],
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -2641,16 +2641,16 @@
           "ui.entity_screens.view"
         ],
         "literals": [
-          "native/core/src/services/ui_native_entity_screens.cpp:138 256 (models looked at)"
+          "native/core/src/services/ui_native_entity_screens.cpp:142 256 (models looked at)"
         ]
       },
       "writes": [
         {
           "what": "ui.entity_screens' open path for a storage chest after the server's yes: play.target and play.workshop written, the HUD setter called with StorageChest",
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:99 22 (HudScreenType StorageChest)"
+            "native/core/src/services/ui_native_entity_screens.cpp:100 22 (HudScreenType StorageChest)"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:569",
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:581",
           "via": [
             "ui/EntityScreenMerge",
             "ui/EntityScreenSetter"
@@ -2666,12 +2666,12 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:560",
-        "native/core/src/services/ui_native_entity_screens.cpp:370-383",
-        "native/core/src/services/ui_native_entity_screens.cpp:395-404",
-        "native/core/src/services/ui_native_entity_screens.cpp:779-811",
-        "native/core/src/services/ui_native_entity_screens.cpp:819-830",
-        "native/core/src/services/ui_native_entity_screens.cpp:125-137",
-        "native/core/src/services/ui_native_entity_screens.cpp:764-770"
+        "native/core/src/services/ui_native_entity_screens.cpp:381-394",
+        "native/core/src/services/ui_native_entity_screens.cpp:406-415",
+        "native/core/src/services/ui_native_entity_screens.cpp:796-828",
+        "native/core/src/services/ui_native_entity_screens.cpp:836-847",
+        "native/core/src/services/ui_native_entity_screens.cpp:129-141",
+        "native/core/src/services/ui_native_entity_screens.cpp:781-787"
       ],
       "confidence": "checked",
       "note": "its own constants are only read (the look after the open and the kind's on/off); the write goes through ui.entity_screens' fields The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -2694,9 +2694,9 @@
         {
           "what": "ui.entity_screens' open path for a factory after the server's yes (HUD setter with Factory); an empty factory screen is put back with the setter's InGame",
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:99 28 / 1 (HudScreenType Factory, InGame)"
+            "native/core/src/services/ui_native_entity_screens.cpp:100 28 / 1 (HudScreenType Factory, InGame)"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:554",
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:566",
           "via": [
             "ui/EntityScreenMerge",
             "ui/EntityScreenSetter"
@@ -2712,13 +2712,13 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:618",
-        "native/core/src/services/ui_native_entity_screens.cpp:384-385",
-        "native/core/src/services/ui_native_entity_screens.cpp:400-404",
-        "native/core/src/services/ui_native_entity_screens.cpp:534-539",
-        "native/core/src/services/ui_native_entity_screens.cpp:551-564",
-        "native/core/src/services/ui_native_entity_screens.cpp:812-814",
-        "native/core/src/services/ui_native_entity_screens.cpp:125-137",
-        "native/core/src/services/ui_native_entity_screens.cpp:764-770"
+        "native/core/src/services/ui_native_entity_screens.cpp:395-396",
+        "native/core/src/services/ui_native_entity_screens.cpp:411-415",
+        "native/core/src/services/ui_native_entity_screens.cpp:546-551",
+        "native/core/src/services/ui_native_entity_screens.cpp:563-576",
+        "native/core/src/services/ui_native_entity_screens.cpp:829-831",
+        "native/core/src/services/ui_native_entity_screens.cpp:129-141",
+        "native/core/src/services/ui_native_entity_screens.cpp:781-787"
       ],
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -2740,7 +2740,7 @@
         {
           "symbol": "ui/EntityNpcGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:877"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:894"
         }
       ],
       "writes": [
@@ -2756,12 +2756,12 @@
             "ui/entity_npc.hud",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:632-633"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:648-649"
         },
         {
           "what": "ui.entity_screens' open path for an NPC's crafting screen (HUD setter with NpcCrafting)",
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:96 27 (HudScreenType NpcCrafting; checked against ui/entity_npc.npc)"
+            "native/core/src/services/ui_native_entity_screens.cpp:97 27 (HudScreenType NpcCrafting; checked against ui/entity_npc.npc)"
           ],
           "via": [
             "ui/EntityScreenMerge",
@@ -2771,7 +2771,7 @@
             "ui/entity_screens.workshop",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:569-574"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:581-586"
         }
       ],
       "api": [
@@ -2780,11 +2780,11 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:446",
-        "native/core/src/services/ui_native_entity_screens.cpp:33-42",
-        "native/core/src/services/ui_native_entity_screens.cpp:105-120",
-        "native/core/src/services/ui_native_entity_screens.cpp:609-648",
-        "native/core/src/services/ui_native_entity_screens.cpp:782-800",
-        "native/core/src/services/ui_native_entity_screens.cpp:871-895"
+        "native/core/src/services/ui_native_entity_screens.cpp:33-43",
+        "native/core/src/services/ui_native_entity_screens.cpp:106-124",
+        "native/core/src/services/ui_native_entity_screens.cpp:623-665",
+        "native/core/src/services/ui_native_entity_screens.cpp:799-817",
+        "native/core/src/services/ui_native_entity_screens.cpp:888-912"
       ],
       "confidence": "checked",
       "note": "NPC crafting's own feature (kiln#179, 0.2.0-dev.32.11): the HUD dispatcher draws NpcCrafting only for mode 2, which only the NPC window passes, and the window draws it only after NpcDialog. The measured client builds and every value measured there are sigdb data (the feature's \"qualification\", sigdb::qualified): a build not listed keeps NPC crafting off (station crafting and the other kinds go on)."
@@ -2805,10 +2805,10 @@
           "singletons"
         ],
         "literals": [
-          "native/core/src/services/ui_native_entity_screens.cpp:150 0x8598ad86 (keen::ecs::ClientInteractionOffer type hash)",
-          "native/core/src/services/ui_native_entity_screens.cpp:151 0xf4158d17 (keen::ecs::ClientInteractionLock type hash)",
-          "native/core/src/services/ui_native_entity_screens.cpp:152 0xfba1f222 (keen::ecs::InteractionLock type hash)",
-          "native/core/src/services/ui_native_entity_screens.cpp:153 0x8 / 0x0 / 0x10 / 0x14 (isOffered, itemUsed, lock item, lock requiredPermission offsets)"
+          "native/core/src/services/ui_native_entity_screens.cpp:154 0x8598ad86 (keen::ecs::ClientInteractionOffer type hash)",
+          "native/core/src/services/ui_native_entity_screens.cpp:155 0xf4158d17 (keen::ecs::ClientInteractionLock type hash)",
+          "native/core/src/services/ui_native_entity_screens.cpp:156 0xfba1f222 (keen::ecs::InteractionLock type hash)",
+          "native/core/src/services/ui_native_entity_screens.cpp:157 0x8 / 0x0 / 0x10 / 0x14 (isOffered, itemUsed, lock item, lock requiredPermission offsets)"
         ]
       },
       "writes": [
@@ -2818,7 +2818,7 @@
             "ui/EntityViewPermissions",
             "ui/EntityScreenSetter"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:540"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:552"
         }
       ],
       "api": [
@@ -2826,11 +2826,11 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json:710",
-        "native/core/src/services/ui_native_entity_screens.cpp:139-153",
-        "native/core/src/services/ui_native_entity_screens.cpp:413-444",
-        "native/core/src/services/ui_native_entity_screens.cpp:474-480",
-        "native/core/src/services/ui_native_entity_screens.cpp:540-546",
-        "native/core/src/services/ui_native_entity_screens.cpp:819-830",
+        "native/core/src/services/ui_native_entity_screens.cpp:143-157",
+        "native/core/src/services/ui_native_entity_screens.cpp:424-455",
+        "native/core/src/services/ui_native_entity_screens.cpp:485-491",
+        "native/core/src/services/ui_native_entity_screens.cpp:552-558",
+        "native/core/src/services/ui_native_entity_screens.cpp:836-847",
         "native/core/src/services/ui_values_service.cpp:677-687"
       ],
       "confidence": "checked",
@@ -2855,18 +2855,18 @@
             "ui/EntityScreenSetter"
           ],
           "literals": [
-            "native/core/src/services/ui_native_entity_screens.cpp:151 0xf4158d17 (keen::ecs::ClientInteractionLock type hash)",
-            "native/core/src/services/ui_native_entity_screens.cpp:153 0x0 (ClientInteractionLock.itemUsed offset)"
+            "native/core/src/services/ui_native_entity_screens.cpp:155 0xf4158d17 (keen::ecs::ClientInteractionLock type hash)",
+            "native/core/src/services/ui_native_entity_screens.cpp:157 0x0 (ClientInteractionLock.itemUsed offset)"
           ],
-          "at": "native/core/src/services/ui_native_entity_screens.cpp:438-443"
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:449-454"
         }
       ],
       "evidence": [
-        "native/core/src/services/ui_native_entity_screens.cpp:143-154",
-        "native/core/src/services/ui_native_entity_screens.cpp:411-442",
-        "native/core/src/services/ui_native_entity_screens.cpp:470-480",
-        "native/core/src/services/ui_native_entity_screens.cpp:540-546",
-        "native/core/src/services/ui_native_entity_screens.cpp:834-840",
+        "native/core/src/services/ui_native_entity_screens.cpp:147-158",
+        "native/core/src/services/ui_native_entity_screens.cpp:422-453",
+        "native/core/src/services/ui_native_entity_screens.cpp:481-491",
+        "native/core/src/services/ui_native_entity_screens.cpp:552-558",
+        "native/core/src/services/ui_native_entity_screens.cpp:851-857",
         "sigdb/symbols/client.d/ui-entity-screens.json:737-749"
       ],
       "confidence": "checked",
