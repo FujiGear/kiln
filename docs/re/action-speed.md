@@ -103,23 +103,24 @@ sword 0.633 s per attack without a node and 0.554 s both with Swift Blades and w
 game's data; there is no rounding difference in Kiln and no phase the clock misses. Scripts and the full table:
 `dev32/out/atkspeed/evidence/gap.md` (wave folder).
 
-- **The nodes are not rates.** Heavy Hitter is skill node `0xC9513401` (GUID 568efd0b-…, ActiveSkill, Warrior), Swift
-  Blades `0x958028F4`: no impact program, one FloatImpactConfig (Percentage) of 0.10 / 0.15. Nothing in the game's code
-  reads that value (no program; neither the config id `0x63D242A0` nor the node ids occur in `.text`): it is the
-  tooltip's "+10%" / "+15%". **[data] [dis]**
+- **The nodes are not uniform rates.** Heavy Hitter is skill node `0xC9513401` (GUID 568efd0b-…, ActiveSkill, Warrior),
+  Swift Blades `0x958028F4`: no impact program, one FloatImpactConfig (Percentage) of 0.10 / 0.15, the tooltip's "+10%" /
+  "+15%". The skill-gated hand-overs below account for the measured timing, rather than a uniform multiplier. Neither the
+  config id `0x63D242A0` nor the node ids were found in `.text`; that bounded search does not prove no generic reader ever
+  reads the config value. **[data] [dis]**
 - **What they do: earlier combo hand-overs in the weapons' own sequences.** A light attack's sequence carries
   `SetActionOportunity` events (`keen::actor::SetActionOportunity`, type `0xF6C3E0B8`: `triggeredBy` +0x60,
   `requiredSkill` +0x64, `forbiddenSkill` +0x74, `followUpTime` +0x88, `override` +0xA0, `followUp` +0xA8). Next to each
   default one there is one gated by the node with an earlier `followUpTime`: the greatsword chain (9121c278 → 50813e0e →
   cdbf252e) 816 / 900 / 1316 ms, with Heavy Hitter 716 / 816 / 1116; the one-handed chain (23542042 → b28fd813 →
   e9fdb3a1) 550 / 550 / 800, with Swift Blades 450 / 450 / 760. The hit windows (SpawnImpact) do not move. **[data]**
-- **Which opportunity wins** (S27 the event switch at `0x77ED9`, in `0x77B09`; S26 `0x76F6A`; C26 `0x263E2A`, the same
-  code): `requiredSkill` not unlocked or `forbiddenSkill` unlocked → skipped (IsUnlocked `skills/IsUnlocked` after FNV-1a
-  of the GUID); `override == 0` → the first free follow-up slot of the six (`0x35050(seq, 0)`); `override != 0` → the
+- **Which opportunity wins** (the event switch's SetActionOportunity comparison: S27 `0x77ED9`, S26 `0x76F69`, C26
+  `0x263E29`; the same selection): `requiredSkill` not unlocked or `forbiddenSkill` unlocked → skipped (IsUnlocked
+  `skills/IsUnlocked` after FNV-1a of the GUID); `override == 0` → the first free follow-up slot of the six (`0x35050(seq, 0)`); `override != 0` → the
   slot of that trigger unless it was triggered (`+0x1A4`). The slot gets `localExecutionTime` = `followUpTime` (`+0x188`).
-  The input takes the first slot of its trigger (`0x35FFD`: `cmp di, [rax]` from slot 0). So of two registered
-  opportunities the one listed first wins. On the greatsword's second link the default (900 ms) is listed before Heavy
-  Hitter's (816 ms) and shadows it. **[dis]**
+  The input takes the first slot of its trigger (S27 `0x360AB`, S26 `0x3527B`, C26 `0x2182DB`: `cmp di, [rax]` from
+  slot 0). So of two registered opportunities the one listed first wins. On the greatsword's second link the default
+  (900 ms) is listed before Heavy Hitter's (816 ms) and shadows it. **[dis]**
 - **Steps.** The hand-over happens on the first step whose sequence time reaches `followUpTime`, and the next link starts
   at 0. Kiln scales each step's elapsed time (`scale_elapsed`). At 60 steps a second: greatsword 49 + 54 + 79 = 182
   steps, Heavy Hitter 43 + 54 + 67 = 164 (2.733 s), `ActionSpeed` 1.10 45 + 50 + 72 = 167 (2.783 s), 1.12 44 + 49 + 71 =
