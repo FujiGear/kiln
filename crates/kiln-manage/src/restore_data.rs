@@ -436,24 +436,32 @@ pub fn undo(root: &Path, folder: &str) -> Result<Moved> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    struct Temp(std::path::PathBuf);
+    struct Temp {
+        dir: std::path::PathBuf,
+        #[cfg(windows)]
+        _process_probe: std::sync::RwLockReadGuard<'static, ()>,
+    }
     impl Temp {
         fn path(&self) -> &Path {
-            &self.0
+            &self.dir
         }
     }
     impl Drop for Temp {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.dir);
         }
     }
     fn fixture() -> Temp {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let d = Temp(std::env::temp_dir().join(format!(
-            "restore-data-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        )));
+        let d = Temp {
+            dir: std::env::temp_dir().join(format!(
+                "restore-data-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            )),
+            #[cfg(windows)]
+            _process_probe: crate::proc::TEST_GAME_PROCESS_LOCK.read().unwrap_or_else(|e| e.into_inner()),
+        };
         let r = d.path();
         fs::create_dir_all(r.join("kiln/state")).unwrap();
         fs::write(r.join("enshrouded.kfc"), b"verified header").unwrap();
