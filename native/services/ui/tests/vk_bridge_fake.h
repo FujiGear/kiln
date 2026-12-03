@@ -63,9 +63,10 @@ ExternalTexture register_external_image(VkImage image, VkImageView view, VkForma
     return add_external(d);
 }
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
-                                        VkImageLayout expected, VkDevice device) {
+                                        VkImageLayout expected, VkDevice device, bool counted) {
     kui::vkext::Desc d;
     d.device = device; d.image = image; d.view_info = view; d.format = format; d.extent = extent; d.layout = expected;
+    d.counted = counted;
     return add_external(d);
 }
 void release_external(ExternalTexture id) { fakevk::registry.release(id); }

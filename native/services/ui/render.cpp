@@ -24,6 +24,7 @@
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the camera hook's register view
 #include "services/kiln_render.h"
+#include "render_texture.h"
 #include "ui.h"
 
 namespace kui {
@@ -345,6 +346,19 @@ void KILN_CALL t_image(KilnHandle img, float x0, float y0, float x1, float y1, f
     if (ImDrawList* d = dl()) d->AddImage(tex, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(u0, v0), ImVec2(u1, v1), col(tint));
 }
 
+// v6 (0.2.0-dev.32.13): an image over any four-sided area (a picture on a plane in the world: Kiln.Ui's WorldDraw.Image)
+void KILN_CALL t_image_quad(KilnHandle img, const float* xy, const float* uv, uint32_t tint) {
+    if (!xy || !uv) return;
+    for (int i = 0; i < 4; ++i)
+        if (!sane2(xy[2 * i], xy[2 * i + 1]) || !sane2(uv[2 * i], uv[2 * i + 1])) return;
+    if (!in_frame()) return;
+    ImTextureRef tex;
+    if (!image_texture(img, &tex)) return;
+    if (ImDrawList* d = dl())
+        d->AddImageQuad(tex, ImVec2(xy[0], xy[1]), ImVec2(xy[2], xy[3]), ImVec2(xy[4], xy[5]), ImVec2(xy[6], xy[7]), ImVec2(uv[0], uv[1]),
+                        ImVec2(uv[2], uv[3]), ImVec2(uv[4], uv[5]), ImVec2(uv[6], uv[7]), col(tint));
+}
+
 const KilnRenderApi kTable = {
     {sizeof(KilnRenderApi), KILN_RENDER_VERSION},
     &t_status, &t_acquire, &t_release, &t_camera, &t_world_to_screen,
@@ -354,8 +368,11 @@ const KilnRenderApi kTable = {
     &kui::gate_outline_add, &kui::outline_info, &kui::gate_outline_remove, &kui::gate_outline_clear, &kui::outline_status,
     &t_text_styled, // v4 (0.2.0-dev.32.2): game text styles
     &kui::outline_shape, &kui::outline_shape_status,  // v5 (0.2.0-dev.32.13): through-walls shapes, outline.cpp
+    // v6 (0.2.0-dev.32.13): image_quad, render textures and frame capture (render_texture.cpp)
+    &t_image_quad, &kui::rtex::create, &kui::rtex::capture, &kui::rtex::info, &kui::rtex::image, &kui::rtex::read,
+    &kui::rtex::release, &kui::rtex::clear, &kui::rtex::status,
 };
-static_assert(sizeof(kTable) == 176 && offsetof(KilnRenderApi, outline_shape) == 160, "kiln.render v5: 176 bytes");
+static_assert(sizeof(kTable) == 248 && offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6: 248 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }

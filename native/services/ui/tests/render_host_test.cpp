@@ -14,7 +14,12 @@ bool in_frame() { return drawing; }
 KilnHandle next_handle() { static std::atomic<KilnHandle> h{1}; return h++; }
 void logf(int, const char*, ...) {}
 void vk_status(KilnUiStatus* out) { out->width = 1920; out->height = 1080; }
-bool image_texture(KilnHandle, ImTextureRef*) { return false; }
+static bool image_ready = false;  // an uploaded image (or a captured render texture) draws
+bool image_texture(KilnHandle, ImTextureRef* out) {
+    if (!image_ready) return false;
+    *out = ImTextureRef(static_cast<ImTextureID>(0x77));
+    return true;
+}
 static textstyle::Cache test_styles;
 static uint32_t pushed_face = 0;
 const textstyle::Style& style_text(uint32_t id) { return test_styles[id < textstyle::kStyleCount ? id : 0]; }
@@ -31,6 +36,17 @@ KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); 
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
+// render_texture.cpp is Windows glue (its logic is render_texture_core.h, tests/render_texture_test.cpp): kTable's v6 members
+namespace rtex {
+KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderTextureInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL image(KilnHandle, KilnHandle*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace rtex
 }
 
 int main() {
@@ -94,8 +110,11 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 176 && kTable.header.version == 5 && kTable.text_styled && kTable.outline_shape &&
-           kTable.outline_shape_status);
+    assert(kTable.header.size == 248 && kTable.header.version == 6 && kTable.text_styled && kTable.outline_shape &&
+           kTable.outline_shape_status && kTable.image_quad && kTable.texture_status);
+    const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
+    kui::image_ready = true;
+    t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op
     assert(kTable.text_styled(1, 100, 200, "hi", 0, 0) == KILN_ERR_WRONG_THREAD);
     kui::drawing = true;
     auto* d = ImGui::GetBackgroundDrawList();
@@ -106,10 +125,21 @@ int main() {
     t_triangle(0, 0, 10, 0, 5, 10, ~0u, inf, 0);
     float pts[] = {0, 0, 5, 5, 10, 0};
     t_polyline(pts, 3, ~0u, nan, 0, 0);
+    // v6's image_quad: NULL corners, a non-finite one, an image not uploaded: nothing; else one quad of four vertices
+    const float bad[8] = {0, 0, nan, 0, 12, 10, -2, 10};
+    t_image_quad(1, nullptr, quad_uv, ~0u);
+    t_image_quad(1, bad, quad_uv, ~0u);
+    kui::image_ready = false;
+    t_image_quad(1, quad, quad_uv, ~0u);
     assert(d->VtxBuffer.Size == before);
+    kui::image_ready = true;
+    t_image_quad(1, quad, quad_uv, ~0u);
+    assert(d->VtxBuffer.Size == before + 4 && d->VtxBuffer[before + 2].pos.x == 12 && d->VtxBuffer[before + 2].uv.y == 1);
+    const int after_quad = d->VtxBuffer.Size;
+    kui::image_ready = false;
     t_polyline(pts, 3, ~0u, 2, 1, 0);
     t_text(10, 10, ~0u, 16, KILN_RENDER_TEXT_OUTLINE, {"hello", 5});
-    assert(d->VtxBuffer.Size > before);
+    assert(d->VtxBuffer.Size > after_quad);
     for (const auto& v : d->VtxBuffer) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
     // NONE, unknown and unreadable styles must be the existing plain white text call, ignoring every flag.
     auto vertices = [&] (auto draw) {

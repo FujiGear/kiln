@@ -47,6 +47,7 @@
 #include "imgui.h"
 #include "safetyhook.hpp"
 #include "image_budget.h"
+#include "render_texture_vk.h"
 #include "ui.h"
 #include "upscale.h"
 #include "upscale_reentry.h"
@@ -79,7 +80,7 @@ std::atomic<VkDevice> g_overlay_device{VK_NULL_HANDLE};
 std::mutex g_overlay_why_mu;
 char g_overlay_why[160] = "";
 std::atomic<uint64_t> g_overlay_changes{0}, g_overlay_told{0};
-std::atomic<void (*)()> g_overlay_listener{nullptr};
+std::atomic<void (*)()> g_overlay_listener[4]{};  // kiln.preview, render textures (render_texture.cpp)
 
 void overlay_state(uint32_t state, VkDevice device, const char* why) {
     {
@@ -94,7 +95,8 @@ void overlay_state(uint32_t state, VkDevice device, const char* why) {
 void tell_overlay() {
     const uint64_t n = g_overlay_changes.load(std::memory_order_acquire);
     if (n == g_overlay_told.load(std::memory_order_acquire) || g_overlay_told.exchange(n, std::memory_order_acq_rel) == n) return;
-    if (auto fn = g_overlay_listener.load(std::memory_order_acquire)) fn();
+    for (auto& l : g_overlay_listener)
+        if (auto fn = l.load(std::memory_order_acquire)) fn();
 }
 
 // The overlay's drawing is off for the rest of the session (presents keep passing through untouched): fail() sets it
@@ -275,6 +277,10 @@ std::atomic<uint32_t> g_width{0}, g_height{0}, g_format{0}, g_colorspace{0};
 std::atomic<float> g_dpi{1.0f};
 std::atomic<double> g_frame_ms{0};
 bool g_logged_draw = false;
+// kiln.render's render textures (render_texture.cpp): the overlay frame being built (0: none), and whether a pre-overlay
+// subscriber drew over the picture this present (a capture then shows that). Under g_mu.
+uint64_t g_frame_serial = 0;
+bool g_frame_covered = false;
 
 struct PreOverlaySub {
     KilnHandle handle;
@@ -636,27 +642,45 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         overlay_state(1, d.device, "");  // kiln.preview's capability: the overlay draws with Vulkan on the game's device
     // external images: views and sets for new ones, the ended ones' destroyed once no frame in flight sampled them; then
     // this frame's serial (the callbacks below may sample, guarded_draw ends it)
+    // kiln.render's render textures: what this picture allows, and their textures dropped with a swapchain register again
+    // (prepared just below)
+    rtex::Frame capture;
+    capture.instance = d.instance ? d.instance : g_instance;
+    capture.physical = d.physical;
+    capture.device = d.device;
+    capture.gipa = R.gipa.load();
+    capture.gdpa = d.gdpa;
+    capture.image = s->images[index];
+    capture.format = s->format;
+    capture.colorspace = s->color_space;
+    capture.extent = s->extent;
+    capture.usage = s->usage;
+    capture.presents = g_presents.load(std::memory_order_relaxed);
+    capture.covered = g_frame_covered;
+    rtex::frame_begin(capture);
     {
         DeviceOps ops(d);
         g_ext.collect(ops);
         g_ext.prepare(ops);
     }
-    g_ext.begin_frame(d.device);
+    g_frame_serial = capture.serial = g_ext.begin_frame(d.device);
     // ImGui frame (callbacks run here)
     ImGui_ImplVulkan_NewFrame();
     if (!build_frame(static_cast<float>(s->extent.width), static_cast<float>(s->extent.height), dpi)) return false;
     ImDrawData* dd = ImGui::GetDrawData();
-    if (!dd || dd->CmdListsCount == 0) {
+    const bool empty = !dd || dd->CmdListsCount == 0;
+    const bool captures = rtex::due();  // a render texture's capture is due: a frame goes in for it alone if need be
+    if (empty) {
         // nothing visible this frame, but new or freed textures still go to the GPU, as RenderDrawData would do first:
         // an image is drawn only once uploaded (image_budget.h), so an image that is all a frame would draw (the main
         // menu footer's mark) would otherwise never be uploaded and never drawn
         if (dd && dd->Textures)
             for (ImTextureData* tex : *dd->Textures)
                 if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
-        return false;
+        if (!captures) return false;
     }
     if (g_failed.load(std::memory_order_acquire)) return false;  // ImGui's backend failed building it (check_vk)
-    if (steps) logf(KILN_LOG_INFO, "ui: first draw: frame built (%d lists), recording", dd->CmdListsCount);
+    if (steps) logf(KILN_LOG_INFO, "ui: first draw: frame built (%d lists), recording", empty ? 0 : dd->CmdListsCount);
 
     // an external image sampled in this frame: the producer's writes (earlier on this queue) are made visible to the
     // fragment shader by a barrier and the present semaphores' wait at the fragment stage (r167c section 3)
@@ -683,22 +707,34 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         d.fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0,
                                   nullptr);
     }
-    VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rp.renderPass = s->pass;
-    rp.framebuffer = s->framebuffers[index];
-    rp.renderArea.extent = s->extent;
-    d.fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
-    ImGui_ImplVulkan_RenderDrawData(dd, cb);
-    d.fn.vkCmdEndRenderPass(cb);
+    // render textures' captures of the game's picture, before the overlay draws on it (render_texture.cpp: the image goes
+    // to TRANSFER_SRC and back to PRESENT_SRC_KHR around them)
+    capture.commands = cb;
+    const bool captured = captures && rtex::record(capture);
+    if (empty && !captured) {
+        d.fn.vkEndCommandBuffer(cb);  // nothing to submit after all (budget, refusals): the fence stays signalled
+        return false;
+    }
+    if (!empty) {
+        VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        rp.renderPass = s->pass;
+        rp.framebuffer = s->framebuffers[index];
+        rp.renderArea.extent = s->extent;
+        d.fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
+        ImGui_ImplVulkan_RenderDrawData(dd, cb);
+        d.fn.vkCmdEndRenderPass(cb);
+    }
     if (const VkResult r = d.fn.vkEndCommandBuffer(cb); r != VK_SUCCESS)
         return fail(KILN_LOG_ERROR, "its Vulkan commands could not be recorded", "vkEndCommandBuffer returned %d (%s)", static_cast<int>(r), vk_name(r));
     // ImGui's backend failed while recording (a texture upload: check_vk): nothing is submitted, the fence stays signalled
     if (g_failed.load(std::memory_order_acquire)) return false;
 
     // the game's semaphores (or a pre-overlay subscriber's, whose signal covers all earlier work on the queue): at colour
-    // output for the swapchain image, and at the fragment stage too when an external image is sampled
+    // output for the swapchain image, at the fragment stage too when an external image is sampled, and at TRANSFER when
+    // a render texture copies the picture
     std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                             (external ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VkPipelineStageFlags{0}));
+                                             (external ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VkPipelineStageFlags{0}) |
+                                             (captured ? VK_PIPELINE_STAGE_TRANSFER_BIT : VkPipelineStageFlags{0}));
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = info->waitSemaphoreCount;
     si.pWaitSemaphores = info->pWaitSemaphores;
@@ -999,6 +1035,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                     DeviceOps ops(d);  // before ImGui's backend leaves it: the sets go back to its pool
                     g_ext.forget_device(&ops, dev, "the overlay's Vulkan device went away");
                 }
+                rtex::device_gone(dev);  // render textures on it end; their images go now (the device is idle)
                 notify_gone(dev, nullptr);
                 for (auto it = g_swaps.begin(); it != g_swaps.end();) {
                     if (it->second.device == dev) {
@@ -1213,9 +1250,11 @@ int fault_filter(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-bool guarded_draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* wait, uint64_t t0, bool* faulted) {
+bool guarded_draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* wait, uint64_t t0, bool covered, bool* faulted) {
     bool r = false;
     g_mu.lock();
+    g_frame_serial = 0;
+    g_frame_covered = covered;
     __try {
         r = draw(queue, info, wait, t0);
     } __except (fault_filter(GetExceptionInformation())) {
@@ -1223,6 +1262,8 @@ bool guarded_draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* wait
         *faulted = true;
     }
     g_ext.end_frame(*faulted);  // a faulted frame's images stay in flight until their device goes
+    // render textures: the captures recorded in this frame count once it was submitted (draw() sets `wait` right after)
+    if (g_frame_serial) rtex::frame_end(g_frame_serial, *wait != VK_NULL_HANDLE);
     g_mu.unlock();
     g_drawing.store(false, std::memory_order_relaxed);
     return r;
@@ -1256,6 +1297,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     VkPresentInfoKHR after_pre_overlay;
     VkSemaphore pre_overlay_wait = VK_NULL_HANDLE;
+    bool covered = false;  // a pre-overlay subscriber drew over the picture (render textures' captures say so)
     // the subscribers' work is part of the overlay's drawing: none after it turned off for the session
     if (info && g_pre_demand.load(std::memory_order_relaxed) > 0 && !g_failed.load(std::memory_order_relaxed) &&
         run_pre_overlay(queue, info, &pre_overlay_wait)) {
@@ -1263,6 +1305,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         after_pre_overlay.waitSemaphoreCount = 1;
         after_pre_overlay.pWaitSemaphores = &pre_overlay_wait;
         info = &after_pre_overlay;
+        covered = true;
     }
     const bool failed = g_failed.load(std::memory_order_acquire);
     if (!info || failed || !want_draw()) {
@@ -1275,6 +1318,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         if (g_ext.work()) guarded_collect_external();
         tell_overlay();
         const VkResult result = R.present.load()(queue, info);
+        rtex::after_present();  // ended render textures' images, the capability row (no overlay lock held)
         // Kiln's frame cap: the frame is shown as soon as it is done, then the game waits for its next slot before it
         // starts the next one, as a limiter in the game would (one relaxed load while off). No lock is held here.
         graphics_after_present();
@@ -1285,7 +1329,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     const uint64_t t0 = GetTickCount64();
     VkSemaphore wait = VK_NULL_HANDLE;
     bool faulted = false;
-    const bool drew = guarded_draw(queue, info, &wait, t0, &faulted);
+    const bool drew = guarded_draw(queue, info, &wait, t0, covered, &faulted);
     if (faulted) {
         HMODULE m = nullptr;
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -1308,6 +1352,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     p.pWaitSemaphores = waits.semaphores;
     const VkResult result = R.present.load()(queue, submitted ? &p : info);
     if (drew && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) overlay_guard_drawn();
+    rtex::after_present();     // ended render textures' images, the capability row (g_mu was released by guarded_draw)
     graphics_after_present();  // Kiln's frame cap after the present (g_mu was released by guarded_draw)
     return result;
 }
@@ -1704,7 +1749,7 @@ ExternalTexture register_external_image(VkImage image, VkImageView view, VkForma
     return g_ext.add(d);
 }
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
-                                        VkImageLayout expected, VkDevice device) {
+                                        VkImageLayout expected, VkDevice device, bool counted) {
     vkext::Desc d;
     d.device = device;
     d.image = image;
@@ -1712,6 +1757,7 @@ ExternalTexture register_external_image(VkImage image, const VkImageViewCreateIn
     d.format = format;
     d.extent = extent;
     d.layout = expected;
+    d.counted = counted;
     return g_ext.add(d);
 }
 void release_external(ExternalTexture id) { g_ext.release(id); }
@@ -1734,7 +1780,14 @@ uint32_t overlay_vk_state(char (*why)[160]) {
     return g_overlay_vk.load(std::memory_order_acquire);
 }
 VkDevice overlay_device() { return g_overlay_device.load(std::memory_order_acquire); }
-void set_overlay_listener(void (*fn)()) { g_overlay_listener.store(fn, std::memory_order_release); }
+void set_overlay_listener(void (*fn)()) {
+    for (auto& l : g_overlay_listener)
+        if (l.load(std::memory_order_acquire) == fn) return;
+    for (auto& l : g_overlay_listener) {
+        void (*none)() = nullptr;
+        if (l.compare_exchange_strong(none, fn, std::memory_order_acq_rel)) return;
+    }
+}
 }  // namespace vk
 bool vk_drawing() { return g_drawing.load(std::memory_order_relaxed); }
 VkDevice vk_swapchain_device() { return g_swap_device.load(); }

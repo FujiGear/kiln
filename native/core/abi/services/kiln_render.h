@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.render v2 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
+ * kiln.render v6 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
  * positions; v2 (0.2.0-dev.30.3, appended) outlines an entity's model with the game's own highlight. Registered by kiln-ui.dll next to kiln.ui (native/core/abi/services/kiln_ui.h), whose overlay frame it
  * draws into. Usage: docs/kiln/render.md. RE: docs/re/client-render.md ("The camera").
  *
@@ -57,9 +57,10 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 5u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+#define KILN_RENDER_VERSION 6u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
                                   (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
-                                  and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13) */
+                                  and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13);
+                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.13) */
 
 /* text flags */
 enum {
@@ -239,6 +240,97 @@ typedef struct KilnRenderShapeStatus {
     uint64_t reads;       /* model heads copied since start (a head is copied again only when its model changes) */
     char detail[160];     /* why mesh shapes are off, in words, NUL-terminated; "" when they work */
 } KilnRenderShapeStatus;
+/* ---- render textures (v6, since 0.2.0-dev.32.13) ----
+ * A render texture is a GPU picture Kiln owns on the overlay's Vulkan device, of a size fixed at texture_create
+ * (1..4096 a side), drawn with every kiln.ui image call through texture_image's handle (and image_quad). Its pixels come
+ * from frame captures: texture_capture asks for a part of the picture the game presents (the game's 3D view and its HUD
+ * and menus, with Kiln's screen effects and blurred backdrop when they show, never Kiln's overlay: windows, HUD lines,
+ * render-event drawings), scaled into the texture at Kiln's next overlay frame. No game memory, hook or function is used:
+ * the copy is a Vulkan blit in the overlay's own command buffer, before it draws (kiln.ui asks the game's swapchains for
+ * TRANSFER_SRC usage where the surface offers it, as kiln.screen does). A texture keeps the swapchain's pixel
+ * format and encoding (8-bit sRGB, HDR10 or scRGB), so it draws back as it was captured; read-back pixels are converted to
+ * 8-bit sRGB RGBA.
+ * Lifetime: owner-scoped. texture_release ends one, texture_clear an owner's, the owner's retirement (its mod unloads)
+ * all of its; every texture also ends when the client world it was made in stops or another starts. An ended texture's
+ * GPU image is destroyed once no overlay frame in flight uses it. Ended handles answer texture_info (state ENDED) until
+ * the owner's next texture_clear.
+ * Budget: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all; per overlay frame at most 4 captures
+ * and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting capture always goes), and at most
+ * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits, in the
+ * order asked (no younger capture takes the second's room an older one waits for).
+ * Threads: every texture function on any thread. */
+/* KilnRenderTextureInfo.state */
+enum {
+    KILN_RENDER_TEXTURE_WAITING = 0,     /* no picture yet (or the last one is stale: reason says why) */
+    KILN_RENDER_TEXTURE_READY = 1,       /* a captured picture is in it and draws */
+    KILN_RENDER_TEXTURE_ENDED = 2,       /* terminal: released, its owner retired, the world changed */
+    KILN_RENDER_TEXTURE_FAILED = 3,      /* terminal: refused at creation (a limit) or its GPU image failed */
+    KILN_RENDER_TEXTURE_UNAVAILABLE = 4, /* no render textures here (a server, the overlay off): detail says why */
+};
+/* KilnRenderTextureInfo.reason and texture_capture's refusals (KilnRenderTextureInfo.refusal) */
+enum {
+    KILN_RENDER_TEXTURE_OK = 0,
+    KILN_RENDER_TEXTURE_NO_BACKEND = 1,      /* a dedicated server or a process without Kiln's overlay */
+    KILN_RENDER_TEXTURE_OVERLAY_OFF = 2,     /* Kiln's overlay does not draw with Vulkan in this session */
+    KILN_RENDER_TEXTURE_UNREADABLE = 3,      /* the game's swapchain cannot be copied from (the surface offers no TRANSFER_SRC) */
+    KILN_RENDER_TEXTURE_FORMAT = 4,          /* the swapchain's pixel format cannot be blitted on this GPU */
+    KILN_RENDER_TEXTURE_RELEASED = 5,        /* ENDED: texture_release or texture_clear */
+    KILN_RENDER_TEXTURE_OWNER = 6,           /* ENDED: the owner retired (its mod unloaded) */
+    KILN_RENDER_TEXTURE_WORLD = 7,           /* ENDED: the client world it was made in stopped, or another started */
+    KILN_RENDER_TEXTURE_DEVICE = 8,          /* ENDED: the game's Vulkan device went away or changed */
+    KILN_RENDER_TEXTURE_GPU_MEMORY = 9,      /* FAILED: the GPU image or its memory could not be made */
+    KILN_RENDER_TEXTURE_OWNER_LIMIT = 10,    /* FAILED: the owner holds 16 live textures already */
+    KILN_RENDER_TEXTURE_TOTAL_LIMIT = 11,    /* FAILED: 64 live textures exist */
+    KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* FAILED: over 128 MiB for the owner or 512 MiB in all */
+    KILN_RENDER_TEXTURE_PICTURE_CHANGED = 13,/* WAITING: the swapchain's format or colour space changed since the capture */
+    KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
+};
+/* KilnRenderCapture.flags */
+enum {
+    KILN_RENDER_CAPTURE_REPEAT = 1u,   /* capture again every interval_ms until STOP, release or the end */
+    KILN_RENDER_CAPTURE_READBACK = 2u, /* also copy the pixels back for texture_read (8-bit sRGB RGBA) */
+    KILN_RENDER_CAPTURE_STOP = 4u,     /* cancel the waiting or repeating capture (nothing else in the request is read) */
+};
+/* KilnRenderTextureInfo.flags */
+enum {
+    KILN_RENDER_TEXTURE_PENDING = 1u,   /* a capture waits for an overlay frame */
+    KILN_RENDER_TEXTURE_REPEATING = 2u, /* a repeating capture is on */
+    KILN_RENDER_TEXTURE_COVERED = 4u,   /* Kiln's screen pass (effects, backdrop) drew over the last captured frame */
+    KILN_RENDER_TEXTURE_PIXELS = 8u,    /* read-back pixels of the last capture are ready (texture_read) */
+};
+
+typedef struct KilnRenderCapture {
+    uint32_t size;        /* set to sizeof(KilnRenderCapture) */
+    uint32_t flags;       /* KILN_RENDER_CAPTURE_* */
+    float x0, y0, x1, y1; /* the source rectangle in 0..1 of the presented picture (top left 0,0); all 0 = the whole
+                             picture. Stretched over the whole texture */
+    uint32_t interval_ms; /* REPEAT: at least this long between captures (16..3600000) */
+    uint32_t reserved;    /* 0 */
+} KilnRenderCapture;      /* 32 bytes */
+
+typedef struct KilnRenderTextureInfo {
+    uint32_t size;        /* set to sizeof(KilnRenderTextureInfo) before calling */
+    uint32_t state;       /* KILN_RENDER_TEXTURE_WAITING .. _UNAVAILABLE */
+    uint32_t reason;      /* KILN_RENDER_TEXTURE_* reason */
+    uint32_t width, height;
+    uint32_t format;      /* VkFormat of the pixels (the swapchain's at the last capture); 0 before the first */
+    uint32_t flags;       /* KILN_RENDER_TEXTURE_PENDING / _REPEATING / _COVERED / _PIXELS */
+    uint32_t refusal;     /* the last texture_capture's refusal (0: accepted) */
+    uint64_t captures;    /* captures completed into it */
+    uint64_t frame;       /* the overlay frame (kiln.ui present count) of the last completed capture */
+    char detail[128];     /* why, in words, NUL-terminated; "" when nothing is wrong */
+} KilnRenderTextureInfo;  /* 176 bytes */
+
+typedef struct KilnRenderTextureStatus {
+    uint32_t size;        /* set to sizeof(KilnRenderTextureStatus) before calling */
+    uint32_t available;   /* 1: textures and captures work now; 0: detail says why (pending until the overlay draws) */
+    uint32_t live;        /* live textures, all owners */
+    uint32_t pending;     /* captures waiting for an overlay frame */
+    uint64_t bytes;       /* GPU and read-back memory the live textures hold */
+    uint64_t captures;    /* captures recorded since start */
+    uint64_t deferred;    /* frames in which a waiting capture was put off by the budget */
+    char detail[128];
+} KilnRenderTextureStatus; /* 168 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -309,6 +401,36 @@ typedef struct KilnRenderApi {
      * outline_shape_status: whether mesh shapes work here, and why not. */
     KilnResult(KILN_CALL* outline_shape)(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
     KilnResult(KILN_CALL* outline_shape_status)(KilnRenderShapeStatus* out);
+    /* ---- v6 (since 0.2.0-dev.32.13; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)) ----
+     * image_quad: inside a frame callback, a kiln.ui image (image_load, item icons, texture_image's) over any four-sided
+     *   area: xy = 4 corners in pixels (x, y pairs, in order round the quad), uv = their texture coordinates (0..1). The
+     *   texture is interpolated across each of the quad's two triangles (affine: split a large perspective quad into
+     *   cells). NULL xy or uv, a non-finite value or an image not uploaded yet: nothing drawn.
+     * texture_create: a render texture of width x height (1..4096). KILN_OK with a handle also when it is refused or there
+     *   are no render textures here: texture_info says FAILED or UNAVAILABLE and why (owner 0: Kiln's own, which never
+     *   retires). KILN_ERR_INVALID_ARGUMENT: out NULL, a size out of range. KILN_ERR_REVOKED: the owner is retiring.
+     * texture_capture: asks for a capture (KilnRenderCapture). KILN_OK: queued (or stopped, with STOP). KILN_ERR_UNAVAILABLE:
+     *   refused, texture_info's refusal says why (the reason an ended, failed or unavailable texture has; OVERLAY_OFF,
+     *   UNREADABLE, FORMAT, MEMORY_LIMIT for read-back). A request replaces the texture's waiting or repeating one.
+     *   KILN_ERR_INVALID_ARGUMENT: a short record, an unknown flag, reserved not 0, a rectangle outside 0..1 or empty, interval_ms out of range with REPEAT.
+     *   KILN_ERR_NOT_FOUND: unknown handle.
+     * texture_info: KILN_ERR_NOT_FOUND for an unknown handle; KILN_ERR_INVALID_ARGUMENT for a short record.
+     * texture_image: the texture's kiln.ui image handle (borrowed: never image_free it), drawn with image, image_ex,
+     *   kiln.render image and image_quad; it draws nothing until READY. 0 once ENDED or FAILED.
+     * texture_read: the last capture's read-back pixels (asked with READBACK): width * height * 4 bytes of 8-bit sRGB RGBA,
+     *   rows top down, alpha 255. KILN_ERR_BUFFER_TOO_SMALL (*bytes says how many), KILN_ERR_UNAVAILABLE: none ready yet
+     *   (flags has no PIXELS). bytes may be NULL.
+     * texture_release: ends one (idempotent: KILN_OK again). texture_clear: ends every texture of the owner and forgets its
+     *   ended handles. texture_status: counts, and why textures are off. KILN_ERR_NOT_FOUND: an unknown texture handle. */
+    void(KILN_CALL* image_quad)(KilnHandle image, const float* xy, const float* uv, uint32_t tint);
+    KilnResult(KILN_CALL* texture_create)(KilnOwner owner, uint32_t width, uint32_t height, KilnHandle* out);
+    KilnResult(KILN_CALL* texture_capture)(KilnHandle texture, const KilnRenderCapture* request);
+    KilnResult(KILN_CALL* texture_info)(KilnHandle texture, KilnRenderTextureInfo* out);
+    KilnResult(KILN_CALL* texture_image)(KilnHandle texture, KilnHandle* out_ui_image);
+    KilnResult(KILN_CALL* texture_read)(KilnHandle texture, uint8_t* rgba, size_t capacity, size_t* bytes);
+    KilnResult(KILN_CALL* texture_release)(KilnHandle texture);
+    KilnResult(KILN_CALL* texture_clear)(KilnOwner owner);
+    KilnResult(KILN_CALL* texture_status)(KilnRenderTextureStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -323,7 +445,14 @@ static_assert(offsetof(KilnRenderApi, text_styled) == 152, "v4 styled text is ap
 static_assert(sizeof(KilnRenderOutlineShape) == 80, "KilnRenderOutlineShape is 80 bytes");
 static_assert(sizeof(KilnRenderShapeStatus) == 184, "KilnRenderShapeStatus is 184 bytes");
 static_assert(offsetof(KilnRenderApi, outline_shape) == 160, "v5 mesh shapes are appended at 160");
-static_assert(sizeof(KilnRenderApi) == 176, "kiln.render v5 is 176 bytes");
+static_assert(offsetof(KilnRenderApi, outline_shape_status) == 168, "v5 ends at 176 bytes");
+static_assert(offsetof(KilnRenderApi, image_quad) == 176, "v6 image_quad and render textures are appended at 176");
+static_assert(offsetof(KilnRenderApi, texture_status) == 240 && sizeof(KilnRenderApi) == 248, "kiln.render v6 is 248 bytes");
+static_assert(sizeof(KilnRenderCapture) == 32, "KilnRenderCapture is 32 bytes");
+static_assert(offsetof(KilnRenderTextureInfo, captures) == 32 && offsetof(KilnRenderTextureInfo, detail) == 48 &&
+              sizeof(KilnRenderTextureInfo) == 176, "KilnRenderTextureInfo is 176 bytes");
+static_assert(offsetof(KilnRenderTextureStatus, bytes) == 16 && offsetof(KilnRenderTextureStatus, detail) == 40 &&
+              sizeof(KilnRenderTextureStatus) == 168, "KilnRenderTextureStatus is 168 bytes");
 #endif
 
 #ifdef __cplusplus

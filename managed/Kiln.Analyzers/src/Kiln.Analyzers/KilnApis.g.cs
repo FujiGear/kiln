@@ -1097,6 +1097,8 @@ internal static partial class KilnApis
         "P:Kiln.Registry.Registry.Available=kiln.registry,kiln.registry.live", // via Kiln.Registry.Registries.Available
         "P:Kiln.Registry.RegistryViews.Available=kiln.registry.view", // [CapabilityGuard("kiln.registry.view")]
         "P:Kiln.Render.Available=kiln.ui", // via Kiln.UiNative.Available
+        "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
+        "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
         "P:Kiln.Rules.Available=kiln.rules", // RulesNative.T != null: Services.Get("kiln.rules")
         "P:Kiln.Saves.Available=kiln.saves", // SavesNative.T != null: Services.Get("kiln.saves")
         "P:Kiln.Settings.Available=kiln.settings", // T != null: Services.Get("kiln.settings")

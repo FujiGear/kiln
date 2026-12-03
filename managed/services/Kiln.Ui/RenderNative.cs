@@ -166,6 +166,54 @@ internal static unsafe class RenderNative
         return (s.Available != 0, s.Available != 0 ? "" : why.Length > 0 ? why : "mesh shapes are off (see kiln.log)");
     }
 
+    // ---- render textures (v6, 0.2.0-dev.32.13) ----
+    public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
+    public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
+
+    /// <summary>KilnRenderCapture (32 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Capture
+    {
+        public uint Size, Flags;
+        public float X0, Y0, X1, Y1;
+        public uint IntervalMs, Reserved;
+    }
+
+    /// <summary>KilnRenderTextureInfo (176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureInfo
+    {
+        public uint Size, State, Reason, Width, Height, Format, Flags, Refusal;
+        public ulong Captures, Frame;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderTextureStatus (168 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureStatus
+    {
+        public uint Size, Available, Live, Pending;
+        public ulong Bytes, Captures, Deferred;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>v6 (0.2.0-dev.32.13): image_quad and the render-texture functions appended at offset 176, after v5's
+    /// mesh shapes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV6
+    {
+        public TableV5 Base;
+        public delegate* unmanaged[Cdecl]<ulong, float*, float*, uint, void> ImageQuad;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, ulong*, int> TextureCreate;
+        public delegate* unmanaged[Cdecl]<ulong, Capture*, int> TextureCapture;
+        public delegate* unmanaged[Cdecl]<ulong, TextureInfo*, int> TextureInfoOf;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> TextureImage;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, nuint*, int> TextureRead;
+        public delegate* unmanaged[Cdecl]<ulong, int> TextureRelease;
+        public delegate* unmanaged[Cdecl]<ulong, int> TextureClear;
+        public delegate* unmanaged[Cdecl]<TextureStatus*, int> GetTextureStatus;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -202,6 +250,42 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the styled-text tail (since 0.2.0-dev.32.2).</summary>
     public static bool HasTextStyles => T4 != null;
+
+    /// <summary>The v6 table (image_quad, render textures), or null without its complete, non-null tail. Probed apart
+    /// from <see cref="T5"/>: each tail degrades on its own.</summary>
+    public static TableV6* T6
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Version < 6 || t->Header.Size < (uint)sizeof(TableV6)) return null;
+            var t6 = (TableV6*)t;
+            return t6->ImageQuad != null && t6->TextureCreate != null && t6->TextureCapture != null &&
+                t6->TextureInfoOf != null && t6->TextureImage != null && t6->TextureRead != null &&
+                t6->TextureRelease != null && t6->TextureClear != null && t6->GetTextureStatus != null ? t6 : null;
+        }
+    }
+
+    /// <summary>kiln.render has the v6 tail: image_quad and render textures (since 0.2.0-dev.32.13).</summary>
+    public static bool HasImageQuad => T6 != null;
+
+    /// <summary>texture_status, or null without the v6 table or when it fails.</summary>
+    public static TextureStatus? ReadTextureStatus()
+    {
+        var t = T6;
+        if (t == null) return null;
+        TextureStatus s = default;
+        s.Size = (uint)sizeof(TextureStatus);
+        return t->GetTextureStatus(&s) == 0 ? s : null;
+    }
+
+    /// <summary>A NUL-terminated UTF-8 detail of <paramref name="max"/> bytes at most.</summary>
+    public static string Text(byte* p, int max)
+    {
+        var n = 0;
+        while (n < max && p[n] != 0) n++;
+        return System.Text.Encoding.UTF8.GetString(p, n);
+    }
 
     /// <summary>outline_status, or null without the v2 table or when it fails.</summary>
     public static OutlineStatus? ReadOutlineStatus()

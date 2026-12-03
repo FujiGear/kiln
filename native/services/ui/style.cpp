@@ -38,6 +38,7 @@
 #include "image_budget.h"
 #include "image_rect.h"
 #include "character_preview.h"
+#include "render_texture.h"
 #include "look_palette.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_types.h"
@@ -1203,6 +1204,7 @@ struct Image {
     bool failed = false;  // uploaded without a descriptor set (image_budget.h): never drawn
     img::Rect opaque{};   // its opaque bounds, found when loaded (image_rect.h): trimmed draws, image_opaque_rect
     bool preview = false; // kiln.preview's image-source record: never upload an empty pixel buffer
+    bool texture = false; // kiln.render's render texture (since 0.2.0-dev.32.13): no pixels of its own either
 };
 std::mutex g_img_mu;
 std::unordered_map<KilnHandle, Image*> g_images;
@@ -1585,6 +1587,21 @@ KilnHandle image_create_preview(KilnOwner owner, uint32_t w, uint32_t h) {
     return image->handle;
 }
 
+// A kiln.render render texture's image (render_texture.cpp): a record like kiln.preview's, without pixels or a GPU resource
+// of its own, that draws the texture's newest capture. Unlike a preview it counts in the image budget (0: kiln.ui is full).
+KilnHandle image_create_texture(KilnOwner owner, uint32_t w, uint32_t h) {
+    auto* image = new Image{next_handle(), owner, nullptr, {}, static_cast<int>(w), static_cast<int>(h), true, false};
+    image->texture = true;
+    image->opaque = {0, 0, image->w, image->h};  // all of it (a capture's alpha is 1)
+    std::lock_guard lk(g_img_mu);
+    if (!image_room_locked()) {
+        delete image;
+        return 0;
+    }
+    g_images[image->handle] = image;
+    return image->handle;
+}
+
 void image_preview_resize(KilnHandle h, uint32_t w, uint32_t height) {
     std::lock_guard lk(g_img_mu);
     const auto it = g_images.find(h);
@@ -1643,8 +1660,10 @@ img::State state_locked(const Image* i) {
 }
 
 // The texture to draw for h: only an uploaded one with its descriptor set (else ImGui would bind a null set). A
-// kiln.preview image draws its newest published target (character_preview.cpp, asked outside g_img_mu), else nothing.
+// kiln.preview image draws its newest published target (character_preview.cpp), a kiln.render texture's its newest capture
+// (render_texture.cpp), both asked outside g_img_mu; else nothing.
 bool drawable(KilnHandle h, float* iw, float* ih, ImTextureRef* ref, img::Rect* opaque = nullptr) {
+    bool texture = false;
     {
         std::lock_guard lk(g_img_mu);
         auto it = g_images.find(h);
@@ -1652,14 +1671,15 @@ bool drawable(KilnHandle h, float* iw, float* ih, ImTextureRef* ref, img::Rect* 
         *iw = static_cast<float>(it->second->w);
         *ih = static_cast<float>(it->second->h);
         if (opaque) *opaque = it->second->opaque;
-        if (!it->second->preview) {
+        if (!it->second->preview && !it->second->texture) {
             if (state_locked(it->second) != img::kReady) return false;
             *ref = it->second->tex->GetTexRef();
             return true;
         }
+        texture = it->second->texture;
     }
     uint64_t id = 0;
-    if (!preview_texture(h, &id) || !id) return false;
+    if (!(texture ? rtex::texture_sample(h, &id) : preview_texture(h, &id)) || !id) return false;
     *ref = ImTextureRef(static_cast<ImTextureID>(id));
     return true;
 }
@@ -1751,7 +1771,7 @@ void image_free(KilnHandle h) {
     auto it = g_images.find(h);
     if (it == g_images.end()) return;
     it->second->dead = true;
-    if (it->second->preview && !it->second->tex) delete it->second; // no GPU use to drain, even if the overlay never draws
+    if ((it->second->preview || it->second->texture) && !it->second->tex) delete it->second; // no GPU use to drain, even if the overlay never draws
     else g_img_dead.push_back(it->second);
     g_images.erase(it);
 }
