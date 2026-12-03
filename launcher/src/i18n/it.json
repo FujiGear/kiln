@@ -2728,6 +2728,17 @@
         "none": "Ancora nessuno: ogni modifica ne conserva uno.",
         "putBack": "Rimetti"
       }
+    },
+    "still": {
+      "title": "Da questa cartella è ancora in esecuzione un server",
+      "noRecord": "Questo launcher non l'ha avviato: è stato avviato da Steam, a mano o da un launcher precedente. Fermalo, oppure lascialo in esecuzione come questo server.",
+      "otherProcess": "Il server avviato da questo launcher è terminato, e ora da questa cartella è in esecuzione un altro processo server. Fermalo, oppure lascialo in esecuzione come questo server.",
+      "rights": "È in esecuzione con permessi che questo launcher non ha (è stato avviato quando il launcher era in esecuzione come amministratore), quindi Windows non lascia che il launcher lo chiuda. Ferma chiede a Kiln sul server di salvare e fermarlo.",
+      "hidden": "È in esecuzione con permessi che questo launcher non ha, quindi Windows non lascia che il launcher lo esamini. Fermalo, oppure lascialo in esecuzione come questo server.",
+      "process": "Processo {pid}.",
+      "processStarted": "Processo {pid}, avviato {time}.",
+      "keep": "Lascia in esecuzione",
+      "keepFailed": "Impossibile lasciarlo in esecuzione"
     }
   },
   "play": {

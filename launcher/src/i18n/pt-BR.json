@@ -2728,6 +2728,17 @@
         "none": "Nenhum ainda: cada mudança guarda um.",
         "putBack": "Devolver"
       }
+    },
+    "still": {
+      "title": "Ainda há um servidor rodando a partir desta pasta",
+      "noRecord": "Este launcher não o iniciou: ele foi iniciado pela Steam, à mão ou por um launcher mais antigo. Pare-o ou deixe-o rodando como este servidor.",
+      "otherProcess": "O servidor que este launcher iniciou terminou, e agora outro processo de servidor roda a partir desta pasta. Pare-o ou deixe-o rodando como este servidor.",
+      "rights": "Ele roda com permissões que este launcher não tem (foi iniciado quando o launcher rodava como administrador), então o Windows não deixa o launcher encerrá-lo. Parar pede ao Kiln no servidor que salve e o pare.",
+      "hidden": "Ele roda com permissões que este launcher não tem, então o Windows não deixa o launcher examiná-lo. Pare-o ou deixe-o rodando como este servidor.",
+      "process": "Processo {pid}.",
+      "processStarted": "Processo {pid}, iniciado {time}.",
+      "keep": "Deixar rodando",
+      "keepFailed": "Não foi possível deixá-lo rodando"
     }
   },
   "play": {

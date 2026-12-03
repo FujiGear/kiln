@@ -2818,6 +2818,17 @@
         "none": "Jeszcze żadnych: każda zmiana zachowuje jedną.",
         "putBack": "Przywróć"
       }
+    },
+    "still": {
+      "title": "Z tego folderu wciąż działa serwer",
+      "noRecord": "Ten launcher go nie uruchomił: uruchomiono go ze Steam, ręcznie lub starszym launcherem. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "otherProcess": "Serwer uruchomiony przez ten launcher zakończył działanie, a z tego folderu działa teraz inny proces serwera. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "rights": "Działa z uprawnieniami, których ten launcher nie ma (uruchomiono go, gdy launcher działał jako administrator), więc Windows nie pozwala launcherowi go zamknąć. Zatrzymaj prosi Kiln na serwerze o zapis i zatrzymanie.",
+      "hidden": "Działa z uprawnieniami, których ten launcher nie ma, więc Windows nie pozwala launcherowi do niego zajrzeć. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "process": "Proces {pid}.",
+      "processStarted": "Proces {pid}, uruchomiony {time}.",
+      "keep": "Zostaw działający",
+      "keepFailed": "Nie udało się zostawić go działającego"
     }
   },
   "play": {

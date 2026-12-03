@@ -3375,6 +3375,17 @@
       "unknown": "State unknown",
       "updating": "Updating"
     },
+    "still": {
+      "title": "A server is still running from this folder",
+      "noRecord": "This launcher did not start it: it was started from Steam, by hand or by an older launcher. Stop it, or keep it running as this server.",
+      "otherProcess": "The server this launcher started has ended, and another server process now runs from this folder. Stop it, or keep it running as this server.",
+      "rights": "It runs with rights this launcher does not have (it was started while the launcher ran as administrator), so Windows does not let the launcher end it. Stop asks Kiln on the server to save and stop it.",
+      "hidden": "It runs with rights this launcher does not have, so Windows does not let the launcher look into it. Stop it, or keep it running as this server.",
+      "process": "Process {pid}.",
+      "processStarted": "Process {pid}, started {time}.",
+      "keep": "Keep running",
+      "keepFailed": "Could not keep it running"
+    },
     "recent": {
       "title": "Recent",
       "hint": "What this launcher did on any server, newest first",
