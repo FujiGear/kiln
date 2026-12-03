@@ -221,5 +221,11 @@ internal static class LookupCaps
             ServiceCaps.Static(Content.GameTextsCapability, why is null, CapabilityReason.ServiceMissing, why ?? "", AssetsResources, Types);
         var materials = VoxelMaterialData.Unavailable;
         ServiceCaps.Static(Content.VoxelMaterialsCapability, materials is null, CapabilityReason.ServiceMissing, materials ?? "", AssetsResources, Types);
+        // the category and rarity labels (0.2.0-dev.32.12): the game's texts and its UI configuration, both a client's only
+        var labels = ItemLabelData.Unavailable;
+        if (labels == GameTextStore.ServerReason)
+            ServiceCaps.Report(Content.ItemLabelsCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, labels);
+        else
+            ServiceCaps.Static(Content.ItemLabelsCapability, labels is null, CapabilityReason.ServiceMissing, labels ?? "", AssetsResources, Types);
     }
 }

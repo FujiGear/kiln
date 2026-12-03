@@ -90,6 +90,26 @@
       "confidence": "checked",
       "note": "the game's texts read (wrong-side on a dedicated server)"
     },
+    "content.item_labels": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.types",
+          "content.game_texts"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Content/ContentGameTexts.cs:225-229"
+      ],
+      "confidence": "guess",
+      "note": "the game's category and rarity words read from its UI configuration (keen::FbUiBundle locatags, by member name) and texts (wrong-side on a dedicated server)"
+    },
     "content.gear": {
       "kind": "managed-row",
       "sides": [
