@@ -246,7 +246,8 @@ new game build needs record entries for them and no code change:
 - The core reads it at boot under every policy, verified record or not (like the holds; a service that also needs a
   verified build asks for that itself), and answers through `KilnApi.feature`:
   - `"qualified/<name>"`: for a sigdb feature, on, not held, and qualified here (this record, or its definition's
-    measured-build qualification above); for a name that is no feature (a service's own), the record lists it;
+    measured-build qualification above; where the definition lists this exe, the values it measured still have to
+    hold, whatever the record says); for a name that is no feature (a service's own), the record lists it;
   - `"qualified/<name>/<value>"`: the same, and `<value>` is exactly one of the entry's `with` values (a definition's
     qualification has none).
   The record never turns anything on by itself: the service still checks its own symbols, bytes and policy, and a hold

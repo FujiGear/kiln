@@ -913,8 +913,6 @@ public:
     // The measured-build qualification of a feature (sigdb.h qualified). A feature defined twice is judged by its last
     // definition, as resolve() does.
     bool qualified(std::string_view feature, std::string* why) const {
-        // the build record of the running exe (set_qualifications): as if the definition listed this build
-        if (record_qualified_.find(feature) != record_qualified_.end()) return true;
         const FeatureDef* def = nullptr;
         for (const FeatureDef& f : features_)
             if (f.name == feature) def = &f;
@@ -922,6 +920,29 @@ public:
             if (why) *why = std::move(text);
             return false;
         };
+        // the values a definition measured on this exe: each resolved to exactly that
+        const auto measured = [&](const QualBuild& b) {
+            for (const auto& [n, want] : b.constants) {
+                int64_t got = 0;
+                if (!constant(n, &got)) return no(n + " did not resolve");
+                if (got != want) {
+                    char text[64];
+                    std::snprintf(text, sizeof text, " is %#llx, not the %#llx measured on this build",
+                                  static_cast<unsigned long long>(got), static_cast<unsigned long long>(want));
+                    return no(n + text);
+                }
+            }
+            return true;
+        };
+        // the build record of the running exe (set_qualifications): as if the definition listed this build. Where the
+        // definition does list this exe, its measured values still have to hold: a record never overrides a measurement
+        if (record_qualified_.find(feature) != record_qualified_.end()) {
+            const QualBuild* listed = nullptr;
+            if (def && def->has_qualification)
+                for (const QualBuild& q : def->qualification)
+                    if (q.sha256 == image().sha256) listed = &q;
+            return !listed || measured(*listed);
+        }
         if (!def && !defines_feature(feature))
             return no(std::string(feature) + " is not qualified on this game build (its build record does not list it)");
         if (!def) return no(std::string(feature) + " is not defined");
@@ -937,17 +958,7 @@ public:
         if (!b)
             return no(std::string(feature) + " is measured on game build" + (def->qualification.size() > 1 ? "s " : " ") +
                       builds + " only; this game is another build");
-        for (const auto& [n, want] : b->constants) {
-            int64_t got = 0;
-            if (!constant(n, &got)) return no(n + " did not resolve");
-            if (got != want) {
-                char text[64];
-                std::snprintf(text, sizeof text, " is %#llx, not the %#llx measured on this build",
-                              static_cast<unsigned long long>(got), static_cast<unsigned long long>(want));
-                return no(n + text);
-            }
-        }
-        return true;
+        return measured(*b);
     }
     std::vector<std::string> feature_names() const {
         std::vector<std::string> v;
