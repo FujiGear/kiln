@@ -1,35 +1,6 @@
 # Ui (Kiln.Ui): part 2 of 3
 
-## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
-- `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
-- `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
-- `DeltaSeconds { get; } -> float` — Seconds since the previous frame (at most 0.25).
-- `Draw { get; } -> RenderDraw` — Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.
-- `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
-- `Frame { get; } -> ulong` — Overlay frames since the game started.
-- `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
-- `MenuOpen { get; } -> bool` — The Kiln menu is open.
-- `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
-- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
-- `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
-- `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
-- `Width { get; } -> float` — Screen size in pixels.
-- `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
-- `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
-
-## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
-- `RenderStats()`
-- `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
-- `Camera { get; init; } -> bool` — The game's camera is found on this build (`Render.CameraAvailable`).
-- `CameraFrames { get; init; } -> long` — Camera writes seen since the game started.
-- `CameraValid { get; init; } -> bool` — A camera was written lately (`RenderCamera.Valid`).
-- `Disabled { get; init; } -> int` — How many handlers were turned off (over budget, stalls or exceptions).
-- `Frames { get; init; } -> long` — Frames posted to them.
-- `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
-- `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
-- `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
-
-## RenderTexture `upcoming` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
 - `Captures { get; } -> long` — Captures completed into it.
@@ -51,13 +22,13 @@
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 
-## RenderTextureReason `upcoming` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
 enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit
 
-## RenderTextureState `upcoming` — A `RenderTexture`'s state.
+## RenderTextureState `0.2.42` — A `RenderTexture`'s state.
 enum: Waiting, Ready, Ended, Failed, Unavailable
 
-## RenderTextureStats `upcoming` — `Render.TextureStats`: the render textures of every mod.
+## RenderTextureStats `0.2.42` — `Render.TextureStats`: the render textures of every mod.
 - `RenderTextureStats()`
 - `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
 - `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
