@@ -59,6 +59,31 @@
  * tag (markers/entry.*, map/entry.loca). Nothing is written and no game function is called. Only the mouse's: with a
  * controller the game names another entry (no hover). A Kiln marker the game shows is also a list entry: Kiln.Map tells
  * it apart by Kiln's own rows (kiln.markers.map). Sigdb feature map.hover, qualified per build; KILN_MAP_STATE_HOVER.
+ *
+ * v3 (0.2.0-dev.32.13, lane gel-native-map; check header.size before calling fog .. zoom_steps): the explored map (the
+ * game's fog of war) and the map's zoom steps. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). Evidence:
+ * docs/re/creative-mode-146.md Part 3 section 1, docs/re/map.md "The explored map" (clients 26430625, 27054636,
+ * 27063612; static only).
+ *   - The explored map is the client world's FogOfWar (ECS system data): one byte a texel (0 unexplored .. 255 explored;
+ *     the game paints soft edges), texel_metres a side, in tiles of tile_texels x tile_texels; column = x / texel_metres,
+ *     row = (world_depth - z) / texel_metres (row 0 is the north edge, as the map shows it). The game paints it round the
+ *     local player at each client step (FogDiscover, range = FogOfWarDiscovery.discoveryRange, a diameter) and saves it
+ *     with the character: it is the player's progress, kept on this client. There is no server copy: a dedicated server
+ *     has no fog, and no server decides what a client has explored.
+ *   - fog_reveal() paints one disc with the game's own FogDiscover, called from Kiln's link on it (the game's thread
+ *     and object, after the game's own call of that step; one reveal a client step, so the game uploads few tiles a
+ *     frame): the game marks the tiles for its upload and saves them with the character. A larger area is several
+ *     reveals. A reveal cannot be undone (the game has no un-explore). Every reveal is logged with its owner.
+ *   - fog_range() scales the discovery range the game passes at each step (the newest owner's scale wins; 1 or retiring
+ *     the owner gives the game's own back). Painted tiles stay painted.
+ *   - zoom_steps() gives the map more (or other) zoom steps than the game's: the map's view has room for
+ *     zoom_steps_room scales; Kiln writes a window of the list into it and slides the window by one when the map's step
+ *     index reaches the window's first or last step and the list has more, moving the index with it so the zoom stays
+ *     (Worst Map's sliding window). Scales are the game's own unit (the zoom is scale x the map's fit scale; the
+ *     game's own steps on the measured builds are 16, 8, 4, 2). The newest owner's list wins; an empty list or retiring
+ *     the owner gives the game's steps back at the next frame that draws the map.
+ * Availability: sigdb features map.fog (fog, fog_read), map.fog.reveal (fog_reveal, fog_range) and map.zoom
+ * (zoom_steps), each with its measured-build qualification; fog()'s flags and reason say what is missing.
  */
 #ifndef KILN_MAP_H
 #define KILN_MAP_H
@@ -68,7 +93,7 @@ extern "C" {
 #endif
 
 #define KILN_MAP_SERVICE "kiln.map"
-#define KILN_MAP_VERSION 2u
+#define KILN_MAP_VERSION 3u
 
 /* KilnMapView.flags */
 enum {
@@ -212,6 +237,48 @@ typedef struct KilnMapResult {
 /* The end of a request: once, on the game's main thread after the UI frame that ended it. `result` is borrowed. */
 typedef void(KILN_CALL* KilnMapDoneFn)(const KilnMapResult* result, void* user);
 
+/* ---- v3 ---- */
+#define KILN_MAP_OP_REVEAL 5u              /* fog_reveal's results (KilnMapResult.op); never a request() op or an ops bit */
+#define KILN_MAP_REVEALS 256u             /* reveals open at once (every owner together) */
+#define KILN_MAP_REVEAL_RADIUS_MAX 512.0  /* metres: one disc, one call of the game's discover */
+#define KILN_MAP_REVEAL_WAIT_MS 10000u    /* a reveal waits this long at most for the game's discover to run */
+#define KILN_MAP_ZOOM_STEPS_MAX 32u        /* scales one zoom_steps() list may hold */
+#define KILN_MAP_FOG_RANGE_MIN 0.0625f     /* fog_range's scale bounds */
+#define KILN_MAP_FOG_RANGE_MAX 64.0f
+
+/* KilnMapResult.why for fog_reveal (REFUSED), with UNAVAILABLE, STALE_SESSION and NOT_SEEN above */
+enum { KILN_MAP_WHY_NO_FOG = 10u /* no explored map: no client world (the main menu, loading) */ };
+
+/* KilnMapFog.flags */
+enum {
+    KILN_MAP_FOG_READ = 1u,    /* feature map.fog: fog_read() reads the mask */
+    KILN_MAP_FOG_REVEAL = 2u,  /* feature map.fog.reveal: fog_reveal() and fog_range() work */
+    KILN_MAP_FOG_PRESENT = 4u, /* the client world has its explored map now: texel_metres .. tile_texels are set */
+    KILN_MAP_FOG_ZOOM_STEPS = 8u, /* feature map.zoom: zoom_steps() works */
+};
+
+typedef struct KilnMapFog {
+    uint32_t size;          /* set by the caller to sizeof(KilnMapFog) */
+    uint32_t flags;         /* KILN_MAP_FOG_* */
+    uint64_t session;       /* the client session the mask is of (kiln.client's client_session); 0 = none */
+    float texel_metres;     /* metres a texel's side (KILN_MAP_FOG_PRESENT) */
+    float world_depth;      /* metres the map covers north: row 0 is the edge at z = world_depth */
+    uint32_t width, height; /* texels east (columns) and south (rows) */
+    uint32_t tile_texels;   /* texels a tile's side: the game paints, uploads and saves whole tiles */
+    float range_scale;      /* fog_range's scale in force (1 = the game's own range) */
+    uint32_t reveals_pending; /* fog_reveal() requests not ended */
+    uint32_t zoom_steps_room; /* scales the map's view has room for (map.zoom; 0 unknown) */
+    char reason[KILN_MAP_REASON]; /* why a flag is missing ("" when none is); UTF-8, NUL-terminated */
+} KilnMapFog; /* 208 bytes */
+
+typedef struct KilnMapReveal {
+    uint32_t size;     /* sizeof(KilnMapReveal) */
+    uint32_t reserved; /* 0 */
+    uint64_t session;  /* the client session it is for; 0 = the one when Kiln acts */
+    double x, z;       /* the disc's centre: world metres (x east, z north; finite) */
+    double radius;     /* metres: > 0 and <= KILN_MAP_REVEAL_RADIUS_MAX */
+} KilnMapReveal; /* 40 bytes */
+
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
@@ -239,6 +306,45 @@ typedef struct KilnMapApi {
      * says what happened. */
     KilnResult(KILN_CALL* request)(KilnOwner owner, const KilnMapRequest* req, KilnMapDoneFn done, void* user,
                                    uint64_t* id);
+
+    /* ---- v3 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMapApi, zoom_steps) + sizeof(void*) ---- */
+    /* The explored map as the last UI frame saw it, and what this build takes (out->size set first; the first use as
+     * view()'s). KILN_OK also without a client world (flags without KILN_MAP_FOG_PRESENT). INVALID_ARGUMENT: out null or
+     * smaller than KilnMapFog. UNAVAILABLE: a server, map.view off (out->reason says why). Any thread. */
+    KilnResult(KILN_CALL* fog)(KilnMapFog* out);
+    /* Copies the texels of columns [column, column + width) and rows [row, row + height) (fog()'s grid) into out, one
+     * byte a texel, row by row `stride` bytes apart; texels outside the grid read 0. OK: the bytes of this moment.
+     * INVALID_ARGUMENT: out null, width or height 0 or above 4096, stride < width. UNAVAILABLE: a server or map.fog off.
+     * NOT_FOUND: no explored map now (no client world). WRONG_THREAD: not the game's main thread. INTERNAL: the read
+     * faulted (map.fog goes off for the session; kiln.log says why). */
+    KilnResult(KILN_CALL* fog_read)(uint32_t column, uint32_t row, uint32_t width, uint32_t height, uint8_t* out,
+                                    uint32_t stride);
+    /* Reveals the disc `req` names on the explored map: the player's progress, saved with the character (above). OK:
+     * *id (never 0) and done(user) comes once on the main thread after the UI frame that ended it (DONE once the
+     * game painted the disc; REFUSED with why NO_FOG, STALE_SESSION, NOT_SEEN or UNAVAILABLE), none when `owner` is
+     * retired first. INVALID_ARGUMENT: owner 0, req/done/id null, req->size too small, a non-finite centre, a radius
+     * <= 0 or above KILN_MAP_REVEAL_RADIUS_MAX. UNAVAILABLE: a server or map.fog.reveal off. WRONG_THREAD: not the
+     * game's main thread. BUFFER_TOO_SMALL: KILN_MAP_REVEALS are open. REVOKED: a retired owner. */
+    KilnResult(KILN_CALL* fog_reveal)(KilnOwner owner, const KilnMapReveal* req, KilnMapDoneFn done, void* user,
+                                      uint64_t* id);
+    /* Scales the discovery range the game paints round the local player at each step by `scale` (in
+     * [KILN_MAP_FOG_RANGE_MIN, KILN_MAP_FOG_RANGE_MAX]); 1 drops the owner's scale. The newest owner's scale wins; a
+     * retired owner's goes. INVALID_ARGUMENT: owner 0, a scale out of range or not finite. UNAVAILABLE: a server or
+     * map.fog.reveal off. REVOKED: a retired owner. Any thread. */
+    KilnResult(KILN_CALL* fog_range)(KilnOwner owner, float scale);
+    /* The map's zoom steps (above): `scales` in the order the zoom goes, from the widest view (the smallest scale) to the
+     * closest; count 0 drops the owner's list. The newest owner's list wins; written at the next frame that draws the
+     * map. INVALID_ARGUMENT: owner 0, count 1 or above KILN_MAP_ZOOM_STEPS_MAX, scales null with count > 0, a scale not
+     * finite or <= 0, scales not rising. UNAVAILABLE: a server or map.zoom off. REVOKED: a retired owner. Any thread. */
+    KilnResult(KILN_CALL* zoom_steps)(KilnOwner owner, const float* scales, uint32_t count);
+
+    /* v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member. Shared map/markers cache
+     * invalidation, guided by Worst Map (GreeneyeDS, MIT). request 0: query readiness, 1: request a rebuild of every
+     * map drawn in the next UI frame. Requests coalesce; no game pointer or memory is reached by this call. The UI
+     * hook writes the qualified build's named dirty byte on the live map-state argument before the original rebuild.
+     * Any thread. INVALID_ARGUMENT: request > 1. UNAVAILABLE: server, map.view or map.markers.refresh unavailable,
+     * its UI hook still pending, or a guarded write faulted (the capability row and kiln.log say why). */
+    KilnResult(KILN_CALL* invalidate_markers)(uint32_t request);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -250,8 +356,17 @@ static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_
                   offsetof(KilnMapView, viewport_x) == 92 && offsetof(KilnMapView, hud_screen) == 120,
               "KilnMapView v1 layout");
 static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
-static_assert(sizeof(KilnMapApi) == 32 && offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24,
-              "KilnMapApi v2 layout");
+static_assert(offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24, "KilnMapApi v2 layout");
+static_assert(sizeof(KilnMapApi) == 80 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
+                  offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, fog_read) == 40 &&
+                  offsetof(KilnMapApi, fog_reveal) == 48 && offsetof(KilnMapApi, fog_range) == 56 &&
+                  offsetof(KilnMapApi, zoom_steps) == 64,
+              "KilnMapApi v3 layout");
+static_assert(sizeof(KilnMapFog) == 208 && offsetof(KilnMapFog, texel_metres) == 16 && offsetof(KilnMapFog, width) == 24 &&
+                  offsetof(KilnMapFog, range_scale) == 36 && offsetof(KilnMapFog, reason) == 48,
+              "KilnMapFog v3 layout");
+static_assert(sizeof(KilnMapReveal) == 40 && offsetof(KilnMapReveal, x) == 16 && offsetof(KilnMapReveal, radius) == 32,
+              "KilnMapReveal v3 layout");
 static_assert(sizeof(KilnMapState) == 216 && offsetof(KilnMapState, generation) == 24 &&
                   offsetof(KilnMapState, screen) == 32 && offsetof(KilnMapState, reason) == 48 &&
                   offsetof(KilnMapState, zoom_step) == 208,

@@ -3,8 +3,19 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_MARKERS_MAP_ROWS_MAX: u32 = 1024;
+pub const KILN_MARKERS_MAP_RULES_MAX: u32 = 256;
 pub const KILN_MARKERS_MAP_SERVICE: &[u8] = b"kiln.markers.map\0";
-pub const KILN_MARKERS_MAP_VERSION: u32 = 1;
+pub const KILN_MARKERS_MAP_VERSION: u32 = 2;
+pub const KILN_MARKER_GAME_COMPLETED: i32 = 3;
+pub const KILN_MARKER_GAME_HIDDEN: i32 = 0;
+pub const KILN_MARKER_GAME_HIDE: i32 = 1;
+pub const KILN_MARKER_GAME_HINT: i32 = 1;
+pub const KILN_MARKER_GAME_RETYPE: i32 = 3;
+pub const KILN_MARKER_GAME_ROW_REMOVED: i32 = 1;
+pub const KILN_MARKER_GAME_ROW_RETYPED: i32 = 2;
+pub const KILN_MARKER_GAME_ROW_SHOWN: i32 = 4;
+pub const KILN_MARKER_GAME_SHOW: i32 = 2;
+pub const KILN_MARKER_GAME_VISIBLE: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -21,7 +32,30 @@ pub struct KilnMarkerMapRow {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMarkerGameRule {
+    pub size: u32,
+    pub action: u32,
+    pub r#type: u32,
+    pub value: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMarkerGameRow {
+    pub size: u32,
+    pub r#type: u32,
+    pub shown_type: u32,
+    pub visibility: u32,
+    pub flags: u32,
+    pub loca_id: u32,
+    pub position: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMarkersMapApi {
     pub header: KilnServiceHeader,
     pub rows: Option<unsafe extern "C" fn(*mut KilnMarkerMapRow, u32, *mut u32, *mut u64) -> KilnResult>,
+    pub set_game_rules: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerGameRule, u32) -> KilnResult>,
+    pub game_rows: Option<unsafe extern "C" fn(*mut KilnMarkerGameRow, u32, *mut u32, *mut u64) -> KilnResult>,
 }

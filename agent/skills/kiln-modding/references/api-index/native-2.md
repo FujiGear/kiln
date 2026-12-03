@@ -348,10 +348,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 32 bytes
+### KilnMapApi — 80 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
+- kiln_map.h `KilnMapApi.fog` @32 `upcoming` — v3 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMapApi, zoom_steps) + sizeof(void*) ---- The...
+- kiln_map.h `KilnMapApi.fog_read` @40 `upcoming` — Copies the texels of columns [column, column + width) and rows [row, row + height) (fog()'s grid) into...
+- kiln_map.h `KilnMapApi.fog_reveal` @48 `upcoming` — Reveals the disc 'req' names on the explored map: the player's progress, saved with the character (above).
+- kiln_map.h `KilnMapApi.fog_range` @56 `upcoming` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
+- kiln_map.h `KilnMapApi.zoom_steps` @64 `upcoming` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
+- kiln_map.h `KilnMapApi.invalidate_markers` @72 `upcoming` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes
@@ -386,8 +392,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_lab.h `KilnMarkersLabApi.create_raw` @24 `0.2.17` — The game's immediate create on the server world with requested_id (0: the engine picks one), the template...
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
-### KilnMarkersMapApi — 16 bytes
+### KilnMarkersMapApi — 32 bytes
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
+- kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `upcoming` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
+- kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `upcoming` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes
@@ -477,12 +485,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
-
-## services/kiln_pins.h — service `kiln.pins`
-### KilnPinsApi — 56 bytes
-- kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
-- kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
-- kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
-- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
-- kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
-- kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`

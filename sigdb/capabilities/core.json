@@ -4316,21 +4316,169 @@
           "literals": [
             "native/core/src/services/ui_map.cpp:465 1 (the zoom buttons' step mode)"
           ]
+        },
+        {
+          "what": "a mod's zoom steps (kiln.map v3 zoom_steps): a window of the list written into the view's steps, its count byte and the step index, slid by one at the window's ends; the game's own steps written back when the list goes",
+          "at": "native/core/src/services/ui_map_native.cpp:216-220",
+          "via": [
+            "@ui/MapZoomStep.fields",
+            "ui/MapCanvasDraw"
+          ],
+          "constants": [
+            "map/view.steps",
+            "map/view.step_count",
+            "map/view.zoom_index"
+          ],
+          "literals": [
+            "native/core/src/services/ui_map_native.h:1 the steps are f32 and the count a byte (the view's own widths)"
+          ]
         }
       ],
       "api": [
         "Map.CenterOn",
-        "Map.State"
+        "Map.State",
+        "Map.SetZoomSteps"
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json:52",
         "sigdb/symbols/client.d/map-control.json:291",
         "native/core/src/services/ui_map.cpp:436-471",
         "native/core/src/services/ui_map.cpp:871-903",
-        "native/core/tests/map_control_sigdb_test.py:277-310"
+        "native/core/tests/map_control_sigdb_test.py:277-310",
+        "native/core/src/services/ui_map_native.cpp:368-423"
       ],
       "confidence": "checked",
-      "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612 with their measured fields."
+      "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612 with their measured fields. Since 0.2.0-dev.32.13 also Map.SetZoomSteps (gel-native-map): Worst Map's sliding window as a mechanism; the room is map/view.step_count's measured byte."
+    },
+    "map.fog": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "rules/client.FogDiscover",
+          "@map/FogDiscover.head",
+          "@map/FogDiscover.tile"
+        ],
+        "constants": [
+          "map/fog.tiles",
+          "map/fog.depth",
+          "map/fog.edge_shift",
+          "map/fog.tile_shift",
+          "map/fog.texels"
+        ]
+      },
+      "api": [
+        "MapFog.Read",
+        "MapFog.Grid",
+        "MapFog.CanRead"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:60",
+        "native/core/src/services/ui_map_native.cpp:133-161",
+        "native/core/src/services/ui_map_native.cpp:505-531",
+        "native/core/tests/map_native_sigdb_test.py:117-135"
+      ],
+      "confidence": "checked",
+      "note": "The client world's FogOfWar (ECS system data, found by name through the worldinfo singleton): its header (width, depth, tile counts, texel block) read per build from FogDiscover's own code, the tiles read under guards on the main thread. Read only. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). Qualified for clients 26430625, 27054636, 27063612 with their measured values."
+    },
+    "map.fog.reveal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "map.fog"
+        ],
+        "symbols": [
+          "rules/client.FogDiscover",
+          "@map/FogDiscover.head"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/client.FogDiscover",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_native.cpp:174-205"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the explored map: the range the game's discover paints round the local player scaled (fog_range), and one queued disc painted by a call of the game's own discover on the same object after the game's call (fog_reveal); the game marks, uploads and saves the tiles with the character",
+          "via": [
+            "rules/client.FogDiscover"
+          ],
+          "at": "native/core/src/services/ui_map_native.cpp:174-205"
+        }
+      ],
+      "api": [
+        "MapFog.Reveal",
+        "MapFog.ScaleDiscoveryRange",
+        "MapFog.CanReveal"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:114",
+        "native/core/tests/map_native_sigdb_test.py:117-128",
+        "docs/re/creative-mode-146.md:1"
+      ],
+      "confidence": "checked",
+      "note": "Player progress: the reveal is permanent (the game has no un-explore) and kept only on the client (no server copy). Each reveal is logged with its owner. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT)."
+    },
+    "map.markers.refresh": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "ui/MapRebuildMarkers",
+          "@map/MarkerCacheDirty"
+        ],
+        "constants": [
+          "map/cache.dirty",
+          "map/cache.dirty_value"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapRebuildMarkers",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_native.cpp:1"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the live map-state dirty byte before the original marker-layer rebuild, once per requested presentation revision and UI frame, without keeping game pointers",
+          "constants": [
+            "map/cache.dirty",
+            "map/cache.dirty_value"
+          ],
+          "at": "native/core/src/services/ui_map_native.cpp:1"
+        }
+      ],
+      "api": [
+        "KilnMapApi.invalidate_markers"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:1",
+        "native/core/tests/ui_map_native_test.inc:1"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.13. Shared native map/markers invalidation. Guided by Worst Map RefreshMapMarkers and RebuildPinListsHook (GreeneyeDS, MIT). Qualified per build; failed writes lower the row."
     },
     "map.hover": {
       "kind": "sigdb-feature",

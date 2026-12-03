@@ -1072,6 +1072,12 @@ internal static partial class KilnApis
         "P:Kiln.Items.UpgradeAvailable=items.gear.upgrade", // Can("items.gear.upgrade")
         "P:Kiln.Knowledge.Available=kiln.knowledge", // KnowledgeNative.T != null: Services.Get("kiln.knowledge")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
+        "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
+        "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
+        "P:Kiln.MapFog.CanReveal=map.fog.reveal", // [CapabilityGuard("map.fog.reveal")]
+        "P:Kiln.MapGameMarkers.Available=markers.game_rows", // [CapabilityGuard("markers.game_rows")]
+        "P:Kiln.MapGameMarkers.CanShowHidden=markers.game_hidden,markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.game_hidden")]
+        "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
         "P:Kiln.MarkersLab.Available=kiln.markers.lab", // T != null: Services.Get("kiln.markers.lab")
         "P:Kiln.NativeTaming.Available=taming.native", // Available(): Is("taming.native")
         "P:Kiln.NoClip.Available=rules.noclip", // Is("rules.noclip")

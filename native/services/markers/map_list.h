@@ -72,6 +72,9 @@ struct Appended {
 
 // Admission room, including a previous append's replaceable tail. The same guards as append_rows (under its caller's SEH).
 ListState read_append_room(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t* count, uint64_t* room);
+// Whether the list's last rows are exactly the ones the last append wrote (append_rows' own test, without writing):
+// kiln.markers.map v2's rules then know where the game's rows end. `count` is the list's count (read_list's).
+bool tail_is_ours(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t count);
 
 // Appends up to n rows (the guards first). When the list still ends with exactly our previous rows (the game did not
 // clear it in between), they are replaced in place instead of appended again. Returns the rows written; *state says

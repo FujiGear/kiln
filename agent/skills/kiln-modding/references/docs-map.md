@@ -270,7 +270,7 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | What survives a game update: the stable, advanced and native tiers; `"native": true` | `modding/tiers.md` |
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
-| World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+); dev.32.12+ the game's own marker under the cursor (`MapView.GameMarker`) | `services/map.md` |
+| World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+); dev.32.12+ the game's own marker under the cursor (`MapView.GameMarker`); the explored map (fog), more zoom steps, hiding/re-typing/showing the game's own map markers (dev.32.13+) | `services/map.md` |
 | Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`, KILNX032); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
 | A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets` | `modding/registries/declared.md` |
 | Running-world state through the Gate | `services/worldstate.md` |

@@ -186,6 +186,9 @@ struct Env {
     // map-178-center: the map's own focus fn(view, point, cursor) (ui/MapViewFocus; point: 2 floats, the map's metres)
     // under a structured-exception guard; false = it faulted.
     bool (*call_map_focus)(uintptr_t fn, uintptr_t view, const float* point, bool cursor) = nullptr;
+    // kiln.map v3: the game's FogDiscover fn(fow, xz, range) (the next of Kiln's link: the game's own code) under a
+    // structured-exception guard; false = it faulted.
+    bool (*call_fog)(uintptr_t fn, uintptr_t fow, const float* xz, float range) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -193,6 +196,30 @@ const KilnUiChestApi* chest_table();
 const KilnMapApi* map_table();
 void map_reset_for_tests();  // reset_for_tests() and the map's own state (host tests only)
 void map_owner_retired(KilnOwner owner);  // kiln.map v2: its requests go without a call
+// kiln.map v3 (ui_map_native.cpp, 0.2.0-dev.32.13, lane gel-native-map): the explored map and the zoom steps.
+struct MapZoomFields {  // the view block's zoom fields (sigdb map.zoom, ui_map.cpp's ZoomLayout)
+    int64_t step_count = 0, steps = 0, index = 0;
+    uint32_t room = 0;  // scales the view has room for
+};
+bool map_native_ensure();     // ui_map.cpp's map_ensure (the plan; the hooks wait for the tick)
+bool map_installed();         // the hooks are in (the tick ran the installer and it took)
+uint32_t map_zoom_room();     // map.zoom's room for scales now, 0 off
+void map_native_plan();       // plan_map, after the control's plan
+void map_native_hook();       // install_map, after the control's mids
+void map_native_frame_begin(); // GameUiFrame: the marker-cache revision this frame must show
+void map_native_frame_end();   // only a frame that reached the cache rebuild consumes the revision
+KilnResult KILN_CALL map_invalidate_markers(uint32_t request);
+void map_native_tick(bool installed);  // every post-frame UI tick after the install (the main thread)
+void map_native_draw(uintptr_t view, const MapZoomFields& f);  // MapCanvasDraw after the game drew the map
+void map_native_owner_retired(KilnOwner owner);
+void map_native_reset_for_tests();
+KilnResult KILN_CALL map_fog(KilnMapFog* out);
+KilnResult KILN_CALL map_fog_read(uint32_t column, uint32_t row, uint32_t width, uint32_t height, uint8_t* out,
+                                  uint32_t stride);
+KilnResult KILN_CALL map_fog_reveal(KilnOwner owner, const KilnMapReveal* req, KilnMapDoneFn done, void* user,
+                                    uint64_t* id);
+KilnResult KILN_CALL map_fog_range(KilnOwner owner, float scale);
+KilnResult KILN_CALL map_zoom_steps(KilnOwner owner, const float* scales, uint32_t count);
 const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();

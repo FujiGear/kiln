@@ -730,6 +730,6 @@ public sealed class AbiTests
         Assert.Equal(16, (int)Marshal.OffsetOf<MapNative.MarkerRow>(nameof(MapNative.MarkerRow.X)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.MarkerRow>("Owner"));
         Assert.Equal(105, (int)Marshal.OffsetOf<MapNative.MarkerRow>("Key"));
-        Assert.Equal(16, sizeof(MapNative.MarkersTable));
+        Assert.Equal(32, sizeof(MapNative.MarkersTable));  // with v2's two members (MapFogTests)
     }
 }

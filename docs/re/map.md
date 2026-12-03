@@ -749,3 +749,82 @@ hovered marker (its `MarkerTitleTextHook` and `MapHoveredIcon` export: position 
 That the tooltip entry is set in every frame the hover card shows (a pad-driven map has no mouse hover); that the
 attention record and the special list's entries carry the same fields as the list's (they share the MapEntry shape in the
 hit test, which reads the same offsets); the height the game keeps for each marker kind (a pin set on the map may keep 0).
+## 11. The explored map, zoom steps and hidden markers (0.2.0-dev.32.13, lane gel-native-map; clients 26430625, 27054636, 27063612, static only)
+
+Guided by Worst Map (GreeneyeDS, `worst-map-mod-enshrouded`, MIT): its fog reader (`IsPositionExploredByCharacter`), its
+reveal and range hook on the discover (`FogRevealHook`), its zoom-step window (`ApplyMapZoomSteps`) and its patch of the
+marker list's fill (patch site 1). Kiln read the same places again on the three measured clients and pinned each one in
+`sigdb/symbols/client.d/map-native.json`; `native/core/tests/map_native_sigdb_test.py` checks them on every build. No
+running client was used.
+
+### The explored map **[dis]**
+- The object is the client world's ECS system data `FogOfWar` (docs/re/creative-mode-146.md Part 3 section 1): the map's
+  size in metres (`map/fog.depth`: the north extent, a float), the tile counts (`map/fog.tiles`, two u32) and the texel
+  block (`map/fog.texels`, a pointer). Kiln reads these offsets from `FogDiscover`'s own code per build (`@map/FogDiscover.head`:
+  the loads of the tile counts and the depth; `@map/FogDiscover.tile`: the tile index, `edge_shift` and `tile_shift`, the
+  block load), not from compiled-in values; all three builds measure 8, 4, 5, 10, 0x18.
+- A tile is `2^edge_shift` (32) texels a side, `2^tile_shift` (1 KiB) bytes, one byte a texel (0 unexplored .. 255,
+  painted with soft edges), tiles row by row. The texel's side is `1 / map/FogTexelScale` metres (the discover's own
+  `0.125` in `.rdata`: 8 m). Texel column = `x / 8`, row = `(depth - z) / 8`: row 0 is the north edge.
+- `FogDiscover(FogOfWar*, const float2* xz, float range)` has one caller, the `fog_of_war` system, once a client step for
+  the local player; `range` is a diameter. Tiles once painted stay painted and the client saves them with the character
+  ("[fog_of_war]" log lines): **the explored map is the player's progress, on the client only**; a dedicated server has
+  no `FogOfWar`.
+- What Kiln does with it (`MapFog`): reads the header at kiln.ui's UI tick and copies tiles on the main thread under
+  guards; for a reveal and the range, a raw link (innermost) on `FogDiscover` scales the range and, after the game's own
+  call, calls the game's discover once more on the same object for one queued disc (range = 2 x radius). The game marks,
+  uploads and saves the tiles; Kiln writes nothing into `FogOfWar`.
+
+### Zoom steps **[dis]**
+- The map's view block (section 9) holds the zoom scales (`map/view.steps`, f32), their count (`map/view.step_count`, a
+  byte; room for 5 scales on the measured builds) and the index behind a pointer (`map/view.zoom_index`). The game's own
+  scales are 16, 8, 4, 2 (the list runs down).
+- What Kiln does with it (`Map.SetZoomSteps`): in its MapCanvasDraw link it keeps the game's own scales, writes a window
+  of the mod's list into the steps in the game's order with the count, and slides the window by one when the index
+  reaches its first or last step and the list has more, moving the index with it so the zoom stays (Worst Map's sliding
+  window). The game's scales and count go back when the list goes.
+
+### Hidden markers **[dis]**
+- `replicate_map_markers_for_ui` fills the map's normal list from the client's markers. For a marker with a visibility
+  component it tests the visibility and skips a Hidden one (`markers/ReplicateHiddenTest`: `mov rax, [rsp + x]`; `test
+  rax, rax`; `je` (no visibility component); `cmp byte [rax], 0`; `je` (Hidden)); a marker without one takes the first
+  `je` to the fill, which copies the entry's visibility byte as it is.
+- What Kiln does with it (`MapGameMarkerRule.Show`, feature `markers.game_hidden`): a mid on the test's first instruction
+  (5 bytes, nothing branches into it), active only while a Show rule is set, sends every marker down the no-visibility
+  path (rip = the site + 10 + `markers/replicate.no_state`, the first `je`'s target), so hidden markers are listed with
+  visibility Hidden (0); after the step kiln-markers keeps only the Show types' hidden rows and gives them the rule's
+  visibility. The game's other uses of the visibility (the compass, the world labels, the other lists) are not touched.
+
+### Shared marker-layer invalidation and visibility (review-gel-native-map) **[dis] [host]**
+
+Worst Map supplies the reference (`RefreshMapMarkers`, `RebuildPinListsHook`, the canonical rebuild prologue and its
+unique tail, `fnDrawPinTail`, `GameShowsMarker`): no additional REA or runtime client was used. The rebuild entry is
+`0xda4770` / `0xdbdc70` / `0xdbdb60` on clients 26430625 / 27054636 / 27063612. Its own dirty-byte set and test agree on
+`map/cache.dirty` (all three: `0xc1b4`); `map/cache.dirty_value` is captured from its set (1). Setting that byte on the
+live argument before the original makes it rebuild even at an unchanged list count. Kiln uses this one-byte mechanism,
+not a kept map pointer or Worst Map's additional map-state reset. `map.markers.refresh` qualifies both names per build.
+
+The optional `KilnMapApi.invalidate_markers` tail (since 0.2.0-dev.32.13) queries readiness or requests a revision. Every
+map drawn in a pending UI frame receives the named byte; the revision is consumed only after a rebuild was reached.
+kiln-markers requests this after a changed rule presentation, including restoration after clear/unload; unchanged looks
+are not invalidated every step. A missing/unqualified name, failed hook or guarded write fault refuses rule writes and
+is visible in `markers.game_rules` / `map.markers.refresh`. The read-only rows have an independent guard.
+
+`markers.game_visibility` qualifies named game bytes in public-ordinal order. Hidden is captured at the replicate's
+skip test, Hint at Worst Map's pin tail, Visible at the replicate's entry default, and Completed at the reference's
+marker-icon draw reader. All four are captured from each executable and pinned in its measured-build record. `GameVisibility` translates both writes and snapshots; an unresolved,
+duplicate or unknown byte refuses before any write. A host build with deliberately different game bytes covers both
+directions. Source-row and presentation caches clear on a new client world or UI object, and mark/drop versus check/set
+share the same owner mutex. No game enum number or refresh offset is compiled into this runtime path.
+
+### Not proven without a game client
+That the invalidation updates every open-map icon and tooltip on the next frame, and a reveal's tiles upload and draw at once and save with the character as the game's own discover's do; how a
+scaled range looks while walking; that the zoom window's slide feels like the game's own step at the ends; that a hidden
+marker Shown as Hint or Visible draws and tooltips as the game's own markers of that visibility; the list's 1024-entry
+room with every hidden marker listed.
+
+### Not covered (Worst Map shows them, Kiln does not have them yet)
+Drawing into the map's own layer under its icons (its canvas sub-layers), a minimap on the map's renderer, the map's
+texture budget at closer zooms (`RaiseMapTextureBudget`), the pan clamp (Worst Map's pattern matches client 26430625
+only), the terrain-draw skip, the explored map's colour and alpha (its two mid sites were found on the three builds but
+need a colour API first), and the game's other marker lists (labels, special markers).

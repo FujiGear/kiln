@@ -96,6 +96,10 @@ echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/map_hits_test.cpp" "$src/map_hits.cpp" -o "$out/map_hits_test"
 "$out/map_hits_test"
+# kiln.markers.map v2: the rules on the game's own map rows (lane gel-native-map)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
+  "$here/game_rows_test.cpp" "$src/game_rows.cpp" -o "$out/game_rows_test"
+"$out/game_rows_test"
 
 # Read-only static input files: neither executable is ever launched (no Wine).
 fail=0

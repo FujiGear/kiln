@@ -575,6 +575,136 @@
       ],
       "confidence": "checked",
       "note": "a probe only: on a build where the game itself drops a create of an unknown template, kiln.net says so in its log; nothing is hooked or written"
+    },
+    "markers.game_rows": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "markers.client_map",
+          "markers.client_map_steps",
+          "markers.game_visibility"
+        ],
+        "constants": [
+          "markers/entry.tag"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's own rows of the native map list after each client step, by the mods' rules: HIDE and unkept hidden rows taken out (the kept rows compacted, Kiln's rows moved down behind them, the count lowered), RETYPE's type id written, SHOW's visibility byte written",
+          "constants": [
+            "markers/entry.type",
+            "markers/entry.visibility",
+            "markers/entry.size",
+            "markers/main.count"
+          ],
+          "at": "native/services/markers/game_rows.cpp:103-144"
+        }
+      ],
+      "api": [
+        "MapGameMarkers.SetRules",
+        "MapGameMarkers.Current"
+      ],
+      "evidence": [
+        "native/services/markers/surfaces.cpp:523-557",
+        "native/services/markers/surfaces.cpp:591-629",
+        "native/core/abi/services/kiln_markers_map.h:15-29"
+      ],
+      "confidence": "checked",
+      "note": "kiln.markers.map v2 (0.2.0-dev.32.13, gel-native-map). Nothing saved, nothing in the world changes: the game rewrites the list at its next step and the rules apply again. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). A dedicated server reports it wrong-side."
+    },
+    "markers.game_hidden": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "markers.game_rows"
+        ],
+        "symbols": [
+          "markers/ReplicateHiddenTest"
+        ],
+        "constants": [
+          "markers/replicate.no_state"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "markers/ReplicateHiddenTest",
+          "mode": "steer",
+          "at": "native/services/markers/surfaces.cpp:512-515"
+        }
+      ],
+      "api": [
+        "MapGameMarkers.CanShowHidden",
+        "MapGameMarkerRule.Show"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:140",
+        "native/core/tests/map_native_sigdb_test.py:137-153"
+      ],
+      "confidence": "checked",
+      "note": "A mid at replicate_map_markers_for_ui's hidden test, active only while a SHOW rule is set: a hidden marker goes down the game's own path for a marker without visibility, so the list gets it with visibility Hidden and markers.game_rows keeps only the SHOW types' rows. kiln-markers reports the row unavailable on a build the feature is not qualified for. Guided by Worst Map's patch site 1 (GreeneyeDS, worst-map-mod-enshrouded, MIT)."
+    },
+    "markers.game_visibility": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "markers/ReplicateHiddenTest",
+          "@markers/VisibilityHint",
+          "@markers/VisibilityVisible",
+          "markers/MapIconDraw",
+          "@markers/VisibilityCompleted"
+        ],
+        "constants": [
+          "markers/visibility.hidden",
+          "markers/visibility.hint",
+          "markers/visibility.visible",
+          "markers/visibility.completed"
+        ]
+      },
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:1"
+      ],
+      "confidence": "checked",
+      "note": "Named, per-build game visibility translation. Guided by Worst Map (GreeneyeDS, MIT); public ordinals never go into game memory without translation."
+    },
+    "markers.game_rules": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "markers.game_rows",
+          "map.markers.refresh"
+        ]
+      },
+      "api": [
+        "MapGameMarkers.SetRules",
+        "MapGameMarkers.RulesAvailable"
+      ],
+      "evidence": [
+        "native/services/markers/surfaces.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.13. All rule changes need the shared map-layer invalidation and owner-retirement subscription. Without them SetRules refuses nonempty rules with a reason, including Retype; the read-only rows remain usable where their own translation is available."
     }
   }
 }

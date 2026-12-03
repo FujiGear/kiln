@@ -540,6 +540,12 @@ bool write_zoom(uintptr_t view, const ZoomRead& z, uint64_t gi) {
 // The MapCanvasDraw link after the game drew the map (UI thread, inside MapCanvas, `c` ok): the zoom step for the state,
 // and the first CENTER: checked against this screen, then the map's own focus and, with a zoom step, the buttons' writes.
 void map_draw_after(uintptr_t view, MapCollect& c) {
+    // v3: a mod's zoom steps first (ui_map_native.cpp), so this frame's state reads the step it leaves
+    if (g_ctl.zoom.load()) {
+        MapZoomFields f;
+        f.step_count = g_ctl.zl.step_count, f.steps = g_ctl.zl.steps, f.index = g_ctl.zl.index, f.room = g_ctl.zl.max_steps;
+        map_native_draw(view, f);
+    }
     ZoomRead z;
     const bool zoom_ok = g_ctl.zoom.load() && read_zoom(view, &z);
     if (zoom_ok) {
@@ -1021,7 +1027,9 @@ void hk_map_frame(void* sys10, void* p2) {
     MapCollect c;
     c.sys10 = reinterpret_cast<uintptr_t>(sys10);
     t_map = &c;
+    map_native_frame_begin();
     g_map_frame_next(sys10, p2);
+    map_native_frame_end();
     t_map = nullptr;
     publish_map(c, reinterpret_cast<uintptr_t>(sys10));
     control_after_frame(c);
@@ -1096,6 +1104,7 @@ bool plan_map() {
     g_ml = l;
     g_sites = sites;
     plan_control();
+    map_native_plan();  // v3: the explored map and the zoom steps (ui_map_native.cpp)
     return true;
 }
 
@@ -1141,6 +1150,7 @@ bool install_map(uint32_t list) {
     }
     logf(KILN_LOG_INFO, "kiln.map: the world map's view is read in each UI frame (clip %s)", g_ml.clip ? "on" : "off");
     hook_control();
+    map_native_hook();  // v3: the link on the game's discover (map.fog.reveal)
     return true;
 }
 
@@ -1148,10 +1158,17 @@ struct MapInstaller {
     MapInstaller() { set_installer(kListMap, &install_map); }
 } g_map_installer;
 
+void install_tick();
 // kiln.ui's UI tick, after the game's UI frame (the UI thread): puts the planned hooks in once. A refused install
 // (the view's links or an individual control mid) ends its queued requests UNAVAILABLE here; the others keep waiting.
 void on_map_tick(uint64_t, void*) {
-    if (g_inst.load(std::memory_order_acquire) != 1) return;
+    if (g_inst.load(std::memory_order_acquire) == 1) install_tick();
+    // v3, at every tick once installed or refused: the explored map's header, the reveals' ends (ui_map_native.cpp)
+    const int s = g_inst.load(std::memory_order_acquire);
+    if (s == 2 || s == -1) map_native_tick(s == 2);
+}
+
+void install_tick() {
     std::lock_guard lk(inst_mu());
     if (g_inst.load(std::memory_order_acquire) != 1) return;
     const bool ok = ensure_installed(kListMap);
@@ -1317,13 +1334,19 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
     }
 }
 
-const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request};
+const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request,
+                               &map_fog, &map_fog_read, &map_fog_reveal, &map_fog_range, &map_zoom_steps,
+                               &map_invalidate_markers};
 
 }  // namespace
 
 const KilnMapApi* map_table() { return &g_map_api; }
+bool map_native_ensure() { return map_ensure(); }
+bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
+uint32_t map_zoom_room() { return g_ctl.zoom.load() ? g_ctl.zl.max_steps : 0; }
 
 void map_owner_retired(KilnOwner owner) {
+    map_native_owner_retired(owner);  // v3: its reveals, discovery range and zoom steps
     std::lock_guard lk(ctl_mu());
     for (Req& q : g_reqs)
         if (q.owner == owner) q.ended = true;  // without a call
@@ -1335,6 +1358,7 @@ void map_owner_retired(KilnOwner owner) {
 
 void map_reset_for_tests() {
     reset_for_tests();
+    map_native_reset_for_tests();
     g_ml = MapLayout{};
     g_map_frame_next = nullptr;
     g_map_draw_next = nullptr;

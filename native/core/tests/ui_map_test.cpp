@@ -28,6 +28,7 @@
 #include "../src/services/ui_native_tints.cpp"
 #include "../src/services/ui_native_chest.cpp"
 #include "../src/services/ui_map.cpp"
+#include "../src/services/ui_map_native.cpp"
 
 using namespace kiln::uivalues;
 
@@ -494,6 +495,7 @@ void unmeasured_layout() {
 }
 
 #include "ui_map_control_test.inc"
+#include "ui_map_native_test.inc"
 
 // ---- map.hover (ge-map-bits, 0.2.0-dev.32.12): the game's own marker under the cursor ----
 // The game's MapCanvas is faked as one UI frame: the map's draw, then the mid at the hover-card entry (rcx = the map
@@ -741,6 +743,7 @@ int main() {
     install_on_the_ui_tick();
     ctl::run();
     hov::run();
+    nat::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

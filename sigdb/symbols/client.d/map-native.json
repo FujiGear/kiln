@@ -1,0 +1,336 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map v3 and kiln.markers.map v2 (0.2.0-dev.32.13, lane gel-native-map): the explored map (fog of war) read, revealed and its discovery range scaled; the game's own map markers shown, hidden and re-typed. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT): its fog read (map_key_panel.cpp IsPositionExploredByCharacter), its discover link (FogRevealHook) and its replicate patch site 1 (patches.h); Kiln reads the layout from the game's own code per build instead of compiled-in offsets, links instead of byte patches. Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/creative-mode-146.md Part 3 section 1 (FogOfWar, FogDiscover), docs/re/map.md \"The explored map\" and \"Hidden markers\"; proofs: native/core/tests/map_native_sigdb_test.py.",
+  "symbols": {
+    "@map/FogDiscover.head": {
+      "comment": "FogDiscover's head (26430625 0x3a278f, 27054636 0x3a708f, 27063612 0x3a708f): rdi = the FogOfWar's two tile counts {x, z} as one u64 (map/fog.tiles), xmm0 = the texels per metre (map/FogTexelScale, a float in .rdata: 0.125 on the measured builds, one texel per 8 m), xmm8 = the map's depth in metres (map/fog.depth) minus the point's z: texel row 0 is the north edge.",
+      "find": [
+        {
+          "pattern": "48 8B 79 {map/fog.tiles:d8} 4C 8B F1 F3 0F 10 05 {map/FogTexelScale:rel32} 44 8B CF 0F 29 7C 24 60 4C 8B D7 49 C1 EA 20 0F 28 FA F3 0F 59 F8 44 8D 47 FF 41 8B C2 44 0F 29 44 24 50 0F 57 D2 F3 44 0F 10 41 {map/fog.depth:d8} F3 44 0F 5C 42 04",
+          "scope": {
+            "symbol": "rules/client.FogDiscover",
+            "size": 96
+          }
+        }
+      ]
+    },
+    "@map/FogDiscover.tile": {
+      "comment": "FogDiscover's tile loop (26430625 0x3a28f9, 27054636 0x3a71f9, 27063612 0x3a71f9): the tile's index row * tiles.x + column (imul [fow + map/fog.tiles]), its first texel column << map/fog.edge_shift (32 texels a side), the tile's bytes at index << map/fog.tile_shift (1 KiB, one byte a texel) from the texel block's pointer (fow + map/fog.texels), then the circle painter.",
+      "find": [
+        {
+          "pattern": "41 0F AF 4E {map/fog.tiles:d8} 8B D5 C1 E2 {map/fog.edge_shift:d8} 41 0F 28 D9 49 0B D4 F3 0F 11 7C 24 28 4C 8B C2 F3 44 0F 11 44 24 20 49 C1 E8 20 03 CD 48 C1 E1 {map/fog.tile_shift:d8} 49 03 4E {map/fog.texels:d8} E8",
+          "scope": {
+            "symbol": "rules/client.FogDiscover",
+            "size": 512
+          }
+        }
+      ]
+    },
+    "markers/ReplicateHiddenTest": {
+      "comment": "replicate_map_markers_for_ui's hidden-marker test (26430625 0x316290, 27054636 0x319760, 27063612 0x319760): rax = the marker's visibility component; none: je markers/replicate.no_state to the entry's fill (the game's own path for a marker without visibility, which shows it); else cmp byte [rax], 0 (Hidden) and je past the marker. kiln.markers' mid at the first instruction (mov rax, [rsp + 0x58]: 5 bytes, no branch into it) sends a marker on the no-visibility path while a Show rule is set; the entry then takes the visibility byte 0 (Hidden) at the fill's own visibility copy, and kiln.markers keeps only the rows of the shown types. Worst Map's patch site 1 NOPs the second je instead.",
+      "find": [
+        {
+          "pattern": "48 8B 44 24 58 48 85 C0 74 {markers/replicate.no_state:d8} 80 38 {markers/visibility.hidden:d8} 0F 84 ?? ?? 00 00 48 8B 44 24 50"
+        }
+      ]
+    },
+    "ui/MapRebuildMarkers": {
+      "comment": "Worst Map RebuildPinListsHook / kCanonicalRebuildPinListsPrologue and fnRebuildPinListsTail. The same function entry on clients 26430625 (0xda4770), 27054636 (0xdbdc70), 27063612 (0xdbdb60). Its argument is the live map state; no pointer is kept across frames.",
+      "find": [
+        {
+          "pattern": "40 55 41 54 41 55 48 8D 6C 24 F0 48 81 EC 10 01 00 00 48 8B 05 ?? ?? ?? ?? 4C 8B E9 48 8B 90 D0 00 00 00 48 8B 02 48 85 C0 75 05 45 33 E4 EB 04"
+        }
+      ]
+    },
+    "@map/MarkerCacheDirty": {
+      "comment": "The rebuild itself sets and tests its dirty byte. Setting this byte before the original makes it rebuild even at an unchanged list count. Worst Map RefreshMapMarkers uses this same byte. Both offsets must agree; the set value is captured, not compiled into Kiln.",
+      "find": [
+        {
+          "pattern": "41 C6 85 {map/cache.dirty:d32} {map/cache.dirty_value:d8} 49 8D 8C 24 ?? ?? ?? ?? 41 80 BD {map/cache.dirty:d32} 00",
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 512
+          }
+        }
+      ]
+    },
+    "@markers/VisibilityHint": {
+      "comment": "Worst Map fnDrawPinTail: the game tests the entry visibility against Hint. Same unique tail on the three qualified clients; the visibility field votes with the existing entry layout.",
+      "find": [
+        {
+          "pattern": "48 8B 7A 08 4C 8B F2 4C 8B 7A 10 4C 8B E9 44 0F 29 B4 24 B0 02 00 00 44 0F 29 BC 24 A0 02 00 00 80 7F {markers/entry.visibility:d8} {markers/visibility.hint:d8}"
+        }
+      ]
+    },
+    "@markers/VisibilityVisible": {
+      "comment": "The replicate default entry visibility (Visible) at the same writes already guarded by @markers/Entry. Worst Map names the same enum in GameShowsMarker / MarkerNotDiscovered.",
+      "find": [
+        {
+          "pattern": "89 46 {markers/entry.tag:d8} 0F 10 07 0F 11 46 {markers/entry.position:d8} F2 0F 10 4F 10 F2 0F 11 4E {markers/entry.z:d8} C6 46 {markers/entry.visibility:d8} {markers/visibility.visible:d8} 4C 8B 54 24"
+        }
+      ]
+    },
+    "@markers/VisibilityCompleted": {
+      "comment": "Worst Map DrawWorldMapMarkerIconHook / fnDrawWorldMapMarkerIconTail names markers/MapIconDraw. The game reads the entry visibility as Completed at 26430625 0xd7ad10, 27054636 0xd94170, 27063612 0xd94060. Capture both the field (voting with the entry and Hint probes) and the game byte, not a fixed ordinal.",
+      "find": [
+        {
+          "pattern": "F3 44 0F 10 44 24 28 41 80 7E {markers/entry.visibility:d8} {markers/visibility.completed:d8} 4C 8B B4 24 78 02 00 00 0F 85",
+          "scope": {
+            "symbol": "markers/MapIconDraw",
+            "size": 4096
+          }
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/fog.tiles": {
+      "min_votes": 2
+    },
+    "map/fog.depth": {
+      "min_votes": 1
+    },
+    "map/fog.edge_shift": {
+      "min_votes": 1
+    },
+    "map/fog.tile_shift": {
+      "min_votes": 1
+    },
+    "map/fog.texels": {
+      "min_votes": 1
+    },
+    "markers/replicate.no_state": {
+      "min_votes": 1
+    },
+    "map/cache.dirty": {
+      "min_votes": 2
+    },
+    "map/cache.dirty_value": {
+      "min_votes": 1
+    },
+    "markers/visibility.hidden": {
+      "min_votes": 1
+    },
+    "markers/visibility.hint": {
+      "min_votes": 1
+    },
+    "markers/visibility.visible": {
+      "min_votes": 1
+    },
+    "markers/visibility.completed": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "map.fog": {
+      "symbols": [
+        "rules/client.FogDiscover",
+        "@map/FogDiscover.head",
+        "@map/FogDiscover.tile"
+      ],
+      "constants": [
+        "map/fog.tiles",
+        "map/fog.depth",
+        "map/fog.edge_shift",
+        "map/fog.tile_shift",
+        "map/fog.texels"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/fog.tiles": 8,
+              "map/fog.depth": 4,
+              "map/fog.edge_shift": 5,
+              "map/fog.tile_shift": 10,
+              "map/fog.texels": 24
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/fog.tiles": 8,
+              "map/fog.depth": 4,
+              "map/fog.edge_shift": 5,
+              "map/fog.tile_shift": 10,
+              "map/fog.texels": 24
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/fog.tiles": 8,
+              "map/fog.depth": 4,
+              "map/fog.edge_shift": 5,
+              "map/fog.tile_shift": 10,
+              "map/fog.texels": 24
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.map's fog read (ui_map_native.cpp) requires one of these client SHAs and their measured values (constants, decimal); map_native_sigdb_test.py checks the head and the tile loop on each build."
+      }
+    },
+    "map.fog.reveal": {
+      "symbols": [
+        "rules/client.FogDiscover",
+        "@map/FogDiscover.head"
+      ],
+      "constants": [],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          }
+        ],
+        "runtime_requirement": "kiln.map's reveal and discovery range (ui_map_native.cpp: a raw link on FogDiscover, which calls the game's own discover) require one of these client SHAs; map_native_sigdb_test.py checks that FogDiscover has one caller, the fog_of_war system."
+      }
+    },
+    "markers.game_hidden": {
+      "symbols": [
+        "markers/ReplicateHiddenTest"
+      ],
+      "constants": [
+        "markers/replicate.no_state"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/replicate.no_state": 9
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/replicate.no_state": 9
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/replicate.no_state": 9
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.markers' Show rules for hidden game markers (surfaces.cpp: a mid at the replicate's hidden test) require one of these client SHAs and the measured branch; map_native_sigdb_test.py checks the window (whole instructions, no branch into it) and the redirect target on each build."
+      }
+    },
+    "map.markers.refresh": {
+      "symbols": [
+        "ui/MapRebuildMarkers",
+        "@map/MarkerCacheDirty"
+      ],
+      "constants": [
+        "map/cache.dirty",
+        "map/cache.dirty_value"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          }
+        ],
+        "runtime_requirement": "Only on these measured clients, behind map.view. kiln.map hooks the live map rebuild argument on its UI thread; an invalidation writes only its named dirty byte before the original and never keeps a map-state pointer. Missing names or a failed guarded write turn this feature off with a reason."
+      }
+    },
+    "markers.game_visibility": {
+      "symbols": [
+        "markers/ReplicateHiddenTest",
+        "@markers/VisibilityHint",
+        "@markers/VisibilityVisible",
+        "markers/MapIconDraw",
+        "@markers/VisibilityCompleted"
+      ],
+      "constants": [
+        "markers/visibility.hidden",
+        "markers/visibility.hint",
+        "markers/visibility.visible",
+        "markers/visibility.completed"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers translates in both directions between its public visibility protocol and these per-build game bytes. Missing, duplicate or unknown values refuse the game-row feature before any row is written; there is never an ordinal fallback."
+      }
+    }
+  }
+}
