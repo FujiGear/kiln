@@ -210,3 +210,30 @@
 .ka-flash { animation: ka-flash 1s ease-in-out infinite; }
 @keyframes ka-flash { 50% { stroke-opacity: .25; } }
 @media (max-width: 1000px) { .ka-map-side { width: 270px; } .ka-map-results { right: 0; } }
+
+/* Readability is opt-in. With the default M/original settings none of these selectors change the shipped map. */
+.ka-map-readability { color: var(--k-text-1); font-size: 15px; }
+.ka-map-readability .ka-seg { display: flex; width: 100%; }
+.ka-map-readability .ka-seg > button { flex: 1; min-width: 0; padding: 5px; }
+.ka-map-size-sample { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-height: 47px; }
+.ka-map-icon-sample { fill: #ff9a3c; stroke: #1a0a04; stroke-width: 1.6; filter: drop-shadow(0 0 4px rgba(255, 140, 60, .7)); }
+.ka-map-size-sample small { font: 12px var(--k-font-ui); }
+.ka-map-font-original { font-family: "KaMapHarmonique", var(--k-font-display); }
+.ka-map-font-sans { font-family: var(--k-font-ui); }
+.ka-map-font-system { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.ka-map[data-label-font="sans"] :is(.ka-place, .ka-player, .ka-wp, .ka-zone, .ka-altar) > span { font-family: var(--k-font-ui); }
+.ka-map[data-label-font="system"] :is(.ka-place, .ka-player, .ka-wp, .ka-zone, .ka-altar) > span { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.ka-map[data-label-size] .ka-place span { font-size: calc(13px * var(--map-text-scale)); }
+.ka-map[data-label-size] .ka-place.t1 span { font-size: calc(16px * var(--map-text-scale)); }
+.ka-map[data-label-size] .ka-place.t2 span { font-size: calc(13.5px * var(--map-text-scale)); }
+.ka-map[data-label-size] .ka-place.t3 span { font-size: calc(12px * var(--map-text-scale)); }
+.ka-map[data-label-size] :is(.ka-player, .ka-wp, .ka-zone) > span { font-size: calc(15px * var(--map-text-scale)); }
+.ka-map[data-label-size] .ka-altar > span { font-size: calc(14px * var(--map-text-scale)); }
+/* Player names use measured stacking at non-default settings; changing back restores the original --row layout. */
+.ka-map:is([data-label-size], [data-label-font], [data-icon-size]) .ka-player > span { top: calc(18px * var(--map-icon-scale) + var(--label-stack, 0px)); }
+.ka-map[data-icon-size] .ka-player i { inset: calc(2px * var(--map-icon-scale)); }
+.ka-map[data-icon-size] .ka-wp img { width: calc(26px * var(--map-icon-scale)); height: calc(26px * var(--map-icon-scale)); }
+.ka-map[data-icon-size] .ka-wp > span { top: calc(26px * var(--map-icon-scale)); }
+.ka-map[data-icon-size] .ka-altar > svg { width: calc(20px * var(--map-icon-scale)); height: calc(20px * var(--map-icon-scale)); }
+.ka-map[data-icon-size] .ka-altar > span { top: calc(22px * var(--map-icon-scale)); }
+.ka-map[data-icon-size] .ka-zone svg { width: calc(15px * var(--map-icon-scale)); height: calc(15px * var(--map-icon-scale)); }

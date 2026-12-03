@@ -14,6 +14,7 @@ import type { ZoneLook } from "../zones";
 import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
+import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
 
 const NATIVE = 5;
 export { WORLD, Height, teamColor };
@@ -171,7 +172,6 @@ export const posTxt = (p: { x: number; z: number; y?: number | null }) =>
 /** "{label} · level {level}" when there is a level, else the label. */
 export const withLevel = (label: string, level?: number | string | null) => (level ? tr("admin.map.withLevel", { label, level }) : label);
 const tip = (title: string, sub = "", extra = "") => `<b>${esc(title)}</b>${sub ? `<span>${sub}</span>` : ""}${extra}`;
-const iconPx = (z: number) => Math.max(12, Math.min(40, 6 + z * 5));
 
 /** A player's dot and name label. The health bar's width (--hp) is set through the CSSOM once Leaflet has built the
  *  icon: a style="..." in the icon's HTML is an inline style attribute, which a strict Content-Security-Policy refuses
@@ -198,6 +198,7 @@ type Img = HTMLImageElement & { waiting: Set<L.Layer & { redraw: () => void; _ma
 interface ImgMarkerOptions extends L.CircleMarkerOptions {
   img?: Img | null;
   scale?: number;
+  size?: () => MapSize;
   ring?: string | null;
   item?: boolean;
   /** a plain coloured dot instead of an icon */
@@ -209,8 +210,16 @@ type Internal = { _radius: number; _point: L.Point; _renderer: { _ctx: CanvasRen
 const ImgMarker = L.CircleMarker.extend({
   options: { scale: 1, stroke: false, fill: false, ring: null, item: false, opacity: 1, dot: null },
   _project(this: Internal) {
-    this._radius = (iconPx(this._map.getZoom()) * (this.options.scale ?? 1)) / 2;
+    this._radius = markerRadius(this._map.getZoom(), this.options.scale ?? 1, this.options.size?.() ?? "m");
     (L.CircleMarker.prototype as unknown as { _project: () => void })._project.call(this);
+  },
+  _clickTolerance(this: Internal) {
+    const base = (L.CircleMarker.prototype as unknown as { _clickTolerance: () => number })._clickTolerance.call(this);
+    // Item/ore rings are drawn at 0.55 × diameter, beyond the icon's half-diameter. At a chosen icon size, include that
+    // in both Leaflet's hit disk and redraw bounds (the ring's stroke is covered by the renderer's existing tolerance).
+    // Medium, the default, keeps the shipped radius + tolerance exactly.
+    const sized = (this.options.size?.() ?? "m") !== "m";
+    return base + (sized && (this.options.item || this.options.ring) ? this._radius * 0.1 : 0);
   },
   _updatePath(this: Internal) {
     const o = this.options, p = this._point, ctx = this._renderer._ctx, s = this._radius * 2;
@@ -313,8 +322,9 @@ export class MapEngine {
   active = true;
   chestLv: [number, number] = [5, 50];
   surfaceOnly = false;
+  private readability: MapReadability = { ...DEFAULT_READABILITY };
 
-  constructor(el: HTMLElement, root: string, cb: EngineCallbacks, opts: { look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean }) {
+  constructor(el: HTMLElement, root: string, cb: EngineCallbacks, opts: { look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean; readability?: MapReadability }) {
     this.root = root;
     this.cb = cb;
     const map = (this.map = L.map(el, {
@@ -367,6 +377,8 @@ export class MapEngine {
     };
     map.on("zoomend", onZoom);
     onZoom();
+    map.on("layeradd", (e: L.LayerEvent) => { if (e.layer instanceof L.Marker) this.sizeMarker(e.layer); });
+    this.setReadability(opts.readability ?? DEFAULT_READABILITY);
   }
 
   destroy() {
@@ -413,6 +425,38 @@ export class MapEngine {
   setLook(look: Look) {
     this.game?.setLook({ isolineSpacing: look.spacing, playerFogLevel: look.flame, showFog: look.fog, animate: look.animate });
   }
+  /** Canvas bounds and DOM marker boxes change together; Leaflet still owns all pointer hit-testing. */
+  setReadability(value: Readonly<MapReadability>) {
+    this.readability = { ...value };
+    const el = this.map.getContainer();
+    el.style.setProperty("--map-text-scale", String(SIZE_SCALE[value.labelSize]));
+    el.style.setProperty("--map-icon-scale", String(SIZE_SCALE[value.iconSize]));
+    // No opt-in selectors at the defaults: the shipped labels keep their original font/size/shadow.
+    if (value.labelSize === "m") delete el.dataset.labelSize; else el.dataset.labelSize = value.labelSize;
+    if (value.iconSize === "m") delete el.dataset.iconSize; else el.dataset.iconSize = value.iconSize;
+    if (value.font === "original") delete el.dataset.labelFont; else el.dataset.labelFont = value.font;
+    this.map.eachLayer((l) => {
+      if (l instanceof L.Marker) this.sizeMarker(l);
+      else if (l instanceof L.CircleMarker) {
+        if (l.options.className === "ka-enemy") l.setRadius(5 * SIZE_SCALE[value.iconSize]);
+        else l.redraw();
+      }
+    });
+    this.layoutLabels();
+  }
+
+  private sizeMarker(marker: L.Marker) {
+    const icon = marker.options.icon, el = marker.getElement();
+    if (!icon || !el || !/^(ka-player|ka-wp|ka-grave|ka-altar)(?: |$)/.test(icon.options.className ?? "")) return;
+    const size = icon.options.iconSize, anchor = icon.options.iconAnchor;
+    if (!size || !anchor) return;
+    const s = L.point(size), a = L.point(anchor), k = SIZE_SCALE[this.readability.iconSize];
+    el.style.width = `${s.x * k}px`;
+    el.style.height = `${s.y * k}px`;
+    el.style.marginLeft = `${-a.x * k}px`;
+    el.style.marginTop = `${-a.y * k}px`;
+  }
+
   pause() {
     this.active = false;
     this.game?.pause();
@@ -456,7 +500,7 @@ export class MapEngine {
     D.points.forEach((p, i) => {
       const [ci, x, z, y, , , , img] = p;
       const c = D.cats[ci];
-      const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, img: this.img(img || c.icon), item: !!img });
+      const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(img || c.icon), item: !!img });
       // texts read at show time: setLang replaces them in place
       mk.bindTooltip(() => {
         const [, , , , n, d, lv] = D.points[i];
@@ -572,7 +616,7 @@ export class MapEngine {
       const img = e.img ? this.img(e.img) : null;
       const color = e.color || KIND_COLOR[f.kind];
       const add = (x: number, z: number, opts: ImgMarkerOptions & { sub?: string }, t: string | (() => string)) => {
-        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, img, dot: img ? null : color, ...opts });
+        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img, dot: img ? null : color, ...opts });
         mk.bindTooltip(t, { direction: "top", offset: [0, -8], className: "ka-tip" });
         const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y: null }, name: e.n, sub: opts.sub ?? "" }, this.point(ev)); };
         mk.on("click", open);
@@ -589,7 +633,7 @@ export class MapEngine {
         for (const ci of this.CH.items[f.slug] ?? []) {
           const [x, z, y, type, lv] = this.CH.chests[ci];
           if (this.lvOut(lv)) continue;
-          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, img: this.img(CHEST_IMG[type] ?? "p-chest-wood.webp"), scale: 0.9 });
+          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(CHEST_IMG[type] ?? "p-chest-wood.webp"), scale: 0.9 });
           mk.bindTooltip(() => `${e.img ? `<img class="ka-tipimg" src="${this.root}i/${e.img}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
           const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y }, name: tr("admin.map.chestOf", { chest: chestName(type), item: e.n }), sub: "" }, this.point(ev)); };
           mk.on("click", open);
@@ -667,7 +711,7 @@ export class MapEngine {
       }
       r.p = p;
       const key = `${p.name}|${p.healthMax ? Math.round(((p.health ?? 0) / p.healthMax) * 20) : ""}|${teamColor(p.team?.color) ?? ""}`;
-      if (key !== r.key) { r.key = key; r.mk.setIcon(this.playerIcon(p)); }
+      if (key !== r.key) { r.key = key; r.mk.setIcon(this.playerIcon(p)); this.sizeMarker(r.mk); }
       if (p.pos!.x !== r.to.x || p.pos!.z !== r.to.z) { r.from = { ...r.cur }; r.to = { ...p.pos! }; r.t0 = now; }
     }
     for (const [e, r] of this.players) if (!seen.has(e)) { r.mk.remove(); this.players.delete(e); }
@@ -704,6 +748,26 @@ export class MapEngine {
 
   /** players standing together: stack their name labels */
   private layoutLabels() {
+    // The original stacking remains pixel-identical at the defaults. With larger or different lettering, use the
+    // actual label boxes (including health bars), rather than a fixed 90 × 16 px guess.
+    if (this.readability.labelSize !== "m" || this.readability.font !== "original" || this.readability.iconSize !== "m") {
+      const boxes: DOMRect[] = [];
+      for (const r of this.players.values()) {
+        const el = r.mk.getElement(), label = el?.querySelector("span");
+        if (!el || !label) continue;
+        el.style.setProperty("--label-stack", "0px");
+        let rect = label.getBoundingClientRect(), offset = 0;
+        for (const previous of boxes.sort((a, b) => a.top - b.top)) {
+          if (rect.left < previous.right + 4 && rect.right > previous.left - 4 && rect.top < previous.bottom + 2 && rect.bottom > previous.top - 2) {
+            offset += previous.bottom + 2 - rect.top;
+            el.style.setProperty("--label-stack", `${offset}px`);
+            rect = label.getBoundingClientRect();
+          }
+        }
+        boxes.push(rect);
+      }
+      return;
+    }
     const pts: L.Point[] = [];
     for (const r of this.players.values()) {
       const el = r.mk.getElement();
@@ -939,7 +1003,7 @@ export class MapEngine {
   setEnemies(list: { entity: number; pos: AdminPos; name?: string; label?: string }[]) {
     this.enemyLayer.clearLayers();
     for (const e of list)
-      L.circleMarker(this.toLL(e.pos.x, e.pos.z), { renderer: this.icons, radius: 5, color: "#1a0805", weight: 1.5, fillColor: "#e0533a", fillOpacity: 0.95 })
+      L.circleMarker(this.toLL(e.pos.x, e.pos.z), { renderer: this.icons, className: "ka-enemy", radius: 5 * SIZE_SCALE[this.readability.iconSize], color: "#1a0805", weight: 1.5, fillColor: "#e0533a", fillOpacity: 0.95 })
         .bindTooltip(() => tip(e.label ?? e.name ?? tr("admin.map.enemy"), esc(tr("admin.map.entity", { entity: e.entity })), `<em>${esc(posTxt(e.pos))}</em>`), { direction: "top", className: "ka-tip" })
         .addTo(this.enemyLayer);
   }

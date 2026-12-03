@@ -5305,6 +5305,12 @@
           "kind": "improved"
         },
         {
+          "title": "Easier to read server admin map",
+          "text": "The server admin map has settings for label text size, icon size and label font.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
           "title": "Fall mods in a joined game",
           "text": "Mods that slow or stop falls, or forbid the glider, now work in a game that joined a server: the joined game's own falls are predicted with the mod's rules, not only applied by the server.",
           "area": "core",
