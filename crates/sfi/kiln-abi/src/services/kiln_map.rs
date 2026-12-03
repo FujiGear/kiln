@@ -4,15 +4,25 @@
 use crate::*;
 pub type KilnMapDoneFn = Option<unsafe extern "C" fn(*const KilnMapResult, *mut core::ffi::c_void)>;
 pub const KILN_MAP_DONE: i32 = 1;
+pub const KILN_MAP_FOG_PRESENT: i32 = 4;
+pub const KILN_MAP_FOG_RANGE_MAX: f32 = 64.0;
+pub const KILN_MAP_FOG_RANGE_MIN: f32 = 0.0625;
+pub const KILN_MAP_FOG_READ: i32 = 1;
+pub const KILN_MAP_FOG_REVEAL: i32 = 2;
+pub const KILN_MAP_FOG_ZOOM_STEPS: i32 = 8;
 pub const KILN_MAP_FRAMES: u32 = 120;
 pub const KILN_MAP_INPUT_WAIT_MS: u32 = 5000;
 pub const KILN_MAP_OP_CENTER: i32 = 4;
 pub const KILN_MAP_OP_CLOSE: i32 = 1;
 pub const KILN_MAP_OP_OPEN: i32 = 2;
+pub const KILN_MAP_OP_REVEAL: u32 = 5;
 pub const KILN_MAP_OP_SWITCH_TAB: i32 = 3;
 pub const KILN_MAP_REASON: u32 = 160;
 pub const KILN_MAP_REFUSED: i32 = 2;
 pub const KILN_MAP_REQUESTS: u32 = 8;
+pub const KILN_MAP_REVEALS: u32 = 256;
+pub const KILN_MAP_REVEAL_RADIUS_MAX: f64 = 512.0;
+pub const KILN_MAP_REVEAL_WAIT_MS: u32 = 10000;
 pub const KILN_MAP_SCREEN_MENU_TAB: i32 = 2;
 pub const KILN_MAP_SCREEN_NONE: i32 = 0;
 pub const KILN_MAP_SCREEN_STANDALONE: i32 = 1;
@@ -32,7 +42,7 @@ pub const KILN_MAP_TAB_NONE: i32 = 0;
 pub const KILN_MAP_TAB_OTHER: i32 = 8;
 pub const KILN_MAP_TAB_SKILLS: i32 = 6;
 pub const KILN_MAP_TAB_SOCIAL: i32 = 7;
-pub const KILN_MAP_VERSION: u32 = 2;
+pub const KILN_MAP_VERSION: u32 = 3;
 pub const KILN_MAP_VIEW_CLIP: i32 = 2;
 pub const KILN_MAP_VIEW_CURSOR: i32 = 8;
 pub const KILN_MAP_VIEW_OPEN: i32 = 1;
@@ -44,9 +54,11 @@ pub const KILN_MAP_WHY_NONE: i32 = 0;
 pub const KILN_MAP_WHY_NOT_IN_GAME: i32 = 9;
 pub const KILN_MAP_WHY_NOT_OPEN: i32 = 2;
 pub const KILN_MAP_WHY_NOT_SEEN: i32 = 7;
+pub const KILN_MAP_WHY_NO_FOG: i32 = 10;
 pub const KILN_MAP_WHY_STALE_SCREEN: i32 = 3;
 pub const KILN_MAP_WHY_STALE_SESSION: i32 = 4;
 pub const KILN_MAP_WHY_UNAVAILABLE: i32 = 1;
+pub const KILN_MAP_ZOOM_STEPS_MAX: u32 = 32;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -127,9 +139,42 @@ pub struct KilnMapResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMapFog {
+    pub size: u32,
+    pub flags: u32,
+    pub session: u64,
+    pub texel_metres: f32,
+    pub world_depth: f32,
+    pub width: u32,
+    pub height: u32,
+    pub tile_texels: u32,
+    pub range_scale: f32,
+    pub reveals_pending: u32,
+    pub zoom_steps_room: u32,
+    pub reason: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapReveal {
+    pub size: u32,
+    pub reserved: u32,
+    pub session: u64,
+    pub x: f64,
+    pub z: f64,
+    pub radius: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMapApi {
     pub header: KilnServiceHeader,
     pub view: Option<unsafe extern "C" fn(*mut KilnMapView) -> KilnResult>,
     pub state: Option<unsafe extern "C" fn(*mut KilnMapState) -> KilnResult>,
     pub request: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapRequest, KilnMapDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub fog: Option<unsafe extern "C" fn(*mut KilnMapFog) -> KilnResult>,
+    pub fog_read: Option<unsafe extern "C" fn(u32, u32, u32, u32, *mut u8, u32) -> KilnResult>,
+    pub fog_reveal: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapReveal, KilnMapDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub fog_range: Option<unsafe extern "C" fn(KilnOwner, f32) -> KilnResult>,
+    pub zoom_steps: Option<unsafe extern "C" fn(KilnOwner, *const f32, u32) -> KilnResult>,
 }
