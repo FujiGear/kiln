@@ -79,7 +79,6 @@ struct RevealEnd {
 std::vector<Reveal> g_reveals;      // nmu: in order, one painted a step
 std::vector<RevealEnd> g_rev_ended;     // nmu: delivered at the next UI tick
 uint64_t g_rev_next = 1;
-std::atomic<uint64_t> g_session{0};       // the client session at the last UI tick
 std::atomic<uint64_t> g_discover_ms{0};   // when the game's discover last ran (the link)
 std::vector<RangeEntry> g_ranges;         // nmu
 std::atomic<float> g_range{1.0f};         // range_in_force(g_ranges), read by the link
@@ -172,14 +171,17 @@ void read_off(const char* why) {
 // ---- the discover link (the game's thread of the fog_of_war system) ----
 
 void hk_discover(void* fow, const float* xz, float range) {
-    const float scale = g_range.load(std::memory_order_relaxed);
+    const float scale = g_reveal_on.load() ? g_range.load(std::memory_order_relaxed) : 1.0f;
     const float r = scale != 1.0f && std::isfinite(range) && range > 0 ? range * scale : range;
     g_discover_next(fow, xz, r);
     if (env().tick_ms) g_discover_ms.store(env().tick_ms(), std::memory_order_relaxed);
+    if (!g_reveal_on.load()) return;
+    // A new world's first simulation step can precede its first UI tick: never use that tick's old session here.
+    const uint64_t session = client_session_now();
+    if (!session) return;
     Reveal q;
     {
         std::lock_guard lk(nmu());
-        const uint64_t session = g_session.load();
         // the first reveal of this session; a stale one waits for the tick to end it
         auto it = std::find_if(g_reveals.begin(), g_reveals.end(),
                                [&](const Reveal& v) { return !v.session || v.session == session; });
@@ -198,6 +200,8 @@ void hk_discover(void* fow, const float* xz, float range) {
         reveal_end_locked(q, KILN_MAP_DONE, KILN_MAP_WHY_NONE, text);
     } else {
         g_reveal_on = false;
+        g_ranges.clear();
+        g_range = 1.0f;
         g_plan.why_reveal = "map.fog.reveal: the game's discover faulted on a reveal";
         reveal_end_locked(q, KILN_MAP_REFUSED, KILN_MAP_WHY_UNAVAILABLE,
                    "the game's discover faulted: reveals are off for this session, nothing more is painted");
@@ -303,7 +307,6 @@ void map_native_hook() {
 // too long, their done calls.
 void map_native_tick(bool installed) {
     const uint64_t session = client_session_now();
-    g_session = session;
     KilnMapFog f{};
     f.size = sizeof f;
     f.session = session;
@@ -446,7 +449,6 @@ void map_native_reset_for_tests() {
     g_reveals.clear();
     g_rev_ended.clear();
     g_rev_next = 1;
-    g_session = 0;
     g_discover_ms = 0;
     g_ranges.clear();
     g_range = 1.0f;
@@ -573,7 +575,7 @@ KilnResult KILN_CALL map_fog_range(KilnOwner owner, float scale) {
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         if (!map_native_ensure()) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(nmu());
-        if (!g_plan.reveal) return KILN_ERR_UNAVAILABLE;
+        if (!g_plan.reveal || (map_installed() && !g_reveal_on.load())) return KILN_ERR_UNAVAILABLE;
         range_set(&g_ranges, owner, scale);
         g_range = range_in_force(g_ranges);
         logf(KILN_LOG_INFO, "kiln.map: %s set the discovery range's scale to %.3g (in force: %.3g)", owner_text(owner).c_str(),

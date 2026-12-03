@@ -197,6 +197,47 @@ void fog_read_and_reveal() {
           "and every v3 fog call answers UNAVAILABLE");
 }
 
+void reveal_boundaries() {
+    ctl::reset();
+    measured();
+    ctl::ready();
+    DiscoverHook hk = link();
+    fake::tick();
+    const float player[2] = {300.0f, 300.0f};
+    uint64_t id = 0;
+    const uint64_t old_session = fake::client.session;
+    CHECK(reveal(&id, 10, 10, 10, 9, old_session) == KILN_OK, "a reveal for the current session queues");
+    // The new world's first simulation step precedes its first UI tick. The last UI snapshot is still the old world.
+    ++fake::client.session;
+    hk(&g_fog, player, 120.0f);
+    fake::tick();
+    CHECK(reveal_calls.empty() && ended.size() == 1 && ended[0].r.why == KILN_MAP_WHY_STALE_SESSION,
+          "the new world's first discover cannot paint a reveal for the previous session");
+
+    ctl::reset();
+    measured();
+    ctl::ready();
+    hk = link();
+    fake::tick();
+    const KilnMapApi* t = map_table();
+    CHECK(t->fog_range(9, 2.0f) == KILN_OK, "a range scale before a reveal faults");
+    CHECK(reveal(&id, 10, 10, 10) == KILN_OK && reveal(&id, 20, 20, 10) == KILN_OK, "two reveals queue before a fault");
+    env().call_fog = [](uintptr_t, uintptr_t fow, const float* xz, float range) {
+        reveal_calls.push_back({reinterpret_cast<void*>(fow), xz[0], xz[1], range});
+        return false;
+    };
+    hk(&g_fog, player, 120.0f);
+    // A second simulation step can run before the UI tick delivers the fault and refuses the other request.
+    hk(&g_fog, player, 120.0f);
+    CHECK(reveal_calls.size() == 1 && game_calls.back().range == 120.0f,
+          "a faulted discover feature paints no more reveals and gives the game's own range back immediately");
+    CHECK(t->fog_range(9, 3.0f) == KILN_ERR_UNAVAILABLE, "a faulted discover feature refuses another range setting");
+    fake::tick();
+    CHECK(ended.size() == 2 && ended[0].r.status == KILN_MAP_REFUSED && ended[1].r.status == KILN_MAP_REFUSED,
+          "both reveals end refused after the discover feature faults");
+    install();
+}
+
 void zoom_steps() {
     FakeGame g;
     ctl::zoom_view(g);  // the game's {4, 2, 1, 0.5} (the closest first), index 1 (2)
@@ -240,6 +281,7 @@ void zoom_steps() {
 void run() {
     install();
     fog_read_and_reveal();
+    reveal_boundaries();
     zoom_steps();
 }
 }  // namespace nat
