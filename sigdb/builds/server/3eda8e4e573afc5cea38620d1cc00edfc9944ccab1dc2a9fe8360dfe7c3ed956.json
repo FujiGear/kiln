@@ -8,9 +8,9 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 987,
-    "constants": 1024,
-    "features": 254
+    "symbols": 989,
+    "constants": 1026,
+    "features": 255
   },
   "features": {
     "abilities.attributes": true,
@@ -172,6 +172,7 @@
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
+    "quests.flame": true,
     "quests.grant_no_xp": true,
     "quests.journal": true,
     "quests.knowledge": true,
@@ -1422,6 +1423,8 @@
     "players/attr.need": "0x4723f62",
     "players/attr.pending": "0x1d7dd102",
     "players/attr.xp": "0x8dcddaf4",
+    "players/attr_find.info": "0x8",
+    "players/attr_info.slot": "0xc",
     "players/enum.stride": "0x28",
     "players/enum.value": "0x10",
     "players/event.level_up": "0x4183785e",
@@ -4148,6 +4151,8 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@players/AttrFind.result": "static",
+        "@players/AttrInfo.slot": "static",
         "@quests/Apply.player": "static",
         "@quests/Apply.world": "static",
         "@quests/ApplyQueue.calls": "static",
@@ -4175,6 +4180,8 @@
         "quests/StaticWorldFind": "static"
       },
       "constants": {
+        "players/attr_find.info": "static",
+        "players/attr_info.slot": "static",
         "quests/blob.count": "static",
         "quests/block.bits": "static",
         "quests/block.cap": "static",
@@ -4218,6 +4225,7 @@
         "quests.changes": "static",
         "quests.client_input": "static",
         "quests.dialogue": "static",
+        "quests.flame": "static",
         "quests.journal": "static",
         "quests.knowledge": "static",
         "quests.npc": "static"

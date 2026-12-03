@@ -27,6 +27,7 @@
 
 #include <array>
 #include <atomic>
+#include <climits>
 #include <cstdarg>
 #include <cstdio>
 #include <deque>
@@ -35,6 +36,7 @@
 #include <string_view>
 #include <vector>
 
+#include "kiln_game_enum.hpp"
 #include "knowledge_internal.h"
 #include "services/kiln_world.h"
 #include "../time/include/kiln_worldstate.h"
@@ -111,9 +113,25 @@ struct Snap {
     uint64_t step = 0;
 } g_snap;  // g_mu
 
-// ServerProgressSystem (a world singleton; progressEntity +0x10, progressLevel +0x14), found lazily on the tick thread.
+// ServerProgressSystem (a world singleton; progressEntity and progressLevel by name), found lazily on the tick thread.
 uintptr_t g_sps = 0, g_sps_world = 0;
 const char* g_sps_name = nullptr;
+
+// The layouts read and written here, from the running build (since 0.2.0-dev.32.14, flame_layout at flame_ready): the
+// Level component's header (keen::ecs::AttributeComponent) and its two storage words (keen::ecs::Level.dataStorage =
+// {level, max}), ServerProgressSystem's fields, by name (kiln.types); where the game's AttrFind puts the AttributeInfo
+// in its result and where that keeps the attribute's slot, from the game's own code (sigdb players/attr_find.info,
+// players/attr_info.slot). Until it reads, nothing is read or written: the flame is off with the reason.
+struct FlameLayout {
+    bool ok = false;
+    uint32_t root = 0, storage = 0, flags = 0, count = 0;  // AttributeComponent: rootId, storageOffset, flags, storageCount
+    uint8_t initialized = 0;                               // the AttributeFlags::Initialized bit
+    uint32_t find_info = 0, info_slot = 0;                 // AttrFind's result: the AttributeInfo pointer; its u16 slot
+    uint32_t entity = 0, level = 0;                        // ServerProgressSystem: progressEntity, progressLevel
+} g_fl;
+// Room for AttrFind's result: more than the game writes (a status byte and the AttributeInfo pointer), so a build whose
+// result grew still writes into Kiln's buffer; flame_layout refuses a pointer outside it.
+constexpr size_t kFindOut = 64;
 
 void set_reason(const char* fmt, ...) {
     char buf[160];
@@ -163,23 +181,28 @@ bool write_u32(void* p, uint32_t v) {
 // The u32 storage word of attribute `id` in an attribute component: the game's AttrFind says which slot, the
 // component's own header (rootId, storageOffset, flags, storageCount) says where; both must agree.
 uint32_t* attr_slot(void* comp, uint32_t id, void* reg, uint32_t* count) {
-    if (!comp || !reg || !g_find) return nullptr;
+    if (!comp || !reg || !g_find || !g_fl.ok) return nullptr;
     __try {
-        alignas(8) uint8_t out[16] = {};
+        alignas(16) uint8_t out[kFindOut] = {};
         g_find(out, id, reg);
         if (out[0] != 0) return nullptr;
-        const uint8_t* info = *reinterpret_cast<uint8_t* const*>(out + 8);
+        const uint8_t* info = *reinterpret_cast<uint8_t* const*>(out + g_fl.find_info);
         auto* c = static_cast<uint8_t*>(comp);
-        if (!info || *reinterpret_cast<const uint32_t*>(info) != *reinterpret_cast<const uint32_t*>(c)) return nullptr;
-        if (!(c[6] & 1)) return nullptr;  // not initialised
-        const uint16_t slot = *reinterpret_cast<const uint16_t*>(info + 0xc);
-        if (slot >= c[7]) return nullptr;  // storageCount
-        if (count) *count = c[7];
-        return reinterpret_cast<uint32_t*>(c + *reinterpret_cast<const uint16_t*>(c + 4) + slot * 4u);
+        if (!info || *reinterpret_cast<const uint32_t*>(info) != *reinterpret_cast<const uint32_t*>(c + g_fl.root)) return nullptr;
+        if (!(c[g_fl.flags] & g_fl.initialized)) return nullptr;  // not initialised
+        const uint16_t slot = *reinterpret_cast<const uint16_t*>(info + g_fl.info_slot);
+        if (slot >= c[g_fl.count]) return nullptr;  // storageCount
+        if (count) *count = c[g_fl.count];
+        return reinterpret_cast<uint32_t*>(c + *reinterpret_cast<const uint16_t*>(c + g_fl.storage) + slot * sizeof(uint32_t));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
 }
+
+// The Level's maximum: the storage word after its value (keen::ecs::Level.dataStorage holds {level, max} as two u32 words,
+// checked by name in flame_layout).
+// kiln-game-value: kiln.types keen::ecs::Level.dataStorage
+uint32_t* max_word(uint32_t* level_word) { return level_word + 1; }
 
 bool run_recompute(void* comp, void* reg) {
     if (!g_recompute) return false;
@@ -229,10 +252,10 @@ void gate_failed(const Pending& p, const KilnFlameResult& r);
 void fail_apply(const Pending& p, KilnFlameResult r, uint32_t* slot, uint32_t before, uint32_t cap, const char* why,
                 WriteWord write = &write_u32, ReadWord read = &read_u32) {
     const bool level_written = write(slot, before);
-    const bool cap_written = write(slot + 1, cap);
+    const bool cap_written = write(max_word(slot), cap);
     uint32_t actual = 0, actual_cap = 0;
     const bool level_read = read(slot, &actual);
-    const bool cap_read = read(slot + 1, &actual_cap);
+    const bool cap_read = read(max_word(slot), &actual_cap);
     const bool restored = level_written && cap_written && level_read && cap_read && actual == before && actual_cap == cap;
     r.status = KILN_ERR_INTERNAL;
     r.after = level_read ? actual : kNoValue;
@@ -261,7 +284,7 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
         return;
     }
     uint32_t cap = 0;
-    if (count < 2 || !read_u32(slot + 1, &cap)) {
+    if (count < 2 || !read_u32(max_word(slot), &cap)) {
         r.status = KILN_ERR_INTERNAL;
         copy_text(r.reason, sizeof r.reason, "the progress entity's Level maximum could not be read; no write made");
         g_failed.fetch_add(1);
@@ -389,11 +412,11 @@ uintptr_t system_object(uintptr_t world) {
 
 // progressLevel when the object's progressEntity is the entity the program found (the layout check), else kNoValue.
 uint32_t system_level(KilnEntity entity) {
-    if (!g_api->on_tick_thread()) return kNoValue;
+    if (!g_fl.ok || !g_api->on_tick_thread()) return kNoValue;
     const uintptr_t obj = system_object(g_api->server_world());
     uint32_t e = 0, level = 0;
-    if (!obj || !read_u32(reinterpret_cast<const void*>(obj + 0x10), &e) || e != entity ||
-        !read_u32(reinterpret_cast<const void*>(obj + 0x14), &level))
+    if (!obj || !read_u32(reinterpret_cast<const void*>(obj + g_fl.entity), &e) || e != entity ||
+        !read_u32(reinterpret_cast<const void*>(obj + g_fl.level), &level))
         return kNoValue;
     return level;
 }
@@ -603,14 +626,94 @@ KilnResult KILN_CALL flame_set(KilnOwner owner, uint32_t level, uint64_t* out_re
 }
 KilnResult KILN_CALL flame_result(uint64_t request, KilnFlameResult* out) { return t_flame_result(request, out); }
 
+// The base struct of `type` by kiln.types (its qualified name), empty when there is none.
+std::string base_of(const KilnTypesApi* t, std::string_view type) {
+    KilnTypeInfo ti{}, bi{};
+    ti.size = sizeof ti, bi.size = sizeof bi;
+    const KilnType* ty = t->type_by_name(KilnStr{type.data(), type.size()});
+    if (!ty || t->type_info(ty, &ti) != KILN_OK || !ti.inner || t->type_info(ti.inner, &bi) != KILN_OK) return {};
+    return std::string(bi.qualified_name.ptr, bi.qualified_name.len);
+}
+
+// FlameLayout from the running build; false with the reason when a name is missing or has another shape.
+bool flame_layout(const KilnApi* api, FlameLayout* out, std::string* why) {
+    namespace ge = kiln::game_enum;
+    const KilnTypesApi* t = ge::types(api);
+    if (!t) {
+        *why = "kiln.types (the game's type registry) is unavailable";
+        return false;
+    }
+    FlameLayout l;
+    enum Width : uint8_t { kU8, kU16, kU32 };
+    struct Field { const char* type; const char* name; Width width; uint32_t* out; };
+    const Field fields[] = {
+        {"keen::ecs::AttributeComponent", "rootId", kU32, &l.root},
+        {"keen::ecs::AttributeComponent", "storageOffset", kU16, &l.storage},
+        {"keen::ecs::AttributeComponent", "flags", kU8, &l.flags},
+        {"keen::ecs::AttributeComponent", "storageCount", kU8, &l.count},
+        {"keen::ecs::ServerProgressSystem", "progressEntity", kU32, &l.entity},
+        {"keen::ecs::ServerProgressSystem", "progressLevel", kU32, &l.level},
+    };
+    for (const Field& f : fields) {
+        const uint32_t want = f.width == kU32 ? sizeof(uint32_t) : f.width == kU16 ? sizeof(uint16_t) : sizeof(uint8_t);
+        uint64_t at = 0;
+        uint32_t size = 0;
+        if (!ge::field(t, f.type, f.name, &at, &size) || size != want || at > UINT16_MAX) {
+            *why = std::string(f.type) + "." + f.name + " is missing or has another size on this build";
+            return false;
+        }
+        *f.out = static_cast<uint32_t>(at);
+    }
+    uint64_t at = 0;
+    uint32_t size = 0;
+    // kiln-game-value: kiln.types keen::ecs::Level.dataStorage (Kiln's expectation, checked here: {level, max})
+    if (!ge::field(t, "keen::ecs::Level", "dataStorage", &at, &size) || size != 2 * sizeof(uint32_t)) {
+        *why = "keen::ecs::Level.dataStorage is not two u32 words (level, max) on this build";
+        return false;
+    }
+    // the Level's header is AttributeComponent's (through UInt32Attribute), at those offsets in the Level itself
+    if (base_of(t, "keen::ecs::Level") != "keen::ecs::UInt32Attribute" ||
+        base_of(t, "keen::ecs::UInt32Attribute") != "keen::ecs::AttributeComponent") {
+        *why = "keen::ecs::Level no longer derives from keen::ecs::AttributeComponent through UInt32Attribute";
+        return false;
+    }
+    const int64_t init = ge::value(t, "keen::ecs::AttributeFlags", "Initialized");
+    if (init < 0 || init >= CHAR_BIT) {
+        *why = "keen::ecs::AttributeFlags::Initialized is missing on this build";
+        return false;
+    }
+    l.initialized = static_cast<uint8_t>(1u << init);
+    int64_t info = -1, slot = -1;
+    if (api->constant(kstr("players/attr_find.info"), &info) != KILN_OK || info <= 0 ||
+        static_cast<uint64_t>(info) + sizeof(void*) > kFindOut) {
+        *why = "sigdb players/attr_find.info (where AttrFind returns the attribute's info) is not resolved";
+        return false;
+    }
+    if (api->constant(kstr("players/attr_info.slot"), &slot) != KILN_OK || slot < 0 || slot > UINT8_MAX) {
+        *why = "sigdb players/attr_info.slot (the attribute's storage slot) is not resolved";
+        return false;
+    }
+    l.find_info = static_cast<uint32_t>(info), l.info_slot = static_cast<uint32_t>(slot);
+    l.ok = true;
+    *out = l;
+    return true;
+}
+
 // Called from kiln.knowledge's on_ready (the same moment its own program registers): kiln.world accepts programs now.
 void flame_ready() {
     int64_t level_id = 0;
     uintptr_t find = 0, recompute = 0;
-    if (!g_api->feature(kstr("players.progression")) || g_api->symbol(kstr("players/AttrFind"), &find) != KILN_OK || !find ||
+    if (!g_api->feature(kstr("players.progression")) || !g_api->feature(kstr("quests.flame")) ||
+        g_api->symbol(kstr("players/AttrFind"), &find) != KILN_OK || !find ||
         g_api->symbol(kstr("players/AttrRecompute"), &recompute) != KILN_OK || !recompute ||
         g_api->constant(kstr("players/attr.level"), &level_id) != KILN_OK || level_id == 0) {
-        set_reason("the game's attribute functions or the Level attribute id are not resolved on this build");
+        set_reason("the game's attribute functions, the Level attribute id or their layout (quests.flame) are not resolved on this build");
+        FW("off: %s", g_reason.c_str());
+        return;
+    }
+    std::string layout_why;
+    if (!flame_layout(g_api, &g_fl, &layout_why)) {
+        set_reason("the game's attribute layout does not read on this build (%s)", layout_why.c_str());
         FW("off: %s", g_reason.c_str());
         return;
     }

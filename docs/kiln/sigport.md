@@ -558,12 +558,15 @@ only what needs it, with a reason (`offset == 0x28` right after `api->constant(.
 Since 0.2.0-dev.32.14 kiln.knowledge's quest builders (`native/services/quests/questbuild.cpp`) read every layout they
 write by name: five tables (constants, sizes, fields with the width Kiln reads, base classes, enum values) resolved
 through kiln.types once all services are loaded, plus `quests/blob.count`, the `BlobArray` count's offset captured
-from the game's `StaticWorldFind` / `StaticPlayerFind` (`@quests/StaticFind.blob`, two strategies, in
-`quests.knowledge`). A row that does not resolve turns off only the parts that use it (knowledge, journal, NPC roster,
-template, dialogue line, knowledge query, dialogue event), with the row named. `native/services/quests/tests/
+from the game's `StaticWorldFind` / `StaticPlayerFind` (`@quests/StaticFind.blob`, two strategies). The capture is
+no feature's input: a row that does not resolve turns off only the parts that use it (knowledge, journal, NPC roster,
+template, dialogue line, knowledge query, dialogue event; kiln.knowledge's object lists), with the row named, and
+`quests.knowledge` stays on. The Mother Flame's two captures (`@players/AttrFind.result`, `@players/AttrInfo.slot`)
+are inputs of `quests.flame` alone, the feature of their only reader (flame.cpp). `native/services/quests/tests/
 quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, resolves each row on each exe as
 `kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
-(`tests/quest_layout_fixture.h`) and the replaced literal, and that a lost capture holds `quests.knowledge`.
+(`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
+(the blob capture none, a flame capture `quests.flame` and nothing else).
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -44,6 +44,15 @@ int main() {
     uint64_t iter[6]{reinterpret_cast<uint64_t>(&level), 0, 0, 0, 0, 0};
     int registry = 0;
 
+    // The layouts come from the running build (flame_layout, 0.2.0-dev.32.14): without kiln.types nothing reads, and
+    // until they read no attribute is found, read or written.
+    std::string why;
+    assert(!flame_layout(g_api, &g_fl, &why) && why.find("kiln.types") != std::string::npos && !g_fl.ok);
+    assert(attr_slot(&level, 1, &registry, nullptr) == nullptr && level.value == 3);
+    // what every supported build gives (native/services/quests/tests/quest_layout_types_test.py proves it on all 7)
+    g_fl = FlameLayout{true, 0, 4, 6, 7, 1, 8, 0xc, 0x10, 0x14};
+    assert(attr_slot(&level, 1, &registry, nullptr) == &level.value && max_word(&level.value) == &level.cap);
+
     // A component without a tracker must stay untouched, and must not claim a persistent write succeeded.
     apply_one(nullptr, iter, &level, &registry, Pending{1, 4}, 1);
     KilnFlameResult r{}; r.size = sizeof r;

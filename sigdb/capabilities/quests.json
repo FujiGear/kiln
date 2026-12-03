@@ -839,6 +839,59 @@
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"
+    },
+    "quests.flame": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "players.progression"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the Mother Flame's Level attribute (level, then the game's recompute) of the world's progress entity, written by Kiln's program kiln_flame through kiln.world's write slot (WorldProgress.SetFlameLevel, the Gate's worldState.flameLevel)",
+          "via": [
+            "players/AttrFind",
+            "players/AttrRecompute"
+          ],
+          "constants": [
+            "players/attr.level",
+            "players/attr_find.info",
+            "players/attr_info.slot"
+          ],
+          "layouts": [
+            "keen::ecs::AttributeComponent.rootId",
+            "keen::ecs::AttributeComponent.storageOffset",
+            "keen::ecs::AttributeComponent.flags",
+            "keen::ecs::AttributeComponent.storageCount",
+            "keen::ecs::Level.dataStorage",
+            "keen::ecs::ServerProgressSystem.progressEntity",
+            "keen::ecs::ServerProgressSystem.progressLevel"
+          ],
+          "enums": [
+            "keen::ecs::AttributeFlags.Initialized"
+          ],
+          "at": "native/services/quests/flame.cpp:306"
+        }
+      ],
+      "api": [
+        "WorldProgress.SetFlameLevel",
+        "WorldProgress.Flame"
+      ],
+      "evidence": [
+        "native/services/quests/flame.cpp:183-205",
+        "native/services/quests/flame.cpp:269-328",
+        "native/services/quests/flame.cpp:639-701",
+        "native/services/quests/flame.cpp:703-720"
+      ],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 the attribute and progress layouts are read by name (kiln.types) and AttrFind's result and AttributeInfo's slot are captured; any of them missing turns the flame off with a reason in flame_status, nothing is written"
     }
   }
 }

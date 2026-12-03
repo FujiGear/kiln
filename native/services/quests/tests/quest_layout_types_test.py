@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Prove the quest layouts kiln.knowledge reads by name (since 0.2.0-dev.32.14) on explicitly supplied static exe copies,
-never by execution: every row of questbuild.cpp's layout tables resolves on each build as kiln_game_enum.hpp resolves
-it, with the width Kiln reads; every build gives the same value; that value is the fixture's (quest_layout_fixture.h,
+"""Prove the layouts kiln-quests reads by name (since 0.2.0-dev.32.14) on explicitly supplied static exe copies, never
+by execution: every row of questbuild.cpp's layout tables resolves on each build as kiln_game_enum.hpp resolves it,
+with the width Kiln reads; every build gives the same value; that value is the fixture's (quest_layout_fixture.h,
 which the host tests build with) and the literal it replaced. quests/blob.count is captured from the game's code on
-each build, and a missing capture holds quests.knowledge.
+each build and is no feature's input: a missing capture changes no feature (the layout parts that read it refuse with
+the name, quest_layout_test.cpp; kiln.knowledge's object lists too). The flame's (flame.cpp flame_layout): the Level
+component's fields and ServerProgressSystem's by name, AttrFind's result and AttributeInfo's slot captured, the same
+on every build and equal to the literals they replaced; a missing capture holds exactly quests.flame, nothing else.
 
     python3 native/services/quests/tests/quest_layout_types_test.py --exe <copy>/enshrouded.exe [--exe ...]
 
@@ -27,8 +30,19 @@ from sigdb_check import Resolver  # noqa: E402
 from kfc.refl import extract  # noqa: E402
 
 K_TYPEDEF, K_STRUCT, K_ENUM, K_BM64 = 0x11, 0x12, 0x0C, 0x10
-FEATURE = 'quests.knowledge'
 PROBE = '@quests/StaticFind.blob'
+FLAME = 'quests.flame'
+FLAME_PROBES = ('@players/AttrFind.result', '@players/AttrInfo.slot')
+# flame.cpp flame_layout: (type, field) -> (offset, size) as 0.2.0-dev.32.13 compiled them in (+0, +4, [6], [7] of the
+# component, the cap word at +1 = dataStorage's second u32, ServerProgressSystem +0x10 / +0x14)
+FLAME_FIELDS = {
+    ('keen::ecs::AttributeComponent', 'rootId'): (0, 4), ('keen::ecs::AttributeComponent', 'storageOffset'): (4, 2),
+    ('keen::ecs::AttributeComponent', 'flags'): (6, 1), ('keen::ecs::AttributeComponent', 'storageCount'): (7, 1),
+    ('keen::ecs::ServerProgressSystem', 'progressEntity'): (0x10, 4),
+    ('keen::ecs::ServerProgressSystem', 'progressLevel'): (0x14, 4),
+    ('keen::ecs::Level', 'dataStorage'): (8, 8),
+}
+FLAME_CONSTANTS = {'players/attr_find.info': 8, 'players/attr_info.slot': 0xc}
 # The literals 0.2.0-dev.32.13 compiled in (questbuild.cpp/.h), by the layout member that replaces them.
 REPLACED = {
     'blob_count': 4, 'world_obj': 12, 'player_obj': 24, 'know_player': 0x18, 'quest_size': 44, 'step_size': 72,
@@ -122,10 +136,18 @@ def main():
         side = 'server' if 'server' in build else 'client'
         image = Image(exe)
         doc = merged(ROOT / f'sigdb/symbols/{side}.json')
-        assert PROBE in doc['features'][FEATURE]['symbols'] and 'quests/blob.count' in doc['features'][FEATURE]['constants']
+        inputs = {f: set(v.get('symbols', [])) | set(v.get('constants', [])) for f, v in doc['features'].items()}
+        assert not [f for f, names in inputs.items() if names & {PROBE, 'quests/blob.count'}], \
+            'quests/blob.count is read by layout parts that check it themselves: no feature takes it'
+        assert [f for f, names in inputs.items() if names & (set(FLAME_PROBES) | set(FLAME_CONSTANTS))] == [FLAME], \
+            'the flame captures are inputs of quests.flame alone (flame.cpp is their only reader)'
         assert 'value' not in doc['constants']['quests/blob.count'], 'quests/blob.count is a capture, not compiled data'
-        test = 'test.quests.layout'
+        test, flame_test = 'test.quests.layout', 'test.quests.flame'
+        held_by = lambda held: {f for f in features if f not in (test, flame_test) and held[f] != features[f]}  # noqa: E731
         doc['features'][test] = {'symbols': [PROBE], 'constants': ['quests/blob.count']}
+        assert set(FLAME_PROBES) <= set(doc['features'][FLAME]['symbols'])
+        assert set(FLAME_CONSTANTS) <= set(doc['features'][FLAME]['constants'])
+        doc['features'][flame_test] = {'symbols': list(FLAME_PROBES), 'constants': list(FLAME_CONSTANTS)}
         _, constants, features = Resolver(image, doc).run()
         got = {}
         for name, member in rows['const']:
@@ -134,12 +156,26 @@ def main():
             got[member] = c['value']
             checks += 1
         assert features[test], f'{build}: the blob capture did not resolve'
-        # a rewritten lookup: the capture is gone, quests.knowledge holds (and the builders refuse: quest_layout_test)
+        assert features[flame_test] and features[FLAME], f'{build}: the flame captures did not resolve'
+        for name, value in FLAME_CONSTANTS.items():
+            c = constants.get(name, {})
+            assert c.get('ok') and c['value'] == value, f'{build}: {name}: {c}, the replaced literal was {value:#x}'
+            assert 'value' not in doc['constants'][name], f'{name} is a capture, not compiled data'
+            got['flame:' + name] = c['value']
+            checks += 1
+        for probe in FLAME_PROBES:
+            changed = copy.deepcopy(doc)
+            changed['symbols'][probe]['find'] = [{'pattern': 'DE AD BE EF 11 22 33 44 55 66 77 88'}]
+            _, _, held = Resolver(image, changed).run()
+            assert not held[flame_test] and held_by(held) == {FLAME}, \
+                f'{build}: a lost {probe} must hold exactly {FLAME}, it holds {sorted(held_by(held))}'
+            checks += 1
+        # a rewritten lookup: the capture is gone and no feature changes (the builders refuse alone: quest_layout_test)
         changed = copy.deepcopy(doc)
         changed['symbols'][PROBE]['find'] = [{'pattern': 'DE AD BE EF 11 22 33 44 55 66 77 88'}]
         _, held_c, held = Resolver(image, changed).run()
-        assert not held[test] and not held[FEATURE] and not held_c.get('quests/blob.count', {}).get('ok'), \
-            f'{build}: a lost blob capture must hold {FEATURE}'
+        assert not held[test] and not held_c.get('quests/blob.count', {}).get('ok'), f'{build}: the blob capture is not lost'
+        assert not held_by(held), f'{build}: a lost blob capture must hold no feature, it holds {sorted(held_by(held))}'
         checks += 2
 
         types = Types(exe)
@@ -162,6 +198,14 @@ def main():
             got[member] = types.value(t, n)
             assert 0 <= got[member] <= 255 and got[member] == fix['enum'][(t, n)], f'{build}: {t}::{n} = {got[member]}'
             checks += 1
+        for (t, f), want in FLAME_FIELDS.items():
+            assert types.field(t, f) == want, f'{build}: {t}.{f} = {types.field(t, f)}, the replaced literal was {want}'
+            got[f'flame:{t}.{f}'] = want
+            checks += 1
+        assert types.base('keen::ecs::Level') == 'keen::ecs::UInt32Attribute'
+        assert types.base('keen::ecs::UInt32Attribute') == 'keen::ecs::AttributeComponent'
+        assert types.value('keen::ecs::AttributeFlags', 'Initialized') == 0  # the bit 1 << 0 that [6] & 1 tested
+        checks += 3
         assert got['blob_count'] == fix['const']['quests/blob.count']
         assert types.field('keen::WorldKnowledgeMap', 'keys') == types.field('keen::PlayerKnowledgeMap', 'keys')
         assert types.size('keen::KnowledgeId') == 4 and types.size('keen::LocaTagId') == 4
@@ -171,8 +215,8 @@ def main():
         for other, values in seen.items():
             assert values == got, f'{build} differs from {other}: ' + str({k: (v, values[k]) for k, v in got.items() if values[k] != v})
         seen[build] = got
-        print(f'PASS {build}: {len(got)} layout values = fixture = the replaced literals; lost capture holds {FEATURE}',
-              flush=True)
+        print(f'PASS {build}: {len(got)} layout values = fixture = the replaced literals; a lost blob capture holds no '
+              f'feature, a lost flame capture exactly {FLAME}', flush=True)
     print(f'quest layout: {checks} checks passed across {len(args.exe)} static exes, all identical')
 
 
