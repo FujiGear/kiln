@@ -137,10 +137,15 @@ bool play_cancel_sound() {
     if (!P.sound) return false;
     uintptr_t ctx = 0, cfg = 0;
     if (!rd(P.ui_app, ctx) || !ctx || !rd(ctx + P.ui_config, cfg) || !cfg) return false;
+    // The config's copy is only 8-aligned on the 12-01 clients (ui/cfg.sound_entry_cancel +0x12b18): read it as two
+    // words (a 16-aligned read there faulted, so the sound never played) and hand the game an aligned copy.
+    struct Raw {
+        uint64_t a, b;
+    } raw{};
+    if (!rd(cfg + P.sound_cancel, raw)) return false;
     struct alignas(16) Sound {
         uint64_t a, b;
-    } sound{};
-    if (!rd(cfg + P.sound_cancel, sound)) return false;
+    } sound{raw.a, raw.b};
     __try {
         reinterpret_cast<PlaySoundFn>(P.play_sound)(ctx, &sound);
         return true;

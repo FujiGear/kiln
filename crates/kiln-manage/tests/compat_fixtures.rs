@@ -161,6 +161,36 @@ fn original_code_is_host_only_and_never_changes_the_chain() {
     assert_eq!(bytes["action"], "original-code");
 }
 
+#[test]
+fn transmog_station_and_building_tools_only_warn_in_both_loading_modes() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../native/core/compat-rules.json");
+    let (rules, errors) = parse_rules(&std::fs::read(path).unwrap(), RuleSource::Kiln);
+    assert!(errors.is_empty(), "{errors:?}");
+    let prefix = "transmog-station-building-tools";
+    assert_eq!(rules.iter().filter(|r| r.rule.id.starts_with(prefix)).count(), 2);
+    for (modules, mods, want) in [
+        (vec!["transmog_station.dll", "BuildingTools.dll"], vec![], vec!["transmog-station-building-tools-ui-text"]),
+        (vec!["TRANSMOG_STATION.DLL", "dinput8.dll"], vec!["native:building-tools"], vec!["transmog-station-building-tools-native-ui-text"]),
+        (vec!["transmog_station.dll", "dinput8.dll"], vec!["kiln:building-tools"], vec!["transmog-station-building-tools-native-ui-text"]),
+        (vec!["transmog_station.dll"], vec![], vec![]),
+        (vec!["BuildingTools.dll"], vec!["native:building-tools"], vec![]),
+        (vec!["transmog_station.dll", "dinput8.dll"], vec!["native:other-mod"], vec![]),
+    ] {
+        let facts = Facts {
+            modules: modules.iter().map(|s| s.to_string()).collect(),
+            mods: mods.iter().map(|s| s.to_string()).collect(),
+            ..Facts::default()
+        };
+        let fired: Vec<_> = evaluate(&rules, &facts, &[]).into_iter().filter(|r| r.id.starts_with(prefix) && r.fired).collect();
+        assert_eq!(fired.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), want, "{facts:?}");
+        for r in fired {
+            assert_eq!(r.action, RuleAction::Warn);
+            assert!(r.applied && r.targets.is_empty() && r.early.is_empty(), "{r:?}");
+            assert!(r.message.contains("not through Kiln") && r.message.contains("switch Transmog Station off"));
+        }
+    }
+}
+
 /// 0.2.0-dev.32.3 (HTR's barrel case): the shipped warn rules for another auto loot mod beside Kiln Auto Loot fire for the
 /// facts a start gives (the launcher's plan: `<kind word>:<id>` per enabled entry; kiln-core: `kiln:` for Kiln, native and
 /// plugin entries, `eml:` for EML ones) and stay quiet without Kiln Auto Loot or the other mod.

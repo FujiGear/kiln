@@ -518,6 +518,9 @@ void resolve() {
     }
     if (feat("gameplay.build")) {
         F.build = sym("gameplay/PlaceBlueprint", &fn.place_block) && sym("gameplay/PlaceProp", &fn.place_prop) &&
+                  sym("gameplay/PlacePropBody", &fn.place_prop_body) && sym("gameplay/PlacePropFalse", &fn.place_prop_false) &&
+                  sym("gameplay/PlacePropDone", &fn.place_prop_done) &&
+                  sym("gameplay/PlacePropDoneFalse", &fn.place_prop_done_false) &&
                   sym("gameplay/DismantleBlock", &fn.dismantle) && sym("gameplay/DismantleBlock2", &fn.dismantle2) &&
                   sym("gameplay/PickUpProp", &fn.pick_up) && cst("gameplay/op.player", &L.op_player) &&
                   L.op_player > 0 && L.op_player < 0x1000;

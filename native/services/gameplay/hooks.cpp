@@ -4,7 +4,8 @@
 // which is an immutable snapshot, and (b) append a record under a mutex; Post reports the records on the tick thread.
 //  - g38_building core: PlaceBlueprint / PlaceProp / DismantleBlock(2) / PickUpProp return the success flag the game
 //    passes to BuildFinish (which commits or rolls back the inventory transaction and sends UiBuildingEvent); a zone
-//    makes them return false without running, i.e. the game's own "could not build" path.
+//    makes them return false without running, i.e. the game's own "could not build" path. PlaceProp is wrapped from
+//    inside since 0.2.0-dev.32.12 (hk_prop_body / hk_prop_done), not at its entry, which Building Tools compares.
 //  - TerraformImpact: the impact function of impact_nodes::Terraforming; a zone makes it return the impact error result
 //    it returns itself when an argument is missing (code 0x18), before any voxel or inventory work.
 //  - CraftRecipe: observed only (result code and recipe); an automated station's cycle once, at its end (craft_phase.h).
@@ -17,13 +18,14 @@
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "kiln_hook.hpp"
+#include "kiln_mid_frames.hpp"
 #include "demand_hooks.h"
 #include "services/kiln_spawn.h"
 
 namespace kg {
 namespace {
 
-FrameLink h_block{KILN_GAMEPLAY_HOOK_BUILD}, h_prop{KILN_GAMEPLAY_HOOK_BUILD}, h_dis{KILN_GAMEPLAY_HOOK_BUILD},
+FrameLink h_block{KILN_GAMEPLAY_HOOK_BUILD}, h_dis{KILN_GAMEPLAY_HOOK_BUILD},
           h_dis2{KILN_GAMEPLAY_HOOK_BUILD}, h_pick{KILN_GAMEPLAY_HOOK_BUILD};
 FrameLink h_craft{KILN_GAMEPLAY_HOOK_CRAFT}, h_terra{KILN_GAMEPLAY_HOOK_TERRAFORM}, h_spawn{KILN_GAMEPLAY_HOOK_SPAWN};
 const KilnSpawnApi* g_spawn = nullptr;
@@ -112,12 +114,60 @@ uint8_t __fastcall hk_place_block(uint8_t* op, const float* xf, uint32_t item) {
                         item, xf[0], xf[1], xf[2], 0);
 }
 
-uint8_t __fastcall hk_place_prop(uint8_t* op, const uint8_t* desc, uint32_t item) {
-    if (!build_installed()) return h_prop.call<uint8_t>(op, const_cast<uint8_t*>(desc), item);
+// PlaceProp(op, desc, item), wrapped from inside: Building Tools (0.35.2) redirects the place-prop program's call of it
+// only while the function starts with its own 12 bytes (sigdb/foreign/building-tools.json PropPlaceCall), so nothing
+// of Kiln's sits on them. gameplay/PlacePropBody is the first instruction after the prologue (rcx, rdx, r8d still the
+// arguments); a denial resumes at gameplay/PlacePropFalse, the function's own `xor al, al` exit for an empty descriptor,
+// with the frame as the prologue left it, so it returns false without running, as the entry hook did. An allowed call
+// is paired by its rsp (kiln_mid_frames.hpp) with gameplay/PlacePropDone or gameplay/PlacePropDoneFalse, where al is
+// the result. Building Tools' own calls of PlaceProp (one per object of a line) pass both sites the same way.
+// place_prop_sigdb_test.py checks the sites on every pinned exe.
+struct PropCall {
+    PropCall(KilnEntity player_, uint32_t item_, KilnVec3 pos_) : player(player_), item(item_), pos(pos_) {}
+    KilnEntity player;
+    uint32_t item;
+    KilnVec3 pos;
+};
+thread_local kiln::MidFrames<PropCall> t_prop;
+
+void KILN_CALL hk_prop_body(KilnRegisters* r, void*) {
+    if (!build_installed()) return;
+    // An earlier call may have unwound without a result checkpoint. Retire it (and abandoned nested calls) even
+    // when this call is denied: otherwise its false checkpoint could consume a stale call at the same rsp.
+    if (t_prop.leave(r->rsp)) t_prop.pop();
+    const auto* op = reinterpret_cast<const uint8_t*>(r->rcx);
+    const auto* desc = reinterpret_cast<const uint8_t*>(r->rdx);
+    const auto item = static_cast<uint32_t>(r->r8);
     float p[3];
     std::memcpy(p, desc + 0x10, sizeof p);  // desc: +0 template GUID, +0x10 position (float metres), +0x1c rotation
-    return build_common(h_prop, KILN_GAMEPLAY_BUILD_PLACE_PROP, KILN_GAMEPLAY_DENY_BUILD, op, const_cast<uint8_t*>(desc),
-                        item, p[0], p[1], p[2], 0);
+    const KilnEntity player = op_player(op);
+    const KilnVec3 pos{p[0], p[1], p[2]};
+    if (const uint32_t zone = zone_check(player, pos.x, pos.y, pos.z, KILN_GAMEPLAY_DENY_BUILD)) {
+        S.denied.fetch_add(1, std::memory_order_relaxed);
+        gate_zone_denied(zone);
+        Record rec = make(KILN_GAMEPLAY_BUILD, KILN_GAMEPLAY_BUILD_PLACE_PROP, player);
+        rec.id = item;
+        rec.result = -1;
+        rec.zone = zone;
+        rec.pos = pos;
+        push(rec);
+        r->rip = fn.place_prop_false;  // the game's return false: xor al, al and the epilogue
+        return;
+    }
+    t_prop.enter(r->rsp, player, item, pos);
+}
+
+void KILN_CALL hk_prop_done(KilnRegisters* r, void*) {
+    PropCall* c = t_prop.leave(r->rsp);
+    if (!c) return;
+    if (want_build()) {
+        Record rec = make(KILN_GAMEPLAY_BUILD, KILN_GAMEPLAY_BUILD_PLACE_PROP, c->player);
+        rec.id = c->item;
+        rec.result = (r->rax & 0xFF) ? 1 : 0;
+        rec.pos = c->pos;
+        push(rec);
+    }
+    t_prop.pop();
 }
 
 uint8_t __fastcall hk_dismantle(uint8_t* op, const float* xf, uint32_t item) {
@@ -404,8 +454,11 @@ bool hooks_install() {
     hooks_init_control();
     hook_register(KILN_GAMEPLAY_HOOK_BUILD,&h_block,F.build ? fn.place_block : 0,"gameplay/PlaceBlueprint",&FrameLink::dispatch<&hk_place_block>,
                   {KILN_SIG_PTR,KILN_SIG_PTR,KILN_SIG_U32},KILN_SIG_U8);
-    hook_register(KILN_GAMEPLAY_HOOK_BUILD,&h_prop,F.build ? fn.place_prop : 0,"gameplay/PlaceProp",&FrameLink::dispatch<&hk_place_prop>,
-                  {KILN_SIG_PTR,KILN_SIG_PTR,KILN_SIG_U32},KILN_SIG_U8);
+    // the second sites before the first (kiln_mid_frames.hpp): no call is left open by the install
+    mid_register(KILN_GAMEPLAY_HOOK_BUILD,"gameplay/PlaceProp",
+                 {{F.build ? fn.place_prop_done_false : 0,&hk_prop_done,"gameplay/PlacePropDoneFalse"},
+                  {F.build ? fn.place_prop_done : 0,&hk_prop_done,"gameplay/PlacePropDone"},
+                  {F.build && fn.place_prop_false ? fn.place_prop_body : 0,&hk_prop_body,"gameplay/PlacePropBody"}});
     hook_register(KILN_GAMEPLAY_HOOK_BUILD,&h_dis,F.build ? fn.dismantle : 0,"gameplay/DismantleBlock",&FrameLink::dispatch<&hk_dismantle>,
                   {KILN_SIG_PTR,KILN_SIG_PTR,KILN_SIG_U32},KILN_SIG_U8);
     hook_register(KILN_GAMEPLAY_HOOK_BUILD,&h_dis2,F.build ? fn.dismantle2 : 0,"gameplay/DismantleBlock2",&FrameLink::dispatch<&hk_dismantle2>,

@@ -2,10 +2,10 @@
   "format": 1,
   "id": "building-tools",
   "name": "Building Tools",
-  "version": "0.34.0",
+  "version": "0.35.2",
   "license": "MIT",
-  "source": "https://github.com/AleksanderWojtal-CC/Enshrouded-BuildingTools, tag v0.34.0 (src/main.cpp, src/objects.h)",
-  "comment": "Where Building Tools finds game code by its bytes, wherever Kiln has a symbol on those bytes (and two more: MissingCall, ScreenDispatch). It loads as a dinput8.dll proxy, a Kiln Library native mod or mods/building-tools/BuildingTools.dll (ShroudForge, XHL-Core), starts a thread from its DllMain, waits 4 s and scans the live code once (exact signatures; jump-tolerant ones accept another mod's jump in their first `head` bytes and chain to it), then redirects the game's calls to what it found. Kiln code on an exact signature's bytes when it scans turns that feature of Building Tools off. Every Kiln symbol on a scan's bytes is listed under `kiln` with what Kiln does there; OPEN marks a known conflict. tools/sigport/tests/test_foreign_scans.py checks this on the pinned executables (docs/kiln/engines/README.md, 'Mods that find game code by its bytes').",
+  "source": "https://github.com/AleksanderWojtal-CC/Enshrouded-BuildingTools, tag v0.35.2 (src/main.cpp, src/objects.h, src/props.h)",
+  "comment": "Where Building Tools finds game code by its bytes, wherever Kiln has a symbol on those bytes (and a few more: MissingCall, ScreenDispatch, PieceCheckCall), and the calls whose target it compares (PropPlaceCall, PropCheckCall: `target`). It loads as a dinput8.dll proxy, a Kiln Library native mod or mods/building-tools/BuildingTools.dll (ShroudForge, XHL-Core), starts a thread from its DllMain, waits 4 s and scans the live code once (exact signatures; jump-tolerant ones accept another mod's jump in their first `head` bytes and chain to it), then redirects the game's calls to what it found. Kiln code on an exact signature's bytes when it scans turns that feature of Building Tools off. Every Kiln symbol on a scan's bytes is listed under `kiln` with what Kiln does there; OPEN marks a known conflict. tools/sigport/tests/test_foreign_scans.py checks this on the pinned executables (docs/kiln/engines/README.md, 'Mods that find game code by its bytes').",
   "scans": [
     {
       "name": "CursorFlags",
@@ -31,7 +31,7 @@
         "client"
       ],
       "lookup": "exact",
-      "pattern": "E8 ?? ?? ?? ?? 8B 13 8B CA 0F BA F1 0C 0F BA EA 0C 84 C0 0F 44 D1 89 13",
+      "pattern": "E8 ?? ?? ?? ?? 44 0F B6 C0 8B 13 8B CA 0F BA EA 0C 0F BA F1 0C 41 80 F8 1F",
       "source": "src/main.cpp SIG_MISSING_CALL",
       "feature": "creative building's preview check",
       "kiln": {},
@@ -56,7 +56,7 @@
       ],
       "lookup": "exact",
       "pattern": "48 89 5C 24 08 44 88 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 90 01 00 00 33 ED",
-      "source": "src/main.cpp SIG_STOCKS and the checks after find_unique(\"Stocks\") (it redirects the function's callers and the call at + 0xa76, the finalizer)",
+      "source": "src/main.cpp SIG_STOCKS and the checks after find_unique(\"Stocks\") (0.35.2 reads the stride and the shown type after the checks at + 0x78f and + 0x867 instead of comparing them; it redirects the function's callers and the call at + 0xa76, the finalizer)",
       "feature": "creative building's full material list and partial area actions",
       "kiln": {
         "tools/MaterialSelector": "not hooked since 0.2.0-dev.31.13: the scope of tools/MaterialSelectorBody and tools/MaterialSelectorDone. Until then kiln-tools hooked this entry when it loaded on the client, and Building Tools logged 'full material list no' and 'partial area actions: not available' (XHL, 2026-11-25)",
@@ -69,11 +69,11 @@
         },
         {
           "at": "0x78F",
-          "bytes": "48 8D BE F8 2B 00 00"
+          "bytes": "48 8D BE"
         },
         {
           "at": "0x867",
-          "bytes": "48 69 C8 48 06 00 00"
+          "bytes": "48 69 C8"
         }
       ],
       "calls": [
@@ -97,7 +97,7 @@
         "client"
       ],
       "lookup": "exact",
-      "pattern": "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 A8 FA FF FF 48 81 EC 40 06 00 00",
+      "pattern": "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 44 0F 29 50 98",
       "source": "src/main.cpp SIG_UI_DRAW_HINTS",
       "feature": "its menu, tools wheel and exact placement window (required by the menu)",
       "kiln": {
@@ -118,7 +118,8 @@
       },
       "kiln_sites": {
         "ui/NativeTextLineBody": "kiln-core's item-detail capture (+ 0x1c, a mid hook: the line's text in rbx)"
-      }
+      },
+      "note": "Transmog Station 1.1.3 (a ShroudForge mod, transmog_station.dll) puts a 5-byte jmp on this entry, after which the exact signature misses and Building Tools' menu stays off: compat rules transmog-station-building-tools-ui-text and transmog-station-building-tools-native-ui-text warn when both run"
     },
     {
       "name": "UI_END_TEXT",
@@ -217,7 +218,7 @@
         "client"
       ],
       "lookup": "exact",
-      "pattern": "48 89 5C 24 10 57 48 81 EC 50 01 00 00 48 8B F9 41 B8 A8 2C 03 00 48 8B 0D ?? ?? ?? ??",
+      "pattern": "48 89 5C 24 10 57 48 81 EC 50 01 00 00 48 8B F9 41 B8 ?? ?? 03 00 48 8B 0D ?? ?? ?? ??",
       "source": "src/main.cpp SIG_UI_SCROLL_SPEED",
       "feature": "its menu's scrolling",
       "kiln": {
@@ -242,7 +243,8 @@
       "sides": [
         "client"
       ],
-      "lookup": "exact",
+      "lookup": "jump-tolerant",
+      "head": 18,
       "pattern": "4C 8B DC 55 49 8D AB E8 FD FF FF 48 81 EC 10 03 00 00 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 0F 84 ?? ?? ?? ?? 4D 89 73 C8 4C 8B 70 38 4C 89 B5 30 02 00 00 4D 85 F6 0F 84 ?? ?? ?? ?? 4D 89 63 D8 4D 8D A6 D8 1C 00 00 41 0F B6 04 24",
       "source": "src/main.cpp SIG_PLAY_UI",
       "feature": "its menu (accepts another mod's jump at the start)",
@@ -258,7 +260,7 @@
         "client"
       ],
       "lookup": "exact",
-      "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 4D F8 48 8B 45 B8 48 89 85 98 01 00 00",
+      "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 4D ?? 48 8B 45 B8 48 89 85 98 01 00 00",
       "source": "src/main.cpp SIG_PAY_PLACE",
       "feature": "creative building's payment of a placement",
       "kiln": {
@@ -351,6 +353,65 @@
       "kiln": {
         "gameplay/DismantleBlock": "hooked at its entry (kiln-gameplay); Building Tools accepts a jump there (find_hookable, 5 bytes) and chains to it"
       }
+    },
+    {
+      "name": "PieceCheckCall",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "lookup": "exact",
+      "pattern": "48 8B 95 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? 8B D8 85 C0 0F 85 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 8B 58 78",
+      "source": "src/main.cpp SIG_PIECE_CHECK_CALL and install (it redirects the call at + 0xa and reads the frame offset at + 0x1c)",
+      "feature": "building pieces as blocks",
+      "kiln": {},
+      "calls": [
+        "0xA"
+      ],
+      "note": "No Kiln code there. Transmog Station 1.1.3 patches the 10 bytes right after the call (+ 0xf, a jmp to its relay), after which the exact signature misses and the feature stays off: the same compat rules as UI_BEGIN_TEXT warn when both run"
+    },
+    {
+      "name": "PropPlaceCall",
+      "sides": [
+        "client"
+      ],
+      "lookup": "exact",
+      "pattern": "44 8B 07 48 8D 95 ?? ?? 00 00 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 0F B6 D8",
+      "source": "src/main.cpp SIG_PROP_PLACE_CALL, src/objects.h install_objects (it redirects the call at + 0x11 when the function it calls starts with these 12 bytes; not on a dedicated server)",
+      "feature": "object placement (objects along a line, a curve or a circle) and, through it, exact rotation and nudge of objects",
+      "calls": [
+        "0x11"
+      ],
+      "target": {
+        "call": "0x11",
+        "bytes": "40 55 56 57 41 55 41 57 48 8D 6C 24"
+      },
+      "kiln": {
+        "gameplay/PlaceProp": "not hooked since 0.2.0-dev.32.12: the scope of gameplay/PlacePropBody, gameplay/PlacePropDone and gameplay/PlacePropDoneFalse. Until 0.2.0-dev.32.11 kiln-gameplay's build hooks (zones that deny building, protected objects, BuildEvent) put a detour on this entry (since 0.2.0-dev.29 only once a mod asked for them), which changed the bytes Building Tools compares, and it logged 'object placement: not available' and 'exact rotation and nudge of objects: not available' (2026-12-02 player report)"
+      },
+      "kiln_sites": {
+        "gameplay/PlacePropBody": "kiln-gameplay's zone check and BuildEvent (a mid hook on the first instruction after the prologue: rcx, rdx and r8d are still the arguments); a denial resumes at gameplay/PlacePropFalse, the function's own return false",
+        "gameplay/PlacePropDone": "kiln-gameplay's result of an allowed placement (a mid hook right after the success path's mov al, 1)",
+        "gameplay/PlacePropDoneFalse": "kiln-gameplay's result of a placement the game refused (a mid hook right after the refusal exit's xor al, al; the epilogue both paths share on 26430625 / 26430253)"
+      }
+    },
+    {
+      "name": "PropCheckCall",
+      "sides": [
+        "client"
+      ],
+      "lookup": "exact",
+      "pattern": "48 8D 56 10 48 8D 8E 80 00 00 00 48 89 5C 24 20 4C 8D 8E A0 00 00 00 E8 ?? ?? ?? ?? 48 8D 85 ?? ?? 00 00 45 33 C0",
+      "source": "src/main.cpp SIG_PROP_CHECK_CALL, src/props.h install_props (it redirects the call at + 0x17 and the same call 0x50 .. 0x70 bytes later when the function they call starts with these 10 bytes; only after object placement went in)",
+      "feature": "exact rotation and nudge of objects",
+      "calls": [
+        "0x17"
+      ],
+      "target": {
+        "call": "0x17",
+        "bytes": "4C 89 4C 24 20 48 89 4C 24 08"
+      },
+      "kiln": {}
     },
     {
       "name": "SystemDeps",

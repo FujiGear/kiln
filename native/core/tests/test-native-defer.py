@@ -87,7 +87,8 @@ int main(int, char** argv){
   const std::vector<std::string> want={"shroudtopia-item-skill-text-original-code","auto-loot-plus-before-ultimate-asi-loader",
    "auto-loot-plus-beside-kiln-auto-loot","auto-loot-plus-eml-beside-kiln-auto-loot","xhl-auto-loot-beside-kiln-auto-loot",
    "xhl-auto-loot-eml-beside-kiln-auto-loot","xhl-auto-loot-xhl-beside-kiln-auto-loot",
-   "livemap-known-hooks","creative-mode-building-tools-hud-dispatch","creative-mode-building-tools-native-hud-dispatch"};
+   "livemap-known-hooks","creative-mode-building-tools-hud-dispatch","creative-mode-building-tools-native-hud-dispatch",
+   "transmog-station-building-tools-ui-text","transmog-station-building-tools-native-ui-text"};
   check(shipped.ok && shipped.dropped==0 && ids==want,"all shipped rules parse");}
  // 0.2.0-dev.31.13 (XHL): Creative Mode 3.2.0 rewrites the HUD screen dispatch Building Tools looks for. A warning when
  // both run, whichever way Building Tools is loaded (ShroudForge/XHL package: BuildingTools.dll; Kiln's Library: the
@@ -102,6 +103,19 @@ int main(int, char** argv){
   check(fired(creative_only).empty() && fired(tools_only).empty(),"one of them alone: no warning");
   bool says=false;for(const auto& r:shipped.rules)if(r.id=="creative-mode-building-tools-hud-dispatch")says=r.message.find("+0xC60A22")!=std::string::npos&&r.message.find("not through Kiln")!=std::string::npos;
   check(says,"the warning names the patched bytes and that Kiln is not the cause");
+  // 0.2.0-dev.32.12 (a player's report, 12-02): Transmog Station (ShroudForge, transmog_station.dll) jumps over the first
+  // bytes of the game's UI text line, which Building Tools needs exactly for its menu. A warning when both run, either way
+  // Building Tools is loaded, never for one alone; it only warns (mechanism, not policy).
+  Facts tm_both;tm_both.modules={"transmog_station.dll","BuildingTools.dll"};
+  check(fired(tm_both)==std::vector<std::string>{"transmog-station-building-tools-ui-text"},"Transmog Station and Building Tools' DLL: one warning");
+  Facts tm_library;tm_library.modules={"TRANSMOG_STATION.DLL","dinput8.dll"};tm_library.mods={"native:building-tools"};
+  check(fired(tm_library)==std::vector<std::string>{"transmog-station-building-tools-native-ui-text"},"Transmog Station and Building Tools from Kiln's Library: one warning");
+  Facts tm_only;tm_only.modules={"transmog_station.dll"};
+  check(fired(tm_only).empty() && fired(tools_only).empty(),"Transmog Station or Building Tools alone: no warning");
+  bool tm_says=false,tm_warn=true;
+  for(const auto& r:shipped.rules)if(r.id.rfind("transmog-station-building-tools",0)==0){tm_warn=tm_warn&&r.action=="warn";
+   if(r.id=="transmog-station-building-tools-ui-text")tm_says=r.message.find("+0xB23C60")!=std::string::npos&&r.message.find("not through Kiln")!=std::string::npos&&r.message.find("switch Transmog Station off")!=std::string::npos;}
+  check(tm_says&&tm_warn,"the Transmog Station warning names the bytes, that Kiln is not the cause and which mod to switch off, and only warns");
   // 0.2.0-dev.32.3 (HTR's barrel case): another auto loot mod beside Kiln Auto Loot, as the core's own facts name them
   // (compat.cpp gather_facts: kiln:<id> for Kiln, native and plugin entries, <kind>:<id> for eml, no xhl kind)
   auto loot=[&](std::vector<std::string> mods){Facts f;f.engines={"kiln"};f.mods=std::move(mods);return fired(f);};
