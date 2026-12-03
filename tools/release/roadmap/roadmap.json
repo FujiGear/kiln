@@ -5246,7 +5246,7 @@
       "version": "0.2.0-dev.32.15",
       "status": "next",
       "title": "Altar rows, sturdier game updates and feature status",
-      "summary": "Mods can add their own rows to the Flame Altar's pages, Kiln checks where it attaches to the game before it does and keeps more of what a new game version needs as data, the Kiln Launcher shows which features are off and why, and Creative mode can take back what it built on a Flame Altar's platform.",
+      "summary": "Mods can add their own rows to the Flame Altar's pages, Kiln checks where it attaches to the game before it does, keeps more of what a new game version needs as data and can get that data as a small download, the Kiln Launcher shows which features are off and why, and Creative mode can take back what it built on a Flame Altar's platform.",
       "patch": true,
       "features": [
         {
@@ -5263,6 +5263,18 @@
         {
           "title": "Fewer features wait for a new Kiln",
           "text": "Terrain carving, modded tools' previews and ammo, tool wear, the game's map icons for markers, Shrouded Engine Tweaks support, Enshrouded ModLoader mods and Kiln's engine data can come back after a game update with a data update instead of a new Kiln build.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Game-update data as a download",
+          "text": "After a game update, Kiln's data for the new game version can arrive as a small download from frostdev.io, checked against its published size and checksum, instead of waiting for a new Kiln. It holds data files only, never code.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Mods' quests and NPCs ready for game updates",
+          "text": "Kiln reads the positions and sizes it writes for mods' knowledge, journal quests, NPCs, dialogue and map markers from the running game, so a game update that moves one stops only that part.",
           "area": "core",
           "kind": "improved"
         },
