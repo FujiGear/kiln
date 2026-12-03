@@ -69,6 +69,20 @@ need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
      "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
      "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
      "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
+# Since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. The hooks engine asks boot's site_check with the entry check;
+# the owner's own definitions decide (Kiln's: the core's contracts; a mod's: its fragments'), and a refusal holds the
+# owner's features there with their rows following.
+sc = at("hooks::chain::set_site_check(&site_check);")
+need(0 <= e < sc < at("tick::install()") and sc < at("svc::init_all()") and body.count("set_site_check(") == 1,
+     "the site check is wired once, with the entry check, before the tick hook and the services")
+fn = code[code.find("static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {"):]
+fn = fn[:fn.find("\n}\n")]
+steps = [fn.find(s) for s in ("const bool kiln = owner == 0 || service_owner(owner);",
+                              "sigdb::site_check(target, why, kiln, owner)", "sigdb::hold_at(target, *why, kiln, owner)")]
+need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
+     "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
+     "site_check refuses a mid link only on the owner's own failed contract and holds the owner's features there, with "
+     "their rows following")
 # The record's "qualified" (since 0.2.0-dev.32.15): read once, beside the holds, and handed to sigdb with the feature holds
 # (after the resolve, before the report and every service), under both policies
 q = at("const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);")

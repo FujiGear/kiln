@@ -62,6 +62,17 @@ struct SigDef {
     std::string fingerprint;   // the code's fingerprint as JSON ("" = none computed)
 };
 
+// A symbol's `site` block (mid-link site contracts, since 0.2.0-dev.32.15): the text as loaded, and after resolve() what
+// the code around the site said about it.
+struct SiteDef {
+    std::string text;           // the block, as JSON
+    hooks::fp::Site site;       // parsed and bound at resolve
+    SigStatus status = SigStatus::Unresolved;
+    std::string note;           // the comparison in words, or why there is none
+    std::string fingerprint;    // the code's texts as JSON ("" = none computed)
+    uintptr_t address = 0;      // the site (0 = unresolved)
+};
+
 struct ConstDef {
     std::optional<int64_t> fixed;
     int min_votes = 1;
@@ -491,6 +502,51 @@ hooks::fp::Fingerprint fingerprint_of(uintptr_t live_addr) {
     return hooks::fp::compute(r, live_addr);
 }
 
+// The site pass (mid-link site contracts) reads the scanned code: the exe file's (relocated) when it is in use, else the
+// live code (the fallback when the file could not be used; another module's patch near a site then fails its contract,
+// the safe side).
+size_t site_bytes(void*, uint64_t addr, uint8_t* out, size_t n) {
+    const pe::CodeView& cv = code();
+    const uint8_t* f = cv.to_scan(static_cast<uintptr_t>(addr));
+    if (!f) return 0;
+    n = std::min(n, static_cast<size_t>(cv.end() - f));
+    std::memcpy(out, f, n);
+    return n;
+}
+bool site_part(void* ctx, uint64_t addr, uint64_t* begin, uint64_t* end) {
+    const auto& p = *static_cast<const hooks::fp::Pdata*>(ctx);
+    const uint64_t base = image().base;
+    *begin = 0;
+    *end = UINT64_MAX;
+    if (addr < base) return false;
+    const bool in = hooks::fp::pdata_part(p, addr - base, begin, end);
+    if (in || *begin) *begin += base;
+    if (*end != UINT64_MAX) *end += base;
+    return in;
+}
+bool site_function(void* ctx, uint64_t addr, uint64_t* primary, uint64_t* next) {
+    const auto& p = *static_cast<const hooks::fp::Pdata*>(ctx);
+    const uint64_t base = image().base;
+    *next = UINT64_MAX;
+    if (addr < base) return false;
+    const bool in = hooks::fp::pdata_lookup(p, addr - base, primary, next);
+    if (in) *primary += base;
+    if (*next != UINT64_MAX) *next += base;
+    return in;
+}
+hooks::fp::SiteFingerprint site_fingerprint_of(uintptr_t live_addr, const hooks::fp::Site& site) {
+    // the image's exception table, read for this check (cheap: the directory entry; nothing is copied)
+    const ImageInfo& img = image();
+    hooks::fp::Pdata p;
+    const bool table = img.base && img.size && hooks::fp::pdata_init(&p, reinterpret_cast<const uint8_t*>(img.base), img.size);
+    hooks::fp::Reader r;
+    r.ctx = &p;
+    r.bytes = &site_bytes;
+    r.part = table ? &site_part : nullptr;
+    r.function = table ? &site_function : nullptr;
+    return hooks::fp::compute_site(r, live_addr, site);
+}
+
 // function_start (sigdb.h) against a given exception table and code view (the host tests give their own).
 bool function_start_in(const hooks::fp::Pdata* p, const pe::CodeView& cv, uintptr_t a, std::string* why) {
     const ImageInfo& img = image();
@@ -582,9 +638,10 @@ public:
             def.name = name;
             def.probe = !name.empty() && name[0] == '@';
             if (sym.contains("sig") && !add_sig(name, sym["sig"])) return false;
+            if (sym.contains("site") && !add_site(name, sym["site"])) return false;
             // A name that only other patterns capture has no strategies of its own: its entry then holds just the
-            // descriptor.
-            if (!sym.contains("find") && sym.contains("sig")) continue;
+            // descriptor (or the site contract).
+            if (!sym.contains("find") && (sym.contains("sig") || sym.contains("site"))) continue;
             for (auto& f : sym["find"]) {
                 FindSpec spec;
                 spec.text = f.value("pattern", "");
@@ -630,6 +687,14 @@ public:
             for (auto& [name, sig] : doc["sigs"].items()) {
                 if (!check_prefix(name)) return false;
                 if (!add_sig(name, sig)) return false;
+            }
+        }
+        // Mid-link site contracts (since 0.2.0-dev.32.15): "sites" gives a symbol its contract outside its own entry (a
+        // symbol another file defines).
+        if (doc.contains("sites")) {
+            for (auto& [name, site] : doc["sites"].items()) {
+                if (!check_prefix(name)) return false;
+                if (!add_site(name, site)) return false;
             }
         }
         if (doc.contains("features")) {
@@ -733,6 +798,20 @@ public:
         return true;
     }
 
+    bool add_site(const std::string& name, const json& site) {
+        if (!name.empty() && name[0] == '@') {
+            load_error = name + ": a probe has no site contract (give it to the symbol a mid link uses)";
+            return false;
+        }
+        SiteDef def;
+        def.text = site.dump();
+        if (!sites_.emplace(name, std::move(def)).second) {
+            load_error = "symbol " + name + " has two site contracts";
+            return false;
+        }
+        return true;
+    }
+
     void resolve() {
         const double t0 = now_ms();
         symbols_.clear();
@@ -824,6 +903,7 @@ public:
         if (cv.disk) check_live(cv);
         prescan_.clear();
         check_sigs();
+        check_sites();
         ms_ = now_ms() - t0;
     }
 
@@ -870,6 +950,104 @@ public:
                     break;
             }
         }
+    }
+
+    // Every mid-link site contract against the code around its site (hooks_fingerprint.h compute_site). One that does
+    // not hold, or that cannot be decided, keeps its site's mid links out (site_failure) and, once the definitions are
+    // in, holds every feature naming a symbol there (load_and_resolve, load_fragment).
+    void check_sites() {
+        namespace fp = hooks::fp;
+        size_t ok = 0;
+        for (auto& [name, def] : sites_) {
+            def.fingerprint.clear();
+            def.address = 0;
+            auto it = symbols_.find(name);
+            if (it != symbols_.end() && it->second.ok) def.address = static_cast<uintptr_t>(it->second.value);
+            std::string err;
+            if (!fp::parse_site(def.text, &def.site, &err)) {
+                def.status = SigStatus::Bad;  // a resolved site with a contract nobody can read holds its features
+                def.note = "the site contract is malformed: " + err;
+                KLOG_E("hooks: %s: %s", name.c_str(), def.note.c_str());
+                continue;
+            }
+            if (!def.address) {
+                def.status = SigStatus::Unresolved;
+                def.note = it == symbols_.end() ? "not defined" : it->second.error.empty() ? "unresolved" : it->second.error;
+                continue;
+            }
+            std::string missing, unchecked;
+            auto lookup = [](void* self, const std::string& n, int64_t* v) {
+                const Resolver* r = static_cast<const Resolver*>(self);
+                return r->constant(n, v) || (r->parent_ && r->parent_->constant(n, v));
+            };
+            // a slot whose constant did not resolve is left out (fp::drop_unbound): its link needs the constant too
+            if (!fp::bind_site(&def.site, lookup, this, &missing)) fp::drop_unbound(&def.site, &unchecked);
+            const fp::SiteFingerprint f = site_fingerprint_of(def.address, def.site);
+            def.fingerprint = fp::site_json(def.site, f);
+            switch (fp::check_site(def.site, f, &def.note)) {
+                case fp::Verdict::Match: def.status = SigStatus::Match; break;
+                case fp::Verdict::Mismatch: def.status = SigStatus::Mismatch; break;
+                default: def.status = SigStatus::Unknown; break;
+            }
+            if (!unchecked.empty()) def.note += "; not checked: " + unchecked + " (a constant did not resolve)";
+            // The live-code fallback (init_code): another module's hook in the code the pass walked changes what it
+            // sees, so the reason says so and names the hook the walk met (since 0.2.0-dev.32.15).
+            if (def.status != SigStatus::Match && !code().disk) {
+                def.note += "; this start reads the game's " + g_code.note;
+                if (f.exit)
+                    def.note += ", and another module hooked that code at rva " + hex(static_cast<int64_t>(f.exit - image().base)) +
+                                " (" + patched_by(static_cast<uintptr_t>(f.exit)) + "): that hook, not the game build, may be what the "
+                                "contract sees";
+                else
+                    def.note += ", so a hook or patch another module made there, not the game build, may be what the contract sees";
+            }
+            if (def.status == SigStatus::Match) {
+                ++ok;
+                continue;
+            }
+            KLOG_W("hooks: %s: the mid-link site contract does not hold on this game build (%s): %s; mid links there "
+                   "are refused and the features that need it held",
+                   name.c_str(), sig_status_name(def.status), def.note.c_str());
+        }
+        size_t resolved = 0;
+        for (const auto& [n, d] : sites_) resolved += d.address != 0;
+        if (!sites_.empty())
+            KLOG_I("hooks: %zu/%zu mid-link site contracts hold on this game build (%zu more name a symbol it does not have)",
+                   ok, resolved, sites_.size() - resolved);
+    }
+    // The site contracts of these definitions that resolved and do not hold: (address, why).
+    std::vector<std::pair<uintptr_t, std::string>> failed_sites() const {
+        std::vector<std::pair<uintptr_t, std::string>> v;
+        for (auto& [n, d] : sites_)
+            if (d.address && d.status != SigStatus::Match)
+                v.emplace_back(d.address, n + ": the mid-link site contract does not hold on this game build: " + d.note);
+        return v;
+    }
+    // Why a mid link at `a` may not go in (a site contract there does not hold); false when none says so.
+    bool site_failure(uintptr_t a, std::string* why) const {
+        for (auto& [n, d] : sites_)
+            if (d.address == a && d.status != SigStatus::Match) {
+                if (why) *why = n + ": the mid-link site contract does not hold on this game build: " + d.note;
+                return true;
+            }
+        return false;
+    }
+    bool site(std::string_view name, SiteInfo* out) const {
+        auto it = sites_.find(std::string(name));
+        if (it == sites_.end()) return false;
+        if (out) {
+            out->symbol = it->first;
+            out->status = it->second.status;
+            out->text = it->second.note;
+            out->fingerprint = it->second.fingerprint;
+            out->address = it->second.address;
+        }
+        return true;
+    }
+    std::vector<std::string> site_names() const {
+        std::vector<std::string> v;
+        for (auto& [n, d] : sites_) v.push_back(n);
+        return v;
     }
 
     bool sig(std::string_view name, SigInfo* out) const {
@@ -1262,6 +1440,13 @@ public:
             if (!d.fingerprint.empty()) j["fingerprint"] = json::parse(d.fingerprint, nullptr, false);
             doc["sigs"][n] = j;
         }
+        for (auto& [n, d] : sites_) {
+            json j;
+            j["status"] = sig_status_name(d.status);
+            if (!d.note.empty()) j["text"] = d.note;
+            if (!d.fingerprint.empty()) j["fingerprint"] = json::parse(d.fingerprint, nullptr, false);
+            doc["sites"][n] = j;
+        }
         std::ofstream out(file, std::ios::trunc);
         out << doc.dump(2) << '\n';
     }
@@ -1322,6 +1507,7 @@ private:
     static constexpr std::string_view kQualifiedFeature = "qualified/";
     const Resolver* parent_;
     std::map<std::string, SigDef> sigs_;
+    std::map<std::string, SiteDef> sites_;
     hooks::fp::Structs structs_;
     std::map<std::string, SymbolDef> defs_;
     std::set<std::string> release_names_;
@@ -1723,6 +1909,8 @@ bool load_and_resolve(const std::filesystem::path& definitions) {
     }
     g_ms = g_core.ms();
     g_core.log_unresolved();
+    // mid-link site contracts that do not hold: their features are off for the session (sigdb.h site_check)
+    for (const auto& [at, why] : g_core.failed_sites()) hold_at(at, why, true, 0);
     KLOG_I("sigdb: %zu/%zu symbols, %zu/%zu constants resolved in %.1f ms", g_core.symbol_count_ok(),
            g_core.symbol_count(), g_core.const_count_ok(), g_core.const_count(), g_ms);
     if (g_code.view.disk && g_core.live_differs_count())
@@ -1783,6 +1971,11 @@ bool load_fragment(std::string_view id, const std::filesystem::path& file, const
     }
     res->resolve();
     res->log_fragment_sources();
+    // the fragment's own site contracts that do not hold: its features naming a symbol there are off for the session
+    for (const auto& [at, why] : res->failed_sites()) {
+        const std::vector<std::string> held = res->hold_symbols(res->names_at(at), why);
+        for (const std::string& f : held) KLOG_W("hold: feature %s is off for this session: %s", f.c_str(), why.c_str());
+    }
     if (!report.empty()) res->write_report(report);
     if (summary) res->summarize(*summary);
     std::lock_guard lock(g_frag_mutex);
@@ -1967,6 +2160,26 @@ bool sig_at(uintptr_t live_addr, SigInfo* out) {
 
 std::vector<std::string> sig_symbols() { return g_core.sig_names(); }
 std::string structs_json() { return g_core.structs_json(); }
+
+bool site(std::string_view symbol, SiteInfo* out) {
+    if (g_core.site(symbol, out)) return true;
+    const std::string pfx = prefix_of(symbol);
+    if (pfx.empty()) return false;
+    std::lock_guard lock(g_frag_mutex);
+    auto it = g_fragments.find(pfx);
+    return it != g_fragments.end() && it->second->site(symbol, out);
+}
+std::vector<std::string> site_symbols() { return g_core.site_names(); }
+bool site_check(uintptr_t live_addr, std::string* why, bool kiln, KilnOwner owner) {
+    if (kiln) return !g_core.site_failure(live_addr, why);
+    if (!owner) return true;
+    std::lock_guard lock(g_frag_mutex);
+    for (auto& [id, res] : g_fragments) {
+        const auto o = g_fragment_owners.find(id);
+        if (o != g_fragment_owners.end() && o->second == owner && res->site_failure(live_addr, why)) return false;
+    }
+    return true;
+}
 
 bool fingerprint(uintptr_t live_addr, hooks::fp::Fingerprint* out) {
     const pe::CodeView& cv = code();

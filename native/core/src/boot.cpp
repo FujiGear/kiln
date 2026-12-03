@@ -818,6 +818,22 @@ static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {
     return false;
 }
 
+// kiln.hooks' site rule (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
+// hooks engine before a mid link on a target in the exe is written. The link owner's own definitions decide, as for the
+// entry rule: Kiln's link (the core, owner 0, or one of Kiln's services) the core's site contracts, a mod's link those
+// of the fragments that owner loaded. A contract there that does not hold on this build (the registers, flags or stack
+// slots the links rely on moved) refuses the link, and the owner's features naming a symbol there are held for the
+// session (sigdb::hold_at; the resolve held them already), their kiln.caps rows with them. A mod's link is never
+// refused by Kiln's measurement, nor Kiln's by a mod's. No contract of the owner's there: written as asked.
+static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {
+    const bool kiln = owner == 0 || service_owner(owner);
+    if (sigdb::site_check(target, why, kiln, owner)) return true;
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why, kiln, owner);
+    if (!held.features.empty()) caps::features_changed(held.features);
+    for (const std::string& id : held.fragments) caps::fragment_rows(id);
+    return false;
+}
+
 void boot() {
     snapshot_entry();  // before anything loads a DLL
     init_paths();
@@ -927,6 +943,7 @@ void boot() {
         }
         sigdb::write_report(paths().logs / L"sigdb-report.json");
         hooks::chain::set_entry_check(&entry_check);  // before the tick hook, the services and every mod's hook
+        hooks::chain::set_site_check(&site_check);
     }
 
     const bool hooks = resolved && allow_mods;

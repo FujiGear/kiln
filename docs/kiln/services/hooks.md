@@ -547,8 +547,9 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
 
 - **Who is asked.** Every raw, structured (`detour2`), v1 (`detour`) and typed (`detour_typed`,
   `detour_typed_checked`, managed typed hooks) link whose address is in the game exe, from Kiln's services and every mod
-  alike. Mid links (`mid`, `mid2`, `mid2_checked`) are never asked: they may land anywhere. Links inside a module
-  opened with `open_module` are not asked either: the rule is the exe's.
+  alike. Mid links (`mid`, `mid2`, `mid2_checked`) are not asked this: they may land anywhere (their own check is the
+  [site contract](#mid-link-site-contracts-since-020-dev3215)). Links inside a module opened with `open_module` are not
+  asked either: the rule is the exe's.
 - **What counts as a function start.** The begin of an exception-table entry that is a function's first part, or a
   leaf function (one with no entry: no stack frame, no calls to unwind), which sits between entries on a 16-byte
   boundary, behind `int3` padding or a `ret`, or right where the entry before it ends. An address inside a function, at
@@ -585,6 +586,68 @@ On every build with a record today (clients 26430625, 27054636, 27063612, 270938
 27094742) every symbol Kiln and its bundled fragments detour at the entry is a function start, so nothing is refused
 or held there. The rule is for the next game update: a definition that resolves to the middle of a function turns its
 feature off instead of corrupting the game's code.
+
+## Mid-link site contracts (since 0.2.0-dev.32.15)
+
+A mid link runs inside a function and works on what the game's code keeps there: a register, the flags, a stack slot.
+A game update can leave a pattern matching while those move (client 27054636 kept the input message's step in `r12d`
+where Kiln's link read `r14d`; frame slots moved on later builds), and the handler then reads or writes the wrong value.
+So a sigdb symbol a mid link uses can carry a **site contract**: the operands the handler reads and writes at the site,
+each with the instruction texts the known game builds have around it. The format is in
+[../sigport.md](../sigport.md#site-contracts-of-mid-links-since-020-dev3215).
+
+- **What is measured.** From the start of the site's exception-table entry, Kiln decodes the function in code order up
+  to the site, from the same bytes the patterns matched (the exe file's, so another engine's hook does not change
+  it). When the compiler split the function into parts that follow one another (chained entries without a gap, as
+  shrink-wrapping makes them), the walk starts at the first of those parts, so what the earlier parts set is seen. For
+  an operand the handler reads, the text is the last instruction before the site that sets it (`entry` when none does);
+  one in a straight run of code that ends in a `ret`, an `int3`/`ud2`, or a jump past the site or back to a shared
+  epilogue (an epilogue's `pop rdi`, a branch that sets the register and leaves) does not count, since it cannot reach
+  the site. For one it writes, the
+  first instruction after the site that uses it (`use: ...`) or overwrites it (`kill: ...`). The contract accepts a
+  list of texts per operand; a `?` in an accepted text stands for one number (`mov rdi, qword [rcx+?]`), so offsets may
+  move while the instruction, its registers and sizes may not. It is a fingerprint of the code's shape in code order,
+  not a data-flow proof: a branch can reach the site from code the walk did not see.
+- **The live-code fallback.** Only when sigdb could not use the exe file and scans the
+  [live code](../sigport.md#which-bytes-the-core-matches-the-exe-file-not-the-live-code) does the pass read the live
+  code too; another module's hook inside the walked code can then change a text and hold a feature. The reason says
+  so and names the hook the walk met: `...; this start reads the game's live code (<why>), and another module hooked
+  that code at rva 0x... (jmp to <module>+0x...): that hook, not the game build, may be what the contract sees` (without
+  such a jump: `... so a hook or patch another module made there, not the game build, may be what the contract
+  sees`).
+- **When it is checked.** Once, when the definitions resolve. A contract that does not hold (a text it does not
+  accept), cannot be decided (the code there cannot be followed) or is malformed holds, for the session, the features
+  of the same definitions that name a symbol at that address, with `sig/<symbol>` rows alike, exactly as a refused
+  entry detour does ([Entry detours](#entry-detours-land-where-a-function-starts-since-020-dev3214)): Kiln's contracts
+  hold Kiln's features, a fragment's contract that fragment's. kiln.log has ``hooks: <symbol>: the mid-link site
+  contract does not hold on this game build (mismatch): r14 (read by the link): the code before the site sets it with
+  `<text>`, the contract accepts `<text>`; mid links there are refused and the features that need it held``, then one
+  `hold: feature <name> is off for this session: ...` line per feature, and `hooks: N/M mid-link site contracts hold on this game
+  build`. The symbol itself still resolves. A stack slot named by a constant that did not resolve is left out of the
+  check (the text ends `not checked: <slot> (a constant did not resolve)`); it holds nothing by itself.
+- **Before a mid link.** kiln.hooks asks before it writes a `mid`, `mid2` or `mid2_checked` link in the exe. When a
+  contract of the link owner's definitions at that address does not hold, the link is refused with
+  `KILN_ERR_UNAVAILABLE` and nothing is written: `hooks: mid hook "<label>" by <owner> on rva 0x... refused, nothing
+  written: <symbol>: the mid-link site contract does not hold on this game build: <why>`. Kiln's links (the core and
+  Kiln's services) are decided by Kiln's contracts, a mod's by the fragments it loaded: a mod's mid link on a place
+  where one of Kiln's contracts fails is written as asked, and Kiln's link is never refused by a mod's contract. An
+  address with no contract of the owner's is written as asked.
+- **Which sites have one.** 135 of the symbols Kiln's own services place mid links on (client input and crosshair,
+  the UI value sources, combat, items, rules, network and replication, content, creatures, players, quests, decisions,
+  tools, camera, gameplay), in `sigdb/symbols/server.d/sites-<service>.json` (shared by the client) and
+  `client.d/sites-<service>-client.json` (client-only symbols). Not yet covered: links whose register or slot a
+  captured layout picks per build (`combat/DamageRaw`, `DamageHit`, `DamageTarget`, `net/SyncReturn`, the tooltip
+  probes `ui/DetailStatsModel` and `ui/DetailHeaderModel`; a contract names fixed operands), links that only move
+  `rip` or note that the site ran, handlers that read registers through helper functions (`items/PideSpawn`), the
+  creatures diagnostics link (`creatures/BehaviorUpdate`), the places Kiln's ShroudForge interpreter hooks for
+  ShroudForge mods, and mods' own mid links. A mod's fragment may carry contracts for its own symbols the same way (a
+  `"sites"` section or `"site"` in a symbol's entry).
+
+On every build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
+27094742) every contract holds, except `ui/GemForgeSelectResolve` on the three newer clients: there the forge's
+selected-row code no longer keeps the item where Kiln's link reads it, and the contract holds `ui.gemforge.sources`,
+which those builds already had off (two of its other symbols do not resolve there). No feature that is on today turns
+off. `tools/sigport/sigdb_check.py --fptool` checks the contracts on an exe the way the core does.
 
 ## Threads
 

@@ -382,6 +382,14 @@ __declspec(noinline) uint64_t game_entry_ok(uint64_t x) {  // test_entry_check: 
     g_real.fetch_add(1);
     return x * 5 + 2;
 }
+__declspec(noinline) uint64_t game_site(uint64_t x) {  // test_site_check: the host refuses mid links here
+    g_real.fetch_add(1);
+    return x * 7 + 1;
+}
+__declspec(noinline) uint64_t game_site_ok(uint64_t x) {  // test_site_check: the host allows them here
+    g_real.fetch_add(1);
+    return x * 7 + 2;
+}
 }
 #pragma code_seg()
 
@@ -3056,6 +3064,68 @@ void test_entry_check() {
     A->revoke_owner(6);
 }
 
+// ---- since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. The host (boot.cpp: sigdb's site contracts) is asked
+// before a mid link on a target in the exe is written; a refusal is KILN_ERR_UNAVAILABLE with nothing written and its
+// reason for the thread. Entry links are never asked by it (the entry check is theirs).
+std::vector<uintptr_t> g_site_asked;
+uintptr_t g_site_refuse = 0;
+const char* const kSiteWhy = "t/site: the mid-link site contract does not hold on this game build: r14 (read by the link): "
+                             "the code before the site sets it with `mov r14, r9`, the contract accepts `mov r14d, r8d`";
+bool site_check_fake(KilnOwner, uintptr_t target, std::string* why) {
+    g_site_asked.push_back(target);
+    if (target != g_site_refuse) return true;
+    *why = kSiteWhy;
+    return false;
+}
+
+void test_site_check() {
+    std::puts("-- the host's site check: a refused mid link writes nothing; entry links are not asked by it");
+    const uintptr_t refuse = reinterpret_cast<uintptr_t>(&game_site), allow = reinterpret_cast<uintptr_t>(&game_site_ok);
+    g_site_refuse = refuse;
+    g_site_asked.clear();
+    chain::set_site_check(&site_check_fake);
+    uint8_t before[16];
+    std::memcpy(before, reinterpret_cast<const void*>(refuse), sizeof before);
+    const size_t c0 = chain::code_bytes_used(), l0 = log_count("refused, nothing written");
+    static auto mid = +[](KilnRegisters*, void*) { ran('M'); };
+    const auto om = ord(0, "t/site-mid"), om2 = ord(0, "t/site-mid2"), ook = ord(0, "t/site-ok");
+    check(A->mid2(6, refuse, &om, mid, nullptr, nullptr) == KILN_ERR_UNAVAILABLE && chain::entry_refusal() == kSiteWhy,
+          "a mid link the check refuses: unavailable, the reason is the thread's", chain::entry_refusal());
+    uint32_t unchecked = 7;
+    check(A->mid2_checked(6, refuse, &om2, mid, nullptr, nullptr, &unchecked) == KILN_ERR_UNAVAILABLE,
+          "mid2_checked too");
+    check(std::memcmp(before, reinterpret_cast<const void*>(refuse), sizeof before) == 0 && chain::code_bytes_used() == c0 &&
+              chain::chain_of(refuse).empty(),
+          "nothing was written: the function's bytes, no stub, no link");
+    check(log_count("refused, nothing written") == l0 + 1 && log_has("hooks: mid hook \"t/site-mid\" by test on rva 0x") &&
+              log_has(kSiteWhy),
+          "kiln.log names the first refusal at an address once, with the reason", log_line("refused, nothing written"));
+    check(game_site(2) == 15 && take_order().empty(), "the function runs as it is");
+    g_site_asked.clear();
+    static uint64_t (*orig)(uint64_t) = nullptr;
+    static auto raw = +[](uint64_t x) -> uint64_t {
+        ran('R');
+        return orig(x) + 1000;
+    };
+    const auto orw = ord(0, "t/site-raw");
+    check(A->raw_detour(6, refuse, &orw, reinterpret_cast<void*>(raw), reinterpret_cast<void**>(&orig), nullptr) == KILN_OK &&
+              g_site_asked.empty() && game_site(2) == 1015 && take_order() == "R",
+          "an entry link is never asked by the site check (the entry check is its own)");
+    A->revoke_owner(6);
+    take_order();
+    g_site_asked.clear();
+    check(A->mid2(6, allow, &ook, mid, nullptr, nullptr) == KILN_OK && g_site_asked.size() == 1 && g_site_asked[0] == allow &&
+              game_site_ok(2) == 16 && take_order() == "M",
+          "a mid link the check allows is asked once and written");
+    chain::set_site_check(nullptr);
+    A->revoke_owner(6);
+    take_order();
+    check(A->mid2(6, refuse, &om, mid, nullptr, nullptr) == KILN_OK && game_site(2) == 15 && take_order() == "M",
+          "without a check the same link is written");
+    A->revoke_owner(6);
+    take_order();
+}
+
 void test_protected_ranges() {
     std::puts("-- kiln.internal.hooks: code protected for engine calls refuses installs, patches and writes over it");
     namespace code = kiln::hooks::code;
@@ -3532,6 +3602,7 @@ int main(int argc, char** argv) {
     test_symbol_cache_and_counts();
     test_foreign_module();
     test_entry_check();
+    test_site_check();
     test_protected_ranges();
 
     {

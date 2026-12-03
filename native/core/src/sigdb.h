@@ -196,4 +196,28 @@ std::string structs_json();                        // the core's "structs" secti
 // The fingerprint of the code at a live address, from the exe file's bytes. False when the address is not code.
 bool fingerprint(uintptr_t live_addr, hooks::fp::Fingerprint* out);
 
+// ---- mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts") ----
+// A symbol a mid link uses may carry a contract: the registers, flags and stack slots the link reads and writes there,
+// each with the instruction texts measured around the site ("site" in its entry, or under a file's "sites" section;
+// services/hooks_fingerprint.h). At resolve each one is checked against the code around the site; a contract that does
+// not hold (Mismatch), cannot be decided (Unknown: the code there cannot be followed) or is malformed (Bad) holds,
+// for the session, the features of the same definitions that name a symbol at that address (a core contract the
+// core's features, applied by load_and_resolve; a fragment's contract that fragment's, applied by load_fragment), and
+// kiln.hooks refuses the mid links there of the same owner (site_check): Kiln's measurement never takes a mod's links
+// or features away, nor a mod's Kiln's. The symbol itself still resolves. A slot whose constant did not resolve is left
+// out of the check (noted in the text): it holds nothing by itself.
+struct SiteInfo {
+    std::string symbol;
+    SigStatus status = SigStatus::Unresolved;
+    std::string text;         // the comparison in words, or why there is none
+    std::string fingerprint;  // the code's texts as JSON ("" when none was computed)
+    uintptr_t address = 0;    // live address (0 = unresolved)
+};
+bool site(std::string_view symbol, SiteInfo* out);  // core first, then the fragment named by the prefix
+std::vector<std::string> site_symbols();            // core symbols with a site contract
+// kiln.hooks' mid links in the exe: false (with `why`) when a site contract at live address `a` of the link owner's own
+// definitions does not hold: with `kiln` (Kiln's own link) the core's, else those of the fragments `owner` loaded
+// (load_fragment's owner). True when they hold or none is there. Any thread, after load_and_resolve.
+bool site_check(uintptr_t live_addr, std::string* why, bool kiln, KilnOwner owner);
+
 }  // namespace kiln::sigdb
