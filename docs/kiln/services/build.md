@@ -334,10 +334,11 @@ while a mod asked for it. A mod may still call `BuildCommands.Register()` (the S
 one command, and Kiln's own registration is never let go, so a mod's unload or `Dispose` leaves `/build` in place. A mod
 that registers a command of its own named `build` before Kiln's first tick keeps it, Kiln does not add its own, and
 kiln.log says `kiln.build: /build is not available: command 'build' is already registered by <mod>`; after that tick the
-name is Kiln's and such a mod's `Commands.Register` throws as for any taken name. Kiln also makes sure kiln.chat hands
-players' lines to its commands then, also on a server where no mod registered a command. The handlers run as Kiln: an
-edit from the console is journaled under `kiln`, a player's under that player. Schematics live in
-`kiln/data/kiln.build/schematics/`. Kiln Shaper's commands (`/sh`, and its `//` aliases) are other names: no clash.
+name is Kiln's and such a mod's `Commands.Register` throws as for any taken name. Players' `/build` lines reach it also
+on a server where no mod asked for players' lines; until one does, every other line stays the game's ([which lines
+Kiln.Chat takes](chat.md)). The handlers run as Kiln: an edit from the console is journaled under `kiln`, a player's
+under that player. Schematics live in `kiln/data/kiln.build/schematics/`. Kiln Shaper's commands (`/sh`, and its `//`
+aliases) are other names: no clash.
 
 ```
 /build [status]                       what works here

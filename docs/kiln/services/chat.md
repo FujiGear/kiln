@@ -332,6 +332,12 @@ Commands.Register("time", ctx =>
   many mods ask, stays while one of their registrations is held, and goes when the last one is disposed or its mod
   unloads. Its handlers run as Kiln. Since 0.2.0-dev.32.16 Kiln holds `/build` itself from its first service tick, so
   it never goes ([build.md](build.md#commands-build-admin-only)).
+- Which lines Kiln.Chat takes: Kiln.Chat subscribes to kiln.chat once a mod asks for players' lines (a `Received`
+  handler, a command of its own, a share of a Kiln command, `Diagnostics.Inject`), and from then on takes every line.
+  Kiln's own commands, registered with no mod, did not subscribe, so on a server where no mod asked they were not in the
+  chat (only the console folder ran them). Since 0.2.0-dev.32.16 Kiln subscribes for `/build` in every world, but until
+  a mod asks it takes only the lines that name `/build`: every other line, Kiln's other commands (`/help`, `/types`,
+  `/component`, `/quests`, `/kick` ...) among them, goes on to the game untouched, as before.
 - Handlers run on the tick thread in their mod's context (Scheduler, `await`, services attribute work to that mod).
 
 ## Tab completion in the game's chat (kiln:chat)

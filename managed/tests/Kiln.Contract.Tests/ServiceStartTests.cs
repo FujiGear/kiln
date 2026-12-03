@@ -550,4 +550,31 @@ public sealed unsafe class GameplayStartTests
         kiln.Step();
         Assert.Same(info, Find());
     }
+
+    /// <summary>Since 0.2.0-dev.32.16: Kiln's subscription for <c>/build</c> takes only the lines that name it while no mod
+    /// asked for players' lines; every other line (Kiln's other commands among them, here <c>/help</c>) stays the game's,
+    /// as with no subscription. Once a mod asks (here a share of <c>/build</c>), every line is taken, as before.</summary>
+    [Fact]
+    public void Build_subscription_takes_only_build_lines_until_a_mod_asks()
+    {
+        var kiln = new IsolatedKiln(["Kiln.Build"]);
+        var register = kiln.Services["Kiln.Build"].GetType("Kiln.BuildCommands", throwOnError: true)!.GetMethod("Register")!;
+        var chat = register.ReturnType.Assembly.GetType("Kiln.Chat", throwOnError: true)!;
+        var commands = register.ReturnType.Assembly.GetType("Kiln.Commands", throwOnError: true)!;
+        bool Takes(string text) => (bool)chat.GetMethod("Takes", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [text])!;
+
+        kiln.Step();
+        Assert.NotNull(commands.GetMethod("Find", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, ["help"]));
+        Assert.True(Takes("/build"));
+        Assert.True(Takes("/BUILD pos1 1 2 3"));
+        Assert.False(Takes("/help"));     // Kiln's, Everyone: not in the chat with /build alone
+        Assert.False(Takes("/builder"));  // another name
+        Assert.False(Takes("/nosuchcommand"));
+        Assert.False(Takes("build"));     // not a command line
+        Assert.False(Takes("hello"));
+
+        kiln.AsMod(() => register.Invoke(null, null));  // a mod asks
+        Assert.True(Takes("/help"));
+        Assert.True(Takes("hello"));
+    }
 }

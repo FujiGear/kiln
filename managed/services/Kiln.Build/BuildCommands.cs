@@ -329,8 +329,9 @@ internal static class BuildStartup
         try
         {
             Registration = BuildCommands.Register();
-            // players' lines reach Kiln's commands also on a server where no mod registered a command or a chat handler
-            Chat.EnsureSubscribed();
+            // players' /build lines reach it also where no mod asked for players' lines; until a mod does, every other
+            // line stays the game's (Kiln's other commands do not come into the chat with /build)
+            Chat.EnsureSubscribedFor("build");
         }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or InvalidOperationException)
         {
