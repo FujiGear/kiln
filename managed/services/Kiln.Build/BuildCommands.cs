@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The /build commands (admin): selection, capture/paste of schematics, shape edits at the player, undo, props.
-// They are Kiln's, not a mod's: a mod that wants them calls BuildCommands.Register() (the Schematics sample does). The
-// first call adds /build (owner "kiln", permission node kiln.command.build), later calls share it, and it goes when the
-// last mod that asked lets go of it or unloads. The handlers run as Kiln: edits made from the console are journaled
-// under "kiln", a player's under that player. Schematics live in kiln/data/kiln.build/schematics/<name>.kschem.
+// They are Kiln's, not a mod's (owner "kiln", permission node kiln.command.build). Since 0.2.0-dev.32.16 Kiln asks for
+// them itself at the first service tick (BuildStartup below), so every Kiln world has /build for hosts and admins. A mod
+// may still call BuildCommands.Register() (the Schematics sample does): calls share the one command, and Kiln's own hold
+// never ends, so a mod's unload leaves /build in place. The handlers run as Kiln: edits made from the console are
+// journaled under "kiln", a player's under that player. Schematics live in kiln/data/kiln.build/schematics/<name>.kschem.
 using System.Globalization;
 using System.Numerics;
 
@@ -32,7 +33,8 @@ public static class BuildCommands
 
     /// <summary>Asks for <c>/build</c> on behalf of the calling mod. The command is Kiln's and shared: it is added once,
     /// however many mods ask, stays while one of them holds its registration, and goes when the last one is disposed or
-    /// its mod unloads.</summary>
+    /// its mod unloads. Since 0.2.0-dev.32.16 Kiln holds one registration itself from its first service tick, so
+    /// <c>/build</c> is there without any mod; a mod's call still works and returns its own registration.</summary>
     public static CommandRegistration Register() =>
         Commands.RegisterShared("build", Tree, CommandPermission.Admin, "Kiln world edits (kiln.build)");
 
@@ -309,5 +311,30 @@ public static class BuildCommands
         Require(c);
         var n = Build.Release(Sel(c));
         c.Reply($"released {n} chunk(s): their terrain reverts at the next restart unless a base covers it");
+    }
+}
+
+/// <summary>Started by Kiln at the first service tick (<c>ServiceTick.AutoStart</c>, since 0.2.0-dev.32.16): <c>/build</c>
+/// is in every Kiln world for hosts and admins (level Admin, node <c>kiln.command.build</c>), with no mod asking for it.
+/// Kiln's registration is never disposed, so a mod that also calls <see cref="BuildCommands.Register"/> shares the command
+/// and its unload leaves it. A mod that registered a command of its own named <c>build</c> before this tick keeps it;
+/// Kiln's is then not added and kiln.log says why.</summary>
+internal static class BuildStartup
+{
+    /// <summary>Kiln's own hold on <c>/build</c>; null when it could not be added.</summary>
+    internal static CommandRegistration? Registration { get; private set; }
+
+    static BuildStartup()
+    {
+        try
+        {
+            Registration = BuildCommands.Register();
+            // players' lines reach Kiln's commands also on a server where no mod registered a command or a chat handler
+            Chat.EnsureSubscribed();
+        }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or InvalidOperationException)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.build: /build is not available: {e.Message}");
+        }
     }
 }

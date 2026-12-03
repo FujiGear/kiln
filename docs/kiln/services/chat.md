@@ -330,7 +330,8 @@ Commands.Register("time", ctx =>
 - Kiln's shared commands: a service's command tree that mods ask for (`CreatureAdminCommands.Register()`,
   `BuildCommands.Register()`) belongs to Kiln (owner `kiln`, node `kiln.command.<name>`). It is added once, however
   many mods ask, stays while one of their registrations is held, and goes when the last one is disposed or its mod
-  unloads. Its handlers run as Kiln.
+  unloads. Its handlers run as Kiln. Since 0.2.0-dev.32.16 Kiln holds `/build` itself from its first service tick, so
+  it never goes ([build.md](build.md#commands-build-admin-only)).
 - Handlers run on the tick thread in their mod's context (Scheduler, `await`, services attribute work to that mod).
 
 ## Tab completion in the game's chat (kiln:chat)

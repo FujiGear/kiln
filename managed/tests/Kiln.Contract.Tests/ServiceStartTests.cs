@@ -154,7 +154,8 @@ public sealed class ServiceStartTests
     /// loads costs every start (a game's, a test kit harness's).</summary>
     internal static readonly Dictionary<string, string> LowersOnly = new(StringComparer.Ordinal)
     {
-        ["Kiln.Build"] = "build.* lowered when kiln.build is missing",
+        ["Kiln.Build"] = "build.* lowered when kiln.build is missing, at its first use; the first tick loads the assembly " +
+                         "for /build alone (BuildStartup, since 0.2.0-dev.32.16)",
         ["Kiln.Creatures"] = "creatures.* lowered when kiln.creatures is missing, at its first use; the first tick starts " +
                              "villagers.combat's row alone (VillagerCombatStartup, since 0.2.0-dev.32.3: Living Legends #52)",
         ["Kiln.Hooks"] = "kiln.hooks probed again after a registry reset",
@@ -520,5 +521,33 @@ public sealed unsafe class GameplayStartTests
         var craft = new GameplayNative.Event { Size = (uint)sizeof(GameplayNative.Event), Kind = GameplayNative.Craft, Actor = 1, Target = 300 };
         ((delegate* unmanaged[Cdecl]<GameplayNative.Event*, void*, uint>)_gameplayFn)(&craft, null);
         lock (IsolatedKiln.Seen) Assert.Contains("CraftEvent", IsolatedKiln.Seen);
+    }
+
+    /// <summary>Since 0.2.0-dev.32.16 (owner 12-03): <c>/build</c> is Kiln's from the first service tick with no mod asking
+    /// for it, admin only. A mod that also asks (the Schematics sample) shares the one command, and the end of its
+    /// registration leaves Kiln's.</summary>
+    [Fact]
+    public void Build_command_is_there_after_the_first_tick_with_no_mod()
+    {
+        var kiln = new IsolatedKiln(["Kiln.Build"]);
+        var register = kiln.Services["Kiln.Build"].GetType("Kiln.BuildCommands", throwOnError: true)!.GetMethod("Register")!;
+        var commands = register.ReturnType.Assembly.GetType("Kiln.Commands", throwOnError: true)!;
+        object? Find() => commands.GetMethod("Find", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, ["build"]);
+        static object Get(object o, string p) => o.GetType().GetProperty(p)!.GetValue(o)!;
+
+        Assert.Null(Find());  // nothing before Kiln starts its services
+        kiln.Step();
+        var info = Find();
+        Assert.NotNull(info);
+        Assert.Equal("kiln", Get(info!, "Owner"));
+        Assert.Equal("kiln.command.build", Get(info!, "PermissionNode"));
+        Assert.Equal("Admin", Get(info!, "Permission").ToString());
+
+        var mine = kiln.AsMod(() => register.Invoke(null, null))!;
+        Assert.Same(info, Get(mine, "Info"));  // the same command, not a second one
+        ((IDisposable)mine).Dispose();
+        Assert.Same(info, Find());  // Kiln's hold keeps it
+        kiln.Step();
+        Assert.Same(info, Find());
     }
 }

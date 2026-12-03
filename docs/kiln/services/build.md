@@ -326,11 +326,18 @@ Little-endian binary:
 - Capture keeps building props (`PropFilter.Placed`) unless asked for more, never a flame altar.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
-## Commands (`BuildCommands.Register()`, admin only)
-`/build` belongs to Kiln. A mod that wants it calls `BuildCommands.Register()` (the Schematics sample does): the first
-call adds the command, later calls share it, and it goes when the last registration is disposed or its mod unloads.
-The handlers run as Kiln: an edit from the console is journaled under `kiln`, a player's under that player. Schematics
-live in `kiln/data/kiln.build/schematics/`.
+## Commands (`/build`, admin only)
+`/build` belongs to Kiln. Since 0.2.0-dev.32.16 Kiln adds it itself at its first service tick (`BuildStartup` in
+`managed/services/Kiln.Build/BuildCommands.cs`, an entry of `ServiceTick.AutoStart`), so every Kiln world has it for
+hosts and admins, with no mod: a dedicated server, and a game that hosts or plays offline. Before, it was there only
+while a mod asked for it. A mod may still call `BuildCommands.Register()` (the Schematics sample does): calls share the
+one command, and Kiln's own registration is never let go, so a mod's unload or `Dispose` leaves `/build` in place. A mod
+that registers a command of its own named `build` before Kiln's first tick keeps it, Kiln does not add its own, and
+kiln.log says `kiln.build: /build is not available: command 'build' is already registered by <mod>`; after that tick the
+name is Kiln's and such a mod's `Commands.Register` throws as for any taken name. Kiln also makes sure kiln.chat hands
+players' lines to its commands then, also on a server where no mod registered a command. The handlers run as Kiln: an
+edit from the console is journaled under `kiln`, a player's under that player. Schematics live in
+`kiln/data/kiln.build/schematics/`. Kiln Shaper's commands (`/sh`, and its `//` aliases) are other names: no clash.
 
 ```
 /build [status]                       what works here
