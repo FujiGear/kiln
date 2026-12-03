@@ -64,7 +64,10 @@ does too, so the patterns sigport writes match the same bytes in the game:
   <rva>` (in kiln.log, `sigdb-report.json` and the feature's capability row), and only the features that need it turn
   off. Two strategies that each match once but name different places mean at least one of them finds the wrong code,
   and Kiln cannot tell which, so it uses neither. Judged once everything is resolved; scoped
-  strategies count, probes and one-strategy symbols are not judged, mod fragments follow the same rule. On every
+  strategies count, probes and one-strategy symbols are not judged, mod fragments follow the same rule. Kiln's build
+  overrides for a mod's symbol ([hooks.md](hooks.md#mod-shipped-symbols-coremods-that-survive-game-updates)) are a
+  fallback: a symbol is judged against the strategies of the kind in use (the mod's own, or Kiln's overrides when
+  none of the mod's matched), never one kind against the other, so the mod's unique answer still wins. On every
   build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986, 27094742)
   no symbol disagrees.
 - **Fallback.** sigdb scans the live `.text` as before, and logs a warning, when the file can't be mapped or parsed,

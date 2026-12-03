@@ -1971,8 +1971,13 @@ private:
             const auto it = symbols_.find(name);
             if (it == symbols_.end() || !it->second.ok) continue;
             const int64_t at = it->second.value;
+            // A mod symbol's Kiln build overrides (add_overrides) are a fallback, used only when the mod's shipped
+            // strategies cannot find it (hooks.md: the mod's unique answer wins): a symbol is judged against the
+            // strategies of the kind in use, the mod's own or Kiln's overrides, never one kind against the other.
+            const bool via_override = it->second.source.rfind("build override: ", 0) == 0;
             for (size_t j = 0; j < def.find.size(); ++j) {
                 const FindSpec& f = def.find[j];
+                if (f.release != via_override) continue;
                 std::vector<const uint8_t*> hits;
                 if (f.scope_symbol.empty()) {
                     const auto pre = prescan_.find(name + ".find[" + std::to_string(j) + "]");
