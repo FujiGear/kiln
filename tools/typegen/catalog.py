@@ -58,7 +58,9 @@ HASH = re.compile(r"^0x[0-9a-f]{8}$")
 # Server 27054986 (d6037fd6...): kiln.world's directory row in its lab, "816 of the game's, 197 of them with no update".
 # Client 27054636 (9dc2f50d...) is that game build's client: the same 816, every one with an update (no client lab).
 # Client hotfix 27063612 (20f1d447...): 27054636's code moved, the same catalog but for exe_sha256.
+# Server hotfix 27094742 (3eda8e4e...): 27054986's catalog but for exe_sha256; its lab (gu-27094742) read the same row.
 KNOWN = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": (817, 197),
+         "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956": (816, 197),
          "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": (817, 0),
          "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (816, 197),
          "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (816, 0),

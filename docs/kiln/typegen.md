@@ -813,7 +813,8 @@ SDK, generated from the reference dump itself, have none) changes three things:
 
 ### 7.3 The tables of game svn 1313305
 Server 27054986 (`d6037fd6…`), clients 27054636 (`9dc2f50d…`) and 27063612 (`20f1d447…`); the three dumps differ only in
-`side` and `exe_sha256`, and so do their tables. Against the reference, the stamp check would refuse 63 members: 10 types
+`side` and `exe_sha256`, and so do their tables. Server hotfix 27094742 (`3eda8e4e…`, game version 8d78244d) dumps the
+same types as 27054986, so its table is 27054986's but for `exe_sha256`. Against the reference, the stamp check would refuse 63 members: 10 types
 gone, 4 fields gone, 1 field retyped, 2 enum values gone, 46 enum values renumbered.
 
 | | Members | What a mod built against the reference gets |
