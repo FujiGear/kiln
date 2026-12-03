@@ -5,8 +5,8 @@
 
     python3 -I native/core/tests/map_hover_sigdb_test.py [client.exe ...]
 
-Without arguments it takes KILN_CLIENT_EXE and the three measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612) when they exist; a missing exe is skipped, and with none the test is (Capstone is needed
+Without arguments it takes KILN_CLIENT_EXE and the measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
+(26430625, 27054636, 27063612, 27093864) when they exist; a missing exe is skipped, and with none the test is (Capstone is needed
 only when there is an exe). Per exe:
   1. the composed client set resolves map.hover; each pattern of map-hover.json matches exactly once; the build is in the
      feature's qualification and its measured constants are this exe's;
@@ -38,7 +38,8 @@ from sigdb_check import Resolver, parse  # noqa: E402
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 26430625,
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
-         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612}
+         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
+         '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864}
 checks = 0
 
 
@@ -243,7 +244,7 @@ def main(argv):
     if not exes:
         if os.environ.get('KILN_CLIENT_EXE'):
             exes.append(os.environ['KILN_CLIENT_EXE'])
-        for b in ('client-26430625', 'client-27054636', 'client-27063612'):
+        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864'):
             p = BIN / b / 'enshrouded.exe'
             if p.is_file():
                 exes.append(str(p))

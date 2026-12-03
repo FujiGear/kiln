@@ -11,7 +11,7 @@ around each hook site is what the handlers assume:
     mov ecx,imm32; call ItemRegistryFind and keeps the result in the register the site then tests (rsi / rdi), while the
     item stays in r14 / rsi; the tool id the IsBlueprint branches load is the helper's.
 
-    KILN_SHOWN_CLIENT_EXES=<26430625.exe>:<27054636.exe>:<27063612.exe> \\
+    KILN_SHOWN_CLIENT_EXES=<26430625.exe>:<27054636.exe>:<27063612.exe>:<27093864.exe> \\
         python3 -I native/services/content/tests/shown_self_sigdb_test.py
 """
 import json
@@ -34,6 +34,7 @@ CALLERS = {
     "5d9ef2f1": [0xbfaa77, 0xc10287, 0xc235c4, 0xd1a85c],
     "9dc2f50d": [0xc05517, 0xc1bc76, 0xc304f4, 0xd32658],
     "20f1d447": [0xc054b7, 0xc1bc06, 0xc30484, 0xd32508],
+    "12360f80": [0xc05a47, 0xc1c196, 0xc30a84, 0xd32b58],
 }
 
 DEFS = ROOT / "sigdb/symbols/client.d/content.json"
@@ -42,6 +43,7 @@ KNOWN = {  # sha256 prefix -> (helper, tooltip site, presentation site), the add
     "5d9ef2f1": (0xd3e130, 0xb212d1, 0xb1a5a6),  # client 26430625
     "9dc2f50d": (0xd56800, 0xb275d1, 0xb209a6),  # client 27054636
     "20f1d447": (0xd566b0, 0xb275a1, 0xb20976),  # client 27063612
+    "12360f80": (0xd56d40, 0xb27af1, 0xb20ec6),  # client 27093864
 }
 
 

@@ -6,7 +6,7 @@
    declared or captured, and the hooks are exactly the three sites (two markup misses, the name style's call return).
 2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): both
    features resolve with the merged client definitions; on the builds measured (26430625 5d9ef2f1, 27054636 9dc2f50d,
-   27063612 20f1d447) the captures have the values the static proofs read (out/chat-colors/static-proofs.txt); each
+   27063612 20f1d447, 27093864 12360f80) the captures have the values the static proofs read (out/chat-colors/static-proofs.txt); each
    hook site is what the hook expects (the miss's empty view load before the open site, the close search's jne landing on
    the found branch, a call return inside LineRender whose alias strings are two of the markup's aliases); a broken
    piece turns off only its own feature (and never chat.ui.rich).
@@ -64,7 +64,7 @@ WANT = {  # the values the static proofs read on every measured build
     'chatui/markup.tag_name': 0xb0, 'chatui/markup.close_name': 0xe8, 'chatui/bundle.styles_count': 4,
     'chatui/style.size': 0x58, 'chatui/lr.name_style': 0x80, 'chatui/lr.name_style_len': 0x88, 'chatui/line.account': 0x178,
 }
-MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447')
+MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447', '12360f80')
 
 
 def broken(d, symbol, old, new):

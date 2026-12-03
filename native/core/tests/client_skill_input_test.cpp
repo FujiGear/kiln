@@ -247,10 +247,11 @@ void layouts(const std::string& repo) {
     c.types["keen::actor::StateFlag"]->values.clear();
     t = api_of(&c);
     check(si::resolve(&t, kSites, &l, &cw, &sw) != nullptr, "missing actor-state names refuse rather than guessing bits");
-    // the three builds' own type tables
+    // the measured builds' own type tables
     const char* const dumps[][2] = {{"26430625", "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"},
                                     {"27054636", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"},
-                                    {"27063612", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"}};
+                                    {"27063612", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"},
+                                    {"27093864", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33"}};
     for (const auto& d : dumps) {
         Catalog real;
         if (!load_dump(repo + "/sigdb/types/client/" + d[1] + ".json", &real)) {
