@@ -19,10 +19,16 @@ internal static class ChatSearchDisplayRules
 
 internal static unsafe class ChatSearchPanel
 {
+    private static (uint Field, uint Generation, uint First, uint Selected, float Row, float Child)? _drawnSelection;
+
     internal static void Draw(UiDraw ui)
     {
         var snapshot = UiNative.ChatSearchInput();
-        if (snapshot is not { } input || !ChatSearchDisplayRules.Valid(input)) return;
+        if (snapshot is not { } input || !ChatSearchDisplayRules.Valid(input))
+        {
+            _drawnSelection = null;
+            return;
+        }
 
         var count = (int)input.Count;
         var rows = Math.Max(1, count);
@@ -34,23 +40,38 @@ internal static unsafe class ChatSearchPanel
         ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)
         try
         {
-            var (x, y, width, height) = ChatCompletionDisplayRules.PopupRect(
-                ui, input.X, input.Y, input.Width, input.Height, rows, extraHeaderHeight: 36f);
-            var rowHeight = 40f * ui.Scale;
+            var s = ui.Scale;
+            var hint = KilnText.T("chat.search.hint");
+            var query = KilnText.T("chat.search.query") + ": " + UiNative.ChatSearchQuery(input);
+            var (hintHeight, rowText) = ChatPopupMetrics.Measure(ui, hint);
+            var rowHeight = ChatCompletionDisplayRules.RowHeight(s, rowText);
+            var rowsHeight = ChatCompletionDisplayRules.RowsHeight(s, rowHeight, rows);
+            // two header lines: the hint and the query
+            var height = ChatCompletionDisplayRules.PopupHeight(
+                s, ChatCompletionDisplayRules.HeaderHeight(s, hintHeight, 2), rowsHeight);
+            var (x, y, width, popupHeight) = ChatCompletionDisplayRules.PopupRect(
+                ui, input.X, input.Y, input.Width, input.Height, height);
+            rowsHeight = Math.Max(4f, rowsHeight - (height - popupHeight));
+            // The popup's own padding and spacing, as the completion list's (the look's padding clipped the rows).
+            using var pad = ui.PushVar(UiStyleVar.WindowPadding, ChatCompletionDisplayRules.PadX * s, ChatCompletionDisplayRules.PadY * s);
+            using var gap = ui.PushVar(UiStyleVar.ItemSpacing, 8f * s, ChatCompletionDisplayRules.Gap * s);
             ui.NextWindowPos(x, y, 1);
-            ui.NextWindowSize(width, height, 1);
-            if (ui.BeginWindowNoClose(KilnText.T("chat.search.title") + "###kiln.chat.search", flags))
+            ui.NextWindowSize(width, popupHeight, 1);
+            var visible = ui.BeginWindowNoClose(KilnText.T("chat.search.title") + "###kiln.chat.search", flags);
+            try
             {
-                var top = ui.Cursor;
-                ui.SetCursor(top.X, top.Y + 8f * ui.Scale);
-                using (ui.FontSize(20))
+                if (!visible) return;
+                using (ui.FontSize(ChatPopupMetrics.HintFont))
                 {
-                    ui.Text(KilnText.T("chat.search.hint"));
-                    ui.Text(KilnText.T("chat.search.query") + ": " + UiNative.ChatSearchQuery(input));
+                    ui.Text(hint);
+                    ui.Text(query);
                 }
-                if (ui.BeginChild("##kiln.chat.search.rows", 0, rows * rowHeight + 4f * ui.Scale))
+                var rowsVisible = ChatPopupMetrics.BeginRows(ui, "##kiln.chat.search.rows", rowsHeight);
+                try
                 {
-                    using (ui.FontSize(26))
+                    if (!rowsVisible) return;
+                    var selection = (input.Field, input.Index, input.First, input.Selected, rowHeight, rowsHeight);
+                    using (ui.FontSize(ChatPopupMetrics.RowFont))
                     {
                         if (count == 0)
                             ui.Text(KilnText.T("chat.search.none"));
@@ -61,13 +82,16 @@ internal static unsafe class ChatSearchPanel
                             if (ui.Selectable(line + "##chat-history-" + absolute,
                                               absolute == input.Selected, 0, rowHeight))
                                 UiNative.ChatSearchSelect(input, absolute);
+                            // Usually all ten fit, but a small screen/large look can make even this page scroll.
+                            if (_drawnSelection != selection && absolute == input.Selected) ui.ScrollHere();
                             if (ui.ItemHovered) hovered = true;
                         }
                     }
+                    _drawnSelection = selection;
                 }
-                ui.EndChild();
+                finally { ui.EndChild(); }
             }
-            ui.EndWindow();
+            finally { ui.EndWindow(); }
         }
         finally
         {
