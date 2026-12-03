@@ -19,6 +19,7 @@ public enum CreatureKind
 }
 
 /// <summary>keen::FactionType.</summary>
+// kiln-game-value: not a game value: stable Kiln ids; FactionNames maps keen::FactionType by name (None is the kiln.creatures absence sentinel).
 public enum Faction : byte
 {
     /// <summary>The environment: never hostile to anyone.</summary>

@@ -67,6 +67,7 @@ public readonly record struct VoiceoverId(Guid Value)
 }
 
 /// <summary>The game's sound scenes (keen::SoundSceneType). Each has its own voices and the player's volume slider.</summary>
+// kiln-game-value: not a game value: stable Kiln ids; SoundSceneNames maps keen::SoundSceneType by name at the native boundary.
 public enum SoundScene : uint
 {
     /// <summary>Music: Kiln's music slot (<see cref="Sound.PlayMusic"/>) plays here, on the player's music slider.</summary>
@@ -322,9 +323,14 @@ public static unsafe class Sound
         if (t == null || h.IsNone || h.IsRemote) return null;
         var i = new AudioNative.Info { Size = (uint)sizeof(AudioNative.Info) };
         if (t->GetInfo(h.Value, &i) != AudioNative.Ok) return null;
+        if (!SoundSceneNames.Map.TryFrom(i.Scene, out var scene, out var why))
+        {
+            SoundSceneNames.Warn(why);
+            return null;
+        }
         var reason = (SoundEndReason)i.Reason;
         if ((SoundState)i.State == SoundState.Stopped && reason == SoundEndReason.Stopped && Lengths.EndedByLength(h)) reason = SoundEndReason.Finished;
-        return new SoundInfo(h, (SoundState)i.State, reason, (SoundScene)i.Scene, i.Instance,
+        return new SoundInfo(h, (SoundState)i.State, reason, scene, i.Instance,
             (int)i.Thread, new EntityId(i.Entity), (i.Flags & 1) != 0, (i.Flags & 2) != 0,
             i.LanguageSlot < 5 ? CookIndex.Slots[i.LanguageSlot] : null,
             i.StartedMs != 0 ? TimeSpan.FromMilliseconds(i.StartedMs - i.QueuedMs) : null,
@@ -404,6 +410,9 @@ public static unsafe class Sound
             if (t->GetStatus(&s) != AudioNative.Ok) return null;
             var scenes = new uint[7];
             for (var i = 0; i < 7; i++) scenes[i] = s.Scenes[i];
+            foreach (var scene in Enum.GetValues<SoundScene>())
+                scenes[(int)scene] = SoundSceneNames.Map.TryTo(scene, out var raw, out _) && raw < scenes.Length
+                    ? s.Scenes[(int)raw] : 0;
             return new AudioStatus((s.Flags & AudioNative.HasPlay) != 0, (s.Flags & AudioNative.System) != 0,
                 (s.Flags & AudioNative.HasVoiceover) != 0, (s.Flags & AudioNative.HasNarration) != 0,
                 (s.Flags & AudioNative.Manager) != 0, (s.Flags & AudioNative.Frames) != 0, (int)s.MainThread,
@@ -492,11 +501,16 @@ internal static unsafe class AudioCore
     {
         var t = AudioNative.T;
         if (t == null || cue.IsNone) return SoundHandle.None;
+        if (!SoundSceneNames.Map.TryTo(scene, out var rawScene, out var why))
+        {
+            SoundSceneNames.Warn(why);
+            return SoundHandle.None;
+        }
         var p = new AudioNative.Play
         {
             Size = (uint)sizeof(AudioNative.Play),
             Flags = flags,
-            Scene = (uint)scene,
+            Scene = rawScene,
             Entity = entity.Value,
             Position = new AudioNative.Vec3(at),
             Volume = float.IsFinite(volume) ? Math.Clamp(volume, 0f, 1f) : 1f,
