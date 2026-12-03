@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
   "declared": {
-    "symbols": 980,
-    "constants": 1019,
-    "features": 251
+    "symbols": 984,
+    "constants": 1021,
+    "features": 252
   },
   "features": {
     "abilities.attributes": true,
@@ -179,6 +179,7 @@
     "quests.npc": true,
     "quests.npc_pages": true,
     "quests.objects": true,
+    "quests.quest_rewards": true,
     "repl.filter": true,
     "repl.loopback": true,
     "repl.messages.server": true,
@@ -672,6 +673,8 @@
     "quests/NpcRegistryVersion": "0x950230",
     "quests/ProgramEntity": "0x65f480",
     "quests/QueryEval": "0xa3f2a0",
+    "quests/QuestReward": "0x1bed50",
+    "quests/QuestRewardPaid": "0x1beea5",
     "quests/StaticPlayerFind": "0x9b1740",
     "quests/StaticWorldFind": "0x9b1870",
     "repl/AckProcess": "0x67acc0",
@@ -1535,6 +1538,8 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/qreward.amount": "0x8",
+    "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
     "quests/queue.count": "0x8",
     "quests/queue.entries": "0xc",
@@ -3082,6 +3087,24 @@
       },
       "features": {
         "survivors.assignment.layout": "static"
+      }
+    },
+    "dev32-kf-quest-xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/QuestReward.call": "static",
+        "@quests/QuestReward.xp": "static",
+        "quests/QuestReward": "static",
+        "quests/QuestRewardPaid": "static"
+      },
+      "constants": {
+        "quests/qreward.amount": "static",
+        "quests/qreward.stride": "static"
+      },
+      "features": {
+        "quests.quest_rewards": "static"
       }
     },
     "dev32-knowledge-share": {
