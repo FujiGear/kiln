@@ -109,6 +109,25 @@ inline void add_enemy_states(Catalog& c, int64_t shift = 0) {
     c.add_enum("keen::enemy01::State", std::move(s));
     c.add_enum("keen::FactionType", {{"Player", 7 + shift}, {"PlayerAlly", 11 + shift}});
 }
+// keen::BuffType (the fields kiln-emf reads, with their sizes) and keen::BuffTypeCollectionResource as every build Kiln has
+// a record of has them; `shift` moves every BuffType field that far and grows the record by it (a game that added a
+// field in front).
+inline void add_buff_types(Catalog& c, uint64_t shift = 0) {
+    std::vector<std::pair<std::string, uint64_t>> f = {
+        {"buffTypeId", 0},       {"slot", 4},          {"applyType", 5},           {"defaultLifeTime", 8},
+        {"name", 0x10},          {"description", 0x20}, {"isFoodPoison", 0x30},     {"hideInUi", 0x31},
+        {"showAsTag", 0x32},     {"despawnOnDeath", 0x49}, {"isSaved", 0x4a},       {"factionExcludeMask", 0x5c},
+        {"onTimeout", 0x88},     {"onTimeoutIsSet", 0x98}};
+    for (auto& [n, o] : f) o += shift;
+    c.add_struct("keen::BuffType", static_cast<uint32_t>(0xb8 + shift), std::move(f), {4, 1, 1, 8, 16, 16, 1, 1, 1, 1, 1, 2, 16, 1});
+    c.add_struct("keen::BuffTypeCollectionResource", 0x20, {{"buffMap", 0}, {"buffs", 0x18}}, {0x18, 8});
+}
+inline uint64_t field_of(Catalog& c, const std::string& type, const std::string& name) {
+    for (auto& [n, o] : c.types.at(type).fields)
+        if (n == name) return o;
+    return ~uint64_t{0};
+}
+
 inline int64_t value_of(Catalog& c, const std::string& type, const std::string& name) {
     for (auto& [n, v] : c.types.at(type).values)
         if (n == name) return v;
