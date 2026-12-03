@@ -555,7 +555,8 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
   a later (chained) part of one, or between functions anywhere else is no function start. The bytes before the address
   are read from the exe file, so another engine's hook there does not change the answer. An exe with no exception
   table fails closed: nothing in it is a function start.
-- **A sigdb symbol that is no function start is refused.** The call returns `KILN_ERR_UNAVAILABLE` and writes nothing
+- **A sigdb symbol that is no function start is refused**, whoever asks (a mod that detours a place one of Kiln's or
+  a fragment's definitions names gets the same answer as Kiln's own services). The call returns `KILN_ERR_UNAVAILABLE` and writes nothing
   (no jump, no stub, no link); `typed_refusal` gives the reason to a typed link's caller. kiln.log has one line per
   address: `hooks: raw hook "<label>" by <owner> on rva 0x... refused, nothing written: <symbol>: rva 0x... is 0x..
   bytes into the function at rva 0x..., not where a function starts (the exe's exception table); Kiln does not detour
@@ -571,7 +572,8 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
   no sigdb symbol names: <where>; written as asked`. Kiln does not decide where a mod may hook; it only keeps its own
   definitions honest.
 - **The check runs once the definitions are resolved**, before any service, mod or tick hook installs, so every entry
-  link Kiln and its mods make is checked.
+  link Kiln's services and the mods make from then on is checked. Links an [early plugin](#early-plugins) placed
+  before that are not asked (there are no definitions yet); a later link on the same address is.
 
 On every build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
 27094742) every symbol Kiln and its bundled fragments detour at the entry is a function start, so nothing is refused
