@@ -388,6 +388,14 @@
           "members": 1
         },
         {
+          "name": "build.jobs",
+          "members": 1
+        },
+        {
+          "name": "build.transactions",
+          "members": 2
+        },
+        {
           "name": "kiln.build",
           "members": 40
         }
