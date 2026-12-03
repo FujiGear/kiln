@@ -4,6 +4,7 @@
 // them (docs/re/quests.md "The crafting menu's new mark"). The real compiler and publisher over the synthetic resources of
 // bootpack_memory_test.cpp: the one-pass build and the per-mod build's last layer, an id a mod or the game has, the cap.
 #define main memory_regression_main
+#include "quest_layout_fixture.h"
 #include "bootpack_memory_test.cpp"
 #undef main
 
@@ -175,6 +176,7 @@ void table_size() {
 }  // namespace
 
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     one_pass_build();
     last_layer_of_the_per_mod_build();
     the_layer_never_stops_a_start();

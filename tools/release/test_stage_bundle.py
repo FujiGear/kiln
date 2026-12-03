@@ -65,9 +65,10 @@ def known_components(stage_sh):
     return re.findall(r'^\s*"([a-z][a-z0-9-]*)": \{"sides"', runtime, re.M)
 
 
-def run_stage(stage_sh, stage, scratch, extra=()):
+def run_stage(stage_sh, stage, scratch, extra=(), pre=()):
     """A minimal stage: core fixture + stage.sh's own sigdb/regmap step + its kiln-runtime.json writer. extra: component
-    folders to add, each with one marker file of its own (their real files need the native, managed and Rust builds)."""
+    folders to add, each with one marker file of its own (their real files need the native, managed and Rust builds).
+    pre: shell lines run just before the cut (e.g. a ShroudForge fork catalog the overlay lands on)."""
     sigdb, runtime, _ = cut(Path(stage_sh).read_text(encoding="utf-8"))
     dotnet = Path(scratch) / "dotnet"
     (dotnet / "shared" / "Microsoft.NETCore.App" / "10.0.0").mkdir(parents=True, exist_ok=True)
@@ -79,6 +80,8 @@ def run_stage(stage_sh, stage, scratch, extra=()):
         "printf 'MZ proxy' >\"$stage/core/dinput8.dll\"",
         "printf '{\"policy\": \"verified-only\"}\\n' >\"$stage/core/kiln/kiln.json\"",
         *markers,
+        *(['mkdir -p "$stage/shroudforge/kiln/plugins/shroudforge"'] if 'shroudforge' in extra else []),
+        *pre,
         sigdb,
         runtime,
     ]) + "\n"
@@ -185,6 +188,16 @@ class StageBundle(unittest.TestCase):
         for side in SIDES:
             self.assertIn(side, self.manifest["components"]["core"]["sides"])
 
+    def test_engine_profiles_are_shipped_verbatim_per_side(self):
+        for side in SIDES:
+            inputs = sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json'))
+            self.assertTrue(inputs)
+            for source in inputs:
+                name = f'kiln/sigdb/engine/{side}/{source.name}'
+                self.assertEqual(self.owners.get(name), [f'sigdb-{side}'], name)
+                staged = self.stage / f'sigdb-{side}' / name
+                self.assertEqual(staged.read_bytes(), source.read_bytes(), name)
+
     def test_b_common_regmap_in_core_only(self):
         got = {p: cs for p, cs in self.owners.items() if p.startswith("kiln/regmap/common/")}
         self.assertEqual(sorted(got), [f"kiln/regmap/common/{n}" for n in self.common])
@@ -243,6 +256,36 @@ class EveryComponent(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_sf_catalog_gets_the_same_engine_profiles_without_fork_edits(self):
+        for side in SIDES:
+            for source in sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json')):
+                name = f'kiln/plugins/shroudforge/profiles/enshrouded/{side}/{source.name}'
+                self.assertEqual(self.owners.get(name), ['shroudforge'])
+                self.assertEqual((self.stage / 'shroudforge' / name).read_bytes(), source.read_bytes())
+
+    def test_sf_fork_catalog_takes_the_overlay(self):
+        """The fork's own catalog (third_party/shroudforge) under the overlay: one file per exe, canonical bytes."""
+        fork = REPO / "third_party" / "shroudforge" / "modules" / "game-runtime" / "profiles"
+        if not fork.is_dir():
+            self.skipTest("no third_party/shroudforge checkout")
+        with tempfile.TemporaryDirectory(prefix="kiln-stage-gate-sf-") as t:
+            stage = Path(t) / "stage"
+            run_stage(STAGE_SH, stage, t, ["shroudforge"],
+                      pre=[f'cp -r "{fork}" "$stage/shroudforge/kiln/plugins/shroudforge/profiles"',
+                           'rm -f "$stage/shroudforge/kiln/plugins/shroudforge/profiles/README.md"'])
+            for side in SIDES:
+                for source in sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json')):
+                    staged = stage / 'shroudforge/kiln/plugins/shroudforge/profiles/enshrouded' / side / source.name
+                    self.assertEqual(staged.read_bytes(), source.read_bytes())
+
+    def test_sf_catalog_with_two_files_for_one_exe_is_refused(self):
+        source = sorted((REPO / 'sigdb' / 'engine' / 'client').glob('*.json'))[0]
+        with tempfile.TemporaryDirectory(prefix="kiln-stage-gate-sf-") as t:
+            d = '"$stage/shroudforge/kiln/plugins/shroudforge/profiles/enshrouded/client"'
+            with self.assertRaisesRegex(AssertionError, "two profiles for one exe"):
+                run_stage(STAGE_SH, Path(t) / "stage", t, ["shroudforge"],
+                          pre=[f'mkdir -p {d}', f'cp "{source}" {d}/fork-{source.name}'])
 
     def test_the_cut_knows_the_components(self):
         for c in ("admin", "emf", "samples", "eml", "shroudforge", "enshwick", "sfi"):

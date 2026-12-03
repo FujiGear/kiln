@@ -9,6 +9,7 @@
 
 #include "kiln_api.h"
 #include "moves.h"
+#include "recipe_layout.h"
 #include "services/kiln_component_changes.h"
 #include "services/kiln_items.h"
 
@@ -103,6 +104,7 @@ struct Engine {
     RemoveItemsFn remove_items = nullptr;
     RecipeApplyFn recipe_apply = nullptr;  // optional: feature items.recipe
     RecipeFindFn recipe_find = nullptr;
+    RecipeLayout recipe_layout{};  // GiveRecipeResult only; never a shared transaction dependency
     TxFn commit = nullptr, rollback = nullptr, free_arrays = nullptr;
     ReadOtherFn read_other = nullptr;
     JobStorageFn job_storage = nullptr;
@@ -149,6 +151,13 @@ struct Engine {
     // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:
     // feature items.move.pickup with moves (KILN_ITEMS_MOVE_AS_PICKUP).
     int64_t op_type = 0, op_item = 0, op_amount = 0, op_pide = 0, op_stride = 0;
+    // Since 0.2.0-dev.32.15: transaction readers use the initializer's copied accessor locations (tx_layout_ok: a
+    // missing or out-of-bounds capture holds items.transaction before any of these reads) and op-list readers the
+    // captured op record with the removal record's emptied-slot byte (op_layout_ok: a missing or out-of-bounds capture
+    // refuses only Kiln's gives, takes, recipes, equipment gives, gem forge actions, gear upgrade payments and station
+    // fills).
+    int64_t tx_attributes = 0, tx_owner = 0, tx_slot_selection = 0, op_emptied = 0;
+    bool tx_layout_ok = false, op_layout_ok = false;
     uint8_t op_put_moved = 0, op_take_moved = 0, op_take = 0;
     int64_t tx_flags = 0, tx_source = 0, tx_knowledge = 0;
     uint8_t tx_pickup = 0;
@@ -196,13 +205,11 @@ void gate_features();
 
 // ---- fixed layouts (types.json + disassembly of this build; see docs/re/items.md) ----
 constexpr uint32_t kSetupBlock = 0xF0;  // InventoryTx setup block (InventoryTx_init copies it)
-constexpr uint32_t kOpStride = 0x34;    // commit op record
 constexpr uint32_t kInventorySize = 96; // 8 x ItemStack {u32 id; u32 count; u32 pide}
 constexpr uint32_t kSetupSize = 84;     // InventorySetup
 constexpr uint32_t kSetupFlags = 0x50;  // InventorySetup: u8 flags (bit 0 a player's, bit 1 an NPC's inventory)
 constexpr uint32_t kItemStateSize = 20; // ItemState (on a pide)
 constexpr uint32_t kMaxPlayer = 1023;
-constexpr uint32_t kRecipeWorkshopId = 0x24;  // RecipeInfo.workshopId (the recipe function compares it with its argument)
 
 // Component hashes: FNV-1a-32 of "keen::ecs::<name>".
 constexpr uint32_t kHashInventory = 0xb19528a9u;

@@ -85,6 +85,7 @@ std::mutex gQueueMx;
 std::vector<std::string> gQueue;
 std::atomic<bool> gOverlayOpen, gHasDraw;
 std::atomic<uint32_t> gBuild;  // the game build (rt::setGameBuild), for GetGameBuild() and mod.json
+std::atomic<bool> gTested;     // its build record qualifies set.game_build (rt::setGameBuild)
 // What the last loadMods did with each mod folder (rt::modReports, for kiln-set's state/set.json).
 std::mutex gReportMx;
 std::vector<rt::ModReport> gReports;
@@ -3163,7 +3164,10 @@ bool rt::inDraw() { return gInDraw; }
 bool rt::hasDraw() { return gHasDraw; }
 void rt::setOverlayOpen(bool open) { gOverlayOpen = open; }
 void rt::requestReload() { gReload = true; }
-void rt::setGameBuild(uint32_t build) { gBuild = build; }
+void rt::setGameBuild(uint32_t build, bool tested) {
+    gBuild = build;
+    gTested = tested;
+}
 uint32_t rt::gameBuild() { return gBuild; }
 bool rt::modsLoaded() { return gLoaded; }
 
@@ -3206,7 +3210,7 @@ void rt::setFeature(const char* id, bool compatible, std::string reason, bool re
 // mod may rely on and Kiln doesn't have. An id is never renamed or dropped once shipped.
 std::vector<rt::Feature> rt::features() {
     const uint32_t build = gBuild;
-    const bool tested = testedBuild(build);
+    const bool tested = gTested;
     const bool world = gInWorld;
     std::vector<Feature> out;
     auto add = [&](const char* id, const char* label, bool compatible, bool available, std::string reason) {

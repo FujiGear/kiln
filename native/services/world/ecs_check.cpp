@@ -97,7 +97,7 @@ bool read_entity(const char* what, const Seen& truth, std::string& why) {
     uint32_t req = 0;
     const KilnResult trc = settle([&] { return t_ecs_snapshot(g_owner, &ref, kCurrentTransformHash, t, sizeof t, &req); });
     KilnTransform tr{};
-    const bool have_pos = trc == KILN_OK && transform_decode(t, sizeof t, &tr);
+    const bool have_pos = trc == KILN_OK && transform_position(t, sizeof t, &tr.position);
     uint32_t inv_size = 0;
     const KilnResult irc = t_ecs_snapshot(g_owner, &ref, g_inventory, nullptr, 0, &inv_size);
     uint8_t guid[16] = {};
@@ -173,7 +173,7 @@ void KILN_CALL check_body(const KilnTaskRun*, void* user) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
             KilnTransform tr{};
-            const bool got = frc == KILN_OK && transform_decode(t, sizeof t, &tr);
+            const bool got = frc == KILN_OK && transform_position(t, sizeof t, &tr.position);
             const double off = got ? distance(tr.position, p.pos) : -1;
             KW_I("world ecs-read check: frame-quiet CurrentTransform of player %u: %s after %u busy look(s), position "
                  "(%.2f, %.2f, %.2f), %.3f m from the tick's",
@@ -209,7 +209,7 @@ void KILN_CALL check_body(const KilnTaskRun*, void* user) {
                 uint32_t size = 0;
                 KilnTransform tr{};
                 if (t_ecs_snapshot(g_owner, &refs[0], kCurrentTransformHash, t, sizeof t, &size) == KILN_OK &&
-                    transform_decode(t, sizeof t, &tr)) {
+                    transform_position(t, sizeof t, &tr.position)) {
                     x = tr.position.x; y = tr.position.y; z = tr.position.z;
                 }
             }

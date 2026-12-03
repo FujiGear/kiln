@@ -210,7 +210,7 @@ internal sealed partial class EffectEmitter
             _b.Pop();
             if (v.Slot != Slot.Root)
             {
-                _b.Call("GetSlotTransform", null, place, null, _b.VByte($"carrierSlot{tag}", ImpactType.Slot, (byte)v.Slot), t, null);
+                _b.Call("GetSlotTransform", null, place, null, _b.VSlot($"carrierSlot{tag}", v.Slot, _ctx.Block, $"{path}.slot"), t, null);
                 _b.Pop();
             }
         }
@@ -233,7 +233,7 @@ internal sealed partial class EffectEmitter
             _b.Pop();
             if (v.Slot != Slot.Root)
             {
-                _b.Call("GetSlotTransform", null, null, at, _b.VByte($"cueSlot{tag}", ImpactType.Slot, (byte)v.Slot), t, null);
+                _b.Call("GetSlotTransform", null, null, at, _b.VSlot($"cueSlot{tag}", v.Slot, _ctx.Block, $"{path}.slot"), t, null);
                 _b.Pop();
             }
         }

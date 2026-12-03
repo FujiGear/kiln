@@ -57,7 +57,9 @@ void keepSettingsBounds(const KilnApi* api, const std::string& storeFile);
 void bindKiln(const KilnApi* api, KilnOwner owner);  // Admin.* services                                   // a Lua state with the mods exists
 int keyFromName(const char* name);                   // virtual-key code, or 0 for an unknown name
 void setSystemsAvailable(bool ok);                   // the program runner is hooked; Systems.enable errors until then
-void setGameBuild(uint32_t build);                   // the running exe's build, for GetGameBuild() and mod.json
+// the running exe's build, for GetGameBuild() and mod.json; tested: its build record qualifies set.game_build (game.h),
+// Features().game_build
+void setGameBuild(uint32_t build, bool tested = false);
 uint32_t gameBuild();                                // what setGameBuild got, 0 before
 bool systemsAvailable();                             // the Systems window, any thread
 

@@ -1,0 +1,55 @@
+{
+  "boot": {
+    "format": 1,
+    "kiln": "0.2.0-dev.32.14",
+    "pid": 412,
+    "written": "2026-12-03T16:00:00Z",
+    "side": "client",
+    "exe": {
+      "name": "enshrouded.exe",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": false
+    },
+    "hooks": true,
+    "profile": {
+      "mode": "legacy"
+    },
+    "chain": []
+  },
+  "capabilities": {
+    "format": 1,
+    "kiln": "0.2.0-dev.32.14",
+    "pid": 412,
+    "written": "2026-12-03T16:00:01Z",
+    "side": "client",
+    "exe": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": false
+    },
+    "hooks": true,
+    "generation": 1,
+    "capabilities": [
+      {
+        "name": "items.fuel",
+        "state": "available",
+        "reason": "none",
+        "reasonText": "",
+        "source": "sigdb"
+      },
+      {
+        "name": "terrain.carve",
+        "state": "unavailable",
+        "reason": "policy",
+        "reasonText": "This build has no terrain qualification.",
+        "source": "sigdb"
+      },
+      {
+        "name": "items.moves",
+        "state": "pending",
+        "reason": "session",
+        "reasonText": "Waiting for a world.",
+        "source": "host"
+      }
+    ]
+  }
+}

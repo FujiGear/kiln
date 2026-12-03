@@ -4,6 +4,7 @@
 // the verified Fisher layout, and its cooked resources registered through kiln.assets' private body export (a fake)
 // under bootpack:<mod>, inside that mod's rollback. The compiler is native_pack_test.cpp's steered fake.
 #define KILN_BOOTPACK_NATIVE_NO_MAIN
+#include "quest_layout_fixture.h"
 #include "bootpack_native_test.cpp"
 
 #include <memory>
@@ -416,6 +417,7 @@ void test_refusals_leave_the_neighbour() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     if (argc != 2) return 2;
     t_root = fs::path(argv[1]) / "body-native-world";
     g_api = &t_api;

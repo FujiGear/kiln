@@ -46,6 +46,7 @@
 
 #include "../quests/kiln_knowledge.h"
 #include "engine.h"
+#include "station_layout.h"
 #include "received.h"
 #include "equip.h"
 #include "equip_logic.h"
@@ -95,6 +96,8 @@ using namespace stations;
 #define LOGW(...) items_log(KILN_LOG_WARN, __VA_ARGS__)
 #define LOGE(...) items_log(KILN_LOG_ERROR, __VA_ARGS__)
 
+// 0.2.0-dev.32.15: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
+constexpr const char* kNoOpLayout = "station fills are off on this build: the inventory op record's layout did not resolve";
 constexpr const char* kProgram = "kiln_items_stations";
 constexpr uint32_t kMaxPending = 1024;
 constexpr uint32_t kPerStep = 16;
@@ -182,6 +185,11 @@ struct Game {
     bool registered_ok = false;
     bool read = false, fill_ok = false, control = false, events = false, outputs_ok = false, craft_ok = false;
     bool fill_items_ok = false;  // stations.fill_items: the per-ingredient transfer (KILN_STATION_FILL_ITEM)
+    station_layout::Stock stock_layout;
+    station_layout::Preview preview_layout;
+    station_layout::Fill fill_layout;
+    station_layout::Player player_layout;
+    station_layout::Stack stack_layout;
 };
 // The station a CraftRecipe call is paying for, set by kiln.gameplay's craft hook for the duration of that call
 // (same thread). 0: the hook is not in this call.
@@ -209,7 +217,6 @@ constexpr int64_t kRecipeId = 0x10, kRecipeWorkshop = 0x24, kRecipeInputs = 0x28
                   kRecipeKnowledge = 0x50;     // RecipeInfo
 constexpr uint32_t kInputStride = 48, kOutputStride = 24;
 constexpr int64_t kInputItem = 0x10, kInputCount = 0x14, kInputCategory = 0x28, kInputCategoryCount = 0x2c;
-constexpr uint32_t kSetupBases = 0xD8, kSetupPosition = 0xE0, kSetupNetworkFuel = 0x68;  // the setup block (items.md §3)
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -583,6 +590,7 @@ struct ResolveCall {
 };
 void resolve_impl(void* p) {
     auto* c = static_cast<ResolveCall*>(p);
+    if (!G.stack_layout.ok) { c->n = 0; return; }
     if (rd<uint32_t>(c->recipe, kRecipeInputs + 4) > kRecipeVecInline) {  // no grow function given: never overflow
         c->too_many = true;
         return;
@@ -597,8 +605,8 @@ void resolve_impl(void* p) {
     G.resolve(c->recipe, &c->vec, sel, c->registry);
     c->n = static_cast<uint32_t>(std::min<uint64_t>(c->vec.count, kRecipeVecInline));
     for (uint32_t i = 0; i < c->n; ++i) {
-        c->out[i].item = rd<uint32_t>(c->vec.inline_, i * 24 + 0x10);
-        c->out[i].count = rd<uint32_t>(c->vec.inline_, i * 24 + 0x14);
+        c->out[i].item = rd<uint32_t>(c->vec.inline_, i * G.stack_layout.stride + G.stack_layout.item);
+        c->out[i].count = rd<uint32_t>(c->vec.inline_, i * G.stack_layout.stride + G.stack_layout.count);
     }
 }
 struct FindCall {
@@ -624,7 +632,7 @@ bool resolve_inputs(const void* recipe, const KilnStationChoice* choices, void* 
     c->n = 0;
     c->too_many = false;
     unsigned long code = 0;
-    return guard(&resolve_impl, c, &code) && !c->too_many;
+    return G.stack_layout.ok && guard(&resolve_impl, c, &code) && !c->too_many;
 }
 
 // ================================================================================ stations (tick thread) ====
@@ -830,19 +838,25 @@ struct TxHead {
 };
 void tx_head_impl(void* p) {
     auto* h = static_cast<TxHead*>(p);
-    std::memcpy(&h->bases, h->tx + 0x68, 8);
-    std::memcpy(&h->arg4, h->tx + 0x70, 8);
-    std::memcpy(h->pos, h->tx + 0x80, 12);
-    h->mode = h->tx[0xb1];
+    if (!G.stock_layout.ok) return;
+    std::memcpy(&h->bases, h->tx + G.stock_layout.bases, sizeof h->bases);
+    std::memcpy(&h->arg4, h->tx + G.stock_layout.arg4, sizeof h->arg4);
+    std::memcpy(h->pos, h->tx + G.stock_layout.position, sizeof h->pos);
+    h->mode = h->tx[G.stock_layout.mode];
 }
-// The transaction's first 0x20 words (a diagnostic line when the server-world test refuses one).
+// The transaction's fixed prefix and captured accessors (a diagnostic line after a server-world refusal).
 struct TxWords {
     const uint8_t* tx;
-    uint64_t w[0x20];
+    uint64_t w[8];
+    uint64_t owner = 0, empty = 0, selection = 0;
 };
 void tx_words_impl(void* p) {
     auto* t = static_cast<TxWords*>(p);
+    if (!E.tx_layout_ok) return;
     std::memcpy(t->w, t->tx, sizeof t->w);
+    t->owner = rd<uint64_t>(t->tx, E.tx_owner);
+    t->empty = rd<uint64_t>(t->tx, E.tx_empty_state);
+    t->selection = rd<uint64_t>(t->tx, E.tx_slot_selection);
 }
 struct StockJob {
     const TxHead* head;
@@ -889,6 +903,8 @@ struct RawCosts {
 };
 void costs_impl(void* p) {
     auto* c = static_cast<RawCosts*>(p);
+    c->n = 0;
+    if (!G.stack_layout.ok) return;
     struct {
         const uint8_t* ptr;
         uint64_t n;
@@ -897,8 +913,8 @@ void costs_impl(void* p) {
     c->lines = s.n;
     if (!s.ptr || s.n == 0 || s.n > 32) return;
     for (uint64_t i = 0; i < s.n; ++i) {
-        std::memcpy(&c->item[i], s.ptr + i * 24 + 0x10, 4);
-        std::memcpy(&c->count[i], s.ptr + i * 24 + 0x14, 4);
+        std::memcpy(&c->item[i], s.ptr + i * G.stack_layout.stride + G.stack_layout.item, 4);
+        std::memcpy(&c->count[i], s.ptr + i * G.stack_layout.stride + G.stack_layout.count, 4);
     }
     if (c->extra) std::memcpy(&c->forced, c->extra, 4);
     c->n = static_cast<uint32_t>(s.n);
@@ -941,12 +957,12 @@ bool is_character(const Access& a, KilnEntity e) {
 struct SourcePlayerJob { void* bases; uint32_t player, session; bool ok; };
 void source_player_impl(void* p) {
     auto& j=*static_cast<SourcePlayerJob*>(p);
-    if(!j.bases || !j.player || j.player>kMaxPlayerEntity) return;
-    const auto* infos=rd<const uint8_t*>(j.bases,0x10);
+    if(!G.player_layout.ok || !j.bases || !j.player || j.player>kMaxPlayerEntity) return;
+    const auto* infos=rd<const uint8_t*>(j.bases,G.player_layout.infos);
     if(!infos)return;
     const auto* record=infos+static_cast<size_t>(j.player-1)*0xa0;
     if(rd<uint32_t>(record,0)!=j.player)return;
-    j.session=rd<uint32_t>(record,4); // players/InfoHandle: same id, different login must not inherit links
+    j.session=rd<uint32_t>(record,G.player_layout.session); // players/InfoHandle: same id, different login must not inherit links
     j.ok=true;
 }
 bool source_player(void* bases,uint32_t player,uint32_t* session) {
@@ -976,10 +992,11 @@ bool source_container(uint32_t container) {
 // The player's record in the bases system: their login and the CanAccessInventories right (the test BaseStockForPlayer
 // makes before it lists a base's Magic chests). Inside a guard.
 bool player_may_access_impl(void* bases, uint32_t player) {
-    const auto* infos = rd<const uint8_t*>(bases, 0x10);
+    if (!G.player_layout.ok) return false;
+    const auto* infos = rd<const uint8_t*>(bases, G.player_layout.infos);
     if (!infos) return false;
     const auto* record = infos + static_cast<size_t>(player - 1) * 0xa0;
-    return rd<uint32_t>(record, 0) == player && (record[0x9d] & 2);
+    return rd<uint32_t>(record, 0) == player && (record[G.player_layout.permissions] & 2);
 }
 struct SourceAccessJob { void* bases; uint32_t player, container; bool ok; };
 void source_access_impl(void* p) {
@@ -1133,6 +1150,10 @@ void left_to_game(const char* why, unsigned mode, unsigned err, uint32_t owner, 
 // 1: this call was paid here (*code is 0 or 4). 0: the game's InventoryPay should run.
 int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, void* extra, uintptr_t ret, uint32_t* code) {
     if (!G.craft_ok || g_off.load() || !tx || !costs || !code || !multiplier) return 0;
+    if (!G.stock_layout.ok || !G.stack_layout.ok) {
+        trace(kTraceTxRefused, 0, "the payment layout captures are unavailable");
+        return 0;  // native payment, without a layout-dependent read or debit
+    }
     // ret is rules/RecipePaid, the return address: call_matches(ret, pay) checked at resolve that the instruction there
     // calls InventoryPay; comparing ret with RecipePaid is the runtime test. The storage upgrade and the alternate payer
     // (RecipePayAlt) return elsewhere and stay the game's.
@@ -1221,12 +1242,12 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
             TxWords w{static_cast<const uint8_t*>(tx), {}};
             guard(&tx_words_impl, &w, &fault);
             LOGI("%s: %s payment left to the game (not the server world's transaction: bases words %p / %p, the "
-                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p 12:%p 14:%p 1d:%p; mode %u, payer %u)%s",
+                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p owner:%p empty:%p selection:%p; mode %u, payer %u)%s",
                  tag, pay_noun(kind), reinterpret_cast<void*>(head.bases), reinterpret_cast<void*>(head.arg4), srv_bases,
                  same_bases ? "refused" : "not read",
                  reinterpret_cast<void*>(w.w[0]), reinterpret_cast<void*>(w.w[1]), reinterpret_cast<void*>(w.w[3]),
                  reinterpret_cast<void*>(w.w[4]), reinterpret_cast<void*>(w.w[5]), reinterpret_cast<void*>(w.w[7]),
-                 reinterpret_cast<void*>(w.w[0x12]), reinterpret_cast<void*>(w.w[0x14]), reinterpret_cast<void*>(w.w[0x1d]),
+                 reinterpret_cast<void*>(w.owner), reinterpret_cast<void*>(w.empty), reinterpret_cast<void*>(w.selection),
                  head.mode, owner, n > 1 ? " (more held back)" : "");
         }
         return 0;
@@ -1312,12 +1333,12 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
         l.entity = e;
         FsBytes fs{};
         uint8_t tr[kw::kTransformMinSize];
-        KilnTransform t{};
+        KilnVec3 at{};
         if (e != exclude && reg && comp_read(world, H_FACTORY, e, static_cast<uint32_t>(G.fs_size), fs.b) &&
             source_recipes(fs, reg, &l.recipes)) {
             l.station = true;
-            if (comp_read(world, H_TRANSFORM, e, kw::kTransformMinSize, tr) && kw::transform_decode(tr, kw::kTransformMinSize, &t))
-                l.base = base_index_at(srv_bases, t.position);
+            if (comp_read(world, H_TRANSFORM, e, kw::kTransformMinSize, tr) && kw::transform_position(tr, kw::kTransformMinSize, &at))
+                l.base = base_index_at(srv_bases, at);
         }
         cands.push_back(std::move(l));
     }
@@ -1605,18 +1626,22 @@ struct PreviewRead {
 void preview_read_impl(void* arg) {
     auto& j = *static_cast<PreviewRead*>(arg);
     auto* tx = static_cast<uint8_t*>(j.call.tx);
-    if (!E.tx_ok) return;  // no client layout reads when the transaction feature did not qualify
+    if (!E.tx_ok) return;
+    j.stage = "preview-layout-captures";
+    if (!G.preview_layout.ok) return;
+    j.stage = "cost-stack-layout-captures";
+    if (!G.stack_layout.ok) return;
     j.stage = "transaction-mode-or-flags";
     // 0x08 = inputs only (a workshop); 0x40 = RecipePayAlt pays; any other bit (0x10 skips payment) stays native.
     // Mode tx+0xb1: 0 = the owner alone, 2 = the bases' stock too (RecipePayAlt: the client stock table first).
-    j.flags = tx[0xb0];
-    j.mode = tx[0xb1];
-    const auto flags = static_cast<uint8_t>(tx[0xb0] & ~0x08u);
-    if ((flags != 0 && flags != 0x40) || (tx[0xb1] != 0 && tx[0xb1] != 2)) return;
+    j.flags = tx[G.preview_layout.flags];
+    j.mode = tx[G.preview_layout.mode];
+    const auto flags = static_cast<uint8_t>(tx[G.preview_layout.flags] & ~0x08u);
+    if ((flags != 0 && flags != 0x40) || (tx[G.preview_layout.mode] != 0 && tx[G.preview_layout.mode] != 2)) return;
     if (flags == 0x40) {
         if (!g_preview_alt_ret || !g_preview_alt_take_ret || !g_preview_alt_stock_take_ret) return;
         j.call.pay_ret = g_preview_alt_ret;
-        j.call.take_ret = tx[0xb1] ? g_preview_alt_stock_take_ret : g_preview_alt_take_ret;
+        j.call.take_ret = tx[G.preview_layout.mode] ? g_preview_alt_stock_take_ret : g_preview_alt_take_ret;
         j.call.route = kPreviewAltRoute;
     } else {
         j.call.pay_ret = g_preview_paid;
@@ -2500,6 +2525,7 @@ void fill_call_impl(void* p) {
 }
 
 void setup_for_fill(const Run& r, KilnEntity player, const float pos[3], uint8_t* s) {
+    if (!G.fill_layout.ok) return;  // callers refuse with a reason; never write an unknown setup
     std::memset(s, 0, kSetupBlock);
     const Access& a = r.a;
     auto put = [s](uint32_t off, const void* v) { std::memcpy(s + off, &v, 8); };
@@ -2514,28 +2540,28 @@ void setup_for_fill(const Run& r, KilnEntity player, const float pos[3], uint8_t
     put_acc(0x40, a.acc[A_ITEMSTATE]);
     put_acc(0x48, a.acc[A_OWNER]);
     put_acc(0x58, a.acc[A_EMPTY]);
-    put_acc(kSetupNetworkFuel, r.acc_netfuel);
+    put_acc(static_cast<uint32_t>(G.fill_layout.network_fuel), r.acc_netfuel);
     put_acc(0x70, a.acc[A_FUEL]);
     put(0xA0, a.ev_pickup);
     put(0xA8, a.ev_full);
     put(0xC0, player ? a.knowledge : nullptr);
     std::memcpy(s + E.setup_operator, &player, 4);  // the game's handler: the player; for a fill of Kiln's alone: 0
-    put(kSetupBases, r.bases);
-    std::memcpy(s + kSetupPosition, pos, 12);
+    put(static_cast<uint32_t>(G.fill_layout.bases), r.bases);
+    std::memcpy(s + G.fill_layout.position, pos, 12);
 }
 
 void ledger(const uint8_t* tx, KilnStationResult* res) {
     const uint8_t* ops = rd<const uint8_t*>(tx, E.tx_ops);
     const uint64_t n = rd<uint64_t>(tx, E.tx_ops + 8);
     for (uint64_t i = 0; i < n && ops && res->change_count < KILN_STATIONS_MAX_CHANGES; ++i) {
-        const uint8_t* op = ops + i * kOpStride;
+        const uint8_t* op = ops + i * E.op_stride;
         KilnItemsMoveChange& c = res->changes[res->change_count++];
         const uint64_t slot = rd<uint64_t>(op, 0);
-        if (op[0x26] == 0) c.to_slot = slot;
+        if (op[E.op_type] == 0) c.to_slot = slot;
         else c.from_slot = slot;
-        c.item = rd<uint32_t>(op, 8);
-        c.amount = rd<uint16_t>(op, 0x24);
-        const uint32_t pide = rd<uint32_t>(op, 0x20);
+        c.item = rd<uint32_t>(op, E.op_item);
+        c.amount = rd<uint16_t>(op, E.op_amount);
+        const uint32_t pide = rd<uint32_t>(op, E.op_pide);
         c.pide = pide == 0xFFFFFFFFu ? 0 : pide;
     }
 }
@@ -2543,6 +2569,9 @@ void ledger(const uint8_t* tx, KilnStationResult* res) {
 void run_fill(const Run& run, const Req& q, KilnStationResult* res) {
     const KilnStationRequest& r = q.r;
     if (!G.fill_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill is off on this build");
+    if (!G.stack_layout.ok) return finish(res, KILN_STATION_UNAVAILABLE, "the resolved recipe-stack captures are unavailable");
+    if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);
+    if (!G.fill_layout.ok) return finish(res, KILN_STATION_UNAVAILABLE, "the station-fill setup captures are unavailable");
     const uint8_t* fsp = other(run, run.acc_factory, r.station, static_cast<uint64_t>(G.fs_size));
     if (!fsp) return finish(res, KILN_STATION_NOT_A_STATION, "entity %u has no FactoryStation", r.station);
     FsBytes fs{};
@@ -2723,7 +2752,7 @@ void run_fill(const Run& run, const Req& q, KilnStationResult* res) {
             if (j >= rc.n || !from || !from[1]) return 4;
             alignas(8) uint8_t one[24];
             std::memcpy(one, rc.vec.inline_ + static_cast<size_t>(j) * 24, 24);
-            wr<uint32_t>(one, 0x14, 1u);
+            wr<uint32_t>(one, G.stack_layout.count, 1u);
             const uint64_t slice[2] = {reinterpret_cast<uint64_t>(one), 1};
             return call(from, slice, share, 0, 0);
         };
@@ -2845,6 +2874,8 @@ LogLimit g_log_item{16};
 void run_item_fill(const Run& run, const Req& q, KilnStationResult* res) {
     const KilnStationRequest& r = q.r;
     if (!G.fill_items_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill_items is off on this build");
+    if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);
+    if (!G.fill_layout.ok) return finish(res, KILN_STATION_UNAVAILABLE, "the station-fill setup captures are unavailable");
     const uint8_t* fsp = other(run, run.acc_factory, r.station, static_cast<uint64_t>(G.fs_size));
     if (!fsp) return finish(res, KILN_STATION_NOT_A_STATION, "entity %u has no FactoryStation", r.station);
     res->state_before = res->state_after = fsp[kFsState];
@@ -3830,6 +3861,7 @@ KilnResult KILN_CALL t_recipe_inputs(uint32_t id, const KilnStationChoice* choic
     if (!id || !out_count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     *out_count = 0;
     if (KilnResult g = read_gate(); g != KILN_OK) return g;
+    if (!G.stack_layout.ok) return KILN_ERR_UNAVAILABLE;
     void* reg = recipes_registry();
     const void* recipe = find_recipe(id, reg);
     if (!recipe) return KILN_ERR_NOT_FOUND;
@@ -5636,10 +5668,14 @@ KilnResult KILN_CALL t_set_build_stock(uint32_t on, const KilnStationStack* rows
 
 // GitHub #132 (0.2.0-dev.31.16): the FILL flags this build takes (the managed side asks before it names FILL_ITEM).
 uint32_t KILN_CALL t_fill_flags() {
-    if (!G.fill_ok || g_off.load()) return 0;
+    if (!G.fill_ok || !E.op_layout_ok || !G.fill_layout.ok || g_off.load()) return 0;
     uint32_t f = KILN_STATION_FILL_ADD | KILN_STATION_FILL_EXACT | KILN_STATION_DRY_RUN | KILN_STATION_NO_WATER | KILN_STATION_FILL_NO_OUTPUTS;
     if (G.registered_ok) f |= KILN_STATION_FILL_LINKED;
     if (G.fill_items_ok) f |= KILN_STATION_FILL_ITEM;
+    if (!G.stack_layout.ok) {
+        if (!G.fill_items_ok) return 0;
+        f &= ~(KILN_STATION_FILL_ADD | KILN_STATION_FILL_EXACT);  // the item transfer reads no resolved recipe stack
+    }
     return f;
 }
 
@@ -6366,6 +6402,22 @@ bool stations_recipe_facts(void* registry, uint32_t id, int64_t duration_at, int
     return true;
 }
 
+void report_station_layouts() {
+    // Report only the readers: never mutate the shared primitives or source registry for another reader's layout.
+    if (G.craft_ok && (!G.stock_layout.ok || !G.stack_layout.ok)) {
+        const char* why = "the payment transaction or cost-stack layout captures did not resolve";
+        lower("stations.craft_sources", KILN_CAP_REASON_SYMBOL_MISSING, why);
+        if (feat("crafting.build_sources")) lower("crafting.build_sources", KILN_CAP_REASON_SYMBOL_MISSING, why);
+        if (feat("crafting.respec_sources")) lower("crafting.respec_sources", KILN_CAP_REASON_SYMBOL_MISSING, why);
+    }
+    if (g_preview_feat && (!G.preview_layout.ok || !G.stack_layout.ok))
+        lower("stations.craft_ui", KILN_CAP_REASON_SYMBOL_MISSING, "the preview transaction/cost layout captures did not resolve");
+    if (G.fill_ok && E.op_layout_ok && (!G.fill_layout.ok || !G.stack_layout.ok))
+        lower("stations.fill", KILN_CAP_REASON_SYMBOL_MISSING, "the station fill's setup or recipe-stack captures did not resolve");
+    if (G.fill_items_ok && E.op_layout_ok && !G.fill_layout.ok)
+        lower("stations.fill_items", KILN_CAP_REASON_SYMBOL_MISSING, "the station fill's setup captures did not resolve");
+}
+
 void stations_resolve() {
     g_api = items_api();
     g_owner = items_owner();
@@ -6403,6 +6455,8 @@ void stations_resolve() {
              G.stride == 0x130 && G.stock_items_count == G.stock_items + 8 && G.stock_water_count == G.stock_water + 8 &&
              G.cat_cap == G.cat_bits + 8 && G.fs_next + 4 == G.fs_next_sel && G.fs_stopped == G.fs_use_all + 1 &&
              G.fs_stopped < G.fs_size && G.fs_missing < G.fs_size;
+    // The station recipe reader passed its own checks before its private layout is queried.
+    station_layout::stack(G.read, cst, sizeof(ResolveVec{}.inline_) / kRecipeVecInline, &G.stack_layout);
     // A joined client has no server world, so stations.read stays off, but its crafting menu still resolves recipes.
     // The count hook needs these two even then (docs/re/stations.md §10.2). Missing symbols leave the game's count.
     if (!G.resolve) sym("stations/ResolveRecipeInputs", &G.resolve);
@@ -6432,6 +6486,10 @@ void stations_resolve() {
         if (g_preview_feat) g_preview_alt_ret = g_preview_paid + 7;
         if (!g_preview_feat) LOGW("stations: linked craft preview unavailable: the scoped dry run did not resolve; native status kept");
     }
+    // A joined client's preview has its own feature/symbol check, independent of stations.read and server fills.
+    station_layout::preview(g_preview_feat, cst, E.tx_size, &G.preview_layout);
+    if (g_preview_feat && !G.stack_layout.ok)
+        station_layout::stack(true, cst, sizeof(ResolveVec{}.inline_) / kRecipeVecInline, &G.stack_layout);
     // The ingredient rows' "available" count (the same snapshot). Hooked on demand.
     if (g_api->side() == KILN_SIDE_CLIENT && feat("stations.stock_ui")) avail_resolve();
     lock_resolve();  // GitHub #147, after G.pay may have resolved
@@ -6440,10 +6498,14 @@ void stations_resolve() {
     G.fill_ok = G.read && feat("stations.fill") && E.tx_ok && sym("stations/AutoTransferRecipe", &G.fill) &&
                 sym("stations/FactoryInfoInvalidate", &G.invalidate) && E.setup_operator > 0 &&
                 E.setup_operator + 4 <= static_cast<int64_t>(kSetupBlock);
+    station_layout::fill(G.fill_ok && E.op_layout_ok, cst, kSetupBlock, &G.fill_layout);
     G.control = G.read && feat("stations.control") && (G.invalidate || sym("stations/FactoryInfoInvalidate", &G.invalidate));
     // GitHub #132 (0.2.0-dev.31.16): the per-ingredient transfer's own function, pinned by sigdb at the press's call
     // (@stations/AutoTransferAction.item: tx, list A, item, station, u16 amount, player)
     G.fill_items_ok = G.fill_ok && feat("stations.fill_items") && sym("stations/AutoTransferItem", &G.fill_item);
+    // 0.2.0-dev.32.15: a fill's change list reads the op list; without its layout only the fills refuse (run_fill,
+    // run_item_fill, t_fill_flags). fill_ok stays: crafting and lock sources build on it and read no op list.
+    if (G.fill_ok && !E.op_layout_ok) lower("stations.fill", KILN_CAP_REASON_SYMBOL_MISSING, kNoOpLayout);
     if (!G.fill_items_ok && G.fill_ok && feat("stations.fill_items"))
         lower("stations.fill_items", KILN_CAP_REASON_SYMBOL_MISSING, "the game's item transfer did not resolve on this build");
     {  // the per-item take of AutoTransferRecipe and its 24-byte input stacks (item +0x10, count +0x14), checked on this build
@@ -6456,13 +6518,15 @@ void stations_resolve() {
                  sym("stations/BaseStockForPlayer", &G.base_stock) && sym("rules/InventoryPay", &pay) &&
                  sym("rules/RecipePaid", &paid) && call_matches(paid, pay) && E.get_component && E.job_storage &&
                  E.component_map_find;
+    station_layout::stock(G.craft_ok, cst, E.tx_size, &G.stock_layout);
     if (G.craft_ok) G.recipe_paid = paid;
     else if (feat("stations.craft_sources"))
         lower("stations.craft_sources", KILN_CAP_REASON_SYMBOL_MISSING,
               "the recipe payment or its per-item take did not resolve on this build");
-    int64_t infos = 0, stride = 0, perms = 0, handle = 0;
-    G.registered_ok = G.craft_ok && feat("crafting.sources") && cst("crafting/bases.players",&infos) && infos == 0x10 &&
-        cst("crafting/player.stride",&stride) && stride == 0xa0 && cst("crafting/player.permissions",&perms) && perms == 0x9d && cst("players/info.handle",&handle) && handle == 4;
+    const bool registered_feature = G.craft_ok && feat("crafting.sources");
+    station_layout::player(registered_feature, cst, &G.player_layout);
+    G.registered_ok = registered_feature && G.player_layout.ok && G.player_layout.stride == 0xa0;
+    report_station_layouts();
     if (!G.registered_ok && feat("crafting.sources"))
         lower("crafting.sources",KILN_CAP_REASON_SYMBOL_MISSING,"the server recipe payment, inventory access or player permission layout is unavailable");
     if (!G.registered_ok && g_lock_feat && g_api->side() == KILN_SIDE_SERVER)

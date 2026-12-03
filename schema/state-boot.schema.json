@@ -487,6 +487,27 @@
           }
         }
       }
+    },
+    "buildPack": {
+      "type": "object",
+      "description": "Since 0.2.0-dev.32.15: the data-only build pack that stands in for this Kiln's data of the running exe (docs/kiln/build-packs.md, native/core/src/packs.h), chosen once at boot before the build record is read. Older cores do not write it.",
+      "required": ["id", "created", "reason", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": ["string", "null"], "description": "The active pack (its folder under kiln/packs); null for none." },
+        "created": { "type": ["string", "null"], "description": "Its manifest's created (UTC, RFC 3339); null for none." },
+        "reason": { "type": "string", "description": "One line: why this pack, or why none (empty when no pack is installed)." },
+        "skipped": {
+          "type": "array",
+          "description": "The installed packs not used for this exe, and why (withdrawn, another Kiln, another exe, a file that is not the manifest's, an overlay that does not load, an older pack than the one used).",
+          "items": {
+            "type": "object",
+            "required": ["id", "reason"],
+            "additionalProperties": false,
+            "properties": { "id": { "type": "string" }, "reason": { "type": "string" } }
+          }
+        }
+      }
     }
   },
   "additionalProperties": true

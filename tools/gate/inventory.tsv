@@ -236,7 +236,6 @@ native/services/quests/knowledge.cpp	G8	route	playerState.knowledge binder
 native/services/quests/knowledge_internal.h	G8	route	playerState.knowledge binder
 native/services/quests/native_pack.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
 native/services/quests/questbuild.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
-native/services/quests/questpack.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
 native/services/quests/roster.cpp	G7	route	NPC roster/survivors: creatureState + actions
 native/services/quests/survivors.cpp	G7	route	NPC roster/survivors: creatureState + actions
 native/services/repl/client.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate

@@ -40,7 +40,11 @@ constexpr EventKind kEvents[] = {
     {"keen::actor::ToggleInteractionActionEvent", 96, EventType::ToggleInteractionAction},
     {"keen::actor::TriggerKnowledge", 104, EventType::TriggerKnowledge}, {"keen::actor::TriggerNoiseEvent", 112, EventType::TriggerNoise},
 };
+// The closure only runs on a template whose body passed bodypack.cpp's check_body_layout: these offsets and sizes are
+// body_layout() rows, each compared by name with the running build's kiln.types before anything is read or written.
+// kiln-game-value: kiln.types keen::actor::SetAnimationEvent.animationName, keen::actor::LerpMovementFactorEvent.lerpDuration
 constexpr size_t kAnimationName = 0x60, kLerpDuration = 0x70;  // SetAnimationEvent.animationName, LerpMovementFactorEvent.lerpDuration
+// kiln-game-value: kiln.types keen::actor::ActorSubSequenceResource.sourceSubSequenceId (its size, 72, in body_layout() too)
 constexpr size_t kSubSequence = 72, kSourceSubSequenceId = 0x30, kLength = 8;  // ActorSubSequenceResource : SequenceResource
 
 constexpr Source kClosure[] = {

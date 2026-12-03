@@ -138,6 +138,8 @@ public sealed class TablesTests
         ["P:Kiln.VillagerCombat.Available"] = "three services' parts asked in its code (villagers.combat's reason), no single row",
         // 0.2.0-dev.31.35's (INT3f: merged under dev.32's rule)
         ["P:Kiln.Places.Available"] = "a managed table read (Table() is not null: the game's places through kiln.assets), no row lookup",
+        // 0.2.0-dev.32.15's (int3215: ui-screen-rows)
+        ["P:Kiln.Ui.GameScreenRows.Available"] = "true when any screen's row (ui.screen_rows.<screen>, from the native table's screens) is on, no single row; IsAvailable(screen) is the per-screen check",
         ["P:Kiln.Bases.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientSkills.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientStations.Available"] = "a status read, no row",

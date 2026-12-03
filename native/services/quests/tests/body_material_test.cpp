@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "quest_layout_fixture.h"
 #include "bodypack.h"
 #include "nlohmann/json.hpp"
 
@@ -69,6 +70,7 @@ void refusals() {
 }
 }
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     Fixture f; std::string why;
     CHECK(f.check(&why));  // build_status.ok is not the evidence: unrelated failures do not invalidate this row
     CHECK(f.reads == 1 && f.statuses == 1 && f.served == 1);

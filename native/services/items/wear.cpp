@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder toolwear (kiln.toolwear: per-use debits counted per rule owner as the Gate's event:ToolWear, lock-free; the registry band is G11's items.toolWear back-end; rules stay gen-0 owned layers)
-// wear.h's facts, resolved from sigdb at start. Fail closed: a missing symbol or constant, a build whose hash has no
-// approved frame description (also under policy "any"), or a constant that is not what the approved frames have turns
+// wear.h's facts, resolved from sigdb at start. Fail closed: a missing symbol or constant, a build whose record does not
+// qualify the frame description (also under policy "any"), or a constant that is not what the approved frames have turns
 // items.tool_wear_debit off with the reason, in the capability table and in kiln.log. Nothing is hooked here.
 #include "wear.h"
 
@@ -76,12 +76,12 @@ bool resolve(const KilnApi* api, uint64_t owner) {
         constant(api, "items/registry.components", &f.registry_components, &f);
     uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
     if (resolved) {
-        // the frames are per build: the hash decides, not the policy and not the patterns
+        // the frames are per build: the build record decides, not the policy and not the patterns
         KilnBuildInfo b{};
         b.size = sizeof b;
         const bool known = api->build_info(&b) == KILN_OK && b.size >= offsetof(KilnBuildInfo, verified);
         b.exe_sha256[sizeof b.exe_sha256 - 1] = 0;
-        if (!known || !approved_build(b.exe_sha256, b.side)) {
+        if (!known || !api->feature(str(kQualification))) {
             std::snprintf(f.why, sizeof f.why, "this game build (%.12s) has no approved description of the debit's frames", known ? b.exe_sha256 : "unknown");
             reason = KILN_CAP_REASON_POLICY;
         } else if (const char* bad = check_constants(f)) {
