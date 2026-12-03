@@ -17,21 +17,21 @@
       ]
     },
     "@quests/StaticFind.blob": {
-      "comment": "Since 0.2.0-dev.32.14: where a BlobArray header keeps its count, as the game's own static-map lookups read it (StaticWorldFind and StaticPlayerFind: mov ecx, [rcx+count] on the bucket array, then movsxd rax, [rbx], the offset at the field). kiln-quests reads every BlobArray and BlobString of the knowledge, journal, roster and template resources with it (questbuild.h Layout, knowledge.cpp blob, roster.cpp read_span). No feature's input: each part that reads it checks it and refuses alone, with its name (the quest builders, the catalog, NPC unlocks, dialogue, object lists).",
+      "comment": "Since 0.2.0-dev.32.15: where a BlobArray header keeps its count, as the game's own static-map lookups read it (StaticWorldFind and StaticPlayerFind: mov ecx, [rcx+count] on the bucket array, then movsxd rax, [rbx], the offset at the field). kiln-quests reads every BlobArray and BlobString of the knowledge, journal, roster and template resources with it (questbuild.h Layout, knowledge.cpp blob, roster.cpp read_span). No feature's input: each part that reads it checks it and refuses alone, with its name (the quest builders, the catalog, NPC unlocks, dialogue, object lists).",
       "find": [
         { "scope": { "symbol": "quests/StaticWorldFind", "size": 32 }, "pattern": "40 53 48 8B D9 45 33 C0 8B 49 {quests/blob.count:d8} 85 C9 75 ?? 41 8B C0 5B C3 48 63 03" },
         { "scope": { "symbol": "quests/StaticPlayerFind", "size": 32 }, "pattern": "40 53 48 8B D9 45 33 C0 8B 49 {quests/blob.count:d8} 85 C9 75 ?? 41 8B C0 5B C3 48 63 03" }
       ]
     },
     "@players/AttrFind.result": {
-      "comment": "Since 0.2.0-dev.32.14 (quests.flame): where the game's AttrFind puts the attribute's AttributeInfo in its result, as AttrFind itself stores it on both paths (mov [rbx+info], rcx = 0 when not found; mov [rbx+info], rax, then the status byte at +0). kiln-quests' flame (flame.cpp attr_slot) reads the Level's slot through it.",
+      "comment": "Since 0.2.0-dev.32.15 (quests.flame): where the game's AttrFind puts the attribute's AttributeInfo in its result, as AttrFind itself stores it on both paths (mov [rbx+info], rcx = 0 when not found; mov [rbx+info], rax, then the status byte at +0). kiln-quests' flame (flame.cpp attr_slot) reads the Level's slot through it.",
       "find": [
         { "scope": { "symbol": "players/AttrFind", "size": 80 }, "pattern": "33 C9 89 4B 04 48 85 C0 75 ?? 48 89 4B {players/attr_find.info:d8} 48 8B C3 C6 03" },
         { "scope": { "symbol": "players/AttrFind", "size": 80 }, "pattern": "48 89 43 {players/attr_find.info:d8} 48 8B C3 88 0B 48 83 C4 20 5B C3" }
       ]
     },
     "@players/AttrInfo.slot": {
-      "comment": "Since 0.2.0-dev.32.14 (quests.flame): where an AttributeInfo keeps the attribute's u16 storage slot, as player_level's own pending and need writes read it after AttrFind (movzx eax, word [rax+slot], then the component's Initialized flag and storageOffset, and the store at [storage + slot*4]). The attribute ids are left open: this probe does not vote on players/attr.pending or players/attr.need.",
+      "comment": "Since 0.2.0-dev.32.15 (quests.flame): where an AttributeInfo keeps the attribute's u16 storage slot, as player_level's own pending and need writes read it after AttrFind (movzx eax, word [rax+slot], then the component's Initialized flag and storageOffset, and the store at [storage + slot*4]). The attribute ids are left open: this probe does not vote on players/attr.pending or players/attr.need.",
       "find": [
         { "pattern": "4C 8B C7 BA ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B6 4D 40 45 33 FF 84 C9 74 09 41 0F B7 C7 E9 ?? ?? ?? ?? 48 8B 45 48 0F B7 40 {players/attr_info.slot:d8} 0F B7 C8 48 85 DB 0F 84 ?? ?? ?? ?? F6 43 06 01" },
         { "pattern": "4C 8B C7 BA ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B6 8D 80 00 00 00 84 C9 74 09 41 0F B7 C7 E9 ?? ?? ?? ?? 48 8B 85 88 00 00 00 0F B7 40 {players/attr_info.slot:d8} 0F B7 C8 48 85 DB 0F 84 ?? ?? ?? ?? F6 43 06 01" }
@@ -234,7 +234,7 @@
   },
   "features": {
     "quests.flame": {
-      "comment": "Since 0.2.0-dev.32.14: kiln-quests' Mother Flame level (flame.cpp): the game's attribute lookup and formula and the two layout captures it reads the Level through (the component's own fields come from kiln.types by name).",
+      "comment": "Since 0.2.0-dev.32.15: kiln-quests' Mother Flame level (flame.cpp): the game's attribute lookup and formula and the two layout captures it reads the Level through (the component's own fields come from kiln.types by name).",
       "symbols": [
         "players/AttrFind",
         "players/AttrRecompute",

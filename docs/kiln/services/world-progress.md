@@ -169,7 +169,7 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
   comes from `GameKnowledgeResource` (`Knowledge.Info`).
 - **The flame** is `NetworkServerProgress` on the world's progress entity (`World.TryRead`).
   `SetFlameLevel` and `Flame.Stored`/`Max`/`SystemLevel` read the `Level` attribute and `ServerProgressSystem` with the
-  running build's layout (since 0.2.0-dev.32.14: fields by name through kiln.types, where the game's `AttrFind` returns
+  running build's layout (since 0.2.0-dev.32.15: fields by name through kiln.types, where the game's `AttrFind` returns
   the attribute's info and its storage slot from the game's code, sigdb feature `quests.flame`); a build where one does
   not read has the flame off with the reason (`SetFlameLevel` fails with it), and nothing is written.
 - **Chests**: a placement's `SceneLootNodeId` is its id; the live entity (`Spawn.Find` of its template at its position)

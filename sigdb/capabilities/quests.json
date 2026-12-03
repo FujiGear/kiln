@@ -891,7 +891,7 @@
         "native/services/quests/flame.cpp:703-720"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 the attribute and progress layouts are read by name (kiln.types) and AttrFind's result and AttributeInfo's slot are captured; any of them missing turns the flame off with a reason in flame_status, nothing is written"
+      "note": "since 0.2.0-dev.32.15 the attribute and progress layouts are read by name (kiln.types) and AttrFind's result and AttributeInfo's slot are captured; any of them missing turns the flame off with a reason in flame_status, nothing is written"
     }
   }
 }

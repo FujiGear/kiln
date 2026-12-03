@@ -44,7 +44,7 @@ int main() {
     uint64_t iter[6]{reinterpret_cast<uint64_t>(&level), 0, 0, 0, 0, 0};
     int registry = 0;
 
-    // The layouts come from the running build (flame_layout, 0.2.0-dev.32.14): without kiln.types nothing reads, and
+    // The layouts come from the running build (flame_layout, 0.2.0-dev.32.15): without kiln.types nothing reads, and
     // until they read no attribute is found, read or written.
     std::string why;
     assert(!flame_layout(g_api, &g_fl, &why) && why.find("kiln.types") != std::string::npos && !g_fl.ok);

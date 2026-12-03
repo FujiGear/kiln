@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Prove the layouts kiln-quests reads by name (since 0.2.0-dev.32.14) on explicitly supplied static exe copies, never
+"""Prove the layouts kiln-quests reads by name (since 0.2.0-dev.32.15) on explicitly supplied static exe copies, never
 by execution: every row of questbuild.cpp's layout tables resolves on each build as kiln_game_enum.hpp resolves it,
 with the width Kiln reads; every build gives the same value; that value is the fixture's (quest_layout_fixture.h,
 which the host tests build with) and the literal it replaced. quests/blob.count is captured from the game's code on

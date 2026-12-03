@@ -117,7 +117,7 @@ struct Snap {
 uintptr_t g_sps = 0, g_sps_world = 0;
 const char* g_sps_name = nullptr;
 
-// The layouts read and written here, from the running build (since 0.2.0-dev.32.14, flame_layout at flame_ready): the
+// The layouts read and written here, from the running build (since 0.2.0-dev.32.15, flame_layout at flame_ready): the
 // Level component's header (keen::ecs::AttributeComponent) and its two storage words (keen::ecs::Level.dataStorage =
 // {level, max}), ServerProgressSystem's fields, by name (kiln.types); where the game's AttrFind puts the AttributeInfo
 // in its result and where that keeps the attribute's slot, from the game's own code (sigdb players/attr_find.info,
