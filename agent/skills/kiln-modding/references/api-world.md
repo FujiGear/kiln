@@ -24,6 +24,13 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   until `Time.ReleaseWeather()`; `"none"` is a clear sky). `Time.Weather` (layers: what runs, what Kiln holds),
   `Time.WeatherPhenomena` (the names), `WeatherChangedEvent` (`ByKiln` tells Kiln's from the game's own rolls).
   Capability `time.weather_choose`. A hold does not outlast a restart.
+- A game client's own clock (dev.32.12+; `Time` is the server's and has nothing on a client that joined someone else's
+  server, a vanilla one too): `ClientTime.TryGetState(out ClientDayTime c)` (`c.Hours`, `c.IsDay`, `c.DayStart`,
+  `c.NightStart`, `c.DayLength`, `c.TimeScale`, `c.Clock`), `ClientTime.State` (throws naming `time.client`),
+  `ClientTime.WhyNot()`. Any thread; read-only; the HUD's clock (the client world's Daytime, copied each client step).
+  `ClientTime.Available` guards `time.client`: a clock is readable now, not a gameplay-ready/area-loaded signal.
+  Pending before the first valid client step or after leaving; off on a dedicated server or without `world.lifecycle`.
+  Page: `docs/kiln/services/time.md`.
 - Settings: `Settings.Get(name)`, `Settings.Set(name, value)`, `TrySet`, `Settings.All`.
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.
@@ -113,6 +120,10 @@ foreach (var e in Ecs.All<Ecs.Health>()) { }                  // also Ecs.Get<T>
   dev.29+: `Ecs.Programs.*` are typed views of the game's programs for `Systems.Wrap<T>` ([world-programs.md](world-programs.md)).
 - Server lab: typed reads equal raw bytes for 118 components; the rest and the client side are unproven.
   Page: `docs/kiln/typegen.md` §4.
+- A character's gender and voice pack: `Ecs.CharacterSetup` (`gender`: `Ecs.Gender.Female`/`Male`; `voicePackId.value`:
+  the voice pack's hash). On a client (joined too): `WorldConcurrent.Read<Ecs.CharacterSetup>(WorldConcurrent.Open(
+  Client.LocalPlayer, WorldKind.Client).Value, "CharacterSetup")`. Mapping a hash to a pack is mod data.
+  Page: `docs/kiln/services/players.md` (Gender and voice pack; On a joined client: what else is there).
 
 ## Tracked world writes (dev.27+)
 Kiln.World with `Game` in `KilnServices`. Server worlds only (a dedicated server or a hosting game). Page:

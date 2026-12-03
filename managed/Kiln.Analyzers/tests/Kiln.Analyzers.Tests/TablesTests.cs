@@ -58,6 +58,7 @@ public sealed class TablesTests
     [InlineData("P:Kiln.NoClip.Available", "rules.noclip")]                // => Capabilities.Is(Capability)
     [InlineData("P:Kiln.Items.Fuel.Available", "items.fuel")]              // => Can(Caps.Fuel) && ...
     [InlineData("P:Kiln.Time.WeatherChoiceAvailable", "time.weather_choose")]
+    [InlineData("P:Kiln.ClientTime.Available", "time.client")]            // current native client snapshot, not table support
     [InlineData("P:Kiln.Time.Available", "kiln.time")]                     // => T != null, T from Services.Get("kiln.time")
     [InlineData("P:Kiln.Content.GameDataAvailable", "kiln.gamedata")]
     [InlineData("P:Kiln.Items.GearOptionsAvailable", "kiln.items")]        // => Available && ...

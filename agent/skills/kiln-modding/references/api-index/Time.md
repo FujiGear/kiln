@@ -1,5 +1,26 @@
 # Time (Kiln.Time)
 
+## ClientDayTime `upcoming` — The game client's day/night clock as of the end of its last client step (`ClientTime.State`).
+- `ClientDayTime()`
+- `ClientDayTime(double Hours, bool IsDay, double DayStart, double NightStart, TimeSpan DayLength, TimeSpan NightLength, float TimeScale, uint ChangeCounter, ulong Step)`
+- `ChangeCounter { get; init; } -> uint` — The client copy's change counter.
+- `Clock { get; } -> string` — "HH:mm" of `ClientDayTime.Hours`.
+- `DayLength { get; init; } -> TimeSpan` — Real time the day phase lasts (the server's `dayTimeDuration`).
+- `DayStart { get; init; } -> double` — Start of the day phase in hours (6 by default).
+- `Hours { get; init; } -> double` — Time of day, 0..24: the client clock's own time-of-day field, what the game's HUD shows.
+- `IsDay { get; init; } -> bool` — Day phase (`ClientDayTime.DayStart` to `ClientDayTime.NightStart`), as of that step.
+- `NightLength { get; init; } -> TimeSpan` — Real time the night phase lasts (the server's `nightTimeDuration`).
+- `NightStart { get; init; } -> double` — Start of the night phase in hours (18 by default).
+- `Step { get; init; } -> ulong` — The client-world step at whose end it was read.
+- `TimeScale { get; init; } -> float` — 1 normally; faster while the server's players sleep (it follows the server).
+
+## ClientTime `upcoming` — The game client's own day/night clock (service `kiln.time`, capability `ClientTime.Capability`): the time of day the player sees on a client that joined a server, a...
+- `static Available { get; } -> bool` — The client's clock is readable now (capability `time.client`), not merely supported by this Kiln.
+- `const Capability = "time.client" -> string` — The capability row: the client's clock can be read here (pending without a client world; off on a dedicated server...
+- `static State { get; } -> ClientDayTime` — The client's clock now.
+- `static TryGetState(out ClientDayTime state) -> bool` — Like `ClientTime.State`, without throwing: false when there is no client clock now (`ClientTime.WhyNot`).
+- `static WhyNot() -> string?` — Why there is no client clock now; null when there is one.
+
 ## DayStartedEvent — The day phase began (the clock passed `DayTimeState.DayStart`, also by a set or sleeping).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).
 - `State { get; } -> DayTimeState` — The clock when Kiln noticed.

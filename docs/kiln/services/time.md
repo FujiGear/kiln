@@ -5,10 +5,10 @@ saved with the world (it survives a restart). Evidence and offsets: [docs/re/tim
 
 | Layer | File |
 |---|---|
-| C table | `native/core/abi/services/kiln_time.h` (`kiln.time` v2: v1 + the clock's speed + choosing the weather) |
+| C table | `native/core/abi/services/kiln_time.h` (`kiln.time` v4: v1 + the clock's speed + choosing the weather (v2) + the owner setters (v3) + the game client's own clock (v4, `client_get`)) |
 | Native | `native/services/time/time.cpp` -> `kiln/services/kiln-time.dll` |
 | Symbols | `sigdb/symbols/server.d/time.json` (features `time.read`, `time.set`, `time.weather`, `time.weather_choose`, `time.scale`, `time.sync_probe`) |
-| Managed | `managed/services/Kiln.Time` -> `kiln/host/Kiln.Time.dll` (static class `Kiln.Time`) |
+| Managed | `managed/services/Kiln.Time` -> `kiln/host/Kiln.Time.dll` (static classes `Kiln.Time`, the server's clock, and `Kiln.ClientTime`, a game client's own clock) |
 | Test | `mods/tests/chat-test` (`WeatherTest.cs`: choosing the weather), `mods/tests/creative-test` (the clock's speed) (PASS/FAIL lines in `kiln/logs/kiln.log`); `managed/tests/Kiln.Time.Tests` (offline); `native/services/time/test-time.sh` (host) |
 
 ## C#
@@ -119,7 +119,7 @@ if (t && t->header.size >= offsetof(KilnTimeApi, set_time_scale)) {
 if (t && t->header.size >= offsetof(KilnTimeApi, weather_table) && t->set_time_scale && t->time_scale_hold &&
     t->time_scale_hold() > -1.5f)
     t->set_time_scale(0.0f);                                      // tick thread: stop the clock; -1 gives it back
-if (t && t->header.size >= sizeof(KilnTimeApi)) {                 // v2: the weather (tick thread)
+if (t && t->header.size >= offsetof(KilnTimeApi, set_time_of_day_by)) {  // v2: the weather (tick thread)
     KilnTimeWeatherLayer layers[16]; uint32_t n = 0;
     t->weather_layers(layers, 16, sizeof layers[0], &n);           // current, held, next_ns, now_ns per layer
     KilnTimeWeatherRequest r = { sizeof r, 0, 1, 4, 600000000000ll };  // layer 1, table index 4, ten game minutes
@@ -168,6 +168,50 @@ moved on: drifted) and its speed comes back off while the clock still runs at it
   layer layout is the same). Only a WeatherSystem of mode 0 that is the server world's own singleton is used.
 - When the game closes the server world, the Daytime, WeatherSystem, GameServer and a pending sync check are released;
   the next session binds its own.
+
+## On a game client: the client's own clock (since 0.2.0-dev.32.12)
+`Time` is the **server's** clock (`[ServerOnly]`): a client that joined someone else's server, a vanilla one too, has no
+server world, so `Time.State` has nothing to read there. `ClientTime` reads the clock the game client itself keeps: the
+client world's `g38_daytime::Daytime`, which the client's program `client_update_daytime` advances every client step from
+the anchor the server sends, and which the HUD's `player_daytime_ui` reads. So it is the time of day the player sees.
+Read-only: nothing is sent to the server, and a client cannot change the server's clock.
+```csharp
+// a [ClientOnly] mod part (a Radiance-style "lights from dusk to dawn")
+if (ClientTime.TryGetState(out ClientDayTime c))
+{
+    var dark = !c.IsDay;                  // or c.Hours >= c.NightStart || c.Hours < c.DayStart
+    Log.Info($"client clock {c}");        // "19:30 (night, day 30 min, night 12 min, scale 1.00)"
+}
+else Log.Info($"no client clock: {ClientTime.WhyNot()}");   // main menu, loading, a dedicated server ...
+```
+- `ClientDayTime`: `Hours` (0..24, the client's time-of-day field), `IsDay`, `DayStart`, `NightStart` (hours),
+  `DayLength`, `NightLength` (the server's settings, as the client has them), `TimeScale` (faster while the server's
+  players sleep), `ChangeCounter`, `Step` (the client-world step at whose end it was read), `Clock` ("HH:mm").
+- **When.** A clock is there once a client world runs and its clock has a day phase: a joined client, and a game that
+  hosts its own world (its client world keeps a copy of the host's clock). No clock before that first valid step or
+  after leaving the world, and never on a dedicated server (read `Time.State` there). This is clock readiness, not the
+  client's gameplay/area-loaded latch: a clock can become valid during loading. A copy is taken at the end of each
+  client step on the game's main thread; readers get one coherent, mutex-protected snapshot on any thread.
+  `world.lifecycle` must resolve so leaving the world invalidates that copy; otherwise only this client read is off.
+- **Capability** `time.client` (Kiln.Time's managed row): available while there is a clock; pending on a game client
+  without one (the reason says which: no client world, no day phase yet); unavailable on a dedicated server (wrong side),
+  with a kiln.time older than v4, and without `world.lifecycle`. `ClientTime.Available` means there is a readable clock
+  **now**, not merely that kiln.time v4 is installed. It is an analyzer-recognized guard for `time.client`; use
+  `TryGetState` when the availability check and read should be one operation.
+- **Errors.** `ClientTime.State` throws `KilnUnavailableException` naming `time.client` when there is no clock now, with
+  `WhyNot()`'s text; `TryGetState` and `WhyNot()` never throw. A Daytime that is not a clock yet (all zeros before the
+  first step or the first sync, a day phase that does not start before it ends, no day and night lengths, a time of day
+  outside 0..24, a non-boolean day flag or an invalid speed) is refused, never guessed; the previous good read of the
+  same client world stays, with its original `Step`. Starting or leaving a client world clears it.
+- C: `KilnTimeApi.client_get(KilnTimeClientState*)` (v4: check `header.size >= offsetof(KilnTimeApi, client_get) +
+  sizeof(void*)`; set `out->size = sizeof *out` first). `KILN_ERR_UNAVAILABLE` with `out->detail` saying why and
+  `out->game_client` 0 on a dedicated server; any thread.
+- Offsets: sigdb's `time/daytime.*` constants (feature `time.read`), which every client build in sigdb resolves to the
+  same places as the server's; no new sigdb names. Evidence: [docs/re/time.md](../../re/time.md#the-clients-clock-since-020-dev3212-dis-data).
+- Port note: Greeneye's Radiance (MIT, Copyright (c) 2026 Greeneye0) reads the client's Daytime through the game
+  client's pointer to it and fixed offsets (sunrise +0x28, sunset +0x30, now +0x48: sigdb's `time/daytime.day_start`,
+  `night_start`, `tod`); Kiln reads it per build through the client world's singleton instead. Its "dusk to dawn" window (sunset - 45 game
+  minutes to sunrise + 45) is mod logic, left to the mod: `c.NightStart - 0.75 <= c.Hours || c.Hours < c.DayStart + 0.75`.
 
 ## The contract (dev.27)
 

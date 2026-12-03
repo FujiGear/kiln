@@ -171,6 +171,34 @@ the server autosaved and stopped; after the load layer 2 ran nothing with 373 s 
 anew because the load restarts the game clock in its first cycle (`setTimeOfDay` from `0x7c0f58`, above), or never restores
 it, was not traced **[hyp]**. Either way a mod that wants its weather after a restart sets it again.
 
+## The client's clock (since 0.2.0-dev.32.12) **[dis] [data]**
+A game client keeps a day/night clock of its own: its client world's `g38_daytime::Daytime` singleton. Kiln reads it,
+read-only, for `ClientTime` (kiln.time v4 `client_get`), so a client that joined a server, a vanilla one too, knows the time
+of day the player sees.
+- **Who writes it.** Every client program catalog (`sigdb/programs/client/*.json`: 26430625, 27054636, 27063612) has
+  `client_update_daytime` (interval 1, `sys_write g38_daytime::Daytime`, `sys_read BalancingRegistry`) beside the
+  server's `server_update_daytime`; in each client exe the two update functions are the same 33 instructions calling the
+  same seven functions (26430625: client `0x307c40` / server `0x34b110`; 27054636 and 27063612: `0x30afb0` / `0x34ee60`),
+  so the client world derives its time of day from its Daytime's anchor exactly as the server does. The anchor is the
+  server's (`DaytimeSyncIfChanged` copies `+0x10`, `+0x18`, `+0x20` from ServerInfo's `daytimeSync`, above).
+- **Who reads it.** `player_daytime_ui` (`sys_read BasicPlayerInfos, g38_daytime::Daytime`, `sys_write G38UiPlayData`;
+  26430625 `0x2b80e0`, 27054636 / 27063612 `0x2baea0`): the HUD's clock. What `client_get` returns is that object's
+  fields.
+- **Offsets.** `time/daytime.*` (feature `time.read`) resolve on every client build in sigdb, to the same offsets as on
+  the server (scale `+0x20`, counter `+0x24`, day start `+0x28`, night start `+0x30`, day length `+0x38`, night length
+  `+0x40`, time of day `+0x48`, is_day `+0x58`): no new sigdb names. Kiln finds the object through the core's
+  `singleton(world(KILN_WORLD_CLIENT), "g38_daytime::Daytime")` at the end of each client-world step (main thread), copies
+  the bytes under SEH and refuses a copy that is no clock (no day phase yet, a time of day outside 0..24 h, no lengths,
+  an invalid speed or a non-boolean day flag). The snapshot is mutex-protected. `world.lifecycle` must be installed:
+  STARTED and STOPPING clear the old copy, and `client_get` invalidates it if that hook later becomes unavailable.
+  This is clock readiness, not the client's gameplay/area-loaded latch; a clock can be valid during loading.
+- Greeneye's Radiance (MIT, Copyright (c) 2026 Greeneye0) reads the same fields through a pointer to the Daytime that
+  the game client holds (game client `+0x466ff0` on its 2026-11-04 build, moved with the client's player handle) with the
+  same three offsets (sunrise `+0x28`, sunset `+0x30`, now `+0x48`); Kiln needs no game client pointer for it.
+- Checked by `tools/sigport/tests/test_client_reads.py` (catalogs always; the two update functions on each client exe
+  when the read-only copies are given). Not run in a client: the values a joined client shows are the HUD's by
+  construction, not observed by Kiln yet.
+
 ## Open questions
 - Client view of a set, of a weather reset and of a chosen phenomenon (guided check `time.weather`).
 - Whether the save's `weather` chunk is restored at a load (a chosen phenomenon does not survive a restart, above).

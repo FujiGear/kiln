@@ -1,1 +1,36 @@
 #nullable enable
+Kiln.ClientDayTime
+Kiln.ClientDayTime.ChangeCounter.get -> uint
+Kiln.ClientDayTime.ChangeCounter.init -> void
+Kiln.ClientDayTime.ClientDayTime() -> void
+Kiln.ClientDayTime.ClientDayTime(double Hours, bool IsDay, double DayStart, double NightStart, System.TimeSpan DayLength, System.TimeSpan NightLength, float TimeScale, uint ChangeCounter, ulong Step) -> void
+Kiln.ClientDayTime.Clock.get -> string!
+Kiln.ClientDayTime.DayLength.get -> System.TimeSpan
+Kiln.ClientDayTime.DayLength.init -> void
+Kiln.ClientDayTime.DayStart.get -> double
+Kiln.ClientDayTime.DayStart.init -> void
+Kiln.ClientDayTime.Deconstruct(out double Hours, out bool IsDay, out double DayStart, out double NightStart, out System.TimeSpan DayLength, out System.TimeSpan NightLength, out float TimeScale, out uint ChangeCounter, out ulong Step) -> void
+Kiln.ClientDayTime.Equals(Kiln.ClientDayTime other) -> bool
+Kiln.ClientDayTime.Hours.get -> double
+Kiln.ClientDayTime.Hours.init -> void
+Kiln.ClientDayTime.IsDay.get -> bool
+Kiln.ClientDayTime.IsDay.init -> void
+Kiln.ClientDayTime.NightLength.get -> System.TimeSpan
+Kiln.ClientDayTime.NightLength.init -> void
+Kiln.ClientDayTime.NightStart.get -> double
+Kiln.ClientDayTime.NightStart.init -> void
+Kiln.ClientDayTime.Step.get -> ulong
+Kiln.ClientDayTime.Step.init -> void
+Kiln.ClientDayTime.TimeScale.get -> float
+Kiln.ClientDayTime.TimeScale.init -> void
+Kiln.ClientTime
+const Kiln.ClientTime.Capability = "time.client" -> string!
+override Kiln.ClientDayTime.GetHashCode() -> int
+override Kiln.ClientDayTime.ToString() -> string!
+static Kiln.ClientDayTime.operator !=(Kiln.ClientDayTime left, Kiln.ClientDayTime right) -> bool
+static Kiln.ClientDayTime.operator ==(Kiln.ClientDayTime left, Kiln.ClientDayTime right) -> bool
+static Kiln.ClientTime.Available.get -> bool
+static Kiln.ClientTime.State.get -> Kiln.ClientDayTime
+static Kiln.ClientTime.TryGetState(out Kiln.ClientDayTime state) -> bool
+static Kiln.ClientTime.WhyNot() -> string?
+~override Kiln.ClientDayTime.Equals(object obj) -> bool

@@ -14,8 +14,9 @@ extern "C" {
 #endif
 
 #define KILN_TIME_SERVICE "kiln.time"
-#define KILN_TIME_VERSION 3u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
-                                 weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; check header.size */
+#define KILN_TIME_VERSION 4u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
+                                 weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; v4
+                                 (0.2.0-dev.32.12): client_get; check header.size */
 
 /* set_time_of_day modes */
 enum {
@@ -162,6 +163,31 @@ typedef struct KilnTimeWeatherChange {
     int64_t now_ns;           /* the weather clock when it happened */
 } KilnTimeWeatherChange;
 
+/* ---------------------------------------------------------------------------------- the client's clock (v4) ---- */
+
+/* since 0.2.0-dev.32.12 (client_get). The game client's own day/night clock: the client world's g38_daytime::Daytime,
+ * which the client's program client_update_daytime advances every client step from the anchor the server sends
+ * (ServerInfo's daytimeSync) and the HUD's player_daytime_ui reads. A joined client has it for any server, a vanilla
+ * one too; a hosted game's client world has its own copy of the host's clock. Read-only: the server owns the clock
+ * (get/set_time_of_day), a client cannot change it. Copied at the end of every client-world step on the game's main
+ * thread; client_get answers from that copy on any thread. */
+typedef struct KilnTimeClientState {
+    uint32_t size;               /* in: sizeof(KilnTimeClientState) the caller knows (v4's at least); out: what was filled */
+    uint8_t is_day;              /* the client clock's day phase flag, as of its last step */
+    uint8_t game_client;         /* 1: this process is a game client (its client worlds have the clock); 0: a dedicated
+                                    server, which never has one (read get there) */
+    uint8_t reserved[2];
+    double hours;                /* time of day 0..24, the client clock's time-of-day field (what the HUD shows) */
+    double day_start_hours;      /* start of the day phase (6.0 by default) */
+    double night_start_hours;    /* start of the night phase (18.0 by default) */
+    double day_length_s;         /* real seconds the day phase lasts (the server's GameSettings.dayTimeDuration) */
+    double night_length_s;       /* real seconds the night phase lasts */
+    float time_scale;            /* 1.0; raised while the server's players sleep (it follows the server's sync) */
+    uint32_t change_counter;     /* the client copy's change counter */
+    uint64_t step;               /* the client-world step at whose end it was read */
+    char detail[96];             /* why there is no clock (KILN_ERR_UNAVAILABLE), NUL-terminated; "" with one */
+} KilnTimeClientState;
+
 typedef struct KilnTimeApi {
     KilnServiceHeader header; /* { sizeof(KilnTimeApi), KILN_TIME_VERSION } */
     /* Current state. Any thread (reads only). KILN_ERR_UNAVAILABLE until the world has been created. */
@@ -217,6 +243,16 @@ typedef struct KilnTimeApi {
      * journaled under kiln.time itself. KILN_ERR_INVALID_ARGUMENT for owner 0. weather_set already takes its owner. */
     KilnResult(KILN_CALL* set_time_of_day_by)(KilnOwner owner, double hours, uint32_t mode);
     KilnResult(KILN_CALL* set_time_scale_by)(KilnOwner owner, float scale);
+
+    /* ---- v4, since 0.2.0-dev.32.12: the game client's own clock (see "the client's clock"; check header.size) ---- */
+
+    /* The client world's clock as of the end of its last step with a good read (out->step; a step whose read was not a
+     * clock keeps the one before it). Any thread. Set out->size first. KILN_OK: out holds the clock.
+     * KILN_ERR_UNAVAILABLE: no clock of this client world yet, out->detail says why (not a game client; no client world:
+     * the main menu, loading; the clock holds no day phase yet; the client world has no Daytime; world.lifecycle is
+     * unavailable). game_client still reports the process side; the clock fields are zero. Starting or leaving a client
+     * world clears the copy. KILN_ERR_INVALID_ARGUMENT: out is null or out->size is smaller than v4's. */
+    KilnResult(KILN_CALL* client_get)(KilnTimeClientState* out);
 } KilnTimeApi;
 
 #ifdef __cplusplus

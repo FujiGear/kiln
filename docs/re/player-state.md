@@ -182,6 +182,46 @@ real input InputEvade: actions [Ability_Movement_Dodge ActionEvade item (none)],
 ```
 The glider comes from the equipment slot, as the code says (`0x1444a0` with `EquipmentSlot.Glider`). Item use from the main action and quick use keys did not start on this character: a gate in `0xb1410` stays closed, and which one was not traced. Consumption after the trigger was run instead by writing the used item into the trigger context as the game does: 5 mushrooms to 4 through `actor_apply_buff`, the buff in the food slot.
 
+## Ready for gameplay and the client's area latch (0.2.0-dev.32.12) **[dis] [refl]**
+Asked for Greeneye's Hollow Halls (its loading screen during a journey waits for the client's "ready for gameplay" byte):
+is `PlayerStateId.IsReadyForGameplay` that byte? **No: it is the server's verdict built from it**, later on the way up
+and earlier on the way down. Static only (all five pinned exes); no client was run.
+
+**The client's latch** (game client only; a dedicated server has none). One byte of the game client: `+0x47d599` on client
+26430625, `+0x480ba9` on 27054636 and 27063612. It is set in one place, the game client's frame (27063612 `0x866e1f`,
+27054636 `0x866e5f`, 26430625 `0x86091f`; the pattern Greeneye's Hollow Halls (MIT, Copyright (c) 2026 Greeneye0) scans
+for): `latch |= a && b && !c && !d`, four checks of the game client (`0x8678d0`, `0x1161a20` on `+0x46a7d0`,
+`0x10e2600` on `+0x46a798`, `0x9d6600` on the client world `+0x1d0`; 27063612), so once set it stays set. It drops to 0 in
+one place (27063612 `0x866fba`): when a one-byte counter of the local player in the client world differs from the copy
+the game client keeps at `+0x480ba8` (the teleport reaching this client, as Hollow Halls describes it); that also sets
+`+0x480bab`. The frame then hands the latch (`+0x480ba9`) and the counter it saw (`+0x480ba8`) to the input writer
+(`0x88168a` -> `0x3b30e0`), which stores them in the local player's input record (`+0x2651`, `+0x2650`): the client
+sends the latch with its input. That this byte is what arrives as the server's `PlayerInput.fromClientIsReadyForGameplay`
+is inferred from the names and the flow, not traced through the serializer.
+
+**The server's verdict.** `actor_is_ready_for_gameplay` (catalog: `read CurrentTransform`, `read_opt PlayerInput,
+Teleport`, `write Actor`, `sys_read VoxelWorld`; update server 26430253 `0x7d1a0`, 27054986 `0x7e120`; the client exes
+carry the same program, 26430625 `0x26a9c0`, 27054636 / 27063612 `0x26cda0`, flags 0: the client predicts it) keeps the
+bit `StateFlag.IsReadyForGameplay` (50) of `BaseActor.currentState` (`+0xbf8` on every build; what `PlayerStates` reads as
+`IsReadyForGameplay`). For a player it is on exactly when the terrain at the character is loaded on the server
+(`0x1796b0` on 27054986), `PlayerInput.fromClientIsReadyForGameplay` (`+0x5b8` / `+0x5c4` by build, from kiln.types) is
+non-zero and the entity has no `Teleport` component; the program flips the bit (`xor` with `1 << 50`) only when it differs,
+after a call to `0x672c80` (27054986). So, around a teleport:
+- **Down:** the server's bit drops as soon as the server adds the `Teleport` (before the client knows); the client's latch
+  drops only when the teleport reaches the client.
+- **Up:** the server's bit comes back only after the client's latch is set again, its input carrying it has reached the
+  server, and the server has the terrain there: never before the client's latch, about one input round trip after it.
+
+**What to use.** On the server or a host, `PlayerStates.Is(player, PlayerStateId.IsReadyForGameplay)` falling after
+`Teleport.To` and rising again means the client has its area (latched) and the server has the terrain: a sufficient,
+slightly late "arrived" signal; a mod that needs it on the client sends it over its own channel. On a joined client,
+`PlayerStates` reads the local player from the prediction world, where the client runs the same program on its own copy of
+`PlayerInput`; whether that copy holds the client's latch at once was not traced, so the client-side read is unproven. A
+direct read of the latch needs the game client object, which Kiln does not capture today (a hook on the frame above, a
+sigdb capture of the latch offset from its store, and a client run to verify): not done.
+Checked by `tools/sigport/tests/test_client_reads.py` (catalog and dumps always; the update's reads and flips and the
+latch's single place on the pinned exes).
+
 ## Jump-type selection (0.2.0-dev.32.2) **[dis] [refl]**
 
 Both pinned copies (server 26430253 / client 26430625) have the same chooser at **S `0x1c4d50` / C `0x425570`**,

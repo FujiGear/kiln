@@ -259,6 +259,50 @@ and answers from its first tick, so Kiln.Players was started without a mod askin
    generation bits changed.
 5. Shutdown with a player on: `Left` fires.
 
+## Gender and voice pack (covered: typed reads, checked for 0.2.0-dev.32.12)
+A character's gender and voice pack are the game's `keen::ecs::CharacterSetup` component: `gender` (`keen::Gender`:
+`Female` 0, `Male` 1) and `voicePackId` (`keen::VoicePackId`, a `HashKey32`: `voicePackId.value` is the 32-bit hash naming the voice pack resource), with the
+preset, hair, beard and colours after them. Kiln.Game generates it as `Ecs.CharacterSetup` (`Ecs.Gender`), from the
+running build's reflection and checked at first use, so no new API is needed:
+```csharp
+// server or host (tick thread): any player's character
+if (Ecs.TryGet(player.Entity, out Ecs.CharacterSetup cs))
+    Log.Info($"{player.Name}: {cs.gender}, voice pack 0x{cs.voicePackId.value:x8}");
+
+// a game client, a joined one too (inside a Kiln task or on the tick): the local player's character in the client world
+var me = WorldConcurrent.Open(Client.LocalPlayer, WorldKind.Client);
+if (me.IsOk && WorldConcurrent.Read<Ecs.CharacterSetup>(me.Value, "CharacterSetup") is { IsOk: true } read)
+    Log.Info($"I play a {read.Value.gender} character");
+```
+- Every committed reflection dump (servers 26430253 and 27054986, clients 26430625, 27054636 and 27063612) has the
+  component with that layout, and the client world holds it for the local player (the client programs
+  `local_player_ui_render_setup` and `render_equipment_models_ag2` read it there):
+  `tools/sigport/tests/test_client_reads.py`. Not yet read in a running client.
+- Which voice pack a hash names, and what a mod plays for it, is the mod's data (Quick Deposit and Town Portals keep a
+  table of the ten packs); Kiln does not ship one.
+
+## On a joined client: what else is there (0.2.0-dev.32.12)
+`Players` is the server world's list: on a client that joined someone else's server there is no server world, and `Players`
+is empty. What a joined client can read instead:
+- **Time of day:** `ClientTime` ([time.md](time.md#on-a-game-client-the-clients-own-clock-since-020-dev3212)).
+- **Other players' positions:** the characters the server sends to this client are entities of its client world, under
+  their server ids, with `RenderTransform` and `CharacterSetup` (the game's own client programs draw them from those):
+  query them with `WorldConcurrent.Query(new EntityQuery(WorldKind.Client, "CharacterSetup", "RenderTransform"))` or a
+  client-world program ([world.md](world.md#client-world-programs-since-020-dev29)). Not tried in a client; a character
+  the server does not send (out of range) is not there, and where the game's world map takes far players from was not
+  traced. A typed "other players" list on a joined client is not part of 0.2.0-dev.32.12.
+- **Creature templates:** `WorldConcurrent.Template(entity)` reads an entity's template GUID in any world, the client
+  world too; `GameData.Templates.Get(guid)` names it. The client's own programs read creatures' template data
+  (`player_camera_control`: `other_tpl Enemy01BehaviorState`), so client-world creatures carry their template. Not tried
+  in a client.
+- **Steam ids of the other players:** not readable on a joined client. The client's `BasicPlayerInfos` entries carry an
+  account field whose relation to the SteamID64 is an open question ([docs/re/players.md](../../re/players.md)); proving
+  it needs a client with two real Steam accounts.
+- **The local player's knowledge and quests:** not readable on a joined client yet. The client world has a
+  `G38Knowledge` registry that its programs read and that the client fills from the server's `PlayerKnowledge`
+  (docs/re/quests.md section 2), but which block is the local player's, and that every kind of knowledge is sent, needs a
+  client to confirm; quests on a client are views the game computes, not a registry. kiln.knowledge stays server-side.
+
 ## In a game client (hosted worlds)
 - Only the server world's `ServerPlayers` / `BasicPlayerInfos` are used: a client also registers `BasicPlayerInfos` in
   its own client world, and the RegisterSingleton hook ignores worlds whose kind is not 0.
