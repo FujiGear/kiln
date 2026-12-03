@@ -2399,10 +2399,15 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
     if (count && (!reg || !player_block(reg, player))) return KILN_ERR_UNAVAILABLE;
     // Quest rewards are paid outside the per-player apply (kf-quest-xp): without their hooks a guarded quest would still
     // pay, so ids that are a quest's rewarded mark are refused then (and every id while the journal is not read yet).
+    // The catalog names a quest's own entry id "quest:<id>"; its steps' ids ("quest:<id>.step<n>.done") are no reward.
     if (count && !quest_on()) {
         const bool known = catalog_ready();
+        auto quest_mark = [](uint32_t id) {
+            const std::string n = catalog_name_of(id, KILN_KNOW_NAME_KNOWLEDGE);
+            return n.rfind("quest:", 0) == 0 && n.find('.') == std::string::npos;
+        };
         for (uint32_t i = 0; i < count; ++i)
-            if (!known || catalog_name_of(ids[i], KILN_KNOW_NAME_KNOWLEDGE).rfind("quest:", 0) == 0) {
+            if (!known || quest_mark(ids[i])) {
                 KW("experience guard refused for player %u: id 0x%08x %s, and quest-reward XP cannot be withheld on this "
                    "build (quests.quest_reward_guard)", player, ids[i], known ? "is a quest's rewarded mark" : "may be a quest's (the journal is not read yet)");
                 return KILN_ERR_UNAVAILABLE;

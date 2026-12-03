@@ -47,7 +47,10 @@ const CatQuest* catalog_quest(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_by_id(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_at(uint32_t) { return nullptr; }
 bool catalog_resolve(const std::string&, KilnKnowledgeName*) { return false; }
-std::string catalog_name_of(uint32_t id, uint32_t) { return id == 0x77 ? "quest:00000077" : std::string(); }
+// 0x77: a quest's own entry id (its rewarded mark); 0x7701: one of its steps' ids, which is no reward
+std::string catalog_name_of(uint32_t id, uint32_t) {
+    return id == 0x77 ? "quest:00000077" : id == 0x7701 ? "quest:00000077.step1.done" : std::string();
+}
 std::string catalog_entry_name(uint32_t, uint32_t) { return {}; }
 bool catalog_resolve_line(const std::string&, uint32_t*) { return false; }
 std::string knowledge_resource_origin(uintptr_t) { return {}; }
@@ -310,11 +313,13 @@ void quest_rewards_guarded() {
     // off: the game pays as it would, and nothing is read or told any more (QuestEntryId stays 0 while the row is off)
     hk_quest_reward(out, nullptr, &player, nullptr, quest);
     CHECK(paid == 750 && told.calls == 4);
-    // off: an id that is a quest's rewarded mark is refused, others are not; unknown while the journal is not read
+    // off: an id that is a quest's rewarded mark is refused, others are not (a quest step's id is no reward); unknown
+    // while the journal is not read
     cat_ready = true;
     CHECK(t_experience_guard(7, 1, &quest, 1) == KILN_ERR_UNAVAILABLE);
-    const uint32_t plain = 0x99;
+    const uint32_t plain = 0x99, step = 0x7701;
     CHECK(t_experience_guard(7, 1, &plain, 1) == KILN_OK);
+    CHECK(t_experience_guard(7, 1, &step, 1) == KILN_OK);
     CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK);
     cat_ready = false;
     CHECK(t_experience_guard(7, 1, &plain, 1) == KILN_ERR_UNAVAILABLE);

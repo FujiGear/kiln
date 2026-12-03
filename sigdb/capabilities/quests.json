@@ -662,7 +662,7 @@
         {
           "symbol": "quests/KnowledgeApplyPlayer",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2299"
+          "at": "native/services/quests/knowledge.cpp:2417"
         }
       ],
       "writes": [
@@ -707,12 +707,12 @@
         {
           "symbol": "quests/QuestReward",
           "mode": "observe",
-          "at": "native/services/quests/knowledge.cpp:2578"
+          "at": "native/services/quests/knowledge.cpp:2586"
         },
         {
           "symbol": "quests/QuestRewardPaid",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2577"
+          "at": "native/services/quests/knowledge.cpp:2585"
         }
       ],
       "writes": [
@@ -736,9 +736,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/dev32-kf-quest-xp.json:1-52",
-        "native/services/quests/knowledge.cpp:876-960",
-        "native/services/quests/knowledge.cpp:2530-2538",
-        "native/services/quests/knowledge.cpp:2574-2583"
+        "native/services/quests/knowledge.cpp:876-963",
+        "native/services/quests/knowledge.cpp:2537-2546",
+        "native/services/quests/knowledge.cpp:2583-2593"
       ],
       "confidence": "checked",
       "note": "kiln.knowledge's hooks on trigger_quest_rewards' payment helper, installed at load; the entry ids of paid rewards go to kiln.progression for PlayerExperienceGainedEvent.QuestEntryId"
@@ -784,10 +784,10 @@
         "PlayerExperienceGainedEvent.Withheld"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:876-960",
-        "native/services/quests/knowledge.cpp:2396-2406",
-        "native/services/quests/knowledge.cpp:2449-2454",
-        "native/services/players/progression.cpp:1346-1358"
+        "native/services/quests/knowledge.cpp:876-963",
+        "native/services/quests/knowledge.cpp:2398-2416",
+        "native/services/quests/knowledge.cpp:2458-2462",
+        "native/services/players/progression.cpp:1330-1359"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"
