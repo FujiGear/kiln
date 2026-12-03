@@ -8,6 +8,8 @@
 //   hits_test mod-event  a mod's own on_event("HitEvent") keeps the relay reading while no on_hit callback listens
 //   hits_test bad-layout a game build whose HitEvent fields moved (sigdb combat/hit.flags) or whose reflected size
 //                        differs: no relay, a registration made before on_ready is told, later ones refused
+//   hits_test item-layout weapon_item read where kiln.types puts keen::ecs::ItemState.itemId: a build that moved it, one
+//                        without it or with another size, no kiln.types (0, and kiln.log says why once)
 #include <cstdarg>
 #include <cstdio>
 #include <map>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "emf_internal.h"
+#include "fake_game_types.h"
 #include "hits_model.h"
 
 static int failures = 0, checks = 0;
@@ -95,13 +98,26 @@ uint32_t fnv1a(std::string_view s) {
 static uint32_t hit_event_size = 248;
 uint32_t type_size(uint32_t hash) { return hash == fnv1a("keen::ecs::HitEvent") ? hit_event_size : 0; }
 std::string format(const char*, ...) { return {}; }
-// ItemState of weapon entities: 900 holds item 0xABCD; 901's component is too small to be an ItemState
-static uint8_t item_state[20], short_state[8];
+// ItemState of weapon entities, as the game lays it out (kiln.types on every build Kiln has a record of:
+// containedInSlotId {entityId +0, slotIndex +4} +0, itemId +8, 20 bytes): 900 holds item 0xABCD in slot 3 of inventory
+// 0x1111; 901's component is too small to hold an itemId; 902 is a 24-byte ItemState of a build that moved itemId to +12
+static uint8_t item_state[20], short_state[8], moved_state[24];
 const void* component_of(EmfWorld*, uint32_t hash, uint32_t entity, uint64_t* size) {
     if (hash != fnv1a("keen::ecs::ItemState")) return nullptr;
     if (entity == 900) return *size = sizeof item_state, item_state;
     if (entity == 901) return *size = sizeof short_state, short_state;
+    if (entity == 902) return *size = sizeof moved_state, moved_state;
     return nullptr;
+}
+// keen::ecs::ItemState in kiln.types: its fields (offset, size) as the 7 builds have them, itemId moved by `shift`
+static fake_game_types::Catalog game_types;
+static KilnTypesApi game_types_api{};
+static bool types_loaded = true;
+static void item_state_type(fake_game_types::Catalog& c, uint64_t shift = 0, uint32_t item_bytes = 4) {
+    c.add_struct("keen::ecs::ItemState", static_cast<uint32_t>(20 + shift),
+                 {{"containedInSlotId", 0}, {"itemId", 8 + shift}, {"baseDamageUi", 12 + shift}, {"itemState", 14 + shift},
+                  {"itemRarityUi", 16 + shift}, {"itemLevelUi", 17 + shift}},
+                 {8, item_bytes, 2, 2, 1, 1});
 }
 }  // namespace kemf
 using namespace kemf;
@@ -207,7 +223,12 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         return *v < 0 ? KILN_ERR_NOT_FOUND : KILN_OK;
     };
     api.symbol = [](KilnStr, uintptr_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    api.service = [](KilnStr n, uint32_t) -> const void* {
+        return types_loaded && std::string(n.ptr, n.len) == KILN_TYPES_SERVICE ? &game_types_api : nullptr;
+    };
     g_api = &api;
+    item_state_type(game_types);
+    game_types_api = fake_game_types::api(&game_types);
     world.header.size = sizeof world;
     world.register_program = [](KilnOwner, const KilnProgramDesc* d, KilnHandle* h) -> KilnResult {
         if (refuse_programs) return KILN_ERR_UNAVAILABLE;
@@ -228,8 +249,13 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         return KILN_ERR_NOT_FOUND;  // 8: a part without Health
     };
     S.combat = &combat;
-    const uint32_t item = 0xABCD;
-    std::memcpy(item_state + 4, &item, 4);
+    const uint32_t inventory = 0x1111, slot = 3, item = 0xABCD;  // slotIndex +4 must never be taken for the item
+    std::memcpy(item_state + 0, &inventory, 4);
+    std::memcpy(item_state + 4, &slot, 4);
+    std::memcpy(item_state + 8, &item, 4);
+    const uint32_t moved_item = 0xBEEF;
+    std::memcpy(moved_state + 8, &item, 4);  // what +8 holds on that build is not its itemId
+    std::memcpy(moved_state + 12, &moved_item, 4);
 }
 
 static int test_relay(EmfApi& t) {
@@ -375,6 +401,59 @@ static void test_bad_layout(EmfApi& t) {
     CHECK(hits::HitEventLayout::flags == 152 && hits::HitEventLayout::health_change == 188);
 }
 
+// weapon_item where kiln.types puts ItemState.itemId (EMF reads offsetof(ecs::ItemState, itemId), 8): never a compiled-in
+// offset; 0 (EMF's "none or not known") where the build has no such field, and kiln.log says why once
+static void test_item_layout(EmfApi& t) {
+    hit_flags_at = 152;
+    CHECK(t.on_hit(&cb_a, nullptr));
+    hits_on_ready(true);
+    events_on_ready();
+    hits_after_ready();
+    auto weapon_of = [&](uint32_t pide) -> uint32_t {
+        Ev melee;
+        melee.pide = pide;
+        const size_t before = seen_a.hits.size();
+        fill({melee});
+        relay_step();
+        events_after_step(server(), EMF_WORLD_SERVER);
+        CHECK(seen_a.hits.size() == before + 1);
+        return seen_a.hits.size() == before + 1 ? seen_a.hits.back().weapon_item : 0xFFFFFFFFu;
+    };
+    auto said = [](const char* what) {
+        int n = 0;
+        for (const auto& l : kiln_lines) n += l.find(what) != std::string::npos;
+        return n;
+    };
+    CHECK(weapon_of(900) == 0xABCD);  // the 7 builds: itemId +8
+    CHECK(weapon_of(901) == 0);       // a component too small to hold it
+    // a build that moved itemId to +12 (a 24-byte ItemState)
+    fake_game_types::Catalog moved;
+    item_state_type(moved, 4);
+    game_types_api = fake_game_types::api(&moved);
+    CHECK(weapon_of(902) == 0xBEEF);
+    std::memset(item_state + 12, 0x5A, 4);  // a 20-byte component on a build whose ItemState has 24 bytes: not read
+    CHECK(weapon_of(900) == 0);
+    std::memset(item_state + 12, 0, 4);
+    // a build without the field, or with an itemId of another size: 0, the hit itself still arrives
+    fake_game_types::Catalog none;
+    none.add_struct("keen::ecs::ItemState", 20, {{"containedInSlotId", 0}}, {8});
+    game_types_api = fake_game_types::api(&none);
+    CHECK(weapon_of(900) == 0);
+    CHECK(weapon_of(900) == 0);
+    CHECK(said("keen::ecs::ItemState.itemId") == 1);  // once
+    fake_game_types::Catalog wide;
+    item_state_type(wide, 0, 8);
+    game_types_api = fake_game_types::api(&wide);
+    CHECK(weapon_of(900) == 0);
+    // no kiln.types at all
+    game_types_api = fake_game_types::api(&game_types);
+    types_loaded = false;
+    CHECK(weapon_of(900) == 0);
+    types_loaded = true;
+    CHECK(weapon_of(900) == 0xABCD);
+    CHECK(seen_a.hits.size() == 9);
+}
+
 static void test_mod_event(EmfApi& t) {
     // a mod's own HitEvent listener wants every copy; the on_hit gate cannot starve it
     CHECK(t.on_event(EMF_WORLD_SERVER, "HitEvent", 248, &mod_event_cb, nullptr));
@@ -402,6 +481,7 @@ int main(int argc, char** argv) {
     else if (mode == "no-relay") test_no_relay(t);
     else if (mode == "mod-event") test_mod_event(t);
     else if (mode == "bad-layout") test_bad_layout(t);
+    else if (mode == "item-layout") test_item_layout(t);
     else if (mode == "bad-size") {
         hit_event_size = 256;
         CHECK(t.on_hit(&cb_a, nullptr));

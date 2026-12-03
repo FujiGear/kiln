@@ -578,7 +578,6 @@ native/plugins/dllmod/src/package.h	bytes	0xf1,0x48,0x8d,0x54	1	pending sigdb pa
 native/plugins/dllmod/src/session.h	layout	sizeof(ModContext)==24	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (dllmod ABI 1 context layout; GV-0106)
 native/plugins/emf/src/api_components.cpp	offset	+16	1	pending kiln.types fields of keen::ecs::InteractionOfferRuntime (InteractionOfferRuntime sequence +8, verb +16; read; GV-0107)
 native/plugins/emf/src/api_components.cpp	offset	+8	1	pending kiln.types fields of keen::ecs::InteractionOfferRuntime (InteractionOfferRuntime sequence +8, verb +16; read; GV-0107)
-native/plugins/emf/src/api_hits.cpp	layout	kItemStateSize=20	1	pending kiln.types size keen::ecs::ItemState (keen::ecs::ItemState size 20; read; GV-0108)
 native/plugins/emf/src/api_net.cpp	offset	*0xa0	1	pending kiln.types size of the player info struct (player info stride 0xA0; read; GV-0109)
 native/plugins/emf/src/api_orders.cpp	bytes	0x0d,0xf7,0x71,0x6d	1	kept: a content GUID: asset identity, looked up per build (waypoint template GUID (game content id); GV-0111)
 native/plugins/emf/src/api_orders.cpp	bytes	0x2c,0x60,0x55,0x4d	1	kept: a content GUID: asset identity, looked up per build (waypoint template GUID (game content id); GV-0111)

@@ -17,10 +17,11 @@
 //  - types: the world's BuffRegistry singleton (core singleton map) -> the collection resource where sigdb
 //    gamedata/buffreg.collection (kiln.gamedata's capture) says -> its buffs array -> the keen::BuffType records, each
 //    field where kiln.types says (buffs_model.cpp TypeLayout; since 0.2.0-dev.32.14: before, EMF's compiled-in offsets
-//    and +0x20 when the capture was missing). Without the capture or one of the fields: buff_types answers 0 and
-//    buff_type false, with the reason in kiln.log once. The collection is the game's static data, or kiln.gamedata's copy once a buff clone exists
-//    (whose old headers are never freed), so it is read from any thread, as EMF does. Clones are listed with the game's
-//    buffs.
+//    and +0x20 when the capture was missing). Without the capture or one of the fields: buff_types answers 0,
+//    buff_type and buff_text false, and buff_apply / buff_remove requests finish refused ("the world's buff types cannot
+//    be read"), with the reason in kiln.log once. The collection is the game's static data, or kiln.gamedata's copy
+//    once a buff clone exists (whose old headers are never freed), so it is read from any thread, as EMF does. Clones
+//    are listed with the game's buffs.
 //  - texts: kiln.content text() (the game's own text lookup, the client's main thread). On another thread the answer is
 //    the copy kiln-emf keeps of what the main thread looked up; a tag not looked up yet is looked up at the next client
 //    step (that first call answers false). A language change empties the copy.
