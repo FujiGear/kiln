@@ -696,6 +696,18 @@
           "map.markers.refresh"
         ]
       },
+      "writes": [
+        {
+          "what": "the mods' rules applied to the game's own rows of the native map list after each client step: HIDE and unkept hidden rows taken out (the kept rows compacted, Kiln's rows moved down behind them, the count lowered), RETYPE's type id written, SHOW's visibility byte written through the per-build translation; a changed rule then asks kiln.map for the map's icon-layer rebuild (map.markers.refresh)",
+          "constants": [
+            "markers/entry.type",
+            "markers/entry.visibility",
+            "markers/entry.size",
+            "markers/main.count"
+          ],
+          "at": "native/services/markers/game_rows.cpp:119-166"
+        }
+      ],
       "api": [
         "MapGameMarkers.SetRules",
         "MapGameMarkers.RulesAvailable"
