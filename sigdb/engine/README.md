@@ -15,6 +15,7 @@ byte-identical in the 1.7.9 fork pin d8a394bc. Kiln's own ports (below) are the 
 | `client/27063612.json` | 90ea8aee293f36fa24f5810d0ac84fedaed81d7de54cdc209cbcb286fe68bfc8 | enshrouded.exe | 20f1d447…6e9d | 1796136902 | 44548096 | Kiln's static port of `client/27054636.json` (2026-12-01) |
 | `server/27054986.json` | c8f720079a25d9c4ffc21e56ac7263c79e4d9653191e066a7b28bfbc7f877547 | enshrouded_server.exe | d6037fd6…3605 | 1796113531 | 31444992 | Kiln's static port of `server/26430253.json` (2026-12-01) |
 | `server/27094742.json` | d1d9b389c105912c0217bc249a94c19194d53eb428ba9ce9c55c57f2a16e82d9 | enshrouded_server.exe | 3eda8e4e…d956 | 1796228137 | 31440896 | Kiln's static port of `server/27054986.json` (2026-12-03) |
+| `client/27093864.json` | 6fdac2c91673b9bde2ed7822bed85e8b137846b8169d5b4bd01cc3ad05377e34 | enshrouded.exe | 12360f80…bc33 | 1796228141 | 44544000 | Kiln's static port of `client/27063612.json` (2026-12-03) |
 
 One section is Kiln's own, not ShroudForge's: `engineCalls`, the reviewed engine calls of that exact build. It is added
 only by the change that brings the service calling it, and the rest of the file stays verbatim (format and review
@@ -101,3 +102,14 @@ compare the two leaf by leaf and take ShroudForge's.
   GameSettings named service are on; ShroudForge's runtime initializes with it (one discovery: "a normal profile already
   exactly matches", no beta profile) and the probe reads ecs::GameSettings through runtime.services and 97 Health
   entities through runtime.ecs; the gate's 11 self tests give what they give on 27054986.
+- `client/27093864.json` (game client hotfix 27093864, 2026-12-03, the same game build as server 27094742): from
+  `client/27063612.json`. No layout value changed; 19 addresses moved (5 of the change tracker and thread registry, 4
+  owner vtables/root, 3 resource and thread callbacks, the GameSettings contract's metadata, registry slot, descriptor
+  and, unlike 27063612, its system function 0x2d2ed0 -> 0x2d3000; 3 system-dependency functions). ShroudForge's rebase
+  proved 159 fields, port.py completed the other 3 (none changed) with no new rule: `activeTrackingContextsOffset` from
+  its consumer in the program stepper (the function the hotfix changed, as on server 27094742: its 512 KB stack buffer
+  moved to the heap; `lock dec dword ptr [r12 + 0x7bbfc0]` in both), `clientSceneOwnerOffset` (scene-owner) and
+  `valueCountOffset` (format). validate.py passes on the exact exe (96 checks); the 27063612 profile fails 22 of them
+  there. The three attribute-program interpreters moved by +0x130, the same code but for relocated references and their
+  case tables' entries. Profile fork commit ef92637c on branch kiln-dev32.13-client-27093864 (from a00c96b9, local, not
+  pushed), evidence `docs/evidence/runtime/2026-12-03-port-client-27093864.en.md` there. Static only, as for 27063612.
