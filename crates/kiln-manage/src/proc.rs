@@ -192,6 +192,79 @@ pub fn start_rfc3339(pid: u32) -> Option<String> {
     start_time(pid).map(|t| crate::util::rfc3339(crate::util::unix(t)))
 }
 
+/// (0.2.0-dev.32.14) One process's start, exact: two reads of the same process give the same text, and a later process
+/// that got the same pid never does. Linux `linux:<boot id>:<starttime>` (`/proc/sys/kernel/random/boot_id`, field 22 of
+/// `/proc/<pid>/stat` in clock ticks after boot: the boot id keeps a tick count of an earlier boot from matching),
+/// Windows `windows:<creation time>` (GetProcessTimes, 100 ns units since 1601). None: gone, or unreadable here.
+/// With the pid and the program, what names a server run across launcher restarts (server::adopt).
+pub fn start_stamp(pid: u32) -> Option<String> {
+    imp::start_stamp(pid)
+}
+
+/// `linux:<boot id>:<ticks>` from a boot id file's text and a `/proc/<pid>/stat` line.
+pub fn linux_start_stamp(boot_id: &str, stat: &str) -> Option<String> {
+    let id = boot_id.trim();
+    if id.is_empty() || id.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(format!("linux:{id}:{}", parse_start_ticks(stat)?))
+}
+
+/// `windows:<creation FILETIME>`.
+pub fn windows_start_stamp(creation: u64) -> String {
+    format!("windows:{creation}")
+}
+
+/// (0.2.0-dev.32.14) Whether `pid` is the running program `<dir>/<exe>`, looked at for that pid alone (as
+/// [`still_running`] matches it; on Windows by its image path). Some(false): another program, or it ended. None: it is a
+/// process named after `exe` that this user may not look into (Windows: OpenProcess refused, as for another user's
+/// process or, where even the limited query is refused, an elevated one), so it may be that program.
+pub fn runs_exe(pid: u32, dir: &Path, exe: &str) -> Option<bool> {
+    #[cfg(not(windows))]
+    {
+        Some(still_running(pid, dir, exe).is_some())
+    }
+    #[cfg(windows)]
+    {
+        match imp::image_of(pid) {
+            imp::Image::Gone => Some(false),
+            imp::Image::Path(p) => Some(alive(pid) && eq_path(&canon(&p), &canon(dir).join(exe))),
+            imp::Image::Denied => {
+                // named after the exe in the process list (which needs no access to the process): it may be it
+                let named = imp::list_named(exe).map(|v| v.iter().any(|(p, _)| p.pid == pid)).unwrap_or(false);
+                if named { None } else { Some(false) }
+            }
+        }
+    }
+}
+
+/// (0.2.0-dev.32.14) Whether this user may end `pid`: Windows PROCESS_TERMINATE, Unix a signal (`kill(pid, 0)`).
+/// None: there is no such process (or it cannot be told).
+pub fn can_end(pid: u32) -> Option<bool> {
+    imp::can_end(pid)
+}
+
+/// (0.2.0-dev.32.14) [`find_exe`] for a server's status: a process named after `exe` that this user cannot look into
+/// does not hide the others (Windows: [`find_exe`] refuses the whole answer then, which the game's removal guard
+/// needs); it is left out. Linux: [`find_exe`].
+pub fn find_exe_readable(dir: &Path, exe: &str) -> Option<ProcessInfo> {
+    #[cfg(not(windows))]
+    {
+        find_exe(dir, exe).ok().flatten()
+    }
+    #[cfg(windows)]
+    {
+        let want_dir = canon(dir);
+        let want_exe = want_dir.join(exe);
+        imp::list_named(exe)
+            .ok()?
+            .into_iter()
+            .filter(|(p, extra)| p.exe.is_some() && matches_exe(p, extra, &want_dir, &want_exe, exe))
+            .map(|(p, _)| p)
+            .min_by_key(|p| p.pid)
+    }
+}
+
 /// Linux: field 22 of `/proc/<pid>/stat` (starttime, clock ticks after boot), read after the last `)` so a name with
 /// spaces or parentheses in it cannot shift the fields. With the boot id and the PID it names one process's lifetime.
 pub fn parse_start_ticks(stat: &str) -> Option<u64> {
@@ -242,6 +315,37 @@ mod imp {
         let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let proc_stat = fs::read_to_string("/proc/stat").ok()?;
         super::parse_start(&stat, &proc_stat, clock_ticks())
+    }
+
+    pub fn start_stamp(pid: u32) -> Option<String> {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        if matches!(parse_stat_state(&stat), Some('X') | None) {
+            return None;
+        }
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        super::linux_start_stamp(&boot, &stat)
+    }
+
+    pub fn can_end(pid: u32) -> Option<bool> {
+        #[cfg(unix)]
+        {
+            if pid == 0 || pid > i32::MAX as u32 {
+                return None;
+            }
+            // SAFETY: signal 0 only checks that the process exists and may be signalled.
+            if unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
+                return Some(true);
+            }
+            match std::io::Error::last_os_error().raw_os_error() {
+                Some(libc::EPERM) => Some(false),
+                _ => None,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pid;
+            None
+        }
     }
 
     /// USER_HZ (100 on every common Linux).
@@ -351,13 +455,13 @@ mod imp {
     use super::{Extra, ProcessInfo};
     use crate::Result;
     use std::path::PathBuf;
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, FILETIME, GetLastError, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, WaitForSingleObject,
     };
 
     fn wide_to_string(w: &[u16]) -> String {
@@ -382,8 +486,13 @@ mod imp {
 
     /// The creation time of GetProcessTimes (PROCESS_QUERY_LIMITED_INFORMATION is enough, also for elevated games).
     pub fn start_time(pid: u32) -> Option<std::time::SystemTime> {
+        super::filetime_to_system(creation(pid)?)
+    }
+
+    /// GetProcessTimes' creation time as a FILETIME count.
+    fn creation(pid: u32) -> Option<u64> {
         // SAFETY: plain Win32 calls on a handle we own and close; zeroed out-structs.
-        let created = unsafe {
+        unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {
                 return None;
@@ -394,9 +503,51 @@ mod imp {
             if !ok {
                 return None;
             }
-            (u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime)
-        };
-        super::filetime_to_system(created)
+            Some((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
+        }
+    }
+
+    pub fn start_stamp(pid: u32) -> Option<String> {
+        if !alive(pid) {
+            return None;
+        }
+        Some(super::windows_start_stamp(creation(pid)?))
+    }
+
+    /// What OpenProcess lets this user see of a process's program.
+    pub enum Image {
+        Gone,
+        /// The process exists but this user may not open it (another user's; an elevated one where even the limited
+        /// query is refused).
+        Denied,
+        Path(PathBuf),
+    }
+
+    pub fn image_of(pid: u32) -> Image {
+        // SAFETY: plain Win32 calls; the handle is closed on every path.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return if GetLastError() == ERROR_ACCESS_DENIED { Image::Denied } else { Image::Gone };
+            }
+            let mut buf = vec![0u16; 32768];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok == 0 { Image::Denied } else { Image::Path(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]))) }
+        }
+    }
+
+    pub fn can_end(pid: u32) -> Option<bool> {
+        // SAFETY: plain Win32 calls; the handle is closed.
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !h.is_null() {
+                CloseHandle(h);
+                return Some(true);
+            }
+            (GetLastError() == ERROR_ACCESS_DENIED).then_some(false)
+        }
     }
 
     pub fn alive(pid: u32) -> bool {

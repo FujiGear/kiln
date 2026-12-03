@@ -204,6 +204,218 @@ fn trying_a_create_again_finishes_only_the_half_made_server_in_the_same_folder()
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// ---------------------------------------------------------------- after a launcher restart (0.2.0-dev.32.14, adopt.rs)
+
+/// A fake server process: a child of this test that names itself as the kernel names the game's server
+/// (`enshrouded_serv`, enshrouded_server.exe cut to 15 bytes) and works in the server folder. Nothing is executed (no
+/// exec, no .exe). Ended with SIGKILL to its exact pid and reaped when dropped.
+#[cfg(target_os = "linux")]
+struct FakeServer {
+    pid: libc::pid_t,
+}
+
+#[cfg(target_os = "linux")]
+impl FakeServer {
+    fn start(dir: &std::path::Path) -> FakeServer {
+        use std::os::unix::ffi::OsStrExt;
+        let cdir = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
+        // SAFETY: the child only makes plain syscalls (prctl, chdir, pause, _exit) before it is killed.
+        let child = unsafe { libc::fork() };
+        assert!(child >= 0, "fork");
+        if child == 0 {
+            // SAFETY: see above.
+            unsafe {
+                libc::prctl(libc::PR_SET_NAME, c"enshrouded_serv".as_ptr() as libc::c_ulong, 0, 0, 0);
+                if libc::chdir(cdir.as_ptr()) != 0 {
+                    libc::_exit(3);
+                }
+                loop {
+                    libc::pause();
+                }
+            }
+        }
+        let s = FakeServer { pid: child };
+        let want = dir.canonicalize().unwrap();
+        let t0 = Instant::now();
+        while !(std::fs::read_to_string(format!("/proc/{child}/comm")).is_ok_and(|c| c.trim_end() == "enshrouded_serv")
+            && std::fs::read_link(format!("/proc/{child}/cwd")).is_ok_and(|c| c == want))
+        {
+            assert!(t0.elapsed() < Duration::from_secs(5), "the fake server did not settle");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        s
+    }
+
+    fn pid(&self) -> u32 {
+        self.pid as u32
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        // SAFETY: our own child, by its exact pid.
+        unsafe {
+            libc::kill(self.pid, libc::SIGKILL);
+            libc::waitpid(self.pid, std::ptr::null_mut(), 0);
+        }
+    }
+}
+
+/// A fake instance with an id of its own: its run record lives in the state folder beside the capture file
+/// (`<state>/<id>.run.proc.json`), removed by [`Cleanup`].
+#[cfg(target_os = "linux")]
+fn adopt_instance(root: &std::path::Path, runner: ServerRunner) -> ServerInstance {
+    let id = format!("adopt-{}", &crate::util::uuid_v4().unwrap()[..8]);
+    // a query port nothing answers on (the stop asks it for players online; never a real server's 15637)
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    ServerInstance { id, port: free, query_port: free, ..fake_instance(root, runner) }
+}
+
+#[cfg(target_os = "linux")]
+struct Cleanup(ServerInstance, PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let state = crate::util::state_dir();
+        for ext in ["run.proc.json", "run.log", "run.start.json"] {
+            let _ = std::fs::remove_file(state.join(format!("{}.{ext}", self.0.id)));
+        }
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn record_file(instance: &ServerInstance) -> PathBuf {
+    crate::util::state_dir().join(format!("{}.run.proc.json", instance.id))
+}
+
+/// The launcher starts a server (a supervised start: its run registered first), the launcher is gone (its memory with
+/// it), a new launcher looks: the server is its own run again, supervised with the same run id, its status and stop work.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_server_the_launcher_started_is_its_own_again_after_a_restart() {
+    use super::supervise::Supervised;
+    let root = scratch("adopt-restart");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let mut first = Supervised::new(instance.clone(), "launcher");
+    let run_id = first.begin_run().unwrap();
+    let mut server = None;
+    let mut stages = Stages::default();
+    let started = run::start_via(None, &instance, &mut stages, &mut |instance, logs, _, progress| {
+        // the runner: the server's process comes up, its world runs
+        server = Some(FakeServer::start(&dir));
+        std::fs::write(dir.join("logs").join(super::game::LOG), format!("{}\n", super::game::READY)).unwrap();
+        run::await_start(instance, logs, &root.join("cap.log"), Instant::now(), "started the fake server", progress, &mut || None)
+    });
+    let server = server.expect("the runner ran");
+    let st = started.expect("the start");
+    assert_eq!(st.pid, Some(server.pid()));
+    assert!(record_file(&instance).is_file(), "the start recorded its run");
+    // the launcher restarts: nothing of it in memory any more (its supervisor, the runs it registered)
+    drop(first);
+    super::supervise::end_runs(&dir);
+    let mut again = Supervised::new(instance.clone(), "launcher");
+    assert!(again.adopt(crate::util::now_unix()), "the new launcher takes its run back");
+    assert_eq!(again.run_id.as_deref(), Some(run_id.as_str()), "with the run id the server has (Kiln.Admin's restart marker names it)");
+    assert_eq!(again.watch.pid, Some(server.pid()));
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(server.pid()));
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none(), "its own run: no notice");
+    // a second start is refused, not tried
+    let e = run::start_via(None, &instance, &mut Stages::default(), &mut |_, _, _, _| panic!("no second server")).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    // the stop reaches it (SIGINT for a Steam install on Linux) and the record goes with the run
+    let st = run::stop(&instance, &mut Stages::default()).expect("stop");
+    assert_eq!(st.pid, None);
+    assert!(!record_file(&instance).exists(), "the ended run's record is gone");
+}
+
+/// A server process runs from the folder that this launcher did not start: the status says so plainly, a start is
+/// refused with the same words instead of putting a second server into the folder, and the stop still reaches it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_server_running_from_the_folder_without_a_record_is_said_plainly() {
+    let root = scratch("adopt-norecord");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let server = FakeServer::start(instance.dir.as_deref().unwrap());
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(server.pid()));
+    let v = serde_json::to_value(&st).unwrap();
+    assert_eq!(v["stillRunning"]["pid"], server.pid(), "{v}");
+    assert_eq!(v["stillRunning"]["why"], "noRecord");
+    assert!(v["stillRunning"]["started"].is_string(), "when it started");
+    let e = run::start_via(None, &instance, &mut Stages::default(), &mut |_, _, _, _| panic!("no second server")).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert!(e.message.starts_with("A server is still running from this folder"), "{}", e.message);
+    // the supervisor does not take a run it did not start
+    assert!(!super::supervise::Supervised::new(instance.clone(), "launcher").adopt(crate::util::now_unix()));
+    let st = run::stop(&instance, &mut Stages::default()).expect("Stop: the normal stop");
+    assert_eq!(st.pid, None);
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none());
+}
+
+/// The supervisor-state.json of an earlier launcher (no run record before 0.2.0-dev.32.14) names the pid: the run is
+/// taken back only when that process started before the heartbeat; a process that started after it has the pid again.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_earlier_launchers_run_is_taken_back_only_when_it_started_before_the_heartbeat() {
+    use super::supervise::{write_state, Supervised, Watch};
+    let root = scratch("adopt-legacy");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let server = FakeServer::start(&dir);
+    let now = crate::util::now_unix();
+    let beat = |at: i64| {
+        let mut st = Watch::new().state(at, "launcher", Some("run-32-13"), &Default::default(), None, "steamcmd");
+        st.pid = Some(server.pid());
+        st.phase = "running".into();
+        write_state(&dir, &st).unwrap();
+    };
+    // an hour-old heartbeat named this pid: the process with it now started after that, so it is not that run
+    beat(now - 3600);
+    assert!(!Supervised::new(instance.clone(), "launcher").adopt(now), "a reused pid is never taken");
+    assert_eq!(serde_json::to_value(run::status(&instance).unwrap()).unwrap()["stillRunning"]["why"], "noRecord");
+    // the heartbeat of the launcher that ran it (after the process started)
+    beat(now + 1);
+    let mut s = Supervised::new(instance.clone(), "launcher");
+    assert!(s.adopt(now + 1), "32.13's run, by its heartbeat");
+    assert_eq!(s.run_id.as_deref(), Some("run-32-13"));
+    assert!(record_file(&instance).is_file(), "its record is written now");
+    assert!(serde_json::to_value(run::status(&instance).unwrap()).unwrap().get("stillRunning").is_none());
+}
+
+/// The run Kiln started ended and another server process runs from the folder (Steam's Play, a start by hand): not the
+/// launcher's run, said as such; Keep running makes it this server's run without supervision.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_process_in_the_recorded_runs_place_and_keep_running() {
+    let root = scratch("adopt-other");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let first = FakeServer::start(&dir);
+    super::adopt::record_start(&instance, first.pid()).unwrap();
+    assert!(matches!(super::adopt::identify(&instance), super::adopt::Found::Ours { .. }));
+    drop(first);
+    let second = FakeServer::start(&dir);
+    let v = serde_json::to_value(run::status(&instance).unwrap()).unwrap();
+    assert_eq!(v["stillRunning"]["why"], "otherProcess", "{v}");
+    assert_eq!(v["stillRunning"]["pid"], second.pid());
+    // Keep running for a pid that is not the one running: look again
+    assert_eq!(super::adopt::keep(&instance, second.pid() + 100_000).unwrap_err().code, ErrorCode::Conflict);
+    super::adopt::keep(&instance, second.pid()).unwrap();
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(second.pid()));
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none(), "kept: no notice");
+    assert!(!super::supervise::Supervised::new(instance.clone(), "launcher").adopt(crate::util::now_unix()), "kept, not supervised");
+}
+
 #[cfg(feature = "server")]
 fn print_progress(f: Option<f32>, m: &str) {
     println!("[{}] {m}", f.map(|f| format!("{:3.0}%", f * 100.0)).unwrap_or_else(|| "  ? ".into()));

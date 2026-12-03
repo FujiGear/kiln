@@ -5,6 +5,8 @@
 
 /// Drag and drop onto a server's Mods page: import, a plan of what goes where, then the install.
 pub mod add;
+/// (0.2.0-dev.32.14) Which running process is a server's run after a launcher restart: the run record, adoption.
+pub mod adopt;
 pub mod backup;
 /// The Console view's source: the capture file of a windowless start, levels, following.
 pub mod console;
@@ -63,6 +65,11 @@ pub struct ServerStatus {
     pub installed: Option<String>,
     pub boot: Option<BootJson>,
     pub endpoint: Option<crate::admin::protocol::Endpoint>,
+    /// (0.2.0-dev.32.14) A server process runs from this folder that this launcher cannot plainly call its own run (no
+    /// record names it, the recorded run ended and another runs, or this user may not end or look into it): what the
+    /// Servers page says, with Stop and Keep running (adopt.rs). Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still_running: Option<adopt::StillRunning>,
 }
 
 /// `<server>/kiln/mods/<id>/.kiln-source.json`: where a synced mod came from.

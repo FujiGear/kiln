@@ -43,8 +43,15 @@ pub fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
     Ok(super::game::host_path(dir, &pfx, &rel))
 }
 
-/// The server's process on this machine, if it runs.
+/// The server's process on this machine, if it runs: its recorded run, else what the scan finds (adopt.rs).
 pub fn pid(instance: &ServerInstance) -> Option<u32> {
+    super::adopt::identify(instance).pid()
+}
+
+/// A server process of the instance's folder by its runner's rules, whoever started it: Wine's by prefix or working
+/// folder, Windows' by image path (a process this user may not look into is left out instead of hiding the others,
+/// 0.2.0-dev.32.14). adopt.rs decides whether it is this server's run.
+pub fn scan(instance: &ServerInstance) -> Option<u32> {
     let dir = instance.dir.as_deref()?;
     match instance.runner {
         ServerRunner::Kilnctl => instance
@@ -56,7 +63,7 @@ pub fn pid(instance: &ServerInstance) -> Option<u32> {
             .into_iter()
             .next()
             .or_else(|| instance.prefix.as_deref().and_then(super::procs::find_server)),
-        ServerRunner::Steam | ServerRunner::Windows => crate::proc::find_exe(dir, super::game::EXE).ok().flatten().map(|p| p.pid),
+        ServerRunner::Steam | ServerRunner::Windows => crate::proc::find_exe_readable(dir, super::game::EXE).map(|p| p.pid),
         ServerRunner::Remote | ServerRunner::Rented => None,
     }
 }
@@ -77,7 +84,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
     if instance.runner == ServerRunner::Rented {
         // a rented host's process is not visible through its file access: the launcher can't tell
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
-            players: None, kiln: None, installed: None, boot: None, endpoint: None });
+            players: None, kiln: None, installed: None, boot: None, endpoint: None, still_running: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -87,7 +94,8 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
 
 fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<ServerStatus> {
     let dir = instance.local_dir()?;
-    let pid = pid(instance);
+    let found = super::adopt::identify(instance);
+    let pid = found.pid();
     // boot.json stays after the server exits (and survives an uninstall), endpoint.json after a crash: they describe
     // this run only while the server runs, and on Windows only when their pid is the server's (both are Windows pids).
     // boot.json must also be newer than the process (under Wine its pid says nothing): a restart shows no old boot.
@@ -121,6 +129,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         installed: installed_kiln(dir),
         boot,
         endpoint,
+        still_running: super::adopt::still_running(instance, &found),
     })
 }
 
@@ -194,6 +203,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         installed: None,
         boot: None,
         endpoint: ep,
+        still_running: None,
     })
 }
 
@@ -208,7 +218,16 @@ pub struct StartLogs {
 /// Windows) bringing it up.
 fn wait_ready(instance: &ServerInstance, mut logs: StartLogs, spawned: Instant, progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<()> {
     let mut loading = false;
+    let mut recorded = false;
     loop {
+        // (0.2.0-dev.32.14) the run record as soon as the server's own process is there (Wine starts it a moment after
+        // its launcher): a launcher restarted from now on, even before the world runs, knows this run as its own
+        if !recorded && let Some(p) = scan(instance) {
+            recorded = true;
+            if let Err(e) = super::adopt::record_start(instance, p) {
+                progress.report(None, &format!("could not record the server's process (pid {p}): {}", e.message));
+            }
+        }
         if progress.canceled() {
             return Err(Error::new(ErrorCode::Canceled, "stopped waiting (the server keeps starting)"));
         }
@@ -248,6 +267,10 @@ pub(super) fn await_start(instance: &ServerInstance, logs: StartLogs, capture: &
     progress.report(Some(0.02), message);
     wait_ready(instance, logs, spawned, progress, exited)?;
     let elapsed = spawned.elapsed();
+    // the run record, when the wait did not see the server's process yet (adopt.rs)
+    if let Some(p) = scan(instance) {
+        let _ = super::adopt::record_start(instance, p);
+    }
     let mut status = local_status(instance, Some(capture))?;
     let record = LastStart { dir: instance.local_dir()?.to_path_buf(), duration_s: elapsed.as_secs() };
     let saved = serde_json::to_vec(&record)
@@ -301,8 +324,10 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
         progress.stage("running");
         return status(instance);
     }
-    if let Some(p) = pid(instance) {
-        return Err(Error::new(ErrorCode::Conflict, format!("{} is running already (pid {p})", instance.id)));
+    // never a second server into a folder whose server runs: its own run, one started elsewhere, or one this user may
+    // not look into (adopt.rs says which, plainly)
+    if let Some(e) = super::adopt::refusal(instance, &super::adopt::identify(instance)) {
+        return Err(e);
     }
     let dir = instance.local_dir()?;
     if !dir.join(super::game::EXE).exists() {
@@ -564,25 +589,69 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
     };
     let timeout = Duration::from_secs(instance.stop_timeout_s.clamp(10, 900));
     let save_before = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).map(|(_, t, _)| t);
-    match instance.runner {
+    let stopped = match instance.runner {
         ServerRunner::Steam => {
             let n = players_online(instance);
             if n > 0 {
                 return Err(Error::new(ErrorCode::Conflict, format!("{n} player(s) are online: {} is not stopped", instance.id)));
             }
             if cfg!(windows) {
-                stop_windows(instance, p, timeout, progress)?;
+                stop_windows(instance, p, timeout, progress)
             } else {
-                sigint_and_wait(p, timeout, progress)?;
+                sigint_and_wait(p, timeout, progress)
             }
         }
-        ServerRunner::Kilnctl => stop_kilnctl(instance, p, timeout, progress)?,
-        ServerRunner::Windows => stop_windows(instance, p, timeout, progress)?,
+        ServerRunner::Kilnctl => stop_kilnctl(instance, p, timeout, progress),
+        ServerRunner::Windows => stop_windows(instance, p, timeout, progress),
         ServerRunner::Remote | ServerRunner::Rented => unreachable!(),
+    };
+    if let Err(e) = stopped {
+        // (0.2.0-dev.32.14) a server this user may not end (Windows: it runs as administrator, this launcher does not):
+        // the system refuses the Ctrl-C and the end, Kiln.Admin inside the server can still save and stop it
+        if crate::proc::alive(p) && crate::proc::can_end(p) == Some(false) {
+            admin_stop(instance, p, timeout, &e, progress)?;
+        } else {
+            return Err(e);
+        }
     }
     let saved = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).is_some_and(|(_, t, _)| save_before.is_none_or(|b| t > b));
     progress.report(Some(1.0), &format!("{} stopped{}", instance.id, if saved { ", world saved" } else { "" }));
-    status(instance)
+    let st = status(instance)?;
+    if st.pid.is_none() {
+        // the run ended: its record goes (a later process with its pid is never taken for it anyway)
+        super::adopt::forget(instance);
+    }
+    Ok(st)
+}
+
+/// Who asks Kiln.Admin for a stop ([`admin_stop`]): Kiln.Admin's restart says it in the server's chat and log.
+pub const ADMIN_STOP_BY: &str = "Kiln Launcher (Stop)";
+
+/// The stop of a server this user may not end (`refused`: what the system said): Kiln.Admin's `server_restart` with no
+/// countdown saves the world and stops the server from inside, as a Ctrl-C does (admin-protocol.md section 11; nothing
+/// brings it back: the caller's supervisor counts it as a stop on purpose). Waits up to `timeout` for the process to end.
+fn admin_stop(instance: &ServerInstance, p: u32, timeout: Duration, refused: &Error, progress: &mut dyn Progress) -> Result<()> {
+    let rights = |why: String| Error::new(ErrorCode::Permission, format!(
+        "{} (pid {p}) runs with rights this launcher does not have (on Windows: it was started by a launcher run as \
+         administrator), so the system did not let it stop the server ({}); {why}. Stop it from its web panel or \
+         console, start the launcher as administrator once to stop it, or end enshrouded_server.exe in Task Manager.",
+        instance.id, refused.message)).with_detail(serde_json::json!({ "pid": p, "why": "rights" }));
+    progress.report(Some(0.5), &format!("pid {p} runs with other rights than this launcher: asking Kiln.Admin to save and stop it"));
+    let dir = instance.local_dir()?;
+    let client = crate::admin::client::AdminClient::connect_dir(dir, &instance.id, crate::admin::client::Transport::Auto)
+        .map_err(|e| rights(format!("Kiln.Admin could not be reached either ({})", e.message)))?;
+    let mut args = serde_json::Map::new();
+    args.insert("seconds".into(), 0.into());
+    args.insert("by".into(), ADMIN_STOP_BY.into());
+    client.call("server_restart", args).map_err(|e| rights(format!("Kiln.Admin refused the stop ({})", e.message)))?;
+    let t0 = Instant::now();
+    while crate::proc::alive(p) {
+        if t0.elapsed() > timeout {
+            return Err(rights(format!("Kiln.Admin's stop did not end it in {} s", timeout.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
 }
 
 fn sigint_and_wait(p: u32, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
