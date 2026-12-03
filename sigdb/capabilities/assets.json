@@ -108,23 +108,23 @@
       "inputs": {
         "engineProfile": [
           "resourceLayout",
-          "ownerLayout"
+          "ownerLayout",
+          "ecsWriteLayout"
         ],
         "capabilities": [
           "kiln.internal.engine"
-        ],
-        "literals": [
-          "native/services/engine/profiles.g.h:1255 resourceLayout / ownerLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
         ]
       },
       "writes": [
         {
           "what": "on a dedicated server each owner view (kiln.internal.engine ecs_view, resolve_view) takes the engine's thread-registry lock word Shared (CAS increment, then decrement) for its traversal",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:55 0x7fffffff (shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:130-140"
+          "at": "native/services/engine/resolve.cpp:130-140",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -162,10 +162,12 @@
       "writes": [
         {
           "what": "a scalar (1/2/4/8 B) compare-exchange at a caller's offset inside a resident resource of the server world, under the engine's write gate and the content-worker lifetime guard",
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 resourceLayout / resourceWriteLayout / ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
-          ],
-          "at": "native/services/assets/loaded.cpp:487-560"
+          "at": "native/services/assets/loaded.cpp:487-560",
+          "engineProfile": [
+            "ecsWriteLayout",
+            "resourceLayout",
+            "resourceWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -273,11 +275,27 @@
             "assets/ResourceData"
           ],
           "literals": [
-            "native/services/assets/assets.cpp:110 UiTextureResource: hash @0, width @0x28, height @0x2c, format @0x31, levels @0x32",
-            "native/services/assets/assets.cpp:115 RenderTextureResource: width u16 @0, height u16 @2, levels @8, format @0xa, content hash @0x10",
-            "native/services/assets/assets.cpp:149 content hash rewrite at 0 / 0x10"
+            "native/services/assets/image.cpp:22-41 pixel-format dispatch values (unchanged; separate literal batch)"
           ],
-          "at": "native/services/assets/assets.cpp:84-151"
+          "at": "native/services/assets/assets.cpp:85-149",
+          "layouts": [
+            "keen::UiTextureResource@size",
+            "keen::UiTextureResource.data",
+            "keen::UiTextureResource.size",
+            "keen::UiTextureResource.format",
+            "keen::UiTextureResource.levelCount",
+            "keen::RenderTextureResource@size",
+            "keen::RenderTextureResource.width",
+            "keen::RenderTextureResource.height",
+            "keen::RenderTextureResource.content",
+            "keen::RenderTextureResource.format",
+            "keen::RenderTextureResource.levelCount",
+            "keen::ResourceContentReference.hash",
+            "keen::ContentHash@size",
+            "keen::uint2@size",
+            "keen::uint2.x",
+            "keen::uint2.y"
+          ]
         }
       ],
       "api": [
@@ -286,10 +304,10 @@
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70",
         "managed/services/Kiln.Assets/Assets.cs:494-499",
-        "native/services/assets/assets.cpp:84-151"
+        "native/services/assets/assets.cpp:85-149"
       ],
       "confidence": "checked",
-      "note": "unavailable (WrongSide) on a dedicated server. The comment at assets.cpp:105 says reflection-derived offsets; the code uses fixed numbers."
+      "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
     },
     "assets.ui_icons": {
       "kind": "sigdb-feature",
@@ -319,10 +337,25 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "literals": [
-            "native/services/assets/store.cpp:1068 UiTextureResource 56 B: hash @0, size @0x28, TextureType @0x30 = 1, PixelFormat @0x31 = 37 (R8G8B8A8_unorm), levelCount @0x32, isTiled @0x33"
+          "at": "native/services/assets/store.cpp:1067-1116",
+          "layouts": [
+            "keen::UiTextureResource@size",
+            "keen::UiTextureResource.data",
+            "keen::UiTextureResource.size",
+            "keen::UiTextureResource.format",
+            "keen::UiTextureResource.levelCount",
+            "keen::ResourceContentReference.hash",
+            "keen::ContentHash@size",
+            "keen::uint2@size",
+            "keen::uint2.x",
+            "keen::uint2.y",
+            "keen::UiTextureResource.type",
+            "keen::UiTextureResource.isTiled"
           ],
-          "at": "native/services/assets/store.cpp:1067-1075"
+          "enums": [
+            "keen::TextureType.Texture2D",
+            "keen::PixelFormat.R8G8B8A8_unorm"
+          ]
         }
       ],
       "api": [
@@ -332,7 +365,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:905-922",
         "native/services/assets/hooks.cpp:585-604",
-        "native/services/assets/store.cpp:1067-1075"
+        "native/services/assets/store.cpp:1067-1092"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:910); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -360,12 +393,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1218"
+          "at": "native/services/assets/assets.cpp:1212"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1196-1218"
+        "native/services/assets/assets.cpp:1167-1212"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -399,12 +432,12 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1083-1085",
+        "native/services/assets/assets.cpp:1077-1079",
         "native/services/assets/store.cpp:801-805",
         "native/services/assets/hooks.cpp:158-175"
       ],
       "confidence": "checked",
-      "note": "budget and set_capacity only read/record the census (capacity from sigdb constant caps/vfx.map_limit_request, assets.cpp:1194)."
+      "note": "budget and set_capacity only read/record the census (capacity from sigdb constant caps/vfx.map_limit_request, assets.cpp:1188)."
     },
     "kiln.internal.assets": {
       "kind": "service",
@@ -417,7 +450,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:15-25",
-        "native/services/assets/assets.cpp:1222"
+        "native/services/assets/assets.cpp:1216"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

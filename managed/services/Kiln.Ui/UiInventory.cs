@@ -470,7 +470,10 @@ internal static unsafe class UiInventoryBridge
     internal const long SelectedMaxAgeMs = 250;  // as fresh as a click's frame must be (kiln_ui_inventory.h)
 
     /// <summary>The screens on which a slot can be pressed or selected (kiln_ui_inventory.h "Clicks").</summary>
-    internal static bool PointerScreen(GameScreen s) => s.State == GameUiState.Play && (byte)s.Hud is 4 or 8 or 9 or 22 or 25 or 27 or 28 or 41;
+    internal static bool PointerScreen(GameScreen s) => s.State == GameUiState.Play && PointerHud(s.Hud);
+
+    private static bool PointerHud(HudScreen h) => h is HudScreen.InGameMenu or HudScreen.PlayerCrafting or HudScreen.Backpack or
+        HudScreen.StorageChest or HudScreen.StationBasedCrafting or HudScreen.NpcCrafting or HudScreen.FactoryCrafting or HudScreen.CommerceProductChest;
 
     internal static VisibleSlot? Selected() => SelectedWithScreen()?.Slot;
 
@@ -687,9 +690,11 @@ internal static unsafe class UiInventoryBridge
         }
     }
 
-    // marks show where clicks do, and on the play view's hotbar
-    private static bool MarkScreen(in UiNative.Screen s) =>
-        s.Size != 0 && s.UiState == 7 && s.HudScreen is 1 or 4 or 8 or 9 or 22 or 25 or 27 or 28 or 41;
+    // marks show where clicks do, and on the play view's hotbar. The game's screen byte is named through kiln.types first
+    // (HudScreenNames), as for Ui.Screens: a screen this build cannot name gets no marks.
+    internal static bool MarkScreen(in UiNative.Screen s) =>
+        s.Size != 0 && (GameUiState)s.UiState == GameUiState.Play && HudScreenNames.TryFrom(s.HudScreen, out var hud, out _) &&
+        (hud == HudScreen.InGame || PointerHud(hud));
 
     internal static void ResetForTests()
     {

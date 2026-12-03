@@ -1787,7 +1787,7 @@ void fragment_rows(const std::filesystem::path& dir) {
     CHECK(get("sig/m/Tail").rc == KILN_ERR_NOT_FOUND, "fragment: no row before the fragment loads");
     sigdb::FragmentSummary fs;
     std::string err;
-    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err), "fragment: loads (%s)", err.c_str());
+    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err, 7), "fragment: loads (%s)", err.c_str());
     const uint64_t before = T->generation();
     caps::fragment_rows("m");
     CHECK(is("sig/m/Tail", A, KILN_CAP_REASON_NONE) && get("sig/m/Tail").source == "sigdb" && T->generation() > before,
@@ -1805,7 +1805,7 @@ void fragment_rows(const std::filesystem::path& dir) {
       "m/Tail":{"find":[{"pattern":"8B 81 ?? ?? ?? ?? C3"}],
                 "sig":{"ret":"u32","args":[{"name":"self","type":"ptr"}],"abi":{"reads":["rcx"],"stack":[],"ret":"rax"}}}
     }})");
-    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err), "fragment: reloads");
+    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err, 7), "fragment: reloads");
     caps::fragment_rows("m");
     CHECK(is("sig/m/Tail", A, 0) && get("sig/m/Wrong").rc == KILN_ERR_NOT_FOUND && get("sig/m/Gone").rc == KILN_ERR_NOT_FOUND,
           "fragment: a reload keeps the rows it still has and drops the others");
@@ -2160,9 +2160,278 @@ void record_holds(const std::filesystem::path& dir) {
     t_paths.sigdb.clear();
 }
 
+// Since 0.2.0-dev.32.15 (pr-q3): kiln.hooks refused an entry detour on a symbol (sigdb::hold_at: not where a function
+// starts on this build). The features of the refused link's own definitions that name it are held for the session:
+// Kiln's when Kiln's link was refused, the mod's fragment when a mod's was (never Kiln's). Their rows follow once
+// kiln.caps is told (features_changed, fragment_rows): unavailable for policy with the hold's text, so
+// Capability.IsHeld is true, as for the build record's holds. Before the rows are built there is nothing to follow.
+void session_holds(const std::filesystem::path& dir) {
+    Loaded x;
+    sigdb::init_code();  // a second test image in this process; code()'s once_flag has already run
+    reset();
+    t_tick = t_lifecycle = true;
+    resolve_with(dir, "48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}");
+    caps::features_changed({"items.fuel"});  // no rows yet: nothing to follow, nothing made
+    CHECK(get("items.fuel").rc == KILN_ERR_NOT_FOUND, "session: before the rows are built, no row is made");
+    caps::core_rows(true, true, "");
+    // a mod's fragment with a described symbol at the address of Kiln's "tail" (kFunc + 15)
+    const auto file = dir / "s-client.json";
+    write(file, R"({"format":1,"symbols":{
+      "s/Tail":{"find":[{"pattern":"8B 81 ?? ?? ?? ?? C3"}],
+                "sig":{"ret":"u32","args":[{"name":"self","type":"ptr"}],"abi":{"reads":["rcx"],"stack":[],"ret":"rax"}}}
+    },"features":{"s/uses":{"symbols":["s/Tail"]}}})");
+    sigdb::FragmentSummary fs;
+    std::string err;
+    constexpr KilnOwner kMod = 42;  // the mod that loaded fragment "s"
+    CHECK(sigdb::load_fragment("s", file, {}, &fs, &err, kMod), "session: a fragment loads (%s)", err.c_str());
+    caps::fragment_rows("s");
+    CHECK(is("items.fuel", A, 0) && is("net.kick", A, 0) && is("tick", A, 0) && is("sig/s/Tail", A, 0) && is("s/uses", A, 0),
+          "session: everything is available first");
+    clear_log();
+    const uintptr_t base = kiln::test_image.base;
+    const std::string why = "root: rva 0x1010 is 0x5 bytes into the function at rva 0x100b, not where a function starts";
+    const sigdb::SessionHolds h = sigdb::hold_at(base + TestPe::kFunc, why, true, 0);
+    CHECK((h.features == std::vector<std::string>{"items.fuel"}) && h.fragments.empty(),
+          "session: the hold names Kiln's feature that needs the symbol (%zu, %zu)", h.features.size(), h.fragments.size());
+    CHECK(is("items.fuel", A, 0), "session: the row stays until kiln.caps is told");
+    caps::features_changed(h.features);
+    CHECK(is("items.fuel", U, KILN_CAP_REASON_POLICY) && get("items.fuel").text == held_text(why) && is("net.kick", A, 0),
+          "session: the held feature's row is unavailable for policy with the hold's text, the others stay (got '%s')",
+          get("items.fuel").text.c_str());
+    CHECK(!sigdb::feature("items.fuel") && !sigdb::any_feature("items.fuel") && !sigdb::failed_features().empty(),
+          "session: sigdb answers false for it");
+    size_t lines = 0;
+    CHECK(logged("hold: feature items.fuel is off for this session: " + why, &lines) && lines == 1,
+          "session: kiln.log names the hold once");
+
+    // at "tail": a symbol of Kiln's and a mod's described symbol at one address. Only the refused link's own definitions
+    // are held: a mod with no fragment there holds nothing, Kiln's link holds Kiln's four features (not the mod's), the
+    // mod's link holds its fragment's (not Kiln's)
+    const std::string tail_why = "tail: rva 0x101f is 0xf bytes into the function at rva 0x1010";
+    const uintptr_t tail = base + TestPe::kFunc + 15;
+    const sigdb::SessionHolds stranger = sigdb::hold_at(tail, tail_why, false, kMod + 1);
+    CHECK(stranger.features.empty() && stranger.fragments.empty() && sigdb::feature("tick") && sigdb::any_feature("s/uses"),
+          "session: another mod's link (no fragment of its own there) holds nothing, neither Kiln's nor the mod's");
+    sigdb::SessionHolds t = sigdb::hold_at(tail, tail_why, true, 0);
+    std::sort(t.features.begin(), t.features.end());
+    CHECK((t.features == std::vector<std::string>{"net.kick", "tick", "tick.wait_jobs", "world.lifecycle"}) &&
+              t.fragments.empty() && sigdb::any_feature("s/uses"),
+          "session: Kiln's refused link holds Kiln's features that name the symbol, not the mod's (%zu, %zu)",
+          t.features.size(), t.fragments.size());
+    caps::features_changed(t.features);
+    caps::fragment_rows("s");
+    CHECK(is("tick", U, KILN_CAP_REASON_POLICY) && get("tick").text == held_text(tail_why) && is("sig/s/Tail", A, 0) &&
+              is("s/uses", A, 0),
+          "session: Kiln's rows are held, the mod's stay (got '%s')", get("sig/s/Tail").text.c_str());
+    const std::string mod_why = "s/Tail: rva 0x101f is 0xf bytes into the function at rva 0x1010";
+    const sigdb::SessionHolds m = sigdb::hold_at(tail, mod_why, false, kMod);
+    CHECK(m.features.empty() && (m.fragments == std::vector<std::string>{"s"}),
+          "session: the mod's refused link holds its own fragment's features only (%zu, %zu)", m.features.size(),
+          m.fragments.size());
+    for (const std::string& id : m.fragments) caps::fragment_rows(id);
+    CHECK(is("sig/s/Tail", U, KILN_CAP_REASON_POLICY) && get("sig/s/Tail").text == held_text(mod_why) &&
+              is("s/uses", U, KILN_CAP_REASON_POLICY) && !sigdb::any_feature("s/uses") && get("tick").text == held_text(tail_why),
+          "session: the mod's rows are held with its link's reason (got '%s')", get("sig/s/Tail").text.c_str());
+    // Kiln's own features, held by no Kiln link, stay on whatever a mod's link does: a mod with no fragment, linking
+    // where Kiln's "root" is, holds nothing (items.fuel is held above by Kiln's own link)
+    const sigdb::SessionHolds mod_on_kiln = sigdb::hold_at(base + TestPe::kFunc, why, false, kMod);
+    CHECK(mod_on_kiln.features.empty() && mod_on_kiln.fragments.empty(),
+          "session: a mod's link on a place only Kiln's definitions name holds nothing");
+    clear_log();
+    const sigdb::SessionHolds again = sigdb::hold_at(base + TestPe::kFunc, "another reason", true, 0);
+    const sigdb::SessionHolds nowhere = sigdb::hold_at(base + 1, why, true, 0);
+    CHECK(again.features.empty() && again.fragments.empty() && nowhere.features.empty() && nowhere.fragments.empty() &&
+              !logged("hold: feature") && get("items.fuel").text == held_text(why),
+          "session: holding again, or where no symbol is, changes nothing and logs nothing");
+    sigdb::set_holds({});
+    CHECK(!sigdb::feature("items.fuel"), "session: the record's holds replaced, the session's stay");
+
+    // the fragment loaded again by another owner (a mod reloaded): a new resolve without the holds, and it is the new
+    // owner's
+    caps::fragment_gone("s");
+    CHECK(sigdb::load_fragment("s", file, {}, &fs, &err, kMod + 2), "session: the fragment loads again (%s)", err.c_str());
+    const sigdb::SessionHolds old_owner = sigdb::hold_at(tail, mod_why, false, kMod);
+    CHECK(old_owner.fragments.empty() && sigdb::any_feature("s/uses"),
+          "session: after a reload by another owner, the first owner's link holds nothing of it");
+    const sigdb::SessionHolds new_owner = sigdb::hold_at(tail, mod_why, false, kMod + 2);
+    CHECK((new_owner.fragments == std::vector<std::string>{"s"}) && !sigdb::any_feature("s/uses"),
+          "session: the new owner's link holds it");
+    sigdb::unload_fragment("s");
+    CHECK(sigdb::hold_at(tail, mod_why, false, kMod + 2).fragments.empty(), "session: an unloaded fragment is held by no one");
+    std::filesystem::remove(file);
+    reset();
+}
+
+// The build record's "qualified" (config.h build_qualifications, docs/kiln/sigport.md "Qualified on this build", since
+// 0.2.0-dev.32.15): what Kiln qualified on that exe, by name, as data instead of a list of exe hashes in a service.
+// Read whatever "verified" says; what is not as written qualifies nothing (the safe side), with a warning.
+void record_qualifications(const std::filesystem::path& dir, const std::filesystem::path& repo_sigdb) {
+    const std::string sha(64, 'a');
+    t_paths.sigdb = dir / "qualified-sigdb";
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "server");
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "client");
+    const auto record = t_paths.sigdb / "builds" / "server" / (sha + ".json");
+    const auto put = [&](const std::filesystem::path& file, const std::string& side, const std::string& qualified,
+                         bool verified = true) {
+        const std::string text = R"({"sha256":")" + sha + R"(","side":")" + side + R"(","record":2,"verified":)" +
+                                 (verified ? "true" : "false") + R"(,"note":"lab-verified on this exe")" +
+                                 (qualified.empty() ? std::string() : ",\"qualified\":" + qualified) + "}";
+        write(file, text.c_str());
+    };
+    const std::string pair = std::string(64, 'c') + "/" + std::string(64, 'd');
+    put(record, "server",
+        R"({"build.filtered_terrain":{"level":"lab","date":"2026-11-11","evidence":"measured on this exe"},)"
+        R"("markers.map_pair":{"level":"static","date":"2026-12-03","evidence":"its client's catalog","with":[")" + pair +
+            R"(","c2/d1"]}})");
+    std::string note;
+    CHECK(kiln::build_verified(KILN_SIDE_SERVER, sha, &note) && note == "lab-verified on this exe",
+          "qualified: the verified reader (all an older core reads) still says verified, with the note (%s)", note.c_str());
+    clear_log();
+    auto q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 2 && q[0].name == "build.filtered_terrain" && q[0].level == "lab" && q[0].with.empty() &&
+              q[1].name == "markers.map_pair" && q[1].level == "static" && q[1].with.size() == 2 && q[1].with[0] == pair &&
+              q[1].with[1] == "c2/d1" && !logged("qualified"),
+          "qualified: the record's entries, by name, each with its level and values (%zu)", q.size());
+    // under policy any an unverified record qualifies the same: the services that need a verified build ask for it
+    put(record, "server", R"({"tools.presentation":{"level":"static","date":"2026-12-03","evidence":"e"}})", false);
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 1 && q[0].name == "tools.presentation", "qualified: read whatever \"verified\" says");
+    // the safe side: what is not as written qualifies nothing, one warning per entry; the others stay
+    put(record, "server",
+        R"({"ok.name":{"level":"seen","date":"2026-12-03","evidence":"e"},)"
+        R"("bad.level":{"level":"great","date":"2026-12-03","evidence":"e"},)"
+        R"("no.level":{"date":"2026-12-03","evidence":"e"},)"
+        R"("bad.with":{"level":"lab","with":"c2/d1"},)"
+        R"("bad.value":{"level":"lab","with":["c2/d1",7]},)"
+        R"("empty.value":{"level":"lab","with":[""]},)"
+        R"("slash/name":{"level":"lab"},)"
+        R"("bare.level":"lab",)"
+        R"("":{"level":"lab"}})");
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 1 && q[0].name == "ok.name" && q[0].level == "seen",
+          "qualified: an entry that is not as written qualifies nothing; a good one still does (%zu)", q.size());
+    size_t n = 0;
+    CHECK(logged("qualifies nothing", &n) && n == 8 && logged("bad.level") && logged("bad.value") && logged("slash/name"),
+          "qualified: each such entry is one kiln.log warning naming it (%zu)", n);
+    // a name given twice (JSON would keep the last) is ambiguous: neither qualifies, one warning; the others still do
+    put(record, "server",
+        R"({"twice.name":{"level":"lab","date":"2026-12-03","evidence":"e"},)"
+        R"("ok.name":{"level":"seen","date":"2026-12-03","evidence":"e"},)"
+        R"("twice.name":{"level":"static","date":"2026-12-03","evidence":"e"}})");
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    n = 0;
+    CHECK(q.size() == 1 && q[0].name == "ok.name" && logged("given twice", &n) && n == 1 && logged("twice.name"),
+          "qualified: a name given twice qualifies nothing, one warning; the others still do (%zu, %zu)", q.size(), n);
+    // "qualified" itself given twice: nothing at all
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","qualified":{"ok.name":{"level":"lab"}},)"
+                   R"("qualified":{"other.name":{"level":"lab"}}})").c_str());
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("gives \"qualified\" twice"),
+          "qualified: a record that gives \"qualified\" twice qualifies nothing, with a warning");
+    // the same names elsewhere in the record (another section's keys, an entry's own) are no duplicates
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","features":{"ok.name":true},)"
+                   R"("qualified":{"ok.name":{"level":"lab","with":["a/b"]},"level":{"level":"lab"}}})").c_str());
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 2 && !logged("twice"), "qualified: a name used in another section is no duplicate (%zu)", q.size());
+    put(record, "server", R"([{"name":"ok.name","level":"lab"}])");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("not an object"),
+          "qualified: a \"qualified\" that is not an object qualifies nothing, with a warning");
+    put(record, "server", "");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && !logged("qualif"),
+          "qualified: a record without it qualifies nothing, silently");
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, std::string(64, 'b')).empty() && !logged("qualif"),
+          "qualified: no record for the exe qualifies nothing, silently");
+    put(record, "client", R"({"ok.name":{"level":"lab"}})");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("other side"),
+          "qualified: a record for the other side qualifies nothing, with a warning");
+    write(record, R"({"sha256":"bbbb","side":"server","qualified":{"ok.name":{"level":"lab"}}})");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("another exe"),
+          "qualified: a record naming another exe qualifies nothing, with a warning");
+    write(record, "{ not json");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("unreadable"),
+          "qualified: an unreadable record qualifies nothing, with a warning");
+    put(t_paths.sigdb / "builds" / "client" / (sha + ".json"), "client", R"({"npcspeech.close":{"level":"lab"}})");
+    q = kiln::build_qualifications(KILN_SIDE_CLIENT, sha);
+    CHECK(q.size() == 1 && q[0].name == "npcspeech.close", "qualified: a client reads its own record's");
+    std::filesystem::remove_all(t_paths.sigdb);
+
+    // The repository's records: the seven exact-build lists of 0.2.0-dev.32.15 (terrain carve, tool presentation, tool
+    // wear, the markers' build pairs, SET's tested builds and catalog targets, npcspeech's close, dllmod's binding) moved
+    // into them. Each build qualifies exactly what its list named, and each markers pair is the (client exe, catalog)
+    // a list row paired with it; a build no list named qualifies none of these names.
+    if (repo_sigdb.empty()) return;
+    t_paths.sigdb = repo_sigdb;
+    const std::string s26430253 = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+                      s27054986 = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                      s27094742 = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+                      c26430625 = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+                      c27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+                      c27063612 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+                      c27093864 = "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+                      catalog = "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9";
+    static const char* const names[] = {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit",
+                                        "markers.map_pair",      "set.game_build",     "set.combat_xp",
+                                        "set.hit",               "npcspeech.close",    "dllmod.binding"};
+    struct Want {
+        uint32_t side;
+        std::string sha;
+        std::set<std::string> on;
+        std::vector<std::string> pairs;  // markers.map_pair's "with"
+    };
+    const std::set<std::string> server_on = {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit",
+                                             "markers.map_pair", "set.game_build", "set.combat_xp"};
+    const std::vector<std::string> new_clients = {c27054636 + "/" + catalog, c27063612 + "/" + catalog,
+                                                  c27093864 + "/" + catalog};
+    const std::vector<Want> want = {
+        {KILN_SIDE_SERVER, s26430253, server_on, {c26430625 + "/" + catalog}},
+        {KILN_SIDE_SERVER, s27054986, server_on, new_clients},
+        {KILN_SIDE_SERVER, s27094742, server_on, new_clients},
+        {KILN_SIDE_CLIENT, c26430625,
+         {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit", "markers.map_pair", "set.game_build",
+          "set.combat_xp", "set.hit", "npcspeech.close", "dllmod.binding"},
+         {c26430625 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27054636, {"markers.map_pair"}, {c27054636 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27063612, {"markers.map_pair"}, {c27063612 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27093864, {"markers.map_pair"}, {c27093864 + "/" + catalog}},
+    };
+    for (const Want& w : want) {
+        clear_log();
+        const auto got = kiln::build_qualifications(w.side, w.sha);
+        sigdb::set_qualifications(got);
+        for (const char* name : names) {
+            const bool on = w.on.count(name) > 0;
+            CHECK(sigdb::feature(std::string("qualified/") + name) == on, "repo records: %s %.8s: %s is %s as its list had it",
+                  w.side == KILN_SIDE_CLIENT ? "client" : "server", w.sha.c_str(), name, on ? "on" : "off");
+        }
+        std::vector<std::string> with;
+        for (const auto& b : got)
+            if (b.name == "markers.map_pair") with = b.with;
+        // as sets: build_record.py writes the values sorted, the list had its own row order
+        std::set<std::string> with_set(with.begin(), with.end()), want_set(w.pairs.begin(), w.pairs.end());
+        CHECK(with.size() == w.pairs.size() && with_set == want_set,
+              "repo records: %.8s pairs with exactly its list's (client exe, catalog) rows (%zu)", w.sha.c_str(), with.size());
+        for (const std::string& p : w.pairs)
+            CHECK(sigdb::feature("qualified/markers.map_pair/" + p), "repo records: %.8s answers its pair %.8s", w.sha.c_str(),
+                  p.c_str());
+        CHECK(!logged("qualifies nothing") && !logged("unreadable"), "repo records: %.8s reads without a warning",
+              w.sha.c_str());
+    }
+    sigdb::set_qualifications({});
+    t_paths.sigdb.clear();
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     const std::filesystem::path dir = argv[1];
+    const std::filesystem::path repo_sigdb = argc == 3 ? argv[2] : "";  // the repository's sigdb/ (its build records)
     static const kiln::gates::Gate empty_gates[] = {{nullptr, nullptr, 0}};
     kiln::gates::use_list_for_tests(empty_gates);  // the registry tests below supply their own rows
     rules();
@@ -2172,6 +2441,7 @@ int main(int argc, char** argv) {
     fragment_rows(dir);
     client_gate(dir);
     record_holds(dir);
+    record_qualifications(dir, repo_sigdb);
     client_gate_threads();
     client_preview(dir);
     build_policy_config(dir);
@@ -2183,5 +2453,6 @@ int main(int argc, char** argv) {
     writer();
     writer_retry();
     idle_tick_fault(dir);
+    session_holds(dir);  // last: the core's definitions keep its session holds
     return g_fail ? 1 : 0;
 }

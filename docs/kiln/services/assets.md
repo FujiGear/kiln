@@ -15,6 +15,21 @@ resources live only while the mod is loaded and come off cleanly. Evidence and t
 | Sample | `mods/samples/AssetSample/` (a new item's PNG icon + a retexture of a vanilla UI image) |
 | Test | `mods/tests/assets-test/` (server-side PASS/FAIL: resources, blobs, overrides, dump) |
 
+## Texture header safety (since 0.2.0-dev.32.15)
+
+Client retextures and new item icons resolve their resource fields by name through `kiln.types`.
+Both `keen::UiTextureResource` and `keen::RenderTextureResource` use the running build's resource size,
+content-hash field, dimensions, pixel-format field and mip count. New icons also resolve `Texture2D` and
+`R8G8B8A8_unorm` by enum name. A UI texture's width and height are the `x` and `y` fields of its `size`.
+These write paths have no texture-header offset or resource-size fallback. A retexture key whose type is neither
+texture resource is refused as an invalid argument.
+
+If a required type or field is missing, unreadable or has an unsupported width, the operation returns
+`KILN_ERR_UNAVAILABLE`; icon creation logs the missing reflection, and retexture calls return the reason
+to their caller. Resources and blobs unrelated to textures remain available. The shared `texture_rgba`
+pixel reader is unchanged: dedicated servers do not carry the UI texture reflection needed for this migration.
+The existing supported pixel formats and mip-selection rules are unchanged.
+
 ## What a mod can do
 - **Icon** for an item: a PNG shown in the inventory and crafting UI, keyed by the item's GUID (client). A new item gets
   a new icon texture; a game item (a model override that needs a matching icon) has its own icon texture retextured

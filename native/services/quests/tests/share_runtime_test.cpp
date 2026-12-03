@@ -24,6 +24,7 @@ extern "C" void* __wrap_memcpy(void* dst, const void* src, size_t n) {
     return __real_memcpy(dst, src, n);
 }
 #include "../knowledge.cpp"
+#include "quest_layout_fixture.h"
 #include "../../../core/src/owners_internal.h"
 
 using namespace kiln::knowledge;
@@ -563,7 +564,47 @@ void guard_refusals() {
     cat_ready = true;
     world_reset();
 }
+
+// pr-s5-quests: sigdb quests/blob.count is no feature's input (a lost capture holds no feature); kiln.knowledge turns its
+// object lists off alone without it, after quests.objects' own check (a feature sigdb holds keeps its reason)
+std::unordered_map<std::string, int64_t> t_consts;
+bool t_objects_feature = true;
+void objects_need_blob_capture() {
+    xp_setup();
+    t_consts = {{"quests/reg.world_map", 0x100}, {"quests/block.cap", 0x08}, {"quests/block.values", 0x10},
+                {"quests/block.bits", 0x18}, {"quests/block.keys", 0x20}, {"quests/block.count", 0x28},
+                {"quests/block.stride", 0x80}, {"quests/list.entry", 16}, {"quests/static_map.keys", 0x30},
+                {"quests/blob.count", 4}};
+    for (const char* f : {"cap", "values", "bits", "keys", "count"})
+        t_consts[std::string("quests/reg.world_") + f] = 0x100 + t_consts[std::string("quests/block.") + f];
+    api.feature = [](KilnStr n) { return std::string_view(n.ptr, n.len) != "quests.objects" || t_objects_feature; };
+    api.symbol = [](KilnStr, uintptr_t* out) -> KilnResult { *out = 0x1000; return KILN_OK; };
+    api.constant = [](KilnStr n, int64_t* out) -> KilnResult {
+        const auto it = t_consts.find(std::string(n.ptr, n.len));
+        if (it == t_consts.end()) {
+            const std::string_view name(n.ptr, n.len);
+            if (name.starts_with("quests/blob") || name.starts_with("combat/") || name.starts_with("quests/qreward")) return KILN_ERR_NOT_FOUND;
+            *out = 0x40;  // any other constant of the chain
+            return KILN_OK;
+        }
+        *out = it->second;
+        return KILN_OK;
+    };
+    auto load = [] {
+        { std::lock_guard lock(g_mu); g_reason.clear(); }
+        return load_layout();
+    };
+    CHECK(load() && g_know_ok && g_objects_ok && g_blob_count == 4 && share_reason().find("object") == std::string::npos);
+    t_consts.erase("quests/blob.count");  // the capture lost: knowledge stays on, only the object lists are off
+    CHECK(load() && g_know_ok && g_changes_ok && !g_objects_ok && g_blob_count == 0);
+    CHECK(share_reason().find("sigdb quests/blob.count") != std::string::npos);
+    CHECK(t_object_count(KILN_KNOW_OBJECTS_WORLD) == 0);
+    t_objects_feature = false;  // quests.objects off as well: its own reason
+    CHECK(load() && g_know_ok && !g_objects_ok && share_reason().find("feature quests.objects is off") != std::string::npos);
+    api.feature = nullptr, api.symbol = nullptr, api.constant = nullptr;
+}
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
     owner_cleanup();
     single_block_record();
@@ -573,6 +614,7 @@ int main() {
     guard_after_faults();
     list_states_types();
     guard_refusals();
+    objects_need_blob_capture();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

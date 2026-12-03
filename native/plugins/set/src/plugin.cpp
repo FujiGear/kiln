@@ -355,7 +355,9 @@ void KILN_CALL on_ready(void*) {
     rt::keepSettingsBounds(g_api, u8(g_state / "settings-bounds.json"));
     rt::onModsReported(&on_mods_reported);
     g_initialized = true;
-    {  // GetGameBuild(): the exe's link time stamp, as SET reports it
+    // what this game build's record qualifies (KilnApi.feature "qualified/<name>"; docs/kiln/set.md "Game builds")
+    auto qualified = [](const char* q) { return g_api->feature && g_api->feature(KilnStr{q, std::strlen(q)}); };
+    {  // GetGameBuild(): the exe's link time stamp, as SET reports it; tested: the record qualifies set.game_build
         const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
         IMAGE_DOS_HEADER dos{};
         IMAGE_NT_HEADERS64 nt{};
@@ -365,11 +367,11 @@ void KILN_CALL on_ready(void*) {
             dos.e_lfanew <= 0x100000 && base <= UINTPTR_MAX - static_cast<uintptr_t>(dos.e_lfanew) &&
             ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(base + dos.e_lfanew), &nt, sizeof nt, &copied) &&
             copied == sizeof nt && nt.Signature == IMAGE_NT_SIGNATURE)
-            rt::setGameBuild(nt.FileHeader.TimeDateStamp);
+            rt::setGameBuild(nt.FileHeader.TimeDateStamp, qualified(kTestedBuildQualified));
     }
     {  // SET's rule catalog against this exe: an entry that fails is off (Features() says why), the rest keeps working
         const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-        auto all = contracts::check(base, rt::gameBuild(), contracts::catalog());
+        auto all = contracts::check(base, qualified, contracts::catalog());
         size_t ok = 0;
         for (const auto& c : all) {
             ok += c.fn != 0;

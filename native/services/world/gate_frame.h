@@ -34,6 +34,7 @@
 #include "../../core/src/gate_actions.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_world.h"
+#include "transform_layout.h"
 
 namespace kw::gateframe {
 
@@ -67,28 +68,37 @@ inline bool is_value_field(uint32_t f) { return f <= kScaleZ; }
 constexpr uint32_t kTrackedShare = 512;
 constexpr size_t kBacklogMax = 65536;  // frame writes waiting in the binder (the Gate's per-world queue bound); past it gate:queue_full
 
+// An unresolved field has no byte address; each position/scale field is gated independently.
+inline int64_t field_offset(uint32_t f) {
+    if (f <= kPosZ) return g_transform_source.position[f];
+    if (f <= kScaleZ && g_transform_source.scale >= 0) return g_transform_source.scale + 4 * (f - kScaleX);
+    return -1;
+}
+
 // one field of a CurrentTransform's bytes
 inline bool field_get(const uint8_t* p, uint32_t size, uint32_t f, double* out) {
-    if (!p || size < kTransformSize || !is_value_field(f)) return false;
+    const int64_t at = field_offset(f);
+    if (!p || !out || !is_value_field(f) || !g_transform_source.fits(at, f <= kPosZ ? 8 : 4, size)) return false;
     if (f <= kPosZ) {
         int64_t v;
-        std::memcpy(&v, p + 8 * f, 8);
+        std::memcpy(&v, p + at, 8);
         *out = static_cast<double>(v) / 4294967296.0;
     } else {
         float v;
-        std::memcpy(&v, p + 0x28 + 4 * (f - kScaleX), 4);
+        std::memcpy(&v, p + at, 4);
         *out = v;
     }
     return true;
 }
 inline bool field_set(uint8_t* p, uint32_t size, uint32_t f, double v) {
-    if (!p || size < kTransformSize || !is_value_field(f) || !std::isfinite(v)) return false;
+    const int64_t at = field_offset(f);
+    if (!p || !is_value_field(f) || !std::isfinite(v) || !g_transform_source.fits(at, f <= kPosZ ? 8 : 4, size)) return false;
     if (f <= kPosZ) {
         const int64_t x = static_cast<int64_t>(std::llround(v * 4294967296.0));
-        std::memcpy(p + 8 * f, &x, 8);
+        std::memcpy(p + at, &x, 8);
     } else {
         const float x = static_cast<float>(v);
-        std::memcpy(p + 0x28 + 4 * (f - kScaleX), &x, 4);
+        std::memcpy(p + at, &x, 4);
     }
     return true;
 }
@@ -393,7 +403,10 @@ public:
         const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, entity, 0};
         uint8_t wb[kTransformSize] = {}, wa[kTransformSize] = {};
         for (uint32_t f = kPosX; f <= kScaleZ; ++f) {
-            const uint32_t at = f <= kPosZ ? 8 * f : 0x28 + 4 * (f - kScaleX), n = f <= kPosZ ? 8 : 4;
+            const int64_t field_at = field_offset(f);
+            const uint32_t n = f <= kPosZ ? 8 : 4;
+            if (!g_transform_source.fits(field_at, n, kTransformSize)) continue;
+            const uint32_t at = static_cast<uint32_t>(field_at);
             if (at < offset || at + n > offset + length) continue;  // the write did not name this field's bytes
             std::memcpy(wb + at, before + (at - offset), n);
             std::memcpy(wa + at, after + (at - offset), n);
@@ -526,6 +539,7 @@ private:
             if (k->kind != KILN_GATE_KEY_ENTITY || !b->alive(*k)) return KILN_ERR_NOT_FOUND;
             return extra->read ? extra->read(extra->user, k, out) : KILN_ERR_UNAVAILABLE;
         }
+        if (!g_transform_source.fits(field_offset(f), f <= kPosZ ? 8 : 4, kTransformSize)) return KILN_ERR_UNAVAILABLE;
         if (k->kind != KILN_GATE_KEY_ENTITY || !b->alive(*k)) return KILN_ERR_NOT_FOUND;
         uint32_t size = 0;
         const uint8_t* p = b->w_.transform(b->w_.user, static_cast<uint32_t>(k->a), &size);
@@ -607,6 +621,8 @@ private:
         Binder* b = me(u);
         if (!k || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
         if (!is_value_field(w->field)) return b->write_extra(k, w, nullptr, out);
+        if (!g_transform_source.fits(field_offset(w->field), w->field <= kPosZ ? 8 : 4, kTransformSize))
+            return refuse(out, KILN_GATE_REFUSED, "gate:unmapped: transform field is not reflected on this build"), KILN_OK;
         if (w->bind != KILN_GATE_BIND_ONCE && w->bind != KILN_GATE_BIND_HOLD && w->bind != KILN_GATE_BIND_REVERT)
             return refuse(out, KILN_GATE_REFUSED, "gate:read_only: a frame field takes values (no layers, no inline holds)"), KILN_OK;
         if (k->kind != KILN_GATE_KEY_ENTITY) return refuse(out, KILN_GATE_REFUSED, "gate:no_key: a frame value is an entity's (e:<id>)"), KILN_OK;

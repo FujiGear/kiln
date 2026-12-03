@@ -13,14 +13,20 @@ namespace UiInventoryTestSuite;
 public sealed unsafe class GameScreenPopupTests : IDisposable
 {
     private static UiNative.Popups _answer;
+    private readonly IKilnBackend _previous = Backend.Current;
 
     public GameScreenPopupTests()
     {
+        Backend.Current = new HudReflectionBackend(_previous, FakeHudTypes.Default);
         UiNative.PopupsOverride = null;
         _answer = default;
     }
 
-    public void Dispose() => UiNative.PopupsOverride = null;
+    public void Dispose()
+    {
+        Backend.Current = _previous;
+        UiNative.PopupsOverride = null;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakePopups(UiNative.Popups* out_)

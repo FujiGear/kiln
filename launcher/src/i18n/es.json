@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Compilación y funciones",
+    "verified": "Verificada",
+    "unverified": "Sin verificar",
+    "holds": "Verificada con restricciones",
+    "unknown": "Estado de compilación desconocido",
+    "pending": "{count} en espera de la sesión",
+    "missing": "El estado de las funciones no está disponible. Inicia con Kiln para ver las funciones de esta ejecución.",
+    "missingRun": "El estado de las funciones no está disponible. Kiln no ha informado de las funciones de esta ejecución.",
+    "safeIdle": "Los hooks están desactivados: {reason}",
+    "details": "Funciones y motivos",
+    "scope": "Estas son capacidades de ejecución, incluidos los requisitos de lado y sesión, no solo la compatibilidad de la compilación. Los motivos se muestran tal como los informa Kiln.",
+    "noReason": "Kiln no dio una explicación (motivo: {reason}).",
+    "off": {
+      "one": "{count} función desactivada",
+      "other": "{count} funciones desactivadas"
+    }
+  },
   "language": {
     "name": "Español"
   },
@@ -5045,6 +5063,9 @@
     "savedSteam": "Ahora Kiln inicia este juego con Steam",
     "unknownBuild": "Kiln aún no ha verificado esta versión del juego. Las partidas guardadas podrían no estar a salvo y algunas funciones podrían fallar.",
     "unknownBuildTitle": "Versión del juego sin verificar",
+    "packTitle": "Compatibilidad con esta versión del juego",
+    "packUsed": "Kiln usa compatibilidad descargada para esta versión del juego (del {date}) hasta que una actualización de Kiln la incluya.",
+    "packRemoved": "Kiln quitó la compatibilidad descargada para esta versión del juego: {reason}",
     "continueUnverified": "¿Continuar con mods de todos modos?",
     "withoutModsLoss": "Iniciar sin mods: los bloques y objetos que los mods añadieron a un mundo con mods se borran cuando el juego guarda.",
     "withoutModsBackup": "Kiln hace antes una copia de tus partidas. Para recuperarlas: Partidas, Copias de seguridad, Restaurar.",

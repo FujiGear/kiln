@@ -130,7 +130,7 @@ bool any_constant(std::string_view, int64_t*) { return false; }
 std::vector<uintptr_t> scan_code(const Pattern&, size_t) { return {}; }
 bool hole_value_at(const Pattern&, uintptr_t, std::string_view, int64_t*) { return false; }
 bool load_fragment(std::string_view, const std::filesystem::path&, const std::filesystem::path&, FragmentSummary*,
-                   std::string*) {
+                   std::string*, KilnOwner) {
     return false;
 }
 bool unload_fragment(std::string_view) { return false; }
@@ -926,6 +926,41 @@ void test_fingerprint_check() {
     check(chain::chain_of(t).empty() && p_hot(1, 0.0) == 4, "after the revoke the function is itself again");
 }
 
+// Since 0.2.0-dev.32.15 (pr-q3): a typed link is an entry link. When the host's entry check refuses its target (not where
+// a function starts by the exe's exception table), nothing is written and typed_refusal says why.
+std::string g_typed_entry_why;
+uintptr_t g_typed_entry_refuse = 0;
+KilnOwner g_typed_entry_owner = 0;
+bool typed_entry_fake(KilnOwner owner, uintptr_t target, std::string* why) {
+    g_typed_entry_owner = owner;
+    if (target != g_typed_entry_refuse) return true;
+    *why = g_typed_entry_why;
+    return false;
+}
+
+void test_entry_check() {
+    std::puts("-- a typed link the host's entry check refuses");
+    const uintptr_t t = T(&tg_hot);  // uint64_t (uint64_t x, double y)
+    const KilnSigArg right[] = {arg("x", KILN_SIG_U64), arg("y", KILN_SIG_F64)};
+    const KilnSig s = sig_of(right, 2, KILN_SIG_U64);
+    const auto o = ord(0, "t/hot-entry");
+    g_typed_entry_refuse = t;
+    g_typed_entry_why = "game/Hot: rva 0x40 is 0x8 bytes into the function at rva 0x38, not where a function starts";
+    chain::set_entry_check(&typed_entry_fake);
+    const size_t links = chain::chain_of(t).size();
+    KilnHandle h = 0;
+    check(A->detour_typed(6, t, &o, &s, &churn_handler, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0 &&
+              refusal() == g_typed_entry_why && chain::chain_of(t).size() == links && g_typed_entry_owner == 6,
+          "refused: unavailable, nothing written, typed_refusal gives the reason, the host was told the owner", refusal());
+    check(A->detour_typed_checked(6, t, &o, &s, &churn_handler, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0 &&
+              refusal() == g_typed_entry_why,
+          "detour_typed_checked too", refusal());
+    chain::set_entry_check(nullptr);
+    check(A->detour_typed(6, t, &o, &s, &churn_handler, nullptr, &h) == KILN_OK && h && refusal().empty(),
+          "without the check the same link is written; typed_refusal is empty again", refusal());
+    A->revoke_owner(6);
+}
+
 // ---- eight stack arguments, next to raw and structured links ----
 uint64_t (*g_sum12_orig)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                          uint64_t, uint64_t, uint64_t) = nullptr;
@@ -1291,6 +1326,7 @@ int main(int, char**) {
     test_state_machine();
     test_bad_sigs();
     test_fingerprint_check();
+    test_entry_check();
     test_mixed_chain();
     test_narrow_and_f64();
     test_exceptions();

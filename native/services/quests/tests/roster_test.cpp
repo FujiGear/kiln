@@ -2,6 +2,7 @@
 // The roster (package 17c) on the host: the builder's admission at 64/65 and 128/129, the paged evaluation against a
 // model of the game's evaluator (it takes an index modulo 64, as the game's BTS does), the pairing of an evaluation with
 // its setter on one thread, the sidecar's validity, and the snapshots with their reads. No game memory, no Wine.
+#include "quest_layout_fixture.h"
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -677,6 +678,7 @@ void review() {
 }
 
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     review();
     builder();
     paging();

@@ -618,7 +618,10 @@ typedef struct KilnKnowledgeApi {
 
     /* Evaluates a requirement with the game's evaluator (named queries, NPC / inventory / flame runtime queries
      * included): target 0 = the world (player queries refused: INVALID_ARGUMENT), else that player; mode
-     * KILN_KNOW_MODE_*. *out = 1 true / 0 false. KILN_ERR_NOT_FOUND: the game does not know the id. Tick thread. */
+     * KILN_KNOW_MODE_*. *out = 1 true / 0 false. KILN_ERR_NOT_FOUND: the game does not know the id. Tick thread.
+     * Since 0.2.0-dev.32.15 q's compare and type are Kiln's KILN_KNOW_CMP_* / KILN_KNOW_Q_*, written into the game's
+     * KnowledgeQueryData with the build's numbers by name: another number is INVALID_ARGUMENT (before, it went to the
+     * game as it was); KILN_ERR_UNAVAILABLE when the build's KnowledgeQueryData does not read. */
     KilnResult(KILN_CALL* query)(KilnEntity target, const KilnKnowledgeQuery* q, uint32_t mode, uint8_t* out);
 
     /* Names: "0x1234abcd" / decimal, "npc:<debugName>[.unlock]", "quest:0x<entryId>[.step<n>.visible|.done]",

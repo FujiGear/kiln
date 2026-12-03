@@ -19,6 +19,60 @@ public sealed unsafe class JumpSelectionTests : IDisposable
     private bool _installed = true;
     private string _reason = "";
     private readonly List<(ulong Owner, LogLevel Level, string Text)> _logs = [];
+    private readonly TypesNative.Table* _types;
+    private readonly List<nint> _strings = [];
+    private static int _nextType;
+    private int _type;
+    private (NativeStr Name, long Value)[] _values = [];
+    private NativeStr _typeName;
+    private bool _hasTypes = true;
+    private uint _enumSize = 1;
+    private byte _enumKind = (byte)GameTypeKind.Enum;
+    private bool _truncated;
+
+    private NativeStr Text(string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var p = (byte*)NativeMemory.Alloc((nuint)bytes.Length);
+        _strings.Add((nint)p);
+        bytes.CopyTo(new Span<byte>(p, bytes.Length));
+        return new NativeStr { Ptr = p, Len = (nuint)bytes.Length };
+    }
+
+    private void Reflect(IEnumerable<(string Name, long Value)> values)
+    {
+        // Opaque handles are unique across tests because GameTypes caches the immutable metadata by handle.
+        _type = Interlocked.Increment(ref _nextType);
+        _values = values.Select(v => (Text(v.Name), v.Value)).ToArray();
+    }
+
+    private static IEnumerable<(string Name, long Value)> JumpValues() =>
+        Enum.GetValues<JumpType>().Select(v => (v.ToString(), (long)v));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint TypeCount() => (uint)_current._type;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* TypeByName(NativeStr name) =>
+        name.ToString() == "keen::actor::JumpType" ? (void*)_current._type : null;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TypeInfo(void* type, TypesNative.TypeInfo* info)
+    {
+        info->Name = info->QualifiedName = _current._typeName;
+        info->TypeSize = _current._enumSize;
+        info->Kind = _current._enumKind;
+        info->FieldCount = (uint)_current._values.Length;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TypeEnum(void* type, uint index, NativeStr* name, long* value)
+    {
+        if (index >= _current._values.Length || _current._truncated && index == _current._values.Length - 1) return 2;
+        (*name, *value) = _current._values[index];
+        return 0;
+    }
 
     private sealed class FakeBackend(JumpSelectionTests test) : IKilnBackend
     {
@@ -26,7 +80,12 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         public bool IsTickThread => false;  // neither registration nor the callback requires the tick thread
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) => test._logs.Add((owner, level, text));
-        public nint Service(string name, uint minVersion) => name == "kiln.jump" ? (nint)test._table : 0;
+        public nint Service(string name, uint minVersion) => name switch
+        {
+            "kiln.jump" => (nint)test._table,
+            "kiln.types" when test._hasTypes => (nint)test._types,
+            _ => 0,
+        };
     }
 
     public JumpSelectionTests()
@@ -38,6 +97,14 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         _table->Listen = &Listen;
         _table->Unlisten = &Unlisten;
         _table->GetStatus = &Status;
+        _types = (TypesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(TypesNative.Table));
+        _types->Header = new ServiceHeader { Size = (uint)sizeof(TypesNative.Table), Version = 1 };
+        _types->TypeCount = &TypeCount;
+        _types->TypeByName = &TypeByName;
+        _types->TypeInfo = &TypeInfo;
+        _types->TypeEnum = &TypeEnum;
+        _typeName = Text("keen::actor::JumpType");
+        Reflect(JumpValues());
         Backend.Current = new FakeBackend(this);
         ModContext.CurrentMod = null;
         Capabilities.Reset();
@@ -50,6 +117,8 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         Backend.Current = _previousBackend;
         Capabilities.Reset();
         NativeMemory.Free(_table);
+        NativeMemory.Free(_types);
+        foreach (var p in _strings) NativeMemory.Free((void*)p);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -113,6 +182,112 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         Assert.Equal(new[] { "Invalid", "Default", "DoubleDefault", "DoubleSprint", "DoubleMountain", "Sprint",
             "DefaultSubmerged", "StruggleSubmerged", "Glider", "HookSwingEnter", "HookSwingDefaultExit", "HookSwingSprintExit",
             "LadderClimbing", "FreeClimbing", "Mountain", "Slide", "Attack", "Airwolf", "NpcMovement", "JumpPad" }, Enum.GetNames<JumpType>());
+    }
+
+    public static IEnumerable<object[]> JumpNames() => Enum.GetNames<JumpType>().Select(n => new object[] { n });
+
+    [Theory]
+    [MemberData(nameof(JumpNames))]
+    public void A_lost_name_refuses_only_managed_jump_selection(string lost)
+    {
+        Reflect(JumpValues().Where(v => v.Name != lost));
+        ServiceCaps.Report("players.aim", CapabilityState.Available);
+        ServiceCaps.Report("players.positions", CapabilityState.Available);
+        ServiceCaps.Report("players.jump_type", CapabilityState.Available);
+        JumpNative.ReportCapability();
+        Assert.False(Capabilities.Is("players.jump_selection"));
+        Assert.True(Capabilities.Is("players.aim"));
+        Assert.True(Capabilities.Is("players.positions"));
+        Assert.True(Capabilities.Is("players.jump_type"));
+        var error = Assert.Throws<NotSupportedException>(() => Players.OnJumpSelecting((ref JumpSelection jump) => { }));
+        Assert.Contains("keen::actor::JumpType." + lost, error.Message);
+        Assert.Empty(_listeners);
+    }
+
+    [Fact]
+    public void Numbers_are_translated_by_name_in_both_directions()
+    {
+        Reflect(JumpValues().Select(v => (v.Name, (v.Value + 1) % 20)));
+        JumpSelection seen = default;
+        using var sub = Subscribe(Mod(82), (ref JumpSelection jump) => { seen = jump; jump.Chosen = JumpType.Default; });
+        Assert.Equal((byte)2, Fire(type: 15).Chosen);
+        Assert.Equal(JumpType.Mountain, seen.Original);
+        Assert.Equal(JumpType.Mountain, seen.Chosen);
+    }
+
+    [Fact]
+    public void An_unknown_incoming_byte_never_calls_the_handler_or_changes_the_choice()
+    {
+        var calls = 0;
+        using var sub = Subscribe(Mod(83), (ref JumpSelection jump) => { calls++; jump.Chosen = JumpType.Default; });
+        Assert.Equal((byte)255, Fire(type: 255).Chosen);
+        Assert.Equal(0, calls);
+    }
+
+    // The job-thread callback can run every frame: the map is built once per reflected type, and a translated call
+    // (lookup in, handler, validating setter, lookup out) allocates nothing.
+    [Fact]
+    public void The_map_is_built_once_and_a_translated_callback_allocates_nothing()
+    {
+        Reflect(JumpValues().Select(v => (v.Name, (v.Value + 1) % 20)));
+        Assert.True(JumpTypes.TryGet(out var first, out _));
+        Assert.True(JumpTypes.TryGet(out var again, out _));
+        Assert.Same(first, again);
+        using var sub = Subscribe(Mod(84), static (ref JumpSelection jump) =>
+        {
+            if (jump.Original == JumpType.Mountain) jump.Chosen = JumpType.Default;
+        });
+        var listener = Assert.Single(_listeners);
+        var fn = (delegate* unmanaged[Cdecl]<JumpNative.Choice*, void*, void>)listener.Fn;
+        var choice = new JumpNative.Choice { Size = 12, Entity = 42, Original = 15, Chosen = 15 };
+        fn(&choice, (void*)listener.User);  // warm-up
+        Assert.Equal((byte)2, choice.Chosen);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            choice.Original = choice.Chosen = 15;
+            fn(&choice, (void*)listener.User);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal((byte)2, choice.Chosen);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate-name")]
+    [InlineData("duplicate-value")]
+    [InlineData("negative")]
+    [InlineData("outside-native-contract")]
+    [InlineData("wrong-size")]
+    [InlineData("wrong-kind")]
+    [InlineData("truncated")]
+    public void Invalid_type_metadata_refuses_before_native_registration(string problem)
+    {
+        switch (problem)
+        {
+            case "missing": _hasTypes = false; break;
+            case "duplicate-name": Reflect(JumpValues().Append(("Default", 1))); break;
+            case "duplicate-value": Reflect(JumpValues().Select(v => (v.Name, v.Name == "Default" ? 0 : v.Value))); break;
+            case "negative": Reflect(JumpValues().Select(v => (v.Name, v.Name == "Default" ? -1 : v.Value))); break;
+            case "outside-native-contract": Reflect(JumpValues().Select(v => (v.Name, v.Name == "Default" ? 20 : v.Value))); break;
+            case "wrong-size": _enumSize = 4; break;
+            case "wrong-kind": _enumKind = (byte)GameTypeKind.Struct; break;
+            case "truncated": _truncated = true; break;
+        }
+        var error = Assert.Throws<NotSupportedException>(() => Players.OnJumpSelecting((ref JumpSelection jump) => { }));
+        Assert.Contains("keen::actor::JumpType", error.Message);
+        Assert.Empty(_listeners);
+    }
+
+    [Fact]
+    public void The_native_hook_reason_precedes_a_missing_layout()
+    {
+        _hasTypes = false;
+        _installed = false;
+        _reason = "the exact hook probe was lost";
+        var error = Assert.Throws<NotSupportedException>(() => Players.OnJumpSelecting((ref JumpSelection jump) => { }));
+        Assert.Contains(_reason, error.Message);
+        Assert.DoesNotContain("kiln.types", error.Message);
     }
 
     [Fact]

@@ -282,7 +282,8 @@ internal static class VfxRelay
             ps = new VfxParams();
             ps.Items.AddRange(m.Params);
         }
-        var slot = m.Slot < 36 ? (Slot)m.Slot : Slot.Root;
+        // The wire byte is a stable Kiln id. PlayLocal resolves its name on this client, or refuses it.
+        var slot = (Slot)m.Slot;
         var h = PlayHere(m.Kind, m.Vfx, m.At, m.Rotation, m.Scale, m.Entity, slot, new Offset(m.Local, m.World, m.OffsetRotation), m.LifetimeNs, ps);
         lock (Lock)
         {

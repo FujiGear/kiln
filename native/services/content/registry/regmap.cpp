@@ -336,6 +336,8 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
     else out->verified = doc["verified"].get<bool>();
     if (doc.contains("markedLocally") && !doc["markedLocally"].is_boolean()) errs->push_back("record: markedLocally is true or false");
     else out->marked_locally = doc.value("markedLocally", false);
+    if (doc.contains("provenBy") && !doc["provenBy"].is_string()) errs->push_back("record: provenBy is lab, mirror or carry");
+    else out->proven_by = str(doc, "provenBy");
     const json layouts = doc.value("layouts", json::object());
     for (const auto& [k, v] : layouts.items()) {
         const std::string s = v.is_string() ? v.get<std::string>() : std::string();
@@ -463,6 +465,50 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
             }
         }
     }
+    return true;
+}
+
+int record_rank(const BuildRecord& r, const std::string& common_digest, bool from_pack) {
+    if (!r.verified) return 0;
+    if (!from_pack && r.marked_locally && r.proven_by != "carry") return 3;
+    if (r.regmap_digest != common_digest) return 0;
+    if (r.proven_by == "carry") return 1;
+    if (r.proven_by.empty() || r.proven_by == "lab" || r.proven_by == "mirror") return 2;
+    return from_pack ? 0 : 2;
+}
+
+bool load_dir(const std::string& dir, const std::string& side, const std::string& exe_sha256, const std::string& pack_dir, RegMap* out,
+              std::vector<std::string>* errs) {
+    if (!load_dir(dir, side, exe_sha256, out, errs)) return false;
+    if (pack_dir.empty()) return true;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const std::string rel = side + "/" + exe_sha256 + ".json";
+    const fs::path rec = fs::path(std::u8string(pack_dir.begin(), pack_dir.end())) / side / (exe_sha256 + ".json");
+    if (!fs::exists(rec, ec)) return true;
+    static const char* const kRank[] = {"proven by nothing", "carried (reads only)", "proven by a lab", "proven by a lab on this server"};
+    json doc;
+    BuildRecord pack;
+    std::vector<std::string> pack_errs;
+    const bool reads = read_json(rec, &doc, &pack_errs) && load_record(doc, &pack, &pack_errs) && pack_errs.empty() &&
+                       pack.side == side && pack.exe_sha256 == exe_sha256;
+    if (!reads) {
+        errs->push_back("build pack: its regmap record " + rel + " is kept aside, not applied: it does not read as a record of this exe" +
+                        (pack_errs.empty() ? std::string() : " (" + pack_errs.front() + ")"));
+        return true;
+    }
+    pack.marked_locally = false;  // proven elsewhere, whatever it says (the core does not choose a pack that says so)
+    const int theirs = std::min(record_rank(pack, out->common_digest, true), 2);
+    const int ours = out->has_build ? record_rank(out->build, out->common_digest, false) : 0;
+    if (theirs < ours || theirs == 0) {
+        errs->push_back("build pack: its regmap record of this exe (" + std::string(kRank[theirs]) + ") is kept aside, not applied: the one in kiln/regmap is " +
+                        kRank[ours]);
+        return true;
+    }
+    out->build = std::move(pack);
+    out->has_build = true;
+    errs->push_back("build pack: its regmap record of this exe (" + std::string(kRank[theirs]) + ") is used" +
+                    ", the same as or better than the one in kiln/regmap (" + kRank[ours] + ")");
     return true;
 }
 
