@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1726,
+    "constants": 1783,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -415,7 +415,8 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
-    "world.write": true
+    "world.write": true,
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c250",
@@ -1548,7 +1549,11 @@
     "world/RunInitPrograms": "0x9b3880",
     "world/SceneCellUnload": "0x99baf0",
     "world/SliceTaskFn": "0x9f5620",
-    "world/StepPrograms": "0x9b47a0"
+    "world/StepPrograms": "0x9b47a0",
+    "worldtables/PreviewAllocCall": "0x88cc20",
+    "worldtables/PreviewResize": "0x5a6d0",
+    "worldtables/PreviewRotate": "0x59b85",
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -3317,7 +3322,23 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
-    "world/world.may_finalize": "0xe19558"
+    "world/world.may_finalize": "0xe19558",
+    "worldtables/alloc.alloc": "0x8",
+    "worldtables/alloc.free": "0x10",
+    "worldtables/alloc.tag": "0x1",
+    "worldtables/preview.allocator": "0x40",
+    "worldtables/preview.bits": "0x848",
+    "worldtables/preview.bits_allocator": "0x858",
+    "worldtables/preview.bits_capacity": "0x850",
+    "worldtables/preview.bits_inline": "0x860",
+    "worldtables/preview.bits_inline_cap": "0x400",
+    "worldtables/preview.capacity": "0x30",
+    "worldtables/preview.count": "0x28",
+    "worldtables/preview.data": "0x20",
+    "worldtables/preview.inline": "0x48",
+    "worldtables/preview.inline_bytes": "0x800",
+    "worldtables/preview.inline_cap": "0x400",
+    "worldtables/rotate.allocator": "0x40"
   },
   "services": {
     "core": {
@@ -7249,6 +7270,42 @@
         "settings.resend": "static",
         "settings.world": "static",
         "settings.world_save": "static"
+      }
+    },
+    "shape-preview": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@worldtables/PreviewAllocSlot": "static",
+        "@worldtables/PreviewRelease": "static",
+        "@worldtables/PreviewResizeAlloc": "static",
+        "@worldtables/PreviewStorage": "static",
+        "worldtables/PreviewAllocCall": "static",
+        "worldtables/PreviewResize": "static",
+        "worldtables/PreviewRotate": "static",
+        "worldtables/PreviewSizeCheck": "static"
+      },
+      "constants": {
+        "worldtables/alloc.alloc": "static",
+        "worldtables/alloc.free": "static",
+        "worldtables/alloc.tag": "static",
+        "worldtables/preview.allocator": "static",
+        "worldtables/preview.bits": "static",
+        "worldtables/preview.bits_allocator": "static",
+        "worldtables/preview.bits_capacity": "static",
+        "worldtables/preview.bits_inline": "static",
+        "worldtables/preview.bits_inline_cap": "static",
+        "worldtables/preview.capacity": "static",
+        "worldtables/preview.count": "static",
+        "worldtables/preview.data": "static",
+        "worldtables/preview.inline": "static",
+        "worldtables/preview.inline_bytes": "static",
+        "worldtables/preview.inline_cap": "static",
+        "worldtables/rotate.allocator": "static"
+      },
+      "features": {
+        "worldtables.preview_layout": "static"
       }
     },
     "skills": {
