@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Map in the capability registry (docs/kiln/services/caps.md). "kiln.map" is the core's row for its table and
-// "map.view" / "map.view.clip" are sigdb features (the core reports them); Kiln.Map reports its own rows: map.clicks (the
-// press listener), map.menu (the popup: needs the overlay and the clicks) and map.actions (kiln:map: needs kiln.net). A
-// missing table lowers the features it serves. Reported at the first service tick (MapStartup) and again every 300 steps.
+// "map.view" / "map.view.clip" (since 0.2.0-dev.32.13 also "map.fog" / "map.fog.reveal") are sigdb features (the core
+// reports them); Kiln.Map reports its own rows: map.clicks (the press listener), map.menu (the popup: needs the overlay
+// and the clicks) and map.actions (kiln:map: needs kiln.net). A missing table lowers the features it serves. Reported at
+// the first service tick (MapStartup) and again every 300 steps. MapGameMarkers' rows (markers.game_rows,
+// markers.game_hidden) are kiln-markers'.
 namespace Kiln;
 
 internal static class MapCaps
@@ -13,6 +15,7 @@ internal static class MapCaps
     public const string Clicks = "map.clicks";
     public const string Menu = "map.menu";
     public const string Actions = "map.actions";
+    public const string Fog = "map.fog", FogReveal = "map.fog.reveal";  // sigdb features kiln.map v3 serves (0.2.0-dev.32.13)
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 300);
 
@@ -21,7 +24,7 @@ internal static class MapCaps
     private static unsafe void Report()
     {
         var here = MapNative.T != null;
-        if (!here) ServiceCaps.LowerFeatures(Service, View, Clip);
+        if (!here) ServiceCaps.LowerFeatures(Service, View, Clip, Fog, FogReveal);
         var client = Client.Available && Client.IsClient;
         if (!client)
         {

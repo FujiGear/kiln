@@ -3,13 +3,16 @@
 ## Map `0.2.33` — The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the screen and the world) and the clicks on it.
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
 - `static CanControl(MapOperation operation) -> bool` `0.2.39` — `operation` is available on this game build and Kiln.
+- `static CanSetZoomSteps { get; } -> bool` `upcoming` — `Map.SetZoomSteps` works here (capability `map.zoom`).
 - `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
 - `static Close(MapScreen screen) -> Task<MapControlResult>` `0.2.39` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
 - `static ControlUnavailableReason(MapOperation operation) -> string` `0.2.39` — Why `operation` is not available here ("" when it is).
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
+- `const MaxZoomSteps = 32 -> int` `upcoming` — The largest number of scales `Map.SetZoomSteps` takes.
 - `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
+- `static SetZoomSteps(params float[] scales) -> IDisposable` `upcoming` — Gives the map other zoom steps than the game's (its own are 2, 4, 8 and 16 on the measured builds, in the game's...
 - `static State { get; } -> MapState` `0.2.39` — The map's screen state of the last UI frame (see `MapState`).
 - `static SwitchTab(MapMenuTab tab, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Switches the in-game menu (also the map key's map) to `tab`, as the game's own tab keys do; with `screen` only while...
 - `static View { get; } -> MapView?` — The map's view now, in the game window's client pixels, or null while it is not open (or not `Map.Available`).
@@ -86,6 +89,97 @@ enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, No
 - `Reason { get; init; } -> string?` — Why it is disabled, shown to the player; null when enabled.
 - `static Shown { get; } -> MapEntryState` — Shown and enabled.
 - `Visible { get; init; } -> bool` — It shows in the menu.
+
+## MapFog `upcoming` — The explored map (the game's fog of war) on this client: read it, reveal a disc of it, and scale the range the game reveals round the player.
+- `static CanRead { get; } -> bool` — The explored map can be read here (capability `map.fog`).
+- `static CanReveal { get; } -> bool` — `MapFog.Reveal` and `MapFog.ScaleDiscoveryRange` work here (capability `map.fog.reveal`).
+- `static DiscoveryRangeScale { get; } -> float` — The scale of the game's discovery range in force (1: the game's own; see `MapFog.ScaleDiscoveryRange`).
+- `static Grid { get; } -> MapFogGrid?` — The explored map's grid now, or null without a client world (the main menu, loading) or where it is not read...
+- `const MaxRangeScale = 64 -> float` — The largest `MapFog.ScaleDiscoveryRange` scale.
+- `const MaxReadSide = 4096 -> int` — The largest side of one `MapFog.Read`, in texels.
+- `const MaxRevealRadius = 512 -> double` — The largest `MapFog.Reveal` radius in metres (one disc, one call of the game's discover; a larger area is several...
+- `const MinRangeScale = 0.0625 -> float` — The smallest `MapFog.ScaleDiscoveryRange` scale.
+- `static Read() -> MapFogMask?` — A copy of the whole explored map now (a few hundred KB at most), or null without a client world.
+- `static Read(WorldPosition center, double radius) -> MapFogMask?` — A copy of the square of the explored map round a disc (the texels it touches), or null without a client world.
+- `static Read(int column, int row, int width, int height) -> MapFogMask?` — A copy of the texels of columns [`column`, + `width`) and rows [`row`, + `height`) of `MapFog.Grid` (texels off the...
+- `static Reveal(WorldPosition center, double radius) -> Task<MapFogRevealResult>` — Reveals a disc of the explored map with the game's own discover, as the player walking there would: the player's...
+- `static ScaleDiscoveryRange(float scale) -> IDisposable` — Scales the range the game reveals round the local player at each step (the game's own discovery range times `scale`)...
+- `static UnavailableReason { get; } -> string` — Why reading or revealing is not available here ("" when both are).
+
+## MapFogGrid `upcoming` — The explored map's grid: square texels of `MapFogGrid.TexelMetres`, `MapFogGrid.Width` east by `MapFogGrid.Height` south, row 0 at the map's north edge (as the map...
+- `MapFogGrid(ulong Session, double TexelMetres, double WorldDepth, int Width, int Height, int TileTexels)`
+- `CenterOf(int column, int row) -> WorldPosition` — The world position at the middle of a texel (height 0).
+- `Contains(int column, int row) -> bool` — The texel is on the grid.
+- `Height { get; init; } -> int` — Texels south (rows).
+- `Session { get; init; } -> ulong` — The client session it is of.
+- `TexelMetres { get; init; } -> double` — Metres a texel's side.
+- `TexelOf(WorldPosition position) -> (int Column, int Row)` — The texel a world position lies in (it may be outside the grid: see `MapFogGrid.Contains`).
+- `TileTexels { get; init; } -> int` — Texels a tile's side.
+- `Width { get; init; } -> int` — Texels east (columns).
+- `WorldDepth { get; init; } -> double` — Metres the map covers north: row 0's north edge is at Z = this.
+
+## MapFogMask `upcoming` — A copy of the explored map (or of a part of it) at one moment: one byte a texel, 0 unexplored to 255 explored (the game paints soft edges).
+- `Column { get; } -> int` — The grid column of this copy's first column.
+- `ExploredFraction(byte threshold = 64) -> double` — The share of this copy's texels at least `threshold`, from 0 to 1.
+- `const ExploredThreshold = 64 -> byte` — The value at or above which `MapFogMask.IsExplored` counts a texel explored by default (a quarter: Worst Map's...
+- `Grid { get; } -> MapFogGrid` — The grid it is of.
+- `Height { get; } -> int` — Rows in this copy.
+- `IsExplored(WorldPosition position, byte threshold = 64) -> bool` — The texel under a world position is at least `threshold` (default `MapFogMask.ExploredThreshold`).
+- `Row { get; } -> int` — The grid row of this copy's first row.
+- `Texels { get; } -> ReadOnlySpan<byte>` — The texels, row by row (north first), `MapFogMask.Width` bytes a row.
+- `this[int column, int row] { get; } -> byte` — The texel at a grid column and row; 0 outside this copy.
+- `ValueAt(WorldPosition position) -> byte` — The texel under a world position (0 outside this copy).
+- `Width { get; } -> int` — Columns in this copy.
+
+## MapFogRefusal `upcoming` — Why a `MapFog.Reveal` did nothing.
+enum: None, Unavailable, NotInWorld, StaleSession, NotSeen, NotOnClient, WrongThread, QueueFull
+
+## MapFogRevealResult `upcoming` — The end of a `MapFog.Reveal`: painted, or refused with the reason (nothing was painted then).
+- `MapFogRevealResult(MapFogRefusal Refusal, string Message)`
+- `Message { get; init; } -> string` — What happened, or why not, in words (never null).
+- `Ok { get; } -> bool` — The game painted the disc.
+- `Reason { get; } -> string?` — Why not (the message, else the refusal), or null when it was painted.
+- `Refusal { get; init; } -> MapFogRefusal` — `MapFogRefusal.None` when the game painted the disc.
+
+## MapGameMarker `upcoming` — One of the game's own markers on its map at the last client step, as the game wrote it, with what the rules did to it.
+- `MapGameMarker(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility, WorldPosition Position, uint LocaId)`
+- `DisplayName { get; } -> string` — Its name for players: the game's text of `MapGameMarker.LocaId`, else its type's (`MapGameMarker.TypeDisplayName`).
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapGameMarker.DisplayName` comes from.
+- `LocaId { get; init; } -> uint` — The game's text id of its name (0: none); `MapGameMarker.DisplayName` reads it.
+- `Position { get; init; } -> WorldPosition` — Where it is.
+- `Removed { get; init; } -> bool` — A rule took it off the map (`MapGameMarkerAction.Hide`, or a hidden marker no `MapGameMarkerAction.Show` rule keeps).
+- `Retyped { get; init; } -> bool` — A `MapGameMarkerAction.Retype` rule draws it as `MapGameMarker.ShownAs`.
+- `ShownAs { get; init; } -> MarkerIcon` — The type it is drawn as (`MapGameMarker.Type` unless `MapGameMarker.Retyped`; `MarkerIcon.None` when...
+- `ShownByRule { get; init; } -> bool` — A hidden marker a `MapGameMarkerAction.Show` rule draws.
+- `Type { get; init; } -> MarkerIcon` — The type the game wrote.
+- `TypeDisplayName { get; } -> string` — The name of its type ("Well Plant"): the game's text where it has one, else made from its icon's name.
+- `Visibility { get; init; } -> MapGameMarkerVisibility` — The game's visibility of it.
+
+## MapGameMarkerAction `upcoming` — What a `MapGameMarkerRule` does.
+enum: Hide, Show, Retype
+
+## MapGameMarkerRule `upcoming` — A rule for one type of the game's own map markers: `MapGameMarkerRule.Hide`, `MapGameMarkerRule.Show` or `MapGameMarkerRule.Retype`.
+- `Action { get; } -> MapGameMarkerAction` — What it does.
+- `DrawAs { get; } -> MarkerIcon` — `MapGameMarkerAction.Retype`: the type whose icon is drawn; else `MarkerIcon.None`.
+- `static Hide(MarkerIcon type) -> MapGameMarkerRule` — The type's markers are not drawn on the map.
+- `static Retype(MarkerIcon type, MarkerIcon drawAs) -> MapGameMarkerRule` — The type's markers are drawn with `drawAs`'s icon (a type of `Icons`).
+- `static Show(MarkerIcon type, MapGameMarkerVisibility showAs = MapGameMarkerVisibility.Hint) -> MapGameMarkerRule` — The type's markers the game hides are drawn too, with `showAs`'s look (it needs `MapGameMarkers.CanShowHidden`...
+- `ShowAs { get; } -> MapGameMarkerVisibility` — `MapGameMarkerAction.Show`: the look a hidden marker is drawn with.
+- `Type { get; } -> MarkerIcon` — The marker type it is for (the game's type id, as `Icons` lists them).
+- `TypeDisplayName { get; } -> string` — The name of `MapGameMarkerRule.Type` for players ("Well Plant"): the game's text where it has one, else made from...
+
+## MapGameMarkers `upcoming` — The game's own markers on its world map, on this client: rules that hide a type, draw it with another type's icon or show the markers the game hides, and the game's...
+- `static Available { get; } -> bool` — Rules and `MapGameMarkers.Current` work here (capability `markers.game_rows`).
+- `static CanShowHidden { get; } -> bool` — `MapGameMarkerAction.Show` rules draw the hidden markers here (capability `markers.game_hidden`).
+- `static ClearRules() -> void` — Drops this mod's rules: the game's own markers come back at the next client step.
+- `static Current { get; } -> IReadOnlyList<MapGameMarker>` — The game's own markers on the map list at the last client step, as the game wrote them, with what the rules did...
+- `const MaxRules = 256 -> int` — The most rules one mod may set.
+- `static SetRules(IEnumerable<MapGameMarkerRule> rules) -> IDisposable` — Sets this mod's rules (replacing its earlier ones; none: `MapGameMarkers.ClearRules`), from the next client step...
+- `static SetRules(params MapGameMarkerRule[] rules) -> IDisposable` — Sets this mod's rules (replacing its earlier ones; none: `MapGameMarkers.ClearRules`), from the next client step...
+- `static UnavailableReason { get; } -> string` — Why the rules are not available here ("" when they are).
+
+## MapGameMarkerVisibility `upcoming` — The game's visibility of one of its map markers.
+enum: Hidden, Hint, Visible, Completed
 
 ## MapGameMenu `0.2.33` — The game's own menu on the world map: the "(Waypoint)" popup a right-click opens on empty map (Send Ping, Create Marker, Set Waypoint) and the one it opens on a marker.
 - `static Opening -> Action<MapGameMenuOpening>?` — A press the game's map menu is about to get, on the visible map: the right button (with the modifiers of...

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mirrors of native/core/abi/services/kiln_map.h (kiln.map v1 and v2, the core) and kiln_markers_map.h (kiln.markers.map
-// v1, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
+// Mirrors of native/core/abi/services/kiln_map.h (kiln.map v1 to v3, the core) and kiln_markers_map.h (kiln.markers.map
+// v1 and v2, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -35,6 +35,12 @@ internal static unsafe class MapNative
         // v2 (0.2.0-dev.32.11, GitHub issue 178): check Header.Size first (V2Size)
         public delegate* unmanaged[Cdecl]<State*, int> ReadState;
         public delegate* unmanaged[Cdecl]<ulong, Request*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Ask;
+        // v3 (0.2.0-dev.32.13, lane gel-native-map): check Header.Size first (V3Size)
+        public delegate* unmanaged[Cdecl]<Fog*, int> ReadFog;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, byte*, uint, int> FogRead;
+        public delegate* unmanaged[Cdecl]<ulong, Reveal*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> FogReveal;
+        public delegate* unmanaged[Cdecl]<ulong, float, int> FogRange;
+        public delegate* unmanaged[Cdecl]<ulong, float*, uint, int> ZoomSteps;
     }
 
     // ---- v2 ----
@@ -45,8 +51,52 @@ internal static unsafe class MapNative
     public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16, StateZoom = 32;
     public const uint Done = 1, Refused = 2;
 
-    /// <summary>The table's size with its v2 members.</summary>
-    public static readonly int V2Size = sizeof(Table);
+    /// <summary>The table's size with its v2 members (the header and three functions).</summary>
+    public static readonly int V2Size = sizeof(ServiceHeader) + 3 * sizeof(nint);
+
+    // ---- v3 ----
+    public const int NotFound = 2, Internal = 7;
+    public const uint OpReveal = 5;
+    public const uint WhyNoFog = 10;
+    public const uint FogReadOn = 1, FogRevealOn = 2, FogPresent = 4, FogZoomSteps = 8;
+    public const double RevealRadiusMax = 512.0;
+    public const int ZoomStepsMax = 32;
+    public const float FogRangeMin = 0.0625f, FogRangeMax = 64f;
+
+    /// <summary>The table's size with its v3 members.</summary>
+    public static readonly int V3Size = sizeof(Table);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Fog
+    {
+        public uint Size, Flags;
+        public ulong Session;
+        public float TexelMetres, WorldDepth;
+        public uint Width, Height, TileTexels;
+        public float RangeScale;
+        public uint RevealsPending, ZoomStepsRoom;
+        public fixed byte Reason[ReasonBytes];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Reveal
+    {
+        public uint Size, Reserved;
+        public ulong Session;
+        public double X, Z, Radius;
+    }
+
+    /// <summary>kiln.map's table when it has v3 (a kiln-core of 0.2.0-dev.32.13 or newer), else null.</summary>
+    public static Table* T3
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 3 && t->Header.Size >= V3Size && t->ReadFog != null && t->FogRead != null &&
+                   t->FogReveal != null && t->FogRange != null && t->ZoomSteps != null
+                ? t : null;
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct State
@@ -141,16 +191,67 @@ internal static unsafe class MapNative
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<MarkerRow*, uint, uint*, ulong*, int> Rows;
+        // v2 (0.2.0-dev.32.13, lane gel-native-map): check Header.Size first (MarkersV2Size)
+        public delegate* unmanaged[Cdecl]<ulong, GameRule*, uint, int> SetGameRules;
+        public delegate* unmanaged[Cdecl]<GameRow*, uint, uint*, ulong*, int> GameRows;
+    }
+
+    public const int MarkersRulesMax = 256;
+    public const uint GameRowRemoved = 1, GameRowRetyped = 2, GameRowShown = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameRule
+    {
+        public uint Size, Action, Type, Value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameRow
+    {
+        public uint Size, Type, ShownType, Visibility, Flags, LocaId;
+        public double X, Y, Z;
+    }
+
+    /// <summary>kiln.markers.map's table size with its v2 members.</summary>
+    public static readonly int MarkersV2Size = sizeof(MarkersTable);
+
+    /// <summary>kiln.markers.map's table when it has v2, else null.</summary>
+    public static MarkersTable* M2
+    {
+        get
+        {
+            var t = Markers;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= MarkersV2Size && t->SetGameRules != null &&
+                   t->GameRows != null
+                ? t : null;
+        }
     }
 
     private static Table* _table;
     private static MarkersTable* _markers;
 
-    /// <summary>kiln.map's table (header.size covers v1), or null. Looked up again while it is missing.</summary>
-    public static Table* T => _table != null ? _table : (_table = Services.Get<Table>(Service, Version));
+    // the v1 tables: the lookups take any table that has v1 (T2, T3 and M2 check header.size before reading a later member)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableV1
+    {
+        public ServiceHeader Header;
+        public nint ReadView;
+    }
 
-    /// <summary>kiln.markers.map's table, or null (no kiln-markers.dll, a dedicated server).</summary>
-    public static MarkersTable* Markers => _markers != null ? _markers : (_markers = Services.Get<MarkersTable>(MarkersService, MarkersVersion));
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MarkersTableV1
+    {
+        public ServiceHeader Header;
+        public nint Rows;
+    }
+
+    /// <summary>kiln.map's table (header.size covers v1), or null. Looked up again while it is missing.</summary>
+    public static Table* T => _table != null ? _table : (_table = (Table*)Services.Get<TableV1>(Service, Version));
+
+    /// <summary>kiln.markers.map's table (header.size covers v1), or null (no kiln-markers.dll, a dedicated server).</summary>
+    public static MarkersTable* Markers => _markers != null
+        ? _markers
+        : (_markers = (MarkersTable*)Services.Get<MarkersTableV1>(MarkersService, MarkersVersion));
 
     /// <summary>Tests: the view and marker rows to answer with instead of the native tables (null = native).</summary>
     internal static Func<MapViewData?>? ViewOverride;
