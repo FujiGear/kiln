@@ -152,8 +152,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_base_count.h:65-71",
-        "native/services/rules/base_count.cpp:359-373",
-        "native/services/rules/base_count.cpp:375-414"
+        "native/services/rules/base_count.cpp:360-374",
+        "native/services/rules/base_count.cpp:376-415"
       ],
       "confidence": "checked",
       "note": "set() refuses (KILN_ERR_UNAVAILABLE) while rules.base_count cannot work here; that row carries its write (class 4). state() reads ServerProgressSystem's Flame level and calls the game's altar limit (limits/AltarLimit), both reads."
@@ -188,7 +188,7 @@
             "rules/basecount.level",
             "rules/basecount.slots"
           ],
-          "at": "native/services/rules/base_count.cpp:281-308"
+          "at": "native/services/rules/base_count.cpp:282-309"
         }
       ],
       "api": [
@@ -199,10 +199,10 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules-base-count.json:6-51",
-        "native/services/rules/base_count.cpp:63-76",
-        "native/services/rules/base_count.cpp:156-188",
-        "native/services/rules/base_count.cpp:253-274",
-        "native/services/rules/base_count.cpp:281-308"
+        "native/services/rules/base_count.cpp:64-77",
+        "native/services/rules/base_count.cpp:157-189",
+        "native/services/rules/base_count.cpp:254-275",
+        "native/services/rules/base_count.cpp:282-309"
       ],
       "note": "The count is made again in every server step and is not saved, so a world's load needs nothing. Every check that refuses an altar (the build cursor, the placement, a reclaim) and the replicated NetworkServerProgress read it after home_base_count; the placement adds the bases system's non-empty reservation slots, so the room keeps altars + pending placements within the 16 structures (docs/re/build.md section 14). Host-tested (base_count_test); not run in a game or a lab yet."
     },

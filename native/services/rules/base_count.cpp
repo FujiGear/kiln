@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.rules.base_count: named Flame Altars taken back off the game's own per-step altar count, within the room under its base structures)
 // kiln.rules.base_count (native/core/abi/services/kiln_base_count.h): Flame Altars left out of the game's own altar
 // count, for altar classes (managed Kiln.Rules, AltarClass.Uncounted). The game's side: docs/re/build.md section 14.
 //

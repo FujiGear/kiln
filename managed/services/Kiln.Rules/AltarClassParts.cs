@@ -20,7 +20,7 @@ namespace Kiln;
 /// <param name="Detail">Why it does not work, in words; empty when it does.</param>
 internal sealed record AltarBaseCount(uint State, int Limit, int Hard, int Room, string Detail)
 {
-    internal const uint Off = 0, Idle = 1, Pending = 2, Active = 3, Stopped = 4;
+    internal const uint Off = 0, Idle = 1, Pending = 2, Active = 3, Stopped = 4;  // KILN_BASE_COUNT_*. kiln-game-value: not a game value: Kiln's own C ABI states (kiln_base_count.h)
 
     /// <summary>It leaves named altars out (now, or from the server world's next Pre).</summary>
     internal bool Works => State is Idle or Pending or Active;
