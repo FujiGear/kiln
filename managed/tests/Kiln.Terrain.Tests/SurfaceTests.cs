@@ -190,3 +190,108 @@ public sealed class SurfaceTests
         Assert.Equal(0, FakeBuildTable.Commits);
     }
 }
+
+[Collection(nameof(BuildGuardTests))]
+public sealed class SurfaceReviewTests
+{
+    private static KilnHarness Start()
+    {
+        FakeBuildTable.Use();
+        var kiln = new KilnHarness();
+        kiln.Capabilities.Override("build.read", true);
+        kiln.Step(2);
+        FakeBuildTable.Reset();
+        return kiln;
+    }
+
+    private static BuildBlockKind KindOf(Voxel v) => v.IsBuilding ? BuildBlockKind.Building :
+        v.Material != 0 && !v.IsAir ? BuildBlockKind.Terrain : BuildBlockKind.Air;
+
+    [Fact]
+    public void Non_cubic_box_faces_match_a_brute_force_scan_including_every_neighbour_slab()
+    {
+        using var kiln = Start();
+        var box = new CellBox(60, 98, 70, 3, 4, 5);                    // straddles the fake ground at y = 100
+        var halo = new CellBox(box.X - 1, box.Y - 1, box.Z - 1, box.SizeX + 2, box.SizeY + 2, box.SizeZ + 2);
+        var random = new Random(32_16);
+        var world = new Voxel[halo.Count];
+        for (var i = 0; i < world.Length; i++)
+            world[i] = random.Next(5) switch
+            {
+                0 => default,
+                1 => Voxel.Of((byte)random.Next(1, 4), 0),           // zero-fill terrain reads as air
+                2 => Voxel.Of((byte)random.Next(1, 4), (byte)random.Next(1, 256)),
+                3 => Voxel.Of((byte)random.Next(128, 131), 0),       // zero-paint building block
+                _ => Voxel.Of(2),
+            };
+        kiln.Run(() => Build.Write(halo, world, new() { Journal = false }));
+        Voxel At(int x, int y, int z) => world[halo.Index(x - halo.X, y - halo.Y, z - halo.Z)];
+
+        BuildSurfaceFace[] Expected(BuildSurfaceMask mask)
+        {
+            var faces = new List<BuildSurfaceFace>();
+            for (var z = box.Z; z < box.Z + box.SizeZ; z++)
+            for (var y = box.Y; y < box.Y + box.SizeY; y++)
+            for (var x = box.X; x < box.X + box.SizeX; x++)
+            {
+                var cell = At(x, y, z);
+                var kind = KindOf(cell);
+                if ((mask.Classes & (BuildSurfaceClasses)(1 << (int)kind)) == 0) continue;
+                if (mask.Materials.Count > 0 && !mask.Materials.Contains(cell.Material)) continue;
+                Voxel[] around = [At(x - 1, y, z), At(x + 1, y, z), At(x, y - 1, z), At(x, y + 1, z), At(x, y, z - 1), At(x, y, z + 1)];
+                if (mask.SurfaceOnly && kind == BuildBlockKind.Air && around.All(n => KindOf(n) != BuildBlockKind.Air)) continue;
+                for (var d = 0; d < 6; d++)
+                    if ((kind == BuildBlockKind.Air) != (KindOf(around[d]) == BuildBlockKind.Air))
+                        faces.Add(new(new(x, y, z), (BuildFaceDirection)d, cell.Material, kind));
+            }
+            return faces.ToArray();
+        }
+
+        BuildSurfaceMask[] masks =
+        [
+            new(), new() { Classes = BuildSurfaceClasses.All }, new() { Classes = BuildSurfaceClasses.Air },
+            new() { Classes = BuildSurfaceClasses.Air, SurfaceOnly = true }, new() { Classes = BuildSurfaceClasses.Building },
+            new() { Materials = [2, 129], SurfaceOnly = true },
+        ];
+        foreach (var mask in masks)
+        {
+            var expected = Expected(mask);
+            var surface = kiln.Run(() => Build.Surface(box, mask));
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, surface.Faces);
+            Assert.Equal(expected.Length, surface.TotalFaces);
+            Assert.Equal(expected, surface.Pages(200).SelectMany(p => BuildSurfacePage.Decode(p).Faces));
+        }
+        // every slab took part: faces toward each of the six outside neighbours exist for the default mask
+        var outward = Expected(new()).Where(f =>
+            (f.Direction == BuildFaceDirection.NegativeX && f.Cell.X == box.X) || (f.Direction == BuildFaceDirection.PositiveX && f.Cell.X == box.X + box.SizeX - 1) ||
+            (f.Direction == BuildFaceDirection.NegativeY && f.Cell.Y == box.Y) || (f.Direction == BuildFaceDirection.PositiveY && f.Cell.Y == box.Y + box.SizeY - 1) ||
+            (f.Direction == BuildFaceDirection.NegativeZ && f.Cell.Z == box.Z) || (f.Direction == BuildFaceDirection.PositiveZ && f.Cell.Z == box.Z + box.SizeZ - 1));
+        Assert.Equal(6, outward.Select(f => f.Direction).Distinct().Count());
+    }
+
+    [Fact]
+    public void Page_size_is_refused_when_called_not_when_enumerated()
+    {
+        using var kiln = Start();
+        var surface = kiln.Run(() => Build.Surface(new CellBox(64, 104, 64, 1, 1, 1), new()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => surface.Pages(53));
+    }
+
+    [Fact]
+    public void Mutated_pages_decode_or_throw_only_argument_exceptions()
+    {
+        using var kiln = Start();
+        var box = new CellBox(64, 98, 64, 4, 4, 4);
+        var page = kiln.Run(() => Build.Surface(box, new() { Classes = BuildSurfaceClasses.All })).Pages(400).First();
+        var random = new Random(7);
+        for (var i = 0; i < 5_000; i++)
+        {
+            var bytes = (byte[])page.Clone();
+            for (var k = random.Next(1, 4); k > 0; k--) bytes[random.Next(bytes.Length)] = (byte)random.Next(256);
+            var cut = random.Next(8) == 0 ? random.Next(bytes.Length) : bytes.Length;
+            try { BuildSurfacePage.Decode(bytes.AsSpan(0, cut)); }
+            catch (ArgumentException) { }
+        }
+    }
+}

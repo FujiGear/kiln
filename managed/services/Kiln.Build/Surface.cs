@@ -86,9 +86,14 @@ public sealed class BuildSurface
     [AnyThread]
     public IEnumerable<byte[]> Pages(int maxPageBytes = 60_000)
     {
+        // checked here, at the call, not at the first MoveNext of the lazy sequence
         if (maxPageBytes < BuildSurfacePage.HeaderBytes + BuildSurfacePage.FaceBytes)
             throw new ArgumentOutOfRangeException(nameof(maxPageBytes), "a surface page needs at least 54 bytes");
-        var perPage = (maxPageBytes - BuildSurfacePage.HeaderBytes) / BuildSurfacePage.FaceBytes;
+        return Encode((maxPageBytes - BuildSurfacePage.HeaderBytes) / BuildSurfacePage.FaceBytes);
+    }
+
+    private IEnumerable<byte[]> Encode(int perPage)
+    {
         var offset = 0;
         do
         {
