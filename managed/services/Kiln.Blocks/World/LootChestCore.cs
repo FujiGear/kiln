@@ -682,7 +682,7 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
             Filling = r.Fill is not null,
             LastFill = At(r.LastFill),
             EmptySince = At(r.EmptySince),
-            RefillDue = r.Due > 0 ? At(r.Due) : r.Force || (r.Fills == 0 && r.Policy.HasLoot) ? DateTimeOffset.FromUnixTimeSeconds(world.Now) : null,
+            RefillDue = r.Due > 0 ? At(r.Due) : r.Force || (r.Fills == 0 && r.Policy.HasLoot) ? At(world.Now) : null,
         };
     }
 

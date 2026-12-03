@@ -126,11 +126,12 @@ internal static class LootChestRuntime
         _tick ??= BlocksBridge.AddTick("kiln blocks loot chests", OnTick);
     }
 
-    // The first LootChests call: kiln.saves is started when nothing has (the records must be found again after a restart).
+    // The first LootChests call on the tick thread: kiln.saves is started when nothing has (the records must be found again
+    // after a restart). Taking up the records sets protections: never from another thread (Available there only reads).
     private static void Start()
     {
         Boot();
-        if (!_registered && Side() != LootChestSide.Joined) Register(ServiceEntityData.Ensure());
+        if (!_registered && Game.IsTickThread && Side() != LootChestSide.Joined) Register(ServiceEntityData.Ensure());
     }
 
     private static void Register(ServiceEntityData.IStore? store)

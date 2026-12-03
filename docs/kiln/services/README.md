@@ -47,6 +47,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [npcs.md](npcs.md) | Friendly NPCs and quests in the game's own UI |
 | [npc-speech.md](npc-speech.md) | kiln.npcspeech / Kiln.Npcs: a mod's lines in the game's speech bubble over a friendly NPC (`Npcs.Say`, `Npcs.Speech` Suppress / Replace), host-decided, shown by Kiln clients (since 0.2.0-dev.31.16, mod API 0.2.23); since 0.2.0-dev.32 picks per greeting, farewells, the dialogue menu's own line, replies and talk-page topics (`Npcs.Farewells`, `MenuLine`, `MenuSay`, `Topics`) Guide: [modding/npc-dialogue.md](../modding/npc-dialogue.md). |
 | [notices.md](notices.md) | Notices: short messages on a player's screen from the server, Kiln's toast (solo, co-op host and joined Kiln players; chat for the others; since 0.2.0-dev.31.33, mod API 0.2.30) |
+| [loot-chests.md](loot-chests.md) | Loot chests (Kiln.Blocks): one chest instance filled from a policy of its own (loot table or entries, slots, gear level and rarest rarity, refill timer) and optionally locked behind an item the server takes once per unlock; kept with the chest in the world's data (since 0.2.0-dev.32.16) |
 | [survivors.md](survivors.md) | kiln.survivors: recruit roster survivors, give their summon tool, summon them into a base, assign beds (since 0.2.0-dev.31) |
 | [pacing.md](pacing.md) | kiln.pacing: where the game waits, and its task pools |
 | [player-state.md](player-state.md) | Player state and actions |

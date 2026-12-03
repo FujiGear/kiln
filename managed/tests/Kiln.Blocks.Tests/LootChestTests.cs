@@ -462,7 +462,7 @@ public sealed class LootChestTests
                     Assert.Equal(-1, s.Rarity);
                 }
         }
-        var all = LootChestCore.Choose(p with { Slots = 0, MaxRarity = -1 }, rolled, new Random(1));
+        var all = LootChestCore.Choose(new LootChestRecord.PolicyData { GearLevel = 15 }, rolled, new Random(1));
         Assert.Equal(5, all.Count);
         Assert.All(all, s => Assert.Equal(-1, s.Rarity));
     }
