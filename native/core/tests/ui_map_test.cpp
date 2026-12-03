@@ -28,6 +28,7 @@
 #include "../src/services/ui_native_tints.cpp"
 #include "../src/services/ui_native_chest.cpp"
 #include "../src/services/ui_map.cpp"
+#include "../src/services/ui_map_native.cpp"
 
 using namespace kiln::uivalues;
 
@@ -494,6 +495,7 @@ void unmeasured_layout() {
 }
 
 #include "ui_map_control_test.inc"
+#include "ui_map_native_test.inc"
 
 int main() {
     fake::install();
@@ -505,6 +507,7 @@ int main() {
     unmeasured_layout();
     install_on_the_ui_tick();
     ctl::run();
+    nat::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

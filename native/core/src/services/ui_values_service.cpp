@@ -472,6 +472,19 @@ bool call_map_focus(uintptr_t fn, uintptr_t view, const float* point, bool curso
         return false;
     }
 }
+// kiln.map v3: the game's discover (the next of kiln.map's innermost link on it) for a reveal, from that link.
+using FogDiscoverFn = void (*)(void* fow, const float* xz, float range);
+bool call_fog(uintptr_t fn, uintptr_t fow, const float* xz, float range) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<FogDiscoverFn>(fn)(reinterpret_cast<void*>(fow), xz, range);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.map: the game's discover", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
 bool call_map_done(KilnMapDoneFn fn, const KilnMapResult* r, void* user) {
     crash::Capture cap{};
     unsigned long code = 0;
@@ -741,6 +754,7 @@ void wire() {
     e.call_map_toggle = &call_map_toggle;
     e.call_map_done = &call_map_done;
     e.call_map_focus = &call_map_focus;
+    e.call_fog = &call_fog;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };

@@ -276,9 +276,9 @@ void reset() {
 void abi_and_availability() {
     reset();
     const KilnMapApi* t = map_table();
-    CHECK(t->header.version == 2 && t->header.size >= offsetof(KilnMapApi, request) + sizeof(void*) && t->state &&
+    CHECK(t->header.version >= 2 && t->header.size >= offsetof(KilnMapApi, request) + sizeof(void*) && t->state &&
               t->request,
-          "the table is v2 with state and request at its tail");
+          "the table is v2 (or later) with state and request");
     CHECK(t->state(nullptr) == KILN_ERR_INVALID_ARGUMENT, "state(null) is an invalid argument");
     KilnResult rc;
     KilnMapState s = state_now(&rc);
