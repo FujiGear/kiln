@@ -309,7 +309,11 @@ local servers). It holds the shared admin session while the server runs.
   mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
   ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
   It is restored only with the server stopped, file by file and all or nothing, after a backup of what it replaces
-  (listed as `before-restore-<stamp>`).
+  (listed as `before-restore-<stamp>`). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
+  `<server>/kiln/backups/new-build/<stamp>-<build>/`, made by Kiln's core at the first start of a server build it has no
+  verified record of, whoever started the server
+  ([dedicated-servers.md](../dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)),
+  restored the same way (what it replaces is listed as `new-build-before-restore-<stamp>`).
 - **modpack**: [modpacks.md](modpacks.md).
 - **admin/**: the admin pages over `AdminHub` ([admin-pages.md](admin-pages.md)).
 

@@ -422,6 +422,41 @@ refused with a line that says so, and a restore that finds the server running ag
 Kiln's mods load again (a Kiln update that verifies the build, or the policy back to `ask`), or the world loses them
 again.
 
+### A new game version's first start backs up the world first (0.2.0-dev.32.14)
+
+The first time the server starts a build Kiln has no verified record of (a game update Kiln does not know yet), Kiln
+itself copies the world before anything of Kiln's or of a mod touches the game: under policy `ask` (the default, where
+Kiln warns and continues with its mods), `any` and `verified-only` alike, and whoever started the server (the launcher,
+`kilnctl`, a rented host's panel, the exe run directly). Kiln's mods on an unknown build are where a save can go wrong (a
+field that moved in the update), so this copy is from before the first such session.
+
+- **What:** the savegame folder (`saveDirectory` in `enshrouded_server.json`, all of it) and Kiln's records of the
+  server's worlds (`kiln/data/worlds`, `kiln/data/worldtables/worlds`, `kiln/data/kiln.build/regions`,
+  `kiln/data/kiln.terrain`), each file with its checksum. The originals are only read: nothing is moved, changed or deleted.
+- **Where:** in the server folder, `kiln/backups/new-build/<UTC time>-<build>/` (the format of the backups above). The
+  server's log (`kiln/logs/kiln.log`) says where, in a line starting `save backup:`:
+
+```
+save backup: the first start of game build 1a2b3c4d5e6f (Kiln has no verified record of it): copied 42 files (18.2 MiB) of the saves and Kiln's world records to Z:\srv\enshrouded\kiln\backups\new-build\20261204T120000Z-1a2b3c4d5e6f before any hook; the launcher's Backups list has it ("before a new game version")
+```
+
+- **When:** once per server build (`kiln/backups/new-build/builds/<exe sha256>.json` marks it; delete that file to back
+  up the build again at its next start).
+- **How many and how big** (`kiln.json` `"new_build_backup"`, also in the `"server"` section): the newest 3 (`"keep"`,
+  1 to 50) are kept; a copy bigger than 4096 MiB (`"max_mib"`) is not made, and none is made unless 2 GiB stay free on
+  that disk afterwards (the server's own saves need room). The log line says which, as a warning; not enough room tries
+  again at the next start, too big does not (back the world up yourself, or raise `max_mib` and delete the build's marker).
+  `"enabled": false` turns it off.
+- **If it fails** (a file it cannot read, a full disk), the log line says why as an error, `kiln/state/boot.json` lists
+  it among its errors, and the server starts all the same: a Kiln that stayed idle would load the world without its
+  mods, which loses their blocks and items. The next start tries again.
+
+**To restore** one, with the server stopped: in the Kiln Launcher, the server's Backups page lists it as "before a new
+game version" (named `new-build-<UTC time>-<build>`); Restore checks every file, backs up what it is about to replace into
+the same folder (listed as `new-build-before-restore-<UTC time>`), then puts the files back all together or not at all.
+By hand: stop the server and copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
+`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into the four `kiln/data` folders, replacing the files there.
+
 Players' games are separate: their Kiln needs to know their game build too. Players with the launcher get that from
 Kiln updates in the launcher.
 
