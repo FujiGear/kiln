@@ -101,17 +101,28 @@ enum {
  *   resource service's own index (ShroudForge's guarded write, another DLL) still writes there. kiln.assets carries such
  *   later changes of the game's copy into the served bytes: it compares the game's copy with what it held at the last
  *   look, word by word (8 bytes, from the resource's start), every 250 ms, and writes the changed bytes of each changed
- *   word into the served copy with one aligned 8-byte store (a reader sees the old word or the new one). A word that a
- *   Kiln layer changed (the served bytes differed from the game's copy when the key was first served, or a later put of
- *   the key changed it from the copy served before it) keeps Kiln's value: Kiln's edit wins, and kiln.log says so once
- *   per word. Only complete 8-byte words below both sizes are carried; a partial trailing word is left alone.
- *   Bytes past the game copy's size are the layers' own and are never carried into. A game copy that moved (loaded
- *   again), changed handle or changed size ends carrying for the key, as does a game copy over 64 MiB.
+ *   word into the served copy with one aligned 8-byte store (a reader sees the old word or the new one).
+ *  Only numeric scalars are carried: the bytes the resource's type (kiln.types) marks as a bool, integer, float, enum or
+ *   flag set at the same place in both copies (blob arrays, optionals and variants followed through each copy's own
+ *   headers). Offsets, counts, strings, GUIDs, references and padding never are, so a carried resource never points at
+ *   anything new. A blob header of the game's copy that changes ends carrying for the key. Without kiln.types for the
+ *   type, only ranges a Kiln service declared scalar are carried (today kiln.players' knowledge reward amounts).
+ *  A word that a Kiln layer changed keeps Kiln's value: Kiln's edit wins, and kiln.log says so once per word. The first
+ *   serve claims what differs from the game's copy. A later put claims only the words its layer changed from the copy it
+ *   composed from: the served copy it read on the same thread (resource_data / resource_read) before the put, else the
+ *   copy served at the put. A word the put left as that copy had it claims nothing and takes the value served now (a
+ *   carry between the read and the put stays); a word edited back to the game's value is released. Only complete 8-byte
+ *   words below both sizes are carried; a partial trailing word is left alone. Bytes past the game copy's size are the
+ *   layers' own and are never carried into. A game copy that moved (loaded again), changed handle or changed size ends
+ *   carrying for the key, as does a game copy over 64 MiB, a resource with over 4 MiB of scalar bytes, or one that would
+ *   take the carried scalar bytes of all keys over 8 MiB (each logged). A pass reads at most 1 MiB of the game's copies.
+ *  Carrying stops while no world runs: a stopping server or client world and the process's exit wait for the reads in
+ *   flight (at most 250 ms); no game copy is read again until a world starts.
  *  Every live item of the key must carry the bit: a put of the key without it ends carrying for that key for the
  *   process (kiln.log says so). A mod's own replacement of a resource (assets.json, a managed Override, a Gate override)
  *   does not carry it: its bytes are the mod's, not the game's with edits.
- *  status() lists the carried keys ("carried"). Since 0.2.0-dev.32.14 loaded_scalar_compare_exchange writes into the
- *   served copy of such a key too (below). */
+ *  status() lists the carried keys ("carried", with their scalar bytes) and the state ("carryState"). Since
+ *   0.2.0-dev.32.14 loaded_scalar_compare_exchange writes into the served copy of such a key too (below). */
 
 /* KILN_ASSET_PUT_PIN (appended in dev.26; an older kiln.assets ignores the bit and puts as usual).
  *  Who: native services only, for a resource the process must not see change once a service has built it. Today one
@@ -437,8 +448,10 @@ typedef struct KilnAssetsApi {
      *                                                 KILN_ASSET_PUT_GAME_LAYOUT is written instead, in the
      *                                                 served copy the game reads (expected_full: those bytes,
      *                                                 as loaded_snapshot gives them; no engine gate: Kiln's
-     *                                                 memory), but a scalar in a word a Kiln layer changed
-     *                                                 or past the game copy's size stays NOT_WRITABLE        KILN_ECS_ERR_NOT_WRITABLE
+     *                                                 memory), but a scalar in a word a Kiln layer changed,
+     *                                                 past the game copy's size or not a carried numeric
+     *                                                 scalar stays NOT_WRITABLE; while carrying is stopped
+     *                                                 (no world) or the session changed: STALE (WHY_REF)    KILN_ECS_ERR_NOT_WRITABLE
      *   NOT_WRITABLE (WHY_SIZE)                       resource_size is over the profile's resource limit    KILN_ECS_ERR_NOT_WRITABLE
      *   UNAVAILABLE (WHY_NO_PROFILE, WHY_NOT_SERVER_WORLD, WHY_NO_WORLD, WHY_GATE, WHY_FAULT)
      *                                                 no exact profile or content-worker layout, not the

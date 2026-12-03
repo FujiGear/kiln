@@ -877,6 +877,7 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
             if (const Served* sv = v->key(k)) {
                 if (out_len) *out_len = sv->size;
                 if (cap < sv->size) return KILN_ERR_BUFFER_TOO_SMALL;
+                carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
                 std::memcpy(buffer, sv->data, sv->size);
                 return KILN_OK;
             }
@@ -905,6 +906,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
         ReadGuard g;
         if (const ResView* v = g_res.load(std::memory_order_acquire))
             if (const Served* sv = v->key(k)) {
+                carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
                 *ptr = sv->data;  // the bytes are never freed
                 *len = sv->size;
                 return KILN_OK;

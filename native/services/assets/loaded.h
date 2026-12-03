@@ -73,9 +73,11 @@ struct Source {
     void (*new_keys)(void* user, std::uint32_t type, std::vector<KilnAssetKey>* out) = nullptr;
     // A served key kiln.assets keeps in step with the game's copy (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14):
     // one scalar compare-exchange in the served copy the game reads, which must be `expected_full` (size bytes) with
-    // `expected` at offset (no engine gate: Kiln's own memory). NULL or kNotCarried: the key is not such a copy.
+    // `expected` at offset (no engine gate: Kiln's own memory), while the server world's session is still expected_session
+    // (checked again under kiln.assets' lock). NULL or kNotCarried: the key is not such a copy.
     int (*served_exchange)(void* user, const KilnAssetKey& key, const void* expected_full, std::size_t size, std::size_t offset,
-                           std::uint32_t width, std::uint64_t expected, std::uint64_t desired, std::uint64_t* observed) = nullptr;
+                           std::uint32_t width, std::uint64_t expected, std::uint64_t desired, std::uint64_t* observed,
+                           std::uint64_t expected_session) = nullptr;
 
     // ---- the scalar compare-exchange (loaded_scalar_compare_exchange) ----
     // The server world's session now (kiln.world game_world_session(KILN_WORLD_SERVER)), 0 without one.
@@ -101,7 +103,8 @@ enum ServedExchange : int {
     kNotCarried = 0,  // not a copy kiln.assets keeps in step: NOT_WRITABLE (WHY_NOT_PLAIN), as before 0.2.0-dev.32.14
     kWritten = 1,     // the scalar is `desired` in the served copy
     kConflict = 2,    // the served copy or the scalar is not the expected one (*observed: the scalar now)
-    kRefused = 3,     // a word a Kiln layer set (Kiln's value stays), or past the game copy's size: NOT_WRITABLE (WHY_NOT_PLAIN)
+    kRefused = 3,     // a word a Kiln layer set (Kiln's value stays), or no carried numeric scalar: NOT_WRITABLE (WHY_NOT_PLAIN)
+    kStale = 4,       // the session ended (or carrying paused) while the write waited: STALE (WHY_REF), nothing written
 };
 
 // ShroudForge's ScalarDataProtection state (the caller's, on its stack).

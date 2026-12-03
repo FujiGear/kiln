@@ -203,14 +203,16 @@ void served_new_keys(void*, std::uint32_t type, std::vector<KilnAssetKey>* out) 
 
 // A served key kiln.assets keeps in step with the game's copy: the scalar in the copy the game reads (carry.cpp).
 int served_exchange(void*, const KilnAssetKey& key, const void* expected_full, std::size_t size, std::size_t offset, std::uint32_t width,
-                    std::uint64_t expected, std::uint64_t desired, std::uint64_t* observed) {
+                    std::uint64_t expected, std::uint64_t desired, std::uint64_t* observed, std::uint64_t expected_session) {
     Key k;
     std::memcpy(k.g, key.guid, 16);
     k.type = key.type;
     k.part = key.part;
-    switch (carry_exchange(k, expected_full, size, offset, width, expected, desired, observed)) {
+    // the session is read again under kiln.assets' lock: a write that waited for it across a world's end writes nothing
+    switch (carry_exchange(k, expected_full, size, offset, width, expected, desired, observed, &server_session, nullptr, expected_session)) {
         case CarryWrite::written: return loaded::kWritten;
         case CarryWrite::conflict: return loaded::kConflict;
+        case CarryWrite::stale: return loaded::kStale;
         case CarryWrite::kiln_word:
         case CarryWrite::outside: return loaded::kRefused;
         default: return loaded::kNotCarried;

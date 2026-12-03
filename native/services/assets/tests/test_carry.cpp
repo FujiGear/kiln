@@ -10,9 +10,59 @@
 #include "test_store.cpp"
 #undef main
 
+#include <chrono>
+#include <memory>
+#include <thread>
+
+#include "services/kiln_types.h"
+
 namespace {
 
-constexpr uint32_t kCarryType = 0x0badc0deu;  // a made-up type: the store does not look at it
+// kiln.types, faked: a few types, enough for the maps carry.cpp builds (a type is a FakeType behind the opaque pointer).
+struct FakeType {
+    KilnTypeInfo info{};
+    std::vector<KilnTypeField> fields;
+    std::string name;
+};
+std::vector<std::unique_ptr<FakeType>> g_fake_type_list;
+std::unordered_map<uint32_t, const FakeType*> g_fake_type_hash;
+const KilnType* kt(const FakeType* t) { return reinterpret_cast<const KilnType*>(t); }
+const FakeType* fake_type(uint32_t kind, uint32_t size, const FakeType* inner, const char* name, uint32_t hash = 0,
+                          std::vector<std::pair<uint64_t, const FakeType*>> fields = {}) {
+    auto t = std::make_unique<FakeType>();
+    t->name = name;
+    t->info.size = sizeof t->info;
+    t->info.kind = static_cast<uint8_t>(kind);
+    t->info.type_size = size;
+    t->info.hash = hash;
+    t->info.inner = kt(inner);
+    t->info.field_count = static_cast<uint32_t>(fields.size());
+    for (const auto& [offset, type] : fields) t->fields.push_back(KilnTypeField{KilnStr{"f", 1}, kt(type), offset});
+    t->info.qualified_name = KilnStr{t->name.c_str(), t->name.size()};
+    t->info.name = t->info.qualified_name;
+    if (hash) g_fake_type_hash[hash] = t.get();
+    g_fake_type_list.push_back(std::move(t));
+    return g_fake_type_list.back().get();
+}
+const KilnType* KILN_CALL fake_type_by_hash(uint32_t hash) {
+    const auto it = g_fake_type_hash.find(hash);
+    return it == g_fake_type_hash.end() ? nullptr : kt(it->second);
+}
+KilnResult KILN_CALL fake_type_info(const KilnType* type, KilnTypeInfo* out) {
+    if (!type || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = reinterpret_cast<const FakeType*>(type)->info;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_type_field(const KilnType* type, uint32_t index, KilnTypeField* out) {
+    const auto* t = reinterpret_cast<const FakeType*>(type);
+    if (!t || !out || index >= t->fields.size()) return KILN_ERR_NOT_FOUND;
+    *out = t->fields[index];
+    return KILN_OK;
+}
+
+constexpr uint32_t kCarryType = 0x0badc0deu;  // a made-up type: kiln.types (faked) maps it as bytes, every one a scalar
+constexpr uint32_t kRootType = 0x5ca1ab1eu;   // test::Root (below): scalars, a blob array of rewards, a GUID, padding
+constexpr uint32_t kNoType = 0x0000beefu;     // a type kiln.types does not know
 constexpr uint32_t kKnowHandle = 300, kPlainHandle = 301, kSpareHandle = 302;
 
 std::string pattern(size_t n, char base) {  // distinct bytes, longer than any small-string buffer
@@ -38,8 +88,16 @@ uint64_t bits_at(const std::string& s, size_t offset, uint32_t width) {
     std::memcpy(&v, s.data() + offset, width);
     return v;
 }
-CarryWrite exchange(const Key& k, const std::string& expected_full, size_t offset, uint32_t width, uint64_t desired, uint64_t* observed) {
-    return carry_exchange(k, expected_full.data(), expected_full.size(), offset, width, bits_at(expected_full, offset, width), desired, observed);
+uint64_t g_test_session = 1;
+uint64_t test_session(void*) { return g_test_session; }
+CarryWrite exchange(const Key& k, const std::string& expected_full, size_t offset, uint32_t width, uint64_t desired, uint64_t* observed,
+                    uint64_t expected_session = 1) {
+    return carry_exchange(k, expected_full.data(), expected_full.size(), offset, width, bits_at(expected_full, offset, width), desired, observed,
+                          &test_session, nullptr, expected_session);
+}
+template <class T>
+void put_at(std::string& s, size_t at, T v) {
+    std::memcpy(&s[at], &v, sizeof v);
 }
 
 }  // namespace
@@ -51,6 +109,21 @@ int main() {
     g_api = &api;
     g_self = 1;
     g_S = 1;
+    // kiln.types: kCarryType is bytes (every one a numeric scalar); test::Root has fields of every kind carry.cpp tells apart
+    static KilnTypesApi types{};
+    types.header = {sizeof types, KILN_TYPES_VERSION};
+    types.type_by_hash = &fake_type_by_hash;
+    types.type_info = &fake_type_info;
+    types.type_field = &fake_type_field;
+    g_fake_types = &types;
+    const FakeType* u8 = fake_type(KILN_TYPE_U8, 1, nullptr, "uint8");
+    const FakeType* u32 = fake_type(KILN_TYPE_U32, 4, nullptr, "uint32");
+    const FakeType* f32 = fake_type(KILN_TYPE_F32, 4, nullptr, "float32");
+    const FakeType* guid = fake_type(KILN_TYPE_GUID, 16, nullptr, "keen::Guid");
+    fake_type(KILN_TYPE_STATIC_ARRAY, 1u << 26, u8, "test::Bytes", kCarryType);
+    const FakeType* reward = fake_type(KILN_TYPE_STRUCT, 8, nullptr, "test::Reward", 0, {{0, u32}, {4, u8}});
+    const FakeType* rewards = fake_type(KILN_TYPE_BLOB_ARRAY, 8, reward, "keen::BlobArray<test::Reward>");
+    fake_type(KILN_TYPE_STRUCT, 40, nullptr, "test::Root", kRootType, {{0, u32}, {4, u32}, {8, rewards}, {16, f32}, {20, guid}});
     on_resource_system_ready(1);
     const Key know = key("cb1eeb8b-1111-2222-3333-444444444444", kCarryType);
     const Key plain = key("cb1eeb8b-5555-6666-7777-888888888888", kCarryType);
@@ -251,6 +324,197 @@ int main() {
     game_bytes(equal_game)[8] = 'F';
     check(carry_poll() == 1 && served(equal_game)[8] == 'F', "re-putting the game's value releases the earlier claim");
     remove(content, equal_game);
+
+    // 10. A carry between a layer's read and its put (review: the claim race). The put is compared with what the read could
+    //     see: the stale unedited word is not claimed and takes the carried value; only the layer's own edit is claimed.
+    std::puts("-- 10: a carry between a layer's read and its put");
+    const Key compose_race = key("bb000001-1111-2222-3333-444444444444", kCarryType);
+    g_game[compose_race] = {320, pattern(32, 'A')};
+    put(content, compose_race, game_bytes(compose_race), layout);
+    std::string composition = served(compose_race);
+    composition[16] = 'K';  // the layer's only intended edit
+    game_bytes(compose_race)[8] = '1';
+    carry_poll();  // between the layer's read and put
+    put(quests, compose_race, composition, layout);
+    check(served(compose_race)[8] == '1', "the word the layer left as read takes the value carried since");
+    game_bytes(compose_race)[8] = '2';
+    carry_poll();
+    check(served(compose_race)[8] == '2' && served(compose_race)[16] == 'K',
+          "a carry between read and put must not claim the stale unedited word");
+    remove(quests, compose_race);
+    remove(content, compose_race);
+    // kiln.content's restart fields: the same layer reads its own served copy again and puts it again with one more edit
+    const Key reput = key("bb000003-1111-2222-3333-444444444444", kCarryType);
+    g_game[reput] = {322, pattern(32, 'A')};
+    std::string first = game_bytes(reput);
+    first[16] = 'K';
+    put(content, reput, first, layout);
+    std::string again = read(reput);  // resource_read opens the read too
+    game_bytes(reput)[8] = '1';
+    carry_poll();
+    again[24] = 'L';
+    put(content, reput, again, layout);
+    game_bytes(reput)[8] = '2';
+    game_bytes(reput)[16] = 'x';
+    game_bytes(reput)[24] = 'y';
+    carry_poll();
+    check(served(reput)[8] == '2' && served(reput)[16] == 'K' && served(reput)[24] == 'L',
+          "a re-put of the same layer claims its edits only; the word carried between its read and put stays the other writer's");
+    remove(content, reput);
+    // a layer that read on another thread: its read is the one compared with
+    const Key elsewhere = key("bb000004-1111-2222-3333-444444444444", kCarryType);
+    g_game[elsewhere] = {323, pattern(32, 'A')};
+    put(content, elsewhere, game_bytes(elsewhere), layout);
+    std::string theirs;
+    std::thread([&] { theirs = served(elsewhere); }).join();
+    theirs[16] = 'K';
+    game_bytes(elsewhere)[8] = '1';
+    carry_poll();
+    put(quests, elsewhere, theirs, layout);
+    game_bytes(elsewhere)[8] = '2';
+    carry_poll();
+    check(served(elsewhere)[8] == '2' && served(elsewhere)[16] == 'K', "a layer that read on another thread: its unedited word is not claimed either");
+    remove(quests, elsewhere);
+    remove(content, elsewhere);
+
+    // 11. Only numeric scalars are carried: kiln.types' map of the resource, in both copies.
+    std::puts("-- 11: only numeric scalars (kiln.types' map of the resource)");
+    std::string root(64, '\0');
+    std::memcpy(&root[0], "aaaabbbb", 8);  // a, b
+    put_at<int32_t>(root, 8, 32);           // rewards: a blob array at +8 + 32 = 40, 3 of them
+    put_at<uint32_t>(root, 12, 3);
+    std::memcpy(&root[16], "cccc", 4);                // c
+    std::memcpy(&root[20], "GGGGGGGGGGGGGGGG", 16);  // a GUID
+    std::memcpy(&root[36], "pppp", 4);                // padding
+    for (int i = 0; i < 3; ++i) std::memcpy(&root[40 + 8 * i], (std::string(4, static_cast<char>('I' + i)) + static_cast<char>('m' + i) + "qqq").data(), 8);
+    const Key typed = key("cc000001-1111-2222-3333-444444444444", kRootType);
+    g_game[typed] = {330, root};
+    put(content, typed, root, layout);
+    check(carry_status_json().find("\"scalarBytes\":27") != std::string::npos && carry_status_json().find("kiln.types test::Root") != std::string::npos,
+          "the map: a, b, c and each reward's id and amount (27 bytes), from kiln.types test::Root");
+    game_bytes(typed)[52] = 'M';  // reward 1's amount
+    game_bytes(typed)[53] = 'Q';  // reward 1's padding
+    game_bytes(typed)[16] = 'C';  // c
+    game_bytes(typed)[25] = 'g';  // the GUID
+    game_bytes(typed)[37] = 'P';  // padding
+    carry_poll();
+    std::string now_typed = served(typed);
+    check(now_typed[52] == 'M' && now_typed[16] == 'C', "numeric scalars are carried");
+    check(now_typed[53] == 'q' && now_typed[25] == 'G' && now_typed[37] == 'p', "padding and GUIDs are not, even in a word that is carried");
+    mark = g_log.size();
+    put_at<uint32_t>(game_bytes(typed), 12, 2);  // the game's copy's rewards count
+    check(carry_poll() == 0 && !carry_tracked(typed) && logged(mark, "no longer", "layout") && served(typed).substr(8, 8) == root.substr(8, 8),
+          "a blob header of the game's copy that changes is never carried, and ends carrying (logged)");
+    remove(content, typed);
+    // a layer moved the rewards past the game copy's end: their old place is read by nobody, so nothing is carried into it
+    const Key moved_table = key("cc000002-1111-2222-3333-444444444444", kRootType);
+    g_game[moved_table] = {331, root};
+    std::string moved_layer = root + std::string(24, '\0');
+    std::memcpy(&moved_layer[64], &root[40], 24);
+    put_at<int32_t>(moved_layer, 8, 64 - 8);
+    put(content, moved_table, moved_layer, layout);
+    game_bytes(moved_table)[44] = 'Z';  // reward 0's amount, at its old place
+    game_bytes(moved_table)[0] = 'A';
+    carry_poll();
+    check(served(moved_table)[44] == root[44] && served(moved_table)[68] == root[44] && served(moved_table)[0] == 'A',
+          "a table a layer moved: its old place is not carried into; the values both copies read are");
+    remove(content, moved_table);
+
+    // 12. kiln.types has no map of the type: only ranges a Kiln service declared scalar are carried.
+    std::puts("-- 12: no map: only declared ranges");
+    const Key bare = key("cc000003-1111-2222-3333-444444444444", kNoType);
+    g_game[bare] = {332, pattern(32, 'A')};
+    put(content, bare, game_bytes(bare), layout);
+    check(carry_tracked(bare) && carry_status_json().find("no ranges declared scalar") != std::string::npos,
+          "a resource kiln.types cannot map is tracked, nothing carried yet (status says why)");
+    game_bytes(bare)[9] = '1';
+    game_bytes(bare)[11] = '3';
+    check(carry_poll() == 0 && served(bare)[9] != '1', "nothing carried without a map");
+    check(carry_scalars(served_ptr(bare), 8, 2, 8, 2) == 1 && carry_scalars(game_bytes(bare).data(), 0, 1, 1, 1) == 0,
+          "carry_scalars declares ranges of a carried copy (1), of nothing else (0)");
+    game_bytes(bare)[17] = '2';
+    carry_poll();
+    check(served(bare)[9] == '1' && served(bare)[17] == '2' && served(bare)[11] != '3', "the declared bytes are carried, the rest of their words is not");
+    remove(content, bare);
+
+    // 13. Lifetime: a stopping world (or the exit) parks carrying; a park waits for a read in flight.
+    std::puts("-- 13: a stopping world parks carrying");
+    const Key life = key("cc000004-1111-2222-3333-444444444444", kCarryType);
+    g_game[life] = {333, pattern(32, 'A')};
+    put(content, life, game_bytes(life), layout);
+    carry_park("test: a world is stopping");
+    game_bytes(life)[8] = '1';
+    check(carry_poll() == 0 && carry_now(served_ptr(life), 8, 8) == 1 && served(life)[8] != '1', "parked: no pass and no carry_now reads the game's copy");
+    check(exchange(life, served(life), 24, 4, 7, &observed) == CarryWrite::stale, "parked: a scalar write answers stale");
+    carry_resume();
+    check(carry_poll() == 1 && served(life)[8] == '1', "a world starts: carrying goes on");
+    std::atomic<bool> parked_back{false};
+    bool park_waited = false;
+    std::thread parker;
+    game_bytes(life)[9] = '2';
+    g_fake_after_copy = [&] {
+        parker = std::thread([&] {
+            carry_park("test: a read in flight");
+            parked_back = true;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        park_waited = !parked_back.load();
+    };
+    carry_poll();
+    parker.join();
+    check(park_waited && parked_back && served(life)[9] == '2', "a park waits for the read of the game's copy in flight, then returns");
+    carry_resume();
+    const std::string snap = served(life);
+    g_test_session = 2;  // the session ended while the write waited for the lock
+    check(exchange(life, snap, 24, 4, 7, &observed, 1) == CarryWrite::stale && served(life) == snap, "a scalar write of an ended session: stale, nothing written");
+    g_test_session = 1;
+    remove(content, life);
+
+    // 14. Cost: at most 4 MiB of scalars per resource and 8 MiB in all; a pass reads at most 1 MiB; carry_now is not held up.
+    std::puts("-- 14: budgets");
+    const Key huge = key("cc000005-1111-2222-3333-444444444444", kCarryType);
+    g_game[huge] = {334, std::string(size_t{5} << 20, 'h')};
+    mark = g_log.size();
+    put(content, huge, game_bytes(huge), layout);
+    check(!carry_tracked(huge) && logged(mark, "4 MiB", "cc000005"), "a resource with more than 4 MiB of scalars is not carried (logged)");
+    remove(content, huge);
+    g_game.erase(huge);
+    const Key big1 = key("cc000006-1111-2222-3333-444444444444", kCarryType), big2 = key("cc000007-1111-2222-3333-444444444444", kCarryType),
+              big3 = key("cc000008-1111-2222-3333-444444444444", kCarryType);
+    g_game[big1] = {335, std::string(size_t{3} << 20, 'b')};
+    g_game[big2] = {336, std::string(size_t{3} << 20, 'c')};
+    g_game[big3] = {337, std::string(size_t{3} << 20, 'd')};
+    put(content, big1, game_bytes(big1), layout);
+    put(content, big2, game_bytes(big2), layout);
+    mark = g_log.size();
+    put(content, big3, game_bytes(big3), layout);
+    check(carry_tracked(big1) && carry_tracked(big2) && !carry_tracked(big3) && logged(mark, "8 MiB", "cc000008"),
+          "past 8 MiB of scalars in all, the next resource is not carried (logged)");
+    const size_t far = (size_t{5} << 19) + 8;  // 2.5 MiB in
+    game_bytes(big1)[8] = '1';
+    game_bytes(big1)[far] = '2';
+    game_bytes(big2)[16] = '3';
+    size_t most = 0;
+    for (int i = 0; i < 8; ++i) {
+        g_fake_copied = 0;
+        carry_poll();
+        most = std::max(most, g_fake_copied);
+    }
+    check(most <= (size_t{1} << 20) && served(big1)[8] == '1' && served(big1)[far] == '2' && served(big2)[16] == '3',
+          "a pass reads at most 1 MiB of the game's copies (" + std::to_string(most) + " bytes); round robin reaches every key");
+    const size_t there = (size_t{2} << 20) + 8;
+    game_bytes(big2)[there] = '4';
+    game_bytes(big1)[24] = '5';
+    bool now_carried = false;
+    g_fake_after_copy = [&] { now_carried = carry_now(served_ptr(big2), there, 8) == 1 && served(big2)[there] == '4'; };
+    carry_poll();
+    check(now_carried, "carry_now during a pass carries its own range at once (it never waits for the pass)");
+    for (int i = 0; i < 8; ++i) carry_poll();
+    check(served(big1)[24] == '5', "and the pass's own chunks are carried too");
+    remove(content, big1);
+    remove(content, big2);
+    remove(content, big3);
+    g_game.erase(big1), g_game.erase(big2), g_game.erase(big3);
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

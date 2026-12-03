@@ -81,6 +81,7 @@ KilnResult KILN_CALL observe_owner(KilnOwner, KilnOwnerRetiringFn fn, void* user
     *handle = 1;
     return KILN_OK;
 }
+const void* g_fake_types = nullptr;  // carry tests: kiln.types (the resources' type maps), else none
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     static const KilnHooksApi hooks = [] {
         KilnHooksApi t{};
@@ -88,6 +89,7 @@ const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
         t.subscribe_owner_retiring = &observe_owner;
         return t;
     }();
+    if (std::string_view(name.ptr, name.len) == "kiln.types") return g_fake_types;
     return std::string_view(name.ptr, name.len) == KILN_HOOKS_SERVICE ? &hooks : nullptr;
 }
 bool resources_on() { return true; }
@@ -151,9 +153,11 @@ std::vector<std::string> g_fake_containers;
 int g_fake_lazy_asks = 0, g_fake_resident_asks = 0;  // game_blob_find calls that may / may not ask the game's accessor
 bool g_fake_copy_faults = false;                      // the game's resident bytes cannot be read (moved, unmapped)
 std::function<void()> g_fake_after_copy;  // carry tests: interleave another scan/publication after the bytes were read
+size_t g_fake_copied = 0;                 // carry tests: bytes of the game's copies read
 bool game_copy(void* out, const void* game, size_t n) {
     if (g_fake_copy_faults) return false;
     std::memcpy(out, game, n);
+    g_fake_copied += n;
     if (g_fake_after_copy) {
         auto after = std::move(g_fake_after_copy);
         g_fake_after_copy = nullptr;

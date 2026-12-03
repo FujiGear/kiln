@@ -322,7 +322,8 @@ override or a mod's new resource: the game reads that copy, so change the mod's 
 profile's limit. Since 0.2.0-dev.32.14 a key served by an override that keeps the game's layout
 (`KILN_ASSET_PUT_GAME_LAYOUT`, in "How it runs" below) is written in the served copy the game reads. `expected_full` is then `loaded_snapshot`'s served bytes. kiln.assets compares them and the scalar under
 its own lock, writes the scalar with one aligned store and records the write as usual. No engine gate is taken, because
-the memory is Kiln's. A scalar in a word a Kiln layer set, or past the game copy's size, stays `NOT_WRITABLE`. Further
+the memory is Kiln's. A scalar in a word a Kiln layer set, past the game copy's size, or not a carried numeric scalar
+stays `NOT_WRITABLE`; while carrying is parked (no world) or after the session changed it is `STALE`. Further
 answers: `UNAVAILABLE` no exact profile, a joined client, no world, the gate or guard refused, or the scalar's page
 is not one Kiln makes writable (a private committed read-only or read-write page of the content worker's data).
 `UNCERTAIN` (the page protection could not be put back, the exchange faulted, or the resource changed during it) latches
@@ -409,49 +410,62 @@ fields and impact templates, kiln.knowledge's knowledge, journal and NPC tables 
 each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served copy in step with the game's copy:
 - **Words.** It compares complete 8-byte words from the resource's start, below both sizes. A partial trailing word is
   not carried: publishing it with `memcpy` would not guarantee an untorn scalar read.
+- **Scalars only.** Only numeric scalars are carried: the bytes the resource's type in kiln.types marks as a bool,
+  integer, float, enum or flag set, at the same place in the served copy and in the game's copy. The map follows the root
+  struct's fields, static arrays, and blob arrays, optionals and variants through each copy's own headers. Blob offsets
+  and counts, strings, GUIDs, object references and padding are never carried, so a carried word never points anywhere
+  new and no multi-word structure changes under a reader. A word holds at most a few scalars; each is stored whole in one
+  aligned 8-byte store. A blob header of the game's copy that changes ends carrying for the key ("layout" in the status).
+  Without kiln.types for the type (`untyped`), only ranges a Kiln service declared scalar are carried: kiln.players
+  declares the knowledge rewards' amounts (`kiln.internal.assets` `carry_scalars`, Kiln-internal).
 - **Kiln's words.** A word is Kiln's when a layer changed it. The first served copy is compared with the game's copy
-  when it is put. Each later put of the key is compared with the copy served before it, since a layer is composed over
-  that copy. A layer that writes the last sampled game word claims nothing (and releases an earlier claim).
+  when it is put. A later put is compared with the copy its layer composed from: the served copy that thread read through
+  `resource_data` or `resource_read` before the put (kiln.assets opens a read with its revision, and journals every later
+  store into that copy while the read is open), else the copy served at the put. A word the put left as its baseline had
+  it is not an edit: it keeps the claim it had and takes the value served now, so a carry between the layer's read and
+  its put stays. Only words the layer changed are claimed; a word edited to the last sampled game word releases its
+  claim. Kiln's layers read and put on one thread (kiln.content's resource patches and restart registry fields,
+  kiln.knowledge's boot packs, impact templates); kiln.skills composes from the game's own tree and puts the result, so
+  its put is compared with the copy served at the put. Taking a later copy off restores the claims of the copy served
+  again.
 - **Carrying.** A thread looks every 250 ms. It calls the game's lookup, makes a fault-guarded copy and calls the lookup
-  again. For every word that is not Kiln's and that changed in the game's copy since the last look, it writes the
-  changed bytes into the served copy with one aligned 8-byte store. A reader sees the old word or the new one.
+  again. For every word that is not Kiln's and whose scalar bytes changed in the game's copy since the last look, it
+  writes those bytes into the served copy with one aligned 8-byte store. A reader sees the old word or the new one.
 - **Kiln's edit wins.** A changed word that a Kiln layer set keeps Kiln's value. kiln.log says so once per word: the key,
   the offset and "keeps Kiln's value". So a data pack's explicit `knowledge.skillPoints` edit still beats another mod's
   write of the same amount. Every amount the data pack leaves alone follows the other mod.
 - **A reader can ask first.** kiln.players' 32-bit KnowledgePoints sum asks for its range before it adds
   (`kiln.internal.assets` `carry_now`, Kiln-internal). So the game's join check sees an amount written just before it,
-  without waiting for the next pass.
+  without waiting for the next pass. `carry_now` reads only its range, in 64 KiB chunks, and holds the carry lock for
+  one chunk's merge at a time, so it never waits behind a whole pass.
+- **Cost.** At most 4 MiB of scalar bytes per resource and 8 MiB over all carried resources: a resource past either is
+  not carried, and kiln.log says so with the sizes. A pass reads at most 1 MiB of the game's copies, in chunks of at most
+  64 KiB, round robin over the keys; the next pass goes on where the last one stopped. A copy over 64 MiB is refused.
+- **Lifetime.** Every read of the game's copy holds a lease. A stopping server or client world and the process's exit
+  (kiln.assets' unload) park carrying: the park waits for the reads in flight (at most 250 ms), then no game copy is read
+  until a world starts again. Without world events (an older core), a read needs a running world, asked of the core
+  before each read. A scalar write into a served copy re-checks the caller's session after it took the carry lock, and
+  answers `STALE` while carrying is parked.
 - **When it stops.** A game copy that moved (the game loaded it again), changed handle or changed size ends carrying
-  for the key. A copy over 64 MiB is refused and logged at first serve. A live item put without the bit also ends carrying,
+  for the key, as does a changed blob header in it. A live item put without the bit also ends carrying,
   for example a mod's own replacement in `assets.json`, `Assets.Override` or a Gate override: that copy is the mod's,
   not the game's with edits. Carrying stays off for that key for the process, and kiln.log says "no longer kept in step"
   with the key and the owner.
-- **Status.** `status` lists the carried keys in `"carried"`: the size, Kiln's words, the words carried and kept, the
-  passes and the moves. It lists the stopped keys with the reason in `"carriedOff"`. A pass that carried something is
-  logged as "carried N word(s)", at info level for a key's first 8 passes and at debug level after that.
+- **Status.** `status` lists the carried keys in `"carried"`: the size, the scalar bytes, Kiln's words, the words
+  carried and kept, and the passes. It lists the stopped keys with the reason in `"carriedOff"`. `"carryState"` has
+  `paused`, `worldStops`, `scalarBytes` and `scalarBytesMax`, `passBytes` and `openReads`. A pass that carried something
+  is logged as "carried N word(s)", at info level for a key's first 8 passes and at debug level after that.
 - **Not carried.** The layers' own bytes past the game copy's size. A table a layer moved past that size, such as
   kiln.knowledge's rebuilt knowledge maps (the `unlockedSkillPoints` values) or kiln.skills' node array: the game reads
   the moved copy, and a write to the old place in the game's copy changes nothing, as before. A new resource has no game
   copy, so it is never carried. An older kiln.assets ignores the bit.
 
-**Current limits of the mechanism.** Carrying is not a transaction across words. Another reader can observe some old
-words and some new words while a pass runs; this must not be used to publish coupled pointer/count or variant changes
-that require an atomic multi-word update. The game-copy read is fault-guarded and its address/size are checked again,
-but no lifetime lease pins that allocation across the read. Equal address/size checks do not prove against free/reuse.
-
-Claims are inferred, not supplied by the layer. If a layer reads a copy, a carry changes that copy, and the layer then
-puts its stale composition, stale bytes can be mistaken for an explicit edit and block later foreign writes. This needs
-an exact composition baseline/claim protocol; the flag alone does not establish one. Re-putting a word equal to the
-last sampled game word releases its earlier claim. Returning to an older previously served copy restores that copy's
-claims, so removing a later claiming layer does not retain its claims there.
-
-The 250 ms is the worker's sleep between scans, not a delivery deadline. For N resources of at most 64 MiB each, a pass
-copies up to N × 64 MiB of game bytes and scans the same amount while holding the carry mutex (plus the served/seen
-reads and changed-word stores). There is no aggregate byte budget. `carry_now`, puts/removals and served scalar writes
-can wait for that mutex, including a KnowledgePoints call on a game thread. Small ranges use a 4 KiB stack buffer;
-large ones allocate on the calling thread. A range skipped after a concurrent publication is retried by a later pass.
-Served scalar writes recheck the world session after taking their served snapshot, but do not hold a session lease
-while waiting for the carry mutex. They must not be treated as proven synchronized with world stop.
+**Limits.** Carrying is not a transaction across scalars: a reader can see one scalar of a pass carried and another not
+yet. Only independent numeric values are carried, never a pointer, offset or count, so no reader follows a half-carried
+structure. A layer that composes on one thread and puts on another, or from a copy it kept across a carry, is compared
+with the copy served at the put: a carried value it copied unchanged is then still taken as its own if a carry changed
+that word between. The game-copy read is fault-guarded and its address and size are checked before and after; it runs
+only while a world runs and the lease is held.
 
 ## Limits
 - **Client only** for anything drawn (icons, textures, meshes). The dedicated server verifies the resource/content
@@ -485,8 +499,9 @@ tools/deploy-server.sh ~/srv/enshrouded/labs/assets --policy any --samples
 tools/lab/lab.sh start assets        # assets-test: 8 PASS, 0 FAIL (resources, blobs, overrides, dump)
 ```
 Overrides that keep the game's layout (0.2.0-dev.32.14): `test_carry` in `native/services/assets/tests/run.sh` (host, the
-real store and `carry.cpp` over the faked game: claims, carrying, Kiln's words, `carry_now`, scalar writes into the
-served copy, moved and unreadable copies, puts without the bit). Lab: `out/served-knowledge-writes/lab` of the dev.32 wave
+real store and `carry.cpp` over the faked game and a faked kiln.types: claims against each layer's read, carrying,
+Kiln's words, `carry_now`, scalar writes into the served copy, moved and unreadable copies, puts without the bit, the
+scalar map and declared ranges, budgets, parking at a world stop). Lab: `out/served-knowledge-writes/lab` of the dev.32 wave
 (UTL under hosted ShroudForge with a kiln.knowledge recipe record present).
 The catalog (0.2.0-dev.28): `native/services/assets/tests/run.sh` (host, no game: provenance, the served winner,
 `PASS assets.catalog-snapshot`); `managed/tests/Kiln.Api.Tests/BlobCatalogTests.cs` over the test kit's kiln.assets table

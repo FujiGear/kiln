@@ -529,8 +529,9 @@ KilnResult compare_exchange_named(const Source& s, KilnOwner owner, const KilnAs
             std::memcpy(&expected_bits, static_cast<const std::uint8_t*>(expected_full) + offset, width);
             std::memcpy(&desired_bits, desired, width);
             const int answer = !is_new && s.served_exchange ? s.served_exchange(s.user, *key, expected_full, resource_size, offset, width,
-                                                                                expected_bits, desired_bits, &observed)
+                                                                                expected_bits, desired_bits, &observed, expected_session)
                                                             : kNotCarried;
+            if (answer == kStale) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
             if (answer == kConflict) return finish(KILN_ECS_CONFLICT, KILN_ECS_WRITE_WHY_COMPARE);
             if (answer != kWritten) return finish(KILN_ECS_NOT_WRITABLE, KILN_ECS_WRITE_WHY_NOT_PLAIN);
             reply->step = s.server_step ? s.server_step(s.user) : 0;
