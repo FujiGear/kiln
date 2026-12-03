@@ -600,6 +600,26 @@ identical on both sides. Changing these bytes alone does not change voxel materi
 Biomes are baked into the cells: each biome's dirt is an id of its own (1 grassland, 10 wetlands, 11 steppes, 12 deep forest). The editor's per-biome
 material types (`BiomeVoxelMaterial`) don't ship. **[data]**
 
+### 1.7 Shape previews and scaled shapes (0.2.0-dev.32.16, K11; clients 26430625, 27054636, 27063612, 27093864) **[dis] [data]**
+**A shape and its model.** An entry of `VoxelBlueprintItemRegistryResource` is the item id, its size in cells, its cell bytes and whether they are
+compressed: one bit per cell for a building shape, one fill byte per cell for a terrain shape (kiln.worldtables reads the stride and fields from
+the table, `read_shape_entries`). What the client draws under the cursor is the item's `equipment.voxelObject` (building) or
+`equipment.terrainVoxelObject` (terrain): a `keen::VoxelModelResource` `{size, data, isTerrain}`. The 50 game shape items have box placement
+colliders only (`shape.halfSize`), a `basementHeight` of 0..4 and integer snap-box offsets, so a shape `k` times bigger is those values times `k`.
+
+**The ghost's room** (client 27063612; the other clients differ only in addresses, `sigdb/symbols/client.d/shape-preview.json`). A fill
+(0x52350) takes a preview object from a pool whose constructor (0x58fb0) sets inline storage (0x590df..0x5916f). The object: cell array data
++0x20, count +0x28, capacity +0x30 (0x400), grow +0x38, allocator +0x40 (a tagged pointer: bit 0 = it may allocate), inline cells +0x48 (0x800
+bytes of u16); a bitset of the same room at +0x848 (capacity +0x850 = 0x400, allocator +0x858, inline +0x860). The fill's size check at
+0x523bc is `imul eax, r15d` (`eax` = X·Y, `r15d` = Z, `rcx` = the object) then `cmp rax, [rcx+0x30]; jbe`: a shape whose box is past 1,024 cells
+gets no ghost, and placing it works. The destructor (0x4fd0f) frees the bits through `[[+0x858]]+0x10` and calls the array's resize (0x5a6d0),
+which frees through `(allocator & ~1)` (0x8a2980, `jmp [rax+0x10]`) and allocates through 0x88cc20 (`call [r10+8]` with this, the size and
+alignment 16). The rotation (0x59b30) copies the cells into a stack array whose allocator word it zeroes (`[rsp+0x40]` at 0x59b7c) and grows it
+through 0x51420 → resize when the count is past 0x400; its epilogue frees through that allocator when the capacity is past 0x400. So an object
+given room and an allocator of the same interface is freed by the game's own code, and the rotation's copy needs the allocator too. ATE 1.5.3
+patches the same four places (its P20..P23). Kiln's hooks (kiln.worldtables `preview.cpp`) give room only to a fresh object whose fill wants
+1,025..4,096 cells.
+
 ## 2. Placed objects
 Placing is `equipment.placedEntity`: an item names a template, the server spawns it (docs/re/build.md 6). Props persist as entities anywhere. Template families among 1,819 placing items: `Prop` 1,118, `None` 257, `Switch` 202, `Container` 71, `Plant` 63, `Animal` 39, `Factory` 30, `Npc` 28, `Water` 7, `Sign` 3, `Altar` 1. **[data]**
 
