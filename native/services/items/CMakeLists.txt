@@ -119,8 +119,9 @@ target_include_directories(items-craft-preview-test PRIVATE "${CMAKE_SOURCE_DIR}
 set_target_properties(items-craft-preview-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
 # These station fixtures do not link the received-event producer. Its attribution scope is tested by items-move-test.
+# items-stock-ui-test links received.cpp (the real ReceivedTag, stations.stock_ui), so it takes no stub.
 foreach(test items-craft-payment-test items-lock-sources-test items-build-sources-test items-item-fill-test
-             items-stock-ui-test items-craft-preview-test)
+             items-craft-preview-test)
     target_sources(${test} PRIVATE tests/received_tag_stub.cpp)
 endforeach()
 
