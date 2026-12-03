@@ -161,6 +161,21 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
 - `UiKit`, the widget set and the game look are left out of [api-index/](api-index/INDEX.md) (experimental): read the pages above and
   the XML docs of Kiln.Api. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
 
+## The game's key-hint bar and compass (dev.32.13+)
+Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/game-hud.md`.
+- **Key hints.** Check `Ui.GameHints.Available` (capability `ui.game_hints`; off on client 26430625), then
+  `Ui.GameHints.Set(id, new GameHint(label) { Key = ..., Pad = ..., Binding = ..., Screens = [HudScreen.StorageChest], When = s => ..., Order = 0 })`.
+  The game draws the entry like its own (its key cap or controller glyph, your label) before its own entries, on the screen's main
+  bar; Kiln shows it only while the device in use has a glyph (`Key` or a keyboard `Binding` for the keyboard, `Pad` or a
+  "Pad:" binding for a controller). At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
+  each UI frame; one that throws takes its entry off. `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal;
+  `Remove(id)`, `Clear()`, unload removes all. The entry only shows a key: handle the key with a `KeyBinding`.
+- **Compass marks.** Check `Ui.GameCompass.Available` (`ui.game_compass`, also needs kiln.render and `render.camera`), then
+  `Ui.GameCompass.Set(id, new GameCompassMark(position) { Color, Glyph = GameCompassGlyph.Star, Image, Size = 24, MaxDistance, Label })`.
+  Kiln draws it over the game's compass at its bearing from the camera's pivot, on the play HUD only. Draw your own with
+  `Ui.GameCompass.TryPlace(frame, position, out place)` inside a `RenderFrameEvent` handler. Kiln's own compass strip is
+  Kiln.Markers, a different thing.
+
 ## The game's inventory slots, item detail and outlines (dev.30+)
 Kiln.Ui, client only. Everything here happens in one player's game: the server and other players see nothing unless your mod
 sends a message (`Network`). A click is a wish, never authority: send the item's id to your server half and check there. Page

@@ -37,6 +37,7 @@
 #include "services/kiln_ui_chest.h"
 #include "services/kiln_map.h"
 #include "services/kiln_ui_hudline.h"
+#include "services/kiln_ui_gamehud.h"
 #include "services/kiln_ui_confirm.h"
 #include "services/kiln_ui_entity_screens.h"
 #include "services/kiln_ui_values.h"
@@ -196,6 +197,9 @@ const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();
 size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the game now
+// kiln.ui.gamehud v1 (ui_native_gamehud.cpp, 0.2.0-dev.32.13): Kiln.Ui's GameHints in the game's key-hint bar, the game
+// compass's layout for GameCompass
+const KilnUiGameHudApi* gamehud_table();
 // kiln.ui.confirm v1 (ui_native_confirm.cpp, 0.2.0-dev.32.2): the game's confirmation dialog for a mod's question
 const KilnUiConfirmApi* confirm_table();
 void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)

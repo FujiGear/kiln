@@ -249,6 +249,7 @@ dev.31.30+ (pages in the repository's `docs/kiln/`):
 | The game's own held and pressed actions (`GameInput`) | `modding/game-input.md`, `services/client-game-input.md` |
 | Direct-hit PvP (`PlayerHostility`); protecting a player from enemy targeting (`Combat.Shelter`, dev.32.1+) | `services/combat.md` |
 | Server windows (`ServerUi`), server-checked choices and secret fields | `services/server-ui.md` |
+| dev.32.13+: entries in the game's own key-hint bar (`Ui.GameHints`), marks on the game's own compass (`Ui.GameCompass`) | `services/game-hud.md`; [api-ui.md](api-ui.md#the-games-key-hint-bar-and-compass-dev3213) |
 | Notices on a player's screen, places and place-change events | `services/notices.md`, `services/places.md` |
 | Villager combat, bodies and moves | `services/villager-combat.md`, `services/villager-bodies.md`, `services/villager-moves.md` |
 | Names for players (`DisplayName`, dev.31.35+) | `modding/display-names.md` |

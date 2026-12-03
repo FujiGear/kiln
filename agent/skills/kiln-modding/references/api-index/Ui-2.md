@@ -1,5 +1,17 @@
 # Ui (Kiln.Ui): part 2 of 3
 
+## ScreenChangedEvent — Posted on Kiln's event bus when the game screen changes (Forge: ScreenEvent.Opening / Closing).
+- `ScreenChangedEvent(GameScreen previous, GameScreen current)`
+- `Current { get; } -> GameScreen` — The screen after the change.
+- `KindChanged { get; } -> bool` — The kind opened (`ScreenChangedEvent.Current`.Kind) when it differs from the previous one.
+- `Previous { get; } -> GameScreen` — The screen before the change.
+
+## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
+enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
+
+## SlotButton `0.2.12` — A mouse button on a slot.
+enum: Left, Right, Pad `0.2.14`
+
 ## SlotClick `0.2.12` — A click on a slot the game drew.
 - `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
 - `Button { get; init; } -> SlotButton` — The button that was pressed.
@@ -123,6 +135,24 @@ enum: End, AfterStats
 - `static Current { get; } -> CraftingScreen?` — The crafting menu open now (station or own, workshop, selected recipe), or null.
 - `static Describe(uint workshop = 0) -> string` — The menu configuration and Kiln's additions as JSON (0 = every workshop).
 - `static MenuAvailable { get; } -> bool` — The menu extension works on this build (kiln.craftmenu: the client's kiln.content).
+
+## Ui.GameCompass `upcoming` — A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass strip is another thing: Markers).
+- `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
+- `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
+- `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
+- `static Remove(string id) -> bool` — Takes your mod's mark `id` away; false when there was none.
+- `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
+- `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
+- `static UnavailableReason { get; } -> string` — Why `GameCompass.Available` is false, in plain words; empty when it is true.
+
+## Ui.GameHints `upcoming` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
+- `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
+- `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
+- `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
+- `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
+- `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
+- `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
+- `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
 
 ## Ui.Inventory `0.2.12` — The game's own inventory slots (backpack, chests, stations): marks and clicks; panels beside the backpack and chest screens, and which of them is open with the...
 - `static AddChestButton(string caption, Action<InventoryScreen> handler) -> IDisposable` `0.2.17` — Adds a native game entry to the storage chest's action row, not a Kiln overlay panel.
@@ -358,32 +388,3 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `WindowMovedByUser { get; } -> bool` `0.2.23` — The player holds the current window to drag it this frame (also while the pointer stays still), as Dear ImGui has...
 - `WindowRect { get; } -> (float X, float Y, float Width, float Height)` — Position and size of the current window in pixels.
 - `WindowResizedByUser { get; } -> bool` `0.2.23` — The player holds one of the current window's resize grips or borders this frame.
-
-## UiDraw.FontChoice — The scope `UiDraw.Font` returns; dispose it to go back to the earlier font.
-- `FontChoice()`
-- `FontChoice(bool pushed)`
-- `Dispose() -> void` — Ends the font scope, if it was pushed.
-- `Pushed { get; } -> bool` — True when the font was pushed; false when it is not loaded or kiln.ui is older than v4.
-
-## UiDraw.FontScope — The scope `UiDraw.FontSize` returns; dispose it to go back to the earlier size.
-- `FontScope()`
-- `FontScope(bool pushed)`
-- `Dispose() -> void` — Ends the font size scope.
-
-## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
-- `Dispose() -> void` — Ends the id scope.
-
-## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
-- `Dispose() -> void` — Ends the look, if it is still the one on top.
-
-## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1) or `UiDraw.PushVar` (kind 2).
-- `PopScope()`
-- `PopScope(int kind)`
-- `Dispose() -> void` — Takes the colour or spacing off again.
-
-## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
-enum: Default, Game, GameBold
-
-## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
-- `Bytes { get; } -> int` — The size of its file in bytes.
-- `Dispose() -> void` — Frees the font.

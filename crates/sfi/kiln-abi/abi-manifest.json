@@ -10670,6 +10670,50 @@
       },
       "sha256": "86d7869f009a0fc627bf715a1ad195e4135d696c3cdacf82dd56da9afb4d56ce"
     },
+    "native/core/abi/services/kiln_ui_gamehud.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnUiGameHint": {
+          "align": 4,
+          "fields": {
+            "key": 0,
+            "key_mods": 4,
+            "label": 24,
+            "label_len": 16,
+            "pad": 8,
+            "pad_mods": 12,
+            "reserved": 20
+          },
+          "size": 152
+        },
+        "KilnUiGameHudApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "prepare": 8,
+            "set_hints": 16
+          },
+          "size": 24
+        },
+        "KilnUiGameHudState": {
+          "align": 8,
+          "fields": {
+            "bars": 16,
+            "compass_half_span": 32,
+            "compass_units_per_radian": 28,
+            "compass_y": 24,
+            "hints": 8,
+            "ready": 4,
+            "reserved": 12,
+            "reserved2": 36,
+            "size": 0
+          },
+          "size": 40
+        }
+      },
+      "sha256": "dd070535c91da453ef0fd072b4669836f92a36b91bb6352e51aa112cdb2773f7"
+    },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -12805,7 +12849,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "b61cf82135b46962d41eed7ac950639e54ec82990b15d1fd5992c93052d44475",
+    "src/layout.rs": "6400b8d55640a1738b5387878ec07f193d85caaa809ee60d81f0f44fcc4bdf2e",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12906,6 +12950,7 @@
     "src/services/kiln_ui_confirm.rs": "b289538b25bef43bc6d1998e86ffb5802926092441b876e4bb8e9d6ce043949e",
     "src/services/kiln_ui_entity_check.rs": "613e326b8413971eae219d5bf847edf49646d2f295181b4074eb458fd9a8232c",
     "src/services/kiln_ui_entity_screens.rs": "350ffa8b789e0f6749bb8f55a097b1bebfa1112205742796909abd9801a7b171",
+    "src/services/kiln_ui_gamehud.rs": "5d435e603e24a9050203e28e3a87867bbd61f8fdd212a77e4071a8ad4c862a95",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_input.rs": "ca41ea703688fae4155a7c8e051b5eaf3ba1ea69954f6c2dd4415025497529bf",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
@@ -12922,7 +12967,7 @@
     "src/services/kiln_world.rs": "320641b9898417e32464aa8cb2e2941a654cf0677c6627c766dcf17af93d259d",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "bea0eb98299bfe51d7137cf2fcbf6fbd124e28b4eb3813c40816652a672e34cc"
+    "src/services/mod.rs": "8ae1207e828edfd3e935683b82ad2a677c6d4b9907dfd3cbd744ffbc6a6f9204"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

@@ -486,6 +486,13 @@ public static class Screens
         UiEngine.Log(LogLevel.Info, $"game screens: {c0.Kind} ({c0.State}/{c0.Hud})");
     }
 
+    /// <summary>Kiln's own users of the UI tick (Ui.GameHints): kiln.ui's tick subscription without a mod handler.</summary>
+    internal static void EnsureTickInternal()
+    {
+        UiEngine.EnsureStarted();
+        EnsureTick();
+    }
+
     private static void EnsureTick()
     {
         if (!UiNative.HasGameUi || _tickHandle != 0) return;
@@ -533,6 +540,8 @@ public static class Screens
         try
         {
             var cur = GameScreen.From(*now);
+            try { GameHintsRuntime.Tick(cur); }  // Ui.GameHints: what the game's key-hint bar shows from the next frame on
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hints: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");
         }
         catch (Exception e)
