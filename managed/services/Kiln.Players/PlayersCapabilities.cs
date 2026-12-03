@@ -27,7 +27,7 @@ internal static unsafe class PlayersCaps
     public static readonly string[] Features = ["players.records", "players.admin", "players.singleton_map"];
 
     public static readonly string[] ProgressionFeatures =
-        ["players.progression", "players.skills", "players.skill_knowledge", "players.progression_events"];
+        ["players.progression", "players.skills", "players.skill_knowledge", "players.progression_events", "players.xp_gained"];
 
     public static readonly string[] StateFeatures =
         ["players.reflection", "players.action_cancel", "players.sequence_names", "players.client_action_hold"];
@@ -57,6 +57,11 @@ internal static unsafe class PlayersCaps
         var players = Players.TableHere;
         if (!players) ServiceCaps.LowerFeatures(Service, Features);
         if (!global::Kiln.Progression.TableHere) ServiceCaps.LowerFeatures(Progression, ProgressionFeatures);
+        // only once a world runs: the reader program is registered at the service's ready and settles with the world
+        else if (global::Kiln.Progression.Status is { ExperienceGains: false, World: true } ps)
+            ServiceCaps.LowerOff("players.xp_gained", CapabilityReason.Faulted,
+                "kiln.progression does not read the game's XP gains here (an older kiln-players, or its reader program was refused; see kiln.log)" +
+                (ps.Reason.Length > 0 ? ": " + ps.Reason : ""));
         if (!PlayerStates.TableHere) ServiceCaps.LowerFeatures(States, StateFeatures);
         if (LabBotNative.T == null) ServiceCaps.LowerFeatures(LabBot, LabBotFeatures);
         if (!players)

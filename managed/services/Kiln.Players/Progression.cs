@@ -185,7 +185,12 @@ public sealed record ProgressionResult(
 public sealed record ProgressionStatus(
     bool Levels, bool Skills, bool SkillKnowledge, bool ExperienceEvents, bool Program, bool World, int TreeNodes,
     int KnowledgeEntries, int KnowledgePlusOne, int LevelCap, int SkillPointsPerLevel, int Pending, ulong Submitted,
-    ulong Applied, ulong Failed, ulong ProgramUpdates, string Reason);
+    ulong Applied, ulong Failed, ulong ProgramUpdates, string Reason)
+{
+    /// <summary>The game's XP gains are seen: <see cref="PlayerExperienceGainedEvent"/> is posted (capability
+    /// <c>players.xp_gained</c>). Since 0.2.0-dev.32.13.</summary>
+    public bool ExperienceGains { get; init; }
+}
 
 /// <summary>One node of a skill build: the node and the level the build has it at. Since 0.2.0-dev.32.11.</summary>
 /// <param name="Id">The node's id (<see cref="SkillNode.Id"/>).</param>
@@ -389,7 +394,7 @@ public static unsafe class Progression
     internal struct NativeStatus
     {
         public uint Size;
-        public byte Level, Skills, Knowledge, Events, Program, World, R1, R2;
+        public byte Level, Skills, Knowledge, Events, Program, World, XpGained, R2;  // XpGained since 0.2.0-dev.32.13
         public uint TreeNodes, KnowledgeEntries, KnowledgePlus1, LevelCap, PointsPerLevel, Pending;
         public ulong Submitted, Applied, Failed, ProgramUpdates, LastSeq;
         public fixed byte Reason[160];
@@ -512,7 +517,10 @@ public static unsafe class Progression
             if (T->Status(&s) != Ok) return null;
             return new ProgressionStatus(s.Level != 0, s.Skills != 0, s.Knowledge != 0, s.Events != 0, s.Program != 0,
                 s.World != 0, (int)s.TreeNodes, (int)s.KnowledgeEntries, (int)s.KnowledgePlus1, (int)s.LevelCap,
-                (int)s.PointsPerLevel, (int)s.Pending, s.Submitted, s.Applied, s.Failed, s.ProgramUpdates, Text(s.Reason, 160));
+                (int)s.PointsPerLevel, (int)s.Pending, s.Submitted, s.Applied, s.Failed, s.ProgramUpdates, Text(s.Reason, 160))
+            {
+                ExperienceGains = s.XpGained != 0,
+            };
         }
     }
 
