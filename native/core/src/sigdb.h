@@ -35,8 +35,10 @@ namespace kiln::sigdb {
 // overlay: the active build pack's definitions overlay (packs.h; empty for none), applied after <side>.d/*.json; one
 // that does not load refuses the definitions (false).
 bool load_and_resolve(const std::filesystem::path& definitions, const std::filesystem::path& overlay = {});
-// Whether `file` loads as a definitions overlay (Resolver::load_overlay on empty definitions); false with the reason.
-bool check_overlay(const std::filesystem::path& file, std::string* why);
+// Whether `file` loads as a definitions overlay over `definitions` (and its .d files) as load_and_resolve would apply it
+// (nothing resolves): false with the reason. An overlay is refused when a key is given twice in one object, a feature's
+// qualification lists an exe twice, or it changes or drops the values a loaded definition measured on the running exe.
+bool check_overlay(const std::filesystem::path& definitions, const std::filesystem::path& file, std::string* why);
 bool symbol(std::string_view name, uintptr_t* out);  // absolute address (core definitions only)
 bool constant(std::string_view name, int64_t* out);
 bool feature(std::string_view name);

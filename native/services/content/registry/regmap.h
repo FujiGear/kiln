@@ -159,6 +159,9 @@ struct BuildRecord {
     // written by kilnctl regproof --mark into this server's own Kiln folder ("markedLocally"), not shipped by Kiln: when
     // regmap/common changes under it, the fix is a new proof on this server, not a Kiln update (review3 S4)
     bool marked_locally = false;
+    // "lab" (kilnctl regproof on lab evidence), "mirror" (a client record from a lab-proven server record), "carry"
+    // (exact layouts, reads only; pr-b5), empty in a record from before provenBy
+    std::string proven_by;
     std::map<std::string, BuildRow> rows;      // "<registry>.<field>"
     std::map<std::string, std::string> reasons; // "<registry>.<field>" -> why an unproven row is not proven (Kiln words)
     std::map<std::string, std::string> meaning; // dev.32 R2d: "<registry>.<field>" -> a raw map's "unproven: <why>" (its meaning)
@@ -190,6 +193,20 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
 // <dir>/common/*.json and <dir>/<side>/<exe sha256>.json (has_build false when there is no record for that exe). A row that
 // breaks the routing rule (check_routing) is loaded as unproven, its reason the rule it breaks, and named in *errs.
 bool load_dir(const std::string& dir, const std::string& side, const std::string& exe_sha256, RegMap* out, std::vector<std::string>* errs);
+
+// Build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.14): how far a record of the running exe is proven, for which
+// record stands in for which. Lab-proven over carry over nothing:
+//   3  marked on this server from its own lab proof (markedLocally, not carry): never replaced by a pack's or an install's;
+//   2  lab or client mirror (a verified record without provenBy too: every record before carry was one);
+//   1  carry (pr-b5's exact-layout record: reads only);
+//   0  nothing: no record, unverified, or proven on another regmap/common (it would enable no row); from a pack, also a
+//      provenBy this Kiln does not know.
+int record_rank(const BuildRecord& r, const std::string& common_digest, bool from_pack);
+// load_dir with the active build pack's regmap folder (<pack>/regmap; empty: none, the same as load_dir): the pack's
+// record of the exe stands in for <dir>'s when it ranks the same or better and above 0 (record_rank; a pack's never ranks
+// 3), and a worse one, or one that does not read, is kept aside: not applied. Either way one line in *errs says which.
+bool load_dir(const std::string& dir, const std::string& side, const std::string& exe_sha256, const std::string& pack_dir, RegMap* out,
+              std::vector<std::string>* errs);
 
 // The routing rule against the generated schema (schema.g.h): one line per row that breaks it, or names a field the schema
 // does not have.

@@ -511,10 +511,14 @@ public:
     // the same name (a symbol entry with its own descriptor or without one), add new names, and whose "remove":
     // {section: [names]} drops names. The same rules as load() for each entry; one bad entry refuses the whole overlay,
     // and it is checked on a copy first, so a refused overlay leaves the loaded definitions as they were.
+    // The values a loaded definition measured on the running exe (its qualification's entry for image().sha256) stay as
+    // they are: an overlay that changes or drops one (or removes the feature) is refused, so a pack's record can never
+    // stand in for a measurement (pr-q6: a record never overrides a value the definition measured on the same exe). A
+    // key given twice anywhere in the overlay, or a feature whose qualification lists an exe twice, refuses it too.
     bool load_overlay(const std::filesystem::path& file, std::string* why) {
         load_error.clear();
         json doc;
-        if (read_doc(file, &doc) && !(doc.contains("overlay") && doc["overlay"].is_number_integer() && doc["overlay"] == 1))
+        if (read_doc(file, &doc, true) && !(doc.contains("overlay") && doc["overlay"].is_number_integer() && doc["overlay"] == 1))
             load_error = "not a definitions overlay (\"overlay\": 1)";
         if (!load_error.empty()) {
             if (why) *why = load_error;
@@ -562,20 +566,63 @@ public:
                     }
                 }
             }
+        std::set<std::string> touched;
+        if (doc.contains("features") && doc["features"].is_object())
+            for (const auto& [name, f] : doc["features"].items()) touched.insert(name);
+        if (remove != doc.end() && remove->contains("features"))
+            for (const json& n : (*remove)["features"]) touched.insert(n.get<std::string>());
+        for (const std::string& name : touched) {
+            const QualBuild* before = measured_on(features_, name, image().sha256);
+            if (!before) continue;
+            const QualBuild* after = measured_on(trial.features_, name, image().sha256);
+            auto sorted = [](std::vector<std::pair<std::string, int64_t>> v) { return std::sort(v.begin(), v.end()), v; };
+            if (!after || sorted(after->constants) != sorted(before->constants)) {
+                if (why) *why = "feature " + name + ": the overlay changes or drops the values its definition measured on this game build";
+                return false;
+            }
+        }
         *this = std::move(trial);
         return true;
     }
 
-    bool read_doc(const std::filesystem::path& file, json* doc) {
+    // The qualification entry for exe of the last definition named `name` (the one resolve() and qualified() judge by).
+    static const QualBuild* measured_on(const std::vector<FeatureDef>& features, const std::string& name, const std::string& exe) {
+        const FeatureDef* def = nullptr;
+        for (const FeatureDef& f : features)
+            if (f.name == name) def = &f;
+        if (!def || !def->has_qualification || exe.empty()) return nullptr;
+        const QualBuild* listed = nullptr;
+        for (const QualBuild& q : def->qualification)
+            if (q.sha256 == exe) listed = &q;
+        return listed;
+    }
+
+    // unique_keys (an overlay): a key given twice in one object refuses the file (JSON keeps the last; a pack never
+    // relies on which)
+    bool read_doc(const std::filesystem::path& file, json* doc, bool unique_keys = false) {
         std::ifstream in(file);
         if (!in) {
             load_error = "cannot open " + to_utf8(file.wstring());
             return false;
         }
+        std::vector<std::set<std::string>> keys;
+        std::string twice;
+        const json::parser_callback_t unique = [&](int, json::parse_event_t event, json& parsed) {
+            if (event == json::parse_event_t::object_start) keys.emplace_back();
+            else if (event == json::parse_event_t::object_end && !keys.empty()) keys.pop_back();
+            else if (event == json::parse_event_t::key && !keys.empty() && parsed.is_string() &&
+                     !keys.back().insert(parsed.get<std::string>()).second && twice.empty())
+                twice = parsed.get<std::string>();
+            return true;
+        };
         try {
-            *doc = json::parse(in, nullptr, true, true);
+            *doc = unique_keys ? json::parse(in, unique, true, true) : json::parse(in, nullptr, true, true);
         } catch (const std::exception& e) {
             load_error = std::string("parse error: ") + e.what();
+            return false;
+        }
+        if (!twice.empty()) {
+            load_error = "the key \"" + twice + "\" is given twice in one object";
             return false;
         }
         if (!doc->is_object() || !doc->contains("format") || !(*doc)["format"].is_number_integer() || (*doc)["format"] != 1) {
@@ -703,10 +750,20 @@ public:
                 if (f.contains("qualification")) {
                     def.has_qualification = true;
                     def.qualification = parse_qualification(f["qualification"]);
+                    std::set<std::string> exes;
+                    for (const QualBuild& q : def.qualification)
+                        if (replace && !exes.insert(q.sha256).second) {
+                            load_error = "feature " + name + ": its qualification lists game build " + q.sha256.substr(0, 8) + " twice";
+                            return false;
+                        }
+                    if (replace && def.qualification.empty()) {
+                        load_error = "feature " + name + ": its qualification is not a list of measured builds";
+                        return false;
+                    }
                 }
-                const auto same = std::find_if(features_.begin(), features_.end(), [&](const FeatureDef& o) { return o.name == name; });
-                if (replace && same != features_.end()) *same = std::move(def);
-                else features_.push_back(std::move(def));
+                // an overlay's entry replaces every loaded definition of the name (the last one is the one judged)
+                if (replace) std::erase_if(features_, [&](const FeatureDef& o) { return o.name == name; });
+                features_.push_back(std::move(def));
             }
         }
         return true;
@@ -1491,14 +1548,10 @@ std::string prefix_of(std::string_view name) {
 
 }  // namespace
 
-bool check_overlay(const std::filesystem::path& file, std::string* why) {
-    Resolver probe;
-    return probe.load_overlay(file, why);
-}
-
-bool load_and_resolve(const std::filesystem::path& definitions, const std::filesystem::path& overlay) {
-    if (!g_core.load(definitions, "")) {
-        KLOG_E("sigdb: %s", g_core.load_error.c_str());
+// definitions + <dir>/<stem>.d/*.json into r; false when the definitions file itself does not load.
+static bool load_definitions(Resolver& r, const std::filesystem::path& definitions, bool log_errors) {
+    if (!r.load(definitions, "")) {
+        if (log_errors) KLOG_E("sigdb: %s", r.load_error.c_str());
         return false;
     }
     // Per-service definition files: <dir>/<stem>.d/*.json, merged in name order. A duplicate name is an error in
@@ -1510,8 +1563,22 @@ bool load_and_resolve(const std::filesystem::path& definitions, const std::files
         if (e.path().extension() == L".json") extra.push_back(e.path());
     std::sort(extra.begin(), extra.end());
     for (const auto& f : extra)
-        if (!g_core.load(f, ""))
-            KLOG_E("sigdb: %s: %s", to_utf8(f.filename().wstring()).c_str(), g_core.load_error.c_str());
+        if (!r.load(f, "") && log_errors)
+            KLOG_E("sigdb: %s: %s", to_utf8(f.filename().wstring()).c_str(), r.load_error.c_str());
+    return true;
+}
+
+bool check_overlay(const std::filesystem::path& definitions, const std::filesystem::path& file, std::string* why) {
+    Resolver probe;
+    if (!load_definitions(probe, definitions, false)) {
+        if (why) *why = "this Kiln's definitions do not load (" + probe.load_error + ")";
+        return false;
+    }
+    return probe.load_overlay(file, why);
+}
+
+bool load_and_resolve(const std::filesystem::path& definitions, const std::filesystem::path& overlay) {
+    if (!load_definitions(g_core, definitions, true)) return false;
     // the active build pack's overlay over the release's definitions (packs.h): checked when the pack was chosen, so a
     // refusal here means the file changed since; the definitions are then refused as a whole (fail closed: safe idle)
     if (!overlay.empty()) {

@@ -10,6 +10,7 @@
 #include <iterator>
 #include <map>
 #include <system_error>
+#include <vector>
 
 #include "common.h"
 #include "log.h"
@@ -64,6 +65,26 @@ std::string stamp_day(std::string_view stamp) {
 }
 std::string created_day(std::string_view created) {  // checked by created_ok
     return std::string(created.substr(0, 4)) + std::string(created.substr(5, 2)) + std::string(created.substr(8, 2));
+}
+
+// JSON with every object's keys given once (JSON keeps the last of a key given twice: a pack never relies on which, so
+// pr-q6's "a qualified name given twice qualifies nothing" can never be undone by a pack); discarded when not.
+json parse_unique(const std::string& text) {
+    std::vector<std::vector<std::string>> keys;
+    bool twice = false;
+    const json::parser_callback_t unique = [&](int, json::parse_event_t event, json& parsed) {
+        if (event == json::parse_event_t::object_start) keys.emplace_back();
+        else if (event == json::parse_event_t::object_end && !keys.empty()) keys.pop_back();
+        else if (event == json::parse_event_t::key && !keys.empty() && parsed.is_string()) {
+            auto& k = keys.back();
+            const std::string name = parsed.get<std::string>();
+            if (std::find(k.begin(), k.end(), name) != k.end()) twice = true;
+            k.push_back(name);
+        }
+        return true;
+    };
+    json doc = json::parse(text, unique, false);
+    return twice ? json(json::value_t::discarded) : doc;
 }
 
 struct Candidate {
@@ -126,7 +147,8 @@ std::string check_pack(const fs::path& dir, const std::string& folder, const cha
     // the files the core and its services read for this exe; the type dumps, alias tables and program catalogs are
     // read by nothing at runtime (they feed the compiled Kiln.Game variants)
     const std::string overlay = "sigdb/overlay/" + s + ".json";
-    const std::string prefixes[] = {record, overlay, "regmap/" + s + "/" + x + ".json", "sigdb/engine/" + s + "/"};
+    const std::string regmap = "regmap/" + s + "/" + x + ".json";
+    const std::string prefixes[] = {record, overlay, regmap, "sigdb/engine/" + s + "/"};
     for (const auto& [path, want_file] : files) {
         const bool read = std::any_of(std::begin(prefixes), std::end(prefixes), [&](const std::string& p) {
             return p.back() == '/' ? path.rfind(p, 0) == 0 : path == p;
@@ -137,16 +159,20 @@ std::string check_pack(const fs::path& dir, const std::string& folder, const cha
             return path + " is missing or too large";
         if (bytes.size() != want_file.second || boot_gd::hex_of(boot_gd::sha256(bytes)) != want_file.first)
             return path + " is not the file the manifest lists (changed after it was installed)";
-        if (path == record) {
-            const json r = json::parse(bytes, nullptr, false);
-            if (!r.is_object() || text_of(r, "sha256") != sha || (r.contains("side") && text_of(r, "side") != s))
+        if (path == record || path == regmap) {
+            const json r = parse_unique(bytes);
+            if (!r.is_object()) return path + " is not JSON with each key given once";
+            if (path == record && (text_of(r, "sha256") != sha || (r.contains("side") && text_of(r, "side") != s)))
                 return "its record names another exe or side";
+            // a pack's regmap record was proven elsewhere: it never says it was marked on this server (regmap.h rank)
+            if (path == regmap && (text_of(r, "exeSha256") != sha || text_of(r, "side") != s || r.contains("markedLocally")))
+                return "its regmap record names another exe or side, or says it was marked on this server";
         }
     }
     // a file the core or a service would read for this exe that the manifest does not list (put there by hand): the
     // installer writes listed files only, so the folder is not the pack it was
     std::error_code ec;
-    for (const std::string& p : {overlay, "regmap/" + s + "/" + x + ".json"})
+    for (const std::string& p : {overlay, regmap})
         if (!files.count(p) && fs::exists(dir / fs::path(p), ec)) return "it holds " + p + ", which its manifest does not list";
     for (auto it = fs::directory_iterator(dir / "sigdb" / "engine" / s, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
         const std::string p = "sigdb/engine/" + s + "/" + to_utf8(it->path().filename().wstring());

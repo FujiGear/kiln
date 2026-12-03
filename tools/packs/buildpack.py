@@ -377,7 +377,13 @@ def build(tree, exes, kiln_min, kiln_max, base=None, created=None, pack_id=None,
         for side in sorted({s for s, _ in exes}):
             b, t = base.definitions(side), tree.definitions(side)
             doc, summary = make_overlay(b, t, side)
+            bad = measured_problems(b, t, [sha for s, sha in exes if s == side])
+            if bad:
+                raise PackError(f"{side} definitions: " + "; ".join(bad))
             if doc is not None:
+                problems = overlay_problems(doc, side)
+                if problems:
+                    raise PackError(f"the {side} overlay would not load: " + "; ".join(problems))
                 add("overlay", OVERLAY.format(side=side), canonical(doc), side)
                 overlay[side] = summary
                 c = overlay_changed_names(b, t)
@@ -467,6 +473,27 @@ def record_problems(rec, side, sha):
     return out
 
 
+PROVEN_BY = ("lab", "mirror", "carry")
+
+
+def regmap_problems(doc, side, sha):
+    """A pack's regmap record (kiln.content regmap.cpp record_rank): of this exe, verified or not, proven by a lab, a
+    client mirror or a carry (pr-b5), and never one that says it was marked on a server (markedLocally: a pack's was
+    proven elsewhere; the core does not choose such a pack)."""
+    out = []
+    if doc.get("regmap") != 1 or doc.get("side") != side or doc.get("exeSha256") != sha:
+        out.append(f"not the regmap record of {side} exe {sha[:12]}")
+    if not isinstance(doc.get("verified"), bool):
+        out.append("verified is not true or false")
+    if "provenBy" in doc and doc["provenBy"] not in PROVEN_BY:
+        out.append(f"provenBy {doc['provenBy']!r} is none of {', '.join(PROVEN_BY)}")
+    if doc.get("verified") is True and "provenBy" not in doc:
+        out.append("a verified record without provenBy (kilnctl regproof writes it)")
+    if "markedLocally" in doc:
+        out.append("markedLocally: a record marked on a server is that server's, never a pack's")
+    return out
+
+
 PATTERN_TOKEN = re.compile(r"\{[^}:]+:(?:d8|d16|d32|s32|rel32)\}|\?\?|\?|[0-9A-Fa-f]{2}")
 
 
@@ -495,6 +522,13 @@ def overlay_problems(doc, side):
             elif section == "features":
                 if not isinstance(e, dict) or not all(isinstance(e.get(k, []), list) for k in ("symbols", "constants")):
                     out.append(f"feature {name}: symbols and constants are not lists")
+                    continue
+                if "qualification" in e:
+                    exes = qualification_exes(e["qualification"])
+                    if not exes:
+                        out.append(f"feature {name}: its qualification is not a list of measured builds")
+                    elif len(set(exes)) != len(exes):
+                        out.append(f"feature {name}: its qualification lists an exe twice")
             elif section == "constants":
                 if not isinstance(e, dict):
                     out.append(f"constant {name}: not an object")
@@ -507,12 +541,70 @@ def overlay_problems(doc, side):
     return out
 
 
+class _Twice(ValueError):
+    pass
+
+
+def _unique(pairs):
+    """object_pairs_hook: a key given twice in one object is refused (JSON keeps the last; the core refuses a pack whose
+    record, regmap record or overlay does that, and pr-q6's "a qualified name given twice qualifies nothing" must not
+    become "the last one qualifies" through a pack)."""
+    seen = set()
+    for k, _v in pairs:
+        if k in seen:
+            raise _Twice(f"the key {k!r} is given twice in one object")
+        seen.add(k)
+    return dict(pairs)
+
+
+def loads_unique(text):
+    return json.loads(text, object_pairs_hook=_unique)
+
+
+def qualification_exes(q):
+    """The exe_sha256 of each measured build of a feature's qualification ([] when it does not read, as the core)."""
+    builds = q.get("builds") if isinstance(q, dict) and "builds" in q else [q]
+    if not isinstance(builds, list) or not all(isinstance(b, dict) and isinstance(b.get("exe_sha256"), str) and
+                                               SHA.fullmatch(b["exe_sha256"]) for b in builds):
+        return []
+    return [b["exe_sha256"] for b in builds]
+
+
+def measured_on(defn, exe):
+    """{constant: value} a feature definition measured on `exe` (its qualification's entry), None when it lists no such
+    entry (the last entry, as the core judges)."""
+    q = defn.get("qualification") if isinstance(defn, dict) else None
+    builds = (q.get("builds") if "builds" in q else [q]) if isinstance(q, dict) else []
+    got = None
+    for b in builds if isinstance(builds, list) else []:
+        if isinstance(b, dict) and b.get("exe_sha256") == exe:
+            got = dict(b.get("constants") or {})
+    return got
+
+
+def measured_problems(base, tree, exes):
+    """pr-q6: a record never overrides a value the definition measured on the same exe. A pack's overlay must keep every
+    value the base's definitions measured on the pack's exes (sigdb.cpp load_overlay refuses it otherwise)."""
+    out = []
+    bf, tf = base.get("features", {}) or {}, tree.get("features", {}) or {}
+    for name in sorted(bf):
+        for exe in exes:
+            before = measured_on(bf[name], exe)
+            if before is not None and measured_on(tf.get(name), exe) != before:
+                out.append(f"feature {name}: the tree changes or drops the values the release's definition measured on "
+                           f"exe {exe[:12]}")
+    return out
+
+
 def json_doc(data, path, problems):
     if data[:2] in (b"MZ", b"\x7fE", b"#!") or b"\x00" in data:
         problems.append(f"{path}: not text (an executable or binary file)")
         return None
     try:
-        return json.loads(data.decode("utf-8"))
+        return loads_unique(data.decode("utf-8"))
+    except _Twice as e:
+        problems.append(f"{path}: {e}")
+        return None
     except (UnicodeDecodeError, ValueError) as e:
         problems.append(f"{path}: not UTF-8 JSON ({e})")
         return None
@@ -628,8 +720,7 @@ def validate(data, entry=None, kiln=None):
         if e.get("part") == "overlay" or parts[:2] == ["sigdb", "overlay"]:
             problems += [f"{p}: {x}" for x in overlay_problems(doc, side)]
         elif parts[0] == "regmap":
-            if doc.get("regmap") != 1 or doc.get("side") != side or doc.get("exeSha256") != parts[-1][:-5]:
-                problems.append(f"{p}: not the regmap record of {side} exe {parts[-1][:-5][:12]}")
+            problems += [f"{p}: {x}" for x in regmap_problems(doc, side, parts[-1][:-5])]
         elif parts[:2] == ["sigdb", "engine"]:
             img = doc.get("image") if isinstance(doc.get("image"), dict) else {}
             if img.get("sha256") not in seen or e.get("exe") != img.get("sha256"):

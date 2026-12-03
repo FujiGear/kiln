@@ -914,14 +914,68 @@ static void pack_overlay(const char* dir) {
     sigdb::Resolver n1;
     CHECK(n1.load(defs, "") && !n1.load_overlay(over, &why) && why.find("overlay") != std::string::npos,
           "overlay: a definitions file without \"overlay\": 1 is refused (%s)", why.c_str());
-    CHECK(!sigdb::check_overlay(over, &why), "overlay: check_overlay refuses it too");
+    CHECK(!sigdb::check_overlay(defs, over, &why), "overlay: check_overlay refuses it too");
     put(over, R"({"format":1,"overlay":1,"symbols":{"root":{"find":[{"pattern":"GG"}]}}})");
     sigdb::Resolver n2;
     CHECK(n2.load(defs, "") && !n2.load_overlay(over, &why) && why.find("root") != std::string::npos,
           "overlay: a bad pattern refuses the whole overlay (%s)", why.c_str());
-    CHECK(!sigdb::check_overlay(over, &why) && why.find("root") != std::string::npos, "overlay: check_overlay says why");
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("root") != std::string::npos, "overlay: check_overlay says why");
     put(over, R"({"format":1,"overlay":1,"side":"server","sigs":{"root":{"args":[]}},"structs":{"P":{"size":8}}})");
-    CHECK(sigdb::check_overlay(over, &why), "overlay: sigs and structs replace by name (%s)", why.c_str());
+    CHECK(sigdb::check_overlay(defs, over, &why), "overlay: sigs and structs replace by name (%s)", why.c_str());
+    CHECK(!sigdb::check_overlay(std::filesystem::path(dir) / "no-defs.json", over, &why) && why.find("definitions") != std::string::npos,
+          "overlay: no overlay is checked without this Kiln's definitions (%s)", why.c_str());
+    // pr-q6's rules hold with a pack: a key given twice, or an exe listed twice, refuses the overlay
+    put(over, R"({"format":1,"overlay":1,"constants":{"limit":{"value":4},"limit":{"value":5}}})");
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("twice") != std::string::npos,
+          "overlay: a key given twice in one object refuses it (%s)", why.c_str());
+    const std::string exe(64, 'a'), other(64, 'b');
+    kiln::test_image.sha256 = exe;
+    const std::string twice = R"({"format":1,"overlay":1,"features":{"f.root":{"symbols":["root"],"qualification":{"builds":[)"
+                              R"({"exe_sha256":")" + other + R"("},{"exe_sha256":")" + other + R"("}]}}}})";
+    put(over, twice.c_str());
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("twice") != std::string::npos,
+          "overlay: a qualification that lists an exe twice refuses it (%s)", why.c_str());
+    // a definition's values measured on the running exe: an overlay never changes or drops them (a pack's record could
+    // then qualify the feature without the measurement)
+    const auto mdefs = std::filesystem::path(dir) / "measured-defs.json";
+    const std::string measured = R"({"format":1,"symbols":{"root":{"find":[{"pattern":"48 B8"}]}},"constants":{"limit":{"value":3}},)"
+                                 R"("features":{"f.m":{"symbols":["root"],"constants":["limit"],"qualification":{"builds":[)"
+                                 R"({"exe_sha256":")" + exe + R"(","constants":{"limit":3}},{"exe_sha256":")" + other + R"(","constants":{"limit":3}}]}}}})";
+    put(mdefs, measured.c_str());
+    const auto overlay_with = [&](const std::string& builds) {
+        put(over, (R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"],"constants":["limit"],"qualification":{"builds":[)" +
+                   builds + "]}}}}").c_str());
+    };
+    const std::string mine = R"({"exe_sha256":")" + exe + R"(","constants":{"limit":3}})";
+    const std::string mine4 = R"({"exe_sha256":")" + exe + R"(","constants":{"limit":4}})";
+    const std::string theirs4 = R"({"exe_sha256":")" + other + R"(","constants":{"limit":4}})";
+    overlay_with(mine4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why) && why.find("measured") != std::string::npos,
+          "overlay: a measured value of the running exe changed: refused (%s)", why.c_str());
+    overlay_with(theirs4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the running exe's measured entry dropped: refused (%s)", why.c_str());
+    put(over, R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"]}}})");
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the feature replaced without its qualification: refused");
+    put(over, R"({"format":1,"overlay":1,"remove":{"features":["f.m"]}})");
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the measured feature removed: refused");
+    overlay_with(mine + "," + theirs4);
+    CHECK(sigdb::check_overlay(mdefs, over, &why), "overlay: another exe's entry may change; the running exe's kept (%s)", why.c_str());
+    kiln::test_image.sha256 = other;
+    overlay_with(mine4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: on the other exe its own measurement is the one kept");
+    kiln::test_image.sha256.clear();
+    // a feature the loaded definitions give twice (a .d file and the side file): the overlay's entry replaces both
+    const auto ddir = std::filesystem::path(dir) / "measured-defs.d";
+    std::filesystem::create_directories(ddir);
+    put(ddir / "x.json", R"({"format":1,"features":{"f.m":{"symbols":["nothing"]}}})");
+    put(over, R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"],"constants":["limit"]}}})");
+    sigdb::Resolver both;
+    CHECK(both.load(mdefs, "") && both.load(ddir / "x.json", "") && both.load_overlay(over, &why), "overlay: over a feature given twice (%s)", why.c_str());
+    both.resolve();
+    const auto fn = both.feature_names();
+    CHECK(std::count(fn.begin(), fn.end(), "f.m") == 1, "overlay: one definition of the feature is left, the overlay's");
+    std::filesystem::remove_all(ddir);
+    std::filesystem::remove(mdefs);
     std::filesystem::remove(defs);
     std::filesystem::remove(over);
 }

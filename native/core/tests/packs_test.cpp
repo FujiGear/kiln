@@ -86,6 +86,7 @@ struct Pack {
     std::string kmin = "0.2.0-dev.32.14", kmax = "0.2.0-dev.32.14";
     std::string side = "server", exe = SHA;
     std::string record = record_text(SHA, "server", true, "verified by the pack");
+    std::string regmap = "{\"regmap\":1,\"side\":\"server\",\"exeSha256\":\"" + SHA + "\",\"verified\":true,\"provenBy\":\"lab\"}";
     bool overlay = true;
     bool withdrawn = false;
     std::string extra_file;  // a files entry with this path (and no file)
@@ -103,7 +104,7 @@ fs::path install(const fs::path& kiln, const Pack& p) {
     };
     add("sigdb/builds/" + p.side + "/" + p.exe + ".json", p.record, "record");
     if (p.overlay) add("sigdb/overlay/" + p.side + ".json", OVERLAY, "overlay");
-    add("regmap/" + p.side + "/" + p.exe + ".json", "{\"regmap\":1}", "regmap");
+    add("regmap/" + p.side + "/" + p.exe + ".json", p.regmap, "regmap");
     if (!p.extra_file.empty())
         files += std::string(files.size() > 1 ? "," : "") + "{\"path\":\"" + p.extra_file + "\",\"part\":\"record\",\"sha256\":\"" +
                  std::string(64, '0') + "\",\"size\":2}";
@@ -226,6 +227,35 @@ void selection(const fs::path& root) {
         const fs::path dir = install(e.kiln, Pack{});
         fs::remove(dir / "sigdb" / "overlay" / "server.json");
         CHECK(!e.select().active(), "a file the manifest lists and the folder lacks: skipped");
+    }
+    {
+        // pr-q6: a record that gives a qualified name (or "qualified") twice qualifies nothing on a release; a pack's is
+        // not used at all (every JSON file a pack's exe reads has each key once)
+        Env e(root, "twice");
+        Pack p;
+        p.record = "{\"sha256\":\"" + SHA + "\",\"side\":\"server\",\"record\":2,\"verified\":true,\"qualified\":{"
+                   "\"a.b\":{\"level\":\"lab\"},\"a.b\":{\"level\":\"seen\"}}}";
+        install(e.kiln, p);
+        auto s = e.select();
+        CHECK(!s.active() && skipped(s, "each key given once"), "a record with a qualified name given twice: skipped (%s)",
+              s.skipped.empty() ? "" : s.skipped[0].reason.c_str());
+        Env e2(root, "twice2");
+        p = Pack{};
+        p.record = "{\"sha256\":\"" + SHA + "\",\"side\":\"server\",\"record\":2,\"verified\":true,\"qualified\":{},\"qualified\":{}}";
+        install(e2.kiln, p);
+        CHECK(!e2.select().active(), "a record that gives qualified twice: skipped");
+        // pr-b5: a pack's regmap record was proven elsewhere; one that says it was marked on this server is no pack's
+        Env e3(root, "marked");
+        p = Pack{};
+        p.regmap = "{\"regmap\":1,\"side\":\"server\",\"exeSha256\":\"" + SHA + "\",\"verified\":true,\"provenBy\":\"lab\",\"markedLocally\":true}";
+        install(e3.kiln, p);
+        s = e3.select();
+        CHECK(!s.active() && skipped(s, "marked on this server"), "a regmap record that says markedLocally: skipped");
+        Env e4(root, "regmap-other");
+        p = Pack{};
+        p.regmap = "{\"regmap\":1,\"side\":\"server\",\"exeSha256\":\"" + OTHER + "\",\"verified\":true}";
+        install(e4.kiln, p);
+        CHECK(!e4.select().active(), "a regmap record of another exe: skipped");
     }
     {
         Env e(root, "unlisted");

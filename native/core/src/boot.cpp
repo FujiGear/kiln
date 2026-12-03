@@ -737,7 +737,10 @@ void boot() {
     // A data-only build pack for this exe (packs.h, docs/kiln/build-packs.md): chosen once, before the record is read;
     // when one is chosen its record, definitions overlay, regmap record and engine profile stand in for this Kiln's.
     packs::set_active(packs::select(paths().kiln, paths().sigdb / L"builds" / to_wide(side_name(side)) / to_wide(image().sha256 + ".json"),
-                                    side, image().sha256, kVersion, KILN_BUILD, &sigdb::check_overlay));
+                                    side, image().sha256, kVersion, KILN_BUILD,
+                                    [&](const std::filesystem::path& file, std::string* why) {
+                                        return sigdb::check_overlay(paths().sigdb / to_wide(std::string(side_name(side)) + ".json"), file, why);
+                                    }));
     set_build_pack(packs::active().dir);
     if (packs::active().active()) KLOG_I("build pack: %s", packs::active().reason.c_str());
     else if (!packs::active().skipped.empty()) KLOG_I("build pack: none (%s)", packs::active().reason.c_str());

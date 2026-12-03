@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -140,6 +141,38 @@ void check_entry_patch(BootFacts&) {}
 void write_boot_json(const BootFacts&) {}
 void apply_side(uint32_t) {}
 const char* side_name(uint32_t) { return "client"; }
+// build packs (packs.h): chosen once before the record is read; none here
+struct Paths {
+    std::filesystem::path kiln, sigdb;
+};
+const Paths& paths() {
+    static Paths p;
+    return p;
+}
+std::wstring to_wide(std::string_view s) { return std::wstring(s.begin(), s.end()); }
+namespace packs {
+struct Skipped {
+    std::string folder, reason;
+};
+struct Selection {
+    std::string id, created;
+    std::filesystem::path dir;
+    std::string reason;
+    std::vector<Skipped> skipped;
+    bool active() const { return !id.empty(); }
+};
+template <class Check>
+Selection select(const std::filesystem::path&, const std::filesystem::path&, uint32_t, std::string_view, std::string_view,
+                 std::string_view, Check&&) {
+    return {};
+}
+const Selection& active() {
+    static Selection s;
+    return s;
+}
+void set_active(Selection) {}
+}  // namespace packs
+void set_build_pack(const std::filesystem::path&) {}
 bool build_verified(uint32_t, const std::string&, std::string* note) {
     *note = "not in the build records";
     calls.push_back("verified");
@@ -157,6 +190,11 @@ std::vector<BuildHold> build_holds(uint32_t, const std::string&) {
     maybe_throw("holds");
     return {{"ai.target", "r", true}};
 }
+// The record's qualifications (config.h, since 0.2.0-dev.32.14): read beside the holds, handed to sigdb after resolution.
+struct BuildQualification {
+    std::string name;
+};
+std::vector<BuildQualification> build_qualifications(uint32_t, const std::string&) { return {}; }
 void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold>& features) {
     calls.push_back("gate holds " + std::to_string(holds.size()) + "/" + std::to_string(features.size()));
 }
@@ -182,7 +220,10 @@ const State& state() {
     return s;
 }
 }  // namespace profile
-namespace sigdb { inline void code_patch_map() {} }
+namespace sigdb {
+inline void code_patch_map() {}
+inline bool check_overlay(const std::filesystem::path&, const std::filesystem::path&, std::string*) { return false; }
+}  // namespace sigdb
 namespace hooks {
 void add_map_extension(void (*)()) {}
 bool serve_early() { calls.push_back("early hooks"); return true; }

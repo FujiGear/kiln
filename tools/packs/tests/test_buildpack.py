@@ -87,7 +87,8 @@ def write_tree(root, server, client=CLIENT, with_parts=True):
                 (p / f"{sha}.json").write_text(json.dumps({"schema": 1, "side": side, "exe_sha256": sha}))
             r = root / "regmap" / side
             r.mkdir(parents=True, exist_ok=True)
-            (r / f"{sha}.json").write_text(json.dumps({"regmap": 1, "side": side, "exeSha256": sha, "verified": True}))
+            (r / f"{sha}.json").write_text(json.dumps({"regmap": 1, "side": side, "exeSha256": sha, "verified": True,
+                                                       "provenBy": "lab"}))
             e = root / "sigdb" / "engine" / side
             e.mkdir(parents=True, exist_ok=True)
             build = 2 if side == "server" else 3
@@ -215,6 +216,67 @@ class OverlayTests(Fixture):
         self.assertTrue(any("byte pattern" in x for x in p) and any("feature f" in x for x in p) and
                         any("remove" in x for x in p), p)
         self.assertTrue(bp.overlay_problems({"format": 1, "overlay": 1, "side": "client"}, "server"))
+
+
+class RulesTests(Fixture):
+    """pr-q6 and pr-b5's rules hold through a pack (work-2e, 12-03)."""
+
+    def test_measured_values_of_the_packs_exe_are_kept(self):
+        # the base measured core.measured on the pack's server exe; a tree that changes or drops that measurement makes
+        # no pack (the core would refuse its overlay: a record could then qualify the feature without the measurement)
+        base = copy.deepcopy(BASE_SERVER)
+        base["features"]["core.measured"]["qualification"]["builds"].append(
+            {"exe_sha256": SRV, "steam_build": 2, "constants": {"core/limit": 3}})
+        root = Path(self.tmp.name)
+        b = bp.Tree(write_tree(root / "b2", base, with_parts=False))
+        for change in ("value", "drop", "remove"):
+            t = copy.deepcopy(base)
+            if change == "value":
+                t["features"]["core.measured"]["qualification"]["builds"][-1]["constants"]["core/limit"] = 4
+            elif change == "drop":
+                t["features"]["core.measured"]["qualification"]["builds"].pop()
+            else:
+                del t["features"]["core.measured"]
+            tree = bp.Tree(write_tree(root / f"t-{change}", t))
+            with self.assertRaisesRegex(bp.PackError, "measured on exe"):
+                bp.build(tree, [("server", SRV)], "0.2.0-dev.32.14", "0.2.0-dev.32.14", base=b,
+                         created="2026-12-03T15:00:00Z", log=lambda *_: None)
+        # another exe's measurement may change (the pack is not for it)
+        t = copy.deepcopy(base)
+        t["features"]["core.measured"]["qualification"]["builds"][0]["constants"] = {"core/limit": 9}
+        tree = bp.Tree(write_tree(root / "t-other", t))
+        bp.build(tree, [("server", SRV)], "0.2.0-dev.32.14", "0.2.0-dev.32.14", base=b, created="2026-12-03T15:00:00Z",
+                 log=lambda *_: None)
+
+    def test_overlay_lists_an_exe_twice(self):
+        doc = {"format": 1, "overlay": 1, "side": "server", "features": {"f": {"symbols": [], "qualification": {
+            "builds": [{"exe_sha256": SRV}, {"exe_sha256": SRV}]}}}}
+        self.assertTrue(any("exe twice" in x for x in bp.overlay_problems(doc, "server")))
+        doc["features"]["f"]["qualification"] = {"builds": []}
+        self.assertTrue(any("measured builds" in x for x in bp.overlay_problems(doc, "server")))
+
+    def test_a_key_given_twice_anywhere(self):
+        _id, data, _e, _m = self.make()
+        rel = f"sigdb/builds/server/{SRV}.json"
+        for text in ('{"sha256": "%s", "side": "server", "record": 2, "verified": true, "qualified": '
+                     '{"a.b": {"level": "lab"}, "a.b": {"level": "seen"}}}' % SRV,
+                     '{"sha256": "%s", "side": "server", "record": 2, "verified": true, "qualified": {}, "qualified": {}}' % SRV):
+            p = bp.validate(rezip(data, lambda f: f.update({rel: text.encode()})))
+            self.assertTrue(any("given twice" in x for x in p), p)
+
+    def test_regmap_record_provenance(self):
+        _id, data, _e, _m = self.make()
+        rel = f"regmap/server/{SRV}.json"
+        for extra, needle in (({"markedLocally": True}, "markedLocally"), ({"provenBy": "oracle"}, "provenBy"),
+                              ({"provenBy": None}, "provenBy")):
+            doc = {"regmap": 1, "side": "server", "exeSha256": SRV, "verified": True, "provenBy": "lab", **extra}
+            if doc["provenBy"] is None:
+                del doc["provenBy"]
+            p = bp.validate(rezip(data, lambda f: f.update({rel: json.dumps(doc).encode()})))
+            self.assertTrue(any(needle in x for x in p), p)
+        doc = {"regmap": 1, "side": "server", "exeSha256": SRV, "verified": True, "provenBy": "carry"}
+        p = bp.validate(rezip(data, lambda f: f.update({rel: json.dumps(doc).encode()})))
+        self.assertFalse([x for x in p if "provenBy" in x or "markedLocally" in x], p)
 
 
 def rezip(data, edit):
