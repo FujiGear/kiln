@@ -47,7 +47,7 @@ const MAX_FACT_SYMBOLS: usize = 1024;
 const MAX_NAME: usize = 260;
 
 /// The file's bytes; an error when it is larger than `max` (checked on what was read: a special file reports no size).
-fn read_capped(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_capped(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
     std::fs::File::open(path)?.take(max + 1).read_to_end(&mut buf)?;
@@ -315,7 +315,7 @@ impl Facts {
 }
 
 /// `native:x` and `kiln:x` name the same mod; the engine word ignores case, the id does not.
-fn canon_mod(s: &str) -> String {
+pub(crate) fn canon_mod(s: &str) -> String {
     let (e, id) = s.split_once(':').unwrap_or(("", s));
     let e = e.to_ascii_lowercase();
     let e = if e == "native" || e == "plugin" { "kiln".to_string() } else { e };
@@ -853,6 +853,70 @@ pub struct HooksState {
     pub overlaps: Option<Vec<Overlap>>,
     #[serde(default)]
     pub rules: Vec<CoreRule>,
+    /// The game's process id at that start (absent from an older core); tells hooks.json and boot.json of one start apart.
+    #[serde(default, deserialize_with = "lenient_u64", skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+    /// 0.2.0-dev.29.8: sigdb's patch map (every place the live code differed from the exe file's). None from an older
+    /// core, and when the section does not read: an odd `codePatches` never hides the rest of hooks.json.
+    #[serde(default, deserialize_with = "lenient_code_patches", skip_serializing_if = "Option::is_none")]
+    pub code_patches: Option<CodePatches>,
+}
+
+/// One place of `codePatches`: where the live code differs from the exe file's and who changed it (`by`: `jmp to
+/// <file>+<offset> [<path>]`, `call redirected to ...`, `jmp to a relay at <address> for ...`, `jmp to <address>` for
+/// a jump into no module (Kiln's own detours), `bytes changed in place`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodePatchRow {
+    #[serde(default, deserialize_with = "null_string")]
+    pub rva: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default, deserialize_with = "null_string")]
+    pub by: String,
+    /// A redirected call: what it called in the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub called: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub called_symbol: Option<String>,
+    /// The sigdb symbol at exactly that place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+}
+
+/// hooks.json `codePatches` (sigdb's `code_patch_map`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodePatches {
+    /// False when the core had no file view of the code (then `reason`).
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Every place, also those past the core's row limit.
+    pub total: u64,
+    /// At most [`MAX_PATCH_ROWS`]; a row that does not read is left out.
+    pub rows: Vec<CodePatchRow>,
+}
+
+/// Rows of `codePatches` read (the core writes at most 1,024).
+pub const MAX_PATCH_ROWS: usize = 4096;
+
+fn lenient_u64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, D::Error> {
+    Ok(Option::<serde_json::Value>::deserialize(d)?.and_then(|v| v.as_u64()))
+}
+
+fn lenient_code_patches<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<CodePatches>, D::Error> {
+    let Some(serde_json::Value::Object(o)) = Option::<serde_json::Value>::deserialize(d)? else { return Ok(None) };
+    let rows: Vec<CodePatchRow> = match o.get("rows") {
+        Some(serde_json::Value::Array(a)) => a.iter().take(MAX_PATCH_ROWS).filter_map(|r| CodePatchRow::deserialize(r).ok()).collect(),
+        _ => Vec::new(),
+    };
+    Ok(Some(CodePatches {
+        available: o.get("available").and_then(|v| v.as_bool()).unwrap_or(false),
+        reason: o.get("reason").and_then(|v| v.as_str()).map(str::to_string),
+        total: o.get("total").and_then(|v| v.as_u64()).unwrap_or(rows.len() as u64),
+        rows,
+    }))
 }
 
 pub fn parse_hooks(bytes: &[u8]) -> Result<HooksState> {
@@ -875,7 +939,7 @@ pub fn read_hooks(game_dir: &Path) -> Result<Option<HooksState>> {
 }
 
 /// [`read_hooks`] without a copy of what is remembered.
-fn read_hooks_shared(game_dir: &Path) -> Result<Option<std::sync::Arc<HooksState>>> {
+pub(crate) fn read_hooks_shared(game_dir: &Path) -> Result<Option<std::sync::Arc<HooksState>>> {
     #[cfg(test)]
     HOOKS_READS.with(|c| c.set(c.get() + 1));
     // up to 8 MiB, read by every chain view, activation and late switch: parsed once while the file is unchanged

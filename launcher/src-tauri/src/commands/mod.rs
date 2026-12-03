@@ -247,6 +247,7 @@ pub const NAMES: &[&str] = &[
     "chain_view",
     "chain_set_late",
     "shroudlink_notice",
+    "foreign_clashes",
     "found_scan",
     "found_add",
     "cook_plan",

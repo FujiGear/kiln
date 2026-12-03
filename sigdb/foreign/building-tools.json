@@ -242,14 +242,15 @@
       "sides": [
         "client"
       ],
-      "lookup": "exact",
+      "lookup": "jump-tolerant",
+      "head": 18,
       "pattern": "4C 8B DC 55 49 8D AB E8 FD FF FF 48 81 EC 10 03 00 00 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 0F 84 ?? ?? ?? ?? 4D 89 73 C8 4C 8B 70 38 4C 89 B5 30 02 00 00 4D 85 F6 0F 84 ?? ?? ?? ?? 4D 89 63 D8 4D 8D A6 D8 1C 00 00 41 0F B6 04 24",
       "source": "src/main.cpp SIG_PLAY_UI",
       "feature": "its menu (accepts another mod's jump at the start)",
       "kiln": {
         "ui/PlayStateUi": "not hooked: the scope of the gem forge's read-only checks (kiln-core) and of rules' UI patterns"
       },
-      "note": "Building Tools also accepts this function with its first 0x12 bytes changed (find_play_ui); Greeneye's Hollow Halls Progression and The Worst Map Mod hook its entry"
+      "note": "Building Tools also accepts this function with its first 0x12 bytes changed (find_play_ui), hence jump-tolerant with head 18 (Transmogrification Station 1.1.3 jumps from those 18 bytes); Greeneye's Hollow Halls Progression and The Worst Map Mod hook its entry"
     },
     {
       "name": "PAY_PLACE",

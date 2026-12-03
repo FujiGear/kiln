@@ -343,7 +343,8 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
   in the file), `jmp to <module>+<offset>` for a hook, `bytes changed in place` otherwise. Some closed mods compare the
   game's code with the exe file before they patch it and refuse a call someone else redirected first (XHL-Core
   plugins: "could not prepare CALL 11 of 24 (invalid or changed since capture)"); this list names who did.
-  `available: false` with a `reason` when Kiln has no file view of the code.
+  `available: false` with a `reason` when Kiln has no file view of the code. Since 0.2.0-dev.32.12 the launcher reads it
+  to warn about two other mods on the same game code ([../engines/README.md](../engines/README.md#when-two-other-mods-change-the-same-game-code)).
 
 ## Owner cleanup: `subscribe_owner_retiring` (dev.28)
 A native service that keeps state for other owners (leases, queued work, callbacks into a mod) asks to be told when

@@ -1,0 +1,725 @@
+//! Two other mods on the same game code (0.2.0-dev.32.12): the launcher's warning about any two non-Kiln mods
+//! (ShroudForge, EML, Greeneye, Library natives, any other DLL in the game) whose patches met at the last start. Mechanism,
+//! not policy: it names both mods and the place and offers "switch one off"; it never blocks a start or changes anything.
+//! Docs: docs/kiln/engines/README.md "When two other mods change the same game code".
+//!
+//! The data is the last start's `<game>/kiln/state/hooks.json` `codePatches` (sigdb's patch map, since 0.2.0-dev.29.8):
+//! every place where the live code differed from the exe file's, with the module its jump or redirected call goes into
+//! (`by`; kiln-core follows a relay stub to the module it serves). A patch is that module's mod's
+//! ([`Attribution`]): a Library mod by its folder (`.kiln-library.json` in Kiln's game-folder copy, a Library or Copy-mode
+//! path), else by its folder's name among the profile's mods, else the DLL itself. Kiln's own patches go into its
+//! detours (no module), `kiln-*.dll` or Kiln's folders, and Kiln mods and plugins chain through Kiln's hooks and
+//! registries: none of them count.
+//!
+//! Two mods meet ([`ClashHow`]) when
+//! - `bytes`: their patched ranges overlap;
+//! - `function`: both patch inside one function of the game's code, by the exe's own function table (its x64
+//!   exception directory, [`crate::pe::function_table`]; one entry per function chunk, as tools/sigport's `chunk_of`).
+//!   Only when the exe is the one that start ran (boot.json `exe.sha256` of the same pid); else this test is off;
+//! - `needs`: one patches bytes another mod looks for when it starts. `<game>/kiln/sigdb/foreign/<id>.json` lists them
+//!   (sigdb/foreign in the repo: a mod's scans, the Kiln symbols on each scan's bytes and the feature that needs it;
+//!   located on the build by the build record `kiln/sigdb/builds/<side>/<sha>.json`). A mod that only reads leaves no
+//!   patch of its own, so this is how Building Tools with Transmogrification Station shows: Transmog's jump on
+//!   ui/NativeTextLine, the text line Building Tools' menu finds by its bytes.
+//!
+//! Patches of one mod (or of one DLL Kiln knows no mod for) never pair. A pair a compat rule already names (one `when`
+//! matcher for each side, e.g. the curated Creative Mode + Building Tools warnings, which warn before the first start)
+//! is left to that rule ([`ForeignClashes::curated`]). A mod switched off in the profile since that start ends its pairs.
+
+use crate::compat::{self, CodePatchRow, HooksState, Matcher, SourcedRule};
+use crate::game::{GameInstall, GameKind};
+use crate::library::LibraryEntry;
+use crate::manifest::ModKind;
+use crate::paths::DataDirs;
+use crate::profile::Profile;
+use crate::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Where an installed Kiln keeps the foreign-scan registry (tools/package/stage.sh copies `sigdb/foreign/*.json` there).
+pub const FOREIGN_DIR: &str = "kiln/sigdb/foreign";
+/// boot.json of the last start.
+pub const BOOT_JSON: &str = "kiln/state/boot.json";
+/// Pairs reported, places kept per pair, registry files and their size, owners told apart.
+pub const MAX_CLASHES: usize = 64;
+pub const MAX_PLACES: usize = 8;
+const MAX_FOREIGN_FILES: usize = 64;
+const MAX_FOREIGN_BYTES: u64 = 1 << 20;
+const MAX_OWNERS: usize = 256;
+const MAX_DLLS: usize = 32;
+
+/// How two mods meet, worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClashHow {
+    /// `a` changed bytes `b` looks for when it starts (the foreign-scan registry): `b`'s feature stays off.
+    Needs,
+    /// Their patched ranges overlap: one overwrote the other's.
+    Bytes,
+    /// Both patch inside one function of the game.
+    Function,
+}
+
+/// One side of a pair: a mod the launcher knows (kind and id), or a DLL it knows no mod for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClashMod {
+    pub kind: Option<ModKind>,
+    pub id: Option<String>,
+    /// The Library entry's name, else the mod's id, else the DLL's file name.
+    pub name: String,
+    /// Its DLLs' file names: the modules its patches go into, then the DLLs of its Library version.
+    pub modules: Vec<String>,
+    /// In the profile: on (true) or switched off (false). None: the profile does not list it (a DLL Kiln does not manage,
+    /// or a mod of another profile), so the launcher has no switch for it.
+    pub on: Option<bool>,
+}
+
+impl ClashMod {
+    fn key(&self) -> String {
+        match (&self.kind, &self.id) {
+            (Some(k), Some(id)) => format!("{}:{}", k.as_str(), id.to_ascii_lowercase()),
+            _ => format!("dll:{}", self.modules.first().map(|m| m.to_ascii_lowercase()).unwrap_or_default()),
+        }
+    }
+}
+
+/// Where a pair meets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClashPlace {
+    pub how: ClashHow,
+    /// RVA in the game's exe (hex): the first byte both patched, the function's start, or the Kiln symbol `b` looks for.
+    pub rva: String,
+    /// sigdb's name of the place or of the function there, when Kiln has one (the launcher says it in words).
+    pub symbol: Option<String>,
+    /// `needs`: the scan of `b` that no longer finds its bytes, and the feature of `b` that then stays off, as the
+    /// registry says them ("UI_BEGIN_TEXT", "its menu (required)").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
+}
+
+/// Two mods that met. For `needs`, `a` patched and `b` looks for the bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignClash {
+    /// Both sides' keys, sorted ("shroudforge:building-tools|shroudforge:transmog-station"): stable across starts.
+    pub key: String,
+    pub a: ClashMod,
+    pub b: ClashMod,
+    /// The worst of `places`.
+    pub how: ClashHow,
+    /// Worst first, at most [`MAX_PLACES`].
+    pub places: Vec<ClashPlace>,
+}
+
+/// A pair a compat rule names: that rule's warning says it, this one does not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CuratedPair {
+    pub rule: String,
+    pub key: String,
+}
+
+/// The last start's pairs for a profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignClashes {
+    /// When kiln-core wrote hooks.json (None: no hooks.json, or it did not read).
+    pub session: Option<String>,
+    pub clashes: Vec<ForeignClash>,
+    pub curated: Vec<CuratedPair>,
+    /// Tests that did not run on this data, and why, in a sentence each (an older Kiln, the game changed since).
+    pub off: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// who made a patch
+
+/// The module a `codePatches` row names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchModule {
+    /// File name ("transmog_station.dll").
+    pub file: String,
+    /// The bracket's path text: relative to the game folder with '/' ("mods/transmog-station/transmog_station.dll"),
+    /// the file name for a module in the game folder itself, a full path outside it, or empty (an older core).
+    pub path: String,
+    /// A redirected call (`call redirected to`), not a jump over the place.
+    pub call: bool,
+}
+
+/// The module of a row's `by`; None for Kiln's own detours (`jmp to 0x...`), bytes changed in place and other text.
+pub fn patch_module(by: &str) -> Option<PatchModule> {
+    let (rest, call) = if let Some(r) = by.strip_prefix("call redirected to ") {
+        (r, true)
+    } else if let Some(r) = by.strip_prefix("jmp to ") {
+        (r, false)
+    } else {
+        return None;
+    };
+    // a relay stub kiln-core followed to the module it serves: "a relay at 0x7ff79e480000 for <module>"
+    let rest = match rest.strip_prefix("a relay at ") {
+        Some(r) => r.split_once(" for ")?.1,
+        None => rest,
+    };
+    let (head, path) = match rest.strip_suffix(']').and_then(|r| r.rsplit_once(" [")) {
+        Some((h, p)) => (h, p),
+        None => (rest, ""),
+    };
+    let (file, offset) = head.rsplit_once("+0x")?;
+    if file.is_empty() || file.starts_with("0x") || file.chars().count() > 260 || offset.is_empty()
+        || !offset.bytes().all(|b| b.is_ascii_hexdigit()) || file.contains(['/', '\\']) {
+        return None;
+    }
+    let path = if path == "game folder" { file.to_string() } else { path.to_string() };
+    Some(PatchModule { file: file.to_string(), path, call })
+}
+
+/// The path's parts ('\' or '/'), a `\\?\` prefix dropped.
+fn parts(path: &str) -> Vec<&str> {
+    path.strip_prefix("\\\\?\\").unwrap_or(path).split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".").collect()
+}
+
+/// Relative to the game folder (what kiln-core writes for a module below it).
+fn game_relative(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with(['/', '\\']) && !path.contains(':') && !parts(path).contains(&"..")
+}
+
+/// Kiln's own code: `kiln-*.dll`, and every module in Kiln's folder except the DLLs it chain-loads for others
+/// (`kiln/chain/`) and Copy mode's copies of a profile's mods (`kiln/profiles/`, told by their kind).
+pub fn is_kiln_own(m: &PatchModule) -> bool {
+    let f = m.file.to_ascii_lowercase();
+    if f.starts_with("kiln-") && f.ends_with(".dll") {
+        return true;
+    }
+    let p = parts(&m.path);
+    game_relative(&m.path) && p.len() > 1 && p[0].eq_ignore_ascii_case("kiln")
+        && !p[1].eq_ignore_ascii_case("chain") && !p[1].eq_ignore_ascii_case("profiles")
+}
+
+/// (kind, id) a path names by Kiln's own layouts: `<data>/library/<kind>/<id>/...` and Copy mode's
+/// `<game>/kiln/profiles/<pid>/<kind>/<id>/...`.
+fn kind_id_of_path(path: &str) -> Option<(ModKind, String)> {
+    let p = parts(path);
+    if game_relative(path) && p.len() >= 6 && p[0].eq_ignore_ascii_case("kiln") && p[1].eq_ignore_ascii_case("profiles") {
+        if let Some(k) = ModKind::parse(&p[3].to_ascii_lowercase()) {
+            return Some((k, p[4].to_string()));
+        }
+    }
+    (0..p.len().saturating_sub(3)).rev().find_map(|i| {
+        if !p[i].eq_ignore_ascii_case("library") {
+            return None;
+        }
+        ModKind::parse(&p[i + 1].to_ascii_lowercase()).map(|k| (k, p[i + 2].to_string()))
+    })
+}
+
+/// What the launcher knows to name patches by: the game folder (markers), the Library and the profile.
+pub struct Attribution<'a> {
+    pub dirs: Option<&'a DataDirs>,
+    pub game: &'a Path,
+    pub library: &'a [LibraryEntry],
+    pub profile: &'a Profile,
+}
+
+/// A patch's owner: a mod, Kiln's own (`None` from [`Attribution::owner`]), or a DLL.
+impl Attribution<'_> {
+    fn known(&self, kind: ModKind, id: &str, module: Option<&str>) -> Option<ClashMod> {
+        // Kiln mods and plugins chain through Kiln's hooks and registries: out of scope (owner 2026-12-02)
+        if matches!(kind, ModKind::Kiln | ModKind::Plugin) {
+            return None;
+        }
+        let entry = self.profile.mods.list(kind).iter().find(|m| m.id.eq_ignore_ascii_case(id));
+        let lib = self.library.iter().find(|e| e.kind == kind && e.id.eq_ignore_ascii_case(id));
+        let id = entry.map(|m| m.id.clone()).or_else(|| lib.map(|e| e.id.clone())).unwrap_or_else(|| id.to_string());
+        let mut modules: Vec<String> = module.map(str::to_string).into_iter().collect();
+        if let Some(l) = lib {
+            let v = entry.and_then(|m| l.versions.iter().find(|v| v.version == m.version && v.hash == m.hash)).or(l.versions.first());
+            if let Some(v) = v {
+                for d in dlls_in(&v.folder) {
+                    if !modules.iter().any(|m| m.eq_ignore_ascii_case(&d)) {
+                        modules.push(d);
+                    }
+                }
+            }
+        }
+        let name = lib.map(|l| l.name.trim()).filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| id.clone());
+        Some(ClashMod { kind: Some(kind), id: Some(id), name, modules, on: entry.map(|m| m.enabled) })
+    }
+
+    /// The mod a row's module belongs to; None when it is Kiln's own.
+    pub fn owner(&self, m: &PatchModule) -> Option<ClashMod> {
+        if is_kiln_own(m) {
+            return None;
+        }
+        if let Some((k, id)) = kind_id_of_path(&m.path) {
+            return self.known(k, &id, Some(&m.file));
+        }
+        let p = parts(&m.path);
+        if game_relative(&m.path) && p.len() >= 2 {
+            // Kiln's copy in the game folder says whose it is (engine_mods::place's marker), in the DLL's folder or one up
+            let mut folder: PathBuf = self.game.to_path_buf();
+            for s in &p[..p.len() - 1] {
+                folder.push(s);
+            }
+            for dir in [Some(folder.as_path()), (p.len() >= 3).then(|| folder.parent()).flatten()].into_iter().flatten() {
+                if let Some(mk) = crate::engine_mods::marker(dir) {
+                    return self.known(mk.kind, &mk.id, Some(&m.file));
+                }
+            }
+            // the player's own folder of a mod the profile has: `mods/<id>/x.dll`, `greeneye/<id>/x.dll`, an EML or XHL
+            // mod's original folder name
+            let folder_name = p[p.len() - 2];
+            let mut hits: Vec<(ModKind, String)> = Vec::new();
+            for k in ModKind::ALL.into_iter().filter(|k| !matches!(k, ModKind::Kiln | ModKind::Plugin)) {
+                for e in self.profile.mods.list(k) {
+                    let named = e.id.eq_ignore_ascii_case(folder_name)
+                        || self.dirs.and_then(|d| crate::engine_mods::game_folder_of(d, k, e)).is_some_and(|f| f.eq_ignore_ascii_case(folder_name));
+                    if named && !hits.iter().any(|(hk, hid)| *hk == k && hid == &e.id) {
+                        hits.push((k, e.id.clone()));
+                    }
+                }
+            }
+            if let [(k, id)] = hits.as_slice() {
+                return self.known(*k, id, Some(&m.file));
+            }
+        }
+        // a Library native by its DLL's name (a [profile] chain entry, a path from an older core)
+        let natives: Vec<&LibraryEntry> = self.library.iter()
+            .filter(|e| e.kind == ModKind::Native && self.profile.mods.native.iter().any(|n| n.id == e.id))
+            .filter(|e| e.versions.iter().any(|v| manifest_dlls(v.manifest.as_ref()).any(|d| compat::file_name(d).eq_ignore_ascii_case(&m.file))))
+            .collect();
+        if let [e] = natives.as_slice() {
+            return self.known(ModKind::Native, &e.id, Some(&m.file));
+        }
+        Some(ClashMod { kind: None, id: None, name: m.file.clone(), modules: vec![m.file.clone()], on: None })
+    }
+
+    /// The profile's mod of id `id` (any non-Kiln kind, on), for a registry file's mod that patched nothing.
+    fn profile_mod(&self, id: &str) -> Option<ClashMod> {
+        ModKind::ALL.into_iter()
+            .filter(|k| !matches!(k, ModKind::Kiln | ModKind::Plugin))
+            .find(|k| self.profile.mods.list(*k).iter().any(|m| m.enabled && m.id.eq_ignore_ascii_case(id)))
+            .and_then(|k| self.known(k, id, None))
+    }
+}
+
+fn manifest_dlls(m: Option<&serde_json::Value>) -> impl Iterator<Item = &str> {
+    m.and_then(|m| m.get("dlls")).and_then(|d| d.as_array()).into_iter().flatten().filter_map(|d| d.as_str())
+}
+
+/// The DLLs in a Library version's folder and one level down (file names, at most [`MAX_DLLS`]).
+fn dlls_in(folder: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut visit = |dir: &Path, deep: bool, out: &mut Vec<String>| -> Vec<PathBuf> {
+        let mut subs = Vec::new();
+        let Ok(rd) = std::fs::read_dir(dir) else { return subs };
+        for e in rd.flatten().take(512) {
+            let Ok(ft) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            if ft.is_file() && name.to_ascii_lowercase().ends_with(".dll") && out.len() < MAX_DLLS {
+                out.push(name);
+            } else if ft.is_dir() && deep {
+                subs.push(e.path());
+            }
+        }
+        subs
+    };
+    for sub in visit(folder, true, &mut out) {
+        visit(&sub, false, &mut out);
+    }
+    out.sort();
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// the registry of mods that find game code by its bytes (sigdb/foreign/*.json)
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ForeignFile {
+    #[serde(default)]
+    pub format: u32,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub scans: Vec<ForeignScan>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ForeignScan {
+    pub name: String,
+    #[serde(default)]
+    pub sides: Vec<String>,
+    /// `exact`, or `jump-tolerant` (another mod's jump in the first `head` bytes is followed).
+    #[serde(default)]
+    pub lookup: String,
+    #[serde(default)]
+    pub head: u64,
+    #[serde(default)]
+    pub pattern: String,
+    #[serde(default)]
+    pub feature: String,
+    /// Every Kiln symbol on the scan's bytes (with what Kiln does there).
+    #[serde(default)]
+    pub kiln: BTreeMap<String, serde_json::Value>,
+}
+
+impl ForeignScan {
+    /// The signature's length in bytes.
+    fn len(&self) -> u64 {
+        self.pattern.split_whitespace().count() as u64
+    }
+}
+
+/// `<game>/kiln/sigdb/foreign/*.json` (format 1); a file that does not read is left out.
+pub fn read_foreign(game: &Path) -> Option<Vec<ForeignFile>> {
+    let dir = game.join(FOREIGN_DIR);
+    let rd = std::fs::read_dir(&dir).ok()?;
+    let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
+    names.sort();
+    Some(names.iter().take(MAX_FOREIGN_FILES)
+        .filter_map(|p| compat::read_capped(p, MAX_FOREIGN_BYTES).ok())
+        .filter_map(|b| serde_json::from_slice::<ForeignFile>(&b).ok())
+        .filter(|f| f.format == 1 && !f.id.is_empty())
+        .collect())
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// pairs
+
+/// One patched range and its owner (an index into the owners).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site {
+    pub rva: u64,
+    pub end: u64,
+    pub symbol: Option<String>,
+    /// A jump over the place (not a redirected call): what a jump-tolerant scan follows.
+    pub jump: bool,
+    pub owner: usize,
+}
+
+/// The function chunks of the game's exe, sorted ([`crate::pe::function_table`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Functions(pub Vec<(u32, u32)>);
+
+impl Functions {
+    /// The chunk holding `rva`.
+    pub fn at(&self, rva: u64) -> Option<(u64, u64)> {
+        let i = self.0.partition_point(|(b, _)| *b as u64 <= rva).checked_sub(1)?;
+        let (b, e) = self.0[i];
+        (rva < e as u64).then_some((b as u64, e as u64))
+    }
+}
+
+fn hex_rva(s: &str) -> Option<u64> {
+    u64::from_str_radix(s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))?, 16).ok()
+}
+
+/// The rows' owners and their patched ranges. Owners are merged by mod (kind and id) or DLL; Kiln's own rows are left out.
+pub fn sites(rows: &[CodePatchRow], owner_of: &dyn Fn(&PatchModule) -> Option<ClashMod>) -> (Vec<ClashMod>, Vec<Site>) {
+    let mut owners: Vec<ClashMod> = Vec::new();
+    let mut by_module: HashMap<(String, String), Option<usize>> = HashMap::new();
+    let mut out = Vec::new();
+    for r in rows {
+        let (Some(m), Some(rva)) = (patch_module(&r.by), hex_rva(&r.rva)) else { continue };
+        if r.size == 0 || r.size > 1 << 20 {
+            continue;
+        }
+        let at = *by_module.entry((m.file.to_ascii_lowercase(), m.path.to_ascii_lowercase())).or_insert_with(|| {
+            let o = owner_of(&m)?;
+            let key = o.key();
+            if let Some(i) = owners.iter().position(|x| x.key() == key) {
+                for f in o.modules {
+                    if !owners[i].modules.iter().any(|x| x.eq_ignore_ascii_case(&f)) {
+                        owners[i].modules.push(f);
+                    }
+                }
+                return Some(i);
+            }
+            (owners.len() < MAX_OWNERS).then(|| {
+                owners.push(o);
+                owners.len() - 1
+            })
+        });
+        if let Some(owner) = at {
+            out.push(Site { rva, end: rva + r.size, symbol: r.symbol.clone().filter(|s| !s.is_empty()), jump: !m.call, owner });
+        }
+    }
+    (owners, out)
+}
+
+/// One `when` matcher of a compat rule names this mod.
+fn names(m: &Matcher, c: &ClashMod) -> bool {
+    match m {
+        Matcher::Module(g) => c.modules.iter().any(|f| compat::glob(g, f)),
+        Matcher::Mod(s) => match (c.kind, &c.id) {
+            (Some(k), Some(id)) => compat::canon_mod(s) == compat::canon_mod(&format!("{}:{id}", compat::kind_engine(k))),
+            _ => false,
+        },
+        Matcher::Engine(_) | Matcher::Symbol(_) => false,
+    }
+}
+
+/// The first rule whose `when` has one matcher for `a` and another for `b`.
+pub fn curated_rule<'r>(rules: &'r [SourcedRule], a: &ClashMod, b: &ClashMod) -> Option<&'r str> {
+    rules.iter().find(|r| {
+        let w = &r.rule.when;
+        (0..w.len()).any(|i| names(&w[i], a) && (0..w.len()).any(|j| j != i && names(&w[j], b)))
+    }).map(|r| r.rule.id.as_str())
+}
+
+/// What [`clashes`] works on besides the sites.
+pub struct Inputs<'a> {
+    pub owners: Vec<ClashMod>,
+    pub sites: Vec<Site>,
+    /// None: the function test is off.
+    pub functions: Option<&'a Functions>,
+    /// The build record's symbols (name -> RVA) of the exe that start ran; None: `needs` only by a row's own symbol.
+    pub symbols: Option<&'a HashMap<String, u64>>,
+    pub foreign: &'a [ForeignFile],
+    /// "client" or "server": the registry's scans of the other side are left out.
+    pub side: &'a str,
+    pub rules: &'a [SourcedRule],
+    /// The owner of a registry file's mod that patched nothing (by the file's id): the profile's mod of that id.
+    pub reader: &'a dyn Fn(&str) -> Option<ClashMod>,
+}
+
+/// Every pair of owners that met, worst first; the pairs a compat rule names apart.
+pub fn clashes(mut inp: Inputs<'_>) -> (Vec<ForeignClash>, Vec<CuratedPair>) {
+    // (owner a, owner b) -> places; a < b except for `needs` (a patched, b reads)
+    let mut met: BTreeMap<(usize, usize), Vec<ClashPlace>> = BTreeMap::new();
+    let place = |how, rva: u64, symbol: Option<String>| ClashPlace { how, rva: format!("{rva:#x}"), symbol, scan: None, feature: None };
+    let pair = |x: usize, y: usize| if x < y { (x, y) } else { (y, x) };
+
+    let mut by_rva: Vec<&Site> = inp.sites.iter().collect();
+    by_rva.sort_by_key(|s| (s.rva, s.end));
+    for (i, s) in by_rva.iter().enumerate() {
+        for t in by_rva[i + 1..].iter().take_while(|t| t.rva < s.end) {
+            if s.owner != t.owner {
+                met.entry(pair(s.owner, t.owner)).or_default().push(place(ClashHow::Bytes, t.rva, s.symbol.clone().or_else(|| t.symbol.clone())));
+            }
+        }
+    }
+    if let Some(f) = inp.functions {
+        let mut by_fn: BTreeMap<(u64, u64), Vec<&Site>> = BTreeMap::new();
+        for s in &inp.sites {
+            if let Some(b) = f.at(s.rva) {
+                by_fn.entry(b).or_default().push(s);
+            }
+        }
+        for ((begin, _), group) in by_fn {
+            if group.iter().all(|s| s.owner == group[0].owner) {
+                continue;
+            }
+            let symbol = group.iter().find(|s| s.rva == begin).and_then(|s| s.symbol.clone())
+                .or_else(|| inp.symbols.and_then(|m| m.iter().filter(|(_, r)| **r == begin).map(|(n, _)| n.clone()).min()));
+            for (i, s) in group.iter().enumerate() {
+                for t in &group[i + 1..] {
+                    if s.owner != t.owner {
+                        let places = met.entry(pair(s.owner, t.owner)).or_default();
+                        if !places.iter().any(|p| p.how == ClashHow::Function && p.rva == format!("{begin:#x}")) {
+                            places.push(place(ClashHow::Function, begin, symbol.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for file in inp.foreign {
+        let reader = match inp.owners.iter().position(|o| o.id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(&file.id))) {
+            Some(i) => i,
+            None => match (inp.reader)(&file.id) {
+                Some(o) if inp.owners.len() < MAX_OWNERS => {
+                    inp.owners.push(o);
+                    inp.owners.len() - 1
+                }
+                _ => continue,
+            },
+        };
+        for scan in file.scans.iter().filter(|s| s.sides.is_empty() || s.sides.iter().any(|x| x == inp.side)) {
+            let tolerant = scan.lookup == "jump-tolerant";
+            for symbol in scan.kiln.keys() {
+                let at = inp.symbols.and_then(|m| m.get(symbol)).copied();
+                for s in inp.sites.iter().filter(|s| s.owner != reader) {
+                    let on = s.symbol.as_deref() == Some(symbol.as_str())
+                        || at.is_some_and(|a| s.rva < a + scan.len().max(1) && a < s.end);
+                    // a jump at the start that the scan follows (its first `head` bytes)
+                    let followed = tolerant && s.jump && (s.symbol.as_deref() == Some(symbol.as_str()) || at == Some(s.rva)) && s.end - s.rva <= scan.head;
+                    if on && !followed {
+                        let places = met.entry((s.owner, reader)).or_default();
+                        if !places.iter().any(|p| p.how == ClashHow::Needs && p.scan.as_deref() == Some(scan.name.as_str())) {
+                            places.push(ClashPlace { how: ClashHow::Needs, rva: format!("{:#x}", at.unwrap_or(s.rva)), symbol: Some(symbol.clone()),
+                                scan: Some(scan.name.clone()), feature: Some(scan.feature.clone()).filter(|f| !f.trim().is_empty()) });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // one warning per pair of mods, whichever way round
+    let mut merged: Vec<((usize, usize), Vec<ClashPlace>)> = Vec::new();
+    for ((x, y), places) in met {
+        match merged.iter_mut().find(|((a, b), _)| (*a, *b) == (y, x)) {
+            Some((k, have)) => {
+                // `needs` decides which side is `a`
+                if places.iter().any(|p| p.how == ClashHow::Needs) && !have.iter().any(|p| p.how == ClashHow::Needs) {
+                    *k = (x, y);
+                }
+                have.extend(places);
+            }
+            None => merged.push(((x, y), places)),
+        }
+    }
+    let mut out = Vec::new();
+    let mut curated = Vec::new();
+    for ((x, y), mut places) in merged {
+        let (a, b) = (&inp.owners[x], &inp.owners[y]);
+        // switched off in the profile since that start: that is the fix
+        if a.on == Some(false) || b.on == Some(false) {
+            continue;
+        }
+        let mut keys = [a.key(), b.key()];
+        keys.sort();
+        let key = keys.join("|");
+        if let Some(rule) = curated_rule(inp.rules, a, b) {
+            curated.push(CuratedPair { rule: rule.to_string(), key });
+            continue;
+        }
+        places.sort_by(|p, q| p.how.cmp(&q.how).then_with(|| hex_rva(&p.rva).cmp(&hex_rva(&q.rva))));
+        places.dedup();
+        places.truncate(MAX_PLACES);
+        out.push(ForeignClash { key, a: a.clone(), b: b.clone(), how: places[0].how, places });
+    }
+    out.sort_by(|p, q| p.how.cmp(&q.how).then_with(|| p.key.cmp(&q.key)));
+    out.truncate(MAX_CLASHES);
+    (out, curated)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// the launcher's view
+
+#[derive(Debug, Default, Deserialize)]
+struct BootExe {
+    #[serde(default)]
+    sha256: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Boot {
+    #[serde(default)]
+    pid: Option<u64>,
+    #[serde(default)]
+    exe: Option<BootExe>,
+}
+
+/// The exe's sha256 that start ran (boot.json of the same pid as hooks.json), lower case.
+fn boot_sha(game: &Path, hooks: &HooksState) -> Option<String> {
+    let b = compat::read_capped(&game.join(BOOT_JSON), 4 << 20).ok()?;
+    let boot: Boot = serde_json::from_slice(&b).ok()?;
+    if let (Some(a), Some(b)) = (boot.pid, hooks.pid) {
+        if a != b {
+            return None;
+        }
+    }
+    let sha = boot.exe?.sha256?.to_ascii_lowercase();
+    (sha.len() == 64 && sha.bytes().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+}
+
+/// The build record's symbols: `<game>/kiln/sigdb/builds/<side>/<sha>.json` `symbols`.
+fn build_symbols(game: &Path, side: &str, sha: &str) -> Option<Arc<HashMap<String, u64>>> {
+    static PARSED: std::sync::LazyLock<crate::filecache::Memo<Arc<HashMap<String, u64>>>> =
+        std::sync::LazyLock::new(|| crate::filecache::Memo::new(4));
+    let p = game.join("kiln/sigdb/builds").join(side).join(format!("{sha}.json"));
+    PARSED.get(&p, |p| -> std::result::Result<_, ()> {
+        let b = compat::read_capped(p, 16 << 20).map_err(|_| ())?;
+        let v: serde_json::Value = serde_json::from_slice(&b).map_err(|_| ())?;
+        let m = v.get("symbols").and_then(|s| s.as_object()).ok_or(())?;
+        Ok(Arc::new(m.iter().filter_map(|(k, v)| Some((k.clone(), hex_rva(v.as_str()?)?))).collect()))
+    }).ok()
+}
+
+fn functions_of(exe: &Path) -> Option<Arc<Functions>> {
+    static PARSED: std::sync::LazyLock<crate::filecache::Memo<Arc<Functions>>> = std::sync::LazyLock::new(|| crate::filecache::Memo::new(4));
+    PARSED.get(exe, |p| crate::pe::function_table(p).map(|t| Arc::new(Functions(t)))).ok()
+}
+
+/// The pairs of the last start for `profile` in `install` (the active profile is the one that start ran).
+pub fn view(dirs: &DataDirs, profile: &Profile, install: &GameInstall) -> Result<ForeignClashes> {
+    let mut res = ForeignClashes::default();
+    let hooks = match compat::read_hooks_shared(&install.path) {
+        Ok(Some(h)) => h,
+        Ok(None) => return Ok(res),
+        Err(e) => {
+            res.off.push(format!("hooks.json did not read: {}", e.message));
+            return Ok(res);
+        }
+    };
+    res.session = hooks.generated.clone();
+    let rows = match &hooks.code_patches {
+        None => {
+            res.off.push("the last start's Kiln wrote no patch map (codePatches, since 0.2.0-dev.29.8)".into());
+            return Ok(res);
+        }
+        Some(cp) if !cp.available => {
+            res.off.push(format!("Kiln had no view of the game's code at the last start: {}", cp.reason.as_deref().unwrap_or("no reason given")));
+            return Ok(res);
+        }
+        Some(cp) => &cp.rows,
+    };
+    let side = match install.kind {
+        GameKind::Client => "client",
+        GameKind::Server => "server",
+    };
+    let library = crate::library::list(dirs, None).unwrap_or_default();
+    let who = Attribution { dirs: Some(dirs), game: &install.path, library: &library, profile };
+    let (owners, sites) = sites(rows, &|m| who.owner(m));
+
+    let sha = boot_sha(&install.path, &hooks);
+    let symbols = sha.as_deref().and_then(|s| build_symbols(&install.path, side, s));
+    let exe = install.path.join(&install.exe);
+    let functions = match &sha {
+        None => {
+            res.off.push("function: boot.json does not name the exe of the start hooks.json is from".into());
+            None
+        }
+        Some(s) if crate::filecache::sha256(&exe).ok().is_none_or(|now| !now.eq_ignore_ascii_case(s)) => {
+            res.off.push("function: the game's exe changed since the last start".into());
+            None
+        }
+        Some(_) => {
+            let f = functions_of(&exe);
+            if f.as_ref().is_none_or(|f| f.0.is_empty()) {
+                res.off.push("function: the game's exe has no function table Kiln can read".into());
+            }
+            f
+        }
+    };
+    let foreign = read_foreign(&install.path).unwrap_or_else(|| {
+        res.off.push(format!("needs: no {FOREIGN_DIR} in the game (installed with an older Kiln)"));
+        Vec::new()
+    });
+    if symbols.is_none() && !foreign.is_empty() {
+        res.off.push("needs: no build record of the exe that start ran; only patches on a listed symbol's first byte count".into());
+    }
+    let (rules, _) = compat::load_rules(&[
+        (install.path.join(compat::SHIPPED_RULES), compat::RuleSource::Kiln),
+        (dirs.profile(&profile.id).join("config").join(compat::RULES_FILE), compat::RuleSource::User),
+    ]);
+    let (clashes, curated) = clashes(Inputs {
+        owners, sites, functions: functions.as_deref(), symbols: symbols.as_deref(), foreign: &foreign, side, rules: &rules,
+        reader: &|id| who.profile_mod(id),
+    });
+    res.clashes = clashes;
+    res.curated = curated;
+    Ok(res)
+}
+
+#[cfg(test)]
+#[path = "foreign_overlap_tests.rs"]
+mod tests;

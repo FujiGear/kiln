@@ -359,6 +359,10 @@ mkdir -p "$s/builds/client"
 install -m 644 "$repo/sigdb/symbols/client.json" "$s/client.json"
 python3 "$repo/tools/sigport/sides.py" compose client "$s/client.d" >/dev/null
 cp "$repo"/sigdb/builds/client/*.json "$s/builds/client/" 2>/dev/null || true
+# the registry of mods that find game code by their bytes (sigdb/foreign, docs/kiln/engines/README.md): the launcher reads
+# <game>/kiln/sigdb/foreign/*.json for its warning about two other mods on the same game code. Both sides', so core's.
+mkdir -p "$stage/core/kiln/sigdb/foreign"
+install -m 644 "$repo"/sigdb/foreign/*.json "$stage/core/kiln/sigdb/foreign/"
 # the regmap (regmap/README.md: Kiln's registries mapped onto each game build; kiln.content reads
 # <game>/kiln/regmap/common/*.json and <side>/<exe sha256>.json). The common rows serve both sides, so they are core's: a
 # bundle path belongs to exactly one component (kilnctl bundle create refuses one in two). Each side's build records sit

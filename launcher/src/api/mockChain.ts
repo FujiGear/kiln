@@ -4,7 +4,7 @@
 // The "last session" saw XHL-Core hook ChatLogAdd before Kiln, ReShade hook over a ShroudForge target, and
 // ShroudForge refuse SpawnNpc because FPS Unlock patched it first. Rules: the shipped "xhl-after-sf" (fires when the
 // profile runs ShroudForge mods) and a warn on the chat overlap.
-import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, KilnError, LibraryEntry, Profile } from "./commands";
+import type { ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, Profile } from "./commands";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 interface Deps {
@@ -81,10 +81,29 @@ function view(p: Profile, library: LibraryEntry[]): ChainView {
   };
 }
 
+/** `?clash`: the last start saw Better Chests (ShroudForge) and Zoom Out (Greeneye) patch one game function, and Better
+ *  Chests patch bytes Zoom Out looks for (foreign_clashes; the Mods page's warning). Without it: none. */
+const CLASH_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("clash");
+
+function clashes(p: Profile, library: LibraryEntry[]): ForeignClashes {
+  const none: ForeignClashes = { session: "2026-11-09T11:42:00Z", clashes: [], curated: [], off: [] };
+  const mod = (kind: "shroudforge" | "greeneye", id: string) => {
+    const m = (p.mods[kind] ?? []).find((x) => x.id === id);
+    return m ? { kind, id, name: library.find((l) => l.kind === kind && l.id === id)?.name ?? id, modules: [`${id}.dll`], on: m.enabled } : null;
+  };
+  const a = mod("shroudforge", "better-chests"), b = mod("greeneye", "zoom-out");
+  if (!CLASH_SEED || !a || !b || !a.on || !b.on) return none;
+  return { ...none, clashes: [{ key: "greeneye:zoom-out|shroudforge:better-chests", a, b, how: "needs", places: [
+    { how: "needs", rva: "0xc70570", symbol: "ui/PlayStateUi", scan: "PlayUi", feature: "its zoom keys" },
+    { how: "function", rva: "0x2dbe24", symbol: null },
+  ] }] };
+}
+
 export function chainMockHandlers({ profiles, library, reject }: Deps): Record<string, Handler> {
   const get = (id: unknown) => profiles.get(String(id ?? "")) ?? reject("not_found", "No such profile.");
   return {
     chain_view: (a) => view(get(a.profileId), library),
+    foreign_clashes: (a) => clashes(get(a.profileId), library),
     chain_set_late: (a) => {
       const p = get(a.profileId);
       const path = String(a.path ?? "");
