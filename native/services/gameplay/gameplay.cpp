@@ -574,6 +574,15 @@ void KILN_CALL on_ready(void*) {
     protect_set_services(players, spawn);
     if (!spawn) KG_W("kiln.spawn is unavailable: canceling a natural spawn cannot destroy it");
     const auto* w = g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1);
+    if (F.intercept || F.emit) {
+        events::current = events::resolve(kiln::game_enum::types(g_api));
+        const std::pair<const char*, const events::Body*> bodies[] = {{"craft requests", &events::current.craft},
+            {"interaction requests", &events::current.accept}, {"loot requests", &events::current.loot},
+            {"pickup observations", &events::current.pickup}, {"accepted interactions", &events::current.accepted},
+            {"declined interactions", &events::current.declined}};
+        for (const auto& [name, body] : bodies)
+            if (!body->ok()) KG_W("%s are unavailable: %s (other event kinds stay as they were)", name, body->why);
+    }
     program_register(w);
     const auto* gi = static_cast<const KilnGateInternalApi*>(
         g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));

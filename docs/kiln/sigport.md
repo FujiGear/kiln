@@ -826,6 +826,11 @@ The transforms a damage request writes, Kiln's WorldTransform view and the HitEv
 `on_ready` (`native/services/combat/reflected_hit.h`); a missing name turns off only damage requests, transform reads or
 that bit. `native/services/combat/tests/hit_fields_sigdb_test.py --exe <static-copy> ...` checks the values and that a
 lost probe holds exactly `combat.hits`; `tests/reflected_test.cpp` checks the reflected part over a fake kiln.types.
+Skill-screen records (since 0.2.0-dev.32.14) illustrate narrow dependencies: the existing map captures feed the reader
+and writer, while `skills/ui.rec_low` is needed only by the shadow-node screen writer. It is checked there, after the
+screen hook's own feature check; it is not an input of `skills.shadow` or the read-only client view. A missing write
+capture leaves the other skill features unchanged. The static regression removes each record/map probe and checks the
+exact feature-state differences; the host fixture removes each writer capture before a write.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -66,36 +66,38 @@ uint32_t reflected_size(uint32_t hash) {
 
 void emit_one(KilnProgramCtx* ctx, const uint64_t* iter, const KilnGameplayInject& r) {
     int32_t slot = -1;
-    uint32_t hash = 0, size = 0;
+    uint32_t hash = 0;
     switch (r.kind) {
-    case KILN_GAMEPLAY_INJECT_CRAFT: slot = g_slot_craft, hash = H.craft_request, size = kCraftSize; break;
-    case KILN_GAMEPLAY_INJECT_INTERACT: slot = g_slot_accept, hash = H.accept_offer, size = kAcceptSize; break;
-    case KILN_GAMEPLAY_INJECT_LOOT: slot = g_slot_loot, hash = H.loot, size = kLootSize; break;
+    case KILN_GAMEPLAY_INJECT_CRAFT: slot = g_slot_craft, hash = H.craft_request; break;
+    case KILN_GAMEPLAY_INJECT_INTERACT: slot = g_slot_accept, hash = H.accept_offer; break;
+    case KILN_GAMEPLAY_INJECT_LOOT: slot = g_slot_loot, hash = H.loot; break;
     default: return;
     }
     if (slot < 0) return;
+    const auto* layout = events::injection(events::current, r.kind);
+    if (!layout || !layout->emit_ok()) return;
     void* job = reinterpret_cast<void*>(iter[slot]);
     if (!job) return;
     void* buf = fn.job_buffer(job);
     const uint16_t pid = fn.job_program(job);
     g_pid.store(pid, std::memory_order_relaxed);
-    auto* e = static_cast<uint8_t*>(fn.emit(buf, hash, size, pid));
+    auto* e = static_cast<uint8_t*>(fn.emit(buf, hash, layout->size, pid));
     if (!e) {
         KG_W("inject: the event buffer is full; request kind %u dropped", r.kind);
         return;
     }
     int64_t now = 0;
     if (g_time) g_time(ctx, &now);
-    std::memcpy(e, &now, 8);
-    std::memcpy(e + 0x8, &r.actor, 4);
-    std::memcpy(e + 0xC, &r.target, 4);
-    std::memcpy(e + 0x10, &r.id, 4);
+    std::memcpy(e + layout->time, &now, sizeof now);
+    std::memcpy(e + layout->actor, &r.actor, sizeof r.actor);
+    std::memcpy(e + layout->target, &r.target, sizeof r.target);
+    std::memcpy(e + layout->id, &r.id, sizeof r.id);
     if (r.kind == KILN_GAMEPLAY_INJECT_CRAFT) {
         const uint16_t amount = static_cast<uint16_t>(r.amount ? r.amount : 1);
-        std::memcpy(e + 0x14, &amount, 2);  // input category selections (+0x18..) stay 0: the game picks
+        std::memcpy(e + layout->amount, &amount, sizeof amount);  // category selections stay zero: the game picks
     } else if (r.kind == KILN_GAMEPLAY_INJECT_LOOT) {
-        e[0x14] = (r.flags & 1) ? 1 : 0;  // lootAll
-        e[0x78] = (r.flags & 2) ? 1 : 0;  // bypassInteraction
+        e[layout->all] = (r.flags & 1) ? 1 : 0;
+        e[layout->bypass] = (r.flags & 2) ? 1 : 0;
     }
 }
 
@@ -176,6 +178,11 @@ KilnResult inject(const KilnGameplayInject* r) {
     if (r->kind < KILN_GAMEPLAY_INJECT_CRAFT || r->kind > KILN_GAMEPLAY_INJECT_LOOT) return KILN_ERR_INVALID_ARGUMENT;
     if (!r->target) return KILN_ERR_INVALID_ARGUMENT;
     if (!program_active()) return KILN_ERR_UNAVAILABLE;
+    const auto* layout = events::injection(events::current, r->kind);
+    if (!layout || !layout->emit_ok()) {
+        KG_W("inject kind %u refused: %s", r->kind, layout && !layout->ok() ? layout->why : "the event timestamp is not reflected");
+        return KILN_ERR_UNAVAILABLE;
+    }
     std::lock_guard lock(g_mu);
     if (g_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
     g_queue.push_back(*r);
