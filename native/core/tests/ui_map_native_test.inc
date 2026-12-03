@@ -238,6 +238,23 @@ void reveal_boundaries() {
     install();
 }
 
+void owner_retirement_is_atomic() {
+    ctl::reset(); measured(); ctl::ready();
+    const auto alive = env().owner_alive;
+    // Model the precise interleaving: alive was read true, then another thread retired the owner before publication.
+    env().owner_alive = [](KilnOwner owner) { map_owner_retired(owner); return true; };
+    const auto* t = map_table();
+    const float steps[] = {1.0f, 2.0f};
+    uint64_t id = 0;
+    CHECK(t->fog_range(91, 2.0f) == KILN_ERR_REVOKED,
+          "retirement: a stale alive check cannot reinstall the discovery range");
+    CHECK(t->zoom_steps(92, steps, 2) == KILN_ERR_REVOKED,
+          "retirement: a stale alive check cannot reinstall zoom steps");
+    CHECK(reveal(&id, 10, 10, 10, 93) == KILN_ERR_REVOKED && id == 0,
+          "retirement: a stale alive check cannot queue a reveal after its owner retired");
+    env().owner_alive = alive;
+}
+
 void zoom_steps() {
     FakeGame g;
     ctl::zoom_view(g);  // the game's {4, 2, 1, 0.5} (the closest first), index 1 (2)
@@ -282,6 +299,7 @@ void run() {
     install();
     fog_read_and_reveal();
     reveal_boundaries();
+    owner_retirement_is_atomic();
     zoom_steps();
 }
 }  // namespace nat

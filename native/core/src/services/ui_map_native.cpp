@@ -27,6 +27,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "services/kiln_map.h"
@@ -76,6 +77,8 @@ struct RevealEnd {
     void* user;
     KilnOwner owner;
 };
+// Retirement and publication share nmu: an in-flight setter's earlier owner_alive result may already be stale.
+std::unordered_set<KilnOwner> g_retired_owners; // nmu; owner IDs are not reused
 std::vector<Reveal> g_reveals;      // nmu: in order, one painted a step
 std::vector<RevealEnd> g_rev_ended;     // nmu: delivered at the next UI tick
 uint64_t g_rev_next = 1;
@@ -426,6 +429,7 @@ void map_native_draw(uintptr_t view, const MapZoomFields& f) {
 
 void map_native_owner_retired(KilnOwner owner) {
     std::lock_guard lk(nmu());
+    g_retired_owners.insert(owner);
     g_reveals.erase(std::remove_if(g_reveals.begin(), g_reveals.end(), [&](const Reveal& q) { return q.owner == owner; }),
                     g_reveals.end());
     g_rev_ended.erase(std::remove_if(g_rev_ended.begin(), g_rev_ended.end(), [&](const RevealEnd& e) { return e.owner == owner; }),
@@ -446,6 +450,7 @@ void map_native_reset_for_tests() {
     g_read_on = false;
     g_reveal_on = false;
     g_discover_next = nullptr;
+    g_retired_owners.clear();
     g_reveals.clear();
     g_rev_ended.clear();
     g_rev_next = 1;
@@ -550,6 +555,7 @@ KilnResult KILN_CALL map_fog_reveal(KilnOwner owner, const KilnMapReveal* req, K
         if (map_installed() && !g_reveal_on.load()) return KILN_ERR_UNAVAILABLE;
         if (!on_ui_thread()) return KILN_ERR_WRONG_THREAD;
         std::lock_guard lk(nmu());
+        if (g_retired_owners.count(owner)) return KILN_ERR_REVOKED;
         if (g_reveals.size() >= KILN_MAP_REVEALS) return KILN_ERR_BUFFER_TOO_SMALL;
         Reveal q;
         q.id = g_rev_next++;
@@ -575,6 +581,7 @@ KilnResult KILN_CALL map_fog_range(KilnOwner owner, float scale) {
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         if (!map_native_ensure()) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(nmu());
+        if (g_retired_owners.count(owner)) return KILN_ERR_REVOKED;
         if (!g_plan.reveal || (map_installed() && !g_reveal_on.load())) return KILN_ERR_UNAVAILABLE;
         range_set(&g_ranges, owner, scale);
         g_range = range_in_force(g_ranges);
@@ -596,6 +603,7 @@ KilnResult KILN_CALL map_zoom_steps(KilnOwner owner, const float* scales, uint32
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         if (!map_native_ensure()) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(nmu());
+        if (g_retired_owners.count(owner)) return KILN_ERR_REVOKED;
         if (!g_plan.zoom) return KILN_ERR_UNAVAILABLE;
         const bool was_newest = !g_zoom_owners.empty() && g_zoom_owners.back().owner == owner;
         g_zoom_owners.erase(std::remove_if(g_zoom_owners.begin(), g_zoom_owners.end(),
