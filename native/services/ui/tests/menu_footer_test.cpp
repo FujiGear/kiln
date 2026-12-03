@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // menu_footer.h: the text of Kiln's line in the main menu's footer, its mark's place, when the copy runs.
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -40,6 +42,32 @@ static int window_call_in_pattern(const char* path) {
         ++i;
     }
     return last == i - 1 ? last : -1;  // the pattern ends with the window call's E8
+}
+
+// A symbol's first pattern in ui.json ("" when not found) and its "offset" (-1 when none).
+static std::string read_all(const char* path) {
+    std::ifstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+static std::string pattern_of(const char* path, const char* name) {
+    const std::string s = read_all(path);
+    size_t at = s.find(std::string("\"") + name + "\": {");
+    if (at == std::string::npos) return "";
+    at = s.find("\"pattern\": \"", at);
+    if (at == std::string::npos) return "";
+    at += 12;
+    return s.substr(at, s.find('"', at) - at);
+}
+static int offset_of(const char* path, const char* name) {
+    const std::string s = read_all(path);
+    size_t at = s.find(std::string("\"") + name + "\": {");
+    if (at == std::string::npos) return -1;
+    const size_t end = s.find("\n    }", at);  // the symbol's own closing brace (two-space JSON)
+    at = s.find("\"offset\": ", at);
+    if (at == std::string::npos || at > end) return -1;
+    return std::atoi(s.c_str() + at + 10);
 }
 
 int main(int argc, char** argv) {
@@ -117,13 +145,28 @@ int main(int argc, char** argv) {
     CHECK(follow_xhl(true, true, 1) && follow_xhl(true, true, 6) && follow_xhl(true, true, -1));
     CHECK(follow_xhl(true, false, 0));
 
-    // the footer's window call: the last byte of ui/MainMenuFooter's pattern, the function's first call
-    CHECK(kWindowCallAt == 0x4b);
+    // the footer's window call: the sigdb symbol ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.16; no offset in Kiln).
+    // Its pattern is ui/MainMenuFooter's and its offset that pattern's last token, the function's first call's E8: the
+    // call 0.2.0-dev.32.13 compiled in at +0x4b, on every build the function's pattern matches.
     if (argc > 1) {
+        const std::string fn = pattern_of(argv[1], "ui/MainMenuFooter");
+        CHECK(!fn.empty() && pattern_of(argv[1], "ui/MainMenuFooterWindowCall") == fn);
         const int at = window_call_in_pattern(argv[1]);
-        if (at != static_cast<int>(kWindowCallAt)) std::printf("ui/MainMenuFooter's pattern ends in E8 at %d\n", at);
-        CHECK(at == static_cast<int>(kWindowCallAt));
+        if (at != 0x4b) std::printf("ui/MainMenuFooter's pattern ends in E8 at %d\n", at);
+        CHECK(at == 0x4b && offset_of(argv[1], "ui/MainMenuFooterWindowCall") == at);
     }
+    // the game's text object: the footer's two lines' frame slots apart (sigdb ui/footer.text, ui/footer.text_next), every
+    // field Kiln reads or writes (8 bytes at most) inside it, Kiln's room large enough. The fields: node, shown, colour,
+    // flags, bits, colour 2, flags 2, size as clients 26430625..27093864 capture them (rbp slots)
+    const int64_t fields[] = {0x18, 0x4d, 0xc0, 0xa0, 0xe4, 0xc8, 0xa2, 0x8c};
+    CHECK(text_object_size(0x10, 0x160, fields, 8, 0x200) == 0x150);  // what 0.2.0-dev.32.13 compiled in
+    CHECK(text_object_size(0x10, 0x160, fields, 8, 0x14f) == 0);      // larger than Kiln's room
+    CHECK(text_object_size(0x10, 0xf0, fields, 8, 0x200) == 0xe0);    // a smaller object that holds every field
+    CHECK(text_object_size(0x10, 0xe8, fields, 8, 0x200) == 0);       // the bits' 8 bytes end past it
+    CHECK(text_object_size(0x10, 0x10, fields, 8, 0x200) == 0);       // no object between the lines
+    CHECK(text_object_size(0x160, 0x10, fields, 8, 0x200) == 0);
+    const int64_t before[] = {0x18, 0x08};  // a field before the object
+    CHECK(text_object_size(0x10, 0x160, before, 2, 0x200) == 0);
     std::printf("menu_footer_test: %s\n", g_fail ? "FAIL" : "ok");
     return g_fail ? 1 : 0;
 }

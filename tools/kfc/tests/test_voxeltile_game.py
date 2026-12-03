@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""tools/kfc voxeltile / voxelworld / terraincook on the game's own baked terrain (skipped without an installed game).
+"""tools/kfc voxeltile / voxelworld / terraincook on the game's own baked terrain (skipped without KILN_TERRAIN_GAME, a game folder copy).
 
     python3 -m unittest discover -s tools/kfc/tests -p 'test_voxel*.py' -v
-    KILN_TERRAIN_GAME=~/srv/enshrouded/lab2 ...      a server folder instead of the installed client
+    KILN_TERRAIN_GAME=~/srv/enshrouded/lab2 ...      the game folder copy to read (a client or server folder)
     KILN_TERRAIN_SAMPLE=12 ...                       more tiles per level and part (default 3, plus fixed ones)
 
 Server 26430253 and client 26430625 ship byte-identical terrain resources (dossier chapter 19f section 1); either
@@ -28,8 +28,8 @@ from kfc import voxelworld as vw  # noqa: E402
 from kfc.archive import ContentHash, Kfc  # noqa: E402
 from kfc.contenthash import content_hash  # noqa: E402
 
-GAME = Path(os.environ.get("KILN_TERRAIN_GAME") or Path.home() / ".local/share/Steam/steamapps/common/Enshrouded").expanduser()
-HAS_GAME = GAME.is_dir() and any(GAME.glob("*.kfc"))
+GAME = Path(os.environ["KILN_TERRAIN_GAME"]).expanduser() if os.environ.get("KILN_TERRAIN_GAME") else None  # no installed-game default
+HAS_GAME = GAME is not None and GAME.is_dir() and any(GAME.glob("*.kfc"))
 SAMPLE = int(os.environ.get("KILN_TERRAIN_SAMPLE", "3"))
 
 # the dev.28 lab's live read on a fresh server world (dossier 19f section 1): cells y 0..1999 of world cell column

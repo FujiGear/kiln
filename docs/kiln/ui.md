@@ -67,7 +67,11 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   view for the rest of the game. The game's own spacer and build number below Quit do not count. Until a height has
   been read (the first frames of a game, or a game build where it never reads) it scrolls once it has more than 3
   mods' entries, as dev.27 and dev.28 did. Begin and end sit at the column's own
-  open and close in the game's builder (`native/services/ui/menu_scroll.h`). A crash guard keeps
+  open and close in the game's builder (`native/services/ui/menu_scroll.h`). The blocks Kiln fills for the scroll
+  view (its parameters, its scrollbar, the frame builders) are laid out as the game's own list scroll view lays them
+  out on the running build (since 0.2.0-dev.32.16, sigdb captures: `docs/kiln/sigport.md`, "Game values come from the
+  build"); a missing capture, or a block larger than Kiln's room for it, keeps scrolling off (`ui: the pause menu
+  cannot scroll: ...` in kiln.log). A crash guard keeps
   `kiln/state/menu-scroll.trying` on the disk while Kiln's calls in the menu (the height frames, the scroll view) run
   and have not yet drawn 48 frames each in that start (a wrong nesting would have ended the game by then). The frames
   add up over the start's openings of the menu: the marker goes 8 frames after the menu closes, at the end of the frame

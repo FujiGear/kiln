@@ -38,6 +38,13 @@ FEATURE = "ui.character_preview_backend"
 FOLLOWED = {"preview/client.time", "preview/client.time_prev", "preview/bundle.full", "preview/play.hair_color",
             "preview/play.beard_color", "preview/app.options", "preview/backend.vulkan", "preview/vulkan.dispatch",
             "preview/vulkan.device"}
+# since 0.2.0-dev.32.16: the stock factory call's and target description's frame slots (Kiln lays its copies out from
+# them; character_preview_backend.h refuses one that does not fit, ui_layouts_sigdb_test.py checks the values). Each is
+# read from one store, so the resolver follows its byte; preview/target.desc has two captures that must agree.
+FOLLOWED |= {f"preview/factory.{n}" for n in ("config", "resources", "renderer", "shared", "color_helper", "size", "flag",
+                                              "result", "status", "made")}
+FOLLOWED |= {f"preview/target.{n}" for n in ("width", "height", "depth", "flags_at", "kind", "format", "usage_at",
+                                             "zero_q0", "zero_q1", "zero_d", "zero_b0", "zero_b1")}
 PREFIX = "preview/"
 CLIENT_26430625 = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
 CLIENT_27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"

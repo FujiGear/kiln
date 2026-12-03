@@ -7,6 +7,7 @@
 // and client identities the instance was built from, which only select WHICH engine owner a later destroy/release may use.
 // Static evidence: character_preview_sigdb_test.py (OPTIONS_LAYOUT, INSTRUCTIONS_2C, INSTRUCTIONS_3) and r167b/r167c.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -31,6 +32,107 @@ struct OptionsLayout {
 };
 static_assert(OptionsLayout::camera == kPrefixBytes && OptionsLayout::rect == OptionsLayout::camera + 7 * 4);
 using Options = std::array<uint8_t, OptionsLayout::bytes>;
+
+// ---- the stock callers' layouts (since 0.2.0-dev.32.16: sigdb captures, character-preview.json; no field in Kiln) ----
+// The factory call's config and result (ClientCreate+0x186.., rsp slots) and the target description (StockTarget, rbp
+// slots), each a d8 displacement as the game's code has it (`preview/factory.*`, `preview/target.*`). Kiln builds its
+// own copies at the same places: each field is its store's slot minus its block's. All or nothing: a field before its
+// block, past Kiln's room or over another field refuses, and the backend stays off.
+struct FactorySlots {
+    uint32_t config = 0, resources = 0, renderer = 0, shared = 0, color_helper = 0, size = 0, flag = 0;  // the config
+    uint32_t result = 0, status = 0, made = 0;  // the result: its status byte (0: made) and the instance
+};
+struct FactoryLayout {
+    size_t resources = 0, renderer = 0, shared = 0, color_helper = 0, size = 0, flag = 0;  // in the config
+    size_t status = 0, made = 0;                                                         // in the result
+};
+struct TargetSlots {
+    uint32_t desc = 0, width = 0, height = 0, depth = 0, flags = 0, kind = 0, format = 0, usage = 0;
+    uint32_t zero_q0 = 0, zero_q1 = 0, zero_d = 0, zero_b0 = 0, zero_b1 = 0;  // the stores that clear the rest
+};
+struct TargetLayout {
+    size_t width = 0, height = 0, depth = 0, flags = 0, kind = 0, format = 0, usage = 0;
+};
+
+namespace stock {
+// a d8 displacement as the instruction has it (rbp slots below the frame pointer are negative: 0xc8 = -0x38)
+inline int64_t slot(uint32_t d8) { return static_cast<int8_t>(static_cast<uint8_t>(d8)); }
+struct Field {
+    int64_t at;
+    size_t width;
+    size_t* out;  // null: a store Kiln only keeps room for
+};
+// Each field's place in its block (at - block), or false when one is before the block, ends past `room` or (the ones
+// Kiln writes) overlaps another; `extent` gets the end of the last.
+inline bool place(int64_t block, const Field* f, size_t n, size_t room, size_t* extent) {
+    size_t end = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const int64_t off = f[i].at - block;
+        if (off < 0 || static_cast<uint64_t>(off) + f[i].width > room) return false;
+        end = std::max(end, static_cast<size_t>(off) + f[i].width);
+        for (size_t j = 0; j < i; ++j)
+            if (f[i].out && f[j].out && f[i].at < f[j].at + static_cast<int64_t>(f[j].width) &&
+                f[j].at < f[i].at + static_cast<int64_t>(f[i].width))
+                return false;
+    }
+    for (size_t i = 0; i < n; ++i)
+        if (f[i].out) *f[i].out = static_cast<size_t>(f[i].at - block);
+    if (extent) *extent = end;
+    return true;
+}
+}  // namespace stock
+
+// The factory's config (Kiln's room `config_room`) and result (`result_room`).
+inline bool resolve_factory_layout(const FactorySlots& s, size_t config_room, size_t result_room, FactoryLayout* out) {
+    using stock::slot;
+    FactoryLayout l;
+    const stock::Field config[] = {{slot(s.resources), sizeof(uint64_t), &l.resources}, {slot(s.renderer), sizeof(uint64_t), &l.renderer},
+                                   {slot(s.shared), sizeof(uint64_t), &l.shared}, {slot(s.color_helper), sizeof(uint64_t), &l.color_helper},
+                                   {slot(s.size), sizeof(uint64_t), &l.size}, {slot(s.flag), 1, &l.flag}};
+    const stock::Field result[] = {{slot(s.status), 1, &l.status}, {slot(s.made), sizeof(uint64_t), &l.made}};
+    // into a local layout: *out changes only when both blocks place every field
+    if (!stock::place(slot(s.config), config, 6, config_room, nullptr) || !stock::place(slot(s.result), result, 2, result_room, nullptr))
+        return false;
+    *out = l;
+    return true;
+}
+// Kiln's config: zero, then the pointers and size where this build's factory reads them (the flag stays 0, as the stock
+// caller's ESI is 0 there).
+inline void fill_factory_config(uint8_t* config, size_t room, const FactoryLayout& l, uint64_t resources, uint64_t renderer,
+                                uint64_t shared, uint64_t color_helper, uint64_t size) {
+    std::memset(config, 0, room);
+    std::memcpy(config + l.resources, &resources, 8);
+    std::memcpy(config + l.renderer, &renderer, 8);
+    std::memcpy(config + l.shared, &shared, 8);
+    std::memcpy(config + l.color_helper, &color_helper, 8);
+    std::memcpy(config + l.size, &size, 8);
+}
+// The target description (Kiln's room `room`); `extent`: the end of the stock caller's last store.
+inline bool resolve_target_layout(const TargetSlots& s, size_t room, TargetLayout* out, size_t* extent) {
+    using stock::slot;
+    TargetLayout l;
+    const stock::Field f[] = {{slot(s.width), 4, &l.width}, {slot(s.height), 4, &l.height}, {slot(s.depth), 4, &l.depth},
+                              {slot(s.flags), 4, &l.flags}, {slot(s.kind), 1, &l.kind}, {slot(s.format), 1, &l.format},
+                              {slot(s.usage), 2, &l.usage}, {slot(s.zero_q0), 8, nullptr}, {slot(s.zero_q1), 8, nullptr},
+                              {slot(s.zero_d), 4, nullptr}, {slot(s.zero_b0), 1, nullptr}, {slot(s.zero_b1), 1, nullptr}};
+    size_t end = 0;
+    if (!stock::place(slot(s.desc), f, sizeof f / sizeof *f, room, &end)) return false;
+    *out = l;
+    *extent = end;
+    return true;
+}
+// Kiln's description: zero, then the stock caller's values at this build's places.
+inline void fill_target_description(uint8_t* d, size_t room, const TargetLayout& l, uint32_t width, uint32_t height,
+                                    uint32_t depth, uint32_t flags, uint8_t kind, uint8_t format, uint16_t usage) {
+    std::memset(d, 0, room);
+    std::memcpy(d + l.width, &width, 4);
+    std::memcpy(d + l.height, &height, 4);
+    std::memcpy(d + l.depth, &depth, 4);
+    std::memcpy(d + l.flags, &flags, 4);
+    d[l.kind] = kind;
+    d[l.format] = format;
+    std::memcpy(d + l.usage, &usage, 2);
+}
 using Guid = std::array<uint8_t, 16>;
 
 inline constexpr uint32_t kFramesInFlight = 2;  // the Vulkan backend's two frame slots (r167c section 3)

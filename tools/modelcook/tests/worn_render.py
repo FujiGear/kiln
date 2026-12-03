@@ -7,6 +7,7 @@ two sides. A look at where a piece sits and how it moves, not at what the client
 """
 import argparse
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,7 +23,7 @@ from kfc.archive import Kfc, ResourceKey  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 BODY = (196, 170, 140)
 PIECES = [(90, 130, 200), (190, 90, 70), (110, 180, 110)]
 
@@ -58,7 +59,7 @@ def main(argv=None):
     ap.add_argument("--clip", default="largest")
     ap.add_argument("--frame", type=float, default=0.35)
     ap.add_argument("--yaw", type=float, default=25.0)
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     a = ap.parse_args(argv)
     game = Path(a.game)
     k, t = Kfc(game), TypeDb.from_exe(game / "enshrouded.exe")

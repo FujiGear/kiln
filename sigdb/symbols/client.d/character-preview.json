@@ -496,14 +496,14 @@
       ]
     },
     "@preview/StockTarget.contract": {
-      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py. Since 0.2.0-dev.32.16 the description's rbp slots are captured (preview/target.*): Kiln lays its description out as this call does and refuses a field outside its room.",
       "find": [
         {
           "scope": {
             "symbol": "preview/StockTarget",
             "size": 494
           },
-          "pattern": "C6 45 C8 00 89 5D CC 89 45 D0 44 89 65 D4 C7 45 D8 {preview/target.desc_flags:d32} 44 88 65 DC E8 {preview/ImageFormat:rel32} 48 8B 8F A0 05 00 00 88 45 DD 33 C0 48 89 45 E0 48 89 45 E8 89 45 F0 88 45 F4 88 45 F6 66 C7 45 DE {preview/target.usage:d16} E8 {preview/RenderGraphOwner:rel32} 48 8B D0 4C 8D 45 C8 48 8D 4D B0 E8 {preview/ImageAllocate:rel32} 0F 10 00 0F 11 87 F8 06 00 00"
+          "pattern": "C6 45 {preview/target.desc:d8} 00 89 5D {preview/target.width:d8} 89 45 {preview/target.height:d8} 44 89 65 {preview/target.depth:d8} C7 45 {preview/target.flags_at:d8} {preview/target.desc_flags:d32} 44 88 65 {preview/target.kind:d8} E8 {preview/ImageFormat:rel32} 48 8B 8F A0 05 00 00 88 45 {preview/target.format:d8} 33 C0 48 89 45 {preview/target.zero_q0:d8} 48 89 45 {preview/target.zero_q1:d8} 89 45 {preview/target.zero_d:d8} 88 45 {preview/target.zero_b0:d8} 88 45 {preview/target.zero_b1:d8} 66 C7 45 {preview/target.usage_at:d8} {preview/target.usage:d16} E8 {preview/RenderGraphOwner:rel32} 48 8B D0 4C 8D 45 {preview/target.desc:d8} 48 8D 4D B0 E8 {preview/ImageAllocate:rel32} 0F 10 00 0F 11 87 F8 06 00 00"
         },
         {
           "scope": {
@@ -664,14 +664,26 @@
       ]
     },
     "@preview/ClientCreate.factory": {
-      "comment": "Step 2c: the stock factory call's config assembly (0x14084bd50+0x186..+0x1cb), result at rsp+0x20, config at rsp+0x40.",
+      "comment": "Step 2c: the stock factory call's config assembly (0x14084bd50+0x186..+0x1cb). Since 0.2.0-dev.32.16 the frame slots are captured (preview/factory.*): Kiln lays its config out as this call does (each field = its store's rsp slot minus the config's) and refuses a field outside its room.",
       "find": [
         {
           "scope": {
             "symbol": "preview/ClientCreate",
             "size": 1548
           },
-          "pattern": "48 8B 0D {preview/FactorySize:rel32} 4C 8D 44 24 40 48 8B 17 48 89 4C 24 60 48 8B 4F {preview/client.resources:d8} 48 89 4C 24 40 48 8B 4F {preview/client.renderer:d8} 48 89 4C 24 48 48 8B 4F {preview/client.shared:d8} 48 89 4C 24 50 48 8D 4C 24 20 48 89 87 {preview/client.color_helper:d32} 40 88 74 24 68 48 89 44 24 58 E8 {preview/Factory:rel32} 0F B6 44 24 20 84 C0"
+          "pattern": "48 8B 0D {preview/FactorySize:rel32} 4C 8D 44 24 {preview/factory.config:d8} 48 8B 17 48 89 4C 24 {preview/factory.size:d8} 48 8B 4F {preview/client.resources:d8} 48 89 4C 24 {preview/factory.resources:d8} 48 8B 4F {preview/client.renderer:d8} 48 89 4C 24 {preview/factory.renderer:d8} 48 8B 4F {preview/client.shared:d8} 48 89 4C 24 {preview/factory.shared:d8} 48 8D 4C 24 {preview/factory.result:d8} 48 89 87 {preview/client.color_helper:d32} 40 88 74 24 {preview/factory.flag:d8} 48 89 44 24 {preview/factory.color_helper:d8} E8 {preview/Factory:rel32} 0F B6 44 24 ?? 84 C0"
+        }
+      ]
+    },
+    "@preview/ClientCreate.result": {
+      "comment": "Since 0.2.0-dev.32.16: the stock factory call's result (rsp slot preview/factory.result): its status byte (0: made; 0x4f and others: the factory's refusal) and, on success, the instance it made.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ClientCreate",
+            "size": 1548
+          },
+          "pattern": "0F B6 44 24 {preview/factory.status:d8} 84 C0 74 ?? 3C 4F BA 01 00 00 00 B9 05 00 00 00 0F 44 D1 48 8B 4F ?? E8 ?? ?? ?? ?? 89 73 04 C6 03 0E E9 ?? ?? ?? ?? 48 8B 44 24 {preview/factory.made:d8} 48 8B CB"
         }
       ]
     },
@@ -1283,6 +1295,75 @@
     "preview/vk_format.max": {
       "value": 146,
       "comment": "the converter's last engine format"
+    },
+    "preview/factory.config": {
+      "min_votes": 1
+    },
+    "preview/factory.resources": {
+      "min_votes": 1
+    },
+    "preview/factory.renderer": {
+      "min_votes": 1
+    },
+    "preview/factory.shared": {
+      "min_votes": 1
+    },
+    "preview/factory.color_helper": {
+      "min_votes": 1
+    },
+    "preview/factory.size": {
+      "min_votes": 1
+    },
+    "preview/factory.flag": {
+      "min_votes": 1
+    },
+    "preview/factory.result": {
+      "min_votes": 1
+    },
+    "preview/factory.status": {
+      "min_votes": 1
+    },
+    "preview/factory.made": {
+      "min_votes": 1
+    },
+    "preview/target.desc": {
+      "min_votes": 2
+    },
+    "preview/target.width": {
+      "min_votes": 1
+    },
+    "preview/target.height": {
+      "min_votes": 1
+    },
+    "preview/target.depth": {
+      "min_votes": 1
+    },
+    "preview/target.flags_at": {
+      "min_votes": 1
+    },
+    "preview/target.kind": {
+      "min_votes": 1
+    },
+    "preview/target.format": {
+      "min_votes": 1
+    },
+    "preview/target.usage_at": {
+      "min_votes": 1
+    },
+    "preview/target.zero_q0": {
+      "min_votes": 1
+    },
+    "preview/target.zero_q1": {
+      "min_votes": 1
+    },
+    "preview/target.zero_d": {
+      "min_votes": 1
+    },
+    "preview/target.zero_b0": {
+      "min_votes": 1
+    },
+    "preview/target.zero_b1": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -1293,6 +1374,7 @@
         "@preview/BackendCreateTexture.slot",
         "@preview/ClientCreate.factory",
         "@preview/ClientCreate.pin",
+        "@preview/ClientCreate.result",
         "@preview/ClientTeardown.pin",
         "@preview/Description.contract",
         "@preview/Description.gender",
@@ -1417,6 +1499,16 @@
         "preview/description.guid_hash",
         "preview/device.backend",
         "preview/dispatch.create_image",
+        "preview/factory.color_helper",
+        "preview/factory.config",
+        "preview/factory.flag",
+        "preview/factory.made",
+        "preview/factory.renderer",
+        "preview/factory.resources",
+        "preview/factory.result",
+        "preview/factory.shared",
+        "preview/factory.size",
+        "preview/factory.status",
         "preview/frame.context.disp8",
         "preview/image.desc_format",
         "preview/image.descs",
@@ -1445,8 +1537,21 @@
         "preview/resources.scene",
         "preview/selection.count",
         "preview/selection.stride",
+        "preview/target.depth",
+        "preview/target.desc",
         "preview/target.desc_flags",
+        "preview/target.flags_at",
+        "preview/target.format",
+        "preview/target.height",
+        "preview/target.kind",
         "preview/target.usage",
+        "preview/target.usage_at",
+        "preview/target.width",
+        "preview/target.zero_b0",
+        "preview/target.zero_b1",
+        "preview/target.zero_d",
+        "preview/target.zero_q0",
+        "preview/target.zero_q1",
         "preview/texture.format",
         "preview/texture.height",
         "preview/texture.image",
@@ -1502,6 +1607,16 @@
               "preview/description.guid_hash": 2651430140,
               "preview/device.backend": 632,
               "preview/dispatch.create_image": 528,
+              "preview/factory.color_helper": 88,
+              "preview/factory.config": 64,
+              "preview/factory.flag": 104,
+              "preview/factory.made": 40,
+              "preview/factory.renderer": 72,
+              "preview/factory.resources": 64,
+              "preview/factory.result": 32,
+              "preview/factory.shared": 80,
+              "preview/factory.size": 96,
+              "preview/factory.status": 32,
               "preview/frame.context.disp8": 200,
               "preview/image.desc_format": 21,
               "preview/image.descs": 400,
@@ -1530,8 +1645,21 @@
               "preview/resources.scene": 2256,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
+              "preview/target.depth": 212,
+              "preview/target.desc": 200,
               "preview/target.desc_flags": 16842753,
+              "preview/target.flags_at": 216,
+              "preview/target.format": 221,
+              "preview/target.height": 208,
+              "preview/target.kind": 220,
               "preview/target.usage": 76,
+              "preview/target.usage_at": 222,
+              "preview/target.width": 204,
+              "preview/target.zero_b0": 244,
+              "preview/target.zero_b1": 246,
+              "preview/target.zero_d": 240,
+              "preview/target.zero_q0": 224,
+              "preview/target.zero_q1": 232,
               "preview/texture.format": 33,
               "preview/texture.height": 20,
               "preview/texture.image": 48,
@@ -1584,6 +1712,16 @@
               "preview/description.guid_hash": 2651430140,
               "preview/device.backend": 632,
               "preview/dispatch.create_image": 528,
+              "preview/factory.color_helper": 88,
+              "preview/factory.config": 64,
+              "preview/factory.flag": 104,
+              "preview/factory.made": 40,
+              "preview/factory.renderer": 72,
+              "preview/factory.resources": 64,
+              "preview/factory.result": 32,
+              "preview/factory.shared": 80,
+              "preview/factory.size": 96,
+              "preview/factory.status": 32,
               "preview/frame.context.disp8": 200,
               "preview/image.desc_format": 21,
               "preview/image.descs": 400,
@@ -1612,8 +1750,21 @@
               "preview/resources.scene": 2256,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
+              "preview/target.depth": 212,
+              "preview/target.desc": 200,
               "preview/target.desc_flags": 16842753,
+              "preview/target.flags_at": 216,
+              "preview/target.format": 221,
+              "preview/target.height": 208,
+              "preview/target.kind": 220,
               "preview/target.usage": 76,
+              "preview/target.usage_at": 222,
+              "preview/target.width": 204,
+              "preview/target.zero_b0": 244,
+              "preview/target.zero_b1": 246,
+              "preview/target.zero_d": 240,
+              "preview/target.zero_q0": 224,
+              "preview/target.zero_q1": 232,
               "preview/texture.format": 33,
               "preview/texture.height": 20,
               "preview/texture.image": 48,
@@ -1666,6 +1817,16 @@
               "preview/description.guid_hash": 2651430140,
               "preview/device.backend": 632,
               "preview/dispatch.create_image": 528,
+              "preview/factory.color_helper": 88,
+              "preview/factory.config": 64,
+              "preview/factory.flag": 104,
+              "preview/factory.made": 40,
+              "preview/factory.renderer": 72,
+              "preview/factory.resources": 64,
+              "preview/factory.result": 32,
+              "preview/factory.shared": 80,
+              "preview/factory.size": 96,
+              "preview/factory.status": 32,
               "preview/frame.context.disp8": 200,
               "preview/image.desc_format": 21,
               "preview/image.descs": 400,
@@ -1694,8 +1855,21 @@
               "preview/resources.scene": 2256,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
+              "preview/target.depth": 212,
+              "preview/target.desc": 200,
               "preview/target.desc_flags": 16842753,
+              "preview/target.flags_at": 216,
+              "preview/target.format": 221,
+              "preview/target.height": 208,
+              "preview/target.kind": 220,
               "preview/target.usage": 76,
+              "preview/target.usage_at": 222,
+              "preview/target.width": 204,
+              "preview/target.zero_b0": 244,
+              "preview/target.zero_b1": 246,
+              "preview/target.zero_d": 240,
+              "preview/target.zero_q0": 224,
+              "preview/target.zero_q1": 232,
               "preview/texture.format": 33,
               "preview/texture.height": 20,
               "preview/texture.image": 48,
@@ -1748,6 +1922,16 @@
               "preview/description.guid_hash": 2651430140,
               "preview/device.backend": 632,
               "preview/dispatch.create_image": 528,
+              "preview/factory.color_helper": 88,
+              "preview/factory.config": 64,
+              "preview/factory.flag": 104,
+              "preview/factory.made": 40,
+              "preview/factory.renderer": 72,
+              "preview/factory.resources": 64,
+              "preview/factory.result": 32,
+              "preview/factory.shared": 80,
+              "preview/factory.size": 96,
+              "preview/factory.status": 32,
               "preview/frame.context.disp8": 200,
               "preview/image.desc_format": 21,
               "preview/image.descs": 400,
@@ -1776,8 +1960,21 @@
               "preview/resources.scene": 2256,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
+              "preview/target.depth": 212,
+              "preview/target.desc": 200,
               "preview/target.desc_flags": 16842753,
+              "preview/target.flags_at": 216,
+              "preview/target.format": 221,
+              "preview/target.height": 208,
+              "preview/target.kind": 220,
               "preview/target.usage": 76,
+              "preview/target.usage_at": 222,
+              "preview/target.width": 204,
+              "preview/target.zero_b0": 244,
+              "preview/target.zero_b1": 246,
+              "preview/target.zero_d": 240,
+              "preview/target.zero_q0": 224,
+              "preview/target.zero_q1": 232,
               "preview/texture.format": 33,
               "preview/texture.height": 20,
               "preview/texture.image": 48,

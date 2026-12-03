@@ -28,7 +28,7 @@ from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 from kfc.util import fnv1a32, guid_bytes  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = Path(os.environ["KILN_TEST_GAME"]) if os.environ.get("KILN_TEST_GAME") else None  # a game folder copy; no installed-game default
 OUT = Path(os.environ.get("KILN_OUT", ROOT / ".out/models")) / "questbuild"
 GUID_KNOWLEDGE = "cb1eeb8b-f58a-4785-bf0f-6dd5437e9a5b"
 GUID_JOURNAL = "33701b26-ec1d-423f-8e06-49f023b91b7f"
@@ -200,7 +200,8 @@ class BlockInput(unittest.TestCase):
             self.assertFalse(summary["any"])
 
 
-@unittest.skipUnless((GAME / "enshrouded.kfc").exists() or list(GAME.glob("*.kfc")), "no client installed")
+@unittest.skipUnless(GAME is not None and ((GAME / "enshrouded.kfc").exists() or list(GAME.glob("*.kfc"))),
+                     "no client folder copy: set KILN_TEST_GAME")
 class RoundTrip(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

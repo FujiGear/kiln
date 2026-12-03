@@ -34,7 +34,7 @@ from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 OVERLAY_MACHINES = [m for m, row in PG.SUPPORTED.items() if row[0] == "overlay"]
 GROUP2 = set(OVERLAY_MACHINES) | {"SM_Attack_Staff_FullBody", "SM_Attack_Wand_FullBody"}
 BUNDLED = HERE.parent / "types" / "anim-types.json"
@@ -97,7 +97,7 @@ def neighbours(g):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--graph")
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     ap.add_argument("--work", help="folder for the test mods (default: the system's temp folder)")
     ap.add_argument("--json", help="write the counts as JSON here (outside the repository: they are read from the game)")
     a = ap.parse_args()

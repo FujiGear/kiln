@@ -15,6 +15,7 @@ written. It prints the commands to deploy and what to look for.
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from kfc.archive import Kfc, ResourceKey  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
 TEMPLATE = "keen::ecs::TemplateResource"
 SLOT_HEAD, SLOT_ARM_L = 1, 12
@@ -111,7 +112,7 @@ def main(argv=None):
     ap.add_argument("--degrees", type=float)
     ap.add_argument("--ramp", action="store_true", help="0..degrees..0 over the clip instead of held")
     ap.add_argument("--template", help="with --clip: the creature that plays it, for `clipcheck spawn`")
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     a = ap.parse_args(argv)
     game = Path(a.game).expanduser()
     k, t = Kfc(game), TypeDb.from_exe(game / "enshrouded.exe")

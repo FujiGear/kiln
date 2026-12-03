@@ -846,6 +846,24 @@ and writer, while `skills/ui.rec_low` is needed only by the shadow-node screen w
 screen hook's own feature check; it is not an input of `skills.shadow` or the read-only client view. A missing write
 capture leaves the other skill features unchanged. The static regression removes each record/map probe and checks the
 exact feature-state differences; the host fixture removes each writer capture before a write.
+Since **0.2.0-dev.32.16**, the scrolling pause menu (`ui.menu_scroll`, `client.d/ui.json`) takes the layout of the
+blocks it fills from the game's own list scroll view: `@ui/InfoScroller.scrollbar` captures the frame slots where the
+recipe-info list builds its scroll parameters and scrollbar (`ui/list.*`; each field is its store's slot minus its
+block's slot), `@ui/ScrollParamsInit.end` and the bar copy's last store give the two blocks' sizes, and
+`@ui/UiVStack.frame` and `@ui/ScrollLayoutBegin.frame` give a frame builder's node, the builder's size and the scroll
+layout's size. These probes and constants are inputs of `ui.menu_scroll` alone. `menu_scroll.h` refuses a field outside
+its block, a block larger than Kiln's storage or split config halves; those checks run after the feature resolved, so
+a capture sigdb lost keeps sigdb's reason. When porting, run `native/services/ui/tests/menu_scroll_sigdb_test.py --exe
+<copy>` for each client: it checks that every derived value equals what 0.2.0-dev.32.13 compiled in, and that losing any
+one probe holds `ui.menu_scroll` and no other feature.
+In the same release the character preview's stock factory call and target description (`preview/factory.*`,
+`preview/target.*` in `@preview/ClientCreate.factory`, `@preview/ClientCreate.result` and `@preview/StockTarget.contract`,
+inputs of `ui.character_preview_backend` and listed in each measured build of its qualification) and the main-menu
+footer's text object (`ui/footer.text_next` in `@ui/MainMenuFooter.next_line`, an input of `ui.menu_footer`) are laid out
+from frame-slot captures the same way. The footer's window call is the named symbol `ui/MainMenuFooterWindowCall`
+(ui/MainMenuFooter's pattern with an `offset` at its last E8); it is optional and no feature's input, as Kiln keeps the
+game's window call without it. `native/services/ui/tests/ui_layouts_sigdb_test.py --exe <copy>` checks those values and
+lost probes per client.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

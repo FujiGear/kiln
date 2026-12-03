@@ -160,11 +160,11 @@ PREPARE = None
 DERIVED = set()
 
 
-GAME = Path(os.environ.get("KILN_GAME", str(Path.home() / ".local/share/Steam/steamapps/common/Enshrouded")))
+GAME = Path(os.environ["KILN_GAME"]) if os.environ.get("KILN_GAME") else None  # a game folder copy; no installed-game default
 
 
 def have_game():
-    return (GAME / "enshrouded.kfc").exists()
+    return GAME is not None and (GAME / "enshrouded.kfc").exists()
 
 
 def game():

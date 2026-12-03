@@ -264,18 +264,11 @@ class Inotify:
 
 
 def wine_binaries():
-    """The Wine the runs use, (wine, wineserver): G14D_WINE (a wine binary, its wineserver beside it), else the newest
-    GE-Proton's own Wine when Steam has one (the Wine the game runs under on the test PC: GE-Proton11's Wine 11.0 refused a
-    directory listing that the system's Wine 11.20 allowed, so a run under the system's Wine alone hid it), else the
-    wine on PATH."""
+    """The Wine the runs use, (wine, wineserver): G14D_WINE (a wine binary, its wineserver beside it), else the wine on
+    PATH. Set G14D_WINE to a GE-Proton's own Wine to run under the Wine the game runs under on the test PC (GE-Proton11's
+    Wine 11.0 refused a directory listing that the system's Wine 11.20 allowed, so a run under the system's Wine alone hid
+    it); there is no default into Steam's folders."""
     chosen = os.environ.get('G14D_WINE')
-    if not chosen:
-        tools = Path.home() / '.local/share/Steam/compatibilitytools.d'
-        def version(p):
-            return [int(n) for n in ''.join(c if c.isdigit() else ' ' for c in p.name).split()]
-        found = sorted((p for p in tools.glob('GE-Proton*') if (p / 'files/bin/wine').is_file()), key=version)
-        if found:
-            chosen = str(found[-1] / 'files/bin/wine')
     if not chosen:
         return 'wine', 'wineserver'
     server = Path(chosen).with_name('wineserver')

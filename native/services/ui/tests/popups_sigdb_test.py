@@ -4,7 +4,7 @@
 game process.
 
 1. Every sigdb name popups.cpp reads is gated by feature ui.popups (or ui.error_popup for the error byte).
-2. With the client exe installed (KILN_CLIENT_EXE, or Steam's default folder; read as a file, never run): the feature
+2. With a client exe copy (KILN_CLIENT_EXE, else the wave's static 26430625 copy; read as a file, never run): the feature
    resolves; on 26430625 (5d9ef2f1) the builder, the node rect accessor and the offsets are the qualified ones, and the
    static anchors the code relies on hold (the panel's node is the child frame's second word, the node rect is the
    space of ItemSlot's result rect, the item menu reaches the builder from the backpack and the chest window); a
@@ -50,13 +50,13 @@ check({'ui/sys.popups', 'ui/popups.error'} & used <= error_gated and not ({'ui/s
 check('feat("ui.popups")' in code and 'feat("ui.error_popup")' in code, 'popups.cpp asks for both features')
 
 exe = Path(os.environ.get('KILN_CLIENT_EXE') or
-           Path.home() / '.local/share/Steam/steamapps/common/Enshrouded/enshrouded.exe')
+           '/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe')  # a static copy, never the installed game
 if not exe.is_file():
-    print(f'popups sigdb: {checks} passed; no client exe, resolve checks skipped')
+    print(f'popups sigdb: {checks} passed; no client exe at {exe} (set KILN_CLIENT_EXE to a static copy), resolve checks skipped')
     sys.exit(0)
 raw = exe.read_bytes()
 if hashlib.sha256(raw).hexdigest() != '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77':
-    print(f'popups sigdb: {checks} passed; the installed client is not 26430625, anchor checks skipped')
+    print(f'popups sigdb: {checks} passed; the client exe is not 26430625, anchor checks skipped')
     sys.exit(0)
 image = Image(exe)
 img = image.img

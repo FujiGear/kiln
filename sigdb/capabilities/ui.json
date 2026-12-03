@@ -424,7 +424,7 @@
         "native/core/abi/services/kiln_ui.h:49"
       ],
       "confidence": "guess",
-      "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:583-611), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
+      "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:589-617), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
     },
     "kiln.ui.ammo": {
       "kind": "service",
@@ -1057,12 +1057,12 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:787"
+          "at": "native/services/ui/character_preview.cpp:808"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:780"
+          "at": "native/services/ui/character_preview.cpp:801"
         }
       ],
       "writes": [
@@ -1081,7 +1081,7 @@
       "evidence": [
         "native/services/ui/character_preview.cpp:174-176",
         "native/services/ui/character_preview.cpp:697-702",
-        "native/services/ui/character_preview.cpp:780-787"
+        "native/services/ui/character_preview.cpp:801-808"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -1097,7 +1097,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:633"
+          "at": "native/services/ui/game.cpp:639"
         }
       ],
       "writes": [
@@ -1106,12 +1106,12 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:633"
+          "at": "native/services/ui/game.cpp:639"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:611",
-        "native/services/ui/game.cpp:633"
+        "native/services/ui/game.cpp:617",
+        "native/services/ui/game.cpp:639"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -1271,7 +1271,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:596"
+        "native/services/ui/game.cpp:602"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -1287,7 +1287,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:621"
+          "at": "native/services/ui/game.cpp:627"
         }
       ],
       "writes": [
@@ -1298,15 +1298,15 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:621"
+          "at": "native/services/ui/game.cpp:627"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:597-598",
-        "native/services/ui/game.cpp:621"
+        "native/services/ui/game.cpp:603-604",
+        "native/services/ui/game.cpp:627"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -1321,11 +1321,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_footer.cpp:428"
+          "at": "native/services/ui/menu_footer.cpp:434"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_footer.cpp:428"
+        "native/services/ui/menu_footer.cpp:434"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -1378,11 +1378,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_scroll.cpp:159"
+          "at": "native/services/ui/menu_scroll.cpp:167"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_scroll.cpp:159"
+        "native/services/ui/menu_scroll.cpp:167"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"

@@ -9,6 +9,7 @@ output holds the skeleton's rest pose, read from your installed game: it stays o
 """
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from kfc import mesh  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 SHORTEST_BONE = 0.03  # fingers and face joints would only clutter the figure
 
 
@@ -75,7 +76,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
     ap.add_argument("--model", required=True)
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     a = ap.parse_args(argv)
     game = Path(a.game).expanduser()
     k, t = Kfc(game), TypeDb.from_exe(game / "enshrouded.exe")

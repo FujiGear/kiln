@@ -21,10 +21,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[0]))
 from kfc.archive import Kfc, ResourceKey  # noqa: E402
-from kfc.cli import DEFAULT_GAME  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path(os.environ.get("KILN_GAME", DEFAULT_GAME))
+GAME = Path(os.environ["KILN_GAME"]) if os.environ.get("KILN_GAME") else None  # a game folder copy; no installed-game default
 OUT = Path(os.environ.get("KILN_OUT", ROOT / ".out/models")) / "skilltree"
 TREE = "108ac23f-a77d-4f18-bfac-acc397edaaf0"
 
@@ -50,7 +49,7 @@ def bulk(mod, n, start=0, parent="0x8efcc472"):
             for i in range(start, start + n)]
 
 
-@unittest.skipUnless(list(GAME.glob("*.kfc")), "no client installed")
+@unittest.skipUnless(GAME is not None and list(GAME.glob("*.kfc")), "no client folder copy: set KILN_GAME")
 class Slots(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

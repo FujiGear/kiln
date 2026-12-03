@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (menu_scroll.cpp's binder: the sigdb names its layouts resolve through the constant lookup
+// menu_scroll.cpp passes in; no game memory here)
 // kiln.ui: the pause menu in the game's own scroll view (menu_scroll.cpp; docs/re/game-ui.md "Layout and scrolling").
 // Plain logic: no Windows, no game memory, so tests/menu_scroll_test.cpp runs it on the build machine.
 //
@@ -417,32 +419,127 @@ constexpr bool guard_exit(Guard& g) {
     return true;
 }
 
-// ---- the parameter block (keen::GameUiScrollingLayoutParameterData, 0x104 bytes; docs/re/game-ui.md) ----
+// ---- the parameter block (keen::GameUiScrollingLayoutParameterData; docs/re/game-ui.md) ----
 // After the game's defaults (ScrollParamsInit), what every list caller of the game sets and Kiln sets the same way:
 // the scrollbar's look from the UI config (as the credits and the recipe info panel: without it the bar is drawn
 // with the default block, a plain white bar), and for a list whose entries take the keyboard and gamepad focus, the
 // global focus (useGlobalFocus: the scroll view's end looks the focused frame up in the UI's global focus instead of
-// in its own builder's scope, and auto-scrolling brings it into view when it changes) and the scroll keys (mask 0x18).
-inline constexpr size_t kParamsSize = 0x104;
-inline constexpr size_t kUseGlobalFocus = 0x32, kHotKeyMask = 0x40, kScrollBar = 0x44, kScrollBarSize = 0xc0;
-inline constexpr uint8_t kHotKeys = 0x18;
-// in the scrollbar block (GameUiScrollbarParameterData), as both callers fill it
-inline constexpr size_t kBarFromCfgA = 0x44, kBarFromCfgB = 0x24, kBarFromCfgC = 0x4;  // 32, 32 and 8 bytes of the config
-inline constexpr size_t kBarFlagA = 0x7c, kBarFlagB = 0x90, kBarSizes = 0x80;  // flags set to 1; sizes 24, 24, 24, 20
+// in its own builder's scope, and auto-scrolling brings it into view when it changes) and the scroll keys.
+//
+// Since 0.2.0-dev.32.16 no field of the two blocks is compiled in. The game's recipe-info list (InfoScroller) fills
+// both blocks in its stack frame exactly as Kiln does; sigdb's @ui/InfoScroller.scrollbar captures the frame slot of
+// each of its stores (ui/list.*), and a field is its store's slot minus its block's slot. The blocks' sizes come from
+// the game's code too: ScrollParamsInit's last store (ui/params.tail) and the list's copy of the scrollbar block into
+// the parameters (ui/list.bar_copy_tail). The bar's sizes (24, 24, 24, 20 UI units) are the pattern's own bytes.
+struct ParamsLayout {
+    size_t params_size = 0;                 // the parameter block's bytes (ScrollLayoutBegin copies them)
+    size_t global_focus = 0;                // useGlobalFocus (u8, set to 1)
+    size_t hot_key_mask = 0;                // scrollingHotKeyMask (u8)
+    uint8_t hot_keys = 0;                   // the scroll keys a focus-navigated list adds to it
+    size_t scroll_bar = 0, bar_size = 0;    // the scrollbar block inside the parameters, and its bytes
+    size_t bar_cfg_a = 0, bar_cfg_b = 0, bar_cfg_c = 0;  // in the bar: 32, 32 and 8 bytes of the UI config, from
+    size_t cfg_a = 0, cfg_b = 0, cfg_c = 0;              // these offsets of the UI config
+    size_t bar_flag_a = 0, bar_flag_b = 0;  // in the bar: flags set to 1
+    size_t bar_size24[3] = {}, bar_size20 = 0;  // in the bar: the floats the list sets to 24 and to 20
+};
+
+inline constexpr int64_t kXmm = 16;  // kiln-game-value: not a game value: the bytes one movups stores (x86)
+
+// One field of a block: `at` and `block` are frame slots of the same function, `width` the bytes Kiln writes there.
+// Subtraction, not offset + width, also rejects captures that would overflow.
+inline bool block_field(int64_t at, int64_t block, int64_t width, int64_t size, size_t* out) {
+    const int64_t off = at - block;
+    if (off < 0 || size < width || off > size - width) return false;
+    *out = static_cast<size_t>(off);
+    return true;
+}
+
+// The captured layout (all of it or none: nothing is written unless every capture resolved and every field lies in
+// its block). `params_room` and `bar_room`: the storage Kiln gives the game's two calls. False holds the scrolling.
+template <class Constant>
+bool resolve_params_layout(Constant constant, size_t params_room, size_t bar_room, ParamsLayout* out) {
+    const char* const names[] = {
+        "ui/list.params", "ui/list.bar", "ui/list.bar_flag_a", "ui/list.bar_cfg_a", "ui/list.bar_cfg_a_hi",
+        "ui/list.bar_cfg_b", "ui/list.bar_cfg_b_hi", "ui/list.bar_size24_a", "ui/list.bar_size24_b",
+        "ui/list.bar_size24_c", "ui/list.bar_size20", "ui/list.bar_cfg_c", "ui/list.params_bar", "ui/list.bar_flag_b",
+        "ui/list.bar_copy_tail", "ui/list.hot_key_mask", "ui/list.hot_keys", "ui/list.global_focus", "ui/params.tail",
+        "ui/cfg.scrollbar_a", "ui/cfg.scrollbar_a_hi", "ui/cfg.scrollbar_b", "ui/cfg.scrollbar_b_hi", "ui/cfg.scrollbar_c"};
+    enum { params, bar, flag_a, cfg_a, cfg_a_hi, cfg_b, cfg_b_hi, size24_a, size24_b, size24_c, size20, cfg_c, params_bar,
+           flag_b, copy_tail, hot_key_mask, hot_keys, global_focus, params_tail, src_a, src_a_hi, src_b, src_b_hi, src_c, kCount };
+    static_assert(sizeof names / sizeof *names == kCount);
+    int64_t v[kCount];
+    for (int i = 0; i < kCount; ++i)
+        if (!constant(names[i], &v[i])) return false;
+    ParamsLayout L;
+    const int64_t params_size = v[params_tail] + kXmm, bar_size = v[copy_tail] + kXmm;
+    if (v[params_tail] < 0 || v[copy_tail] < 0 || params_size > static_cast<int64_t>(params_room) ||
+        bar_size > static_cast<int64_t>(bar_room) || v[hot_keys] <= 0 || v[hot_keys] > 0xff ||
+        v[src_a] < 0 || v[src_b] < 0 || v[src_c] < 0)
+        return false;
+    // the game copies the config's two 32-byte parts as two 16-byte halves: Kiln copies 32 bytes, so the halves must be
+    // one run in the config and in the bar
+    if (v[cfg_a_hi] != v[cfg_a] + kXmm || v[cfg_b_hi] != v[cfg_b] + kXmm || v[src_a_hi] != v[src_a] + kXmm ||
+        v[src_b_hi] != v[src_b] + kXmm)
+        return false;
+    L.params_size = static_cast<size_t>(params_size);
+    L.bar_size = static_cast<size_t>(bar_size);
+    L.hot_keys = static_cast<uint8_t>(v[hot_keys]);
+    L.cfg_a = static_cast<size_t>(v[src_a]), L.cfg_b = static_cast<size_t>(v[src_b]), L.cfg_c = static_cast<size_t>(v[src_c]);
+    if (!block_field(v[global_focus], v[params], 1, params_size, &L.global_focus) ||
+        !block_field(v[hot_key_mask], v[params], 1, params_size, &L.hot_key_mask) ||
+        !block_field(v[params_bar], v[params], bar_size, params_size, &L.scroll_bar) ||
+        !block_field(v[cfg_a], v[bar], 2 * kXmm, bar_size, &L.bar_cfg_a) || !block_field(v[cfg_b], v[bar], 2 * kXmm, bar_size, &L.bar_cfg_b) ||
+        !block_field(v[cfg_c], v[bar], sizeof(uint64_t), bar_size, &L.bar_cfg_c) || !block_field(v[flag_a], v[bar], 1, bar_size, &L.bar_flag_a) ||
+        !block_field(v[flag_b], v[bar], 1, bar_size, &L.bar_flag_b) ||
+        !block_field(v[size24_a], v[bar], sizeof(float), bar_size, &L.bar_size24[0]) ||
+        !block_field(v[size24_b], v[bar], sizeof(float), bar_size, &L.bar_size24[1]) ||
+        !block_field(v[size24_c], v[bar], sizeof(float), bar_size, &L.bar_size24[2]) ||
+        !block_field(v[size20], v[bar], sizeof(float), bar_size, &L.bar_size20))
+        return false;
+    *out = L;
+    return true;
+}
 
 // Fills the scrollbar block `bar` (after the game's ScrollbarParamsInit) from the UI config `cfg`, then puts it and the
-// list settings into the parameter block `params` (after ScrollParamsInit). Plain bytes: the host test runs it.
-inline void style_params(uint8_t* params, uint8_t* bar, const uint8_t* cfg, size_t cfg_a, size_t cfg_b, size_t cfg_c) {
-    std::memcpy(bar + kBarFromCfgA, cfg + cfg_a, 32);
-    std::memcpy(bar + kBarFromCfgB, cfg + cfg_b, 32);
-    std::memcpy(bar + kBarFromCfgC, cfg + cfg_c, 8);
-    bar[kBarFlagA] = 1;
-    bar[kBarFlagB] = 1;
-    const float sizes[4] = {24.0f, 24.0f, 24.0f, 20.0f};
-    std::memcpy(bar + kBarSizes, sizes, sizeof sizes);
-    std::memcpy(params + kScrollBar, bar, kScrollBarSize);
-    params[kUseGlobalFocus] = 1;
-    params[kHotKeyMask] |= kHotKeys;
+// list settings into the parameter block `params` (after ScrollParamsInit), at the fields `L` resolved. Plain bytes:
+// the host test runs it.
+inline void style_params(uint8_t* params, uint8_t* bar, const uint8_t* cfg, const ParamsLayout& L) {
+    std::memcpy(bar + L.bar_cfg_a, cfg + L.cfg_a, 2 * kXmm);  // the list's two halves (resolve_params_layout)
+    std::memcpy(bar + L.bar_cfg_b, cfg + L.cfg_b, 2 * kXmm);
+    std::memcpy(bar + L.bar_cfg_c, cfg + L.cfg_c, sizeof(uint64_t));  // the list's qword move
+    bar[L.bar_flag_a] = 1;
+    bar[L.bar_flag_b] = 1;
+    const float big = 24.0f, small = 20.0f;
+    for (size_t at : L.bar_size24) std::memcpy(bar + at, &big, sizeof big);
+    std::memcpy(bar + L.bar_size20, &small, sizeof small);
+    std::memcpy(params + L.scroll_bar, bar, L.bar_size);
+    params[L.global_focus] = 1;
+    params[L.hot_key_mask] |= L.hot_keys;
+}
+
+// ---- the frame builders and the scroll layout Kiln gives the game's calls ----
+// A frame builder (UiVStack's, and the scroll layout's outer frame at its start) holds its layout node; the game's
+// calls write the builder up to UiVStack's last store and the scroll layout up to ScrollLayoutBegin's last store
+// (sigdb ui/frame.node, ui/frame.tail, ui/scroll.layout_tail; since 0.2.0-dev.32.16, no compiled-in +8 or sizes).
+struct FrameLayout {
+    size_t node = 0;          // the node pointer in a frame builder
+    size_t builder_size = 0;  // a frame builder's bytes
+    size_t layout_size = 0;   // the scroll layout's bytes
+};
+
+// `builder_room`, `layout_room`: Kiln's storage for one builder and for the layout. False holds the scrolling.
+template <class Constant>
+bool resolve_frame_layout(Constant constant, size_t builder_room, size_t layout_room, FrameLayout* out) {
+    int64_t node = 0, tail = 0, layout_tail = 0;
+    if (!constant("ui/frame.node", &node) || !constant("ui/frame.tail", &tail) ||
+        !constant("ui/scroll.layout_tail", &layout_tail))
+        return false;
+    const int64_t builder = tail + 1, layout = layout_tail + 1, ptr = sizeof(void*);
+    if (node < 0 || tail < 0 || layout_tail < 0 || node > builder - ptr || node > layout - ptr ||
+        builder > static_cast<int64_t>(builder_room) || layout > static_cast<int64_t>(layout_room))
+        return false;
+    *out = FrameLayout{static_cast<size_t>(node), static_cast<size_t>(builder), static_cast<size_t>(layout)};
+    return true;
 }
 
 // ---- the view's height ----
