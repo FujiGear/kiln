@@ -256,7 +256,8 @@ typedef struct KilnRenderShapeStatus {
  * the owner's next texture_clear.
  * Budget: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all; per overlay frame at most 4 captures
  * and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting capture always goes), and at most
- * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits.
+ * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits, in the
+ * order asked (no younger capture takes the second's room an older one waits for).
  * Threads: every texture function on any thread. */
 /* KilnRenderTextureInfo.state */
 enum {

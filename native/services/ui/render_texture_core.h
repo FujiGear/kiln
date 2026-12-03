@@ -302,7 +302,9 @@ public:
     }
 
     // The captures to record in this overlay frame: due ones, oldest first, within kFrameCaptures and kFramePixels (the
-    // oldest always goes, if the second's budget has room) and kSecondPixels. `now` in ms.
+    // oldest always goes, if the second's budget has room) and kSecondPixels. The second's budget is first come, first
+    // served: while the oldest waiting capture does not fit it, no younger one goes (else a stream of small repeating
+    // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
     std::vector<Job> plan(uint64_t now) {
         std::vector<Texture*> due;
         for (auto& [h, t] : t_)
@@ -314,8 +316,8 @@ public:
         uint64_t frame = 0, second = window_pixels(now);
         for (Texture* t : due) {
             const uint64_t px = uint64_t{t->width} * t->height;
-            const bool fits = jobs.size() < kFrameCaptures && (jobs.empty() || frame + px <= kFramePixels) && second + px <= kSecondPixels;
-            if (!fits) continue;
+            if (jobs.size() >= kFrameCaptures || second + px > kSecondPixels) break;
+            if (!jobs.empty() && frame + px > kFramePixels) continue;  // first in the next frame
             frame += px;
             second += px;
             jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels});

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.render v5's render textures (render_texture_core.h, 0.2.0-dev.32.13): limits, refusals, the capture budget, the
+# kiln.render v6's render textures (render_texture_core.h, 0.2.0-dev.32.13): limits, refusals, the capture budget, the
 # ends and read-back conversion. Host only, no game, GPU or Wine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

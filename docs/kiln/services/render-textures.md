@@ -107,7 +107,9 @@ They never touch the game's own rendering and never make the game wait on the CP
 
 - Per overlay frame at most 4 captures and 8,294,400 destination pixels (one 3840 x 2160 picture). The oldest waiting
   capture always goes, so a large one is never starved by small ones.
-- At most 62,208,000 destination pixels a second in all (thirty 1080p pictures).
+- At most 62,208,000 destination pixels a second in all (thirty 1080p pictures), first come, first served: while the
+  oldest waiting capture does not fit, no younger one goes, so another mod's stream of small repeating captures cannot
+  keep it waiting for more than about a second.
 - A repeating capture at most every 16 ms; captures that do not fit wait for the next frame (`TextureStats.Deferred`).
 - Memory: 16 textures and 128 MiB a mod, 64 textures and 512 MiB in all, counted with read-back buffers.
 

@@ -177,6 +177,24 @@ static void budget() {
         second.frame_end(f, true, now);
     }
     CHECK(taken == 30);
+    // first come, first served: one mod's 16 repeating 512x512 captures keep the second's budget full, and another mod's
+    // full-HD capture asked then still goes within about a second (younger captures never take the room it waits for)
+    krtex::Core fair;
+    KilnRenderCapture every = once(KILN_RENDER_CAPTURE_REPEAT);
+    every.interval_ms = 16;
+    for (int i = 0; i < 16; ++i) CHECK(fair.capture(make(fair, 7, 512, 512, b), &every, 0, b) == KILN_OK);
+    const KilnHandle late = make(fair, 8, 1920, 1080, b);
+    uint64_t late_at = 0;
+    now = 0;
+    for (int f = 1; f <= 250 && !late_at; ++f, now += 16) {
+        if (now == 1600) CHECK(fair.capture(late, &c, now, b) == KILN_OK);
+        for (const auto& j : fair.plan(now)) {
+            fair.recorded(j.handle, f, f, now, b.format, b.colorspace, false, false);
+            if (j.handle == late) late_at = now;
+        }
+        fair.frame_end(f, true, now);
+    }
+    CHECK(late_at >= 1600 && late_at <= 2600);
 }
 
 static void ends() {
