@@ -423,7 +423,9 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary><paramref name="key"/> went down this frame (only while Kiln has the input). <paramref name="claim"/> takes it
-    /// from ImGui's own navigation (Tab then stops moving the focus): claim it every frame you use it.</summary>
+    /// from ImGui's own navigation (Tab then stops moving the focus): claim it every frame you use it. An Escape or B that
+    /// closed one of ImGui's pop-ups (a <c>Combo</c>'s list) is that press's one effect: false that frame, claimed or
+    /// not.</summary>
     public bool KeyPressed(UiKey key, bool repeat = false, bool claim = false)
     {
         var t = T3;

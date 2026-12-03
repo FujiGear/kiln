@@ -65,7 +65,7 @@ internal sealed partial class PageSettings : IKilnPage
     private double _formAt;
     private (long Changes, long Saves) _formSeen = (-1, -1);
     private string _route = "";
-    private string? _inspected, _lastFocus, _lastHover, _focusField;
+    private string? _inspected, _lastFocus, _lastHover;
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
 
     /// <summary>An owner id's source (SettingsOwners.Source; tests: a source that fails).</summary>
@@ -125,8 +125,7 @@ internal sealed partial class PageSettings : IKilnPage
             _form = null;
             _route = ctx.Route;
             _confirmReset = null;
-            _lastFocus = _lastHover = _focusField = null;
-            _inspector.HasFocus = false;
+            _lastFocus = _lastHover = null;
             _failed = null;  // another selection: a form that threw is read again
             if (OwnerOf(_route) is null) _inspected = null;
         }
@@ -177,15 +176,10 @@ internal sealed partial class PageSettings : IKilnPage
             _confirmReset = null;  // the safe choice: keep the settings
             return true;
         }
-        // the inspector's controls have the focus: back to the field it explains, then the form, the directory, the rail
-        if (OwnerOf(ctx.Route) is not null && _inspector.HasFocus && _inspected is { } field)
-        {
-            _inspector.HasFocus = false;
-            _focusField = field;
-            return true;
-        }
+        // where the focus is (a field, the inspector's controls) is no level of its own: Back never just moves the focus
+        // (GitHub kiln#182)
         _editor.Flush(_target, ctx.NowMs);
-        return false;  // the shell pops the form (the directory, the owner's row focused) or leaves the section
+        return false;  // the shell pops the form (the directory, the owner's row focused) or closes the menu
     }
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
@@ -575,7 +569,6 @@ internal sealed partial class PageSettings : IKilnPage
     {
         _failed = route;
         _form = null;
-        _inspector.HasFocus = false;  // its note has no inspector: Back leaves the form
         if (_failedSaid.Add(id))
             UiEngine.Log(LogLevel.Error, $"the Kiln menu's Settings form of '{id}' threw and shows a note in its place until it is opened again (said once): {e}");
     }
@@ -651,7 +644,7 @@ internal sealed partial class PageSettings : IKilnPage
             var second = NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
             var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
             var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
-            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
+            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                        w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
             if (!keep)
@@ -780,11 +773,10 @@ internal sealed partial class PageSettings : IKilnPage
 
         var key = FieldKey(f.Key);
         var focusHere = false;
-        if (ctx.WantsFocus(key) || defaultFocus || _focusField == f.Key)
+        if (ctx.WantsFocus(key) || defaultFocus)
         {
             if (tiles is null || !f.Editable) ui.FocusKeyboardHere();
             else focusHere = true;  // the chosen tile takes it
-            if (_focusField == f.Key) _focusField = null;  // Back from the inspector: the field it explained
         }
         if (tiles is { } layout)
         {

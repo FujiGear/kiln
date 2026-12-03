@@ -21,6 +21,7 @@
 #include "backends/imgui_impl_win32.h"
 #include "imgui.h"
 #include "key_names.h"
+#include "popup_back.h"
 #include "safetyhook.hpp"
 #include "services/kiln_progress.h"
 #include "services/kiln_caps.h"
@@ -305,7 +306,11 @@ bool build_frame(float width, float height, float dpi) {
     g_last_frame_ms = t;
     io.DeltaTime = dt;
     style_frame_begin();  // the game's font and new images join the atlas / texture list before the frame
+    const int popups = kui::back::popups_open();
     ImGui::NewFrame();
+    // an Esc / B that closed one of ImGui's own pop-ups (a combo's list) in NewFrame is that press's one effect: no reader
+    // (the Kiln menu's Back, a page, a mod's window) sees it this frame (popup_back.h, GitHub kiln#182)
+    kui::back::keep_popup_press(popups);
     kui::password_sweep();  // no copy of a masked field's text stays in ImGui's state once it lost the keyboard (password_fields.h)
     if (io.WantSaveIniSettings) {  // a window moved or resized a few seconds ago: imgui.ini is written on g_ini's thread
         size_t ini_size = 0;

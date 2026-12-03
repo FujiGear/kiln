@@ -360,20 +360,6 @@ public sealed class LibraryTests
         Assert.Equal(name, lib.Rows[0].Title);
     }
 
-    /// <summary>Back on the Mods page, before the shell's own steps: a search box that has the focus and a term clears the
-    /// term (typed in, the box has Esc / B itself and the shell waits: UiWidgets.HeldBack); the detail pane goes back to the
-    /// list; else the shell's (the directory's route, the rail, close).</summary>
-    [Fact]
-    public void BackClearsAFocusedSearchThenLeavesTheDetail()
-    {
-        Assert.Equal(ModsBack.ClearSearch, ModsRules.BackStep(searchFocused: true, search: "altar", detailFocused: false, inContent: true, selected: true));
-        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: true, search: "", detailFocused: false, inContent: true, selected: true));
-        Assert.Equal(ModsBack.ToList, ModsRules.BackStep(searchFocused: false, search: "altar", detailFocused: true, inContent: true, selected: true));
-        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "", detailFocused: true, inContent: false, selected: true));
-        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "", detailFocused: true, inContent: true, selected: false));
-        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "altar", detailFocused: false, inContent: true, selected: true));
-    }
-
     [Fact]
     public void TheKilnModsNamesAreASet()
     {

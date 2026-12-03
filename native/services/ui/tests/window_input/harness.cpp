@@ -2359,6 +2359,66 @@ void pad_a_that_opened_menu() {
     ImGui::DestroyContext();
 }
 
+// B's synthetic Escape is a key-subscriber notification, NOT an ImGui key event. Even when a poll lands after replay,
+// the shell sees one Back, from GamepadFaceRight on the next replay, never a delayed synthetic Escape (kiln#182).
+void pad_b_one_imgui_back() {
+    HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
+    auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
+    const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
+    check(set && ex, "pad B: the test's xinput1_4.dll is still loaded");
+    if (!set || !ex) return;
+    ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1920, 1080);
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    check(ImGui_ImplWin32_Init(g_win), "pad B: ImGui's Win32 backend on the message-only window");
+    unsigned char* pixels = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->AddFontDefault();
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+    kui::input_replay();
+    io.ClearInputKeys();
+    auto poll = [&] { XPad p{}; return ex(0, &p); };
+    auto frame = [&] {
+        ImGui_ImplWin32_NewFrame();
+        io.DisplaySize = ImVec2(1920, 1080);
+        ImGui::NewFrame();
+        const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+        ImGui::EndFrame();
+        return back ? 1 : 0;
+    };
+    kui::g_menu_open = true;
+    set(0);
+    poll();
+    kui::input_replay();
+    frame();
+    for (bool late : {false, true}) {
+        const size_t before = kui::g_kiln_keys.size();
+        int backs = 0;
+        if (late) kui::input_replay();  // the polling thread runs just AFTER the render thread latched the pad
+        set(0x2000);
+        poll();
+        check(escapes(before) == 1, "pad B (late=%d): exactly one synthetic Escape notification", late);
+        if (!late) kui::input_replay();
+        backs += frame();
+        for (int i = 0; i < 8; ++i) {
+            poll();  // held through several polls/frames: no extra Back
+            kui::input_replay();
+            backs += frame();
+            check(!ImGui::IsKeyDown(ImGuiKey_Escape), "pad B (late=%d): synthetic Escape never enters ImGui", late);
+        }
+        set(0);
+        poll();
+        kui::input_replay();
+        backs += frame();
+        check(backs == 1 && escapes(before) == 1, "pad B (late=%d): one physical press gives one ImGui Back (%d)", late, backs);
+    }
+    kui::g_menu_open = false;
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+}
+
 // Wine's own xinput1_3 (not overridden here; Proton's is the same code): it exports XInputGetStateEx at ordinal 100 as
 // Windows' does, Kiln finds and hooks both exports in it after the load, and both still answer through the hooks (no
 // controller 3 here). The stand-in above proves the rules; this proves the real library's exports and prologues.
@@ -2440,7 +2500,7 @@ void owned_input_without_hook() {
     kui::own_unsubscribe(bp.handle);
 }
 
-int main() {
+int main(int argc, char** argv) {
     if (!patch_import("GetRawInputData", reinterpret_cast<void*>(&fake_raw), reinterpret_cast<void**>(&g_real_raw))) {
         std::printf("FAIL this exe imports no GetRawInputData to stand in for\n");
         return 1;
@@ -2459,6 +2519,15 @@ int main() {
     check(kui::input_attached(), "Kiln's window procedure is on the window");
     const RAWINPUTDEVICE keyboard{1, 6, 0, nullptr};
     check(RegisterRawInputDevices(&keyboard, 1, sizeof keyboard), "raw keyboard registered");
+
+    if (argc == 2 && std::strcmp(argv[1], "pad-back") == 0) {
+        synthetic_escape();
+        pad_back_in_menu();
+        pad_b_one_imgui_back();
+        DestroyWindow(g_win);
+        std::printf("pad_back: %d checks, %d failed\n", g_checks, g_fails);
+        return g_fails ? 1 : 0;
+    }
 
     same_for_game("play", &play_everything, kEverything);
     same_for_game("extended, repeated and double-click input", &play_edge_keys, kEdgeKeys);
@@ -2519,6 +2588,7 @@ int main() {
     replay_screen_opens();
     mod_sent_key_in_text_field();
     pad_a_that_opened_menu();
+    pad_b_one_imgui_back();
     pad_wine_builtin_xinput();
 
     std::printf("%s: %d checks, %d failed\n", g_fails ? "FAIL" : "PASS", g_checks, g_fails);

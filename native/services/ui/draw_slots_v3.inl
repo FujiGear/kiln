@@ -251,6 +251,9 @@ bool KILN_CALL t_key_pressed(uint32_t key, uint32_t flags) {
     if (k == ImGuiKey_None) return false;
     const ImGuiInputFlags repeat = (flags & KILN_UI_KEYQ_REPEAT) ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None;
     if (flags & KILN_UI_KEYQ_CLAIM) {
+        // an Esc / B that closed one of ImGui's pop-ups this frame is no claimant's either (popup_back.h); the claim's
+        // SetKeyOwner would lift that lock, so it is asked first
+        if (kui::back::locked(k)) return false;
         // Owned keys are invisible to ImGui's own navigation (it asks with ImGuiKeyOwner_NoOwner); the owner carries
         // over to the next frame's NewFrame, so a key claimed every frame never moves ImGui's focus.
         const ImGuiID owner = ImHashStr("kiln.ui.key_claim");

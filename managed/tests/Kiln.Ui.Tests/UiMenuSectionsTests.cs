@@ -274,12 +274,12 @@ public sealed class MenuSectionTests : IDisposable
         var ctx = new ShellPageContext(nav);
         var page = KilnShell.PageFor(slot);
         Assert.True(page.Back(ctx));
-        Assert.Equal(ShellBackStep.Page, nav.Back(false, page.Back(ctx), true));
+        Assert.Equal(ShellBackStep.Page, nav.Back(false, page.Back(ctx)));
         Assert.Equal("lantern/3", seen!.Route);
         take = false;                                                  // the page lets it pass: the shell pops its route
-        Assert.Equal(ShellBackStep.Popped, nav.Back(false, page.Back(ctx), true));
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, page.Back(ctx)));
         Assert.Equal("", seen.Route);
-        Assert.Equal(ShellBackStep.ToRail, nav.Back(false, page.Back(ctx), true));
+        Assert.Equal(ShellBackStep.Close, nav.Back(false, page.Back(ctx)));  // nothing open: the menu closes
     }
 
     [Fact]

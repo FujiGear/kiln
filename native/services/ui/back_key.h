@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: who takes Back (Escape, and a controller's B, which input.cpp sends as Escape) while the Kiln menu shows
-// (0.2.0-dev.32.2, the Kiln shell's Back stack: a modal, then the page, then the section's route, then focus to the rail,
-// then close). Plain logic: ui.cpp's dispatch_key asks route(); kiln.ui's claim_back renews the lease;
-// tests/back_key_test.cpp checks both on the host.
+// (0.2.0-dev.32.2, the Kiln shell's Back stack: a modal, then the page, then the section's route, then close; since
+// 0.2.0-dev.32.14 never a step that only moves the focus, GitHub kiln#182). Plain logic: ui.cpp's dispatch_key asks
+// route(); kiln.ui's claim_back renews the lease; tests/back_key_test.cpp checks both on the host.
 //  - Without a claim kiln.ui takes Back as before: on the Kiln page in the game's main menu it leaves the page (unless a
 //    game popup is up), else it closes the overlay menu. A text field gets Escape first (Dear ImGui leaves the field).
 //  - A host that draws the menu (Kiln.Ui's shell) claims Back in each of its frames (claim_back). While the claim holds and

@@ -11,8 +11,10 @@ Modders: how a mod shows here is in [modding/game-look-ui.md](modding/game-look-
 
 - **Insert** opens and closes it (change the key on the **Keys** page; it is always a keyboard key or a mouse button).
 - **Mods** in the game's main menu and in its pause menu opens it too; with a controller, use the pause menu's entry.
-- **Esc** or **B** goes back one step at a time: a question first, then the open page (a mod's settings back to the
-  list), then to the section list on the left, and closes the menu last.
+- **Esc** or **B** closes one thing per press: an open question, list or text being typed first, then the open page (a
+  mod's settings back to the list), then the menu. With nothing open, the first press closes the menu, wherever the
+  keyboard or controller focus is (since 0.2.0-dev.32.14; before, the first press only moved the focus to the section
+  list on the left, and after using a controller it could take several presses or a mouse click).
 
 The page has a header (Kiln and the world you are in), the sections on the left, the page in the middle, and a hint bar
 at the bottom showing the keys or controller buttons you can press now, for the device you used last (its **Back** can be

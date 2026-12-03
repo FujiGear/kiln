@@ -46,15 +46,6 @@ internal enum ShellEntry
     Requested = 6,
 }
 
-/// <summary>Where the keyboard / controller focus is in the shell.</summary>
-internal enum ShellZone
-{
-    /// <summary>In the page's work area.</summary>
-    Content = 0,
-    /// <summary>On the section rail.</summary>
-    Rail = 1,
-}
-
 /// <summary>The device the player used last (the hint bar's glyphs). Mouse use counts as the keyboard.</summary>
 internal enum ShellDevice
 {
@@ -78,9 +69,10 @@ internal interface IKilnPage
     /// the section-change motion (an offset of a few units), so the page lays out from it and nothing else.</summary>
     void Draw(UiDraw ui, ShellPageContext ctx);
 
-    /// <summary>B / Esc / the Back hint, asked before the shell's own steps. Answer true when the page used it: closed its own
-    /// modal or drop-down, cancelled a capture, left a text field, moved focus from a detail pane back to its list. False
-    /// lets the shell pop the page's route, then move focus to the rail, then close.</summary>
+    /// <summary>B / Esc / the Back hint, asked before the shell's own steps. Answer true only when the press closed something
+    /// of the page's that is open: its own dialog or confirmation, a capture, a raw view. Never for where the focus is (a
+    /// search box, a detail pane beside its list): Back never just moves the focus (GitHub kiln#182). False lets the shell
+    /// pop the page's route, else close.</summary>
     bool Back(ShellPageContext ctx);
 
     /// <summary>The page's own hints for this frame (Search, Scroll, a mod's Settings ...), left to right. The shell adds

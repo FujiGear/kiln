@@ -797,7 +797,7 @@ public sealed class SourceTests : IDisposable
         Assert.False(page.Open("engine:kiln", ctx));
         Assert.Equal("owner:kiln", nav.Route);                         // not a Settings target: the form stays
         Assert.False(page.Back(ctx));                                  // the shell pops the form
-        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false, true));
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
         Assert.Equal("", nav.Route);
         Assert.Equal("owner:kiln", nav.Remembered(ShellSection.Settings, ""));  // ... and focuses the row of the owner it showed
         Assert.Null(PageSettings.OwnerOf(""));
@@ -807,19 +807,17 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
-    public void Back_from_the_inspector_returns_to_the_form_before_it_leaves_the_form()
+    public void Back_with_the_inspector_focused_leaves_the_form_at_once()
     {
+        // GitHub kiln#182: the inspector beside the form is where the focus is, not a level: Back never just moves the focus
         var nav = new ShellNav();
         nav.Open(ShellSection.Settings);
         var ctx = new ShellPageContext(nav);
         var page = new PageSettings();
         Assert.True(page.Open("owner:" + Mod, ctx));
-        page.Inspected = _file.Id + "/glowStrength";
-        page.Inspector.HasFocus = true;                                 // "# Show raw ID" or the exact value has the focus
-        Assert.True(page.Back(ctx));                                    // the page used it: the focus goes to the field
+        page.Inspected = _file.Id + "/glowStrength";                    // "# Show raw ID" or the exact value may have the focus
+        Assert.False(page.Back(ctx));                                   // the shell pops the form
         Assert.Equal("owner:" + Mod, nav.Route);
-        Assert.False(page.Inspector.HasFocus);
-        Assert.False(page.Back(ctx));                                   // then the shell pops the form
     }
 
     [Fact]
@@ -946,8 +944,8 @@ public sealed class GameLookSettingsTests : IDisposable
 }
 
 // Back inside an owner's form, on top of the Kiln shell's own hold (UiWidgets.HeldBack: a game-look widget that had the press):
-// the exact value being typed (Esc cancels only the edit), then the inspector (the focus goes back to the field it explains),
-// then the form (the directory), then the directory (the rail), then the shell closes. The real UiDraw wrapper over a fake
+// the exact value being typed (Esc cancels only the edit), then the form (the directory; the inspector having the focus is no
+// level: GitHub kiln#182), then the shell closes from the directory. The real UiDraw wrapper over a fake
 // kiln.ui.widgets text field that answers the result bits the test scripts; ShellKeys.Press and the page's Back as
 // KilnShell.Input and DoBack run them.
 [Collection(UiSerial.Name)]
@@ -997,33 +995,28 @@ public sealed unsafe class BackOrderTests : IDisposable
         _ui.TextBox("##exact", ref exact, "", 32);
         var (back, _) = ShellKeys.Press(_ui.FrameNumber, pageHolds: false, pageHeld: false, modal: false, claimed: true, gameDialogWas: false,
             escape: true, padB: false, backClicked: false, queued: 0, lb: false, rb: false, stepClicked: false);
-        return back ? nav.Back(modalTookIt: false, pageTookIt: page.Back(ctx), navVisible: true) : ShellBackStep.None;
+        return back ? nav.Back(modalTookIt: false, pageTookIt: page.Back(ctx)) : ShellBackStep.None;
     }
 
     [Fact]
-    public void Esc_goes_from_the_exact_value_to_the_inspector_the_form_the_directory_the_rail_then_closes()
+    public void Esc_goes_from_the_exact_value_to_the_form_then_the_directory_then_closes()
     {
         var nav = new ShellNav();
         nav.Open(ShellSection.Settings);
         var ctx = new ShellPageContext(nav);
         var page = new PageSettings();
         nav.Push("owner:kiln");
-        page.Inspected = "look.size";
-        page.Inspector.HasFocus = true;                       // the exact value's field has the focus
+        page.Inspected = "look.size";                         // the exact value's field has the focus
         _ui.Frame.Number++;
         _answer = WidgetsNative.Active | WidgetsNative.Focused;
         var typed = "250";
         _ui.TextBox("##exact", ref typed, "", 32);              // being typed in
         Assert.Equal(ShellBackStep.None, Esc(nav, ctx, page, WidgetsNative.Cancelled | WidgetsNative.Focused));  // the edit only
         Assert.Equal("owner:kiln", nav.Route);
-        Assert.True(page.Inspector.HasFocus);
-        Assert.Equal(ShellBackStep.Page, Esc(nav, ctx, page, WidgetsNative.Focused));   // the inspector: back to its field
-        Assert.Equal("owner:kiln", nav.Route);
-        Assert.False(page.Inspector.HasFocus);
-        Assert.Equal(ShellBackStep.Popped, Esc(nav, ctx, page, 0));                     // the form: the directory
+        // the inspector still has the focus: where the focus is, is no level (GitHub kiln#182), the form is
+        Assert.Equal(ShellBackStep.Popped, Esc(nav, ctx, page, WidgetsNative.Focused)); // the form: the directory
         Assert.Equal("", nav.Route);
-        Assert.Equal(ShellBackStep.ToRail, Esc(nav, ctx, page, 0));                     // the directory: the rail
-        Assert.Equal(ShellBackStep.Close, Esc(nav, ctx, page, 0));                      // the rail: the shell closes
+        Assert.Equal(ShellBackStep.Close, Esc(nav, ctx, page, 0));                      // the directory: the shell closes
     }
 }
 

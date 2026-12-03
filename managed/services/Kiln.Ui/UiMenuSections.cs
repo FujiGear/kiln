@@ -59,9 +59,10 @@ public sealed class UiMenuSection
     /// focus, keys). Required. One that throws removes the section for this session (your mod's log has the exception).</summary>
     public Action<UiDraw, UiMenuPageContext>? Draw { get; init; }
 
-    /// <summary>B / Esc / the Back hint, asked before the shell's own steps: answer true when your page used it (closed its own
-    /// pop-up, left a detail view). False lets the shell pop your route (<see cref="UiMenuPageContext.Push"/>), then move the
-    /// focus to the rail, then close the menu. Null: always false.</summary>
+    /// <summary>B / Esc / the Back hint, asked before the shell's own steps: answer true when the press closed something of
+    /// your page's that is open (its own pop-up or question, a detail view drawn in place of the list). Never for where the
+    /// focus is: Back never just moves the focus, so with nothing open the first press closes the menu. False lets the shell
+    /// pop your route (<see cref="UiMenuPageContext.Push"/>), else close the menu. Null: always false.</summary>
     public Func<UiMenuPageContext, bool>? Back { get; init; }
 
     /// <summary>Your page's hints for the hint bar this frame, left to right (Search, a page action ...). The shell adds
